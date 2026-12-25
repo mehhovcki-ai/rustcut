@@ -9,3 +9,20 @@ Free video editor for Windows (and Linux), in Rust. Read `docs/ARCHITECTURE.md` 
 - Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation. Comments say why, not what.
 - Take ideas from other editors, never their code: most are GPL.
 - `cargo fmt` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
+
+## Several people at once
+
+- Everyone works in a git worktree with files of their own. Edits elsewhere stay tiny and are named in the report.
+- `git merge main` before you start, now and then, and before you finish. Build what others depend on first and commit it early.
+- On the build machine only through `tools/remote.sh`, at most two commands at a time, each under about a minute. Clean up temporary files, name them `/tmp/rustcut-<yours>-*`. `~/rustcut/media` is read only for everyone.
+- Local temporary files go into a folder of your own, others use the same scratch space.
+- Look at every picture at full size before you call something done. Say what was not tried.
+- The repository is public: no names, addresses, hosts, keys or private paths in code, commits or pictures.
+
+## Learned the hard way
+
+- Windows only locks files opened for reading or writing, not for appending. Open or mapped files can not be replaced or deleted there, but renamed.
+- The Windows package has its own small ffmpeg. A filter, encoder or muxer that the code uses has to be in `tools/ffmpeg.sh`.
+- ffmpeg makes mono 3 dB quieter when it spreads it to stereo.
+- New fields in saved structs need `#[serde(default)]` and limits in `Project::check`.
+- Tests that compare the time or order of background work need a flush, the build machine is busy.
