@@ -24,6 +24,7 @@ src/
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
   cli.rs     rustcut render ...
+  update.rs  finds, checks and installs new releases, made by tools/release.sh
 ```
 
 Lower folders never use higher ones: `model` knows nothing else, `ui` may use everything.

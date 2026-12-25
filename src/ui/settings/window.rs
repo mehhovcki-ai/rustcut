@@ -1,6 +1,7 @@
 use super::{config_dir, presets};
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
 use crate::ui::{Action, Editor, Settings, export, keys, theme};
+use crate::update::State;
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -165,6 +166,35 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     );
     row(ui, words, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
+    });
+    let state = ed.update.lock().unwrap().clone();
+    let about = match &state {
+        State::Idle => format!("This is version {}", env!("CARGO_PKG_VERSION")),
+        State::Looking => "Looking for a new version".into(),
+        State::Newest => format!("Version {} is the newest", env!("CARGO_PKG_VERSION")),
+        State::Ready(r) => format!("Version {} is ready and goes in when you close rustcut", r.version),
+        State::Found(o) => format!("Version {} is out", o.version),
+        State::Loading(o) => format!("Downloading version {}", o.version),
+        State::Failed(e) => e.clone(),
+    };
+    row(ui, words, "Ask about updates", "At the start, when there is a new version. Important security fixes are always announced", |ui| {
+        ui.checkbox(&mut ed.settings.ask_update, "");
+    });
+    row(ui, words, "Version", &about, |ui| match state {
+        State::Found(o) => {
+            if ui.button("Update").clicked() {
+                ed.accept_update(o);
+            }
+        }
+        State::Looking | State::Loading(_) => {
+            ui.spinner();
+        }
+        State::Ready(_) => {}
+        _ => {
+            if ui.button("Look for updates").clicked() {
+                ed.look_for_update();
+            }
+        }
     });
     row(ui, words, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
         if ui.button("Show folder").clicked() {

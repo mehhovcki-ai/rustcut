@@ -16,6 +16,7 @@ mod theme;
 mod thumbs;
 mod timeline;
 mod transport;
+mod updating;
 mod widgets;
 mod workspace;
 

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Publish the version in Cargo.toml: build, sign, upload. Notes come from stdin, for example
+#   tools/release.sh <<'X'
+#   - What is new
+#   Required: why nobody should stay on an older version     (only for security fixes, it makes rustcut ask everyone)
+#   X
+# The key signs here and never goes to the build machine. Without it no installed rustcut accepts an update,
+# so keep a copy of it somewhere safe.
+set -e
+cd "$(dirname "$0")/.."
+key=${RUSTCUT_SIGN_KEY:-~/.config/rustcut-release/minisign.key}
+repo=${RUSTCUT_RELEASE_REPO:-mehhovcki-ai/rustcut}
+host=${RUSTCUT_HOST:-vpnbox}
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+grep -q "$(tail -1 "${key%.key}.pub")" src/update.rs || { echo "this key is not the one in src/update.rs"; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "commit your changes first"; exit 1; }
+git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse '@{u}')" ] || { echo "push first"; exit 1; }
+notes=$(cat)
+tools/remote.sh tools/package.sh
+rm -rf dist && mkdir dist
+rsync -a -e "ssh -o ControlPath=/tmp/rustcut-ssh-$(basename "$PWD")" --include='*.zip' --include='*.tar.gz' --include=sha256.txt --exclude='*' "$host:rustcut/trees/$(basename "$PWD")/dist/" dist/
+cd dist
+sha256sum -c sha256.txt
+for f in "rustcut-$version-windows.zip" "rustcut-$version-linux.tar.gz"; do minisign -S -W -s "$key" -m "$f" -t "rustcut $version" > /dev/null; done
+GH_TOKEN=$(gh auth token -u mehhovcki-ai) gh release create "v$version" -R "$repo" --target "$(git rev-parse HEAD)" --title "rustcut $version" --notes "$notes" \
+    "rustcut-$version-windows.zip" "rustcut-$version-windows.zip.minisig" "rustcut-$version-linux.tar.gz" "rustcut-$version-linux.tar.gz.minisig" sha256.txt
