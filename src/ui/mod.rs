@@ -5,13 +5,14 @@ mod export;
 mod files;
 mod inspector;
 mod keys;
-mod media_bin;
+mod library;
 mod preview;
 mod settings;
 mod theme;
 mod thumbs;
 mod timeline;
 mod transport;
+mod widgets;
 
 pub use actions::Action;
 pub use app::start;

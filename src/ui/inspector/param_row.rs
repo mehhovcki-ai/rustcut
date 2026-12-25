@@ -1,6 +1,6 @@
 use super::Sel;
 use crate::model::*;
-use crate::ui::media_bin::elide;
+use crate::ui::widgets::elide;
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Popup, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 
@@ -334,7 +334,7 @@ const EASES: [(Ease, &str); 5] =
 /// a small graph of the ease, drawn from the real thing
 fn curve(paint: &Painter, rect: Rect, ease: Ease, color: Color32) {
     let r = Rect::from_center_size(rect.center(), vec2(9.0, 9.0));
-    let a = Anim { v: 0.0, keys: vec![Key { t: 0, v: 0.0, ease }, Key { t: 9, v: 1.0, ease }] };
+    let a = Anim { keys: vec![Key { t: 0, v: 0.0, ease }, Key { t: 9, v: 1.0, ease }], ..Default::default() };
     let points = (0..=9).map(|t| pos2(r.left() + t as f32, r.bottom() - a.at(t as f64) * r.height())).collect();
     paint.line(points, Stroke::new(1.3, color));
 }
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn removing_the_last_key_keeps_its_value() {
-        let mut a = Anim { v: 1.0, keys: vec![] };
+        let mut a = Anim { v: 1.0, ..Default::default() };
         a.key(0, 0.2);
         a.key(10, 0.7);
         unkey(&mut a, 0);

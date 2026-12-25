@@ -81,8 +81,6 @@ pub struct Editor {
     pub fullscreen: bool,
     pub show_export: bool,
     pub show_settings: bool,
-    /// put the cursor into the text field of the inspector and select everything in it
-    pub focus_text: bool,
     /// messages at the bottom, with the time they came up
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
@@ -125,7 +123,6 @@ impl Editor {
             fullscreen: false,
             show_export: false,
             show_settings: false,
-            focus_text: false,
             toasts: vec![],
             importing: 0,
             tx,

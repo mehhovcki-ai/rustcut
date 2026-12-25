@@ -1,4 +1,4 @@
-use super::{Sel, param_row, section, section_id};
+use super::{Sel, param_row};
 use crate::model::*;
 use crate::ui::{Editor, theme};
 use eframe::egui::text::CCursorRange;
@@ -6,61 +6,60 @@ use eframe::egui::{self, Popup, PopupCloseBehavior, TextEdit, Ui};
 use param_row::{Num, Row};
 use std::sync::Arc;
 
+pub fn fits(_: &Track, c: &Clip, _: Option<&Media>) -> bool {
+    matches!(c.kind, Kind::Text(_))
+}
+
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
-    let Some(sel) = sel.only(|_, c, _| matches!(c.kind, Kind::Text(_))) else { return };
-    if ed.focus_text {
-        ui.data_mut(|d| d.insert_temp(section_id("Text"), false));
+    let Some(sel) = sel.only(fits) else { return };
+    words(ed, ui, &sel);
+    font(ed, ui, &sel);
+
+    let size = Num { min: 4.0, max: 2000.0, slide: (10.0, 500.0), log: true, step: 0.5, decimals: 1, unit: "" };
+    if let Some(v) = param_row::plain(ui, "Size", number(&sel, |s| s.size), &size, 96.0) {
+        style(ed, &sel, |s| s.size = v as f32);
     }
-    section(ui, "Text", |ui| {
-        words(ed, ui, &sel);
-        font(ed, ui, &sel);
+    let mut row = Row::new(ui, "Colour");
+    if let Some(c) = row.color(row.wide(), look(&sel, |s| s.color).0) {
+        style(ed, &sel, |s| s.color = c);
+    }
+    let ((bold, b_mixed), (italic, i_mixed)) = (look(&sel, |s| s.bold), look(&sel, |s| s.italic));
+    let mut row = Row::new(ui, "Style");
+    match row.choice(row.wide(), &[("Bold", bold && !b_mixed), ("Italic", italic && !i_mixed)]) {
+        Some(0) => style(ed, &sel, |s| s.bold = !bold),
+        Some(_) => style(ed, &sel, |s| s.italic = !italic),
+        None => {}
+    }
+    let (align, mixed) = look(&sel, |s| s.align.clamp(-1, 1));
+    let mut row = Row::new(ui, "Align");
+    let on = |a: i8| a == align && !mixed;
+    if let Some(i) = row.choice(row.wide(), &[("Left", on(-1)), ("Middle", on(0)), ("Right", on(1))]) {
+        style(ed, &sel, |s| s.align = i as i8 - 1);
+    }
 
-        let size = Num { min: 4.0, max: 2000.0, slide: (10.0, 500.0), log: true, step: 0.5, decimals: 1, unit: "" };
-        if let Some(v) = param_row::plain(ui, "Size", number(&sel, |s| s.size), &size, 96.0) {
-            style(ed, &sel, |s| s.size = v as f32);
-        }
-        let mut row = Row::new(ui, "Colour");
-        if let Some(c) = row.color(row.wide(), look(&sel, |s| s.color).0) {
-            style(ed, &sel, |s| s.color = c);
-        }
-        let ((bold, b_mixed), (italic, i_mixed)) = (look(&sel, |s| s.bold), look(&sel, |s| s.italic));
-        let mut row = Row::new(ui, "Style");
-        match row.choice(row.wide(), &[("Bold", bold && !b_mixed), ("Italic", italic && !i_mixed)]) {
-            Some(0) => style(ed, &sel, |s| s.bold = !bold),
-            Some(_) => style(ed, &sel, |s| s.italic = !italic),
-            None => {}
-        }
-        let (align, mixed) = look(&sel, |s| s.align.clamp(-1, 1));
-        let mut row = Row::new(ui, "Align");
-        let on = |a: i8| a == align && !mixed;
-        if let Some(i) = row.choice(row.wide(), &[("Left", on(-1)), ("Middle", on(0)), ("Right", on(1))]) {
-            style(ed, &sel, |s| s.align = i as i8 - 1);
-        }
-
-        let thick = |max: f64, slide: f64| Num { min: 0.0, max, slide: (0.0, slide), log: false, step: 0.1, decimals: 1, unit: "" };
-        let mut row = Row::new(ui, "Outline");
-        let new = row.slider(number(&sel, |s| s.outline), &thick(40.0, 20.0));
-        let reset = row.name.clone().on_hover_text("Double click to reset").double_clicked();
-        if let Some(v) = if reset { Some(0.0) } else { new } {
-            style(ed, &sel, |s| s.outline = v as f32);
-        }
-        if let Some(c) = row.color(row.keys, look(&sel, |s| s.outline_color).0) {
-            style(ed, &sel, |s| s.outline_color = c);
-        }
-        if let Some(v) = param_row::plain(ui, "Shadow", number(&sel, |s| s.shadow), &thick(100.0, 40.0), 0.0) {
-            style(ed, &sel, |s| s.shadow = v as f32);
-        }
-        let (back, _) = look(&sel, |s| s.back);
-        let mut row = Row::new(ui, "Background");
-        if let Some(on) = row.switch(look(&sel, |s| s.back.is_some())) {
-            style(ed, &sel, |s| s.back = on.then(|| s.back.unwrap_or([0, 0, 0, 160])));
-        }
-        if let Some(back) = back
-            && let Some(c) = row.color(row.keys, back)
-        {
-            style(ed, &sel, |s| s.back = Some(c));
-        }
-    });
+    let thick = |max: f64, slide: f64| Num { min: 0.0, max, slide: (0.0, slide), log: false, step: 0.1, decimals: 1, unit: "" };
+    let mut row = Row::new(ui, "Outline");
+    let new = row.slider(number(&sel, |s| s.outline), &thick(40.0, 20.0));
+    let reset = row.name.clone().on_hover_text("Double click to reset").double_clicked();
+    if let Some(v) = if reset { Some(0.0) } else { new } {
+        style(ed, &sel, |s| s.outline = v as f32);
+    }
+    if let Some(c) = row.color(row.keys, look(&sel, |s| s.outline_color).0) {
+        style(ed, &sel, |s| s.outline_color = c);
+    }
+    if let Some(v) = param_row::plain(ui, "Shadow", number(&sel, |s| s.shadow), &thick(100.0, 40.0), 0.0) {
+        style(ed, &sel, |s| s.shadow = v as f32);
+    }
+    let (back, _) = look(&sel, |s| s.back);
+    let mut row = Row::new(ui, "Background");
+    if let Some(on) = row.switch(look(&sel, |s| s.back.is_some())) {
+        style(ed, &sel, |s| s.back = on.then(|| s.back.unwrap_or([0, 0, 0, 160])));
+    }
+    if let Some(back) = back
+        && let Some(c) = row.color(row.keys, back)
+    {
+        style(ed, &sel, |s| s.back = Some(c));
+    }
 }
 
 fn look<T: PartialEq>(sel: &Sel, get: impl Fn(&TextStyle) -> T) -> (T, bool) {

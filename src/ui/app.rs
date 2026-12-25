@@ -2,7 +2,7 @@ use crate::media::HWACCEL;
 use crate::model::Project;
 use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
-use crate::ui::{Action, Drop, Editor, export, inspector, keys, media_bin, preview, settings, theme, timeline, transport};
+use crate::ui::{Action, Drop, Editor, export, inspector, keys, library, preview, settings, theme, timeline, transport};
 use eframe::egui::{self, Align2, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
 use std::path::PathBuf;
@@ -76,11 +76,11 @@ impl eframe::App for App {
                 .default_size(320.0)
                 .size_range(140.0..=700.0)
                 .show(ui, |ui| timeline::show(ed, ui));
-            egui::Panel::left("bin").resizable(true).default_size(270.0).size_range(180.0..=520.0).show(ui, |ui| media_bin::show(ed, ui));
+            egui::Panel::left("library").resizable(true).default_size(290.0).size_range(230.0..=520.0).show(ui, |ui| library::show(ed, ui));
             egui::Panel::right("inspector")
                 .resizable(true)
-                .default_size(310.0)
-                .size_range(240.0..=520.0)
+                .default_size(320.0)
+                .size_range(280.0..=520.0)
                 .show(ui, |ui| inspector::show(ed, ui));
             egui::CentralPanel::no_frame().show(ui, |ui| {
                 egui::Panel::bottom("transport").show(ui, |ui| transport::show(ed, ui));

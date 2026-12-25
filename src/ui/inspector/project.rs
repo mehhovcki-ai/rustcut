@@ -1,6 +1,6 @@
-use super::{param_row, section};
+use super::{more, param_row};
 use crate::model::*;
-use crate::ui::media_bin::{clock, elide};
+use crate::ui::widgets::{clock, elide};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, FontId, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2};
 use param_row::{Num, Row};
@@ -10,50 +10,61 @@ const CANVAS: [(&str, u32, u32); 5] =
 
 /// Shown while nothing is selected.
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
     elide(ui.painter(), rect.left_center(), rect.width(), "Project", 14.0, theme::TEXT);
-    section(ui, "Canvas", |ui| canvas(ed, ui));
-    section(ui, "Markers", |ui| markers(ed, ui));
+    let old = (ed.p.w, ed.p.h);
+    let mut new = shapes(ui, old).unwrap_or(old);
+    ui.add_space(4.0);
+    rate(ed, ui);
+    let mut row = Row::new(ui, "Length");
+    row.text(row.all(), &clock(ed.p.fps.secs(ed.p.duration())));
+    more(ui, "Project", |ui| {
+        new = size(ui, old).unwrap_or(new);
+        ui.add_space(4.0);
+        markers(ed, ui);
+    });
+    if new != old {
+        let p = ed.edit();
+        (p.w, p.h) = new;
+    }
 }
 
-fn canvas(ed: &mut Editor, ui: &mut Ui) {
-    let (w, h) = (ed.p.w, ed.p.h);
-    let mut new = (w, h);
-    for (name, pw, ph) in CANVAS {
-        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
-        let on = (pw, ph) == (w, h);
+fn shapes(ui: &mut Ui, now: (u32, u32)) -> Option<(u32, u32)> {
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
+    let w = (area.width() + 4.0) / CANVAS.len() as f32;
+    let mut new = None;
+    for (i, (name, pw, ph)) in CANVAS.into_iter().enumerate() {
+        let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - 4.0, area.height()));
+        let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+        // any size of the same shape counts
+        let on = pw * now.1 == ph * now.0 || (pw, ph) == now;
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
-        if on || r.hovered() {
-            ui.painter().rect_filled(rect, 3.0, if on { theme::LINE } else { theme::RAISED });
-        }
-        let color = if on { theme::TEXT } else { theme::DIM };
-        let k = 13.0 / pw.max(ph) as f32;
-        let shape = Rect::from_center_size(rect.left_center() + vec2(14.0, 0.0), vec2(pw as f32 * k, ph as f32 * k));
-        ui.painter().rect_stroke(shape, 1.0, Stroke::new(1.2, color), StrokeKind::Middle);
-        let text = |x: f32, s: String, c| ui.painter().text(rect.left_center() + vec2(x, 0.0), Align2::LEFT_CENTER, s, FontId::proportional(12.0), c);
-        text(30.0, name.into(), theme::TEXT);
-        text(76.0, format!("{pw} x {ph}"), color);
-        if r.clicked() {
-            new = (pw, ph);
+        ui.painter().rect_filled(rect, 3.0, if on { theme::LINE } else { theme::BACK });
+        let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
+        let k = 28.0 / pw.max(ph) as f32;
+        let shape = Rect::from_center_size(rect.center() - vec2(0.0, 9.0), vec2(pw as f32 * k, ph as f32 * k));
+        ui.painter().rect_stroke(shape, 2.0, Stroke::new(1.3, color), StrokeKind::Middle);
+        ui.painter().text(rect.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_CENTER, name, FontId::proportional(11.5), color);
+        if r.on_hover_text(format!("{pw} x {ph}")).clicked() {
+            new = Some((pw, ph));
         }
     }
+    new
+}
+
+fn size(ui: &mut Ui, (w, h): (u32, u32)) -> Option<(u32, u32)> {
     let n = Num { min: 16.0, max: 7680.0, slide: (0.0, 0.0), log: false, step: 2.0, decimals: 0, unit: "" };
     let mut row = Row::new(ui, "Size");
     let area = row.wide();
     let half = vec2((area.width() - 6.0) / 2.0, area.height());
     // encoders want even numbers
     let even = |v: f64| v as u32 / 2 * 2;
-    if let Some(v) = row.number(Rect::from_min_size(area.min, half), "W  ", (w as f64, false), &n) {
-        new.0 = even(v);
-    }
-    if let Some(v) = row.number(Rect::from_min_size(area.min + vec2(half.x + 6.0, 0.0), half), "H  ", (h as f64, false), &n) {
-        new.1 = even(v);
-    }
-    if new != (w, h) {
-        let p = ed.edit();
-        (p.w, p.h) = new;
-    }
+    let wide = row.number(Rect::from_min_size(area.min, half), "W  ", (w as f64, false), &n);
+    let high = row.number(Rect::from_min_size(area.min + vec2(half.x + 6.0, 0.0), half), "H  ", (h as f64, false), &n);
+    (wide.is_some() || high.is_some()).then(|| (wide.map_or(w, even), high.map_or(h, even)))
+}
 
+fn rate(ed: &mut Editor, ui: &mut Ui) {
     let mut row = Row::new(ui, "Frame rate");
     let area = row.wide();
     let name = |f: Fps| if f.den == 1 { f.num.to_string() } else { format!("{:.3}", f.f64()) };
@@ -72,8 +83,6 @@ fn canvas(ed: &mut Editor, ui: &mut Ui) {
         // stay at the same moment
         ed.seek((head as f64 * pick.f64() / old.f64()).round() as i64);
     }
-    let mut row = Row::new(ui, "Length");
-    row.text(row.all(), &clock(ed.p.fps.secs(ed.p.duration())));
 }
 
 fn markers(ed: &mut Editor, ui: &mut Ui) {

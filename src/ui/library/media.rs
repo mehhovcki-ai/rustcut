@@ -1,10 +1,10 @@
 use crate::model::*;
+use crate::ui::widgets::{clock, elide, ghost, grid, plus, raised};
 use crate::ui::{Action, Ask, Editor, theme};
-use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    self, Align2, Color32, FontId, Modal, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2,
+    self, Align2, Color32, FontId, Modal, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2,
 };
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -67,15 +67,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = egui::Id::unique("media bin");
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     view.check(ed);
-    let all = ui.max_rect();
-    ui.add_space(6.0);
-    tools(ed, ui, &mut view);
-    ui.add_space(4.0);
-
     let run = if ed.p.media.is_empty() {
         empty(ed, ui);
         None
     } else {
+        tools(ed, ui, &mut view);
+        ui.add_space(4.0);
         items(ed, ui, &view)
     };
     match run {
@@ -88,9 +85,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
     details(ed, &mut view);
     confirm(ed, &mut view);
-    if ui.input(|i| !i.raw.hovered_files.is_empty()) {
-        ui.painter().rect_stroke(all, 3.0, Stroke::new(2.0, theme::TEXT), StrokeKind::Inside);
-    }
     ui.data_mut(|d| d.insert_temp(id, view));
 }
 
@@ -127,21 +121,25 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
     });
 }
 
+/// the whole empty area is the button
 fn empty(ed: &mut Editor, ui: &mut Ui) {
-    let area = ui.available_rect_before_wrap().shrink2(vec2(0.0, 4.0));
+    let area = ui.available_rect_before_wrap().shrink2(vec2(0.0, 6.0));
+    let r = ui.allocate_rect(area, Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Import"));
+    let line = if r.hovered() { theme::DIM } else { theme::LINE };
     let frame = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom(), area.left_top()];
-    ui.painter().extend(egui::Shape::dashed_line(&frame, Stroke::new(1.0, theme::LINE), 5.0, 4.0));
-    ui.add_space((area.height() / 2.0 - 34.0).max(8.0));
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new("Drop files here").size(15.0));
-        ui.label(RichText::new("Video, sound and pictures").size(12.0).color(theme::DIM));
-        ui.add_space(4.0);
-        if ed.importing > 0 {
-            ui.spinner();
-        } else if ui.button("Choose files").clicked() {
-            ed.act(Action::Import);
-        }
-    });
+    ui.painter().extend(egui::Shape::dashed_line(&frame, Stroke::new(1.0, line), 5.0, 4.0));
+    let c = area.center() - vec2(0.0, 24.0);
+    if ed.importing > 0 {
+        ui.put(Rect::from_center_size(c, vec2(24.0, 24.0)), egui::Spinner::new());
+    } else {
+        plus(ui.painter(), c, 9.0, theme::TEXT);
+    }
+    ui.painter().text(c + vec2(0.0, 32.0), Align2::CENTER_CENTER, "Drop files here or click", FontId::proportional(14.0), theme::TEXT);
+    ui.painter().text(c + vec2(0.0, 52.0), Align2::CENTER_CENTER, "Video, sound and pictures", FontId::proportional(12.0), theme::DIM);
+    if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        ed.act(Action::Import);
+    }
 }
 
 fn items(ed: &Editor, ui: &mut Ui, view: &View) -> Option<Do> {
@@ -158,21 +156,16 @@ fn items(ed: &Editor, ui: &mut Ui, view: &View) -> Option<Do> {
     }
     let missing = view.missing.lock().unwrap();
     let mut run = None;
-    let wide = ui.available_width() - 4.0;
-    let gap = 8.0;
-    let columns = if view.list { 1 } else { ((wide + gap) / (104.0 + gap)).floor().max(1.0) as usize };
-    let w = ((wide + gap) / columns as f32 - gap).floor();
-    let h = if view.list { 28.0 } else { (w * 9.0 / 16.0).round() + 34.0 };
-    ui.spacing_mut().item_spacing.y = if view.list { 1.0 } else { 6.0 };
-    egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, h, files.len().div_ceil(columns), |ui, rows| {
-        for row in rows {
-            let (line, _) = ui.allocate_exact_size(vec2(wide, h), Sense::hover());
-            for (i, m) in files.iter().skip(row * columns).take(columns).enumerate() {
-                let rect = Rect::from_min_size(line.min + vec2((w + gap) * i as f32, 0.0), vec2(w, h));
-                run = item(ed, ui, m, missing.contains(&m.path), view.list, rect).or(run);
-            }
-        }
-    });
+    let mut add = |ui: &mut Ui, i: usize, rect: Rect| {
+        let m: &Media = files[i];
+        run = item(ed, ui, m, missing.contains(&m.path), view.list, rect).or(run);
+    };
+    if view.list {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        grid(ui, files.len(), f32::INFINITY, |_| 28.0, &mut add);
+    } else {
+        grid(ui, files.len(), 104.0, |w| (w * 9.0 / 16.0).round() + 34.0, &mut add);
+    }
     run
 }
 
@@ -248,7 +241,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     if r.dragged()
         && let Some(p) = ui.ctx().pointer_latest_pos()
     {
-        ghost(ed, ui.ctx(), m, p);
+        ghost(ui.ctx(), p, &m.name, |paint, r| picture(ed, paint, r, m, None));
     }
     if r.double_clicked() {
         run = Some(if missing { Do::Find(m.id) } else { Do::Add(m.id) });
@@ -267,20 +260,6 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         }
     });
     run
-}
-
-fn raised(ui: &Ui, paint: &Painter, rect: Rect, id: egui::Id, text: &str) -> Response {
-    let r = ui.interact(rect, id, Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
-    paint.rect_filled(rect, 3.0, if r.hovered() { theme::LINE } else { theme::RAISED });
-    if text == "+" {
-        let (c, line) = (rect.center(), Stroke::new(1.5, theme::TEXT));
-        paint.line_segment([c - vec2(4.5, 0.0), c + vec2(4.5, 0.0)], line);
-        paint.line_segment([c - vec2(0.0, 4.5), c + vec2(0.0, 4.5)], line);
-    } else {
-        paint.text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(11.5), theme::TEXT);
-    }
-    r
 }
 
 /// what a file looks like, `at` is the place under the mouse from 0 to 1
@@ -321,23 +300,31 @@ fn wave(ed: &Editor, paint: &Painter, rect: Rect, m: &Media) {
     }
 }
 
-fn ghost(ed: &Editor, ctx: &egui::Context, m: &Media, at: Pos2) {
-    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged media"));
-    let paint = ctx.layer_painter(layer);
-    let rect = Rect::from_min_size(at + vec2(12.0, 10.0), vec2(96.0, 72.0));
-    paint.rect_filled(rect.expand(3.0), 4.0, theme::RAISED);
-    picture(ed, &paint, Rect::from_min_size(rect.min, vec2(96.0, 54.0)), m, None);
-    elide(&paint, pos2(rect.left() + 2.0, rect.bottom() - 8.0), 92.0, &m.name, 11.0, theme::TEXT);
+fn add(ed: &mut Editor, media: Id) {
+    let (head, sel) = (ed.head(), ed.sel.clone());
+    let p = ed.edit();
+    let Some((kind, mut c)) = p.clip_from(media, head) else { return };
+    let (id, main) = (c.id, p.of_kind(TrackKind::Video).first().copied());
+    match main.filter(|&t| kind == TrackKind::Video && p.magnetic && !p.tracks[t].lock) {
+        // the clips of the main track make room, one more on top would hide them
+        Some(t) => {
+            c.start = gap(&p.tracks[t], head, &sel);
+            let start = c.start;
+            ed.edit().insert(t, c);
+            ed.seek(start);
+        }
+        None => p.place(kind, c),
+    }
+    ed.sel = [id].into();
 }
 
-fn add(ed: &mut Editor, media: Id) {
-    let head = ed.head();
-    let p = ed.edit();
-    if let Some((kind, c)) = p.clip_from(media, head) {
-        let id = c.id;
-        p.place(kind, c);
-        ed.sel = [id].into();
+/// The cut of the main track closest to the playhead. Right after the selected clip when the
+/// playhead is on it, so files added one after the other end up in that order.
+fn gap(main: &Track, head: i64, sel: &BTreeSet<Id>) -> i64 {
+    if let Some(c) = main.at(head).map(|i| &main.clips[i]).filter(|c| sel.contains(&c.id)) {
+        return c.end();
     }
+    main.clips.iter().flat_map(|c| [c.start, c.end()]).min_by_key(|t| (t - head).abs()).unwrap_or(0)
 }
 
 fn uses(p: &Project, media: Id) -> usize {
@@ -432,21 +419,6 @@ fn length(m: &Media) -> f64 {
     if m.still { 0.0 } else { m.dur }
 }
 
-/// 1:02:03, without the hours when there are none
-pub(super) fn clock(secs: f64) -> String {
-    let s = secs as i64;
-    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
-}
-
-/// one line of text that ends in dots when it does not fit
-pub(super) fn elide(paint: &Painter, left_center: Pos2, width: f32, text: &str, size: f32, color: Color32) {
-    let mut job = LayoutJob::simple_singleline(text.into(), FontId::proportional(size), color);
-    job.wrap = TextWrapping::truncate_at_width(width.max(1.0));
-    let galley = paint.layout_job(job);
-    paint.galley(left_center - vec2(0.0, galley.size().y / 2.0), galley, color);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -469,7 +441,16 @@ mod tests {
     }
 
     #[test]
-    fn clock_shows_hours_only_when_needed() {
-        assert_eq!([clock(5.9), clock(65.0), clock(3723.0)], ["0:05", "1:05", "1:02:03"]);
+    fn added_files_line_up_on_the_main_track() {
+        let mut p = Project::default();
+        let mut sel = BTreeSet::new();
+        for (id, start, len) in [(1, 0, 100), (2, 100, 50)] {
+            p.tracks[0].clips.push(Clip::new(id, Kind::Media(1), start, len));
+        }
+        assert_eq!([10, 60, 120, 900].map(|head| gap(&p.tracks[0], head, &sel)), [0, 100, 100, 150]);
+        sel.insert(1);
+        assert_eq!(gap(&p.tracks[0], 0, &sel), 100);
+        p.tracks[0].clips.clear();
+        assert_eq!(gap(&p.tracks[0], 70, &sel), 0);
     }
 }
