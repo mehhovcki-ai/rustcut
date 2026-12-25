@@ -73,18 +73,18 @@ fn split_keeps_the_picture() {
 #[test]
 fn moving() {
     let (mut p, id) = setup();
-    p.move_clips(&set(&[id[0]]), 100, 0);
+    p.move_clips(&set(&[id[0]]), 100, TrackKind::Video, 0);
     assert_eq!(p.clip(id[0]).unwrap().start, 0, "no room nearby, goes back");
-    p.move_clips(&set(&[id[0]]), 200, 0);
+    p.move_clips(&set(&[id[0]]), 200, TrackKind::Video, 0);
     assert_eq!(p.clip(id[0]).unwrap().start, 270);
-    p.move_clips(&set(&[id[1]]), -500, 1);
+    p.move_clips(&set(&[id[1]]), -500, TrackKind::Video, 1);
     let v = p.of_kind(TrackKind::Video);
     assert_eq!((v.len(), p.find(id[1])), (2, Some((v[1], 0))));
     assert_eq!(p.clip(id[1]).unwrap().start, 0);
 
     let (mut p, id) = setup();
     p.magnetic = true;
-    p.move_clips(&set(&[id[0]]), 140, 0);
+    p.move_clips(&set(&[id[0]]), 140, TrackKind::Video, 0);
     assert_eq!(p.tracks[0].clips.iter().map(|c| c.id).collect::<Vec<_>>(), [id[1], id[0], id[2]]);
     assert_eq!(starts(&p), [(0, 90), (90, 90), (180, 90)]);
     p.tracks[0].lock = true;
@@ -92,6 +92,27 @@ fn moving() {
     p.delete(&set(&id), true);
     p.trim_end(id[0], 3, true);
     assert_eq!(p, same, "locked tracks do not change");
+}
+
+#[test]
+fn a_block_of_clips_keeps_its_shape() {
+    let (mut p, id) = setup();
+    p.move_clips(&set(&[id[1]]), -90, TrackKind::Video, 1);
+    p.move_clips(&set(&[id[0], id[1]]), 0, TrackKind::Video, -1);
+    assert_eq!((p.find(id[0]).unwrap().0, p.find(id[1]).unwrap().0), (0, 2), "no track below, both stay");
+    p.move_clips(&set(&[id[0], id[1]]), 0, TrackKind::Video, 1);
+    let v = p.of_kind(TrackKind::Video);
+    assert_eq!((v.len(), p.find(id[0]).unwrap().0, p.find(id[1]).unwrap().0), (3, v[1], v[2]));
+}
+
+#[test]
+fn split_takes_the_group_along() {
+    let (mut p, id) = setup();
+    p.detach_audio(id[0]);
+    let right = p.split(id[0], 40).unwrap();
+    assert_eq!(p.tracks[1].clips.iter().map(|c| (c.start, c.len)).collect::<Vec<_>>(), [(0, 40), (40, 50)]);
+    assert_eq!(p.with_groups(&set(&[id[0]])).len(), 2);
+    assert_eq!(p.with_groups(&set(&[right])), set(&[right, p.tracks[1].clips[1].id]));
 }
 
 #[test]
@@ -159,6 +180,53 @@ fn linked_clips_follow_the_main_track() {
     p.trim_end(id[0], 120, true);
     p.follow_main(&before);
     assert_eq!(at(&p), [10, 100, 200]);
+}
+
+#[test]
+fn detached_sound_stays_with_its_picture() {
+    let (mut p, id) = setup();
+    p.magnetic = true;
+    id.iter().for_each(|&i| p.detach_audio(i));
+    let before = p.clone();
+    // the first clip goes behind the second, both sounds have to trade places
+    let group = p.with_groups(&set(&[id[0]]));
+    p.move_clips(&group, 140, TrackKind::Video, 0);
+    p.follow_main(&before);
+    assert_eq!(p.tracks[0].clips.iter().map(|c| c.id).collect::<Vec<_>>(), [id[1], id[0], id[2]]);
+    for c in &p.tracks[0].clips {
+        let a = p.tracks[1].clips.iter().find(|a| a.group == c.group).unwrap();
+        assert_eq!((a.start, a.len), (c.start, c.len));
+    }
+    // up to a new track: the sound keeps its track
+    p.move_clips(&group, 0, TrackKind::Video, 1);
+    assert_eq!((p.of_kind(TrackKind::Video).len(), p.of_kind(TrackKind::Audio).len()), (2, 1));
+}
+
+#[test]
+fn stretching_keeps_the_source_part() {
+    let (mut p, id) = setup();
+    p.clip_mut(id[1]).unwrap().anim(Param::X).key(45, 1.0);
+    p.stretch(id[1], false, 135, false);
+    let c = p.clip(id[1]).unwrap();
+    assert_eq!((c.start, c.len, c.speed, c.src_in, c.params[&Param::X].keys[0].t), (90, 45, 2.0, 2.0, 23));
+    p.stretch(id[1], true, 0, false);
+    assert_eq!((starts(&p)[1], p.clip(id[1]).unwrap().speed), ((90, 45), 2.0), "the clip before is in the way");
+    p.stretch(id[1], false, 9999, true);
+    assert_eq!(starts(&p), [(0, 90), (90, 900), (1035, 90)]);
+    assert!((p.clip(id[1]).unwrap().speed - 0.1).abs() < 1e-9);
+}
+
+#[test]
+fn overlap_becomes_a_dissolve() {
+    let (mut p, id) = setup();
+    p.move_clips(&set(&[id[1]]), -30, TrackKind::Video, 0);
+    assert_eq!(starts(&p), [(0, 60), (60, 90), (180, 90)]);
+    assert_eq!(p.clip(id[1]).unwrap().trans, Some(Trans { kind: TransKind::Dissolve, len: 30 }));
+    // from the other side the moved clip is the one that ends early
+    let (mut p, id) = setup();
+    p.move_clips(&set(&[id[0]]), 20, TrackKind::Video, 0);
+    assert_eq!(starts(&p), [(20, 70), (90, 90), (180, 90)]);
+    assert_eq!(p.clip(id[1]).unwrap().trans.unwrap().len, 20);
 }
 
 #[test]

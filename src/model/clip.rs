@@ -100,6 +100,15 @@ impl Clip {
             m.done += d;
         }
     }
+    /// new length with all keyframes at the same place in the picture
+    pub(super) fn stretch(&mut self, len: i64) {
+        let r = len.max(1) as f64 / self.len as f64;
+        self.len = len.max(1);
+        for a in self.params.values_mut() {
+            a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
+            a.keys.dedup_by_key(|k| k.t);
+        }
+    }
     pub(super) fn set_tail(&mut self, len: i64, fps: Fps) {
         if self.reverse && !self.freeze {
             self.src_in = (self.src_in + fps.secs(self.len - len) * self.speed).max(0.0);
