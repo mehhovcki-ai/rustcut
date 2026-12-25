@@ -10,6 +10,7 @@ mod media;
 mod param;
 mod project;
 mod put;
+mod sound;
 #[cfg(test)]
 pub mod tests;
 mod text_style;
@@ -27,6 +28,7 @@ pub use media::*;
 pub use param::*;
 pub use project::*;
 pub use put::*;
+pub use sound::*;
 pub use text_style::*;
 pub use time::*;
 pub use track::*;

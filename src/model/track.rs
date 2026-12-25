@@ -16,9 +16,46 @@ pub struct Track {
     pub lock: bool,
     pub height: f32,
     pub clips: Vec<Clip>,
+    /// 0 until another track refers to this one, see `Project::track_id`
+    #[serde(default)]
+    pub id: Id,
+    #[serde(default = "one")]
+    pub volume: f32,
+    /// -1 left to 1 right
+    #[serde(default)]
+    pub pan: f32,
+    /// while any track is solo, only those are heard
+    #[serde(default)]
+    pub solo: bool,
+    /// in the order the sound goes through them
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+    #[serde(default)]
+    pub duck: Duck,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 impl Track {
+    pub fn new(kind: TrackKind, name: String) -> Track {
+        Track {
+            kind,
+            name,
+            mute: false,
+            hide: false,
+            lock: false,
+            height: 56.0,
+            clips: vec![],
+            id: 0,
+            volume: 1.0,
+            pan: 0.0,
+            solo: false,
+            effects: vec![],
+            duck: Duck::default(),
+        }
+    }
     pub fn at(&self, frame: i64) -> Option<usize> {
         let i = self.clips.partition_point(|c| c.start <= frame).checked_sub(1)?;
         (frame < self.clips[i].end()).then_some(i)

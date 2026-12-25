@@ -1,7 +1,507 @@
 use super::*;
+use crate::media::ffmpeg;
+use crate::media::tests::dir;
 use crate::model::*;
+use std::f32::consts::{FRAC_PI_2, TAU};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
+
+/// a project made of sounds that are computed, in a folder that goes away again
+struct Studio {
+    dir: PathBuf,
+    p: Project,
+    bank: Bank,
+}
+
+impl Drop for Studio {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Studio {
+    fn new(name: &str) -> Studio {
+        let mut p = Project { tracks: vec![], magnetic: false, ..Default::default() };
+        p.master.limiter = false;
+        Studio { dir: dir(name), p, bank: Bank::default() }
+    }
+    /// a sound file, `wave` gets the number of the sample
+    fn media(&mut self, secs: f32, wave: impl Fn(f32) -> f32) -> Id {
+        let n = (secs * SR as f32) as usize;
+        let data: Vec<[i16; 2]> = (0..n).map(|i| [(wave(i as f32) * 32767.0).round() as i16; 2]).collect();
+        let id = self.p.id();
+        let path = self.dir.join(format!("{id}.wav"));
+        let size = (n * 4) as u32;
+        let mut f = [b"RIFF", &(size + 36).to_le_bytes()[..], b"WAVEfmt ", &16u32.to_le_bytes(), &[1, 0, 2, 0]].concat();
+        f.extend([48000u32.to_le_bytes(), 192000u32.to_le_bytes(), [4, 0, 16, 0], *b"data", size.to_le_bytes()].concat());
+        f.extend_from_slice(bytemuck::cast_slice(&data));
+        std::fs::write(&path, f).unwrap();
+        self.p.media.push(Media { id, ..crate::media::probe(&path).unwrap() });
+        id
+    }
+    fn clip(&mut self, track: usize, media: Id, start: i64, len: i64, src: i64) -> &mut Clip {
+        while self.p.tracks.len() <= track {
+            self.p.add_track(TrackKind::Audio);
+        }
+        let id = self.p.id();
+        let c = Clip { src_in: self.p.fps.secs(src), ..Clip::new(id, Kind::Media(media), start, len) };
+        let clips = &mut self.p.tracks[track].clips;
+        clips.push(c);
+        clips.last_mut().unwrap()
+    }
+    fn tone(&mut self, track: usize, freq: f32, level: f32) {
+        let m = self.media(4.0, |i| level * (TAU * freq * i / SR as f32).sin());
+        self.clip(track, m, 0, 120, 0);
+    }
+    fn mix(&self, from: i64, n: usize, block: usize) -> Vec<Frame> {
+        self.bank.wait_all(&self.p, &AtomicBool::new(false)).unwrap();
+        let mut out = vec![[0f32; 2]; n];
+        let mut m = Mixer::new(None);
+        for (i, b) in out.chunks_mut(block).enumerate() {
+            assert!(m.mix(&self.p, &self.bank, from + (i * block) as i64, 1, b));
+        }
+        out
+    }
+    /// how loud half a second in the middle is, left and right
+    fn level(&self) -> [f32; 2] {
+        rms(&self.mix(SR, SR as usize / 2, 1000))
+    }
+}
+
+fn rms(v: &[Frame]) -> [f32; 2] {
+    [0, 1].map(|c| (v.iter().map(|x| (x[c] as f64).powi(2)).sum::<f64>() / v.len() as f64).sqrt() as f32)
+}
+fn near(a: f32, b: f32, by: f32) {
+    assert!((a - b).abs() <= by, "{a} should be {b}");
+}
+/// the largest step from one sample to the next
+fn jump(v: &[Frame]) -> f32 {
+    v.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max)
+}
+/// repeatable noise, -1..1
+fn noise(i: f32) -> f32 {
+    let x = (i as u32).wrapping_mul(2654435761).rotate_left(13).wrapping_mul(2246822519);
+    ((x ^ (x >> 15)) % 20001) as f32 / 10000.0 - 1.0
+}
+fn effect(fx: Fx) -> Effect {
+    Effect { off: false, fx }
+}
+
+#[test]
+fn faders_and_pan() {
+    let mut s = Studio::new("faders");
+    s.tone(0, 1000.0, 0.5);
+    let plain = s.level();
+    near(plain[0], 0.5 / 2f32.sqrt(), 1e-3);
+    // nothing in the way changes nothing, and the limiter does not delay the sound
+    s.p.master.limiter = true;
+    let out = s.mix(0, 48000, 777);
+    for (i, v) in out.iter().enumerate().skip(200) {
+        near(v[0], 0.5 * (TAU * 1000.0 * i as f32 / SR as f32).sin(), 1e-3);
+    }
+    s.p.master.limiter = false;
+    s.p.tracks[0].volume = from_db(-6.0);
+    s.p.master.volume = from_db(3.0);
+    near(to_db(s.level()[0] / plain[0]), -3.0, 0.01);
+    (s.p.tracks[0].volume, s.p.master.volume) = (1.0, 1.0);
+    // the power of both sides together stays the same
+    for (pan, l, r) in [(-1.0, 3.01, -200.0), (-0.5, 2.323, -5.333), (0.0, 0.0, 0.0), (1.0, -200.0, 3.01)] {
+        s.p.tracks[0].pan = pan;
+        let v = s.level().map(|v| v / plain[0]);
+        near(v[0] * v[0] + v[1] * v[1], 2.0, 0.01);
+        near(to_db(v[0]), l, 0.01);
+        near(to_db(v[1]), r, 0.01);
+    }
+}
+
+#[test]
+fn solo_and_mute() {
+    let mut s = Studio::new("solo");
+    for (t, f) in [500.0, 1000.0, 2000.0].into_iter().enumerate() {
+        s.tone(t, f, 0.1 * (1 << t) as f32);
+    }
+    let alone = |k: usize| 0.1 * (1 << k) as f32 / 2f32.sqrt();
+    let all = |s: &Studio, on: [bool; 3]| {
+        let power: f32 = (0..3).filter(|k| on[*k]).map(|k| alone(k).powi(2)).sum();
+        near(s.level()[0], power.sqrt(), 1e-3);
+    };
+    all(&s, [true, true, true]);
+    s.p.tracks[1].mute = true;
+    all(&s, [true, false, true]);
+    s.p.tracks[0].solo = true;
+    all(&s, [true, false, false]);
+    s.p.tracks[1].solo = true; // muted wins
+    all(&s, [true, false, false]);
+    s.p.tracks[1].mute = false;
+    all(&s, [true, true, false]);
+}
+
+/// a bit of everything
+fn busy(name: &str) -> Studio {
+    let mut s = Studio::new(name);
+    let voice = s.media(4.0, |i| if (i / 9000.0) as i32 % 3 == 0 { 0.0 } else { 0.6 * (i * 0.031).sin() + 0.2 * noise(i) });
+    let music = s.media(4.0, |i| 0.8 * (i * 0.009).sin() + 0.15 * noise(i + 7.0));
+    s.clip(0, voice, 3, 50, 5).fade_in = 10;
+    s.clip(0, voice, 53, 40, 60).trans = Some(Trans { kind: TransKind::Black, len: 9 });
+    s.clip(1, music, 0, 100, 0);
+    s.clip(2, music, 20, 30, 11).reverse = true;
+    s.p.tracks[0].effects = Fx::all().map(effect).to_vec();
+    s.p.tracks[0].effects[5].off = true;
+    s.p.tracks[1].effects = preset("Voice warm");
+    s.p.tracks[2].effects = preset("Hall");
+    s.p.tracks[2].pan = 0.3;
+    let id = s.p.track_id(0);
+    s.p.tracks[1].duck.by = vec![id];
+    s.p.master.limiter = true;
+    s
+}
+
+#[test]
+fn block_size_changes_nothing() {
+    let s = busy("blocks");
+    let n = 3 * SR as usize;
+    let one = s.mix(0, n, n);
+    assert!(peak(&one) > 0.3);
+    for block in [100, 1024, 48000] {
+        assert!(s.mix(0, n, block) == one, "{block}");
+    }
+}
+
+#[test]
+fn limiter_keeps_the_ceiling() {
+    let mut s = busy("limiter");
+    s.tone(3, 11990.0, 0.9); // peaks between the samples
+    for t in &mut s.p.tracks {
+        t.volume = LOUDEST;
+    }
+    let n = 3 * SR as usize;
+    s.p.master.limiter = false;
+    assert!(peak(&s.mix(0, n, 4096)) > 3.0);
+    s.p.master.limiter = true;
+    for ceiling in [-1.0, -6.0] {
+        s.p.master.ceiling = ceiling;
+        let out = s.mix(0, n, 4096);
+        assert!(peak(&out) <= from_db(ceiling) * 1.00001, "{}", to_db(peak(&out)));
+        let mut g = Gauge::default();
+        g.push(&out);
+        let top = g.read().peak;
+        assert!(top < ceiling + 0.3 && top > ceiling - 1.0, "true peak {top}");
+    }
+}
+
+/// dB an effect makes of a tone
+fn through(e: &Effect, freq: f32, level: f32) -> f32 {
+    let mut s = Stage::new(e);
+    let mut out = vec![];
+    for n in 0..200 {
+        let mut b: Chunk = std::array::from_fn(|i| [level * (TAU * freq * (n * CHUNK + i) as f32 / SR as f32).sin(); 2]);
+        s.run(e, &mut b);
+        if n >= 100 {
+            out.extend(b);
+        }
+    }
+    to_db(rms(&out)[1] * 2f32.sqrt() / level)
+}
+
+#[test]
+fn equaliser_follows_theory() {
+    let only = |i: usize, freq: f32, gain: f32, q: f32| {
+        let mut e = Eq::default();
+        e.bands[i] = Band { on: true, freq, gain, q };
+        e
+    };
+    let flat = std::f32::consts::FRAC_1_SQRT_2;
+    // band, its settings, then dB at some frequencies: half the gain at the corner of a shelf,
+    // -3 dB at the corner of a cut and 12 dB less per octave
+    let cases: [(Eq, &[(f32, f32)]); 6] = [
+        (only(0, 200.0, 0.0, flat), &[(200.0, -3.01), (100.0, -12.3), (50.0, -24.1), (2000.0, 0.0)]),
+        (only(1, 200.0, 8.0, flat), &[(200.0, 4.0), (20.0, 8.0), (4000.0, 0.0)]),
+        (only(2, 1000.0, 9.0, 1.0), &[(1000.0, 9.0), (30.0, 0.0), (15000.0, 0.0)]),
+        (only(3, 3000.0, -12.0, 3.0), &[(3000.0, -12.0), (100.0, 0.0)]),
+        (only(4, 5000.0, -6.0, flat), &[(5000.0, -3.0), (200.0, 0.0), (20000.0, -6.0)]),
+        (only(5, 1000.0, 0.0, flat), &[(1000.0, -3.01), (2000.0, -12.4), (100.0, 0.0)]),
+    ];
+    for (e, points) in cases {
+        for &(f, db) in points {
+            near(eq_db(&e, f), db, 0.15);
+            near(through(&effect(Fx::Eq(e)), f, 0.25), db, 0.15);
+        }
+    }
+    // the drawn curve is the sound, also with everything on
+    let Fx::Eq(e) = preset("Phone")[0].fx else { panic!() };
+    for f in [100.0, 700.0, 1700.0, 5000.0] {
+        near(through(&effect(Fx::Eq(e)), f, 0.25), eq_db(&e, f), 0.15);
+    }
+}
+
+#[test]
+fn dynamics() {
+    let c = Compressor { threshold: -20.0, ratio: 4.0, attack: 1.0, release: 300.0, makeup: 3.0 };
+    // a tone at -8 is 12 over, 3 of them stay
+    near(c.cut(-8.0), 9.0, 0.01);
+    near(through(&effect(Fx::Compressor(c)), 1000.0, from_db(-8.0)), 3.0 - 9.0, 0.5);
+    near(through(&effect(Fx::Compressor(c)), 1000.0, from_db(-40.0)), 3.0, 0.05);
+    let g = effect(Fx::Gate(Gate { threshold: -40.0, floor: -50.0, release: 20.0, ..Default::default() }));
+    near(through(&g, 300.0, from_db(-30.0)), 0.0, 0.05);
+    near(through(&g, 300.0, from_db(-50.0)), -50.0, 0.5);
+    let d = effect(Fx::DeEsser(DeEsser { freq: 6000.0, threshold: -30.0, amount: 10.0 }));
+    near(through(&d, 300.0, 0.5), 0.0, 0.1);
+    near(through(&d, 9000.0, 0.5), -10.0, 1.0);
+    near(through(&d, 9000.0, 0.02), 0.0, 0.05);
+    let mut off = g;
+    off.off = true;
+    assert_eq!(through(&off, 300.0, 0.001), through(&effect(Fx::Eq(Eq::default())), 300.0, 0.001));
+}
+
+#[test]
+fn echoes_come_and_go() {
+    let run = |fx: Fx| {
+        let (e, mut all) = (effect(fx), vec![]);
+        let mut s = Stage::new(&e);
+        for n in 0..1200 {
+            let mut b = [[0f32; 2]; CHUNK];
+            if n < 20 {
+                b = std::array::from_fn(|i| [0.5 * noise(((n * CHUNK + i) / 8) as f32); 2]);
+            }
+            s.run(&e, &mut b);
+            all.extend(b);
+        }
+        all
+    };
+    let at = |v: &[Frame], ms: usize| to_db(rms(&v[ms * 48..(ms + 100) * 48])[0]);
+    // 60 dB in the length it was asked for
+    let r = run(Fx::Reverb(Reverb { decay: 2.0, tone: 16000.0, mix: 1.0, before: 0.0 }));
+    near(at(&r, 1200) - at(&r, 200), -30.0, 5.0);
+    // the first echo and its first repeat
+    let d = run(Fx::Delay(Delay { time: 1000.0, feedback: 0.5, tone: 16000.0, mix: 1.0, sides: false }));
+    assert!(at(&d, 500) < -100.0);
+    near(at(&d, 1000), to_db(0.5 / 3f32.sqrt()), 1.5);
+    near(at(&d, 2000) - at(&d, 1000), -6.0, 1.5);
+}
+
+#[test]
+fn ducking_goes_down_and_comes_back() {
+    let mut s = Studio::new("duck");
+    s.tone(0, 1000.0, 0.2);
+    let voice = s.media(1.0, |i| 0.3 * (i * 0.05).sin());
+    s.clip(1, voice, 45, 30, 0);
+    let id = s.p.track_id(1);
+    s.p.tracks[0].duck = Duck { by: vec![id], amount: -12.0, down: 0.1, up: 0.2 };
+    let out = s.mix(0, 4 * SR as usize, 512);
+    let at = |ms: usize| to_db(rms(&out[ms * 48..(ms + 20) * 48])[0] * 2f32.sqrt() / 0.2);
+    near(at(1000), 0.0, 0.05);
+    near(at(3300), 0.0, 0.05);
+    s.p.tracks[1].volume = 0.02; // too quiet to count
+    let calm = s.mix(0, 4 * SR as usize, 512);
+    near(to_db(rms(&calm[96000..97000])[0] * 2f32.sqrt() / 0.2), 0.0, 0.1);
+    s.p.tracks[1].volume = 1.0;
+    s.p.tracks[1].pan = 1.0; // the voice only right, so the left side shows the ducked track
+    let out = s.mix(0, 4 * SR as usize, 512);
+    near(to_db(rms(&out[96000..97920])[0] * 2f32.sqrt() / 0.2), -12.0, 0.2);
+}
+
+#[test]
+fn no_clicks() {
+    let mut s = Studio::new("clicks");
+    // half a period per second: cut anywhere it is far from zero
+    let m = s.media(4.0, |i| 0.8 * (FRAC_PI_2 + i * 0.0001).sin());
+    s.clip(0, m, 10, 20, 0);
+    s.clip(0, m, 30, 20, 20); // goes on where the one before ends
+    s.clip(0, m, 60, 10, 5);
+    let faded = s.clip(0, m, 80, 20, 0);
+    (faded.fade_in, faded.fade_out) = (5, 5);
+    let out = s.mix(0, 4 * SR as usize, 1024);
+    assert!(peak(&out) > 0.75);
+    assert!(jump(&out) < 0.8 / 100.0, "{}", jump(&out));
+    // no dip where the two touch
+    let seam = 30 * 1600;
+    near(out[seam][0], 0.8 * (FRAC_PI_2 + (20 * 1600) as f32 * 0.0001).sin(), 1e-3);
+    // a clip that is silent does not count as a neighbour
+    s.p.tracks[0].clips[1].muted = true;
+    let out = s.mix(0, 4 * SR as usize, 1024);
+    assert!(jump(&out) < 0.8 / 100.0, "{}", jump(&out));
+
+    // faders, pan, mute and effects while it plays
+    s.p.tracks[0].clips = vec![Clip { len: 110, ..s.p.tracks[0].clips[0].clone() }];
+    s.p.tracks[0].clips[0].start = 0;
+    let mut mixer = Mixer::new(None);
+    let mut out = vec![[0f32; 2]; 3 * SR as usize];
+    for (i, b) in out.chunks_mut(4096).enumerate() {
+        let t = &mut s.p.tracks[0];
+        match i {
+            5 => t.volume = 0.1,
+            10 => t.pan = -1.0,
+            15 => t.mute = true,
+            20 => t.mute = false,
+            23 => t.effects = preset("Voice clear")[1..].to_vec(),
+            26 => t.effects[0].off = true,
+            29 => t.effects.clear(),
+            32 => s.p.master.volume = 0.0,
+            _ => {}
+        }
+        mixer.mix(&s.p, &s.bank, i as i64 * 4096, 1, b);
+    }
+    assert!(jump(&out[200..]) < 0.01, "{}", jump(&out[200..]));
+}
+
+/// what ffmpeg says about the same samples: loudness and true peak
+fn ebur128(dir: &Path, v: &[Frame]) -> (f32, f32) {
+    let f = dir.join("mix.f32");
+    std::fs::write(&f, bytemuck::cast_slice(v)).unwrap();
+    let o = std::process::Command::new(ffmpeg().get_program())
+        .args(["-hide_banner", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i"])
+        .arg(&f)
+        .args(["-af", "ebur128=peak=true", "-f", "null", "-"])
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&o.stderr).into_owned();
+    let sum = &text[text.rfind("Summary:").expect(&text)..];
+    let get = |k: &str| sum.split(k).nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+    (get("I:"), get("Peak:"))
+}
+
+#[test]
+fn loudness_agrees_with_ffmpeg() {
+    let mut s = busy("loudness");
+    let n = 4 * SR as usize;
+    let mut sounds = vec![s.mix(0, n, 4096)];
+    // -23 LUFS by definition: a tone of 1 kHz at -23 dB on both sides
+    sounds.push((0..n).map(|i| [from_db(-23.0) * (TAU * 1000.0 * i as f32 / SR as f32).sin(); 2]).collect());
+    // loud, silent and quiet parts, for the gates
+    let steps = [0.5, 0.0, 0.02, 0.3, 0.001];
+    sounds.push(
+        (0..12 * SR as usize).map(|i| [noise(i as f32) * steps[i / 40000 % 5], (i as f32 * 0.02).sin() * steps[i / 70000 % 5]]).collect(),
+    );
+    for (i, v) in sounds.iter().enumerate() {
+        let mut g = Gauge::default();
+        g.push(v);
+        let (l, (lufs, peak)) = (g.read(), ebur128(&s.dir, v));
+        println!("sound {i}: {:.2} LUFS, ffmpeg {lufs}; true peak {:.2} dB, ffmpeg {peak}", l.lufs, l.peak);
+        near(l.lufs, lufs, 0.3);
+        near(l.peak, peak, 0.5); // the table of the standard allows that much next to 24 kHz
+    }
+    near(ebur128(&s.dir, &sounds[1]).0, -23.0, 0.1);
+
+    // and an export lands on its target without getting over the ceiling
+    s.p.master.match_loudness = true;
+    for target in [-14.0, -23.0] {
+        s.p.master.target = target;
+        let mut m = Mixer::new(None);
+        m.boost = matched(&s.p, &s.bank, (0, n as i64), &AtomicBool::new(false));
+        let mut out = vec![[0f32; 2]; n];
+        m.mix(&s.p, &s.bank, 0, 1, &mut out);
+        let (lufs, _) = ebur128(&s.dir, &out);
+        println!("target {target}: {lufs}, gain {:.1} dB", to_db(m.boost));
+        near(lufs, target, 0.5);
+        assert!(peak(&out) <= from_db(-1.0) * 1.00001);
+    }
+    assert_eq!(Gauge::default().read().lufs, f32::NEG_INFINITY);
+}
+
+#[test]
+fn meters_show_the_moment() {
+    let mut s = Studio::new("meters");
+    s.tone(0, 1000.0, 0.5);
+    let m = s.media(1.0, |i| 0.25 * (i * 0.1).sin());
+    s.clip(1, m, 30, 30, 0);
+    s.p.tracks[1].effects = vec![effect(Fx::Compressor(Compressor { threshold: -30.0, ..Default::default() }))];
+    s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
+    let meters = Arc::new(Meters::default());
+    meters.watch(Some((1, 0)));
+    let mut mixer = Mixer::new(Some(meters.clone()));
+    let mut out = vec![[0f32; 2]; 1024];
+    for i in 0..50 {
+        mixer.mix(&s.p, &s.bank, i * 1024, 1, &mut out);
+    }
+    let at = |lane, ms: i64| meters.read(lane, ms * 48, ms * 48);
+    near(at(1, 500).peak[0], 0.5, 0.01);
+    near(at(2, 900).peak[0], 0.0, 0.0);
+    assert!(at(2, 1040).peak[1] > 0.05 && at(2, 1040).cut > 5.0);
+    near(at(2, 1040).level, 0.25, 0.01);
+    assert!(at(0, 1040).peak[0] > 0.5);
+    mixer.mix(&s.p, &s.bank, 0, 1, &mut out); // a seek forgets what was there
+    near(at(1, 500).peak[0], 0.0, 0.0);
+}
+
+#[test]
+fn old_and_odd_projects() {
+    let mut s = Studio::new("old");
+    s.tone(0, 100.0, 0.5);
+    let file = s.dir.join("p.rustcut");
+    let mut old = serde_json::to_value(&s.p).unwrap();
+    old.as_object_mut().unwrap().remove("master");
+    for t in old["tracks"].as_array_mut().unwrap() {
+        for k in ["id", "volume", "pan", "solo", "effects", "duck"] {
+            t.as_object_mut().unwrap().remove(k).unwrap();
+        }
+    }
+    std::fs::write(&file, old.to_string()).unwrap();
+    let p = Project::load(&file).unwrap();
+    assert_eq!((p.master, p.tracks[0].volume, p.tracks[0].solo), (Master::default(), 1.0, false));
+
+    s.p.tracks[0].effects = Fx::all().map(effect).to_vec();
+    s.p.track_id(0);
+    s.p.save(&file).unwrap();
+    assert!(Project::load(&file).unwrap() == s.p);
+
+    // numbers no slider can make
+    let mut odd = serde_json::to_value(&s.p).unwrap();
+    odd["master"]["volume"] = 1e300.into();
+    let t = &mut odd["tracks"][0];
+    (t["volume"], t["pan"], t["id"]) = ((-5.0).into(), 90.0.into(), 5000.into());
+    t["effects"][0]["fx"]["Eq"]["bands"][2]["q"] = 0.0.into();
+    t["effects"][5]["fx"]["Delay"]["feedback"] = 40.0.into();
+    std::fs::write(&file, odd.to_string()).unwrap();
+    let p = Project::load(&file).unwrap();
+    let t = &p.tracks[0];
+    assert_eq!((p.master.volume, t.volume, t.pan, p.next_id), (LOUDEST, 0.0, 1.0, 5001));
+    let (Fx::Eq(e), Fx::Delay(d)) = (t.effects[0].fx, t.effects[5].fx) else { panic!() };
+    assert_eq!((e.bands[2].q, d.feedback), (0.1, 0.95));
+}
+
+/// `cargo test --release speed -- --nocapture` for the real number
+#[test]
+fn speed_of_twenty_tracks() {
+    let mut s = Studio::new("speed");
+    let m = s.media(11.0, |i| 0.1 * (i * 0.05).sin() + 0.05 * noise(i));
+    for t in 0..20 {
+        s.clip(t, m, 0, 300, t as i64);
+        let all = Fx::all().map(effect);
+        s.p.tracks[t].effects = (0..3).map(|k| all[(t + k) % 6]).collect();
+        s.p.tracks[t].volume = 0.7;
+    }
+    s.p.master.limiter = true;
+    s.mix(0, 1024, 1024);
+    let start = std::time::Instant::now();
+    s.mix(0, 10 * SR as usize, 1024);
+    let factor = 10.0 / start.elapsed().as_secs_f64();
+    println!("20 tracks with 3 effects each: {factor:.0} times faster than real time");
+    assert!(factor > 1.0);
+}
+
+#[test]
+fn backwards_is_one_sound_too() {
+    let mut s = Studio::new("back");
+    s.tone(0, 100.0, 0.5);
+    s.p.tracks[0].effects = vec![effect(Fx::Eq(Eq::default())), effect(Fx::Compressor(Compressor::default())), preset("Voice clear")[0]];
+    s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
+    let run = |block: usize| {
+        let mut m = Mixer::new(None);
+        let mut out = vec![[0f32; 2]; 48000];
+        for (i, b) in out.chunks_mut(block).enumerate() {
+            m.mix(&s.p, &s.bank, 96000 - (i * block) as i64, -1, b);
+        }
+        out
+    };
+    let out = run(1024);
+    // effects start over nowhere, so there is no step between two blocks
+    assert!(jump(&out[1024..]) < 0.01, "{}", jump(&out[1024..]));
+    assert!(peak(&out) > 0.1 && out == run(777));
+}
 
 /// runs with and without a sound card
 #[test]
@@ -33,7 +533,7 @@ fn the_position_follows_the_sound() {
 
 #[test]
 fn double_speed_and_backwards() {
-    use crate::media::tests::{dir, make};
+    use crate::media::tests::make;
     let d = dir("speed");
     let f = d.join("t.wav");
     make(&["-f", "lavfi", "-i", "aevalsrc='t*0.5|-t*0.5':s=48000:d=1", "-c:a", "pcm_s16le"], &f);
@@ -44,7 +544,7 @@ fn double_speed_and_backwards() {
     // the sound is a straight line, so a sample tells its own place
     let (mut wide, mut out) = (vec![], [[0f32; 2]; 100]);
     for (speed, last) in [(1, 24099.0), (2, 24198.5), (-1, 23901.0), (-2, 23801.5)] {
-        mix_at(&p, &bank, 24000, speed, &mut wide, &mut out);
+        mix_at(&mut Mixer::new(None), &p, &bank, 24000, speed, &mut wide, &mut out);
         let place = |v: [f32; 2]| v[0] / 0.5 * 48000.0;
         assert!((place(out[0]) - 24000.0).abs() < 4.0, "{speed}: starts at {}", place(out[0]));
         assert!((place(out[99]) - last).abs() < 4.0, "{speed}: ends at {}", place(out[99]));

@@ -1,4 +1,4 @@
-use crate::audio::{Bank, mix};
+use crate::audio::{Bank, Mixer, matched};
 use crate::export::*;
 use crate::media::{ffmpeg, input};
 use crate::model::*;
@@ -73,8 +73,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
     std::fs::File::create(part).map_err(file_error)?; // find out now, not after an hour of work
 
-    let has_sound =
-        p.tracks.iter().filter(|t| !t.mute).flat_map(|t| &t.clips).any(|c| !c.muted && !c.freeze && p.media_of(c).is_some_and(|m| m.audio));
+    let has_sound = p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
     let picture = !matches!(set.format, Format::Wav | Format::Mp3);
     let wants_sound = !matches!(set.format, Format::Gif | Format::Png);
     if wants_sound && has_sound {
@@ -83,9 +82,11 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(sound).map_err(file_error)?);
         let (mut at, end) = (p.fps.sample(from), p.fps.sample(to));
         let mut block = vec![[0f32; 2]; 48000];
+        let mut mixer = Mixer::new(None);
+        mixer.boost = matched(&p, bank, (at, end), &prog.stop);
         while at < end && !stopped() {
             let n = (end - at).min(48000) as usize;
-            mix(&p, bank, at, &mut block[..n]);
+            mixer.mix(&p, bank, at, 1, &mut block[..n]);
             f.write_all(bytemuck::cast_slice(&block[..n])).map_err(file_error)?;
             at += n as i64;
             if !picture {
