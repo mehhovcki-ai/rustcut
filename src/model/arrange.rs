@@ -37,16 +37,24 @@ impl Project {
         if moving.is_empty() {
             return;
         }
-        let from: Vec<TrackKind> = moving.iter().map(|(t, _)| self.tracks[*t].kind).collect();
-        for ((t, _), kind) in moving.iter_mut().zip(from) {
-            let row = self.of_kind(kind).iter().position(|x| x == t).unwrap_or(0) as i32;
-            let row = (row + dtrack).max(0) as usize;
-            while self.of_kind(kind).len() <= row {
+        // each kind moves as one block, or clips from two tracks could end up on top of each other
+        for kind in [TrackKind::Video, TrackKind::Audio] {
+            let old = self.of_kind(kind);
+            let row = |t: usize| old.iter().position(|&x| x == t).map(|r| r as i32);
+            let used: BTreeSet<i32> = moving.iter().filter_map(|(t, _)| row(*t)).collect();
+            let (Some(low), Some(high)) = (used.first(), used.last()) else { continue };
+            let d = dtrack.max(-low);
+            while (self.of_kind(kind).len() as i32) <= high + d {
                 self.add_track(kind);
             }
-            let to = self.of_kind(kind)[row];
-            if !self.tracks[to].lock {
-                *t = to;
+            let new = self.of_kind(kind);
+            if used.iter().any(|r| self.tracks[new[(r + d) as usize]].lock) {
+                continue;
+            }
+            for (t, _) in &mut moving {
+                if let Some(r) = row(*t) {
+                    *t = new[(r + d) as usize];
+                }
             }
         }
 
@@ -97,7 +105,7 @@ impl Project {
     /// push everything after `clip.start` to the right and drop the clip in
     pub fn insert(&mut self, t: usize, clip: Clip) {
         if let Some(i) = self.tracks[t].at(clip.start) {
-            self.split(self.tracks[t].clips[i].id, clip.start);
+            self.cut(self.tracks[t].clips[i].id, clip.start);
         }
         let track = &mut self.tracks[t];
         track.clips.iter_mut().filter(|c| c.start >= clip.start).for_each(|c| c.start += clip.len);
@@ -109,7 +117,7 @@ impl Project {
     pub fn overwrite(&mut self, t: usize, clip: Clip) {
         for at in [clip.start, clip.end()] {
             if let Some(i) = self.tracks[t].at(at) {
-                self.split(self.tracks[t].clips[i].id, at);
+                self.cut(self.tracks[t].clips[i].id, at);
             }
         }
         let track = &mut self.tracks[t];

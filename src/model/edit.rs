@@ -94,7 +94,21 @@ impl Project {
         clips[i + 1].start += d;
     }
 
+    /// Cut a clip in two, with everything grouped to it. The right halves become a group of their own.
     pub fn split(&mut self, id: Id, at: i64) -> Option<Id> {
+        let new = self.cut(id, at)?;
+        if self.clip(id)?.group.is_some() {
+            let others = self.with_groups(&[id].into());
+            let rest: Vec<Id> = others.into_iter().filter(|x| *x != id && *x != new).filter_map(|x| self.cut(x, at)).collect();
+            let group = self.id();
+            for x in rest.into_iter().chain([new]) {
+                self.clip_mut(x)?.group = Some(group);
+            }
+        }
+        Some(new)
+    }
+
+    pub(super) fn cut(&mut self, id: Id, at: i64) -> Option<Id> {
         let (t, i) = self.edit(id)?;
         let c = &self.tracks[t].clips[i];
         if at <= c.start || at >= c.end() {

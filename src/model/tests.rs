@@ -95,6 +95,27 @@ fn moving() {
 }
 
 #[test]
+fn a_block_of_clips_keeps_its_shape() {
+    let (mut p, id) = setup();
+    p.move_clips(&set(&[id[1]]), -90, 1);
+    p.move_clips(&set(&[id[0], id[1]]), 0, -1);
+    assert_eq!((p.find(id[0]).unwrap().0, p.find(id[1]).unwrap().0), (0, 2), "no track below, both stay");
+    p.move_clips(&set(&[id[0], id[1]]), 0, 1);
+    let v = p.of_kind(TrackKind::Video);
+    assert_eq!((v.len(), p.find(id[0]).unwrap().0, p.find(id[1]).unwrap().0), (3, v[1], v[2]));
+}
+
+#[test]
+fn split_takes_the_group_along() {
+    let (mut p, id) = setup();
+    p.detach_audio(id[0]);
+    let right = p.split(id[0], 40).unwrap();
+    assert_eq!(p.tracks[1].clips.iter().map(|c| (c.start, c.len)).collect::<Vec<_>>(), [(0, 40), (40, 50)]);
+    assert_eq!(p.with_groups(&set(&[id[0]])).len(), 2);
+    assert_eq!(p.with_groups(&set(&[right])), set(&[right, p.tracks[1].clips[1].id]));
+}
+
+#[test]
 fn insert_overwrite_speed_fps() {
     let (mut p, id) = setup();
     let c = Clip::new(p.id(), Kind::Text(TextStyle::default()), 45, 30);

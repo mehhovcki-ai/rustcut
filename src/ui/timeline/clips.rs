@@ -1,0 +1,201 @@
+use super::drag::{BAR, fade_handles};
+use super::{Lanes, View};
+use crate::audio::{PEAK, Pcm};
+use crate::model::*;
+use crate::ui::thumbs::Strip;
+use crate::ui::{Editor, theme};
+use eframe::egui::{self, Align2, Color32, FontId, Mesh, Painter, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use std::time::Duration;
+
+/// lanes and the clips that are on screen
+pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
+    let missing = v.missing.lock().unwrap();
+    for row in l.rows(ed) {
+        if row.bottom < l.rect.top() || row.top > l.rect.bottom() {
+            continue;
+        }
+        let track = &ed.p.tracks[row.t];
+        let mut paint = ui.painter().with_clip_rect(l.rect);
+        let lane = Rect::from_x_y_ranges(l.rect.x_range(), row.top..=row.bottom - 1.0);
+        paint.rect_filled(lane, 0.0, theme::PANEL.gamma_multiply(0.6));
+        if track.hide || track.lock || track.mute && track.kind == TrackKind::Audio {
+            paint.set_opacity(0.4);
+        }
+        let first = track.clips.partition_point(|c| l.x(c.end()) < l.rect.left());
+        let mut drawn = f32::MIN;
+        for c in &track.clips[first..] {
+            let (a, b) = (l.x(c.start), l.x(c.end()));
+            if a > l.rect.right() {
+                break;
+            }
+            // zoomed far out many clips share one pixel
+            if b - drawn < 0.5 {
+                continue;
+            }
+            drawn = b;
+            let rect = Rect::from_x_y_ranges(a..=b.max(a + 1.0), lane.top() + 1.0..=lane.bottom() - 1.0);
+            let gone = match c.kind {
+                Kind::Media(_) => ed.p.media_of(c).is_none_or(|m| missing.contains(&m.path)),
+                Kind::Text(_) => false,
+            };
+            clip(ed, v, l, &paint, c, track.kind, rect, gone);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: TrackKind, rect: Rect, gone: bool) {
+    let fill = match c.kind {
+        _ if gone => theme::BAD.gamma_multiply(0.45),
+        Kind::Text(_) => theme::TEXT_CLIP,
+        Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
+        Kind::Media(_) => theme::VIDEO_CLIP,
+    };
+    let round = if rect.width() > 8.0 { 2.0 } else { 0.0 };
+    paint.rect_filled(rect, round, fill);
+    let selected = ed.sel.contains(&c.id);
+    let seen = rect.intersect(l.rect);
+    let media = ed.p.media_of(c).filter(|_| !gone);
+
+    if rect.width() > 6.0 && rect.height() > BAR + 8.0 {
+        let mut body = Rect::from_min_max(pos2(rect.left(), rect.top() + BAR), rect.max);
+        let sound = media.filter(|m| m.audio && !c.muted && !c.freeze);
+        if kind == TrackKind::Video {
+            let wave = if sound.is_some() && body.height() > 26.0 { body.height() * 0.35 } else { 0.0 };
+            let mut pics = body;
+            pics.max.y -= wave;
+            body.min.y = pics.max.y;
+            if let Some(Some(strip)) = media.map(|m| ed.strips.get(&m.path).and_then(|s| s.as_ref())) {
+                thumbs(l, paint, c, strip, pics, ed.p.fps);
+            }
+        }
+        if let Some(m) = sound.filter(|_| body.height() > 4.0) {
+            match ed.bank.get(m, c.speed) {
+                Some(pcm) => wave(l, paint, c, &pcm, body, ed.p.fps),
+                None if ed.bank.error(m, c.speed).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
+                None => {}
+            }
+        }
+    }
+
+    // the clip before keeps playing under a transition
+    if let Some(t) = c.trans {
+        let r = Rect::from_min_max(rect.min, pos2(l.x(c.start + t.len.min(c.len)), rect.bottom()));
+        paint.rect_filled(r, round, theme::BACK.gamma_multiply(0.55));
+        paint.line_segment([r.left_bottom(), r.right_top()], Stroke::new(1.0, theme::DIM));
+        paint.vline(r.right(), r.y_range(), Stroke::new(1.0, theme::DIM));
+        if r.width() > 50.0 {
+            let name = TransKind::ALL.iter().find(|k| k.0 == t.kind).map_or("", |k| k.1);
+            let at = r.left_bottom() + vec2(5.0, -3.0);
+            paint.with_clip_rect(r.intersect(l.rect)).text(at, Align2::LEFT_BOTTOM, name, FontId::proportional(10.0), theme::TEXT);
+        }
+    }
+
+    let shade = theme::BACK.gamma_multiply(0.5);
+    for (len, from, to) in [(c.fade_in, rect.left(), l.x(c.start + c.fade_in)), (c.fade_out, rect.right(), l.x(c.end() - c.fade_out))] {
+        if len > 0 {
+            let (low, high) = (pos2(from, rect.bottom()), pos2(to, rect.top()));
+            paint.add(Shape::convex_polygon(vec![low, pos2(from, rect.top()), high], shade, Stroke::NONE));
+            paint.line_segment([low, high], Stroke::new(1.0, theme::TEXT.gamma_multiply(0.6)));
+        }
+    }
+
+    if seen.width() > 24.0 {
+        let handles = fade_handles(c, l);
+        let text = label(ed, c, gone);
+        let left = if handles.is_some() && rect.left() > l.rect.left() - 16.0 { rect.left() + 17.0 } else { seen.left() + 4.0 };
+        let font = FontId::proportional(11.0);
+        let shown = handles.filter(|_| selected || v.hover == Some(c.id));
+        let right = shown.map_or(seen.right() - 3.0, |x| seen.right().min(x[1] - 5.0));
+        let inside = Rect::from_min_max(pos2(seen.left(), rect.top()), pos2(right, rect.top() + BAR + 1.0));
+        paint.with_clip_rect(inside.intersect(l.rect)).text(pos2(left, rect.top() + 1.0), Align2::LEFT_TOP, text, font, theme::TEXT);
+        if let Some(xs) = shown {
+            for x in xs {
+                let r = Rect::from_center_size(pos2(x, rect.top() + 7.0), vec2(8.0, 8.0));
+                paint.rect(r, 2.0, theme::TEXT, Stroke::new(1.0, theme::BACK), StrokeKind::Outside);
+            }
+        }
+    }
+
+    if selected {
+        for k in c.params.values().flat_map(|a| &a.keys).filter(|k| (0..=c.len).contains(&k.t)) {
+            let at = pos2(l.x(c.start + k.t), rect.bottom() - 6.0);
+            let d = [vec2(0.0, -4.0), vec2(4.0, 0.0), vec2(0.0, 4.0), vec2(-4.0, 0.0)].map(|d| at + d);
+            paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));
+        }
+        paint.rect_stroke(rect, round, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+    } else if rect.width() > 3.0 {
+        paint.rect_stroke(rect, round, Stroke::new(1.0, theme::BACK), StrokeKind::Inside);
+    }
+}
+
+/// the name and everything that is unusual about the clip
+fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
+    let mut s = match &c.kind {
+        Kind::Text(t) => t.text.lines().next().unwrap_or("").to_string(),
+        Kind::Media(_) => ed.p.media_of(c).map_or("?".into(), |m| m.name.clone()),
+    };
+    if gone {
+        s.insert_str(0, "Missing: ");
+    }
+    if c.speed != 1.0 {
+        s += &format!("  {}x", (c.speed * 100.0).round() / 100.0);
+    }
+    for (on, mark) in [(c.reverse, "  reverse"), (c.freeze, "  freeze"), (c.muted, "  muted"), (c.group.is_some(), "  group")] {
+        if on {
+            s += mark;
+        }
+    }
+    s
+}
+
+fn thumbs(l: &Lanes, paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, fps: Fps) {
+    let wide = rect.height() * strip.aspect;
+    let mut mesh = Mesh::with_texture(strip.tex.id());
+    let mut i = ((l.rect.left() - rect.left()) / wide).floor().max(0.0);
+    let end = rect.right().min(l.rect.right());
+    loop {
+        let x = rect.left() + i * wide;
+        if x >= end {
+            break;
+        }
+        let k = (i * wide / l.scale) as f64;
+        let k = if c.freeze { 0.0 } else if c.reverse { c.len as f64 - k } else { k };
+        let mut uv = strip.uv(c.src_in + k / fps.f64() * c.speed);
+        let to = (x + wide).min(rect.right());
+        uv.max.x = uv.min.x + uv.width() * (to - x) / wide;
+        mesh.add_rect_with_uv(Rect::from_min_max(pos2(x, rect.top()), pos2(to, rect.bottom())), uv, Color32::WHITE);
+        i += 1.0;
+    }
+    paint.add(mesh);
+}
+
+/// Loudness from the bottom up, one column per point.
+fn wave(l: &Lanes, paint: &Painter, c: &Clip, pcm: &Pcm, rect: Rect, fps: Fps) {
+    // the sound is decoded at the speed of the clip, so one second of it is one second on the timeline
+    let per_frame = (SR / PEAK) as f64 / fps.f64();
+    let first = c.src_in / c.speed * (SR / PEAK) as f64;
+    let color = theme::TEXT.gamma_multiply(0.5);
+    let mut mesh = Mesh::default();
+    let (from, to) = (rect.left().max(l.rect.left()), rect.right().min(l.rect.right()));
+    let mut x = from;
+    while x < to {
+        let k = ((x - rect.left()) / l.scale) as f64;
+        let k2 = k + 1.0 / l.scale as f64;
+        let (a, b) = if c.reverse { (c.len as f64 - k2, c.len as f64 - k) } else { (k, k2) };
+        let a = (first + a * per_frame).max(0.0) as usize;
+        let b = ((first + b * per_frame).max(0.0) as usize).clamp(a + 1, pcm.peaks.len().max(a + 1));
+        let peak = pcm.peaks.get(a..b).and_then(|s| s.iter().max()).copied().unwrap_or(0);
+        // the root lifts quiet sounds, closer to how loud they seem
+        let h = (peak as f32 / 255.0 * c.get(Param::Volume, k) * c.fade(k)).clamp(0.0, 1.0).sqrt() * (rect.height() - 1.0);
+        let n = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(x, rect.bottom() - h), color);
+        mesh.colored_vertex(pos2(x, rect.bottom()), color);
+        if n > 0 {
+            mesh.add_triangle(n - 2, n - 1, n);
+            mesh.add_triangle(n - 1, n, n + 1);
+        }
+        x += 1.0;
+    }
+    paint.add(mesh);
+}
