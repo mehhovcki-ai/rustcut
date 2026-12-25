@@ -6,6 +6,15 @@ use std::collections::BTreeMap;
 pub enum Kind {
     Media(Id),
     Text(TextStyle),
+    /// moves with a sound
+    Visual(Visual),
+}
+
+impl Kind {
+    /// made by rustcut and not from a file: always there, without sound, and it belongs on top of the picture
+    pub fn drawn(&self) -> bool {
+        !matches!(self, Kind::Media(_))
+    }
 }
 
 /// which channel of the sound is heard, a single one comes out of both speakers
@@ -58,6 +67,12 @@ pub struct Clip {
     pub anim_out: Option<Motion>,
     #[serde(default)]
     pub anim_loop: Option<Motion>,
+    /// what was painted on the spectrogram
+    #[serde(default)]
+    pub repairs: Vec<Repair>,
+    /// everything that was recorded for this moment, empty for other clips
+    #[serde(default)]
+    pub takes: Vec<Recorded>,
     /// what happens to the picture before it is placed, in this order
     #[serde(default)]
     pub effects: Vec<VisualEffect>,
@@ -99,6 +114,8 @@ impl Clip {
             anim_in: None,
             anim_out: None,
             anim_loop: None,
+            repairs: vec![],
+            takes: vec![],
             effects: vec![],
             blend: Blend::Normal,
             done: 0,
@@ -107,6 +124,11 @@ impl Clip {
     }
     pub fn end(&self) -> i64 {
         self.start + self.len
+    }
+    /// where in its decoded sound `t` frames after its start are, the way the mixer reads it
+    pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {
+        let t = if self.reverse { self.len as f64 - t } else { t };
+        ((self.src_in / self.speed + t / fps.f64()) * SR as f64).round() as i64
     }
     /// 0..1 from the fades at both ends
     pub fn fade(&self, t: f64) -> f32 {

@@ -6,7 +6,7 @@ use crate::ui::{Editor, theme};
 use eframe::egui::Ui;
 
 pub fn fits(t: &Track, c: &Clip, m: Option<&Media>) -> bool {
-    t.kind == TrackKind::Video && (matches!(c.kind, Kind::Text(_)) || m.is_some_and(|m| m.video))
+    t.kind == TrackKind::Video && (c.kind.drawn() || m.is_some_and(|m| m.video))
 }
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {

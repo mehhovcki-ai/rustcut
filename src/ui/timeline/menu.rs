@@ -47,6 +47,27 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     let (sounds, wide) = m.map_or((0, false), |m| (m.sounds.len(), m.sounds.get(c.sound as usize).is_none_or(|s| s.channels > 1)));
     item(ed, ui, Action::SeparateSounds, sounds > 1);
     item(ed, ui, Action::SeparateSides, wide && sounds > 0);
+    let sound = ed.p.media_of(&c).is_some_and(|m| m.audio) && !c.freeze;
+    ui.menu_button("Beats", |ui| {
+        ui.set_min_width(230.0);
+        use Action::*;
+        let known = ed.p.media_of(&c).is_some_and(|m| !m.beats.at.is_empty());
+        item(ed, ui, FindBeats, sound);
+        item(ed, ui, TapBeat, sound);
+        for a in [BeatsHalf, BeatsDouble, BeatsShift, BeatsClear] {
+            item(ed, ui, a, known);
+        }
+        ui.separator();
+        for a in [CutBeats, CutBeats2, CutBeats4] {
+            item(ed, ui, a, true);
+        }
+        for a in [PlaceBeats, PlaceBeats2, PlaceBeats4] {
+            item(ed, ui, a, kind == TrackKind::Video);
+        }
+    });
+    item(ed, ui, Action::SyncSound, sound && ed.sel.len() > 1);
+    item(ed, ui, Action::FitMusic, sound && kind == TrackKind::Audio);
+    item(ed, ui, Action::ShowTones, sound);
     item(ed, ui, Action::Group, ed.sel.len() > 1);
     item(ed, ui, Action::Ungroup, c.group.is_some());
     ui.separator();

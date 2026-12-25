@@ -41,6 +41,16 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     mixer::for_clip(ed, ui, first);
     loudness(ed, ui, &sel);
+    if let [c] = sel.clips().collect::<Vec<_>>()[..] {
+        if !c.takes.is_empty() {
+            group(ui, "Takes", false);
+            crate::ui::record::takes(ed, ui, c);
+        }
+        if let Some(m) = sel.p.media_of(c).filter(|m| !m.video || !m.beats.at.is_empty()) {
+            group(ui, "Beats", false);
+            crate::ui::music::details(ed, ui, m);
+        }
+    }
 
     if group(ui, "Left and right", changed(&sel, &[Param::Pan]) || sel.clips().any(|c| c.side != Channel::Both)) {
         sel.change(ed, |c| {

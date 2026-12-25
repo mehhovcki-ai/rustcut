@@ -254,7 +254,7 @@ fn clips_become_equally_loud() {
         }
         let all: Vec<f32> = (0..3)
             .map(|k| {
-                let l = measure(&s.p, &s.bank, (k * 3 * SR, (k + 1) * 3 * SR), 1.0, &AtomicBool::new(false)).unwrap();
+                let l = measure(&s.p, &s.bank, (k * 3 * SR, (k + 1) * 3 * SR), 1.0, &AtomicBool::new(false)).unwrap().read();
                 if peaks { l.peak } else { l.lufs }
             })
             .collect();
@@ -457,4 +457,19 @@ fn a_hum_is_gone_from_the_first_moment() {
     let on_track = to_db(rms(&s.mix(72000, 9600, 1000))[0] / rms(&loud)[0]);
     println!("the first 0.2 s: {on_clip:.0} dB on a clip, {on_track:.0} dB on a track");
     assert!(on_clip < -25.0 && on_track < -25.0);
+}
+
+/// the halves of a cut clip go through their effects as one sound, unless something was painted away in only one of them
+#[test]
+fn a_repair_stays_in_its_half() {
+    let mut s = Studio::new("halfrepair");
+    let tone = s.media(6.0, |i| 0.3 * (TAU * 1030.0 * (i % 48000.0) / SR as f32).sin());
+    s.clip(0, tone, 0, 120, 0);
+    let first = s.p.tracks[0].clips[0].id;
+    s.p.clip_mut(first).unwrap().sound_effects = vec![effect(Fx::Hum(Hum { found: true, ..Default::default() }))];
+    let second = s.p.split(first, 60).unwrap();
+    s.p.clip_mut(second).unwrap().repairs = vec![Repair { area: Area::Box([0.0, 500.0], [6.0, 2000.0]), cure: Cure::Lower(-60.0) }];
+    let loud = |s: &Studio, at: i64| rms(&s.mix(at, 9600, 1000))[0];
+    let (before, after) = (loud(&s, 48000), loud(&s, 144000));
+    assert!(before > 0.1 && after < 0.01, "{before} then {after}");
 }

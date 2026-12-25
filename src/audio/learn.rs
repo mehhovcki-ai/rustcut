@@ -240,7 +240,7 @@ pub fn even_out(p: &Project, bank: &Bank, ids: &[Id], peaks: bool, stop: &Atomic
         q.master.limiter = false;
         q.tracks.push(Track { clips: vec![c], ..Track::new(TrackKind::Audio, String::new()) });
         bank.wait_all(&q, stop)?;
-        let l = measure(&q, bank, range, 1.0, stop).ok_or("cancelled")?;
+        let l = measure(&q, bank, range, 1.0, stop).ok_or("cancelled")?.read();
         Ok(if peaks { l.peak } else { l.lufs })
     };
     let mut all = vec![];

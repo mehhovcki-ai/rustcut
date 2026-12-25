@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+mod tools;
+
 /// a project made of sounds that are computed, in a folder that goes away again
 struct Studio {
     dir: PathBuf,

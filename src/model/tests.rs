@@ -649,3 +649,212 @@ fn every_sound_effect_is_in_the_menu_and_describes_itself() {
         assert!(!preset(name).is_empty(), "{name}");
     }
 }
+
+#[test]
+fn repairs_from_a_stranger() {
+    let (mut p, id) = setup();
+    let c = p.clip_mut(id[0]).unwrap();
+    assert_eq!(c.repairs_key(), 0);
+    let good = Repair { area: Area::Box([1.0, 100.0], [0.5, 900.0]), cure: Cure::Lower(-500.0) };
+    let bad = [
+        Area::Box([f64::NAN, 0.0], [1.0, 1.0]),
+        Area::Lasso(vec![[0.0, 1.0]]),
+        Area::Brush(vec![], [0.1, 0.1]),
+        Area::Brush(vec![[1.0, 100.0]], [1e9, 0.1]),
+    ];
+    c.repairs = bad.into_iter().map(|area| Repair { area, cure: Cure::Fill }).chain([good]).collect();
+    let key = c.repairs_key();
+    p.check().unwrap();
+    let c = p.clip(id[0]).unwrap();
+    assert!(matches!(c.repairs[..], [Repair { cure: Cure::Lower(-60.0), .. }]) && c.repairs_key() != key);
+    assert_eq!((c.repairs[0].area.time(), c.repairs[0].area.at(0.7, 500.0)), ((0.5, 1.0), 1.0));
+    // the halves of a cut clip both keep them, they are in seconds of the file
+    let new = p.split(id[0], 30).unwrap();
+    assert_eq!(p.clip(new).unwrap().repairs, p.clip(id[0]).unwrap().repairs);
+}
+
+/// music on the sound track with a beat every half second from 0.25 s on, bars of four from the second one on
+fn music(p: &mut Project) -> Id {
+    let beats = Beats { at: (0..60).map(|i| 0.25 + i as f64 * 0.5).collect(), bar: 4, first: 1 };
+    p.media.push(Media { id: 200, dur: 30.0, audio: true, beats, ..Default::default() });
+    p.next_id = p.next_id.max(201);
+    let (_, c) = p.clip_from(200, 0).unwrap();
+    let id = c.id;
+    p.tracks[1].clips.push(c);
+    id
+}
+
+#[test]
+fn beats_follow_the_clip() {
+    let (mut p, _) = setup();
+    let id = music(&mut p);
+    let at = |p: &Project| p.beats(p.clip(id).unwrap()).take(3).collect::<Vec<_>>();
+    assert_eq!(at(&p), [(8, false), (23, true), (38, false)]); // 7.5 and 22.5 frames
+    p.trim_start(id, 30, false);
+    assert_eq!(at(&p), [(38, false), (53, false), (68, false)]);
+    p.clip_mut(id).unwrap().speed = 2.0;
+    // 1.25 s of the file is 0.125 s after the start
+    assert_eq!(at(&p)[0].0, 34);
+    let c = p.clip_mut(id).unwrap();
+    (c.speed, c.reverse, c.src_in, c.start, c.len) = (1.0, true, 0.0, 0, 300);
+    // backwards the last beat before 10 s, 9.75, comes first
+    assert_eq!(p.beats(p.clip(id).unwrap()).map(|b| b.0).min(), Some(8));
+    // edges snap to them
+    assert_eq!(p.snap(&[25], &BTreeSet::new(), None, 4), Some((-2, 23)));
+    assert_eq!(p.snap(&[25], &set(&[id]), None, 4), None);
+
+    let mut b = Beats { at: (0..9).map(|i| i as f64).collect(), bar: 4, first: 1 };
+    let old = b.clone();
+    b.halve();
+    assert_eq!((b.at.as_slice(), b.bar, b.first), (&[1.0, 3.0, 5.0, 7.0][..], 2, 0));
+    b.double();
+    assert_eq!((b.at.len(), b.at[1], b.bar, b.first), (7, 2.0, 4, 0));
+    b.shift();
+    assert_eq!(b.at[0], 1.5);
+    assert_eq!(old.bpm(), Some(60.0));
+    let mut b = Beats { at: vec![3.0, f64::NAN, 1.0, -4.0, 1.01], bar: 3, first: 7 };
+    b.tidy();
+    assert_eq!((b.at, b.bar), (vec![1.0, 3.0], 0));
+}
+
+#[test]
+fn cuts_on_the_beat() {
+    let (mut p, id) = setup();
+    let song = music(&mut p);
+    let mut q = p.clone();
+    // with only the music selected the main track is cut, a bar starts at 0.75 s
+    assert_eq!(q.cut_at_beats(&set(&[song]), 4), 5);
+    assert_eq!(starts(&q).iter().map(|c| c.0).collect::<Vec<_>>(), [0, 23, 83, 90, 143, 180, 203, 263]);
+    assert_eq!(q.tracks[1].clips.len(), 1, "the music stays whole");
+    let mut q = p.clone();
+    assert_eq!(q.cut_at_beats(&set(&[id[1]]), 2), 3);
+    assert_eq!(starts(&q).iter().map(|c| c.0).collect::<Vec<_>>(), [0, 90, 113, 143, 173, 180]);
+
+    // three clips on every fourth beat: the first bar starts at 23, closer than half a bar
+    let mut q = p.clone();
+    assert_eq!(q.place_on_beats(&set(&id), 4), 3);
+    assert_eq!(starts(&q), [(0, 83), (83, 60), (143, 60)]);
+    // one that is too short for the gap ends on an earlier beat
+    let mut q = p.clone();
+    q.clip_mut(id[1]).unwrap().src_in = 8.5; // 45 frames left
+    q.clip_mut(id[1]).unwrap().len = 45;
+    q.place_on_beats(&set(&id), 4);
+    assert_eq!(starts(&q), [(0, 83), (83, 45), (128, 75)]);
+    // a picture and its detached sound stay together
+    p.detach_audio(id[0]);
+    p.place_on_beats(&set(&id), 1);
+    assert_eq!(starts(&p), [(0, 8), (8, 15), (23, 15)]);
+    let sound = p.tracks.iter().skip(1).flat_map(|t| &t.clips).find(|c| c.group.is_some()).unwrap();
+    assert_eq!((sound.start, sound.len), (0, 8));
+}
+
+#[test]
+fn a_remix_is_made_of_clips() {
+    let (mut p, _) = setup();
+    let id = music(&mut p);
+    p.clip_mut(id).unwrap().len = 300;
+    let (_, mut c) = p.clip_from(200, 300).unwrap();
+    c.len = 30;
+    let after = c.id;
+    p.tracks[1].clips.push(c);
+    let new = p.refit(id, &[[0.0, 4.25], [12.25, 20.0]], None);
+    let at: Vec<_> = p.tracks[1].clips.iter().map(|c| (c.start, c.len)).collect();
+    assert_eq!(at, [(0, 128), (128, 232), (360, 30)]); // 4.25 s are 127.5 frames
+    assert_eq!((new.len(), p.clip(after).unwrap().start), (2, 360));
+    // sound goes on without a gap: the second piece starts as much late as its frame does
+    let b = p.clip(new[1]).unwrap();
+    assert!((b.src_in - (12.25 + 0.5 / 30.0)).abs() < 1e-9 && b.trans.is_some());
+    // exactly 10 s by playing 20% faster
+    let new = p.refit(new[0], &[[0.0, 12.0]], Some(10.0));
+    let c = p.clip(new[0]).unwrap();
+    assert_eq!((c.len, c.speed), (300, 1.2));
+}
+
+#[test]
+fn takes_stay_stacked() {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    for id in [100, 101, 102] {
+        p.media.push(Media { id, dur: 20.0, audio: true, ..Default::default() });
+    }
+    p.next_id = 103;
+    // two seconds of countdown before frame 30
+    let (a, t) = p.add_take(None, 100, 2.0, (30, 300), false).unwrap();
+    let shown =
+        |p: &Project| -> Vec<_> { p.tracks[t].clips.iter().map(|c| (c.start, c.len, c.src_in, c.kind.clone(), c.takes.len())).collect() };
+    assert_eq!(shown(&p), [(30, 300, 2.0, Kind::Media(100), 1)]);
+    // again, a little longer, with another countdown
+    let (b, _) = p.add_take(Some(t), 101, 3.0, (30, 330), false).unwrap();
+    assert_eq!(b, a);
+    assert_eq!(shown(&p), [(30, 330, 3.0, Kind::Media(101), 2)]);
+    // punch in: only four seconds in the middle are new
+    let (c, _) = p.add_take(Some(t), 102, 1.0, (90, 120), true).unwrap();
+    assert_eq!(shown(&p), [(30, 60, 3.0, Kind::Media(101), 2), (90, 120, 1.0, Kind::Media(102), 3), (210, 150, 9.0, Kind::Media(101), 2),]);
+    // every take shows the same moment
+    p.choose_take(c, 0);
+    assert_eq!(shown(&p)[1], (90, 120, 4.0, Kind::Media(100), 3));
+    p.trim_start(c, 120, false);
+    p.choose_take(c, 2);
+    assert_eq!(shown(&p)[1], (120, 90, 2.0, Kind::Media(102), 3));
+    p.choose_take(c, 99);
+    p.drop_take(c, 2);
+    assert_eq!(shown(&p)[1], (120, 90, 6.0, Kind::Media(101), 2));
+    p.drop_take(c, 0);
+    p.drop_take(c, 0);
+    assert_eq!(p.clip(c).unwrap().takes.len(), 1, "one always stays");
+    // something else in the way: it goes on another track and nothing is lost
+    p.tracks[t].clips[0].takes.clear();
+    let (_, other) = p.add_take(Some(t), 100, 0.0, (40, 30), false).unwrap();
+    assert!(other != t && p.tracks[other].clips.len() == 1);
+    p.media.retain(|m| m.id != 101);
+    p.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.kind != Kind::Media(101)));
+    p.check().unwrap();
+    assert!(p.tracks.iter().flat_map(|t| &t.clips).all(|c| c.takes.iter().all(|t| t.media != 101)));
+}
+
+#[test]
+fn recordings_line_up() {
+    let mut p = Project::default();
+    for (id, video, dur) in [(100, true, 60.0), (101, false, 100.0), (102, true, 30.0)] {
+        p.media.push(Media { id, dur, video, audio: true, w: 640, h: 360, fps: 30.0, ..Default::default() });
+    }
+    p.next_id = 103;
+    let ids: Vec<Id> = [(100, 0), (102, 1800)]
+        .map(|(m, at)| {
+            let (_, c) = p.clip_from(m, at).unwrap();
+            let id = c.id;
+            p.tracks[0].clips.push(c);
+            id
+        })
+        .into();
+    let (_, c) = p.clip_from(101, 500).unwrap();
+    let voice = c.id;
+    p.tracks[1].clips.push(c);
+    // the camera was cut at two seconds
+    p.trim_start(ids[0], 60, true);
+    // the recorder ran 5.01 s before the camera, the second camera came 20.017 s after it
+    let found = [Aligned { clip: voice, offset: -5.01, drift: 0.0 }, Aligned { clip: ids[1], offset: 20.017, drift: 100.0 }];
+    let how = Together { mute: true, group: true, clock: true };
+    p.align(ids[0], &found, how);
+    // the same moment is heard at the same time, everywhere
+    let second = |p: &Project, id: Id, frame: i64| {
+        let c = p.clip(id).unwrap();
+        c.src_in + p.fps.secs(frame - c.start) * c.speed
+    };
+    for frame in [0, 100, 700] {
+        assert!((second(&p, voice, frame) - (second(&p, ids[0], frame) + 5.01)).abs() < 1e-6);
+    }
+    for frame in [560, 1200] {
+        let want = (second(&p, ids[0], frame) - 20.017) * 1.0001;
+        assert!((second(&p, ids[1], frame) - want).abs() < 1e-6);
+    }
+    let c = p.clip(voice).unwrap();
+    assert_eq!((c.start, c.muted, c.group.is_some()), (0, false, true));
+    let video = p.of_kind(TrackKind::Video);
+    assert_eq!((p.find(ids[0]).unwrap().0, p.find(ids[1]).unwrap().0), (video[0], video[1]), "the second camera is above the first");
+    assert!(p.clip(ids[0]).unwrap().muted && p.clip(ids[1]).unwrap().muted);
+    assert_eq!(p.clip(ids[1]).unwrap().speed, 1.0001);
+    // packing the main track changes nothing any more
+    let before = p.clone();
+    p.pack_main();
+    assert_eq!(p, before);
+}

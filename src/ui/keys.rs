@@ -132,6 +132,10 @@ mod tests {
         let mut seen = BTreeMap::new();
         for a in Action::ALL {
             let k = a.info().1;
+            // rare commands live in a menu and get a key from those who want one
+            if k.is_empty() {
+                continue;
+            }
             let s = parse(k).unwrap_or_else(|| panic!("{a:?}: {k}"));
             assert_eq!(write(s.modifiers, s.logical_key), k);
             if let Some(other) = seen.insert(k, a) {

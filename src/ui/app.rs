@@ -3,7 +3,7 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, preview, settings, theme, updating};
+use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, music, preview, settings, theme, updating};
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -104,12 +104,16 @@ impl eframe::App for App {
             egui::Panel::top("bar").show_separator_line(false).show(ui, |ui| bar(ed, &mut self.space, ui));
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, theme::BACK);
             ui.add_space(3.0);
+            if let Some(p) = ed.show_panel.take() {
+                self.space.open(p);
+            }
             self.space.show(ed, &mut self.screen, ui);
         }
         files::show(ed, &ctx);
         export::show(ed, &ctx);
         mixer::window(ed, &ctx);
         settings::show(ed, &ctx);
+        music::show(ed, &ctx);
         updating::ask(ed, &ctx);
 
         for (i, (text, bad, _)) in ed.toasts.iter().enumerate() {
@@ -177,6 +181,21 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 }
                 ui.separator();
                 for a in [Split, Freeze, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
+                    item(ed, ui, a, true);
+                }
+            });
+            ui.menu_button("Sound", |ui| {
+                ui.set_min_width(240.0);
+                use Action::*;
+                for a in [Record, SyncSound] {
+                    item(ed, ui, a, true);
+                }
+                ui.separator();
+                for a in [FindBeats, TapBeat, CutBeats, CutBeats2, CutBeats4, PlaceBeats, PlaceBeats2, PlaceBeats4] {
+                    item(ed, ui, a, true);
+                }
+                ui.separator();
+                for a in [FitMusic, ShowTones, ShowLoudness] {
                     item(ed, ui, a, true);
                 }
             });

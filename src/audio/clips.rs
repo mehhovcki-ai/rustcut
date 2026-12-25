@@ -153,7 +153,8 @@ pub struct ClipChains(Vec<Running>);
 /// does `b` go on where `a` ends as if there was no cut, so its effects can too
 fn joined(a: &Clip, b: &Clip, fps: Fps) -> bool {
     let same = a.end() == b.start && a.kind == b.kind && a.speed == b.speed && a.reverse == b.reverse && a.tape == b.tape;
-    let sound = a.sound == b.sound && a.side == b.side && a.route == b.route && a.muted == b.muted && b.trans.is_none();
+    let sound =
+        a.sound == b.sound && a.side == b.side && a.route == b.route && a.muted == b.muted && a.repairs == b.repairs && b.trans.is_none();
     let (early, late) = if a.reverse { (b, a) } else { (a, b) };
     let goes_on = (early.src_in + fps.secs(early.len) * early.speed - late.src_in).abs() < 0.001;
     let kinds = |c: &Clip| c.sound_effects.iter().map(|e| std::mem::discriminant(&e.fx)).collect::<Vec<_>>();
@@ -209,7 +210,7 @@ impl ClipChains {
             }
             any = true;
             let how = Heard::mixed(p, m, c);
-            let Some(pcm) = bank.get(m, how) else {
+            let Some(pcm) = bank.start(m, how, &c.repairs) else {
                 *ready &= bank.error(m, how).is_some();
                 continue;
             };
@@ -260,7 +261,7 @@ impl ClipChains {
             return false;
         }
         let how = Heard::mixed(p, m, head);
-        let Some(pcm) = bank.get(m, how) else {
+        let Some(pcm) = bank.start(m, how, &head.repairs) else {
             *ready &= bank.error(m, how).is_some();
             return true;
         };

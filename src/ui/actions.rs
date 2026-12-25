@@ -1,4 +1,5 @@
 use crate::model::*;
+use crate::ui::workspace::Panel;
 use crate::ui::{Ask, Editor};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -63,6 +64,23 @@ pub enum Action {
     SourceInsert,
     SourceOverwrite,
     SourceEnd,
+    Record,
+    SyncSound,
+    FindBeats,
+    TapBeat,
+    BeatsHalf,
+    BeatsDouble,
+    BeatsShift,
+    BeatsClear,
+    CutBeats,
+    CutBeats2,
+    CutBeats4,
+    PlaceBeats,
+    PlaceBeats2,
+    PlaceBeats4,
+    FitMusic,
+    ShowTones,
+    ShowLoudness,
 }
 
 impl Action {
@@ -126,6 +144,23 @@ impl Action {
             SourceInsert,
             SourceOverwrite,
             SourceEnd,
+            Record,
+            SyncSound,
+            FindBeats,
+            TapBeat,
+            BeatsHalf,
+            BeatsDouble,
+            BeatsShift,
+            BeatsClear,
+            CutBeats,
+            CutBeats2,
+            CutBeats4,
+            PlaceBeats,
+            PlaceBeats2,
+            PlaceBeats4,
+            FitMusic,
+            ShowTones,
+            ShowLoudness,
         ]
     };
 
@@ -189,6 +224,23 @@ impl Action {
             Action::SourceInsert => ("Insert the source, later clips make room", "Comma"),
             Action::SourceOverwrite => ("Overwrite with the source", "Period"),
             Action::SourceEnd => ("Add the source at the end", "E"),
+            Action::Record => ("Record the microphone", "Ctrl+Shift+R"),
+            Action::SyncSound => ("Line up by sound", ""),
+            Action::FindBeats => ("Find the beats of the music", "Shift+B"),
+            Action::TapBeat => ("Tap the beat while it plays", "T"),
+            Action::BeatsHalf => ("Half as many beats", ""),
+            Action::BeatsDouble => ("Twice as many beats", ""),
+            Action::BeatsShift => ("Beats half a beat later", ""),
+            Action::BeatsClear => ("Remove the beats", ""),
+            Action::CutBeats => ("Cut at every beat", ""),
+            Action::CutBeats2 => ("Cut at every 2nd beat", ""),
+            Action::CutBeats4 => ("Cut at every 4th beat", ""),
+            Action::PlaceBeats => ("One clip per beat", ""),
+            Action::PlaceBeats2 => ("One clip every 2 beats", ""),
+            Action::PlaceBeats4 => ("One clip every 4 beats", ""),
+            Action::FitMusic => ("Fit the music to a length", ""),
+            Action::ShowTones => ("Tones: look at the sound and repair it", ""),
+            Action::ShowLoudness => ("Loudness over time", ""),
         }
     }
 }
@@ -341,6 +393,26 @@ impl Editor {
             Action::SourceInsert => self.source_put(Put::Insert),
             Action::SourceOverwrite => self.source_put(Put::Overwrite),
             Action::SourceEnd => self.source_put(Put::End),
+            Action::Record => {
+                self.show_panel = Some(Panel::Record);
+                self.record_act();
+            }
+            Action::ShowTones => self.show_panel = Some(Panel::Tones),
+            Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),
+            Action::SyncSound
+            | Action::FindBeats
+            | Action::TapBeat
+            | Action::BeatsHalf
+            | Action::BeatsDouble
+            | Action::BeatsShift
+            | Action::BeatsClear
+            | Action::CutBeats
+            | Action::CutBeats2
+            | Action::CutBeats4
+            | Action::PlaceBeats
+            | Action::PlaceBeats2
+            | Action::PlaceBeats4
+            | Action::FitMusic => self.music_act(a),
         }
     }
 

@@ -31,6 +31,8 @@ src/
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
     spectral noise, echo, voice      clean  hum, clicks, wind    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
+    record   microphone to file      drive  levels that pictures and values follow
+    beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
   cli.rs     rustcut render ...

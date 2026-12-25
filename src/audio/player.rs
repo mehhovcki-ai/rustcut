@@ -1,3 +1,4 @@
+use crate::audio::record::Also;
 use crate::audio::*;
 use crate::model::*;
 use std::collections::VecDeque;
@@ -22,6 +23,10 @@ struct Play {
     heard: usize,
     /// speakers the sound card has and the project uses
     channels: usize,
+    /// heard on top of the project, also while it stands still
+    also: Also,
+    /// seconds from handing samples to the sound card until they are heard, as the system says
+    late: f64,
 }
 
 impl Play {
@@ -31,10 +36,22 @@ impl Play {
         if self.heard.is_multiple_of(SR as usize / 20) {
             self.level = [[0.0; 2], self.level[0]];
         }
+        let own = self.also.next(self.heard);
         self.heard += 1;
         let side = |c: usize| v.iter().skip(c).step_by(2).fold(self.level[0][c], |m, v| m.max(v.abs()));
         self.level[0] = [side(0), side(1)];
+        let mut v = v;
+        (v[0], v[1]) = (v[0] + own[0], v[1] + own[1]);
         v.map(|x| x.clamp(-1.0, 1.0))
+    }
+    /// the card takes samples in lumps, glide between them
+    fn since(&self) -> f64 {
+        self.taken.elapsed().as_secs_f64().min(0.03) * SR as f64
+    }
+    /// the sample of the project that is taken now
+    fn at(&self) -> f64 {
+        let left = self.ring.len() as f64;
+        (self.next as f64 - (left - self.since().min(left)) * self.speed as f64).floor()
     }
     fn start(&mut self, frame: i64, speed: i64) {
         // backwards from the end of the frame, so it is seen as long as the others
@@ -82,6 +99,8 @@ impl Player {
             level: [[0.0; 2]; 2],
             heard: 0,
             channels: 2,
+            also: Also::default(),
+            late: 0.0,
         };
         let p = Player(Arc::new(Mutex::new(play)), Arc::default());
         let me = p.clone();
@@ -146,8 +165,10 @@ impl Player {
         // Windows converts to whatever the device runs at
         let config = cpal::StreamConfig { channels: channels as u16, sample_rate: SR as u32, buffer_size: cpal::BufferSize::Default };
         let (me, broken) = (self.clone(), broken.clone());
-        let fill = move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
+        let fill = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+            let t = info.timestamp();
             let mut s = me.0.lock().unwrap();
+            s.late = t.playback.checked_duration_since(t.callback).unwrap_or_default().as_secs_f64().min(1.0);
             for o in out.chunks_exact_mut(channels) {
                 o.copy_from_slice(&s.take()[..channels]);
             }
@@ -184,10 +205,30 @@ impl Player {
     }
     pub fn frame(&self) -> i64 {
         let s = self.0.lock().unwrap();
-        let left = s.ring.len() as i64;
-        // the card takes samples in lumps, glide between them
-        let since = (s.taken.elapsed().as_secs_f64().min(0.03) * SR as f64) as i64;
-        s.project.fps.frame_of_sample(s.next - (left - since.min(left)) * s.speed)
+        s.project.fps.frame_of_sample(s.at() as i64)
+    }
+    /// the sample of the project that goes to the sound card now, None unless it plays at normal speed
+    pub fn sample(&self) -> Option<f64> {
+        let s = self.0.lock().unwrap();
+        // the mixer needs a moment after a jump, until then nothing moves
+        (s.playing && s.speed == 1 && !s.ring.is_empty()).then(|| s.at())
+    }
+    /// samples the sound card has taken since the start
+    pub fn card(&self) -> f64 {
+        let s = self.0.lock().unwrap();
+        s.heard as f64 + s.since()
+    }
+    /// see `Play::late`
+    pub fn late(&self) -> f64 {
+        self.0.lock().unwrap().late
+    }
+    /// Play something on top of the project. `live` sound drops what comes too late.
+    pub fn also(&self, v: &[Frame], live: bool) {
+        self.0.lock().unwrap().also.push(v, live);
+    }
+    /// what `card` said when the last sound that was not live began
+    pub fn also_at(&self) -> Option<usize> {
+        self.0.lock().unwrap().also.began()
     }
     /// levels of every track
     pub fn meters(&self) -> &Meters {

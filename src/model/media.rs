@@ -25,6 +25,9 @@ pub struct Media {
     /// good parts the user kept, to find them again
     #[serde(default)]
     pub parts: Vec<Part>,
+    /// where its music beats
+    #[serde(default)]
+    pub beats: Beats,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]

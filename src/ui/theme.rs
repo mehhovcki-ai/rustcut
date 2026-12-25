@@ -125,6 +125,15 @@ pub const fn body(clip: Color32) -> Color32 {
     Color32::from_rgb((clip.r() as u16 * 5 / 8) as u8, (clip.g() as u16 * 5 / 8) as u8, (clip.b() as u16 * 5 / 8) as u8)
 }
 
+/// The loudness of a tone, 0 to 255: from the ground over the colour of sound clips to that of keys, lighter all the way.
+pub fn heat(v: u8) -> Color32 {
+    let steps = [BACK, AUDIO_CLIP, Color32::from_rgb(40, 150, 110), KEY, Color32::from_rgb(255, 250, 225)];
+    // the lowest third is the noise of the room
+    let x = (v as f32 / 255.0 - 0.25).max(0.0) / 0.75 * (steps.len() - 1) as f32;
+    let i = (x as usize).min(steps.len() - 2);
+    steps[i].lerp_to_gamma(steps[i + 1], x - i as f32)
+}
+
 /// A line that shows on any picture: orange alone is lost on skin, a dark edge brings it back.
 pub fn edge(width: f32) -> Stroke {
     Stroke::new(width + 2.0, BACK.gamma_multiply(0.55))

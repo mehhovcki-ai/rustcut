@@ -65,6 +65,7 @@ impl Project {
         let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
         bad |= p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
+        p.media.iter_mut().for_each(|m| m.beats.tidy());
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let mut top = ids.iter().max().copied().unwrap_or(0);
         p.master.limit();
@@ -84,8 +85,13 @@ impl Project {
                     s.outline = s.outline.clamp(0.0, 40.0);
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
+                if let Kind::Visual(v) = &mut c.kind {
+                    v.tidy();
+                }
                 c.motions().for_each(|m| m.tidy());
                 c.limit_sound();
+                c.tidy_repairs();
+                c.tidy_takes(&ids);
                 // a clip needs far fewer, more would only be there to hang the graphics card
                 c.effects.truncate(64);
                 bad |= !(-FAR..FAR).contains(&c.done);

@@ -1,4 +1,5 @@
 //! Fourier transform, and what the tools that look into sounds share.
+use crate::model::SR;
 use std::f64::consts::TAU;
 
 /// real and imaginary part
@@ -89,4 +90,60 @@ impl Looker {
         let k = 4.0 / self.work.len() as f32;
         out.iter_mut().zip(&self.work).for_each(|(o, v)| *o = v[0].hypot(v[1]) * k);
     }
+}
+
+/// `make` for every number below `count`, on several threads, each with its own `Looker`
+pub fn each<T: Send>(count: usize, size: usize, make: impl Fn(&mut Looker, usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4);
+    let part = count.div_ceil(threads).max(1);
+    let make = &make;
+    let run = move |from: usize| {
+        let mut l = Looker::new(size);
+        (from..(from + part).min(count)).map(|i| make(&mut l, i)).collect::<Vec<T>>()
+    };
+    std::thread::scope(|s| {
+        // a busy system can refuse a thread, then this one does the work
+        let start = |from: usize| (from, std::thread::Builder::new().spawn_scoped(s, move || run(from)).ok());
+        let all: Vec<_> = (0..count).step_by(part).map(start).collect();
+        all.into_iter().flat_map(|(from, t)| t.map_or_else(|| run(from), |t| t.join().unwrap())).collect()
+    })
+}
+
+/// A stretch of sound as a picture: one byte per pixel for -96 to 0 dB, high tones at the top, evenly spaced for
+/// the ear. `time` in seconds, `hz` from the lowest to the highest tone.
+pub fn spectrogram(s: &[[i16; 2]], time: (f64, f64), hz: (f32, f32), w: usize, h: usize) -> Vec<u8> {
+    let step = (time.1 - time.0) / w.max(1) as f64 * SR as f64;
+    // Long windows tell tones apart, short ones moments. Close up the moments matter.
+    let size = match step {
+        s if s < 60.0 => 1024,
+        s if s < 250.0 => 2048,
+        _ => 4096,
+    };
+    let bin = SR as f32 / size as f32;
+    let edge: Vec<f32> = (0..=h).map(|y| hz.1 * (hz.0 / hz.1).powf(y as f32 / h as f32) / bin).collect();
+    let columns = each(w, size, |l, x| {
+        let mut m = vec![0f32; size / 2 + 1];
+        let mut most = m.clone();
+        // far out a column stands for more than one window sees, look at a few places in it
+        let looks = ((step / size as f64).ceil() as usize).clamp(1, 4);
+        for i in 0..looks {
+            let mid = time.0 * SR as f64 + (x as f64 + (i as f64 + 0.5) / looks as f64) * step;
+            let from = mid as i64 - size as i64 / 2;
+            l.look(|i| mono(s, from + i as i64), &mut m);
+            most.iter_mut().zip(&m).for_each(|(a, b)| *a = a.max(*b));
+        }
+        (0..h)
+            .map(|y| {
+                let (hi, lo) = (edge[y].min(size as f32 / 2.0), edge[y + 1].min(size as f32 / 2.0));
+                let v = if hi - lo < 1.0 {
+                    let (i, x) = (lo as usize, lo.fract());
+                    most[i] * (1.0 - x) + most[(i + 1).min(size / 2)] * x
+                } else {
+                    most[lo as usize..=hi as usize].iter().fold(0.0, |a: f32, b| a.max(*b))
+                };
+                ((v.max(1e-6).log10() / 4.8 + 1.0) * 255.0).clamp(0.0, 255.0) as u8
+            })
+            .collect::<Vec<u8>>()
+    });
+    (0..w * h).map(|i| columns[i % w][i / w]).collect()
 }

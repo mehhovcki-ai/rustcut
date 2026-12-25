@@ -30,7 +30,7 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
     let video = p.tracks[t].kind == TrackKind::Video;
     let c = &p.tracks[t].clips[i];
     let (picture, sound) = match &c.kind {
-        Kind::Text(_) => (true, false),
+        k if k.drawn() => (true, false),
         _ => p.media_of(c).map_or((video, !video), |m| (video && m.video, m.audio)),
     };
     let text = |p: &Param| match &c.kind {

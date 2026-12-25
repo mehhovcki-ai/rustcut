@@ -1,3 +1,4 @@
+use crate::audio::Spot; // the model has another one
 use crate::audio::*;
 use crate::model::*;
 use std::collections::VecDeque;
