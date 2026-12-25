@@ -41,6 +41,7 @@ impl Project {
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
                 for a in c.params.values_mut() {
+                    a.keys.iter_mut().for_each(|k| k.ease.tidy());
                     a.keys.sort_by_key(|k| k.t);
                     a.keys.dedup_by_key(|k| k.t);
                 }

@@ -161,7 +161,7 @@ impl Project {
         let k = at - c.start;
         c.src_in += self.fps.secs(if c.reverse { c.len - 1 - k } else { k }) * c.speed;
         for p in c.params.values_mut() {
-            *p = Anim { v: p.at(k as f64), keys: vec![] };
+            *p = Anim { v: p.at(k as f64), ..Default::default() };
         }
         (c.freeze, c.start, c.len, c.trans, c.fade_in, c.fade_out) = (true, at, len, None, 0, 0);
         c.id = self.id();

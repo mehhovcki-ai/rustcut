@@ -54,10 +54,16 @@ impl Clip {
         self.start + self.len
     }
     pub fn get(&self, p: Param, t: f64) -> f32 {
-        self.params.get(&p).map_or(p.info().default, |a| a.at(t))
+        let i = p.info();
+        let v = self.params.get(&p).map_or(i.default, |a| a.at(t));
+        match p {
+            Param::X | Param::Y | Param::Scale | Param::Rotation => v,
+            // curves that overshoot must not turn a sound around or crop less than nothing
+            _ => v.clamp(i.min, i.max),
+        }
     }
     pub fn anim(&mut self, p: Param) -> &mut Anim {
-        self.params.entry(p).or_insert_with(|| Anim { v: p.info().default, keys: vec![] })
+        self.params.entry(p).or_insert_with(|| Anim { v: p.info().default, ..Default::default() })
     }
     /// 0..1 from the fades at both ends
     pub fn fade(&self, t: f64) -> f32 {
