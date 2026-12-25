@@ -2,15 +2,15 @@
 use super::{Open, View, audible, dim};
 use crate::audio::eq_db;
 use crate::model::{Shape as Band_, *};
-use crate::ui::widgets::math;
+use crate::ui::widgets::{icon_at, icons, math, slider, under, window as window_frame};
 use crate::ui::{Editor, theme};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{
-    self, Align2, Button, Color32, Context, FontId, Grid, Id, Painter, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Shape,
-    Slider, SliderClamping, Stroke, Ui, pos2, remap, vec2,
+    self, Align2, Button, Color32, Context, Grid, Painter, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Slider,
+    SliderClamping, Stroke, Ui, pos2, remap, vec2,
 };
 
-const ROW: f32 = 21.0;
+const ROW: f32 = theme::ROW;
 const LOWERED: &str = "Lower under others";
 
 /// what is dragged: track and effect
@@ -20,7 +20,7 @@ struct Held(usize, usize);
 /// for strips without room for the list
 pub fn button(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize) {
     let n = ed.p.tracks[t].effects.len() + !ed.p.tracks[t].duck.by.is_empty() as usize;
-    let text = RichText::new(if n == 0 { "Fx".into() } else { format!("Fx {n}") }).size(11.0);
+    let text = RichText::new(if n == 0 { "Fx".into() } else { format!("Fx {n}") });
     let mut ui = ui.new_child(super::place(rect).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)).id_salt("fx"));
     ui.spacing_mut().button_padding.x = 1.0;
     let config = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
@@ -33,7 +33,7 @@ pub fn button(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usiz
 
 pub fn list(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize) {
     let mut ui = ui.new_child(super::place(rect).id_salt("effects"));
-    ui.painter().rect_filled(rect, 3.0, theme::PANEL);
+    ui.painter().rect_filled(rect, theme::ROUND, theme::PANEL);
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical().auto_shrink(false).show(&mut ui, |ui| {
         for i in 0..ed.p.tracks[t].effects.len() {
@@ -56,7 +56,7 @@ pub fn list(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize)
             let low = ui.input(|p| p.pointer.latest_pos()).is_some_and(|p| p.y > r.main.rect.center().y);
             if r.main.dnd_hover_payload::<Held>().is_some() {
                 let y = if low { r.main.rect.bottom() + 1.0 } else { r.main.rect.top() - 1.0 };
-                ui.painter().hline(r.main.rect.x_range(), y, Stroke::new(2.0, theme::ACCENT));
+                ui.painter().hline(r.main.rect.x_range(), y, Stroke::new(2.0, theme::TEXT));
             }
             if let Some(from) = r.main.dnd_release_payload::<Held>() {
                 put(ed, view, *from, (t, i + low as usize));
@@ -108,26 +108,17 @@ fn row(ui: &mut Ui, i: usize, name: &str, on: bool, open: bool) -> Row {
     main.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let over = main.contains_pointer();
     let paint = ui.painter_at(rect);
-    paint.rect_filled(rect, 3.0, if open || over { theme::LINE } else { theme::RAISED });
+    under(&paint, rect, &main, open, theme::RAISED);
     let color = if on { theme::TEXT } else { theme::DIM };
-    paint.text(pos2(rect.left() + 18.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(11.0), color);
+    paint.text(pos2(rect.left() + 18.0, rect.center().y), Align2::LEFT_CENTER, name, theme::SMALL, color);
 
     let left = rect.with_max_x(rect.left() + 17.0);
     let power = ui.interact(left, id.with("power"), Sense::click()).on_hover_text(if on { "Switch off" } else { "Switch on" });
-    if on {
-        paint.circle_filled(left.center(), 3.5, theme::GOOD);
-    } else {
-        paint.circle_stroke(left.center(), 3.0, Stroke::new(1.0, theme::DIM));
-    }
+    super::parts::power(&paint, left.center(), on);
     let mut remove = false;
     if over {
         let right = rect.with_min_x(rect.right() - 17.0);
-        paint.rect_filled(right, 3.0, theme::LINE);
-        let r = ui.interact(right, id.with("remove"), Sense::click()).on_hover_text("Remove");
-        let (c, s) = (right.center(), Stroke::new(1.3, if r.hovered() { Color32::WHITE } else { theme::DIM }));
-        paint.line_segment([c - vec2(3.0, 3.0), c + vec2(3.0, 3.0)], s);
-        paint.line_segment([c - vec2(3.0, -3.0), c + vec2(3.0, -3.0)], s);
-        remove = r.clicked();
+        remove = icon_at(ui, right, id.with("remove"), icons::X, None, "Remove").on_hover_text("Remove").clicked();
     }
     Row { main, power: power.clicked(), remove }
 }
@@ -135,7 +126,7 @@ fn row(ui: &mut Ui, i: usize, name: &str, on: bool, open: bool) -> Row {
 fn add(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
     ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
     // inside the popup of a small strip this opens beside it
-    ui.menu_button(RichText::new("+ Effect").size(11.0).color(theme::DIM), |ui| {
+    ui.menu_button(RichText::new("+ Effect").weak(), |ui| {
         for fx in Fx::all() {
             if ui.button(fx.name()).on_hover_text(fx.hint()).clicked() {
                 let list = &mut ed.edit().tracks[t].effects;
@@ -149,7 +140,7 @@ fn add(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
             ui.close();
         }
         ui.separator();
-        ui.label(RichText::new("Ready-made, replaces the list").size(11.0).color(theme::DIM));
+        ui.weak("Ready-made, replaces the list");
         for name in PRESETS {
             if ui.button(name).clicked() {
                 let others = if name == "Music under voice" { others(ed, t) } else { vec![] };
@@ -185,13 +176,9 @@ pub fn window(ed: &mut Editor, view: &mut View, ctx: &Context, at: Pos2) {
         return;
     };
     let mut open = true;
-    let window = egui::Window::new(title).id(Id::unique("mixer settings")).open(&mut open).resizable(false).collapsible(false);
-    window.default_pos(at).show(ctx, |ui| {
-        ui.set_width(360.0);
-        match what {
-            Open::Effect(t, i) => settings(ed, view, ui, t, i),
-            Open::Duck(t) => duck(ed, ui, t),
-        }
+    window_frame(ctx, &title, "mixer settings", &mut open, 360.0, Some(at), |ui| match what {
+        Open::Effect(t, i) => settings(ed, view, ui, t, i),
+        Open::Duck(t) => duck(ed, ui, t),
     });
     if !open {
         view.open = None;
@@ -208,8 +195,8 @@ fn settings(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize, i: usize) {
         if ui.button("Reset").clicked() {
             e.fx = fresh;
         }
-        ui.label(RichText::new(e.fx.hint()).size(11.0).color(theme::DIM));
     });
+    ui.weak(e.fx.hint());
     let (level, cut) = view.needles.get(t + 1).map_or((-100.0, 0.0), |n| (n.level, n.cut));
     match (&mut e.fx, fresh) {
         (Fx::Eq(eq), Fx::Eq(mut old)) => {
@@ -218,8 +205,8 @@ fn settings(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize, i: usize) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 for (k, name) in Eq::NAMES.iter().enumerate() {
-                    let color = if eq.bands[k].on { theme::TEXT } else { theme::DIM };
-                    if ui.selectable_label(k == b, RichText::new(*name).size(11.5).color(color)).clicked() {
+                    let color = if eq.bands[k].on || k == b { theme::TEXT } else { theme::DIM };
+                    if ui.selectable_label(k == b, RichText::new(*name).color(color)).clicked() {
                         view.band = k;
                     }
                 }
@@ -252,7 +239,9 @@ fn knobs(ui: &mut Ui, list: Vec<Knob>, old: Vec<Knob>) {
     Grid::new("knobs").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
         ui.spacing_mut().slider_width = 190.0;
         for (k, old) in list.into_iter().zip(old) {
-            let name = ui.add(egui::Label::new(k.name).sense(Sense::click())).on_hover_text("Double click: back to the start value");
+            let name = ui
+                .add(egui::Label::new(RichText::new(k.name).weak()).sense(Sense::click()))
+                .on_hover_text("Double click: back to the start value");
             if name.double_clicked() {
                 *k.v = *old.v;
             }
@@ -263,7 +252,7 @@ fn knobs(ui: &mut Ui, list: Vec<Knob>, old: Vec<Knob>) {
             } else {
                 s.suffix(k.unit).custom_parser(math).max_decimals(if k.max > 1000.0 { 0 } else { 1 + (k.max <= 10.0) as usize })
             };
-            let r = ui.add(s);
+            let r = slider(ui, s);
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, k.name));
             ui.end_row();
         }
@@ -283,12 +272,12 @@ fn curve(ui: &mut Ui, eq: &mut Eq, band: &mut usize) {
     let all = |f: f32| (f / 20.0).ln() / 1000f32.ln(); // 20 Hz to 20 kHz
     let x = |f: f32| rect.left() + all(f) * rect.width();
     let y = |db: f32| remap(db, 24.0..=-24.0, rect.y_range());
-    paint.rect_filled(rect, 3.0, theme::BACK);
+    paint.rect_filled(rect, theme::ROUND, theme::BACK);
     let up = [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
     grid(&paint, up.into_iter().map(|f| ([pos2(x(f), rect.top()), pos2(x(f), rect.bottom())], f.log10().fract() == 0.0)));
     let across = [-18.0, -12.0, -6.0, 0.0, 6.0, 12.0, 18.0];
     grid(&paint, across.into_iter().map(|d| ([pos2(rect.left(), y(d)), pos2(rect.right(), y(d))], d == 0.0)));
-    let small = FontId::proportional(9.5);
+    let small = theme::SMALL;
     for (f, text) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
         paint.text(pos2(x(f) + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, text, small.clone(), theme::DIM);
     }
@@ -341,31 +330,31 @@ fn transfer(ui: &mut Ui, c: &Compressor, level: f32) {
     let rect = ui.allocate_exact_size(vec2(160.0, 160.0), Sense::hover()).0;
     let paint = ui.painter_at(rect);
     let at = |i: f32, o: f32| pos2(remap(i, -60.0..=0.0, rect.x_range()), remap(o, 0.0..=-60.0, rect.y_range()));
-    paint.rect_filled(rect, 3.0, theme::BACK);
+    paint.rect_filled(rect, theme::ROUND, theme::BACK);
     let marks = [-48.0, -36.0, -24.0, -12.0];
     grid(&paint, marks.into_iter().flat_map(|d| [([at(d, -60.0), at(d, 0.0)], false), ([at(-60.0, d), at(0.0, d)], false)]));
     grid(&paint, std::iter::once(([at(-60.0, -60.0), at(0.0, 0.0)], true)));
     let out = |i: f32| i - c.cut(i) + c.makeup;
     paint.add(Shape::line((0..=60).map(|i| at(i as f32 - 60.0, out(i as f32 - 60.0))).collect(), Stroke::new(2.0, theme::TEXT)));
     if level > -60.0 {
-        paint.circle_filled(at(level, out(level)), 4.5, theme::ACCENT);
+        paint.circle_filled(at(level, out(level)), 4.5, theme::KEY);
     }
-    paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, "in", FontId::proportional(9.5), theme::DIM);
-    paint.text(rect.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, "out", FontId::proportional(9.5), theme::DIM);
+    paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, "in", theme::SMALL, theme::DIM);
+    paint.text(rect.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, "out", theme::SMALL, theme::DIM);
 }
 
 /// how much an effect takes off right now, standing when it has a height
 fn reduction(ui: &mut Ui, cut: f32, height: f32) {
     let stand = height > 0.0;
     ui.with_layout(if stand { egui::Layout::top_down(egui::Align::Min) } else { *ui.layout() }, |ui| {
-        ui.label(RichText::new(format!("Takes off {cut:.1} dB")).size(11.5).color(theme::DIM));
+        ui.weak(format!("Takes off {cut:.1} dB"));
         let size = if stand { vec2(16.0, height - 24.0) } else { vec2(ui.available_width(), 8.0) };
         let rect = ui.allocate_exact_size(size, Sense::hover()).0;
-        ui.painter().rect_filled(rect, 2.0, theme::BACK);
+        ui.painter().rect_filled(rect, 0.0, theme::BACK);
         let part = (cut / 24.0).clamp(0.0, 1.0);
         let bar =
             if stand { rect.with_max_y(rect.top() + rect.height() * part) } else { rect.with_max_x(rect.left() + rect.width() * part) };
-        ui.painter().rect_filled(bar, 2.0, theme::KEY);
+        ui.painter().rect_filled(bar, 0.0, theme::KEY);
     });
 }
 

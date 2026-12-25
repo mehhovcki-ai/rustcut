@@ -1,7 +1,8 @@
 use crate::model::*;
 use crate::render::{Uniform, bake, place};
+use crate::ui::widgets::{self, icons};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -53,20 +54,17 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     };
     let ids: BTreeSet<Id> = ed.sel.iter().copied().chain([id]).filter(seen).collect();
     let Some(first) = ids.get(&id).and_then(|id| p.clip(*id)) else {
-        ui.label(RichText::new("Unlock the track, or select a clip with a picture, to animate it.").color(theme::DIM));
+        ui.weak("Unlock the track, or select a clip with a picture, to animate it.");
         return;
     };
 
-    ui.columns(3, |ui| {
-        for (ui, (tab, name)) in ui.iter_mut().zip([(Tab::In, "In"), (Tab::Out, "Out"), (Tab::Loop, "Loop")]) {
-            let used = slot(&mut first.clone(), tab).is_some();
-            // a dot marks the tabs that hold something
-            let text = if used { format!("{name}  •") } else { name.to_string() };
-            if ui.add_sized([ui.available_width(), 28.0], egui::Button::selectable(view.tab == tab, text)).clicked() {
-                view.tab = tab;
-            }
-        }
-    });
+    // a dot marks the tabs that hold something
+    let used = |tab, name| if slot(&mut first.clone(), tab).is_some() { format!("{name}  •") } else { String::from(name) };
+    let all = [(Tab::In, "In"), (Tab::Out, "Out"), (Tab::Loop, "Loop")].map(|(tab, name)| (tab, used(tab, name)));
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
+    if let Some(i) = widgets::choice(ui, rect, &all.each_ref().map(|(tab, name)| (name.as_str(), "", view.tab == *tab))) {
+        view.tab = all[i].0;
+    }
     let tab = view.tab;
     let edges = tab != Tab::Loop;
     let now = *slot(&mut first.clone(), tab);
@@ -122,24 +120,24 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         let before = m;
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label(if edges { "Length" } else { "One round" });
-            ui.spacing_mut().slider_width = (ui.available_width() - 66.0).max(60.0);
+            ui.weak(if edges { "Length" } else { "One round" });
+            ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
             let mut secs = p.fps.secs(m.len);
             let longest = if edges { p.fps.secs(first.len).clamp(0.2, 10.0) } else { 30.0 };
             let top = longest.max(secs);
-            let r = ui.add(egui::Slider::new(&mut secs, 0.1..=top).logarithmic(!edges).max_decimals(2).suffix(" s"));
+            let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.1..=top).logarithmic(!edges).max_decimals(2).suffix(" s"));
             if r.changed() {
                 m.len = ((secs * p.fps.f64()).round() as i64).max(1);
             }
             play |= r.drag_stopped();
         });
-        egui::CollapsingHeader::new("More").id_salt("animation more").show(ui, |ui| {
+        widgets::fold(ui, "More", "animation", |ui| {
             egui::Grid::new("animation numbers").num_columns(2).spacing([10.0, 7.0]).show(ui, |ui| {
                 if info.strong {
-                    ui.label("Strength");
+                    ui.weak("Strength");
                     ui.spacing_mut().slider_width = (ui.available_width() - 66.0).max(60.0);
                     let mut percent = m.strength * 100.0;
-                    let r = ui.add(egui::Slider::new(&mut percent, 0.0..=200.0).max_decimals(0).suffix(" %"));
+                    let r = widgets::slider(ui, egui::Slider::new(&mut percent, 0.0..=200.0).max_decimals(0).suffix(" %"));
                     if r.changed() {
                         m.strength = percent / 100.0;
                     }
@@ -147,7 +145,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                     ui.end_row();
                 }
                 if !info.sides.is_empty() {
-                    ui.label(match tab {
+                    ui.weak(match tab {
                         Tab::In => "From",
                         Tab::Out => "To",
                         Tab::Loop => "Direction",
@@ -163,7 +161,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                     ui.end_row();
                 }
                 if info.eased {
-                    ui.label("Easing");
+                    ui.weak("Easing");
                     play |= ease_button(ui, &mut m.ease);
                     ui.end_row();
                 }
@@ -249,15 +247,15 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
 
 fn frame(ui: &egui::Ui, r: &egui::Response, rect: Rect, on: bool) {
     let fill = if r.hovered() { theme::RAISED } else { theme::BACK };
-    ui.painter().rect_filled(rect, 4.0, fill);
+    ui.painter().rect_filled(rect, theme::ROUND, fill);
     if on {
-        ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+        widgets::ring(ui.painter(), rect, true);
     }
 }
 
 /// one kind with a small example of it, which moves while the mouse is on it
 fn tile(ui: &mut egui::Ui, w: f32, kind: Option<MotionKind>, tab: Tab, on: bool, now: Option<Motion>, fps: Fps) -> egui::Response {
-    let (all, r) = ui.allocate_exact_size(vec2(w, w * 0.62 + 17.0), Sense::click());
+    let (all, r) = ui.allocate_exact_size(vec2(w, w * 0.62 + 19.0), Sense::click());
     if !ui.is_rect_visible(all) {
         return r;
     }
@@ -266,10 +264,9 @@ fn tile(ui: &mut egui::Ui, w: f32, kind: Option<MotionKind>, tab: Tab, on: bool,
     let rect = Rect::from_min_size(all.min, vec2(w, w * 0.62));
     frame(ui, &r, rect, on);
     let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
-    ui.painter().text(all.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, name, FontId::proportional(11.0), color);
+    ui.painter().text(all.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
     let Some(kind) = kind else {
-        ui.painter().circle_stroke(rect.center(), 9.0, Stroke::new(1.5, theme::DIM));
-        ui.painter().line_segment([rect.center() + vec2(-6.0, 6.0), rect.center() + vec2(6.0, -6.0)], Stroke::new(1.5, theme::DIM));
+        icons::paint(ui.painter(), rect.center(), icons::PROHIBIT, 20.0, theme::DIM, false);
         return r;
     };
 
@@ -393,11 +390,9 @@ fn arrow(ui: &mut egui::Ui, side: Side, on: bool) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
     let name = ["Left", "Right", "Top", "Bottom"][side as usize];
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
-    frame(ui, &r, rect, on);
-    let [x, y] = side.vec();
-    let d = vec2(x, y);
-    let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
-    ui.painter().arrow(rect.center() - d * 7.0, d * 14.0, Stroke::new(1.5, color));
+    let icon = [icons::ARROW_LEFT, icons::ARROW_RIGHT, icons::ARROW_UP, icons::ARROW_DOWN][side as usize];
+    let color = widgets::under(ui.painter(), rect, &r, on, theme::BACK);
+    icons::paint(ui.painter(), rect.center(), icon, icons::SIZE, color, false);
     r.on_hover_text(name)
 }
 
@@ -416,7 +411,7 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Easing: {}", ease.name())));
         frame(ui, &r, rect, false);
         curve(ui.painter(), Rect::from_min_size(rect.min, vec2(44.0, 28.0)), *ease, Stroke::new(1.5, theme::TEXT));
-        ui.painter().text(rect.left_center() + vec2(50.0, 0.0), Align2::LEFT_CENTER, ease.name(), FontId::proportional(13.0), theme::TEXT);
+        ui.painter().text(rect.left_center() + vec2(50.0, 0.0), Align2::LEFT_CENTER, ease.name(), theme::BODY, theme::TEXT);
         egui::Popup::menu(&r).show(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
@@ -424,14 +419,14 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
                 for row in Ease::all().chunks(3) {
                     ui.horizontal(|ui| {
                         for e in row {
-                            let (rect, r) = ui.allocate_exact_size(vec2(74.0, 50.0), Sense::click());
+                            let (rect, r) = ui.allocate_exact_size(vec2(84.0, 52.0), Sense::click());
                             let on = e.name() == ease.name();
                             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, e.name()));
                             frame(ui, &r, rect, on);
                             let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
-                            curve(ui.painter(), Rect::from_min_size(rect.min, vec2(74.0, 36.0)), *e, Stroke::new(1.5, color));
+                            curve(ui.painter(), Rect::from_min_size(rect.min, vec2(84.0, 36.0)), *e, Stroke::new(1.5, color));
                             let at = rect.center_bottom() - vec2(0.0, 2.0);
-                            ui.painter().text(at, Align2::CENTER_BOTTOM, e.name(), FontId::proportional(10.5), color);
+                            ui.painter().text(at, Align2::CENTER_BOTTOM, e.name(), theme::SMALL, color);
                             if r.clicked() {
                                 *ease = *e;
                                 done = true;
@@ -456,7 +451,7 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
                 });
             }
             Ease::Steps(n) => {
-                done |= ui.add(egui::Slider::new(n, 1..=60).text("steps")).drag_stopped();
+                done |= widgets::slider(ui, egui::Slider::new(n, 1..=60).text("steps")).drag_stopped();
             }
             Ease::Spring { stiffness, damping, mass } => {
                 ui.horizontal(|ui| {

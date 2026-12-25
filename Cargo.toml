@@ -12,6 +12,7 @@ cosmic-text = "0.19"
 cpal = "0.18"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "x11", "clipboard"] }
 egui = { version = "0.38", features = ["serde"] }
+egui-phosphor = { version = "0.15", default-features = false, features = ["subset"] }
 egui_tiles = "0.19"
 epaint_default_fonts = "0.38"
 memmap2 = "0.9"
@@ -20,10 +21,15 @@ pollster = "1"
 rfd = "0.18"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+zune-jpeg = "0.5"
 
 [profile.dev]
 debug = "line-tables-only"
 opt-level = 1
+
+# pictures of proxies are decoded while the mouse moves
+[profile.dev.package.zune-jpeg]
+opt-level = 3
 
 [profile.release]
 debug = false

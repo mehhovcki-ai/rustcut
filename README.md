@@ -1,3 +1,5 @@
+<img src="assets/icon/rustcut.svg" width="96" alt="">
+
 # rustcut
 
 A free video editor for Windows, written in Rust. No watermark, no export limits, no account. It also builds for Linux.
@@ -27,3 +29,5 @@ rustcut help
 rustcut is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, share and change it. When you hand out a changed version, its source code has to be open under the same licence.
 
 The videos you make with it are yours, the licence has nothing to do with them. ffmpeg and the libraries inside keep their own licences, which come with every download.
+
+The crab in the icon is [Ferris](https://rustacean.net) by Karen Rustad Tölva, who gave it to the public domain. The scissors are ours.

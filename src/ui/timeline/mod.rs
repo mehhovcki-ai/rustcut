@@ -1,13 +1,17 @@
 mod clips;
 mod drag;
 mod headers;
-mod icons;
 mod menu;
 mod overview;
 mod ruler;
 
+pub use clips::{thumbs, wave};
+pub use drag::Level;
+
 use crate::model::*;
-use crate::ui::{Action, Editor, keys, theme};
+use crate::ui::transport::timecode;
+use crate::ui::widgets::{self, icon_button, icons, item, tip};
+use crate::ui::{Action, Editor, theme};
 use drag::Drag;
 use eframe::egui::{self, Pos2, Rect, Response, Sense, Stroke, pos2, vec2};
 use std::collections::BTreeSet;
@@ -18,7 +22,7 @@ use std::time::{Duration, Instant};
 /// width of the track headers, in a normal and in a narrow panel
 const HEAD: [f32; 2] = [88.0, 34.0];
 /// strip with the whole project, left out when the panel is low
-const STRIP: f32 = 22.0;
+const STRIP: f32 = 25.0;
 const RULER: f32 = 26.0;
 /// room above and below the tracks, a clip dropped there gets a new track
 const SPACE: f32 = 30.0;
@@ -114,13 +118,6 @@ struct Row {
     bottom: f32,
 }
 
-/// "01:02:03:04", hours, minutes, seconds, frames
-fn timecode(frame: i64, fps: Fps) -> String {
-    let n = (fps.f64().round() as i64).max(1);
-    let s = frame / n;
-    format!("{:02}:{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60, frame % n)
-}
-
 /// Tracks, clips, ruler and playhead.
 pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| inside(ed, ui));
@@ -162,7 +159,7 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     headers::show(ed, &mut v, &l, ui, heads);
     ui.painter().rect_filled(rect, 0.0, theme::BACK);
     clips::paint(ed, &v, &l, ui);
-    ruler::paint(ed, &l, ui, above);
+    ruler::paint(ed, &v, &l, ui, above);
     overview::paint(ed, &v, &l, ui, whole);
     ruler::edit_marker(ed, &mut v, &bar);
     overlay(ed, &v, &l, ui, above);
@@ -178,62 +175,61 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
     let (link, snap, magnetic) = (ed.p.linked, ed.snap, ed.p.magnetic);
     // action, icon, how early it is left out, enabled, lit
     let left = [
-        (Select, icons::SELECT, 1, true, Some(!blade)),
-        (Blade, icons::BLADE, 2, true, Some(blade)),
-        (Undo, icons::UNDO, 3, undo, None),
-        (Redo, icons::REDO, 8, redo, None),
-        (Split, icons::SPLIT, 0, some, None),
-        (TrimStart, icons::TRIM_START, 9, some, None),
-        (TrimEnd, icons::TRIM_END, 10, some, None),
-        (Delete, icons::DELETE, 4, any, None),
-        (Freeze, icons::FREEZE, 13, some, None),
-        (Marker, icons::MARKER, 12, true, None),
+        (Select, icons::CURSOR, 1, true, Some(!blade)),
+        (Blade, icons::KNIFE, 2, true, Some(blade)),
+        (Undo, icons::ARROW_U_UP_LEFT, 3, undo, None),
+        (Redo, icons::ARROW_U_UP_RIGHT, 8, redo, None),
+        (Split, icons::SQUARE_SPLIT_HORIZONTAL, 0, some, None),
+        (TrimStart, icons::ALIGN_LEFT_SIMPLE, 9, some, None),
+        (TrimEnd, icons::ALIGN_RIGHT_SIMPLE, 10, some, None),
+        (Delete, icons::TRASH, 4, any, None),
+        (Freeze, icons::SNOWFLAKE, 13, some, None),
+        (Marker, icons::FLAG_PENNANT, 12, true, None),
     ];
     let right = [
-        (ZoomFit, icons::FIT, 5, some, None),
-        (ZoomIn, icons::ZOOM_IN, 14, true, None),
-        (ZoomOut, icons::ZOOM_OUT, 15, true, None),
-        (Link, icons::LINK, 11, true, Some(link)),
-        (Snap, icons::SNAP, 7, true, Some(snap)),
-        (Magnetic, icons::MAGNET, 6, true, Some(magnetic)),
+        (ZoomFit, icons::ARROWS_HORIZONTAL, 5, some, None),
+        (ZoomIn, icons::MAGNIFYING_GLASS_PLUS, 14, true, None),
+        (ZoomOut, icons::MAGNIFYING_GLASS_MINUS, 15, true, None),
+        (Link, icons::LINK_SIMPLE_HORIZONTAL, 11, true, Some(link)),
+        (Snap, icons::ARROW_LINE_RIGHT, 7, true, Some(snap)),
+        (Magnetic, icons::MAGNET_STRAIGHT, 6, true, Some(magnetic)),
     ];
-    // one place is for the menu, or for the three separators when everything fits
+    // one place is for the menu, or for the space between the groups when everything fits
     let room = (ui.available_width() / WIDE) as i32 - 1;
     let count = (left.len() + right.len()) as i32;
     let room = room.min(count);
-    let button = |ed: &mut Editor, ui: &mut egui::Ui, (a, icon, order, on, lit): (Action, icons::Lines, i32, bool, Option<bool>)| {
-        if order >= room {
-            return;
-        }
-        let color = match lit {
-            Some(true) => theme::SNAP,
-            Some(false) => theme::DIM,
-            None => theme::TEXT,
-        };
-        let r = ui.add_enabled_ui(on, |ui| icons::button(ui, icon, vec2(30.0, 28.0), color, lit == Some(true), a.info().0)).inner;
-        if tip(ed, r, a).clicked() {
-            ed.act(a);
+    let gap = |ui: &mut egui::Ui| ui.add_space(if room == count { 14.0 } else { 0.0 });
+    let button = |ed: &mut Editor, ui: &mut egui::Ui, (a, icon, order, on, lit): (Action, &str, i32, bool, Option<bool>)| {
+        if order < room {
+            let r = ui.add_enabled_ui(on, |ui| icon_button(ui, icon, lit, a.info().0)).inner;
+            let tip = tip(ed, a);
+            if r.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
+                ed.act(a);
+            }
         }
     };
     ui.add_space(3.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = WIDE - 30.0;
         for (i, b) in left.into_iter().enumerate() {
-            if (i == 2 || i == 4) && room == count {
-                ui.separator();
+            // tools, undo, cutting, the rest
+            if [2, 4, 7].contains(&i) {
+                gap(ui);
             }
             button(ed, ui, b);
         }
         if room < count {
-            let more = icons::button(ui, icons::MORE, vec2(30.0, 28.0), theme::TEXT, false, "More").on_hover_text("More");
+            let more = icon_button(ui, icons::DOTS_THREE, None, "More").on_hover_text("More");
             egui::Popup::menu(&more).show(|ui| {
                 ui.set_min_width(230.0);
                 for (a, _, order, on, lit) in left.into_iter().chain(right.into_iter().rev()) {
                     if order >= room {
-                        let name = egui::Button::new(a.info().0).selected(lit == Some(true));
-                        if ui.add_enabled(on, name.shortcut_text(keys::bound(&ed.settings.keys, a).to_string())).clicked() {
-                            ed.act(a);
-                        }
+                        ui.scope(|ui| {
+                            if lit == Some(true) {
+                                ui.visuals_mut().widgets.inactive.weak_bg_fill = theme::ON;
+                            }
+                            item(ed, ui, a, on);
+                        });
                     }
                 }
             });
@@ -245,29 +241,17 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
                 let mut scale = ed.scale;
                 ui.spacing_mut().slider_width = 120.0;
                 let least = smallest(&ed.p, ui.ctx().content_rect().width()).min(scale);
-                if ui
-                    .add(egui::Slider::new(&mut scale, least..=*ZOOM.end()).logarithmic(true).show_value(false))
-                    .on_hover_text("Zoom")
-                    .changed()
-                {
+                let zoom = egui::Slider::new(&mut scale, least..=*ZOOM.end()).logarithmic(true).show_value(false).trailing_fill(false);
+                if widgets::slider(ui, zoom).on_hover_text("Zoom").changed() {
                     ed.zoom(scale / ed.scale);
                 }
             }
             button(ed, ui, right[2]);
-            if room == count {
-                ui.separator();
-            }
+            gap(ui);
             right[3..].iter().for_each(|b| button(ed, ui, *b));
         });
     });
     ui.add_space(1.0);
-}
-
-/// tooltip with the name of the action and its key
-fn tip(ed: &Editor, r: Response, a: Action) -> Response {
-    let key = keys::bound(&ed.settings.keys, a);
-    let text = if key.is_empty() { a.info().0.to_string() } else { format!("{} ({key})", a.info().0) };
-    r.on_hover_text(&text).on_disabled_hover_text(&text)
 }
 
 /// The furthest zoom out that still helps: the project takes half the width, an empty one shows 20 seconds.
@@ -376,8 +360,7 @@ fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
     let paint = ui.painter().with_clip_rect(l.rect);
     let y = l.rect.y_range();
     for m in &ed.p.markers {
-        let [r, g, b] = m.color;
-        paint.vline(l.x(m.t), y, Stroke::new(1.0, egui::Color32::from_rgb(r, g, b).gamma_multiply(0.35)));
+        paint.vline(l.x(m.t), y, Stroke::new(1.0, ruler::color(m.color).gamma_multiply(0.35)));
     }
     if let Some((a, b)) = ed.p.range {
         for f in [a, b] {
@@ -394,26 +377,32 @@ fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
         paint.vline(l.x(f), r.top - 3.0..=r.bottom + 2.0, Stroke::new(1.5, theme::TEXT));
     }
     if let Some(f) = v.snap {
-        paint.vline(l.x(f), y, Stroke::new(1.0, theme::SNAP));
+        paint.vline(l.x(f), y, Stroke::new(1.0, theme::KEY));
     }
     if let Some(f) = ed.skim {
         paint.vline(l.x(f), y, Stroke::new(1.0, theme::TEXT.gamma_multiply(0.6)));
     }
     if ed.p.duration() == 0 {
         let at = pos2(l.rect.center().x, l.main + (56.0 + MAIN) / 2.0);
-        paint.text(at, egui::Align2::CENTER_CENTER, "Drag media here to start", egui::FontId::proportional(15.0), theme::DIM);
+        paint.text(at, egui::Align2::CENTER_CENTER, "Drag media here to start", theme::BODY, theme::DIM);
     }
     let x = l.x(v.head);
     let paint = ui.painter().with_clip_rect(ruler.union(l.rect));
+    paint.vline(x, l.rect.y_range(), theme::edge(1.5));
     paint.vline(x, ruler.top() + 12.0..=l.rect.bottom(), Stroke::new(1.5, theme::ACCENT));
-    let grip = Rect::from_center_size(pos2(x, ruler.top() + 7.0), vec2(9.0, 12.0));
-    paint.rect_filled(grip, 2.0, theme::ACCENT);
-    if let Some((text, pos)) = v.note.clone().zip(ui.input(|i| i.pointer.latest_pos())) {
-        let text = ui.painter().layout_no_wrap(text, egui::FontId::proportional(12.0), theme::TEXT);
-        let size = text.size() + vec2(12.0, 6.0);
-        let x = (pos.x + 14.0).min(l.rect.right() - size.x).max(l.rect.left());
-        let r = Rect::from_min_size(pos2(x, (pos.y - 30.0).max(ruler.top())), size);
-        paint.rect(r, 3.0, theme::RAISED, Stroke::new(1.0, theme::LINE), egui::StrokeKind::Inside);
-        paint.galley(r.min + vec2(6.0, 3.0), text, theme::TEXT);
+    if ruler.expand(2.0).x_range().contains(x) {
+        let r = tag(ruler, x);
+        ui.painter().rect_filled(r, theme::ROUND, theme::ACCENT);
+        let time = timecode(ed.p.fps, v.head);
+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, time, theme::strong(theme::SMALL.size), theme::BACK);
     }
+    if let Some((text, pos)) = v.note.clone().zip(ui.input(|i| i.pointer.latest_pos())) {
+        widgets::readout(ui.painter(), pos, ruler.union(l.rect), text);
+    }
+}
+
+/// The playhead carries the time it stands on. This is the place for it, whole at both ends of the ruler.
+fn tag(ruler: Rect, x: f32) -> Rect {
+    let size = vec2(72.0, 16.0);
+    Rect::from_min_size(pos2((x - size.x / 2.0).min(ruler.right() - size.x).max(ruler.left()), ruler.top()), size)
 }

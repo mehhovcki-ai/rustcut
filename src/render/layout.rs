@@ -19,6 +19,27 @@ pub struct Uniform {
 }
 
 impl Uniform {
+    /// a finished picture that covers the canvas
+    pub(super) fn sheet((w, h): (f32, f32)) -> Uniform {
+        let all = [0.0, 0.0, w, h];
+        Uniform { ax: [w, 0.0, 0.0, h], origin: all, window: all, more: [1.0, 2.0, 0.0, 0.0], texel: [w, h, 1.0, 0.0], ..Uniform::PLAIN }
+    }
+
+    const PLAIN: Uniform = Uniform {
+        ax: [0.0; 4],
+        origin: [0.0; 4],
+        crop: [0.0, 0.0, 1.0, 1.0],
+        window: [0.0; 4],
+        more: [1.0, 0.0, 0.0, 0.0],
+        texel: [1.0; 4],
+        depth: [0.0, 0.0, 1.0, 0.0],
+        mask: [-9.0, -9.0, 9.0, 9.0],
+        iris: [0.5, 0.5, 1e9, 1.0],
+        fx: [0.0; 4],
+        blur: [0.0; 4],
+        fill: [0.0; 4],
+    };
+
     /// scale on the canvas, then move by pixels
     pub fn shift(&mut self, k: f32, by: [f32; 2]) {
         let [du, dv, d, _] = self.depth;
@@ -116,18 +137,11 @@ pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32
     // from uv to pixels around the anchor
     let local = [[w, 0.0, -u0 * w], [0.0, h, -v0 * h], [0.0, 0.0, 1.0]];
     let mut u = Uniform {
-        ax: [0.0; 4],
         origin: [0.0, 0.0, canvas.0, canvas.1],
         crop,
         window: [0.0, 0.0, canvas.0, canvas.1],
         more: [g(Param::Opacity), 0.0, c.flip_h as u8 as f32, c.flip_v as u8 as f32],
-        texel: [1.0; 4],
-        depth: [0.0, 0.0, 1.0, 0.0],
-        mask: [-9.0, -9.0, 9.0, 9.0],
-        iris: [0.5, 0.5, 1e9, 1.0],
-        fx: [0.0; 4],
-        blur: [0.0; 4],
-        fill: [0.0; 4],
+        ..Uniform::PLAIN
     };
     u.put(mul(own, local));
 
@@ -170,6 +184,27 @@ pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32
 }
 
 impl Uniform {
+    /// samples per axis so that nothing of the picture is skipped when it is drawn smaller
+    pub fn shrink(&self) -> f32 {
+        let across = (self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3]));
+        (self.texel[0] / across.0).max(self.texel[1] / across.1).ceil().clamp(1.0, 8.0)
+    }
+
+    /// The same place for another picture, which covers the part l t r b of the one that is there now.
+    fn part(&self, [l, t, r, b]: [f32; 4]) -> Uniform {
+        let (w, h) = (r - l, b - t);
+        let mut u = *self;
+        let me = [[u.ax[0], u.ax[2], u.origin[0]], [u.ax[1], u.ax[3], u.origin[1]], [u.depth[0], u.depth[1], u.depth[2]]];
+        u.put(mul(me, [[w, 0.0, l], [0.0, h, t], [0.0, 0.0, 1.0]]));
+        u.crop = [0.0, 0.0, 1.0, 1.0];
+        let [ml, mt, mr, mb] = u.mask;
+        // an open mask stays open, however much room there is around
+        let far = |x: f32, from: f32, size: f32| if x.abs() >= 9.0 { x.signum() * 1e6 } else { (x - from) / size };
+        u.mask = [far(ml, l, w), far(mt, t, h), far(mr, l, w), far(mb, t, h)];
+        (u.iris[0], u.iris[1]) = ((u.iris[0] - l) / w, (u.iris[1] - t) / h);
+        u
+    }
+
     /// `m` goes from uv to canvas pixels
     fn put(&mut self, m: Mat) {
         self.ax = [m[0][0], m[1][0], m[0][1], m[1][1]];
@@ -206,10 +241,99 @@ impl Uniform {
     }
 }
 
+/// A clip with effects is drawn flat into a texture of its own first, this is where in there.
+/// It lies upright, cropped, and at the size it has on the canvas. Everything else happens to the finished texture.
+pub struct Sheet {
+    pub size: (u32, u32),
+    /// the picture, or its letters
+    pub parts: Vec<Uniform>,
+    /// how much of the picture the texture covers, l t r b, and how to look at it
+    part: [f32; 4],
+    kind: f32,
+    pub rect: [f32; 4],
+    pub all: [f32; 4],
+    /// pixels in one canvas height
+    pub unit: f32,
+}
+
+impl Sheet {
+    /// What is left to draw on the canvas: the whole texture, where the clip would be without effects.
+    pub fn place(&self, u: &Uniform) -> Uniform {
+        let mut placed = u.part(self.part);
+        placed.more = [u.more[0], self.kind, 0.0, 0.0];
+        placed.texel = [self.size.0 as f32, self.size.1 as f32, 1.0, 0.0];
+        placed.texel[2] = placed.shrink();
+        placed
+    }
+}
+
+/// `u` is where the clip would be without effects, `room` the space effects need around it in canvas heights.
+/// `split` turns the flat picture into letters. None when nothing of the clip is left.
+pub fn sheet(
+    u: &Uniform,
+    scale: f32,
+    natural: (f32, f32),
+    (room, solid): (f32, bool),
+    limit: u32,
+    split: impl FnOnce(Uniform) -> Vec<Uniform>,
+) -> Option<Sheet> {
+    let canvas = [u.origin[2], u.origin[3]];
+    let [l, t, r, b] = u.crop;
+    let part = [r - l, b - t];
+    let mut px = [natural.0 * scale, natural.1 * scale];
+    let mut unit = canvas[1] * scale;
+    // ponytail: a clip zoomed in far gets softer here, cut away what is off the canvas if that ever matters
+    let wide = [0, 1].map(|i| px[i] * part[i] + 2.0 * room * unit);
+    let most = 2.5 * canvas[0] * canvas[1];
+    let k = (most / (wide[0] * wide[1])).sqrt().min((limit as f32 - 8.0) / wide[0].max(wide[1])).min(1.0);
+    px = px.map(|x| x * k);
+    unit *= k;
+    if !(0..2).all(|i| px[i] * part[i] >= 0.5) {
+        return None;
+    }
+    // whole pixels, so the edges stay sharp
+    px = [0, 1].map(|i| (px[i] * part[i]).round().max(1.0) / part[i]);
+    let pad = if room > 0.0 { (room * unit).ceil() + 2.0 } else { 0.0 };
+    let flat = Uniform { crop: u.crop, more: [1.0, u.more[1], u.more[2], u.more[3]], texel: u.texel, ..Uniform::PLAIN };
+    let mut parts = split(Uniform { ax: [px[0], 0.0, 0.0, px[1]], ..flat });
+    let mut low = [l * px[0], t * px[1]];
+    let mut high = [r * px[0], b * px[1]];
+    if parts.len() != 1 {
+        // letters fly about. In steps, or every picture would need a texture of a new size
+        for (i, v) in parts.iter().flat_map(|p| p.corners()).flat_map(|c| [(0, c[0]), (1, c[1])]).filter(|c| c.1.is_finite()) {
+            low[i] = low[i].min(((v - low[i]) / 64.0).floor() * 64.0 + low[i]).max(-unit);
+            high[i] = high[i].max(((v - high[i]) / 64.0).ceil() * 64.0 + high[i]).min(px[i] + unit);
+        }
+    }
+    let size = [0, 1].map(|i| ((high[i] - low[i]).round() + 2.0 * pad).clamp(1.0, limit as f32));
+    let at = [pad - low[0], pad - low[1]];
+    for p in &mut parts {
+        p.shift(1.0, at);
+        (p.origin[2], p.origin[3]) = (size[0], size[1]);
+        p.window = [0.0, 0.0, size[0], size[1]];
+        p.texel[2] = p.shrink();
+    }
+    let uv = |x: f32, i: usize| (x * px[i] + at[i]) / size[i];
+    Some(Sheet {
+        size: (size[0] as u32, size[1] as u32),
+        parts,
+        part: [0, 1, 2, 3].map(|i| (if i < 2 { 0.0 } else { size[i % 2] } - at[i % 2]) / px[i % 2]),
+        kind: if solid { 3.0 } else { 2.0 },
+        rect: [uv(l, 0), uv(t, 1), uv(r, 0), uv(b, 1)],
+        all: [uv(0.0, 0), uv(0.0, 1), uv(1.0, 0), uv(1.0, 1)],
+        unit,
+    })
+}
+
+/// Scale to draw a clip with effects at. A growing one takes few steps, each size needs textures of its own.
+pub(super) fn sharpness(c: &Clip, t: f64) -> f32 {
+    let now = c.get(Param::Scale, t).max(0.0001);
+    if c.anim_at(Param::Scale).is_none_or(|a| a.keys.is_empty()) { now } else { 2f32.powf((now.log2() * 4.0).ceil() / 4.0) }
+}
+
 /// biggest scale the clip reaches, rounded up to a power of two so dragging does not restart decoders
 pub(super) fn detail(c: &Clip) -> f32 {
-    let top =
-        c.params.get(&Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max));
+    let top = c.anim_at(Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max));
     2f32.powf(top.max(0.05).log2().ceil())
 }
 

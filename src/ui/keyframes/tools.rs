@@ -1,11 +1,10 @@
 use super::{View, keys_of, ops};
 use crate::model::*;
 use crate::ui::inspector_animation::ease_button;
+use crate::ui::widgets::{choice, under};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::containers::menu::{MenuConfig, SubMenuButton};
-use eframe::egui::{
-    self, Align2, Button, DragValue, FontId, PopupCloseBehavior, Response, RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
-};
+use eframe::egui::{self, Align2, Button, Color32, DragValue, PopupCloseBehavior, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 const COMMON: [(Ease, &str); 5] = [
     (Ease::Linear, "Linear: same speed all the way"),
@@ -23,17 +22,12 @@ fn stays() -> MenuConfig {
 /// a button that shows the curve itself
 fn common(ui: &mut Ui, ease: Ease, tip: &str, on: bool) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::click());
-    let live = ui.is_enabled();
-    let fill = if on { theme::ACCENT.gamma_multiply(0.45) } else { theme::RAISED };
-    if on || r.hovered() && live {
-        ui.painter().rect_filled(rect, 3.0, fill);
-    }
+    let c = under(ui.painter(), rect, &r, on, Color32::TRANSPARENT);
     let area = rect.shrink2(vec2(7.0, 8.0));
     let point = |i: usize| {
         let x = i as f32 / 32.0;
         pos2(area.left() + x * area.width(), area.bottom() - ease.at(x).clamp(-0.3, 1.3) * area.height())
     };
-    let c = if live { theme::TEXT } else { theme::DIM };
     ui.painter().line((0..=32).map(point).collect(), Stroke::new(1.5, c));
     r.on_hover_text(tip).on_disabled_hover_text(format!("{tip}\nSelect keys first"))
 }
@@ -54,10 +48,9 @@ impl View {
     pub(super) fn bar(&mut self, ed: &mut Editor, ui: &mut Ui) {
         let wide = ui.available_width();
         ui.spacing_mut().item_spacing.x = 4.0;
-        for (curves, name, tip) in [(false, "Rows", "Keys under each other, for timing"), (true, "Curves", "Values as curves over time")] {
-            if ui.add(Button::selectable(self.curves == curves, name).min_size(vec2(0.0, 28.0))).on_hover_text(tip).clicked() {
-                self.curves = curves;
-            }
+        let (rect, _) = ui.allocate_exact_size(vec2(130.0, theme::BAR), Sense::hover());
+        if let Some(i) = choice(ui, rect, &[("Rows", "", !self.curves), ("Curves", "", self.curves)]) {
+            self.curves = i == 1;
         }
         let now = self.ease(&ed.p);
         ui.add_space(4.0);
@@ -83,9 +76,8 @@ impl View {
                 ops::set_ease(ed.edit(), &self.sel, e);
             }
             if now.is_none() && self.sel.len() > 1 {
-                picker.painter().rect_filled(rect, 4.0, theme::BACK);
-                let font = FontId::proportional(13.0);
-                picker.painter().text(rect.center(), Align2::CENTER_CENTER, "Mixed", font, theme::TEXT);
+                picker.painter().rect_filled(rect, theme::ROUND, theme::BACK);
+                picker.painter().text(rect.center(), Align2::CENTER_CENTER, "Mixed", theme::BODY, theme::TEXT);
             }
             if wide >= 760.0 {
                 self.numbers(ed, ui);
@@ -94,12 +86,12 @@ impl View {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // no room for everything, the right click menu has it too
             if !(self.curves && wide < 290.0)
-                && ui.add(Button::new("Fit").min_size(vec2(0.0, 28.0))).on_hover_text("Show the whole clip").clicked()
+                && ui.add(Button::new("Fit").min_size(vec2(0.0, theme::BAR))).on_hover_text("Show the whole clip").clicked()
             {
                 self.zoomed = false;
             }
             if self.curves {
-                let b = Button::selectable(self.speed, "Speed").min_size(vec2(0.0, 28.0));
+                let b = Button::selectable(self.speed, "Speed").min_size(vec2(0.0, theme::BAR));
                 if ui.add(b).on_hover_text("Show how fast the values change").clicked() {
                     self.speed = !self.speed;
                 }
@@ -113,7 +105,7 @@ impl View {
         let mut e = old;
         let field = |ui: &mut Ui, v: &mut f32, name: &str, tip: &str, range: std::ops::RangeInclusive<f32>, speed: f32| {
             if !name.is_empty() {
-                ui.label(RichText::new(name).color(theme::DIM));
+                ui.weak(name);
             }
             ui.add(DragValue::new(v).range(range).speed(speed).max_decimals(2)).on_hover_text(tip);
         };
@@ -125,7 +117,7 @@ impl View {
                 field(ui, y2, "", "Second handle, value", -3.0..=4.0, 0.01);
             }
             Ease::Steps(n) => {
-                ui.label(RichText::new("Steps").color(theme::DIM));
+                ui.weak("Steps");
                 ui.add(DragValue::new(n).range(1..=1000).speed(0.1));
             }
             Ease::Spring { stiffness, damping, mass } => {

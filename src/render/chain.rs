@@ -1,0 +1,350 @@
+//! Runs a picture through a stack of effects. It knows nothing about clips, any texture can go in.
+use crate::model::*;
+use crate::render::Gpu;
+use eframe::wgpu;
+use std::collections::HashMap;
+use wgpu::util::DeviceExt;
+
+pub(super) const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// mask textures by clip and effect, see `Renderer::masks`
+pub type Masks = HashMap<(Id, Id), wgpu::TextureView>;
+
+/// What effects have to know about the picture they work on.
+#[derive(Clone, Copy)]
+pub struct Scene {
+    /// the visible picture inside the texture, l t r b from 0 to 1. Around it is room to draw on.
+    pub rect: [f32; 4],
+    /// the whole picture, also what was cropped away. Points and masks are placed on it.
+    pub all: [f32; 4],
+    /// pixels in one canvas height
+    pub unit: f32,
+    /// a full rectangle without anything transparent
+    pub solid: bool,
+    /// seconds and frames since the clip began
+    pub time: f32,
+    pub frame: i32,
+    /// where randomness comes from
+    pub seed: u32,
+    /// whose masks count
+    pub clip: Id,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Env {
+    rect: [f32; 4],
+    all: [f32; 4],
+    size: [f32; 2],
+    unit: f32,
+    time: f32,
+    frame: i32,
+    seed: u32,
+    solid: u32,
+    last: u32,
+    mix: f32,
+    none: [f32; 7],
+}
+
+/// Textures that are used again. What nobody took for some pictures is let go.
+#[derive(Default)]
+pub(super) struct Shelf {
+    free: Vec<(wgpu::Texture, u64)>,
+    now: u64,
+}
+
+impl Shelf {
+    pub fn take(&mut self, d: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+        let fits = |t: &wgpu::Texture| (t.width(), t.height(), t.format()) == (w, h, format);
+        if let Some(i) = self.free.iter().position(|t| fits(&t.0)) {
+            return self.free.swap_remove(i).0;
+        }
+        super::canvas(d, w, h, format)
+    }
+    pub fn give(&mut self, t: wgpu::Texture) {
+        self.free.push((t, self.now));
+    }
+    /// once per picture
+    pub fn tidy(&mut self) {
+        self.now += 1;
+        self.free.retain(|t| t.1 + 8 > self.now);
+    }
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.free.len()
+    }
+}
+
+/// the passes the chain needs for itself
+static OWN: EffectKind = EffectKind {
+    key: "",
+    name: "",
+    group: "",
+    search: "",
+    values: &[],
+    passes: &[Pass { run: "halve", size: PassSize::Full }, Pass { run: "cut", size: PassSize::Full }],
+    room: Room::No,
+    shader: include_str!("effects/own.wgsl"),
+};
+const HALF: usize = 0;
+const CUT: usize = 1;
+
+pub struct Chain {
+    pub(super) shelf: Shelf,
+    /// made when first used, None when the shader is broken
+    pipes: HashMap<&'static str, Option<Vec<wgpu::RenderPipeline>>>,
+    values: wgpu::BindGroupLayout,
+    pictures: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// one white pixel, the mask of everything without one
+    pub(super) white: wgpu::TextureView,
+}
+
+impl Chain {
+    pub(super) fn new(gpu: &Gpu, sampler: wgpu::Sampler) -> Chain {
+        let d = &gpu.device;
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+        let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+        let texture = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let smp = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        let group = |entries: &[_]| d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries });
+        let white = d.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[255; 4],
+        );
+        Chain {
+            shelf: Shelf::default(),
+            pipes: HashMap::new(),
+            values: group(&[entry(0, uniform), entry(1, uniform)]),
+            pictures: group(&[entry(0, texture), entry(1, texture), entry(2, smp), entry(3, texture)]),
+            sampler,
+            white: white.create_view(&Default::default()),
+        }
+    }
+
+    /// The pipelines of an effect. A shader with a mistake in it is reported and skipped, it may come from a file.
+    fn pipe(&mut self, gpu: &Gpu, kind: &EffectKind, pass: usize) -> Option<wgpu::RenderPipeline> {
+        if !self.pipes.contains_key(kind.key) {
+            let made = self.load(gpu, kind);
+            if let Err(e) = &made {
+                eprintln!("the effect {} does not work: {e}", kind.key);
+            }
+            // plugins have keys that live as long as the program too
+            let key = EffectKind::find(kind.key).map_or(OWN.key, |k| k.key);
+            self.pipes.insert(key, made.ok());
+        }
+        self.pipes.get(kind.key)?.as_ref()?.get(pass).cloned()
+    }
+
+    pub(super) fn load(&self, gpu: &Gpu, kind: &EffectKind) -> Result<Vec<wgpu::RenderPipeline>, String> {
+        let mut text = String::from(include_str!("effects/header.wgsl"));
+        text += "struct Values {\n";
+        for v in kind.values {
+            let ty = match v.kind {
+                ValueKind::Number | ValueKind::Angle => "f32",
+                ValueKind::Point => "vec2f",
+                ValueKind::Colour => "vec4f",
+                ValueKind::Switch | ValueKind::Choice(_) => "u32",
+            };
+            text += &format!("    @align(16) {}: {ty},\n", v.key);
+        }
+        text += "    @align(16) none: f32,\n}\n";
+        text += kind.shader;
+        for p in kind.passes {
+            let run = p.run;
+            text += &format!(
+                "\n@fragment fn {run}_f(@builtin(position) p: vec4f) -> @location(0) vec4f {{\n\
+                    let uv = p.xy / e.size;\n    return finish({run}(uv), uv);\n}}\n"
+            );
+        }
+        let d = &gpu.device;
+        let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader =
+            d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(kind.key), source: wgpu::ShaderSource::Wgsl(text.into()) });
+        let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&self.values), Some(&self.pictures)],
+            immediate_size: 0,
+        });
+        let pipe = |p: &Pass| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(kind.key),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("full_v"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(&format!("{}_f", p.run)),
+                    compilation_options: Default::default(),
+                    targets: &[Some(DEEP.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipes = kind.passes.iter().map(pipe).collect();
+        match pollster::block_on(scope.pop()) {
+            Some(e) => Err(e.to_string()),
+            None => Ok(pipes),
+        }
+    }
+
+    /// Run `effects` over `input`, which is left alone. Give the result back to `shelf` after use.
+    /// None when there was nothing to do.
+    pub fn run(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        input: &wgpu::Texture,
+        effects: &[EffectNow],
+        scene: Scene,
+        masks: &Masks,
+    ) -> Option<wgpu::Texture> {
+        let mut done: Option<wgpu::Texture> = None;
+        let mut solid = scene.solid;
+        let white = self.white.clone();
+        for e in effects {
+            if self.pipe(gpu, e.kind, 0).is_none() {
+                continue;
+            }
+            let orig = done.take().unwrap_or_else(|| input.clone());
+            solid &= !matches!(e.kind.room, Room::Open(_));
+            let mask = masks.get(&(scene.clip, e.id)).unwrap_or(&white);
+            // the picture so far and how often it was halved
+            let (mut src, mut small) = (orig.clone(), 0);
+            for (i, p) in e.kind.passes.iter().enumerate() {
+                let last = i + 1 == e.kind.passes.len();
+                let want = match p.size {
+                    _ if last => 0,
+                    PassSize::Full => 0,
+                    PassSize::Half => 1,
+                    PassSize::By(length) => (e.get(length) * scene.unit / 16.0).max(1.0).log2().ceil() as u32,
+                };
+                // step by step, or fine details would flicker
+                let steps = (small + 1..want).map(|n| (&OWN, HALF, n)).chain([(e.kind, i, want)]);
+                for (kind, pass, n) in steps {
+                    let Some(pipe) = self.pipe(gpu, kind, pass) else { continue };
+                    let last = last && pass == i && kind.key == e.kind.key;
+                    let size = (input.width().div_ceil(1 << n), input.height().div_ceil(1 << n));
+                    let now = self.pass(gpu, enc, &pipe, [&src, &orig], mask, (e, Scene { solid, ..scene }, last), size);
+                    let old = std::mem::replace(&mut src, now);
+                    if old != orig {
+                        self.shelf.give(old);
+                    }
+                }
+                small = want;
+            }
+            if orig != *input {
+                self.shelf.give(orig);
+            }
+            done = Some(src);
+        }
+        done
+    }
+
+    /// Multiply a picture with the mask of its clip.
+    pub(super) fn cut(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        input: wgpu::Texture,
+        scene: Scene,
+        mask: &wgpu::TextureView,
+    ) -> wgpu::Texture {
+        let Some(pipe) = self.pipe(gpu, &OWN, CUT) else { return input };
+        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0 };
+        let size = (input.width(), input.height());
+        let out = self.pass(gpu, enc, &pipe, [&input, &input], mask, (&none, scene, false), size);
+        self.shelf.give(input);
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pass(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        pipe: &wgpu::RenderPipeline,
+        [src, orig]: [&wgpu::Texture; 2],
+        mask: &wgpu::TextureView,
+        (e, scene, last): (&EffectNow, Scene, bool),
+        size: (u32, u32),
+    ) -> wgpu::Texture {
+        let d = &gpu.device;
+        let env = Env {
+            rect: scene.rect,
+            all: scene.all,
+            size: [size.0 as f32, size.1 as f32],
+            unit: scene.unit * size.1 as f32 / orig.height() as f32,
+            time: scene.time,
+            frame: scene.frame,
+            seed: scene.seed,
+            solid: scene.solid as u32,
+            last: last as u32,
+            mix: e.mix,
+            none: [0.0; 7],
+        };
+        let mut bytes = vec![0u8; 256];
+        bytes[..size_of::<Env>()].copy_from_slice(bytemuck::bytes_of(&env));
+        for (v, now) in e.kind.values.iter().zip(&e.values) {
+            let whole = matches!(v.kind, ValueKind::Switch | ValueKind::Choice(_));
+            let raw = if whole { [now[0].round() as u32, 0, 0, 0] } else { now.map(f32::to_bits) };
+            bytes.extend_from_slice(bytemuck::bytes_of(&raw));
+        }
+        bytes.extend([0; 16]);
+        let buffer =
+            d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
+        let part = |offset, size| {
+            let size = std::num::NonZeroU64::new(size);
+            wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buffer, offset, size })
+        };
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let values = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.values,
+            entries: &[entry(0, part(0, size_of::<Env>() as u64)), entry(1, part(256, bytes.len() as u64 - 256))],
+        });
+        let views = [src, orig].map(|t| t.create_view(&Default::default()));
+        let pictures = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.pictures,
+            entries: &[
+                entry(0, wgpu::BindingResource::TextureView(&views[0])),
+                entry(1, wgpu::BindingResource::TextureView(&views[1])),
+                entry(2, wgpu::BindingResource::Sampler(&self.sampler)),
+                entry(3, wgpu::BindingResource::TextureView(mask)),
+            ],
+        });
+        let out = self.shelf.take(d, size.0, size.1, DEEP);
+        let view = out.create_view(&Default::default());
+        let mut pass = super::begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+        pass.set_pipeline(pipe);
+        pass.set_bind_group(0, &values, &[]);
+        pass.set_bind_group(1, &pictures, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        out
+    }
+}

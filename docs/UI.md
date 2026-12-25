@@ -46,6 +46,33 @@ Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere
 - **Player:** time on the left, play in the middle, shape of the video and fullscreen on the right. Nothing else unless asked for.
 - **Timeline:** the main track is taller and in the middle, picture and text above it, sound below it.
 
+## The Details panel
+
+Show the thing and let people grab it, numbers come second. No long list of sliders.
+
+- On top: small picture, name, kind and length, then copy, paste and reset of everything.
+- **Groups** (`row::group`): a heading, space above it, "Reset" at its right once something in it was changed. A double click on a heading or on the name of a value resets it too.
+- **Video:** the canvas in small. The clip on it is moved and scaled with the same code as in the player (`preview::handles`, a `View` with `pick: false`). Tiles draw what they do. Crop is made in the player (`ed.cropping`), the panel only has the switch and the shapes.
+- **Audio, fades:** `strip.rs` draws the clip, its corners are the fades, its line is the volume.
+- **Speed:** chips, slider, and a length that can be typed: the speed follows.
+- One switch for on and off (`widgets::toggle`), never a pair of buttons.
+- The diamond of a value shows under the mouse, or always once the value has keys. In a narrow panel the way to the next key is in its right click menu.
+- Everything works from 240 wide and for several clips, "mixed" stands where they differ.
+
+## Look
+
+All of it is in `src/ui/theme.rs` and `src/ui/widgets/`. Panels put the shared parts together and choose no colour, corner or text size themselves, a test in `theme.rs` looks for that.
+
+- **Greys** have R = G = B, because a tint around a picture changes how its colours are seen. From dark to light: `BACK` (around pictures, under clips, in fields), `PANEL`, `RAISED` (can be clicked), `LINE`, `HOVER`, `ON` (pressed or switched on). `TEXT` has at least 7:1 on all of them, `DIM` 4.5:1 up to `HOVER`. A test counts it.
+- **Colour** is for the video, clips, keyframes, meters and warnings.
+- **Accent:** orange, for the playhead, what is selected, and Export, the only filled button. Tabs, pages and switches are neutral. Over pictures it gets a dark edge (`theme::edge`), or it would be lost on skin.
+- **Type:** Fira Sans in two weights and four sizes: `SMALL` 11, `BODY` 13, `TITLE` 15, `BIG` 24. All figures are equally wide, so numbers need no other font. `tools/fonts.sh` makes the files in `assets/`.
+- **Icons:** Phosphor, normal for off and filled for on. Name a new one in `widgets/icons.rs`, only those get into the program.
+- **Shape:** one corner, `ROUND` 3. Panels are square, with a gap of 3 between them and no lines. Heights: `ROW` 24 in panels, `BAR` 28 in toolbars and windows. Groups are set apart by space.
+- **Shared parts:** `icon_button`, `icon_at`, `toggle`, `choice`, `tabs`, `slider`, `dropdown`, `fold`, `item` (menu line with its key), `tip`, `big` and `main` (buttons of windows), `export`, `window`, `modal`, `empty`, `drop_frame`, `readout`, `chip`, `Card`, `ring`. Plain egui buttons, number and text fields get their look from the theme.
+- **Clips:** the name stands on a strip of its own with a sign for the kind, orange with dark letters when selected. Nothing is drawn over the name.
+- **Only here:** the playhead carries its time, and the overview shows the film in its own colours, so a scene is found by how it looks.
+
 ## Rules
 
 1. **No dead ends.** An empty panel says what to do in one sentence, and is itself the place to do it: click or drop.
@@ -55,6 +82,6 @@ Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere
 5. **Every change shows at once** in the player, and one undo takes it back. No "Apply" buttons, no questions, except before losing work.
 6. **Plain words.** "Smaller file" and "Better quality" before "CRF". The technical term may follow in the tooltip.
 7. **Targets are big enough:** toolbar buttons at least 28 px high, trim edges react 8 px wide, icons come with a tooltip that names the action and its key.
-8. **Quiet look.** Flat dark greys, one accent colour for playhead, selection and Export. The video is the most colourful thing on screen. No gradients, no shadows, no decoration.
+8. **Quiet look.** Flat dark greys without a tint, one accent colour for playhead, selection and Export. The video is the most colourful thing on screen. No gradients, no shadows, no decoration.
 9. **The mouse says what will happen.** Different cursors for move, trim, roll, fade and cut.
 10. **Same thing, same place.** A tab, button or menu entry never moves because something else is selected.

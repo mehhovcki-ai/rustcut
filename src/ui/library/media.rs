@@ -1,7 +1,7 @@
 use crate::model::*;
-use crate::ui::widgets::{clock, elide, ghost, grid, plus, raised};
+use crate::ui::widgets::{self, big, chip, choice, clock, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring};
 use crate::ui::{Action, Ask, Editor, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Modal, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -93,18 +93,14 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
         if ui.button("Import").on_hover_text("Add files to the project").clicked() {
             ed.act(Action::Import);
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (list, name) in [(true, "List"), (false, "Grid")] {
-                let on = view.list == list;
-                let text = RichText::new(name).size(12.0).color(if on { theme::TEXT } else { theme::DIM });
-                if ui.add(egui::Button::new(text).fill(if on { theme::LINE } else { theme::BACK })).clicked() {
-                    view.list = list;
-                }
-            }
-        });
+        let end = ui.available_rect_before_wrap();
+        let rect = Rect::from_min_size(pos2(end.right() - 64.0, end.top()), vec2(60.0, theme::ROW));
+        ui.allocate_rect(rect, Sense::hover());
+        if let Some(i) = choice(ui, rect, &[(icons::SQUARES_FOUR, "Grid", !view.list), (icons::LIST_BULLETS, "List", view.list)]) {
+            view.list = i == 1;
+        }
     });
-    let line = vec2(ui.available_width(), 22.0);
+    let line = vec2(ui.available_width() - 4.0, theme::ROW);
     ui.allocate_ui_with_layout(line, egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let name = |s: Sort| match s {
             Sort::Added => "Added",
@@ -112,7 +108,7 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
             Sort::Kind => "Kind",
             Sort::Length => "Length",
         };
-        egui::ComboBox::from_id_salt("sort").width(72.0).selected_text(RichText::new(name(view.sort)).size(12.0)).show_ui(ui, |ui| {
+        dropdown("sort", 80.0, name(view.sort)).show_ui(ui, |ui| {
             for s in [Sort::Added, Sort::Name, Sort::Kind, Sort::Length] {
                 ui.selectable_value(&mut view.sort, s, name(s));
             }
@@ -126,17 +122,12 @@ fn empty(ed: &mut Editor, ui: &mut Ui) {
     let area = ui.available_rect_before_wrap().shrink2(vec2(0.0, 6.0));
     let r = ui.allocate_rect(area, Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Import"));
-    let line = if r.hovered() { theme::DIM } else { theme::LINE };
-    let frame = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom(), area.left_top()];
-    ui.painter().extend(egui::Shape::dashed_line(&frame, Stroke::new(1.0, line), 5.0, 4.0));
-    let c = area.center() - vec2(0.0, 24.0);
+    drop_frame(ui, area, r.hovered());
     if ed.importing > 0 {
-        ui.put(Rect::from_center_size(c, vec2(24.0, 24.0)), egui::Spinner::new());
+        ui.put(Rect::from_center_size(area.center(), vec2(24.0, 24.0)), egui::Spinner::new());
     } else {
-        plus(ui.painter(), c, 9.0, theme::TEXT);
+        widgets::empty(ui, area, icons::PLUS, "Drop files here or click", "Video, sound and pictures");
     }
-    ui.painter().text(c + vec2(0.0, 32.0), Align2::CENTER_CENTER, "Drop files here or click", FontId::proportional(14.0), theme::TEXT);
-    ui.painter().text(c + vec2(0.0, 52.0), Align2::CENTER_CENTER, "Video, sound and pictures", FontId::proportional(12.0), theme::DIM);
     if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         ed.act(Action::Import);
     }
@@ -152,7 +143,7 @@ fn items(ed: &Editor, ui: &mut Ui, view: &View) -> Option<Do> {
         Sort::Length => files.sort_by(|a, b| length(a).total_cmp(&length(b))),
     }
     if files.is_empty() {
-        ui.label(RichText::new("No file with that name").color(theme::DIM));
+        ui.label(RichText::new("No file with that name").weak());
     }
     let missing = view.missing.lock().unwrap();
     let mut run = None;
@@ -162,7 +153,7 @@ fn items(ed: &Editor, ui: &mut Ui, view: &View) -> Option<Do> {
     };
     if view.list {
         ui.spacing_mut().item_spacing.y = 1.0;
-        grid(ui, files.len(), f32::INFINITY, |_| 28.0, &mut add);
+        grid(ui, files.len(), f32::INFINITY, |_| theme::BAR, &mut add);
     } else {
         grid(ui, files.len(), 104.0, |w| (w * 9.0 / 16.0).round() + 34.0, &mut add);
     }
@@ -176,7 +167,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     let over = r.contains_pointer();
     let paint = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if over && list {
-        paint.rect_filled(rect, 3.0, theme::RAISED);
+        paint.rect_filled(rect, theme::ROUND, theme::RAISED);
     }
     let pic = if list {
         Rect::from_min_size(rect.min + vec2(2.0, 2.0), vec2(43.0, 24.0))
@@ -187,20 +178,24 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     let at = ui.input(|i| i.pointer.hover_pos()).filter(|p| over && pic.contains(*p) && !m.still);
     let at = at.map(|p| (p.x - pic.left()) / pic.width());
     picture(ed, &paint, pic, m, at);
+    if let Some(x) = ed.proxies.progress(&m.path) {
+        let y = pic.bottom() - 1.0;
+        paint.hline(pic.left()..=pic.left() + x * pic.width(), y, Stroke::new(2.0, theme::DIM));
+    }
     if over && !list {
-        paint.rect_stroke(pic, 3.0, Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
+        ring(&paint, pic, false);
     }
 
     let mut run = None;
     let time = at.map_or(m.dur, |x| x as f64 * m.dur);
     let about = if missing { "Missing" } else { kind(m) };
     let color = if missing { theme::BAD } else { theme::DIM };
-    let small = FontId::proportional(11.0);
+    let small = theme::SMALL;
     // the button on the right, then the length, the name gets what is left
     let button = |w: f32| {
         let corner =
-            if list { pos2(rect.right() - w - 2.0, rect.center().y - 10.0) } else { pos2(pic.right() - w - 4.0, pic.bottom() - 24.0) };
-        Rect::from_min_size(corner, vec2(w, 20.0))
+            if list { pos2(rect.right() - w - 2.0, rect.center().y - 11.0) } else { pos2(pic.right() - w - 4.0, pic.bottom() - 26.0) };
+        Rect::from_min_size(corner, vec2(w, 22.0))
     };
     if list {
         let find = button(54.0);
@@ -208,7 +203,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         if missing {
             right = find.left() - 6.0;
         } else if over {
-            right = button(20.0).left() - 6.0;
+            right = button(22.0).left() - 6.0;
         } else if !m.still {
             right = paint.text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, clock(time), small.clone(), theme::DIM).left() - 8.0;
         }
@@ -217,25 +212,25 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
                 paint.text(pos2(right.min(rect.right() - 44.0), rect.center().y), Align2::RIGHT_CENTER, about, small, color).left() - 8.0;
         }
         let left = pic.right() + 7.0;
-        elide(&paint, pos2(left, rect.center().y), right - left, &m.name, 12.0, if missing { theme::BAD } else { theme::TEXT });
+        elide(&paint, pos2(left, rect.center().y), right - left, &m.name, theme::BODY, if missing { theme::BAD } else { theme::TEXT });
     } else {
-        elide(&paint, pos2(pic.left() + 1.0, pic.bottom() + 10.0), rect.width(), &m.name, 12.0, theme::TEXT);
-        let y = pic.bottom() + 24.0;
-        paint.text(pos2(pic.left() + 1.0, y), Align2::LEFT_CENTER, about, small.clone(), color);
+        elide(&paint, pos2(pic.left(), pic.bottom() + 10.0), rect.width(), &m.name, theme::BODY, theme::TEXT);
+        let y = pic.bottom() + 25.0;
+        paint.text(pos2(pic.left(), y), Align2::LEFT_CENTER, about, small.clone(), color);
         if !m.still {
-            paint.text(pos2(pic.right() - 1.0, y), Align2::RIGHT_CENTER, clock(time), small, theme::DIM);
+            paint.text(pos2(pic.right(), y), Align2::RIGHT_CENTER, clock(time), small, theme::DIM);
         }
     }
 
     if missing {
         if !list {
-            paint.rect_stroke(pic, 3.0, Stroke::new(1.0, theme::BAD), StrokeKind::Inside);
+            paint.rect_stroke(pic, theme::ROUND, Stroke::new(1.0, theme::BAD), StrokeKind::Inside);
         }
-        let find = if list { button(54.0) } else { Rect::from_center_size(pic.center(), vec2(60.0, 20.0)) };
-        if raised(ui, &paint, find, id.with("find"), "Find file").clicked() {
+        let find = if list { button(54.0) } else { Rect::from_center_size(pic.center(), vec2(60.0, 22.0)) };
+        if chip(ui, &paint, find, id.with("find"), "Find file").clicked() {
             run = Some(Do::Find(m.id));
         }
-    } else if over && raised(ui, &paint, button(20.0), id.with("add"), "+").on_hover_text("Add at the playhead").clicked() {
+    } else if over && chip(ui, &paint, button(22.0), id.with("add"), icons::PLUS).on_hover_text("Add at the playhead").clicked() {
         run = Some(Do::Add(m.id));
     }
 
@@ -267,7 +262,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
 
 /// what a file looks like, `at` is the place under the mouse from 0 to 1
 fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f32>) {
-    paint.rect_filled(rect, 3.0, theme::BACK);
+    paint.rect_filled(rect, theme::ROUND, theme::BACK);
     if m.video {
         if let Some(Some(s)) = ed.strips.get(&m.path) {
             let k = (rect.width() / s.aspect).min(rect.height());
@@ -284,7 +279,7 @@ fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f32>)
 }
 
 fn wave(ed: &Editor, paint: &Painter, rect: Rect, m: &Media) {
-    paint.rect_filled(rect, 3.0, theme::AUDIO_CLIP);
+    paint.rect_filled(rect, theme::ROUND, theme::body(theme::AUDIO_CLIP));
     let n = (rect.width() / 3.0) as usize;
     let pcm = ed.bank.peek(m, crate::audio::Heard::plain());
     for i in 0..n {
@@ -347,17 +342,16 @@ fn confirm(ed: &mut Editor, view: &mut View) {
     };
     let n = uses(&ed.p, m.id);
     let clips = if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
-    let r = Modal::new(egui::Id::unique("remove media")).show(&ed.ctx.clone(), |ui| {
-        ui.set_width(300.0);
-        ui.label(RichText::new(format!("Remove {}?", m.name)).size(15.0));
-        ui.label(RichText::new(format!("{clips} on the timeline will be removed with it.")).color(theme::DIM));
+    let r = modal(&ed.ctx.clone(), "remove media", 300.0, |ui| {
+        ui.heading(format!("Remove {}?", m.name));
+        ui.weak(format!("{clips} on the timeline will be removed with it."));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button(format!("Remove file and {clips}")).clicked() {
+            if ui.add(main(&format!("Remove file and {clips}"))).clicked() {
                 remove(ed.edit(), m.id);
                 ui.close();
             }
-            if ui.button("Cancel").clicked() {
+            if ui.add(big("Cancel")).clicked() {
                 ui.close();
             }
         });
@@ -387,21 +381,21 @@ fn details(ed: &Editor, view: &mut View) {
         lines.push(("Transparent", yes(m.alpha)));
         lines.push(("Sound", yes(m.audio)));
     }
-    lines.push(("Used", format!("{} times", uses(&ed.p, m.id))));
+    let n = uses(&ed.p, m.id);
+    lines.push(("Used", if n == 1 { "once".into() } else { format!("{n} times") }));
     lines.push(("File", m.path.display().to_string()));
-    let r = Modal::new(egui::Id::unique("media details")).show(&ed.ctx, |ui| {
-        ui.set_width(360.0);
-        ui.add(egui::Label::new(RichText::new(&m.name).size(15.0)).truncate());
+    let r = modal(&ed.ctx, "media details", 360.0, |ui| {
+        ui.add(egui::Label::new(RichText::new(&m.name).heading()).truncate());
         ui.add_space(4.0);
         egui::Grid::new("details").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
             for (name, value) in lines {
-                ui.label(RichText::new(name).color(theme::DIM));
+                ui.weak(name);
                 ui.add(egui::Label::new(value).wrap().selectable(true));
                 ui.end_row();
             }
         });
         ui.add_space(8.0);
-        if ui.button("Close").clicked() {
+        if ui.add(big("Close")).clicked() {
             ui.close();
         }
     });

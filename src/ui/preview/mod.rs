@@ -1,8 +1,9 @@
-mod handles;
+pub mod handles;
 mod meter;
 #[cfg(test)]
 mod tests;
 
+use crate::ui::widgets::{self, big, drop_frame, icons};
 use crate::ui::{Action, Editor, theme, transport};
 use eframe::egui::{self, Color32, CursorIcon, PointerButton, Rect, Sense, Vec2, ViewportCommand, pos2, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -106,7 +107,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     let k = fit * screen.zoom;
     let most = ((size * k + area.size()) / 2.0 - Vec2::splat(40.0)).max(Vec2::ZERO);
     screen.pan = screen.pan.clamp(-most, most);
-    let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k };
+    let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k, head: ed.head(), pick: true };
 
     if handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
@@ -122,7 +123,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
 
     if screen.zoom != 1.0 || screen.pan != Vec2::ZERO {
         let text = format!("{:.0}%", k * ui.ctx().pixels_per_point() * 100.0);
-        let spot = Rect::from_min_size(area.min + vec2(8.0, 8.0), vec2(56.0, 22.0));
+        let spot = Rect::from_min_size(area.min + vec2(8.0, 8.0), vec2(56.0, theme::ROW));
         if ui.put(spot, egui::Button::new(text)).on_hover_text("Fit the picture again").clicked() {
             (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
         }
@@ -132,28 +133,15 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
 
 /// Nothing to see yet, so say how to begin. Files dropped anywhere in the window land on the timeline.
 fn empty(ed: &mut Editor, ui: &mut egui::Ui, area: Rect) {
-    let over = ui.input(|i| !i.raw.hovered_files.is_empty());
-    let color = if over { theme::TEXT } else { theme::LINE };
-    let frame = area.shrink(16.0);
-    let corners = [frame.left_top(), frame.right_top(), frame.right_bottom(), frame.left_bottom(), frame.left_top()];
-    ui.painter().extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(1.0, color), 6.0, 5.0));
-    let middle = Rect::from_center_size(area.center(), vec2(area.width() - 48.0, 76.0));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(middle), |ui| {
-        ui.vertical_centered(|ui| {
-            // what was imported before waits in the bin
-            let text = if ed.p.media.is_empty() {
-                "Drop videos, pictures or music here"
-            } else {
-                "Drag something from the left onto the timeline"
-            };
-            ui.label(egui::RichText::new(text).size(16.0));
-            ui.add_space(8.0);
-            let b = egui::Button::new("Import").min_size(vec2(96.0, 28.0));
-            if ui.add(b).on_hover_text("Choose files on this computer").clicked() {
-                ed.act(Action::Import);
-            }
-        });
-    });
+    drop_frame(ui, area.shrink(16.0), ui.input(|i| !i.raw.hovered_files.is_empty()));
+    // what was imported before waits in the bin
+    let first = ed.p.media.is_empty();
+    let text = if first { "Drop videos, pictures or music here" } else { "Drag something from the left onto the timeline" };
+    widgets::empty(ui, area.translate(vec2(0.0, -20.0)), icons::FILM_STRIP, text, "The first video sets the size and frame rate");
+    let button = Rect::from_center_size(area.center() + vec2(0.0, 44.0), vec2(96.0, theme::BAR));
+    if ui.put(button, big("Import")).on_hover_text("Choose files on this computer").clicked() {
+        ed.act(Action::Import);
+    }
 }
 
 /// the frame under the mouse in the timeline goes before the playhead

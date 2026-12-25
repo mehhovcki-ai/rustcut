@@ -1,5 +1,5 @@
-use crate::render::{Uniform, begin, canvas};
-use eframe::wgpu::{self, BlendFactor, TextureFormat};
+use crate::render::{DEEP, Uniform, begin, one};
+use eframe::wgpu;
 
 /// a moving corner leaves gaps of about this many pixels at most, until there are too many samples
 const GAP: f32 = 1.5;
@@ -27,17 +27,11 @@ pub(super) fn samples(angle: f32, t: f64, end: f64, at: impl Fn(f64) -> Vec<Unif
     (0..n).map(|i| at(from + (to - from) * (i as f64 + 0.5) / n as f64)).collect()
 }
 
-/// adds up the samples of a layer and lays the average on the picture
-pub(super) struct Blur {
-    add: wgpu::RenderPipeline,
-    lay: wgpu::RenderPipeline,
-    /// one sample, and the sum of them
-    pub one: wgpu::Texture,
-    sum: wgpu::Texture,
-}
+/// adds up samples
+pub(super) struct Blur(wgpu::RenderPipeline);
 
 impl Blur {
-    pub fn new(d: &wgpu::Device, w: u32, h: u32) -> Blur {
+    pub fn new(d: &wgpu::Device) -> Blur {
         let shader = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(
@@ -49,74 +43,41 @@ impl Blur {
                     .into(),
             ),
         });
-        let pipe = |format, src_factor, dst_factor| {
-            let part = wgpu::BlendComponent { src_factor, dst_factor, operation: wgpu::BlendOperation::Add };
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: None,
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("v"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("f"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState { color: part, alpha: part }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+        let part = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Constant,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
         };
-        Blur {
-            add: pipe(TextureFormat::Rgba16Float, BlendFactor::Constant, BlendFactor::One),
-            lay: pipe(TextureFormat::Rgba8Unorm, BlendFactor::One, BlendFactor::OneMinusSrcAlpha),
-            one: canvas(d, w, h, TextureFormat::Rgba8Unorm),
-            sum: canvas(d, w, h, TextureFormat::Rgba16Float),
-        }
-    }
-
-    /// take `one` as sample `i` of `n`
-    pub fn add(&self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, i: usize, n: usize) {
-        let load = if i == 0 { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
-        self.pass(d, enc, &self.add, &self.one, &self.sum, load, 1.0 / n as f64);
-    }
-
-    pub fn lay(&self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, on: &wgpu::Texture) {
-        self.pass(d, enc, &self.lay, &self.sum, on, wgpu::LoadOp::Load, 1.0);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn pass(
-        &self,
-        d: &wgpu::Device,
-        enc: &mut wgpu::CommandEncoder,
-        pipe: &wgpu::RenderPipeline,
-        from: &wgpu::Texture,
-        to: &wgpu::Texture,
-        load: wgpu::LoadOp<wgpu::Color>,
-        share: f64,
-    ) {
-        let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
+        Blur(d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
-            layout: &pipe.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&from.create_view(&Default::default())),
-            }],
-        });
-        let view = to.create_view(&Default::default());
+            layout: None,
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("v"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("f"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: DEEP,
+                    blend: Some(wgpu::BlendState { color: part, alpha: part }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        }))
+    }
+
+    /// add `sample` to `sum` as sample `i` of `n`
+    pub fn add(&self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, sample: &wgpu::Texture, sum: &wgpu::Texture, i: usize, n: usize) {
+        let load = if i == 0 { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+        let view = sum.create_view(&Default::default());
+        let bind = one(d, &self.0.get_bind_group_layout(0), sample);
         let mut pass = begin(enc, &view, load);
-        pass.set_pipeline(pipe);
+        let share = 1.0 / n as f64;
+        pass.set_pipeline(&self.0);
         pass.set_blend_constant(wgpu::Color { r: share, g: share, b: share, a: share });
         pass.set_bind_group(0, &bind, &[]);
         pass.draw(0..3, 0..1);

@@ -7,10 +7,22 @@ pub use window::{View, show};
 
 use crate::model::replace_file;
 use crate::ui::{Action, export, keys};
+use crate::update::Channel;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+/// When normal playback shows the small copies. Scrubbing always does, unless there are none.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum UseProxies {
+    /// where the real pictures come too late
+    #[default]
+    Auto,
+    Always,
+    /// do not even make them
+    Never,
+}
 
 /// What the user chose for the whole program. Every field needs a default, so older files keep loading.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -24,11 +36,17 @@ pub struct Settings {
     pub hwaccel: bool,
     /// lines of the preview picture, lower is faster
     pub preview_height: u32,
+    pub proxies: UseProxies,
     pub cache_gb: u64,
     pub undo_steps: usize,
     pub ui_scale: f32,
     /// security fixes are announced without it too
     pub ask_update: bool,
+    /// keep looking while the program is open, every so many minutes
+    pub poll_update: bool,
+    pub poll_minutes: u32,
+    /// None: the channel this version comes from
+    pub channel: Option<Channel>,
     /// the version that ran last, to say when it has changed
     pub last_version: String,
     pub recent: Vec<PathBuf>,
@@ -47,10 +65,14 @@ impl Default for Settings {
             autosave_secs: 5,
             hwaccel: true,
             preview_height: 720,
+            proxies: UseProxies::Auto,
             cache_gb: 20,
             undo_steps: 200,
             ui_scale: 1.0,
             ask_update: true,
+            poll_update: true,
+            poll_minutes: 10,
+            channel: None,
             last_version: String::new(),
             recent: vec![],
             export: Default::default(),
@@ -106,6 +128,7 @@ fn read(text: &str) -> (Settings, bool) {
     s.cache_gb = s.cache_gb.clamp(1, 2000);
     s.undo_steps = s.undo_steps.clamp(10, 10_000);
     s.ui_scale = s.ui_scale.clamp(0.5, 3.0);
+    s.poll_minutes = s.poll_minutes.clamp(5, 1440); // GitHub allows 60 looks an hour for everyone behind one address
     (s, whole)
 }
 

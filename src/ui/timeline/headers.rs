@@ -1,9 +1,9 @@
 use super::drag::{Drag, Grip};
-use super::icons::{self, Lines};
 use super::{Lanes, View};
 use crate::model::*;
+use crate::ui::widgets::{icon_at, icons};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align, Color32, CursorIcon, Layout, Rect, Sense, Stroke, UiBuilder, vec2};
+use eframe::egui::{self, Align, CursorIcon, Layout, Rect, Sense, Stroke, UiBuilder, vec2};
 
 type Change = Box<dyn FnOnce(&mut Project)>;
 
@@ -21,7 +21,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
         let mut ui =
             ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(5.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
         ui.set_clip_rect(rect);
-        ui.painter().hline(rect.x_range(), row.bottom - 0.5, Stroke::new(1.0, theme::LINE));
+        ui.painter().hline(rect.x_range(), row.bottom - 0.5, Stroke::new(1.0, theme::BACK));
         let head = ui.interact(r, id, Sense::CLICK);
 
         ui.spacing_mut().item_spacing.x = 1.0;
@@ -41,16 +41,13 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
         } else {
             // a narrow panel keeps the most used one, the others are in the menu
             let wide = rect.width() > 60.0;
-            if wide && switch(&mut ui, [icons::OPEN, icons::LOCKED], t.lock, theme::SNAP, ["Lock track", "Unlock track"]) {
+            if wide && switch(&mut ui, [icons::LOCK_SIMPLE_OPEN, icons::LOCK_SIMPLE], t.lock, ["Lock track", "Unlock track"]) {
                 change = Some(Box::new(move |p| p.tracks[i].lock ^= true));
             }
-            if wide
-                && t.kind == TrackKind::Video
-                && switch(&mut ui, [icons::SHOWN, icons::HIDDEN], t.hide, theme::BAD, ["Hide track", "Show track"])
-            {
+            if wide && t.kind == TrackKind::Video && switch(&mut ui, [icons::EYE, icons::EYE_SLASH], t.hide, ["Hide track", "Show track"]) {
                 change = Some(Box::new(move |p| p.tracks[i].hide ^= true));
             }
-            if switch(&mut ui, [icons::SOUND, icons::MUTED], t.mute, theme::BAD, ["Mute track", "Unmute track"]) {
+            if switch(&mut ui, [icons::SPEAKER_HIGH, icons::SPEAKER_SLASH], t.mute, ["Mute track", "Unmute track"]) {
                 change = Some(Box::new(move |p| p.tracks[i].mute ^= true));
             }
         }
@@ -111,7 +108,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
     }
 }
 
-fn switch(ui: &mut egui::Ui, icon: [Lines; 2], on: bool, color: Color32, tip: [&str; 2]) -> bool {
-    let tip = tip[on as usize];
-    icons::button(ui, icon[on as usize], vec2(24.0, 24.0), if on { color } else { theme::DIM }, on, tip).on_hover_text(tip).clicked()
+fn switch(ui: &mut egui::Ui, icon: [&str; 2], on: bool, tip: [&str; 2]) -> bool {
+    let (tip, (id, rect)) = (tip[on as usize], ui.allocate_space(vec2(24.0, theme::ROW)));
+    icon_at(ui, rect, id, icon[on as usize], Some(on), tip).on_hover_text(tip).clicked()
 }

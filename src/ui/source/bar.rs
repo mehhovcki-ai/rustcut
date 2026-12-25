@@ -89,7 +89,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
         }
     }
     if m.audio {
-        paint.rect_filled(low, 0.0, theme::AUDIO_CLIP.gamma_multiply(0.45));
+        paint.rect_filled(low, 0.0, theme::body(theme::AUDIO_CLIP));
         match ed.bank.get(m, crate::audio::Heard::plain()) {
             Some(pcm) => wave(&paint, low, &pcm, 0.0, p.fps.secs(len), theme::GOOD),
             None if ed.bank.error(m, crate::audio::Heard::plain()).is_none() => {
@@ -101,13 +101,13 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
 
     let marked = (from, to) != (None, None);
     let (xa, xb) = (x_of(a as f64), x_of(b as f64));
-    let shade = Color32::from_black_alpha(165);
+    let shade = theme::BACK.gamma_multiply(0.7);
     paint.rect_filled(Rect::from_min_max(rect.min, pos2(xa, rect.bottom())), 0.0, shade);
     paint.rect_filled(Rect::from_min_max(pos2(xb, rect.top()), rect.max), 0.0, shade);
     for (i, x) in [xa - GRIP, xb].into_iter().enumerate() {
         let grip = Rect::from_min_size(pos2(x, all.top()), vec2(GRIP, all.height()));
-        let color = if marked || hot[i] { theme::TEXT } else { theme::LINE };
-        paint.rect_filled(grip, 2.0, color);
+        let color = if marked || hot[i] { theme::TEXT } else { theme::ON };
+        paint.rect_filled(grip, theme::ROUND, color);
         let c = grip.center();
         paint.vline(c.x, c.y - 5.0..=c.y + 5.0, Stroke::new(1.0, theme::BACK));
     }

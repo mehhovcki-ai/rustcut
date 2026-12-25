@@ -1,0 +1,254 @@
+//! Effects on the picture of a clip. What exists is described once, in the tables in `effects/`: project files, keyframes,
+//! panels and shaders all read them, so a new effect is one entry there and one file in render/effects/.
+use crate::model::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// An effect on a clip. Its kind may be unknown, from a newer version or a plugin that is missing: then it does nothing,
+/// but stays in the project.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct VisualEffect {
+    /// different from the others on the same clip, halves of a split clip share it
+    pub id: Id,
+    /// `EffectKind::key`
+    pub kind: String,
+    #[serde(default)]
+    pub off: bool,
+    /// By `Value::key`, one `Anim` for every part of the value. What was never changed is not in here.
+    #[serde(default)]
+    pub values: BTreeMap<String, Vec<Anim>>,
+}
+
+/// one entry of the tables
+pub struct EffectKind {
+    /// saved in projects, never changes
+    pub key: &'static str,
+    pub name: &'static str,
+    pub group: &'static str,
+    /// what else people call it
+    pub search: &'static str,
+    pub values: &'static [Value],
+    /// Run one after the other, each gets the picture the one before made.
+    pub passes: &'static [Pass],
+    pub room: Room,
+    /// wgsl, see render/effects/header.wgsl for what it can use
+    pub shader: &'static str,
+}
+
+/// One thing to set on an effect, keyframes come for free. Made with the functions below.
+pub struct Value {
+    /// saved in projects and the name in the shader, never changes
+    pub key: &'static str,
+    pub name: &'static str,
+    pub kind: ValueKind,
+    pub min: f32,
+    pub max: f32,
+    pub default: [f32; 4],
+    pub unit: &'static str,
+    /// stored value * show = value on screen
+    pub show: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ValueKind {
+    Number,
+    Angle,
+    /// r g b a, 0 to 1
+    Colour,
+    /// Like the position of a clip: 0 is the middle of the picture, 0.5 its right or lower edge.
+    Point,
+    Switch,
+    /// saved as the place in this list, so new ones go to the end
+    Choice(&'static [&'static str]),
+}
+
+pub struct Pass {
+    /// Name of the function in the shader, `fn name(uv: vec2f) -> vec4f`
+    pub run: &'static str,
+    pub size: PassSize,
+}
+
+/// How big the picture is that a pass makes. The last pass of an effect always makes a full one.
+pub enum PassSize {
+    Full,
+    Half,
+    /// Halved until this length is 16 pixels or less, so a big blur costs as much as a small one.
+    By(&'static str),
+}
+
+/// Space around the picture that an effect draws on: the sum of these lengths, each times its number.
+pub enum Room {
+    No,
+    /// Only transparent pictures, such as text, spread. A full video keeps its edges.
+    Soft(&'static [(&'static str, f32)]),
+    /// Every picture spreads, and is not a full rectangle any more afterwards.
+    Open(&'static [(&'static str, f32)]),
+}
+
+/// how much of the effect is seen, every kind has it
+pub static MIX: Value = Value::share("mix", "Mix", 1.0);
+
+impl Value {
+    const fn new(key: &'static str, name: &'static str, kind: ValueKind, min: f32, max: f32, default: f32) -> Value {
+        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0 }
+    }
+    pub const fn number(key: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> Value {
+        Value::new(key, name, ValueKind::Number, min, max, default)
+    }
+    const fn percent(self, max: f32) -> Value {
+        Value { unit: "%", show: 100.0, max, ..self }
+    }
+    /// 0 to 100 %
+    pub const fn share(key: &'static str, name: &'static str, default: f32) -> Value {
+        Value::number(key, name, 0.0, 1.0, default).percent(1.0)
+    }
+    /// typed numbers and sliders go up to `max`
+    pub const fn upto(self, max: f32) -> Value {
+        Value { max, ..self }
+    }
+    /// -100 to 100 %
+    pub const fn both_ways(key: &'static str, name: &'static str, default: f32) -> Value {
+        Value::number(key, name, -1.0, 1.0, default).percent(1.0)
+    }
+    /// a distance as a part of the canvas height, `px()` in the shader. 1080 lines or 360 look the same then.
+    pub const fn length(key: &'static str, name: &'static str, max: f32, default: f32) -> Value {
+        Value::number(key, name, 0.0, max, default).percent(max)
+    }
+    /// degrees, clockwise from the right
+    pub const fn angle(key: &'static str, name: &'static str, default: f32) -> Value {
+        Value { unit: "°", ..Value::new(key, name, ValueKind::Angle, -3600.0, 3600.0, default) }
+    }
+    pub const fn colour(key: &'static str, name: &'static str, default: [f32; 4]) -> Value {
+        Value { default, ..Value::new(key, name, ValueKind::Colour, 0.0, 1.0, 0.0) }
+    }
+    pub const fn point(key: &'static str, name: &'static str) -> Value {
+        let v = Value::new(key, name, ValueKind::Point, -2.0, 2.0, 0.0);
+        Value { min: -2.0, ..v.percent(2.0) }
+    }
+    pub const fn switch(key: &'static str, name: &'static str, on: bool) -> Value {
+        Value::new(key, name, ValueKind::Switch, 0.0, 1.0, on as u8 as f32)
+    }
+    pub const fn choice(key: &'static str, name: &'static str, of: &'static [&'static str]) -> Value {
+        Value::new(key, name, ValueKind::Choice(of), 0.0, of.len() as f32 - 1.0, 0.0)
+    }
+    /// how many numbers it is made of
+    pub fn parts(&self) -> u8 {
+        match self.kind {
+            ValueKind::Colour => 4,
+            ValueKind::Point => 2,
+            _ => 1,
+        }
+    }
+}
+
+// two values of the same effect differ in their key
+impl PartialEq for Value {
+    fn eq(&self, o: &Value) -> bool {
+        self.key == o.key
+    }
+}
+impl std::cmp::Eq for Value {}
+impl PartialOrd for Value {
+    fn partial_cmp(&self, o: &Value) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Value {
+    fn cmp(&self, o: &Value) -> std::cmp::Ordering {
+        self.key.cmp(o.key)
+    }
+}
+impl std::fmt::Debug for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.key)
+    }
+}
+
+impl EffectKind {
+    pub fn find(key: &str) -> Option<&'static EffectKind> {
+        EffectKind::all().find(|k| k.key == key)
+    }
+    /// its own values and the mix
+    pub fn values(&self) -> impl Iterator<Item = &'static Value> + use<> {
+        self.values.iter().chain([&MIX])
+    }
+}
+
+/// What an effect is at one moment, ready to be drawn.
+#[derive(Clone)]
+pub struct EffectNow {
+    pub id: Id,
+    pub kind: &'static EffectKind,
+    /// in the order of `EffectKind::values`
+    pub values: Vec<[f32; 4]>,
+    pub mix: f32,
+}
+
+impl EffectNow {
+    pub fn get(&self, key: &str) -> f32 {
+        self.kind.values.iter().position(|v| v.key == key).map_or(0.0, |i| self.values[i][0])
+    }
+    fn lengths(&self, of: &[(&str, f32)]) -> f32 {
+        of.iter().map(|(key, k)| self.get(key).abs() * k).sum()
+    }
+    /// how far it draws over the edge, in canvas heights. `solid`: the picture is a full rectangle.
+    pub fn room(&self, solid: bool) -> f32 {
+        match self.kind.room {
+            Room::Soft(of) if !solid => self.lengths(of),
+            Room::Open(of) => self.lengths(of),
+            _ => 0.0,
+        }
+    }
+}
+
+impl VisualEffect {
+    pub fn new(id: Id, kind: &EffectKind) -> VisualEffect {
+        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new() }
+    }
+    pub fn kind(&self) -> Option<&'static EffectKind> {
+        EffectKind::find(&self.kind)
+    }
+    /// the address of a value, None for a key the kind does not have
+    pub fn slot(&self, key: &str, part: u8) -> Option<Slot> {
+        let v = self.kind()?.values().find(|v| v.key == key)?;
+        (part < v.parts()).then_some(Slot::Effect(self.id, v, part))
+    }
+    /// Every value for a list: a colour once, a point as x and y.
+    pub fn slots(&self) -> Vec<Slot> {
+        let shown = |v: &Value| if v.kind == ValueKind::Colour { 1 } else { v.parts() };
+        let values = self.kind().into_iter().flat_map(|k| k.values());
+        values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
+    }
+    pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {
+        self.slot(v.key, part)?;
+        let all = self.values.entry(v.key.into()).or_default();
+        for i in all.len()..v.parts() as usize {
+            all.push(Anim { v: v.default[i], ..Default::default() });
+        }
+        all.get_mut(part as usize)
+    }
+}
+
+impl Clip {
+    /// Put a new effect at the end of the stack.
+    pub fn add_effect(&mut self, kind: &EffectKind) -> Id {
+        let id = self.effects.iter().map(|e| e.id).max().unwrap_or(0) + 1;
+        self.effects.push(VisualEffect::new(id, kind));
+        id
+    }
+    /// what has to be drawn at frame `t`, in this order. Empty means the plain fast way.
+    pub fn effects_at(&self, t: f64) -> Vec<EffectNow> {
+        let mut out = vec![];
+        for e in self.effects.iter().filter(|e| !e.off) {
+            let Some(kind) = e.kind() else { continue };
+            let get = |v, part| self.get(Slot::Effect(e.id, v, part), t);
+            let mix = get(&MIX, 0);
+            if mix > 0.0 {
+                let values =
+                    kind.values.iter().map(|v| std::array::from_fn(|i| if i < v.parts() as usize { get(v, i as u8) } else { 0.0 }));
+                out.push(EffectNow { id: e.id, kind, values: values.collect(), mix });
+            }
+        }
+        out
+    }
+}

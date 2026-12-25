@@ -1,56 +1,157 @@
-use super::{Sel, param_row};
+use super::Sel;
+use super::row::{GAP, Num, group, line, number, slider, take};
 use crate::model::*;
-use crate::ui::Editor;
-use crate::ui::widgets::clock;
-use eframe::egui::Ui;
-use param_row::{Num, Row};
+use crate::ui::widgets::{icons, math, toggle, under};
+use crate::ui::{Editor, theme};
+use eframe::egui::{self, Align2, DragValue, Rect, Sense, Ui, UiBuilder, vec2};
 
 pub fn fits(_: &Track, _: &Clip, m: Option<&Media>) -> bool {
     m.is_some_and(|m| !m.still)
 }
 
+/// what these edits are called, both let the pitch go along
+const STYLES: [(&str, f64, &str); 2] =
+    [("Slowed", 0.8, "Slower and deeper, 0.8x with the pitch along"), ("Nightcore", 1.2, "Faster and higher, 1.2x with the pitch along")];
+const QUICK: [f64; 6] = [0.25, 0.5, 1.0, 1.5, 2.0, 4.0];
+
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
     // grouped clips go along, or a detached sound would run away from its picture
     let sel = Sel::new(&sel.p, &sel.p.with_groups(&sel.ids), fits);
-    let Some(sel) = sel.only(|_, c, _| !c.freeze) else {
-        let mut row = Row::new(ui, "Freeze");
-        return row.text(row.all(), "One frame, held");
-    };
-    let (speed, mixed) = sel.same(|c| c.speed);
-    let n = Num { min: 0.1, max: 100.0, slide: (0.1, 100.0), log: true, step: 0.01, decimals: 2, unit: "x" };
-    let mut new = param_row::plain(ui, "Speed", (speed, mixed), &n, 1.0);
-    const QUICK: [(&str, f64); 6] = [("0.25", 0.25), ("0.5", 0.5), ("1", 1.0), ("2", 2.0), ("4", 4.0), ("10", 10.0)];
-    let mut row = Row::new(ui, "");
-    if let Some(i) = row.choice(row.all(), &QUICK.map(|(name, v)| (name, v == speed && !mixed))) {
-        new = Some(QUICK[i].1);
+    let frozen = sel.clips().all(|c| c.freeze);
+    if let Some(moving) = sel.only(|_, c, _| !c.freeze) {
+        speed(ed, ui, &moving);
     }
-    // what these edits are called, both let the pitch go along
-    const STYLES: [(&str, f64); 2] = [("Slowed", 0.8), ("Nightcore", 1.2)];
-    let (tape, unclear) = sel.same(|c| c.tape);
-    let mut row = Row::new(ui, "Style");
-    if let Some(i) = row.choice(row.all(), &STYLES.map(|(name, v)| (name, tape && v == speed && !mixed && !unclear))) {
-        ed.redo_drag(|p| {
-            for id in &sel.ids {
-                p.set_speed(*id, STYLES[i].1);
-                p.clip_mut(*id).into_iter().for_each(|c| c.tape = true);
+    if group(ui, "Direction", sel.clips().any(|c| c.reverse)) {
+        sel.change(ed, |c| c.reverse = false);
+    }
+    let mut rest = line(ui, theme::BAR);
+    let w = ((rest.width() - GAP) / 2.0).min(116.0);
+    let (back, _) = sel.same(|c| c.reverse);
+    if toggle(ui, take(&mut rest, w), icons::REWIND, "Reverse", back).on_hover_text("Play it backwards").clicked() {
+        sel.change(ed, |c| c.reverse = !back);
+    }
+    let hint = "Hold the first picture for the whole clip. Shift+F holds the one at the playhead for two seconds instead";
+    if toggle(ui, take(&mut rest, w), icons::SNOWFLAKE, "Freeze", frozen).on_hover_text(hint).clicked() {
+        let p = sel.p.clone();
+        sel.change(ed, |c| {
+            c.freeze = !frozen;
+            // held it can be longer than the file is
+            if let Some(m) = p.media_of(c).filter(|_| frozen) {
+                let most = ((m.dur - c.src_in) / c.speed * p.fps.f64()) as i64;
+                c.len = c.len.min(most.max(1));
             }
         });
     }
-    if let Some(v) = new {
-        // from the start of the drag, or lengths rounded on the way would add up
-        ed.redo_drag(|p| sel.ids.iter().for_each(|id| p.set_speed(*id, v)));
+}
+
+fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let fps = sel.p.fps;
+    let (speed, mixed) = sel.same(|c| c.speed);
+    let (len, other) = sel.same(|c| c.len);
+    let mut new: Option<Box<dyn Fn(&Clip) -> f64>> = None;
+    let (tape, unclear) = sel.same(|c| c.tape);
+    let mut along = None;
+    if group(ui, "Speed", mixed || unclear || speed != 1.0 || tape) {
+        new = Some(Box::new(|_| 1.0));
+        along = Some(false);
     }
-    if speed != 1.0 || mixed {
-        let mut row = Row::new(ui, "Pitch");
-        if let Some(i) = row.choice(row.all(), &[("Stays", !tape && !unclear), ("Follows the speed", tape && !unclear)]) {
-            sel.change(ed, |c| c.tape = i == 1);
+    let area = line(ui, 34.0);
+    let w = (area.width().min(400.0) + GAP) / QUICK.len() as f32;
+    for (i, v) in QUICK.into_iter().enumerate() {
+        let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - GAP, area.height()));
+        let r = ui.interact(rect, ui.scope_id().with(("speed", i)), Sense::click());
+        let (name, on) = (format!("{v}x"), !mixed && v == speed);
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
+        under(ui.painter(), rect, &r, on, theme::RAISED);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
+        if r.clicked() {
+            new = Some(Box::new(move |_| v));
         }
     }
-    if let Some(on) = Row::new(ui, "Reverse").switch(sel.same(|c| c.reverse)) {
-        sel.change(ed, |c| c.reverse = on);
+    // always in the same three places, also while there is no pitch to talk about
+    let mut rest = line(ui, theme::BAR);
+    let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
+    for (name, v, hint) in STYLES {
+        let rect = take(&mut rest, w);
+        let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+        let on = tape && !unclear && !mixed && v == speed;
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+        under(ui.painter(), rect, &r, on, theme::RAISED);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
+        if r.on_hover_text(hint).clicked() {
+            new = Some(Box::new(move |_| v));
+            along = Some(true);
+        }
     }
-    let (len, mixed) = sel.same(|c| c.len);
-    let mut row = Row::new(ui, "Length");
-    row.text(row.all(), &if mixed { "mixed".into() } else { clock(sel.p.fps.secs(len)) });
+    if speed != 1.0 || mixed {
+        let word = if w > 100.0 { "Pitch follows" } else { "Pitch" };
+        let hint = "On: the pitch goes up and down with the speed, like a tape. Off: voices keep their pitch";
+        if toggle(ui, take(&mut rest, w), icons::WAVEFORM, word, tape && !unclear).on_hover_text(hint).clicked() {
+            along = Some(!tape || unclear);
+        }
+    }
+    let mut rest = line(ui, theme::ROW);
+    let n = Num { min: 0.1, max: 100.0, slide: (0.1, 100.0), log: true, step: 0.01, decimals: 2, unit: "x" };
+    let wide = (rest.width() - 60.0 - GAP).min(232.0);
+    let slid = slider(ui, take(&mut rest, wide), speed, &n);
+    if let Some(v) = number(ui, take(&mut rest, 60.0), "", (speed, mixed), &n).or(slid) {
+        new = Some(Box::new(move |_| v));
+    }
+
+    group(ui, "Length", false);
+    let before = fps.secs((len as f64 * speed).round() as i64);
+    let after = fps.secs(len);
+    for (name, secs, field) in [("Before", before, false), ("Now", after, true)] {
+        let mut rest = line(ui, theme::ROW);
+        let label = take(&mut rest, 46.0);
+        ui.painter().text(label.left_center(), Align2::LEFT_CENTER, name, theme::BODY, theme::DIM);
+        let time = take(&mut rest, 66.0);
+        if !field {
+            ui.painter().text(time.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, show_time(secs), theme::BODY, theme::DIM);
+        } else if let Some(to) = time_field(ui, time, (secs, other)) {
+            let k = after / to.max(fps.secs(1));
+            new = Some(Box::new(move |c| c.speed * k));
+        }
+        rest.max.x = rest.right().min(rest.left() + 240.0);
+        let share = (secs / before.max(after).max(1e-6)) as f32;
+        let bar = Rect::from_min_size(rest.min + vec2(4.0, 7.0), vec2((rest.width() - 4.0) * share, rest.height() - 14.0));
+        ui.painter().rect_filled(bar, 0.0, if field { theme::TEXT } else { theme::ON });
+    }
+    if let Some(new) = new {
+        // from the start of the drag, or lengths rounded on the way would add up
+        let to: Vec<(Id, f64)> = sel.clips().map(|c| (c.id, new(c).clamp(0.1, 100.0))).collect();
+        ed.redo_drag(|p| to.iter().for_each(|(id, v)| p.set_speed(*id, *v)));
+    }
+    if let Some(on) = along {
+        sel.change(ed, |c| c.tape = on);
+    }
+}
+
+/// 0:05.3
+fn show_time(secs: f64) -> String {
+    let tenths = (secs * 10.0).round() as i64;
+    let (m, s) = (tenths / 600, tenths % 600);
+    if m >= 60 { format!("{}:{:02}:{:02}", m / 60, m % 60, s / 10) } else { format!("{m}:{:02}.{}", s / 10, s % 10) }
+}
+
+/// "1:30" and "1:02:03", a number alone is seconds
+fn read_time(s: &str) -> Option<f64> {
+    s.split(':').try_fold(0.0, |all, part| Some(all * 60.0 + math(part)?))
+}
+
+fn time_field(ui: &mut Ui, rect: Rect, (secs, mixed): (f64, bool)) -> Option<f64> {
+    let mut x = secs;
+    let show = move |v: f64, _: std::ops::RangeInclusive<usize>| if mixed { "mixed".into() } else { show_time(v) };
+    // while it is typed "1" is on the way to "1:30"
+    let field = DragValue::new(&mut x).range(0.01..=360_000.0).speed(0.05).update_while_editing(false);
+    let mut area = ui.new_child(UiBuilder::new().max_rect(rect));
+    let r = area.put(rect, field.custom_formatter(show).custom_parser(read_time));
+    r.on_hover_text("Type how long it should be, like 1:30. The speed follows").changed().then_some(x)
+}
+
+#[test]
+fn times_can_be_typed() {
+    assert_eq!(["1:30", "90", "1:02:03", "0:05.5", "x", ""].map(read_time), [Some(90.0), Some(90.0), Some(3723.0), Some(5.5), None, None]);
+    assert_eq!([5.34, 90.0, 3723.0, 59.96].map(show_time), ["0:05.3", "1:30.0", "1:02:03", "1:00.0"]);
 }

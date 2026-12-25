@@ -1,8 +1,11 @@
 mod animation;
 mod arrange;
+mod blend;
 mod clip;
 mod ease;
 mod edit;
+mod effect;
+mod effects;
 mod file;
 mod keyframe;
 mod marker;
@@ -11,6 +14,7 @@ mod pace;
 mod param;
 mod project;
 mod put;
+mod slot;
 mod sound;
 #[cfg(test)]
 pub mod tests;
@@ -20,8 +24,10 @@ mod track;
 mod transition;
 
 pub use animation::*;
+pub use blend::*;
 pub use clip::*;
 pub use ease::*;
+pub use effect::*;
 pub use file::*;
 pub use keyframe::*;
 pub use marker::*;
@@ -30,6 +36,7 @@ pub use pace::*;
 pub use param::*;
 pub use project::*;
 pub use put::*;
+pub use slot::*;
 pub use sound::*;
 pub use text_style::*;
 pub use time::*;

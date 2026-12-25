@@ -32,6 +32,8 @@ pub struct Stream {
     pub(super) next: i64,
     pub(super) first: i64,
     pub(super) ended: bool,
+    /// Looks for the last frame of the source, for a place somewhere behind its end.
+    pub(super) tail: bool,
     pub(super) opened: Instant,
     /// somebody waits for it, so it tells how long opening takes
     pub(super) asked: bool,
@@ -125,6 +127,7 @@ impl Stream {
             next: first,
             first,
             ended: false,
+            tail: false,
             opened: now,
             asked: false,
             used: now,
@@ -135,7 +138,7 @@ impl Stream {
     pub(super) fn serves(&self, spec: &Spec, k: i64) -> bool {
         let skip = (spec.fps.f64() * 0.8) as i64;
         let low = self.cur.as_ref().map(|c| c.0).filter(|i| *i > self.first).unwrap_or(self.first - self.lead);
-        k >= low && (k <= self.next + skip || self.ended) && self.spec == *spec
+        k >= low && (k <= self.next + skip || self.ended || self.tail) && self.spec == *spec
     }
 
     /// still looking for its first frame

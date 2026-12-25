@@ -1,6 +1,7 @@
 mod bake;
 mod between;
 mod blur;
+mod chain;
 mod gpu;
 mod grab;
 mod layout;
@@ -10,8 +11,11 @@ pub mod tests;
 mod text;
 
 pub use bake::*;
+pub use chain::*;
 pub use gpu::*;
 pub use grab::*;
 pub use layout::*;
 pub use renderer::*;
 pub use text::*;
+
+use renderer::{begin, canvas, fill, one, planes};

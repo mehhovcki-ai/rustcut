@@ -457,6 +457,135 @@ fn cutting_the_front_keeps_what_sits_on_it() {
     }
 }
 
+#[test]
+fn effect_tables_hold_together() {
+    let mut keys = std::collections::BTreeSet::new();
+    let mut groups = vec![];
+    for k in EffectKind::all() {
+        assert!(keys.insert(k.key), "{} is there twice", k.key);
+        if groups.last() != Some(&k.group) {
+            assert!(!groups.contains(&k.group), "{} is in two places", k.group);
+            groups.push(k.group);
+        }
+        let names: Vec<_> = k.values().map(|v| v.key).collect();
+        assert_eq!(names.iter().collect::<std::collections::BTreeSet<_>>().len(), names.len(), "{}", k.key);
+        let length = |key: &str| k.values.iter().any(|v| v.key == key && v.kind == ValueKind::Number);
+        if let Room::Soft(of) | Room::Open(of) = k.room {
+            assert!(of.iter().all(|r| length(r.0)), "{}", k.key);
+        }
+        for p in k.passes {
+            assert!(!matches!(p.size, PassSize::By(key) if !length(key)), "{} {}", k.key, p.run);
+        }
+        for v in k.values() {
+            assert!(v.default[..v.parts() as usize].iter().all(|x| (v.min..=v.max).contains(x)), "{} {}", k.key, v.key);
+        }
+    }
+}
+
+/// a text over 100 frames with a blur, and keys on it at 10 and 50
+fn blurred() -> (Project, Slot) {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);
+    let id = c.add_effect(EffectKind::find("blur").unwrap());
+    let s = c.effect(id).unwrap().slot("radius", 0).unwrap();
+    c.anim_mut(s).unwrap().keys = [(10, 0.1), (50, 0.3)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).into();
+    p.tracks[0].clips.push(c);
+    p.next_id = 8;
+    (p, s)
+}
+
+#[test]
+fn effect_keys_stay_where_they_were() {
+    let (p, s) = blurred();
+    let was = |t: i64| p.clip(7).unwrap().get(s, t as f64);
+    let mut q = p.clone();
+    let right = q.split(7, 30).unwrap();
+    for t in 0..100 {
+        let c = q.clip(if t < 30 { 7 } else { right }).unwrap();
+        assert!((c.get(s, (t - c.start) as f64) - was(t)).abs() < 1e-6, "split, frame {t}");
+        assert_eq!(c.done + t - c.start, t, "what moves on its own goes on");
+    }
+    assert_eq!(q.clip(right).unwrap().seed, 7);
+    let mut q = p.clone();
+    q.trim_start(7, 20, false);
+    let c = q.clip(7).unwrap();
+    assert!((20..100).all(|t| (c.get(s, (t - 20) as f64) - was(t)).abs() < 1e-6));
+    let keys = |p: &Project| p.clip(7).unwrap().anim_at(s).unwrap().keys.iter().map(|k| k.t).collect::<Vec<_>>();
+    let mut q = p.clone();
+    q.stretch(7, false, 50, false);
+    assert_eq!(keys(&q), [5, 25]);
+    let mut q = p.clone();
+    q.set_fps(Fps { num: 60, den: 1 });
+    assert_eq!(keys(&q), [20, 100]);
+}
+
+#[test]
+fn switches_jump_and_untouched_values_cost_nothing() {
+    let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);
+    let id = c.add_effect(EffectKind::find("shadow").unwrap());
+    let e = c.effect(id).unwrap();
+    let (alone, red) = (e.slot("alone", 0).unwrap(), e.slot("colour", 0).unwrap());
+    assert!(e.slot("colour", 4).is_none() && e.slot("radius", 0).is_none());
+    assert_eq!((red.parts().len(), c.get(e.slot("colour", 3).unwrap(), 0.0)), (4, 0.6));
+    assert!(e.values.is_empty());
+    for (t, v) in [(10, 0.0), (20, 1.0)] {
+        c.anim_mut(alone).unwrap().key(t, v);
+    }
+    assert_eq!([15.0, 19.0, 20.0, 40.0].map(|t| c.get(alone, t)), [0.0, 0.0, 1.0, 1.0]);
+    // mixed to nothing and switched off is the same as not there
+    let mix = c.effect(id).unwrap().slot("mix", 0).unwrap();
+    assert_eq!(c.effects_at(0.0).len(), 1);
+    c.anim_mut(mix).unwrap().v = 0.0;
+    assert!(c.effects_at(0.0).is_empty());
+    c.anim_mut(mix).unwrap().v = 1.0;
+    c.effects[0].off = true;
+    assert!(c.effects_at(0.0).is_empty());
+}
+
+#[test]
+fn unknown_effects_survive() {
+    let d = crate::media::tests::dir("unknown");
+    let f = d.join("p.rustcut");
+    let (mut p, _) = blurred();
+    let values = [("size".to_string(), vec![Anim { v: 3.0, ..Default::default() }])].into();
+    p.tracks[0].clips[0].effects.insert(0, VisualEffect { id: 2, kind: "from_the_future".into(), off: false, values });
+    p.save(&f).unwrap();
+    let q = Project::load(&f).unwrap();
+    assert_eq!(p, q);
+    assert_eq!(q.tracks[0].clips[0].effects_at(0.0).len(), 1);
+    // a file from before there were effects
+    let mut old = serde_json::to_value(Project { tracks: vec![], ..p.clone() }).unwrap();
+    let mut c = serde_json::to_value(Clip::new(7, Kind::Text(TextStyle::default()), 0, 100)).unwrap();
+    for k in ["effects", "blend", "done", "seed"] {
+        c.as_object_mut().unwrap().remove(k).unwrap();
+    }
+    let mut t = serde_json::to_value(Track::new(TrackKind::Video, "Video 1".into())).unwrap();
+    t["clips"] = vec![c].into();
+    old["tracks"] = vec![t].into();
+    std::fs::write(&f, old.to_string()).unwrap();
+    assert_eq!(Project::load(&f).unwrap().tracks[0].clips[0], Clip::new(7, Kind::Text(TextStyle::default()), 0, 100));
+    // the same number twice would make one of them unreachable
+    p.tracks[0].clips[0].effects[0].id = 1;
+    p.check().unwrap();
+    let e = &p.tracks[0].clips[0].effects;
+    assert_ne!(e[0].id, e[1].id);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn text_values_are_slots() {
+    let style = TextStyle { size: 50.0, color: [255, 0, 0, 255], ..Default::default() };
+    let mut c = Clip::new(7, Kind::Text(style.clone()), 0, 100);
+    assert_eq!((c.get(Param::TextSize, 0.0), c.get(Param::TextG, 0.0)), (50.0, 0.0));
+    assert_eq!(*c.style(0.0).unwrap(), style);
+    c.anim(Param::TextSize).keys = vec![Key { t: 0, v: 50.0, ease: Ease::Linear }, Key { t: 10, v: 100.0, ease: Ease::Linear }];
+    c.anim(Param::TextG).v = 1.0;
+    let now = c.style(5.0).unwrap().into_owned();
+    assert_eq!((now.size, now.color), (75.0, [255, 255, 0, 255]));
+    assert_eq!(Slot::Clip(Param::BackR).parts(), Param::COLOURS[2].map(Slot::Clip));
+    assert_eq!(Slot::Clip(Param::X).parts().len(), 1);
+}
+
 /// clips that play in every way there is
 pub fn paces() -> Vec<(&'static str, Project, Id)> {
     let base = || {

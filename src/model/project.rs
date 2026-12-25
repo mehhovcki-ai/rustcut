@@ -114,7 +114,8 @@ impl Project {
                 for m in c.motions() {
                     (m.len, m.done) = (f(m.len).max(1), f(m.done));
                 }
-                for a in c.params.values_mut() {
+                c.done = f(c.done);
+                for a in c.anims_mut() {
                     a.keys.iter_mut().for_each(|k| k.t = f(k.t));
                     a.keys.dedup_by_key(|k| k.t);
                 }

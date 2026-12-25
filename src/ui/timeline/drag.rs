@@ -70,7 +70,7 @@ pub(super) fn remove_key(ed: &mut Editor, id: Id, param: Param, t: i64) {
 }
 
 /// where the volume or opacity line of a clip is on screen
-pub(super) struct Level {
+pub struct Level {
     pub param: Param,
     top: f32,
     bottom: f32,
@@ -78,18 +78,24 @@ pub(super) struct Level {
 
 impl Level {
     /// `rect` is the clip on screen, small ones have no line
-    pub fn new(kind: TrackKind, rect: Rect, l: &Lanes, c: &Clip) -> Option<Level> {
+    pub(super) fn new(kind: TrackKind, rect: Rect, l: &Lanes, c: &Clip) -> Option<Level> {
         let on = Level { param: level(kind), top: rect.top() + BAR + 3.0, bottom: rect.bottom() - 4.0 };
         (on.bottom - on.top > 14.0 && c.len as f32 * l.scale > 40.0).then_some(on)
     }
-    /// 100% volume is in the middle, there is room for louder above it
     pub fn y(&self, v: f32) -> f32 {
-        let f = if self.param == Param::Volume { (v / 4.0).max(0.0).sqrt() } else { v };
-        self.bottom - f.clamp(0.0, 1.0) * (self.bottom - self.top)
+        self.bottom - Level::share(self.param, v) * (self.bottom - self.top)
     }
     fn value(&self, y: f32) -> f32 {
-        let f = ((self.bottom - y) / (self.bottom - self.top)).clamp(0.0, 1.0);
-        if self.param == Param::Volume { f * f * 4.0 } else { f }
+        Level::at_share(self.param, (self.bottom - y) / (self.bottom - self.top))
+    }
+    /// How high a value stands, from 0 to 1. 100% volume is in the middle, there is room for louder above it.
+    pub fn share(param: Param, v: f32) -> f32 {
+        let f = if param == Param::Volume { (v / 4.0).max(0.0).sqrt() } else { v };
+        f.clamp(0.0, 1.0)
+    }
+    pub fn at_share(param: Param, f: f32) -> f32 {
+        let f = f.clamp(0.0, 1.0);
+        if param == Param::Volume { f * f * 4.0 } else { f }
     }
 }
 

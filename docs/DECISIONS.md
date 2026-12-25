@@ -27,6 +27,6 @@ New ones go on top of their section. If you want to change one, bring a reason t
 
 ## Working
 
-- **Tests on a real Windows** run at GitHub when a commit message contains `[windows]`. Wine let a broken file lock through that stopped all saving on Windows.
+- **Tests on a real Windows** run at GitHub for every change of the code, and on a Mac too. Wine let a broken file lock through that stopped all saving on Windows.
 - **Features are split over people by area,** the foundation is built first and merged before others build on it.
 - **Mathematical exactness is checked, taste is checked by eye.** Both, not one of them.
