@@ -46,7 +46,7 @@ rustcut looks for new versions on GitHub and asks before it installs one. That i
 
 ## Help
 
-Try it on your own footage and [tell us](https://github.com/mehhovcki-ai/rustcut/issues) what broke, what felt odd, and what you miss. Say which graphics card you have: AMD works, we have not heard from anybody with NVIDIA or Intel yet.
+Try it on your own footage and [tell us](https://github.com/mehhovcki-ai/rustcut/issues) what broke, what felt odd, and what you miss. Say which graphics card you have: AMD and NVIDIA work, we have not heard from anybody with Intel graphics yet.
 
 To work on the code, start with [docs/START.md](docs/START.md). `cargo build --release` with a current stable Rust is all it takes, on Linux with the ALSA headers (`libasound2-dev`).
 

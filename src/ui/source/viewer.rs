@@ -32,6 +32,8 @@ pub struct Viewer {
     /// frame under the mouse on the scrub bar, shown instead of the playhead
     pub skim: Option<i64>,
     pub rate: f64,
+    /// as in `Editor::seek`
+    held: bool,
     at: i64,
     seen: HashMap<PathBuf, Seen>,
     /// the panel was on screen in this frame
@@ -50,6 +52,7 @@ impl Default for Viewer {
             take: Take::Both,
             skim: None,
             rate: 0.0,
+            held: false,
             at: 0,
             seen: HashMap::new(),
             shown: false,
@@ -178,10 +181,13 @@ impl Editor {
         let v = &mut self.viewer;
         if let Some(r) = &mut v.renderer {
             r.pool.close_unused(Duration::from_secs(3));
-            r.pool.step = v.rate as i64;
+            r.pool.step = if v.held { 0 } else { v.rate as i64 };
             r.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         }
         if let Some(p) = v.p.clone().filter(|_| v.rate != 0.0) {
+            if v.held && !self.ctx.input(|i| i.pointer.any_down()) {
+                self.source_seek(self.viewer.at);
+            }
             self.player.update(&p);
             let head = self.source_raw();
             if (self.viewer.rate > 0.0 && head >= p.duration()) || (self.viewer.rate < 0.0 && head <= 0) {
@@ -192,7 +198,7 @@ impl Editor {
     }
 
     fn source_raw(&self) -> i64 {
-        if self.viewer.rate == 0.0 { self.viewer.at } else { self.player.frame() }
+        if self.viewer.rate == 0.0 || self.viewer.held { self.viewer.at } else { self.player.frame() }
     }
 
     pub fn source_head(&self) -> i64 {
@@ -210,7 +216,10 @@ impl Editor {
         let v = &mut self.viewer;
         v.at = frame.clamp(0, p.duration() - 1);
         v.skim = None;
-        if v.rate != 0.0 {
+        v.held = v.rate != 0.0 && self.ctx.input(|i| i.pointer.any_down());
+        if v.held {
+            self.player.pause();
+        } else if v.rate != 0.0 {
             self.player.play(p, v.at, v.rate as i64);
         }
         self.ctx.request_repaint();
