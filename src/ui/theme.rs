@@ -1,5 +1,5 @@
 //! Every colour, text size and radius of the interface. `docs/UI.md` says what each is for.
-use crate::model::Param;
+use crate::model::{Param, Slot};
 use crate::ui::widgets::icons;
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontFamily, FontId, Stroke, TextStyle, vec2};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -110,9 +110,13 @@ pub fn strong(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("strong".into()))
 }
 
-pub fn curve(p: Param) -> Color32 {
-    let i = Param::PICTURE.into_iter().chain(Param::SOUND).position(|x| x == p);
-    CURVES[i.unwrap_or(0) % CURVES.len()]
+pub fn curve(s: Slot) -> Color32 {
+    let i = match s {
+        Slot::Clip(p) => Param::PICTURE.into_iter().chain(Param::SOUND).chain(Param::TEXT_ROWS).position(|x| x == p).unwrap_or(0),
+        // any, but the same one every time
+        Slot::Effect(id, v, part) => v.key.bytes().map(usize::from).sum::<usize>() + part as usize * 5 + id as usize * 3,
+    };
+    CURVES[i % CURVES.len()]
 }
 
 /// a clip under its name

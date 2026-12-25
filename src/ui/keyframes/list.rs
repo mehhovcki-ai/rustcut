@@ -1,9 +1,10 @@
 use super::{Line, ROW, RULER, View, What, keys_of, ops, text};
 use crate::model::*;
 use crate::render::bake;
+use crate::ui::inspector::row;
 use crate::ui::widgets::{elide, icons, math};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align2, Color32, DragValue, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Align2, Button, Color32, DragValue, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 /// a small painted button
 fn icon(ui: &Ui, rect: Rect, name: &str, on: bool, tip: &str, paint: impl FnOnce(&egui::Painter, Color32)) -> bool {
@@ -62,7 +63,17 @@ impl View {
                         to_keys(ed, line.clip);
                     }
                 }
-                What::Value(param) => self.value(ed, &mut ui, row, line, *param, head),
+                What::Effect(name) => {
+                    elide(
+                        ui.painter(),
+                        row.left_center() + vec2(8.0, 0.0),
+                        row.width() - 14.0,
+                        name,
+                        theme::strong(theme::BODY.size),
+                        theme::DIM,
+                    );
+                }
+                What::Value(slot) => self.value(ed, &mut ui, row, line, *slot, head),
             }
         }
         let full = lines.len() as f32 * ROW;
@@ -73,12 +84,12 @@ impl View {
         }
     }
 
-    fn value(&mut self, ed: &mut Editor, ui: &mut Ui, row: Rect, line: &Line, param: Param, head: i64) {
+    fn value(&mut self, ed: &mut Editor, ui: &mut Ui, row: Rect, line: &Line, slot: Slot, head: i64) {
         let p = ed.p.clone();
         let Some(c) = p.clip(line.clip) else { return };
-        let none = Anim { v: param.info().default, ..Default::default() };
-        let a = c.params.get(&param).unwrap_or(&none);
-        let (info, keyed, t) = (param.info(), !a.keys.is_empty(), (head - c.start).clamp(0, c.len - 1));
+        let none = Anim { v: c.default(slot), ..Default::default() };
+        let a = c.anim_at(slot).unwrap_or(&none);
+        let (info, keyed, t) = (slot.info(), !a.keys.is_empty(), (head - c.start).clamp(0, c.len - 1));
         if line.locked {
             ui.disable();
         }
@@ -93,14 +104,9 @@ impl View {
             icons::paint(paint, pos2(row.left() + 14.0, mid), icons::TIMER, icons::SIZE, c, keyed);
         });
         if watch && let Some(c) = ops::open(ed.edit(), line.clip) {
-            let a = c.anim(param);
-            if keyed {
-                (a.v, a.keys) = (a.at(t as f64), vec![]);
-            } else {
-                ops::add(a, t, a.v);
-                // the rest of the list must not vanish under the mouse
-                self.all = true;
-            }
+            ops::watch(c, slot, t);
+            // the rest of the list must not vanish under the mouse
+            self.all |= !keyed;
         }
         let mut left = row.left() + 28.0;
         let mut right = row.right() - 6.0;
@@ -125,8 +131,7 @@ impl View {
                     icons::paint(paint, pos2(right + 24.0, mid), icons::DIAMOND, 14.0, if on { theme::KEY } else { c }, on);
                 });
                 if key && let Some(c) = ops::open(ed.edit(), line.clip) {
-                    let a = c.anim(param);
-                    if on { ops::replace(a, &[t].into(), &[]) } else { ops::add(a, t, a.at(t as f64)) }
+                    ops::key(c, slot, t, !on);
                 }
             }
             right -= 4.0;
@@ -134,39 +139,73 @@ impl View {
 
         // the number at the playhead
         let width = if row.width() >= 190.0 { 62.0 } else { 52.0 };
-        let mut v = a.at(t as f64) * info.show;
-        let old = v;
-        let speed = if ui.input(|i| i.modifiers.command) { 5.0 } else { 0.5 };
+        let field = Rect::from_x_y_ranges(right - width..=right, row.top() + 1.0..=row.bottom() - 2.0);
         ui.spacing_mut().button_padding = vec2(4.0, 0.0);
-        let number = DragValue::new(&mut v)
-            .range(info.min * info.show..=info.max * info.show)
-            .clamp_existing_to_range(false)
-            .max_decimals(1)
-            .speed(speed)
-            .custom_parser(math)
-            .suffix(info.unit);
-        ui.put(Rect::from_x_y_ranges(right - width..=right, row.top() + 1.0..=row.bottom() - 2.0), number);
-        if v != old
-            && let Some(c) = ops::open(ed.edit(), line.clip)
-        {
-            let a = c.anim(param);
-            if keyed { ops::add(a, t, v / info.show) } else { a.v = v / info.show }
+        let now = c.get(slot, t as f64);
+        let mut set = |s: Slot, v: f32| {
+            if let Some(c) = ops::open(ed.edit(), line.clip) {
+                ops::put(c, s, t, v);
+            }
+        };
+        match slot.kind() {
+            ValueKind::Colour => {
+                let parts = slot.parts();
+                let old: [u8; 4] = std::array::from_fn(|i| (c.get(parts[i], t as f64) * 255.0).round() as u8);
+                if let Some(new) = row::color(ui, field, old) {
+                    parts.into_iter().zip(new).for_each(|(s, v)| set(s, v as f32 / 255.0));
+                }
+            }
+            ValueKind::Switch => {
+                let on = now >= 0.5;
+                if ui.put(field, Button::new(if on { "On" } else { "Off" })).clicked() {
+                    set(slot, !on as u8 as f32);
+                }
+            }
+            ValueKind::Choice(of) => {
+                let mut i = (now.round() as usize).min(of.len() - 1);
+                let r = ui.put(field, Button::new(of[i]).truncate());
+                egui::Popup::menu(&r).show(|ui| {
+                    for (n, name) in of.iter().enumerate() {
+                        ui.selectable_value(&mut i, n, *name);
+                    }
+                });
+                if i != now.round() as usize {
+                    set(slot, i as f32);
+                }
+            }
+            _ => {
+                let mut v = now * info.show;
+                let old = v;
+                let wide = (info.max - info.min) * info.show;
+                let speed = (wide / 400.0).clamp(0.01, 0.5) * if ui.input(|i| i.modifiers.command) { 10.0 } else { 1.0 };
+                let number = DragValue::new(&mut v)
+                    .range(info.min * info.show..=info.max * info.show)
+                    .clamp_existing_to_range(false)
+                    .max_decimals(if wide < 20.0 { 2 } else { 1 })
+                    .speed(speed)
+                    .custom_parser(math)
+                    .suffix(info.unit);
+                ui.put(field, number);
+                if v != old {
+                    set(slot, v / info.show);
+                }
+            }
         }
         right -= width + 4.0;
 
-        if self.curves && keyed {
-            let shown = !self.hidden.contains(&param);
+        if self.curves && keyed && slot.kind() != ValueKind::Colour {
+            let shown = !self.hidden.contains(&slot);
             let tip = if shown { "Hide this curve" } else { "Show this curve" };
             let dot = icon(ui, cell(left - 3.0, 14.0), "curve", true, tip, |paint, _| {
                 let r = Rect::from_center_size(pos2(left + 4.0, mid), vec2(8.0, 8.0));
                 if shown {
-                    paint.rect_filled(r, 1.0, theme::curve(param));
+                    paint.rect_filled(r, 1.0, theme::curve(slot));
                 } else {
                     paint.rect_stroke(r, 1.0, Stroke::new(1.0, theme::DIM), egui::StrokeKind::Inside);
                 }
             });
-            if dot && !self.hidden.remove(&param) {
-                self.hidden.insert(param);
+            if dot && !self.hidden.remove(&slot) {
+                self.hidden.insert(slot);
             }
             left += 14.0;
         }
@@ -175,18 +214,20 @@ impl View {
         let r = ui.interact(name, ui.scope_id().with("name"), Sense::click());
         let c = if keyed || r.hovered() { theme::TEXT } else { theme::DIM };
         // "Pos X" says more than "Posi..."
-        let short = info.name.split_once(' ').filter(|_| name.width() < 60.0).map(|(a, b)| format!("{} {b}", &a[..3]));
-        elide(ui.painter(), name.left_center(), name.width(), short.as_deref().unwrap_or(info.name), theme::BODY, c);
+        let full = slot.name();
+        let short =
+            full.split_once(' ').filter(|_| name.width() < 60.0).map(|(a, b)| format!("{} {b}", a.chars().take(3).collect::<String>()));
+        elide(ui.painter(), name.left_center(), name.width(), short.as_deref().unwrap_or(&full), theme::BODY, c);
         if r.clicked() && keyed {
             if !ui.input(|i| i.modifiers.command) {
                 self.sel.clear();
             }
-            self.sel.extend(keys_of(&ed.p, (line.clip, param)));
+            self.sel.extend(keys_of(&ed.p, (line.clip, slot)));
         }
         if r.secondary_clicked() {
-            self.target = Some((line.clip, param));
+            self.target = Some((line.clip, slot));
         }
-        let r = r.on_hover_text(if keyed { format!("{}: click to select all its keys", info.name) } else { info.name.into() });
+        let r = r.on_hover_text(if keyed { format!("{full}: click to select all its keys") } else { full.clone() });
         r.context_menu(|ui| self.menu(ed, ui));
     }
 }

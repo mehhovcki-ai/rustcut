@@ -240,6 +240,7 @@ impl Editor {
             self.zoom_fit |= self.base.duration() == 0;
             let base = self.base.clone();
             let p = self.edit();
+            p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
             p.pack_main();
             p.follow_main(&base);
             self.undo.push_back(self.base.clone());

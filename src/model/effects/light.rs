@@ -9,9 +9,9 @@ pub static ALL: &[EffectKind] = &[EffectKind {
     group: GROUP,
     search: "bloom shine neon light halo dreamy",
     values: &[
-        Value::share("amount", "Strength", 0.6).upto(3.0),
+        Value::share("amount", "Strength", 0.5).upto(3.0),
         Value::length("radius", "Radius", 0.5, 0.08),
-        Value::share("above", "Brighter than", 0.6),
+        Value::share("above", "Brighter than", 0.7),
         Value::colour("tint", "Tint", [1.0; 4]),
     ],
     passes: &[Pass { run: "bright", size: PassSize::Half }, by("across", "radius"), by("down", "radius"), full("add")],

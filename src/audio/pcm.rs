@@ -66,7 +66,10 @@ pub(super) fn decode(path: &Path, how: Heard, mono: bool, repairs: &[Repair]) ->
     }
     let speed = f64::from_bits(how.speed);
     let part = file.with_extension(format!("{}.part", std::process::id()));
-    let made = if how.repairs == 0 {
+    // The clock of another device: nobody hears a pitch that is off by 1/20 of a semitone, but they would hear the
+    // seams of atempo.
+    let clock = !how.tape && speed != 1.0 && (speed - 1.0).abs() < 0.003;
+    let made = if how.repairs == 0 && !clock {
         let mut af = String::from("aresample=48000:async=1:first_pts=0");
         if mono {
             // ffmpeg would make it 3 dB quieter on its way to two speakers
@@ -77,12 +80,15 @@ pub(super) fn decode(path: &Path, how: Heard, mono: bool, repairs: &[Repair]) ->
     } else if speed != 1.0 {
         // repairs are in seconds of the file, so they come before the speed
         decode(path, Heard { speed: 1f64.to_bits(), tape: false, ..how }, mono, repairs).and_then(|p| {
-            let raw = p.path.as_path();
-            convert(
-                ffmpeg().args(["-f", "s16le", "-ar", "48000", "-ac", "2", "-i"]).arg(input(raw)),
-                &format!("anull{}", tempo(speed, how.tape)),
-                &part,
-            )
+            // Rates are whole numbers, so look for the pair that comes closest. The result has no header, whatever
+            // its rate was made for, it is played at 48000.
+            let error = |to: u32| ((to as f64 * speed).round() / to as f64 - speed).abs();
+            let to = (40_000..60_000).min_by(|a, b| error(*a).total_cmp(&error(*b))).unwrap();
+            let (from, af) = match clock {
+                true => ((to as f64 * speed).round() as i64, format!("aresample={to}")),
+                false => (SR, format!("anull{}", tempo(speed, how.tape))),
+            };
+            convert(ffmpeg().args(["-f", "s16le", "-ar", &from.to_string(), "-ac", "2", "-i"]).arg(input(&p.path)), &af, &part)
         })
     } else {
         decode(path, Heard { repairs: 0, ..how }, mono, &[]).and_then(|p| patch(&p.path, &part, repairs).map_err(|e| plain(&e)))
@@ -110,13 +116,6 @@ fn patch(from: &Path, to: &Path, repairs: &[Repair]) -> std::io::Result<()> {
 
 /// the filters for another speed
 fn tempo(speed: f64, tape: bool) -> String {
-    if !tape && speed != 1.0 && (speed - 1.0).abs() < 0.003 {
-        // the clock of another device: nobody hears a pitch that is off by 1/20 of a semitone, but they would
-        // hear the seams of atempo. Rates are whole numbers, so look for the best pair.
-        let error = |out: u32| ((out as f64 * speed).round() / out as f64 - speed).abs();
-        let out = (40_000..60_000).min_by(|a, b| error(*a).total_cmp(&error(*b))).unwrap();
-        return format!(",asetrate={},aresample={out},asetrate=48000", (out as f64 * speed).round());
-    }
     // the file has no header: with more samples than it says it plays slower and lower, like a tape
     let mut af = if tape { format!(",aresample={}", (SR as f64 / speed).round()) } else { String::new() };
     // otherwise the pitch stays, at the price of small seams

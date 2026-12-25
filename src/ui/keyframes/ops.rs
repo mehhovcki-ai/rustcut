@@ -1,15 +1,18 @@
 //! What can be done to keyframes, without any drawing. All of it keeps the keys of a value sorted, one per frame.
 use crate::model::*;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// keys by clip, value and frame in the clip
-pub type Sel = BTreeSet<(Id, Param, i64)>;
+pub type Sel = BTreeSet<(Id, Slot, i64)>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Copied {
     /// which of the copied clips it came from
     nth: usize,
-    param: Param,
+    /// that clip, to find the same value on another one
+    from: Arc<Clip>,
+    slot: Slot,
     /// `t` counts from the first copied key
     key: Key,
 }
@@ -22,15 +25,21 @@ pub fn open(p: &mut Project, id: Id) -> Option<&mut Clip> {
 }
 
 /// the values that do something on this clip
-pub fn values(p: &Project, id: Id) -> Vec<Param> {
+pub fn values(p: &Project, id: Id) -> Vec<Slot> {
     let Some((t, i)) = p.find(id) else { return vec![] };
     let video = p.tracks[t].kind == TrackKind::Video;
-    let (picture, sound) = match &p.tracks[t].clips[i] {
-        c if c.kind.drawn() => (true, false),
-        c => p.media_of(c).map_or((video, !video), |m| (video && m.video, m.audio)),
+    let c = &p.tracks[t].clips[i];
+    let (picture, sound) = match &c.kind {
+        k if k.drawn() => (true, false),
+        _ => p.media_of(c).map_or((video, !video), |m| (video && m.video, m.audio)),
     };
-    let picture = Param::PICTURE.into_iter().filter(|_| picture);
-    picture.chain(Param::SOUND.into_iter().filter(|_| sound)).collect()
+    let text = |p: &Param| match &c.kind {
+        Kind::Text(s) => *p != Param::BackR || s.back.is_some(),
+        _ => false,
+    };
+    let own = Param::PICTURE.into_iter().filter(|_| picture).chain(Param::TEXT_ROWS.into_iter().filter(text));
+    let effects = c.effects.iter().filter(|_| picture).flat_map(|e| e.slots());
+    own.chain(Param::SOUND.into_iter().filter(|_| sound)).map(Slot::Clip).chain(effects).collect()
 }
 
 /// Take the `old` frames out and put `new` in. A new key replaces the one that stood on its frame.
@@ -58,24 +67,33 @@ pub fn add(a: &mut Anim, t: i64, v: f32) {
 }
 
 /// Change the selected keys, value by value, and return where they are now. `f` sees frames of the timeline.
-pub fn remap(p: &mut Project, sel: &Sel, copy: bool, mut f: impl FnMut(Param, &mut Vec<Key>)) -> Sel {
+pub fn remap(p: &mut Project, sel: &Sel, copy: bool, mut f: impl FnMut(Slot, &mut Vec<Key>)) -> Sel {
     let all: Vec<_> = sel.iter().copied().collect();
     let mut out = Sel::new();
     for group in all.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-        let (id, param, _) = group[0];
+        let (id, slot, _) = group[0];
         let Some(c) = open(p, id) else {
             out.extend(group);
             continue;
         };
         let start = c.start;
-        let Some(a) = c.params.get_mut(&param) else { continue };
         let old: BTreeSet<i64> = group.iter().map(|k| k.2).collect();
-        let mut keys: Vec<Key> = a.keys.iter().filter(|k| old.contains(&k.t)).copied().collect();
-        keys.iter_mut().for_each(|k| k.t += start);
-        f(param, &mut keys);
-        keys.iter_mut().for_each(|k| k.t -= start);
-        out.extend(keys.iter().map(|k| (id, param, k.t)));
-        replace(a, if copy { const { &BTreeSet::new() } } else { &old }, &keys);
+        // the parts of a colour go together
+        for part in slot.parts() {
+            if c.anim_at(part).is_none() {
+                continue;
+            }
+            let Some(a) = c.anim_mut(part) else { continue };
+            let mut keys: Vec<Key> = a.keys.iter().filter(|k| old.contains(&k.t)).copied().collect();
+            if keys.is_empty() {
+                continue;
+            }
+            keys.iter_mut().for_each(|k| k.t += start);
+            f(slot, &mut keys);
+            keys.iter_mut().for_each(|k| k.t -= start);
+            out.extend(keys.iter().map(|k| (id, slot, k.t)));
+            replace(a, if copy { const { &BTreeSet::new() } } else { &old }, &keys);
+        }
     }
     out
 }
@@ -88,8 +106,8 @@ pub fn span(p: &Project, sel: &Sel) -> Option<(i64, i64)> {
 
 /// `dv` is in the numbers shown on screen, so different values move by the same distance
 pub fn shift(p: &mut Project, sel: &Sel, copy: bool, dt: i64, dv: f32) -> Sel {
-    remap(p, sel, copy, |param, keys| {
-        let i = param.info();
+    remap(p, sel, copy, |slot, keys| {
+        let i = slot.info();
         for k in keys {
             k.t += dt;
             if dv != 0.0 {
@@ -163,32 +181,64 @@ pub fn set_ease(p: &mut Project, sel: &Sel, ease: Ease) {
 pub fn copy(p: &Project, clips: &[Id], sel: &Sel) -> Vec<Copied> {
     let Some((first, _)) = span(p, sel) else { return vec![] };
     let used: Vec<Id> = clips.iter().copied().filter(|id| sel.iter().any(|k| k.0 == *id)).collect();
-    sel.iter()
-        .filter_map(|&(id, param, t)| {
-            let c = p.clip(id)?;
-            let key = c.params.get(&param)?.keys.iter().find(|k| k.t == t)?;
-            Some(Copied { nth: used.iter().position(|x| *x == id)?, param, key: Key { t: t + c.start - first, ..*key } })
-        })
-        .collect()
+    let from: Vec<Arc<Clip>> = used.iter().filter_map(|id| p.clip(*id)).map(|c| Arc::new(c.clone())).collect();
+    let mut out = vec![];
+    for &(id, slot, t) in sel {
+        let Some((nth, c)) = from.iter().enumerate().find(|c| c.1.id == id) else { continue };
+        for slot in slot.parts() {
+            let key = c.anim_at(slot).and_then(|a| a.keys.iter().find(|k| k.t == t));
+            out.extend(key.map(|k| Copied { nth, from: c.clone(), slot, key: Key { t: t + c.start - first, ..*k } }));
+        }
+    }
+    out
 }
 
 /// Keys of one clip go into all of `clips`, keys of several clips into the same number of them.
+/// Those of an effect go to the same effect, when there is one.
 pub fn paste(p: &mut Project, clips: &[Id], from: &[Copied], head: i64) -> Sel {
     let one = from.iter().all(|k| k.nth == 0);
     let mut out = Sel::new();
     for (i, &id) in clips.iter().enumerate() {
         let can = values(p, id);
         let Some(c) = open(p, id) else { continue };
-        for param in can {
-            let mine = from.iter().filter(|k| k.param == param && k.nth == if one { 0 } else { i });
-            let keys: Vec<Key> = mine.map(|k| Key { t: k.key.t + head - c.start, ..k.key }).collect();
-            if !keys.is_empty() {
-                out.extend(keys.iter().map(|k| (id, param, k.t)));
-                replace(c.anim(param), &BTreeSet::new(), &keys);
+        for slot in can {
+            for part in slot.parts() {
+                let mine = from.iter().filter(|k| k.nth == if one { 0 } else { i } && c.like(&k.from, k.slot) == Some(part));
+                let keys: Vec<Key> = mine.map(|k| Key { t: k.key.t + head - c.start, ..k.key }).collect();
+                if let Some(a) = c.anim_mut(part).filter(|_| !keys.is_empty()) {
+                    out.extend(keys.iter().map(|k| (id, slot, k.t)));
+                    replace(a, &BTreeSet::new(), &keys);
+                }
             }
         }
     }
     out
+}
+
+/// Start with a key at frame `t`, or go back to a value that stands still.
+pub fn watch(c: &mut Clip, slot: Slot, t: i64) {
+    let on = c.anim_at(slot).is_some_and(|a| !a.keys.is_empty());
+    for s in slot.parts() {
+        let v = c.get(s, t as f64);
+        let Some(a) = c.anim_mut(s) else { continue };
+        if on { (a.v, a.keys) = (v, vec![]) } else { add(a, t, v) }
+    }
+}
+
+/// a key at frame `t` that changes nothing yet, or without `on` none
+pub fn key(c: &mut Clip, slot: Slot, t: i64, on: bool) {
+    for s in slot.parts() {
+        let v = c.get(s, t as f64);
+        let Some(a) = c.anim_mut(s) else { continue };
+        if on { add(a, t, v) } else { replace(a, &[t].into(), &[]) }
+    }
+}
+
+/// the value at frame `t`, with a key when it has keys
+pub fn put(c: &mut Clip, slot: Slot, t: i64, v: f32) {
+    if let Some(a) = c.anim_mut(slot) {
+        if a.keys.is_empty() { a.v = v } else { add(a, t, v) }
+    }
 }
 
 /// Turn the page when the playhead is on the clip but not in view: `at` and `len` count from the start of the clip.

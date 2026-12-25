@@ -13,6 +13,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | closest cut, marker or edge | `Project::snap` |
 | frames, seconds, samples | `Fps::secs`, `sample`, `frame_of_sample`, `nearest` |
 | a value of a clip at a moment | `clip.get(Param::X, t)`, change it: `clip.anim(p).set(t, v)` which respects keyframes |
+| any value by its address, also one of an effect | `Slot`: `clip.get(slot, t)`, `clip.anim_at(slot)`, `clip.anim_mut(slot)`, all of an effect: `effect.slots()` |
+| the text of a clip at a moment | `clip.style(t)`, never `Kind::Text` alone, its size and colours can have keyframes |
 | background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
@@ -32,13 +34,56 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 
 ## A new value on a clip
 
-1. Can it have keyframes? Then it is a `Param` (model/param.rs) or an effect value, not a field.
+1. Can it have keyframes? Then it is a `Param` (model/param.rs) or an effect value, not a field. Splitting, trimming, speed, copying and the keyframes panel then work by themselves.
 2. Otherwise a field on `Clip` with `#[serde(default)]`, and its default in `Clip::new`.
 3. Limits in `Project::check` (model/file.rs), project files come from strangers.
 4. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
 5. Use it in the renderer or mixer, never only in the preview.
 6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
 7. A test in the folder where the logic is.
+
+## A new effect
+
+Two things, nothing else: an entry in a table and a shader. Panels, keyframes, saving, previews and the tests find it by themselves.
+
+1. The entry, in the file of its group in `src/model/effects/`. A new group is a new file there and a line in `mod.rs`.
+
+```rust
+EffectKind {
+    key: "posterise",                     // in projects and the name of the shader file, never changes
+    name: "Posterise",
+    group: GROUP,
+    search: "poster colours steps cartoon",
+    values: &[Value::number("steps", "Steps", 2.0, 32.0, 6.0)],
+    passes: &[full("steps_of")],          // functions in the shader, one after the other
+    room: Room::No,
+    shader: include_str!("../../render/effects/posterise.wgsl"),
+},
+```
+
+2. `src/render/effects/posterise.wgsl`:
+
+```wgsl
+fn steps_of(uv: vec2f) -> vec4f {
+    let c = src_at(uv);
+    let n = round(v.steps) - 1.0;
+    return vec4f(round(pure(c) * n) / n * c.a, c.a);
+}
+```
+
+- `v.<key>` is the value now, keyframes included: `f32`, `vec2f` for a point (`point(v.centre)` makes uv of it), `vec4f` for a colour, `u32` for a switch or choice. Keys are WGSL names, so not `from` or `loop`.
+- `src_at(uv)` is the picture from the pass before, `orig_at(uv)` what the effect was given. All helpers are at the top of `effects/header.wgsl`.
+- Colours are multiplied with their alpha. Use `pure(c)` for anything that bends brightness, and multiply again.
+- **Lengths** are made with `Value::length`, a part of the canvas height, and become pixels with `px(v.radius)`. Never use a number of pixels: the preview is smaller than the export.
+- **Something that looks around further than 16 pixels** wants `by("name", "radius")`: the pass draws on a smaller picture, so 33 samples are always enough. blur.wgsl shows it. The last pass is always at full size.
+- **Something that draws outside the picture** needs `Room`. `Soft`: a full video keeps its edges and only transparent things spread (blur). `Open`: everything spreads (shadow).
+- **Something random** uses `random(cell, salt)` or `noise(p, salt)`, with `e.frame` in the salt when it moves. `e.time` is in seconds. Never `fract(sin(...))`, every graphics card has its own idea of it.
+- For DirectX: `textureSampleLevel` only (the helpers do), and loops with a fixed end of 64 at most.
+- Mixing with the original, masks and the edge of a video are done for you after the last pass.
+
+3. `tools/remote.sh "SHEET=~/some-photo.jpg cargo test sheet_of -- --ignored"` draws it on a full picture, a small turned one and a text, `ONLY="posterise steps=3"` with other values. Look at `shots/effects-posterise.png` at full size: the default has to look good at once.
+
+The test `effects` checks every entry: does something, the same twice, alike at 360 and 1080 lines, halves at half the mix, gone at 0.
 
 ## A new command
 

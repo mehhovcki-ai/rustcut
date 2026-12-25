@@ -163,7 +163,8 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
     }
 
     if selected {
-        for k in c.params.iter().filter(|(p, _)| **p != level(kind)).flat_map(|(_, a)| &a.keys).filter(|k| (0..=c.len).contains(&k.t)) {
+        let line = c.anim_at(level(kind)).map(std::ptr::from_ref);
+        for k in c.anims().filter(|a| Some(std::ptr::from_ref(*a)) != line).flat_map(|a| &a.keys).filter(|k| (0..=c.len).contains(&k.t)) {
             let at = pos2(l.x(c.start + k.t), rect.bottom() - 6.0);
             let d = [vec2(0.0, -4.0), vec2(4.0, 0.0), vec2(0.0, 4.0), vec2(-4.0, 0.0)].map(|d| at + d);
             paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));
