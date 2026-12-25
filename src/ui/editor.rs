@@ -73,6 +73,10 @@ pub struct Editor {
     pub zoom_fit: bool,
     pub snap: bool,
     pub ripple: bool,
+    /// clicking a clip cuts it there
+    pub blade: bool,
+    /// a text clip was opened by double click, its text field should take the keyboard
+    pub focus_text: bool,
 
     pub fullscreen: bool,
     pub show_export: bool,
@@ -116,6 +120,8 @@ impl Editor {
             zoom_fit: false,
             snap: true,
             ripple: false,
+            blade: false,
+            focus_text: false,
             fullscreen: false,
             show_export: false,
             show_settings: false,
@@ -139,6 +145,10 @@ impl Editor {
     pub fn redo_drag(&mut self, change: impl FnOnce(&mut Project)) {
         let mut p = (*self.base).clone();
         change(&mut p);
+        if p.magnetic {
+            p.pack_main();
+        }
+        p.follow_main(&self.base);
         self.p = Arc::new(p);
     }
 
@@ -158,9 +168,10 @@ impl Editor {
             return;
         }
         if *self.p != *self.base {
-            if self.p.magnetic {
-                self.edit().pack_main();
-            }
+            let base = self.base.clone();
+            let p = self.edit();
+            p.pack_main();
+            p.follow_main(&base);
             self.undo.push_back(self.base.clone());
             self.redo.clear();
             while self.undo.len() > self.settings.undo_steps.max(1) {
