@@ -245,7 +245,25 @@ fn trouble_is_named_and_cleaned_up() {
             assert!(prog.end.lock().unwrap().is_none());
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        // the hard case: an encoder that hangs, and everything before it waits
+        #[cfg(target_os = "linux")]
+        let signal = |name: &str| std::process::Command::new("pkill").args([name, "-f", "cancel me"]).status().unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            assert!(signal("-STOP").success());
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
         prog.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(target_os = "linux")]
+        {
+            let t = std::time::Instant::now();
+            while prog.end.lock().unwrap().is_none() && t.elapsed().as_secs() < 15 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let quick = prog.end.lock().unwrap().is_some();
+            signal("-KILL"); // or a failure would hang the tests too
+            assert!(quick, "cancel waits for an encoder that hangs");
+        }
     });
     assert_eq!(prog.end.lock().unwrap().take().unwrap(), Err(CANCELLED.into()));
     assert!(!out.exists());

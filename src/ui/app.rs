@@ -48,6 +48,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
         ed.renderer.pool.keep = 512 << 20;
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
+        theme::set_accent(ed.settings.accent);
         cc.egui_ctx.set_zoom_factor(ed.settings.ui_scale.clamp(0.5, 3.0));
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));

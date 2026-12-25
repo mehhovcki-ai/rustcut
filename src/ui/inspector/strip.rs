@@ -174,7 +174,7 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         paint.circle(pos2(x(k.t as f64), y(k.v)), 4.0, theme::KEY, Stroke::new(1.0, theme::BACK));
     }
     if (c.start..c.end()).contains(&ed.head()) {
-        paint.vline(x(inside(&c, ed.head()) as f64), rect.y_range(), Stroke::new(1.5, theme::ACCENT));
+        paint.vline(x(inside(&c, ed.head()) as f64), rect.y_range(), Stroke::new(1.5, theme::accent()));
     }
     corners(ed, ui, &paint, rect, sel, &c);
     if under.is_some() && held.is_none() {

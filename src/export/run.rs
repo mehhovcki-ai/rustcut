@@ -8,7 +8,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{TrySendError, sync_channel};
+use std::time::Duration;
 
 /// Runs to the end on the calling thread. `gpu` can be shared with the window.
 pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress) {
@@ -182,6 +183,15 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                     prog.done.fetch_add(1, Ordering::Relaxed);
                 }
             });
+            // An encoder can freeze, a driver of a graphics card for example. Waiting for it must not stop `stopped`.
+            let give = |mut d: Vec<u8>| loop {
+                match tx.try_send(d) {
+                    Ok(()) => return true,
+                    Err(TrySendError::Full(back)) if !stopped() => d = back,
+                    Err(_) => return false,
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
             let mut grabs = VecDeque::new();
             let nv12 = set.format.video();
             for f in from..to {
@@ -207,7 +217,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                 if grabs.len() >= 3 {
                     match grabs.pop_front().unwrap().read(&gpu) {
                         Ok(d) => {
-                            if tx.send(d).is_err() {
+                            if !give(d) {
                                 break;
                             }
                         }
@@ -222,17 +232,19 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                 for g in grabs {
                     match g.read(&gpu) {
                         Ok(d) => {
-                            let _ = tx.send(d);
+                            give(d);
                         }
                         Err(e) => failed = Some(e),
                     }
                 }
             }
-            if stopped() || failed.is_some() {
-                let _ = child.kill(); // or the writer would wait for a slow encoder to take what is left
-            }
             drop(tx);
-            let _ = writer.join();
+            while !writer.is_finished() {
+                if stopped() || failed.is_some() {
+                    let _ = child.kill(); // or the writer would wait for a slow encoder to take what is left
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
         });
     }
     // encoders hold back many frames, so writing the end takes a while too
@@ -245,7 +257,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         }
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(s) => break s,
-            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+            None => std::thread::sleep(Duration::from_millis(20)),
         }
     };
     let errors = errors.join().unwrap_or_default();

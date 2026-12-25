@@ -315,7 +315,7 @@ fn curve(ui: &mut Ui, eq: &mut Eq, band: &mut usize) {
                 b.q = (b.q * (turn * 0.005).exp()).clamp(0.1, 10.0);
             }
         }
-        let color = if i == *band { theme::ACCENT } else { theme::TEXT };
+        let color = if i == *band { theme::accent() } else { theme::TEXT };
         if b.on {
             paint.circle_filled(at, 5.0, color);
         } else {

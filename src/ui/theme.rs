@@ -2,6 +2,7 @@
 use crate::model::Param;
 use crate::ui::widgets::icons;
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontFamily, FontId, Stroke, TextStyle, vec2};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 // Greys without any tint: a tint around a picture changes how its colours are seen.
 /// around the picture, under the clips, inside fields
@@ -18,8 +19,48 @@ pub const ON: Color32 = Color32::from_gray(74);
 pub const DIM: Color32 = Color32::from_gray(166);
 pub const TEXT: Color32 = Color32::from_gray(232);
 
-/// the playhead, what is selected, and the export button. Nothing else.
-pub const ACCENT: Color32 = Color32::from_rgb(255, 128, 56);
+/// What `accent` can be with one click. The first is ours.
+pub const ACCENTS: [([u8; 3], &str); 8] = [
+    ([255, 128, 56], "Orange"),
+    ([255, 132, 132], "Coral"),
+    ([255, 140, 200], "Pink"),
+    ([196, 160, 255], "Violet"),
+    ([120, 180, 255], "Blue"),
+    ([70, 205, 215], "Cyan"),
+    ([110, 215, 140], "Green"),
+    ([225, 225, 225], "White"),
+];
+static ACCENT: AtomicU32 = AtomicU32::new(u32::from_be_bytes([0, 255, 128, 56]));
+
+/// The playhead, what is selected, and the export button. Nothing else. People choose it in the settings.
+pub fn accent() -> Color32 {
+    let [_, c @ ..] = ACCENT.load(Relaxed).to_be_bytes();
+    rgb(c)
+}
+pub fn rgb([r, g, b]: [u8; 3]) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+/// Dark colours come out lighter: there are dark words on it, and it has to show on a dark ground.
+pub fn set_accent(c: [u8; 3]) {
+    let mut c = rgb(c);
+    while contrast(BACK, c) < 7.0 {
+        c = c.lerp_to_gamma(Color32::WHITE, 0.1);
+    }
+    ACCENT.store(u32::from_be_bytes([0, c.r(), c.g(), c.b()]), Relaxed);
+}
+
+/// contrast as WCAG counts it, 1 to 21
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let light = |c: Color32| {
+        let l = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * l(c.r()) + 0.7152 * l(c.g()) + 0.0722 * l(c.b()) + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
+}
 /// keyframes, warnings, and where a drag snaps to
 pub const KEY: Color32 = Color32::from_rgb(255, 214, 92);
 pub const BAD: Color32 = Color32::from_rgb(240, 84, 92);
@@ -156,19 +197,6 @@ pub fn apply(ctx: &egui::Context) {
 mod tests {
     use super::*;
 
-    fn light(c: Color32) -> f32 {
-        let l = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * l(c.r()) + 0.7152 * l(c.g()) + 0.0722 * l(c.b())
-    }
-    /// contrast as WCAG counts it, 1 to 21
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let (a, b) = (light(a) + 0.05, light(b) + 0.05);
-        a.max(b) / a.min(b)
-    }
-
     #[test]
     fn everything_can_be_read() {
         let clips = [VIDEO_CLIP, AUDIO_CLIP, TEXT_CLIP];
@@ -179,9 +207,16 @@ mod tests {
             assert!(contrast(DIM, on) >= 4.5, "dim text on {on:?}: {}", contrast(DIM, on));
         }
         // dark words on the export button, a selected clip and a solo switch
-        for on in [ACCENT, KEY] {
-            assert!(contrast(BACK, on) >= 7.0, "on {on:?}: {}", contrast(BACK, on));
+        assert!(contrast(BACK, KEY) >= 7.0);
+        for (c, name) in ACCENTS {
+            assert!(contrast(BACK, rgb(c)) >= 7.0, "{name}");
         }
+        // whatever somebody chooses
+        for c in [[0, 0, 0], [0, 0, 255], [90, 0, 0]] {
+            set_accent(c);
+            assert!(contrast(BACK, accent()) >= 7.0, "{c:?}");
+        }
+        set_accent(ACCENTS[0].0);
         for text in [BAD, KEY, GOOD] {
             assert!(contrast(text, PANEL) >= 4.5 && contrast(text, BACK) >= 4.5, "{text:?}");
         }
