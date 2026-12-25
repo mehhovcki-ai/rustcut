@@ -7,7 +7,7 @@ Free video editor for Windows (and Linux), in Rust. Read `docs/ARCHITECTURE.md` 
 - Logic in `model/`, `media/`, `render/`, `audio/`, `export/` gets a test in that folder's `tests.rs` that fails when it breaks.
 - `docs/UI.md` says how the interface should feel. Follow it for anything on screen.
 - Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation. Comments say why, not what.
-- Take ideas from other editors, never their code: most are GPL.
+- Take ideas from other editors, not their code. rustcut is GPL-3.0-only, a new library has to fit that: tools/licences.py checks it when packaging.
 - `cargo fmt` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
 
 ## Several people at once

@@ -2,6 +2,8 @@
 name = "rustcut"
 version = "0.1.3"
 edition = "2024"
+license = "GPL-3.0-only"
+repository = "https://github.com/mehhovcki-ai/rustcut"
 description = "Video editor with a GPU renderer and no export paywall"
 
 [dependencies]
