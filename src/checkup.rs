@@ -89,7 +89,7 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
         });
         let mut good = vec![];
         for kind in &kinds {
-            if !begin(&format!("Reading {name} with {kind}")) {
+            if !begin(&format!("Reading {name} with {}", accelerator_name(kind))) {
                 break;
             }
             let r = decode(&file, codec, Some(kind)).and_then(|fps| Ok((fps, look(&file, codec, Some(kind))?)));
@@ -118,7 +118,7 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     let list = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     for (format, name) in [(Format::H264, "H.264"), (Format::Hevc, "HEVC"), (Format::Av1, "AV1")] {
         for enc in format.encoders() {
-            if !begin(&format!("Writing {name} with {}", encoder_name(enc))) {
+            if !begin(&format!("Writing {name} with the {}", by(enc))) {
                 break;
             }
             let what = format!("{name}, {}", by(enc));

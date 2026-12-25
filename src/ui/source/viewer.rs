@@ -182,7 +182,7 @@ impl Editor {
             r.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         }
         if let Some(p) = v.p.clone().filter(|_| v.rate != 0.0) {
-            self.player.update(&p);
+            self.player.update(&p, None);
             let head = self.source_raw();
             if (self.viewer.rate > 0.0 && head >= p.duration()) || (self.viewer.rate < 0.0 && head <= 0) {
                 self.play(0.0);

@@ -330,14 +330,17 @@ impl Editor {
     fn follow(&mut self) {
         // what the decoders should get ready for
         self.renderer.pool.step = self.rate as i64;
+        self.renderer.round = None;
         if self.rate == 0.0 {
             return;
         }
-        self.player.update(&self.p);
-        let head = self.head();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
-        let over = if self.rate > 0.0 { head >= to } else { head <= from };
-        if over && self.looping && to > from {
+        let round = Some((from, to)).filter(|_| self.looping && to > from);
+        self.player.update(&self.p, round);
+        self.renderer.round = round;
+        let head = self.head();
+        let over = if self.rate > 0.0 { head >= to } else { head < from + round.is_none() as i64 };
+        if over && round.is_some() {
             self.seek(if self.rate > 0.0 { from } else { to - 1 });
         } else if over {
             let stop = if self.rate > 0.0 { to } else { from };

@@ -531,3 +531,26 @@ fn a_graphics_card_that_fails_is_replaced_by_the_processor() {
     }
     clear(&d);
 }
+
+#[test]
+fn going_around_has_the_first_picture_ready() {
+    let d = dir("round");
+    let m = counted(&d, "a.mp4", "30", &["-g", "300"]);
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    let mut pool = Pool::default();
+    pool.keep = 1 << 24;
+    // played before with another clip, so what is there does not come from the recent frames of the first round
+    assert_eq!(number(&pool.get(1, &s, 60, true).0.unwrap()), 60);
+    pool.step = 1;
+    pool.prepare_again(1, &s, 40);
+    assert_eq!(pool.streams.len(), 2);
+    pool.get(1 | 1 << 63, &s, 40, true); // until its first picture is there
+    for k in 40..44 {
+        // the first at once, the next follow from the same decoder
+        let (f, right) = pool.get(1, &s, k, k > 40);
+        assert!(right, "{k} is there");
+        assert_eq!(number(&f.unwrap()), k);
+    }
+    assert_eq!(pool.streams.len(), 1);
+    clear(&d);
+}

@@ -53,22 +53,24 @@ impl Check {
         ScrollArea::vertical().max_height(room).auto_shrink(false).show(ui, |ui| {
             for (name, lines) in &r.groups {
                 ui.label(RichText::new(*name).font(theme::strong(theme::BODY.size)));
-                for l in lines {
+                // what other PCs have is only worth a line
+                let (away, here): (Vec<_>, Vec<_>) = lines.iter().partition(|l| l.state == State::NotHere);
+                for l in here {
                     ui.horizontal(|ui| {
                         ui.allocate_ui_with_layout(vec2(190.0, 20.0), Layout::left_to_right(Align::Center), |ui| {
                             ui.set_min_width(190.0);
                             ui.add(egui::Label::new(&l.what).truncate());
                         });
                         let text = RichText::new(&l.result);
-                        let said = ui.label(match l.state {
-                            State::Good => text,
-                            State::NotHere => text.color(theme::DIM),
-                            State::Bad => text.color(theme::BAD),
-                        });
+                        let said = ui.label(if l.state == State::Bad { text.color(theme::BAD) } else { text });
                         if !l.said.is_empty() {
                             said.on_hover_text(&l.said);
                         }
                     });
+                }
+                if !away.is_empty() {
+                    let all: Vec<_> = away.iter().map(|l| l.what.as_str()).collect();
+                    ui.weak(format!("Not in this PC: {}", all.join("; ")));
                 }
                 ui.add_space(8.0);
             }
