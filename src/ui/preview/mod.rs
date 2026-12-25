@@ -65,11 +65,14 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
         screen.full = ed.fullscreen;
         ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(ed.fullscreen));
     }
-    let area = ui.available_rect_before_wrap();
+    let all = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(all, 0.0, theme::BACK);
+    let area = if ed.overlay.meter && !ed.fullscreen { all.with_max_x(all.max.x - meter::WIDTH) } else { all };
     let painter = ui.painter_at(area);
-    painter.rect_filled(area, 0.0, theme::BACK);
     let size = vec2(ed.p.w as f32, ed.p.h as f32);
-    let fit = (area.size() / size).min_elem().max(0.001);
+    // a little air, so handles at the edge of the picture can be seen and held
+    let air = if ed.fullscreen { 0.0 } else { 16.0 };
+    let fit = ((area.size() - Vec2::splat(air)) / size).min_elem().max(0.001);
     if ed.p.duration() == 0 && !ed.fullscreen {
         screen.drag = None;
         empty(ed, ui, area);
@@ -80,13 +83,13 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
         let head = ed.head();
         let tex = screen.draw(ed, head);
         picture(&painter, tex, Rect::from_center_size(area.center(), size * fit));
-        meter::show(ed, &mut screen.level, ui, area);
+        meter::show(ed, &mut screen.level, ui, all);
         fullscreen_bar(ed, ui, area);
         return;
     }
 
     let r = ui.interact(area, ui.scope_id().with("picture"), Sense::click_and_drag());
-    let by = ui.input(|i| i.zoom_delta());
+    let by = ui.input(|i| i.zoom_delta()).sqrt(); // a full step of the wheel is a lot
     if by != 1.0
         && let Some(at) = r.hover_pos()
     {
@@ -121,7 +124,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
             (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
         }
     }
-    meter::show(ed, &mut screen.level, ui, area);
+    meter::show(ed, &mut screen.level, ui, all);
 }
 
 /// Nothing to see yet, so say how to begin. Files dropped anywhere in the window land on the timeline.

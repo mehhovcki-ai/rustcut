@@ -17,6 +17,8 @@ impl Default for Level {
     }
 }
 
+/// what the meter takes from the picture
+pub const WIDTH: f32 = 22.0;
 const QUIET: f32 = -60.0;
 
 impl Level {
@@ -53,7 +55,7 @@ pub fn show(ed: &Editor, both: &mut [Level; 2], ui: &mut Ui, area: Rect) {
         (_, true) => format!("Sound level, peak {peak:.1} dB"),
         _ => "Sound level".into(),
     };
-    if !ed.overlay.meter {
+    if !ed.overlay.meter || ed.fullscreen {
         if clipped {
             let spot = Rect::from_min_max(pos2(area.max.x - 76.0, area.min.y + 8.0), pos2(area.max.x - 8.0, area.min.y + 28.0));
             ui.painter().rect_filled(spot, 3.0, theme::BACK);

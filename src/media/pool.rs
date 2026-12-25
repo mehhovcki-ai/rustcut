@@ -67,7 +67,7 @@ impl Pool {
         if !old.is_some_and(|s| s.serves(&w.spec, w.k)) {
             if let Some(f) = recent {
                 if self.step != 0 {
-                    self.run_on(clip, &w, w.k + 1);
+                    self.run_on(clip, &w, w.k + 1, Some(w.k).filter(|_| !wait));
                 }
                 if let Some(s) = self.streams.get_mut(&clip) {
                     s.used = Instant::now();
@@ -83,7 +83,7 @@ impl Pool {
                 let near = w.k + 1..=w.k + fps as i64;
                 let back = old.is_some_and(|s| s.spec == w.spec && s.cur.as_ref().is_some_and(|c| near.contains(&c.0)));
                 let mut s = if self.step != 0 && !wait {
-                    let lead = (self.delay[w.spec.reverse.is_some() as usize].unwrap_or(0.3).min(1.0) * fps) as i64;
+                    let lead = self.lead(&w);
                     let mut s = self.open(&w.spec, w.k + lead, w.k + lead);
                     s.lead = lead;
                     s
@@ -135,7 +135,7 @@ impl Pool {
             }
             // while scrubbing, a picture from close by beats an old one from far away
             let off = frame.as_ref().map_or(i64::MAX, |f| (f.0 - w.k).saturating_abs());
-            let near = (1..=half / 2).filter(|d| d + 4 < off).flat_map(|d| [w.k - d, w.k + d]);
+            let near = (1..=half * 2).filter(|d| d + 4 < off).flat_map(|d| [w.k - d, w.k + d]);
             if !right && let Some((k, f)) = near.into_iter().find_map(|k| Some((k, self.recent.get(&w.key(k))?.clone()))) {
                 self.streams.get_mut(&clip).unwrap().held = Some((k, f.clone()));
                 return (Some(f), false);
@@ -144,12 +144,20 @@ impl Pool {
         (frame.map(|f| f.1), right)
     }
 
-    /// have a decoder ready for the first frame from `k` on that is not among the recent ones
-    fn run_on(&mut self, clip: u64, w: &Want, k: i64) {
+    /// how many frames pass until a new decoder is ready
+    fn lead(&self, w: &Want) -> i64 {
+        (self.delay[w.spec.reverse.is_some() as usize].unwrap_or(0.3).min(1.0) * w.spec.fps.f64()) as i64
+    }
+
+    /// Have a decoder ready for the first frame from `k` on that is not among the recent ones, and that will
+    /// not be over before the decoder is there: `k` is `now` or later.
+    fn run_on(&mut self, clip: u64, w: &Want, k: i64, now: Option<i64>) {
         let second = w.spec.fps.f64() as i64;
         let Some(k) = (k..=k + second).find(|k| !self.recent.contains_key(&w.key(*k))) else { return };
         if !self.streams.get(&clip).is_some_and(|s| s.serves(&w.spec, k) || s.busy()) && !(w.spec.hold && k > 0) {
-            let s = self.open(&w.spec, k, k);
+            let first = now.map_or(k, |now| k.max(now + self.lead(w)));
+            let mut s = self.open(&w.spec, first, first);
+            s.lead = first - k;
             self.streams.insert(clip, s);
         }
     }
@@ -157,7 +165,7 @@ impl Pool {
     /// start a decoder before its clip is on screen
     pub fn prepare(&mut self, clip: u64, spec: &Spec, k: i64) {
         let w = self.want(spec, k);
-        self.run_on(clip, &w, w.k);
+        self.run_on(clip, &w, w.k, None);
         if let Some(s) = self.streams.get_mut(&clip) {
             s.used = Instant::now();
         }

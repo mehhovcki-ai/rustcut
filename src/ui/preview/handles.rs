@@ -1,7 +1,8 @@
 use crate::model::*;
 use crate::render::{Renderer, outline};
 use crate::ui::{Editor, theme};
-use eframe::egui::{Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use std::collections::BTreeSet;
 
 /// Where the canvas is on the screen. Everything here is counted in canvas pixels until it is painted.
 #[derive(Clone, Copy)]
@@ -23,6 +24,7 @@ impl View {
 /// a clip under the playhead: its corners, clockwise from the top left one
 struct Seen {
     id: Id,
+    natural: Vec2,
     lock: bool,
     quad: [Vec2; 4],
 }
@@ -49,7 +51,7 @@ fn seen(r: &mut Renderer, p: &Project, head: i64) -> Vec<Seen> {
         if p.media_of(c).is_none_or(|m| m.video) && c.get(Param::Opacity, (head - c.start) as f64) > 0.01 {
             let natural = r.natural(p, c);
             let quad = outline(p, c, head, natural).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
-            out.push(Seen { id: c.id, lock: t.lock, quad });
+            out.push(Seen { id: c.id, natural: natural.into(), lock: t.lock, quad });
         }
     }
     out
@@ -62,6 +64,8 @@ pub(super) enum Grab {
     Rotate,
     /// left, top, right, bottom
     Crop(usize),
+    /// a keyframe of the position, by its time in the clip
+    Key(i64),
 }
 
 pub struct Drag {
@@ -122,9 +126,11 @@ impl Handles {
 /// The new values of clip `c` when the mouse went `from` .. `to` in canvas pixels.
 pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2, from: Vec2, to: Vec2, turn: f32) -> Vec<(Param, f32)> {
     let g = |p| c.get(p, t);
-    let anchor = canvas * (vec2(0.5, 0.5) + vec2(g(Param::X), g(Param::Y))) + natural * vec2(g(Param::AnchorX), g(Param::AnchorY)) / 2.0;
+    let anchor = anchor(c, t, natural, canvas);
     let mut out = match grab {
-        Grab::Move => vec![(Param::X, g(Param::X) + (to.x - from.x) / canvas.x), (Param::Y, g(Param::Y) + (to.y - from.y) / canvas.y)],
+        Grab::Move | Grab::Key(_) => {
+            vec![(Param::X, g(Param::X) + (to.x - from.x) / canvas.x), (Param::Y, g(Param::Y) + (to.y - from.y) / canvas.y)]
+        }
         Grab::Rotate => vec![(Param::Rotation, g(Param::Rotation) + turn)],
         Grab::Scale => {
             // distance from the anchor, along the line to the corner
@@ -143,6 +149,17 @@ pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2,
         *v = v.clamp(p.info().min, p.info().max);
     }
     out
+}
+
+/// where the anchor of the clip is on the canvas
+fn anchor(c: &Clip, t: f64, natural: Vec2, canvas: Vec2) -> Vec2 {
+    let g = |p| c.get(p, t);
+    canvas * (vec2(0.5, 0.5) + vec2(g(Param::X), g(Param::Y))) + natural * vec2(g(Param::AnchorX), g(Param::AnchorY)) / 2.0
+}
+
+/// times of the keyframes of the position
+pub(super) fn stops(c: &Clip) -> BTreeSet<i64> {
+    [Param::X, Param::Y].iter().filter_map(|p| c.params.get(p)).flat_map(|a| &a.keys).map(|k| k.t).collect()
 }
 
 /// the smallest way that brings one of `ours` onto one of `lines`, and that line
@@ -172,7 +189,13 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && s.has(v.find(at)));
     let grab = |ed: &Editor, at: Pos2, alt: bool| {
         let s = sole(ed, &seen).filter(|_| ed.rate == 0.0)?;
-        Some((Handles::new(s, v, r.rect).at(at, alt, s.has(v.find(at)))?, s.id))
+        let h = Handles::new(s, v, r.rect).at(at, alt, s.has(v.find(at))).or_else(|| {
+            let c = p.clip(s.id).filter(|_| !alt)?;
+            let canvas = vec2(p.w as f32, p.h as f32);
+            let near = |t: &i64| v.show(anchor(c, *t as f64, s.natural, canvas)).distance(at) < 7.0;
+            stops(c).into_iter().find(near).map(Grab::Key)
+        });
+        Some((h?, s.id))
     };
     let (keys, press) = ui.input(|i| (i.modifiers, i.pointer.press_origin()));
 
@@ -226,7 +249,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     {
         let middle = (s.quad[0] + s.quad[2]) / 2.0;
         ui.ctx().set_cursor_icon(match grab {
-            Grab::Move => CursorIcon::Move,
+            Grab::Move | Grab::Key(_) => CursorIcon::Move,
             Grab::Rotate if drag.is_some() => CursorIcon::Grabbing,
             Grab::Rotate => CursorIcon::Grab,
             Grab::Scale => arrow(ui.input(|i| i.pointer.latest_pos()).map_or(Vec2::X, |p| v.find(p) - middle)),
@@ -247,7 +270,8 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let Some(c) = base.clip(d.id) else { return };
     let canvas = vec2(base.w as f32, base.h as f32);
     let natural: Vec2 = ed.renderer.natural(&base, c).into();
-    let t = (d.head - c.start) as f64;
+    let at = if let Grab::Key(t) = d.grab { t } else { d.head - c.start };
+    let t = at as f64;
     let sel = ed.selected();
     let seen = seen(&mut ed.renderer, &base, d.head);
     d.snapped = [None; 2];
@@ -272,10 +296,13 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
             }
         }
         Grab::Rotate => {
-            let anchor = canvas * (vec2(0.5, 0.5) + vec2(c.get(Param::X, t), c.get(Param::Y, t)))
-                + natural * vec2(c.get(Param::AnchorX, t), c.get(Param::AnchorY, t)) / 2.0;
+            let anchor = anchor(c, t, natural, canvas);
             d.turn += angle(anchor, d.last, to);
             d.last = to;
+        }
+        Grab::Key(_) if shift => {
+            let way = to - d.from;
+            to = d.from + if way.x.abs() >= way.y.abs() { vec2(way.x, 0.0) } else { vec2(0.0, way.y) };
         }
         _ => {}
     }
@@ -289,7 +316,7 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     ed.redo_drag(|p| {
         for id in ids {
             let Some(c) = p.clip_mut(id) else { continue };
-            let t = d.head - c.start;
+            let t = if c.id == d.id { at } else { d.head - c.start };
             for (param, value) in dragged(c, t as f64, d.grab, natural, canvas, d.from, to, turn) {
                 c.anim(param).set(t, value);
             }
@@ -321,6 +348,11 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let Some(s) = sole(ed, &seen).filter(|_| ed.rate == 0.0) else { return };
     let h = Handles::new(s, v, area);
     let edge = Stroke::new(1.0, theme::BACK);
+    if let Some(c) = p.clip(s.id)
+        && !stops(c).is_empty()
+    {
+        path(c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
+    }
     let cropping = drag.as_ref().map_or(ui.input(|i| i.modifiers.alt), |d| matches!(d.grab, Grab::Crop(_)));
     if cropping {
         for side in 0..4 {
@@ -334,7 +366,27 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     painter.line_segment([h.top, h.turn], line);
     painter.circle(h.turn, 5.0, theme::TEXT, edge);
     for c in h.corners {
-        painter.rect(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, theme::TEXT, edge, eframe::egui::StrokeKind::Middle);
+        painter.rect(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, theme::TEXT, edge, StrokeKind::Middle);
+    }
+}
+
+/// The way the clip goes: a dot for every frame, so close dots are slow, and a square for every keyframe.
+fn path(c: &Clip, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
+    let at = |t: i64| v.show(anchor(c, t as f64, natural, canvas));
+    let stops = stops(c);
+    let (from, to) = (stops.first().copied().unwrap_or(0).max(0), stops.last().copied().unwrap_or(0).min(c.len - 1));
+    let mut last = None;
+    // very long ways get fewer dots, nobody can tell thousands apart
+    for t in (from..=to).step_by((to - from).max(0) as usize / 2000 + 1) {
+        let p = at(t);
+        // the clip stands still here
+        if last != Some(p) {
+            painter.circle(p, 1.5, theme::TEXT, Stroke::new(0.5, theme::BACK));
+        }
+        last = Some(p);
+    }
+    for t in stops {
+        painter.rect(Rect::from_center_size(at(t), Vec2::splat(8.0)), 0.0, theme::KEY, Stroke::new(1.0, theme::BACK), StrokeKind::Middle);
     }
 }
 
@@ -354,7 +406,7 @@ pub fn overlays(o: super::Overlay, canvas: Rect, painter: &Painter) {
         ] {
             painter.rect_filled(side, 0.0, shade);
         }
-        painter.rect_stroke(r, 0.0, line(0.6), eframe::egui::StrokeKind::Middle);
+        painter.rect_stroke(r, 0.0, line(0.6), StrokeKind::Middle);
     }
     if o.thirds {
         for i in [1.0 / 3.0, 2.0 / 3.0] {
@@ -365,12 +417,7 @@ pub fn overlays(o: super::Overlay, canvas: Rect, painter: &Painter) {
     if o.safe {
         // SMPTE ST 2046-1: action inside 93%, titles inside 90%
         for (size, a) in [(0.93, 0.35), (0.9, 0.7)] {
-            painter.rect_stroke(
-                Rect::from_center_size(canvas.center(), canvas.size() * size),
-                0.0,
-                line(a),
-                eframe::egui::StrokeKind::Middle,
-            );
+            painter.rect_stroke(Rect::from_center_size(canvas.center(), canvas.size() * size), 0.0, line(a), StrokeKind::Middle);
         }
     }
 }

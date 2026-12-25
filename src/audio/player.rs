@@ -143,10 +143,8 @@ impl Player {
 
     // the sound card waits for this lock, so an old project is freed only after letting go of it
 
-    pub fn play(&self, project: Arc<Project>, frame: i64) {
-        self.play_at(project, frame, 1);
-    }
-    pub fn play_at(&self, mut project: Arc<Project>, frame: i64, speed: i64) {
+    /// `speed` is how many samples of the project go into one that is heard, below zero backwards
+    pub fn play(&self, mut project: Arc<Project>, frame: i64, speed: i64) {
         let mut s = self.0.lock().unwrap();
         std::mem::swap(&mut s.project, &mut project);
         s.start(frame, speed);

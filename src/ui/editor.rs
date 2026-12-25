@@ -234,7 +234,7 @@ impl Editor {
     pub fn seek(&mut self, frame: i64) {
         self.at = frame.max(0);
         if self.rate != 0.0 {
-            self.player.play_at(self.p.clone(), self.at, self.rate as i64);
+            self.player.play(self.p.clone(), self.at, self.rate as i64);
         }
         self.ctx.request_repaint();
     }
