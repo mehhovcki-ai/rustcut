@@ -24,7 +24,14 @@ pub fn probe(path: &Path) -> Result<Media, String> {
     let streams = j["streams"].as_array().cloned().unwrap_or_default();
     let format = j["format"]["format_name"].as_str().unwrap_or("");
     let mut m = Media { path: path.to_path_buf(), name, dur: num(&j["format"]["duration"]).unwrap_or(0.0), ..Default::default() };
-    m.audio = streams.iter().any(|s| s["codec_type"] == "audio");
+    for s in streams.iter().filter(|s| s["codec_type"] == "audio").take(64) {
+        let tag = |k: &str| s["tags"][k].as_str().map(str::trim).filter(|t| !t.is_empty());
+        // recorders name their tracks here, muxers only themselves
+        let maker = |t: &&str| !["handler", "core media", "mainconcept", "gpac", "iso media"].iter().any(|x| t.to_lowercase().contains(x));
+        let name = tag("title").or(tag("handler_name").filter(maker)).map_or(format!("Track {}", m.sounds.len() + 1), str::to_string);
+        m.sounds.push(Sound { name, channels: num(&s["channels"]).unwrap_or(2.0) as u8 });
+    }
+    m.audio = !m.sounds.is_empty();
     // a song's cover art is a video stream too, skip it
     let video = streams.iter().find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1);
     if let Some(v) = video {

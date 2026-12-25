@@ -191,6 +191,8 @@ impl Editor {
             return;
         }
         if *self.p != *self.base {
+            // the first clip shows from start to end, however long it is
+            self.zoom_fit |= self.base.duration() == 0;
             let base = self.base.clone();
             let p = self.edit();
             p.pack_main();
@@ -382,6 +384,10 @@ impl Editor {
                 self.strips.insert(path, strip);
             }
             Msg::Imported(Ok(mut m), at) => {
+                if m.sounds.len() > 1 {
+                    let n = m.sounds.len();
+                    self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
+                }
                 let known = self.p.media.iter().find(|x| x.path == m.path).map(|x| x.id);
                 let p = self.edit();
                 if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.duration() == 0 {
@@ -420,6 +426,9 @@ impl Editor {
                 if let Some(c) = p.clip_mut(clip) {
                     c.kind = Kind::Media(id);
                     c.src_in = 0.0;
+                    if c.sound as usize >= m.sounds.len() {
+                        c.sound = 0;
+                    }
                     if !m.still {
                         c.len = c.len.min((m.dur / c.speed * fps.f64()) as i64).max(1);
                     }

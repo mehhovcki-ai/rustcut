@@ -9,6 +9,12 @@ pub(super) fn step(p: &Project, rect: Rect) -> f64 {
     p.duration().max(1) as f64 * 1.02 / rect.width() as f64
 }
 
+/// The strip is a map for projects longer than the lanes. When everything is in view it would only repeat
+/// the timeline at another scale, so it stays empty.
+fn needless(ed: &Editor, l: &Lanes) -> bool {
+    ed.p.duration() as f64 <= (l.rect.width() / l.scale) as f64
+}
+
 /// the part of the strip that the lanes show
 fn window(ed: &Editor, l: &Lanes, rect: Rect) -> Rect {
     let x = |f: f64| (rect.left() + (f / step(&ed.p, rect)) as f32).clamp(rect.left(), rect.right());
@@ -18,7 +24,7 @@ fn window(ed: &Editor, l: &Lanes, rect: Rect) -> Rect {
 
 /// Drag the window to scroll, its ends to zoom. A click goes to that place.
 pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar: &Response) {
-    let Some(pos) = bar.hover_pos().filter(|_| ed.p.duration() > 0) else { return };
+    let Some(pos) = bar.hover_pos().filter(|_| !needless(ed, l)) else { return };
     let w = window(ed, l, bar.rect);
     let side = if (pos.x - w.left()).abs() <= 5.0 {
         -1
@@ -47,10 +53,10 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
 
 pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect) {
     let paint = ui.painter().with_clip_rect(rect);
-    paint.rect_filled(rect, 0.0, theme::BACK);
-    if ed.p.duration() == 0 {
+    if needless(ed, l) {
         return;
     }
+    paint.rect_filled(rect, 0.0, theme::BACK);
     let step = step(&ed.p, rect);
     let x = |f: i64| rect.left() + (f as f64 / step) as f32;
     let rows = l.rows(&ed.p);

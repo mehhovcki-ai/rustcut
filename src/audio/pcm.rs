@@ -17,7 +17,8 @@ pub const PEAK: i64 = SR / 100;
 
 impl Pcm {
     pub(super) fn load(path: &Path) -> std::io::Result<Pcm> {
-        let f = std::fs::File::open(path)?;
+        // Windows only lets a writable file get a new date
+        let f = std::fs::File::options().read(true).write(true).open(path).or_else(|_| std::fs::File::open(path))?;
         let _ = f.try_lock_shared();
         let _ = f.set_modified(std::time::SystemTime::now()); // the cache drops what was not used for longest
         // an empty file can not be mapped
@@ -35,17 +36,21 @@ impl Pcm {
     }
 }
 
-pub(super) fn decode(path: &Path, speed: f64) -> Result<Pcm, String> {
+pub(super) fn decode(path: &Path, sound: u8, mono: bool, speed: f64) -> Result<Pcm, String> {
     use std::hash::{Hash, Hasher};
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut h = std::hash::DefaultHasher::new();
-    (path, meta.len(), meta.modified().ok(), speed.to_bits()).hash(&mut h);
+    (path, meta.len(), meta.modified().ok(), speed.to_bits(), sound, mono).hash(&mut h);
     let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
     if let Ok(p) = Pcm::load(&file) {
         return Ok(p);
     }
     let part = file.with_extension(format!("{}.part", std::process::id()));
     let mut af = String::from("aresample=48000:async=1:first_pts=0");
+    if mono {
+        // ffmpeg would make it 3 dB quieter on its way to two speakers
+        af += ",pan=stereo|c0=c0|c1=c0";
+    }
     let mut s = speed;
     while s < 0.5 {
         af += ",atempo=0.5";
@@ -57,7 +62,7 @@ pub(super) fn decode(path: &Path, speed: f64) -> Result<Pcm, String> {
     let out = ffmpeg()
         .arg("-i")
         .arg(input(path))
-        .args(["-map", "0:a:0", "-af", &af, "-ac", "2", "-f", "s16le"])
+        .args(["-map", &format!("0:a:{sound}"), "-af", &af, "-ac", "2", "-f", "s16le"])
         .arg(&part)
         .stderr(std::process::Stdio::piped())
         .output()

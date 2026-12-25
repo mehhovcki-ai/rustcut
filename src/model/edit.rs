@@ -180,21 +180,54 @@ impl Project {
 
     pub fn detach_audio(&mut self, id: Id) {
         let Some((t, i)) = self.edit(id) else { return };
-        if self.tracks[t].kind != TrackKind::Video || !self.media_of(&self.tracks[t].clips[i]).is_some_and(|m| m.audio) {
+        if self.tracks[t].kind == TrackKind::Video {
+            let c = &self.tracks[t].clips[i];
+            self.separate(id, &[(c.sound, c.side)]);
+        }
+    }
+
+    /// Every sound track of the file on a track of its own.
+    pub fn separate_sounds(&mut self, id: Id) {
+        let n = self.clip(id).and_then(|c| self.media_of(c)).map_or(0, |m| m.sounds.len().min(64));
+        if n > 1 {
+            self.separate(id, &(0..n as u8).map(|s| (s, Channel::Both)).collect::<Vec<_>>());
+        }
+    }
+
+    pub fn separate_sides(&mut self, id: Id) {
+        if let Some(s) = self.clip(id).map(|c| c.sound) {
+            self.separate(id, &[(s, Channel::Left), (s, Channel::Right)]);
+        }
+    }
+
+    /// Put each of these parts of a clip's sound on a sound track. They stay grouped with the picture.
+    fn separate(&mut self, id: Id, parts: &[(u8, Channel)]) {
+        let Some((t, i)) = self.edit(id) else { return };
+        if !self.media_of(&self.tracks[t].clips[i]).is_some_and(|m| m.audio) {
             return;
         }
-        let (new, group) = (self.id(), self.id());
+        let new = self.id();
         let c = &mut self.tracks[t].clips[i];
-        let group = *c.group.get_or_insert(group);
+        let group = *c.group.get_or_insert(new);
         let mut a = c.clone();
-        c.muted = true;
-        a.id = new;
         a.group = Some(group);
         a.muted = false;
-        a.trans = None;
-        (a.anim_in, a.anim_out, a.anim_loop) = (None, None, None);
-        a.params.retain(|p, _| Param::SOUND.contains(p));
-        self.place(TrackKind::Audio, a);
+        let mut parts = parts;
+        if self.tracks[t].kind == TrackKind::Video {
+            self.tracks[t].clips[i].muted = true;
+            a.trans = None;
+            (a.anim_in, a.anim_out, a.anim_loop) = (None, None, None);
+            a.params.retain(|p, _| Param::SOUND.contains(p));
+        } else if let [(sound, side), rest @ ..] = parts {
+            // the clip itself becomes the first part
+            let c = &mut self.tracks[t].clips[i];
+            (c.sound, c.side) = (*sound, *side);
+            parts = rest;
+        }
+        for &(sound, side) in parts {
+            let id = self.id();
+            self.place(TrackKind::Audio, Clip { id, sound, side, ..a.clone() });
+        }
     }
 
     /// hold one frame for `len` frames, pushing the rest of the track right

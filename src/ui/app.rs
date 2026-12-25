@@ -144,8 +144,11 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 item(ed, ui, Action::Undo, undo);
                 item(ed, ui, Action::Redo, redo);
                 use Action::*;
-                for a in [Cut, Copy, Paste, Duplicate, SelectAll, Delete, RippleDelete, Split, Freeze, DetachAudio, Group, Ungroup, AddText]
-                {
+                for a in [Cut, Copy, Paste, Duplicate, SelectAll, Delete, RippleDelete] {
+                    item(ed, ui, a, true);
+                }
+                ui.separator();
+                for a in [Split, Freeze, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
                     item(ed, ui, a, true);
                 }
             });

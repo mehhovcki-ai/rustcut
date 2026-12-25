@@ -90,9 +90,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
     }
     if m.audio {
         paint.rect_filled(low, 0.0, theme::body(theme::AUDIO_CLIP));
-        match ed.bank.get(m, 1.0) {
+        match ed.bank.get(m, 0, 1.0) {
             Some(pcm) => wave(&paint, low, &pcm, 0.0, p.fps.secs(len), theme::GOOD),
-            None if ed.bank.error(m, 1.0).is_none() => ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)),
+            None if ed.bank.error(m, 0, 1.0).is_none() => ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)),
             None => {}
         }
     }
