@@ -153,6 +153,7 @@ fn snapshot(ed: &mut Editor) {
     let (p, gpu) = (ed.p.clone(), ed.renderer.gpu.clone());
     ed.spawn(move || {
         let set = export::Settings {
+            replace: false,
             path,
             format: export::Format::Png,
             w: p.w,

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build both releases into dist/. Runs on the build machine: tools/remote.sh tools/package.sh
 # Windows gets ffmpeg next to the exe. Linux uses the ffmpeg of the system.
-set -e
+set -eo pipefail
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ffmpeg=~/rustcut/ffmpeg-small # made by tools/ffmpeg.sh
 (cargo build --profile dist --target x86_64-pc-windows-gnullvm --target-dir target/win 2>&1 | grep -E '^error|Finished' -A9) &
@@ -20,6 +20,11 @@ source and all options, and running it makes the same files again.
 T
 cp target/dist/rustcut $l/
 for d in $w $l; do cat assets/*OFL.txt assets/*LICENSE.txt > $d/fonts-license.txt; done
+for p in "x86_64-pc-windows-gnullvm $w" "x86_64-unknown-linux-gnu $l"; do
+    set -- $p
+    cp LICENSE "$2/LICENSE.txt"
+    cargo metadata --format-version 1 --filter-platform "$1" 2>/dev/null | python3 -I tools/licences.py > "$2/licences.txt"
+done
 cd dist
 python3 -I - <<'P'
 import os, tarfile, zipfile

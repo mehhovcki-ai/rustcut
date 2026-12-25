@@ -1,0 +1,32 @@
+# Decisions, and why
+
+New ones go on top of their section. If you want to change one, bring a reason that was not known then.
+
+## Product
+
+- **Easy first, deep behind it.** The owner loves CapCut for being easy, and wants the strengths of all big editors united. Never leave power out, fold it away. (UI.md)
+- **CapCut's keys are the defaults,** presets exist for the others.
+- **Show the thing, numbers second.** The first details panel was a list of sliders and switches, and was rejected as "bunch of slides and toggles". Prefer a picture one can grab: a canvas, a waveform, a curve.
+- **Ask before anything is lost.** Replacing a file on export needs its own click, the big button is the harmless one. Wish of an early tester.
+- **Updates ask,** at every start, and can be switched off. Security fixes ask anyway. "Not now" always works, nobody is locked out of their project.
+- **The first video sets** size and frame rate, the first clip fits itself into the timeline, tracks make themselves, projects save themselves.
+- **GPL version 3 only.** Chosen so nobody can close it again.
+
+## Technology
+
+- **egui, not another ui library.** Compared in December 2026: GPUI can not show an outside GPU texture on Windows, Slint marks that as unstable and has no docking, iced calls itself experimental, web views would need the picture to go through a browser. egui shows our texture directly. Generic looks come from styling, not from the library.
+- **ffmpeg as a separate program,** not linked. Every format and all hardware encoders work, a crash in a decoder does not take the editor down, licences stay simple. The price is about 0.3 s to start one, which is why proxies exist.
+- **Our own small ffmpeg for Windows** (tools/ffmpeg.sh): 15 MB instead of 130 MB zipped. It opens everything ffmpeg can open by itself, and has only the encoders and filters we use.
+- **One renderer for preview and export.** What you see is what you get, by construction.
+- **Composite in Rec.709 as people see it,** not in linear light. That is what the consumer editors do, and what users expect from opacity and blends. Colour management (0.6) may add a linear mode.
+- **Constant project frame rate, exact frames.** Decoders start at the key frame before a moment and hold the last picture shown at that time. That is exact for variable frame rates, plain seeking is not. (media/spec.rs)
+- **Sound is decoded once, completely,** into a cache file that is mapped into memory. Random access, waveforms and mixing become trivial, length costs disk and no memory.
+- **Undo by comparing whole projects.** Projects are small and shared by reference, so there is no command pattern and nothing to forget.
+- **DirectX 12, then Vulkan, then OpenGL,** the first that really makes a device.
+- **curl and tar of the system for updates.** No network library in the program, Windows has both since 2018.
+
+## Working
+
+- **Tests on a real Windows** run at GitHub when a commit message contains `[windows]`. Wine let a broken file lock through that stopped all saving on Windows.
+- **Features are split over people by area,** the foundation is built first and merged before others build on it.
+- **Mathematical exactness is checked, taste is checked by eye.** Both, not one of them.

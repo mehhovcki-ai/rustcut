@@ -27,6 +27,10 @@ pub struct Settings {
     pub cache_gb: u64,
     pub undo_steps: usize,
     pub ui_scale: f32,
+    /// security fixes are announced without it too
+    pub ask_update: bool,
+    /// the version that ran last, to say when it has changed
+    pub last_version: String,
     pub recent: Vec<PathBuf>,
     /// what the last export used
     pub export: export::Choice,
@@ -46,6 +50,8 @@ impl Default for Settings {
             cache_gb: 20,
             undo_steps: 200,
             ui_scale: 1.0,
+            ask_update: true,
+            last_version: String::new(),
             recent: vec![],
             export: Default::default(),
             export_presets: BTreeMap::new(),

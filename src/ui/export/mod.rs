@@ -1,4 +1,5 @@
 mod choice;
+mod replace;
 mod system;
 
 pub use choice::Choice;
@@ -48,6 +49,8 @@ pub struct State {
     pick: Pick,
     /// whether there is a file with this name, looked up now and then
     exists: Option<(PathBuf, Instant, bool)>,
+    /// waits for an answer about the file it would replace
+    ask: Option<export::Settings>,
     preset: String,
     /// how many are in the settings file
     presets: usize,
@@ -98,6 +101,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                 choose(ed, &mut st, ui);
             }
         });
+        replace::show(ed, &mut st, ctx);
         ed.show_export &= open;
         // presets at once, the rest when the window closes
         let presets = ed.settings.export_presets.len();
@@ -252,8 +256,11 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             let note = if let Some(t) = trouble {
                 RichText::new(t).color(theme::BAD)
             } else if exists {
-                RichText::new(format!("{} is already there and will be replaced.", path.file_name().unwrap_or_default().to_string_lossy()))
-                    .color(theme::KEY)
+                RichText::new(format!(
+                    "{} is already there. You will be asked what to do with it.",
+                    path.file_name().unwrap_or_default().to_string_lossy()
+                ))
+                .color(theme::KEY)
             } else if c.format == Format::Gif && secs > 30.0 {
                 RichText::new("Long GIFs get huge and need a lot of memory. Better mark a short range.").color(theme::KEY)
             } else {
@@ -262,10 +269,14 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             ui.label(note);
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let text = if exists { "Replace" } else { "Export" };
-            let b = widgets::export(text).min_size(vec2(160.0, 38.0));
+            let b = widgets::export("Export").min_size(vec2(160.0, 38.0));
             if ui.add_enabled(trouble.is_none(), b).clicked() {
-                begin(ed, st, &p, set);
+                // look again, the file may be there since a moment ago
+                if set.path.exists() {
+                    st.ask = Some(set);
+                } else {
+                    begin(ed, st, &p, set);
+                }
             }
         });
     });

@@ -60,6 +60,7 @@ fn projects_save_themselves() {
     assert!(Project::load(&file).unwrap().w >= 200);
     // the file can not be written: say so, and keep a draft
     let gone = d.join("gone/p.rustcut");
+    s.flush(); // the last change from above may still be waiting
     s.written.try_iter().count();
     s.keep(work(Some(&gone), 300), most);
     s.flush();

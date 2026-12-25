@@ -64,6 +64,7 @@ fn render(args: &[&str]) -> Result<(), String> {
         _ => Format::ALL.iter().find(|f| f.2 == ext).ok_or(format!("can not write .{ext} files"))?.0,
     };
     let mut set = Settings {
+        replace: true,
         path,
         format,
         w: p.w,

@@ -26,6 +26,7 @@ pub fn put(p: &mut Project, track: usize, file: &Path, start: i64, len: i64, src
 }
 fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
     let mut s = Settings {
+        replace: true,
         path: out.into(),
         format: Format::H264,
         w: p.w,
@@ -186,6 +187,7 @@ fn trouble_is_named_and_cleaned_up() {
     p.clip_mut(id).unwrap().len = 100_000;
     let out = d.join("cancel me.mp4");
     let s = Settings {
+        replace: true,
         path: out.clone(),
         format: Format::H264,
         w: 1920,
@@ -223,6 +225,7 @@ fn trouble_is_named_and_cleaned_up() {
 #[test]
 fn estimates_and_explanations() {
     let s = |format, quality, bitrate| Settings {
+        replace: true,
         path: PathBuf::new(),
         format,
         w: 1920,
@@ -238,4 +241,21 @@ fn estimates_and_explanations() {
     assert!(estimate(&s(Format::H264, 80, None), 300) > 2 * estimate(&s(Format::H264, 40, None), 300));
     assert!(explain("av_write: No space left on device").starts_with("The disk is full"));
     assert_eq!(explain("Svt[info]: hello"), "ffmpeg could not write the file.");
+}
+
+#[test]
+fn other_files_are_only_replaced_when_allowed() {
+    let d = dir("taken");
+    let mut p = Project { w: 64, h: 36, ..Default::default() };
+    let id = p.id();
+    p.insert(0, Clip::new(id, Kind::Text(TextStyle::default()), 0, 3));
+    let out = d.join("mine.mp4");
+    std::fs::write(&out, "precious").unwrap();
+    std::fs::write(d.join("mine 2.mp4"), "also").unwrap();
+    assert_eq!(go(&p, &out, |s| s.replace = false).unwrap(), d.join("mine 3.mp4"));
+    assert_eq!(std::fs::read(&out).unwrap(), b"precious");
+    assert_eq!(go(&p, &out, |s| s.replace = true).unwrap(), out);
+    assert!(std::fs::metadata(&out).unwrap().len() > 100);
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing else is left");
+    std::fs::remove_dir_all(d).unwrap();
 }

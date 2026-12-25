@@ -1,0 +1,339 @@
+use minisign_verify::{PublicKey, Signature};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+/// Where releases come from. It has to be readable without an account.
+const RELEASES: &str = "https://api.github.com/repos/mehhovcki-ai/rustcut/releases?per_page=20";
+/// Only files signed with the other half of this key are installed, whoever gets hold of the download page.
+const KEY: &str = "RWTxXQkIoiBMjg4anwdhfPbGZGTEL0f6ySj3wtNTNWkjjlldiAunhvr7";
+const SYSTEM: &str = if cfg!(windows) { "windows" } else { "linux" };
+const PACKED: &str = if cfg!(windows) { "zip" } else { "tar.gz" };
+/// next to the program, so files can be moved into place in one go
+const FOLDER: &str = ".update";
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub enum State {
+    #[default]
+    Idle,
+    Looking,
+    Newest,
+    /// there is a newer one, the user decides
+    Found(Offer),
+    Loading(Offer),
+    /// downloaded and checked, goes in when the program ends
+    Ready(Ready),
+    Failed(String),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Offer {
+    pub version: String,
+    /// what is new, as written on the release page
+    pub notes: String,
+    /// Why nobody should stay on this version, from a line "Required: ..." in the notes. It counts for every
+    /// release that was skipped, not only for the newest.
+    pub required: Option<String>,
+    file: String,
+    signature: String,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Ready {
+    pub version: String,
+    dir: PathBuf,
+}
+
+/// Builds for development can try it with other releases: RUSTCUT_RELEASES and RUSTCUT_KEY
+fn setting(name: &str, real: &str) -> String {
+    std::env::var(name).ok().filter(|_| cfg!(debug_assertions)).unwrap_or(real.into())
+}
+
+/// shared with the thread that looks and downloads
+pub type Update = Arc<Mutex<State>>;
+
+type Version = [u32; 3];
+
+fn version(s: &str) -> Option<Version> {
+    let mut parts = s.strip_prefix('v').unwrap_or(s).split('.').map(|p| p.parse().ok());
+    let v = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(v)
+}
+
+/// Windows brings curl and tar since 2018, with its own certificates and proxy settings. The full path keeps
+/// a program of the same name in another folder from being started instead.
+fn tool(name: &str) -> Command {
+    let mut c = if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into());
+        Command::new(Path::new(&root).join("System32").join(format!("{name}.exe")))
+    } else {
+        Command::new(name)
+    };
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no console window
+    c
+}
+
+fn run(mut c: Command) -> Result<Vec<u8>, String> {
+    let o = c.output().map_err(|e| e.to_string())?;
+    if o.status.success() { Ok(o.stdout) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+}
+
+fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
+    let mut c = tool("curl");
+    let only = if cfg!(debug_assertions) { "=https,file" } else { "=https" };
+    c.args([
+        "-fsSL",
+        "--proto",
+        only,
+        "--proto-redir",
+        "=https",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "900",
+        "--max-filesize",
+        "500000000",
+    ]);
+    c.args(["-A", "rustcut"]);
+    if let Some(p) = to {
+        c.arg("-o").arg(p);
+    }
+    c.arg("--").arg(url);
+    run(c)
+}
+
+/// the newest release after `now` that has a file for this system
+fn newer(releases: &serde_json::Value, now: Version) -> Option<Offer> {
+    let after = |r: &serde_json::Value| version(r["tag_name"].as_str()?).filter(|v| *v > now && r["draft"] != true);
+    let mut all: Vec<_> = releases.as_array()?.iter().filter_map(|r| Some((after(r)?, r))).collect();
+    all.sort_by_key(|(v, _)| std::cmp::Reverse(*v));
+    let text = |r: &serde_json::Value| r["body"].as_str().unwrap_or("").replace('\r', "");
+    let reason = |r| text(r).lines().find_map(|l| Some(l.trim().strip_prefix("Required:")?.trim().to_string()));
+    let required = all.iter().find_map(|(_, r)| reason(r));
+    all.iter().find_map(|(v, r)| {
+        let version = format!("{}.{}.{}", v[0], v[1], v[2]);
+        let name = format!("rustcut-{version}-{SYSTEM}.{PACKED}");
+        let url = |name: String| {
+            let a = r["assets"].as_array()?.iter().find(|a| a["name"] == name.as_str())?;
+            Some(a["browser_download_url"].as_str()?.to_string())
+        };
+        let notes = text(r).lines().filter(|l| !l.trim().starts_with("Required:")).collect::<Vec<_>>().join("\n");
+        let notes = notes.trim().chars().take(1500).collect();
+        Some(Offer { version, notes, required: required.clone(), file: url(name.clone())?, signature: url(name + ".minisig")? })
+    })
+}
+
+fn find(releases: &str, now: &str) -> Result<Option<Offer>, String> {
+    let list = fetch(releases, None).map_err(|e| format!("Could not look for updates: {e}"))?;
+    let list = serde_json::from_slice(&list).map_err(|e| format!("Could not look for updates: {e}"))?;
+    Ok(newer(&list, version(now).ok_or("no version")?))
+}
+
+/// Download and check a version into the program's folder.
+fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
+    let version = &offer.version;
+    let work = dir.join(FOLDER);
+    let _ = std::fs::remove_dir_all(&work);
+    let blocked = |e| format!("Version {version} can not be installed, {} can not be written to: {e}", dir.display());
+    std::fs::create_dir(&work).map_err(blocked)?;
+    let r = (|| -> Result<(), String> {
+        let packed = work.join(format!("new.{PACKED}"));
+        fetch(&offer.file, Some(&packed))?;
+        let sig = String::from_utf8_lossy(&fetch(&offer.signature, None)?).into_owned();
+        let bytes = std::fs::read(&packed).map_err(|e| e.to_string())?;
+        let good = PublicKey::from_base64(key).and_then(|k| k.verify(&bytes, &Signature::decode(&sig)?, false));
+        good.map_err(|e| format!("its signature is wrong, it was not installed ({e})"))?;
+        let mut c = tool("tar");
+        c.arg("-xf").arg(&packed).arg("-C").arg(&work);
+        run(c)?;
+        // the name inside is signed too, so an old release can not be handed out as a new one
+        let name = format!("rustcut-{version}-{SYSTEM}");
+        std::fs::rename(work.join(name), work.join("new")).map_err(|_| "it is another version than it says".to_string())?;
+        let _ = std::fs::remove_file(packed);
+        Ok(())
+    })();
+    if let Err(e) = r {
+        let _ = std::fs::remove_dir_all(&work);
+        return Err(format!("Version {version} could not be fetched: {e}"));
+    }
+    Ok(Ready { version: version.clone(), dir: dir.into() })
+}
+
+fn home() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.canonicalize().ok()?.parent()?.to_path_buf())
+}
+
+fn work(update: &Update, job: impl FnOnce() -> State + Send + 'static, done: impl FnOnce() + Send + 'static) {
+    let update = update.clone();
+    std::thread::spawn(move || {
+        let s = job();
+        *update.lock().unwrap() = s;
+        done();
+    });
+}
+
+/// look in the background, `done` is called when `update` has changed
+pub fn look(update: &Update, done: impl FnOnce() + Send + 'static) {
+    let mut s = update.lock().unwrap();
+    if matches!(*s, State::Looking | State::Loading(_) | State::Ready(_)) {
+        return;
+    }
+    *s = State::Looking;
+    drop(s);
+    let job = || match find(&setting("RUSTCUT_RELEASES", RELEASES), env!("CARGO_PKG_VERSION")) {
+        Ok(None) => State::Newest,
+        Ok(Some(o)) => State::Found(o),
+        Err(e) => State::Failed(e),
+    };
+    work(update, job, done);
+}
+
+/// the user said yes
+pub fn accept(update: &Update, offer: Offer, done: impl FnOnce() + Send + 'static) {
+    *update.lock().unwrap() = State::Loading(offer.clone());
+    let job =
+        move || match home().ok_or("the program's folder is unknown".into()).and_then(|d| load(&d, &offer, &setting("RUSTCUT_KEY", KEY))) {
+            Ok(r) => State::Ready(r),
+            Err(e) => State::Failed(e),
+        };
+    work(update, job, done);
+}
+
+/// Put the new files in place. Running programs can not be overwritten on Windows, but they can be moved away.
+/// Either all files are the new ones afterwards or none.
+pub fn install(r: &Ready) -> Result<(), String> {
+    let (new, old) = (r.dir.join(FOLDER).join("new"), r.dir.join(FOLDER).join("old"));
+    let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
+    let mut swap = || -> std::io::Result<()> {
+        std::fs::create_dir_all(&old)?;
+        for f in std::fs::read_dir(&new)? {
+            let f = f?;
+            let here = r.dir.join(f.file_name());
+            if here.exists() {
+                let away = old.join(f.file_name());
+                std::fs::rename(&here, &away)?;
+                moved.push((away, here.clone()));
+            }
+            std::fs::rename(f.path(), &here)?;
+            moved.push((here, f.path()));
+        }
+        Ok(())
+    };
+    let r = swap();
+    if r.is_err() {
+        for (now, before) in moved.iter().rev() {
+            let _ = std::fs::rename(now, before);
+        }
+    }
+    r.map_err(|e| format!("The update could not be installed: {e}"))
+}
+
+/// what the last update moved away, it was still running then
+pub fn clean() {
+    if let Some(d) = home() {
+        let _ = std::fs::remove_dir_all(d.join(FOLDER));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXE: &str = if cfg!(windows) { "rustcut.exe" } else { "rustcut" };
+
+    /// a folder with an old program, and a list of releases on disk with the signed files of tests/update
+    fn setup(name: &str, tag: &str, change: impl Fn(&Path)) -> (PathBuf, String, String) {
+        let d = crate::media::tests::dir(name).canonicalize().unwrap();
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/update");
+        let app = d.join("app");
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(app.join(EXE), "old program").unwrap();
+        std::fs::write(app.join("mine.txt"), "untouched").unwrap();
+        let url =
+            |p: &Path| format!("file:///{}", p.to_string_lossy().trim_start_matches(r"\\?\").trim_start_matches('/').replace('\\', "/"));
+        let real = format!("rustcut-9.9.9-{SYSTEM}.{PACKED}");
+        let assets: Vec<_> = ["", ".minisig"]
+            .map(|x| {
+                std::fs::copy(from.join(format!("{real}{x}")), d.join(format!("{real}{x}"))).unwrap();
+                let name = format!("rustcut-{}-{SYSTEM}.{PACKED}{x}", tag.trim_start_matches('v'));
+                serde_json::json!({ "name": name, "browser_download_url": url(&d.join(format!("{real}{x}"))) })
+            })
+            .into();
+        change(&d.join(&real));
+        let list = serde_json::json!([{ "tag_name": "ffmpeg-small", "assets": [] }, { "tag_name": tag, "draft": false, "assets": assets }]);
+        std::fs::write(d.join("list.json"), list.to_string()).unwrap();
+        let key = std::fs::read_to_string(from.join("test.pub")).unwrap().lines().nth(1).unwrap().to_string();
+        (app, url(&d.join("list.json")), key)
+    }
+    fn read(p: PathBuf) -> String {
+        std::fs::read_to_string(p).unwrap()
+    }
+
+    #[test]
+    fn fetches_checks_and_installs() {
+        let (app, list, key) = setup("update", "v9.9.9", |_| {});
+        assert_eq!(find(&list, "9.9.9").unwrap(), None, "nothing to do for the same version");
+        let r = load(&app, &find(&list, "0.1.3").unwrap().unwrap(), &key).unwrap();
+        assert_eq!((r.version.as_str(), read(app.join(EXE)).as_str()), ("9.9.9", "old program"), "nothing changes before the end");
+        // the program is running while it is replaced
+        let running = std::fs::File::open(app.join(EXE)).unwrap();
+        install(&r).unwrap();
+        drop(running);
+        assert_eq!(read(app.join(EXE)), "new program");
+        assert_eq!((read(app.join("extra.dll")), read(app.join("mine.txt"))), ("added".into(), "untouched".into()));
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn refuses_what_is_not_ours() {
+        // one byte more than was signed, an older release under a new number, and a file signed by someone else
+        let more = |p: &Path| std::fs::write(p, [std::fs::read(p).unwrap(), vec![0]].concat()).unwrap();
+        let (app, list, key) = setup("forged", "v9.9.9", more);
+        let get = |app: &Path, list: &str, key: &str| load(app, &find(list, "0.1.3").unwrap().unwrap(), key).unwrap_err();
+        assert!(get(&app, &list, &key).contains("signature"));
+        let (old, relabelled, _) = setup("relabelled", "v10.0.0", |_| {});
+        assert!(get(&old, &relabelled, &key).contains("another version"));
+        assert!(get(&old, &relabelled, KEY).contains("signature"));
+        for app in [app, old] {
+            assert_eq!(std::fs::read_dir(&app).unwrap().count(), 2, "nothing is left behind");
+            std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failed_swap_puts_everything_back() {
+        let (app, list, key) = setup("halfway", "v9.9.9", |_| {});
+        let r = load(&app, &find(&list, "0.1.3").unwrap().unwrap(), &key).unwrap();
+        // a folder where the old file should go makes one of the moves fail
+        std::fs::create_dir_all(app.join(FOLDER).join("old").join(EXE).join("x")).unwrap();
+        assert!(install(&r).is_err());
+        assert_eq!(read(app.join(EXE)), "old program");
+        assert!(!app.join("extra.dll").exists());
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_skipped_security_fix_still_counts() {
+        let release = |tag: &str, body: &str| {
+            let name = format!("rustcut-{}-{SYSTEM}.{PACKED}", &tag[1..]);
+            let assets = [name.clone(), name + ".minisig"].map(|n| serde_json::json!({ "browser_download_url": n, "name": n }));
+            serde_json::json!({ "tag_name": tag, "body": body, "assets": assets })
+        };
+        let fix = "Fixes\r\nRequired: a broken video could run code\r\n";
+        let all = serde_json::json!([release("v0.1.9", "New: wheels"), release("v0.1.10", "New: masks"), release("v0.1.5", fix)]);
+        let o = newer(&all, [0, 1, 4]).unwrap();
+        assert_eq!((o.version.as_str(), o.notes.as_str()), ("0.1.10", "New: masks"));
+        assert_eq!(o.required.as_deref(), Some("a broken video could run code"));
+        assert_eq!(newer(&all, [0, 1, 5]).unwrap().required, None);
+        assert_eq!(newer(&all, [0, 1, 10]), None);
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(version("v0.10.0") > version("0.9.9"));
+        assert_eq!([version("v0.1.0-test2"), version("1.2"), version("1.2.3.4")], [None; 3]);
+        assert!(version(env!("CARGO_PKG_VERSION")).is_some());
+    }
+}
