@@ -1,7 +1,9 @@
 use super::visual::{Visuals, heights};
 use crate::audio::Bank;
-use crate::media::{Frame, Pool};
+use crate::media::{Frame, Pool, Spec};
 use crate::model::*;
+use crate::render::between::{Passes, Tween};
+use crate::render::blur::{Blur, samples};
 use crate::render::*;
 use eframe::wgpu;
 use std::collections::HashMap;
@@ -19,9 +21,27 @@ struct Layer {
     clip: Id,
     u: Uniform,
     blend: Blend,
-    /// comes out of this one of the stacks, not straight from the clip
-    stack: Option<usize>,
+    from: From,
 }
+
+/// the picture of a layer: straight from its clip, out of one of the stacks, or all that a blurred clip was during the frame
+#[derive(Clone, Copy)]
+enum From {
+    Clip,
+    Stack(usize),
+    Blur(usize),
+}
+
+/// a clip that moves while the shutter is open: what to draw at each moment
+struct Moving {
+    clip: Id,
+    from: From,
+    samples: Vec<Vec<Uniform>>,
+}
+
+/// The last two pictures of a clip that shows what is between them, by decoder, pace of playing and number. While it
+/// plays they can be proxies, which must not stay when it stops.
+type Pair = (Spec, i64, [(i64, Arc<Frame>); 2]);
 
 /// a clip on its way through its effects
 struct Stack {
@@ -42,7 +62,7 @@ struct Look {
 }
 
 impl Stack {
-    /// `u` is where the clip goes, drawn at `scale` times `natural`. Gives where the finished texture goes instead.
+    /// `u` is where the clip goes, drawn at `scale` times `natural`. `sheet.place` says where the finished texture goes instead.
     fn new(
         u: &Uniform,
         look: Look,
@@ -50,7 +70,7 @@ impl Stack {
         effects: Vec<EffectNow>,
         limit: u32,
         split: impl FnOnce(Uniform) -> Vec<Uniform>,
-    ) -> Option<(Uniform, Stack)> {
+    ) -> Option<Stack> {
         let (mut full, mut room) = (look.solid, 0.0);
         for e in &effects {
             full &= !matches!(e.kind.room, Room::Open(_));
@@ -67,7 +87,7 @@ impl Stack {
             seed: look.seed as u32,
             clip: look.clip,
         };
-        Some((sheet.placed, Stack { clip: look.clip, sheet, effects, scene }))
+        Some(Stack { clip: look.clip, sheet, effects, scene })
     }
 }
 
@@ -82,6 +102,13 @@ pub struct Renderer {
     /// texts that move letter by letter right now, with the boxes of the letters and the font size
     letters: HashMap<Id, (TextStyle, u32, u32, Arc<Frame>, Vec<[f32; 4]>, f32)>,
     pictures: HashMap<Id, Picture>,
+    pairs: HashMap<Id, Pair>,
+    /// made on the side once a clip wants pictures between its frames, drivers take their time with shaders
+    passes: Option<Passes>,
+    making: Option<std::thread::JoinHandle<Passes>>,
+    tweens: HashMap<Id, (Tween, wgpu::BindGroup)>,
+    /// made when the first layer is blurred
+    blur: Option<Blur>,
     layer: wgpu::RenderPipeline,
     /// the same into a texture for effects, and one that mixes with the picture below. Made when first needed.
     deep: Option<wgpu::RenderPipeline>,
@@ -150,6 +177,11 @@ impl Renderer {
             texts: HashMap::new(),
             letters: HashMap::new(),
             pictures: HashMap::new(),
+            pairs: HashMap::new(),
+            passes: None,
+            making: None,
+            tweens: HashMap::new(),
+            blur: None,
             layer,
             deep: None,
             blender: None,
@@ -208,7 +240,17 @@ impl Renderer {
         let mut ready = true;
         let mut layers: Vec<Layer> = vec![];
         let mut stacks: Vec<Stack> = vec![];
+        let mut moving: Vec<Moving> = vec![];
         self.now = frame;
+        if self.passes.is_none() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.between != Between::Repeat) {
+            let d = self.gpu.device.clone();
+            let making = self.making.take().unwrap_or_else(|| std::thread::spawn(move || Passes::new(&d)));
+            if wait || making.is_finished() {
+                self.passes = making.join().ok();
+            } else {
+                self.making = Some(making);
+            }
+        }
         let video: Vec<_> = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide).collect();
 
         for track in &video {
@@ -229,8 +271,9 @@ impl Renderer {
                 && away < p.fps.f64() as i64 * step.abs().max(1)
                 && let Some(m) = p.media_of(n).filter(|m| m.video)
             {
-                let s = spec(p, n, m, size);
-                self.pool.prepare(n.id, &s, k);
+                let l = pick(p, n, m, size, k);
+                self.pool.rate = Some(l.rate);
+                self.pool.prepare(n.id, &l.spec, l.k);
             }
             // the last frame before it goes around, and the first one after
             let jump = self.round.map(|(from, to)| if step < 0 { (frame - from, to - 1) } else { (to - 1 - frame, from) });
@@ -256,6 +299,7 @@ impl Renderer {
                 let tail = track.tail(i);
                 // ponytail: a text whose size or colour moves is painted anew for every frame, on the processor
                 let style = c.style(t);
+                let mut between = None;
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
                         let s = style.as_deref().unwrap_or(s);
@@ -273,44 +317,69 @@ impl Renderer {
                     }
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
-                        let (f, right) = self.pool.get(c.id, &spec(p, c, m, size), frame - c.start, wait);
+                        let l = pick(p, c, m, size, frame - c.start);
+                        self.pool.rate = Some(l.rate);
+                        let (f, right) = match l.mix {
+                            None => self.pool.get(c.id, &l.spec, l.k, wait),
+                            Some((x, next)) => {
+                                let (mut pair, mut right) = self.pair(c.id, &l, next, wait);
+                                if self.passes.is_none() {
+                                    (pair, right) = (Err(pair.map_or_else(|f| f, |p| Some(p[0].clone()))), false);
+                                }
+                                // while it plays the quick way has to do
+                                let how = if step != 0 && !wait { Between::Blend } else { c.between };
+                                between = pair.as_ref().ok().map(|p| (p.clone(), x, how));
+                                (pair.map_or_else(|f| f, |p| Some(p[0].clone())), right)
+                            }
+                        };
                         ready &= right;
                         (f, fit(m.w as f32, m.h as f32, canvas_px))
                     }
                 };
                 let Some(pic) = pic else { continue };
-                let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, canvas_px);
-                u.more[0] *= if leaving && t >= c.len as f64 { 1.0 } else { c.fade(t + 0.5) };
-                u.more[1] = pic.rgba as u8 as f32;
-                u.texel = [pic.w as f32, pic.h as f32, 1.0, 0.0];
-                u.texel[2] = u.shrink();
+                let kind = match () {
+                    _ if pic.rgba => 1.0,
+                    // what was made of two video pictures has nothing transparent either
+                    _ if between.is_some() => 3.0,
+                    _ => 0.0,
+                };
+                let texels = [pic.w as f32, pic.h as f32, 1.0, 0.0];
+                // where it is at a moment, for motion blur also between two frames
+                let whole = |t: f64| {
+                    let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, canvas_px);
+                    u.more[0] *= if leaving && t >= c.len as f64 { 1.0 } else { c.fade(t + 0.5) };
+                    u.more[1] = kind;
+                    u.texel = texels;
+                    u.texel[2] = u.shrink();
 
-                if let Some(tr) = trans {
-                    let (w, h) = canvas_px;
-                    let ease = x * x * (3.0 - 2.0 * x);
-                    let mut push = |dx: f32, dy: f32| {
-                        let k = if leaving { ease } else { ease - 1.0 };
-                        u.shift(1.0, [dx * k * w, dy * k * h]);
-                    };
-                    match tr.kind {
-                        TransKind::PushLeft => push(-1.0, 0.0),
-                        TransKind::PushRight => push(1.0, 0.0),
-                        TransKind::PushUp => push(0.0, -1.0),
-                        TransKind::PushDown => push(0.0, 1.0),
-                        TransKind::Black => u.more[0] *= if leaving { 1.0 - 2.0 * x } else { 2.0 * x - 1.0 }.max(0.0),
-                        TransKind::Zoom => {
-                            let k = if leaving { 1.0 + ease } else { 0.5 + ease * 0.5 };
-                            u.shift(k, [w / 2.0 * (1.0 - k), h / 2.0 * (1.0 - k)]);
-                            u.more[0] *= if leaving { 1.0 } else { ease };
+                    if let Some(tr) = trans {
+                        let (w, h) = canvas_px;
+                        let ease = x * x * (3.0 - 2.0 * x);
+                        let mut push = |dx: f32, dy: f32| {
+                            let k = if leaving { ease } else { ease - 1.0 };
+                            u.shift(1.0, [dx * k * w, dy * k * h]);
+                        };
+                        match tr.kind {
+                            TransKind::PushLeft => push(-1.0, 0.0),
+                            TransKind::PushRight => push(1.0, 0.0),
+                            TransKind::PushUp => push(0.0, -1.0),
+                            TransKind::PushDown => push(0.0, 1.0),
+                            TransKind::Black => u.more[0] *= if leaving { 1.0 - 2.0 * x } else { 2.0 * x - 1.0 }.max(0.0),
+                            TransKind::Zoom => {
+                                let k = if leaving { 1.0 + ease } else { 0.5 + ease * 0.5 };
+                                u.shift(k, [w / 2.0 * (1.0 - k), h / 2.0 * (1.0 - k)]);
+                                u.more[0] *= if leaving { 1.0 } else { ease };
+                            }
+                            _ if leaving => {}
+                            TransKind::Dissolve => u.more[0] *= x,
+                            TransKind::WipeLeft => u.window[0] = w * (1.0 - x),
+                            TransKind::WipeRight => u.window[2] = w * x,
+                            TransKind::WipeUp => u.window[1] = h * (1.0 - x),
+                            TransKind::WipeDown => u.window[3] = h * x,
                         }
-                        _ if leaving => {}
-                        TransKind::Dissolve => u.more[0] *= x,
-                        TransKind::WipeLeft => u.window[0] = w * (1.0 - x),
-                        TransKind::WipeRight => u.window[2] = w * x,
-                        TransKind::WipeUp => u.window[1] = h * (1.0 - x),
-                        TransKind::WipeDown => u.window[3] = h * x,
                     }
-                }
+                    u
+                };
                 let mut pic = pic;
                 let mut letters = None;
                 if let Some(s) = style.as_deref().filter(|_| c.moves_letters(t, tail)) {
@@ -324,7 +393,7 @@ impl Renderer {
                     letters = Some((s.back, &self.letters[&c.id]));
                 }
                 // one picture, or all the letters of a text
-                let split = |u: Uniform| {
+                let split = |u: Uniform, t: f64| {
                     let Some((back, l)) = letters else { return vec![u] };
                     let mut out = vec![];
                     if let Some(back) = back {
@@ -345,12 +414,23 @@ impl Renderer {
                     out
                 };
 
+                let (shutter, end) = (c.shutter.unwrap_or(p.shutter), (c.len + tail) as f64);
+                let mut show = |from: From, mut samples: Vec<Vec<Uniform>>| {
+                    let (boxes, from) = if samples.len() == 1 {
+                        (samples.remove(0), from)
+                    } else {
+                        moving.push(Moving { clip: c.id, from, samples });
+                        (vec![Uniform::sheet(canvas_px)], From::Blur(moving.len() - 1))
+                    };
+                    layers.extend(boxes.into_iter().map(|u| Layer { clip: c.id, u, blend: c.blend, from }));
+                };
+
                 let effects = c.effects_at(t);
                 let masked = self.masks.contains_key(&(c.id, 0));
                 // letters that mix with the picture below have to become one picture first, they overlap
                 if effects.is_empty() && !masked && (letters.is_none() || c.blend == Blend::Normal) {
-                    layers.extend(split(u).into_iter().map(|u| Layer { clip: c.id, u, blend: c.blend, stack: None }));
-                    self.upload(c.id, pic);
+                    show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));
+                    self.source(c.id, pic, between);
                     continue;
                 }
                 let limit = self.gpu.device.limits().max_texture_dimension_2d;
@@ -362,25 +442,30 @@ impl Renderer {
                     time: p.fps.secs(run) as f32,
                     frame: run as i32,
                 };
-                let Some((u, stack)) = Stack::new(&u, look, (sharpness(c, t), natural), effects, limit, split) else { continue };
-                layers.push(Layer { clip: c.id, u, blend: c.blend, stack: Some(stacks.len()) });
+                let Some(stack) = Stack::new(&whole(t), look, (sharpness(c, t), natural), effects, limit, |u| split(u, t)) else {
+                    continue;
+                };
+                show(From::Stack(stacks.len()), samples(shutter, t, end, |t| vec![stack.sheet.place(&whole(t))]));
                 stacks.push(stack);
-                self.upload(c.id, pic);
+                self.source(c.id, pic, between);
             }
         }
-        self.compose(&mut layers, &stacks, size);
+        self.compose(&mut layers, &stacks, &moving, size);
 
         // textures and text of clips that left the screen
-        self.pictures.retain(|id, _| layers.iter().any(|l| l.clip == *id));
-        self.letters.retain(|id, _| layers.iter().any(|l| l.clip == *id));
+        let seen = |id: &Id| layers.iter().any(|l| l.clip == *id);
+        self.pictures.retain(|id, _| seen(id));
+        self.letters.retain(|id, _| seen(id));
+        self.pairs.retain(|id, _| seen(id));
+        self.tweens.retain(|id, _| seen(id));
         if self.texts.len() > 200 {
-            self.texts.retain(|t, _| layers.iter().any(|l| l.clip == t.0));
+            self.texts.retain(|t, _| seen(&t.0));
         }
         ready
     }
 
     /// Draw these layers into `target`, the first one at the bottom.
-    fn compose(&mut self, layers: &mut Vec<Layer>, stacks: &[Stack], size: (u32, u32)) {
+    fn compose(&mut self, layers: &mut Vec<Layer>, stacks: &[Stack], moving: &[Moving], size: (u32, u32)) {
         // nothing to see, nothing to do
         layers.retain(|l| l.u.more[0] > 0.0);
 
@@ -392,10 +477,12 @@ impl Renderer {
         for l in layers.iter_mut() {
             l.u.fx[3] = l.blend as u32 as f32;
         }
-        let all: Vec<&Uniform> = layers.iter().map(|l| &l.u).chain(stacks.iter().flat_map(|s| &s.sheet.parts)).collect();
+        let parts = stacks.iter().flat_map(|s| &s.sheet.parts);
+        let all: Vec<&Uniform> =
+            layers.iter().map(|l| &l.u).chain(parts).chain(moving.iter().flat_map(|m| m.samples.iter().flatten())).collect();
         let mut bytes = vec![0u8; 256 * all.len().max(1)];
-        for (i, u) in all.into_iter().enumerate() {
-            bytes[i * 256..][..size_of::<Uniform>()].copy_from_slice(bytemuck::bytes_of(u));
+        for (i, u) in all.iter().enumerate() {
+            bytes[i * 256..][..size_of::<Uniform>()].copy_from_slice(bytemuck::bytes_of(*u));
         }
         let buffer =
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
@@ -413,6 +500,8 @@ impl Renderer {
         });
         let mut enc = d.create_command_encoder(&Default::default());
         let made = self.stacks(&mut enc, &uniforms, layers.len(), stacks);
+        let first = layers.len() + stacks.iter().map(|s| s.sheet.parts.len()).sum::<usize>();
+        let blurred = self.moving(&mut enc, &uniforms, first, moving, &made, size);
         if layers.iter().any(|l| l.blend != Blend::Normal) {
             self.blender();
         }
@@ -443,14 +532,18 @@ impl Renderer {
                     pass.set_bind_group(2, &one(&self.gpu.device, &pipe.get_bind_group_layout(2), t), &[]);
                 }
                 pass.set_bind_group(0, &uniforms, &[i as u32 * 256]);
-                let bind = l.stack.map_or(&self.pictures[&l.clip].bind, |s| &made[s].1);
+                let bind = match l.from {
+                    From::Clip => self.picture(l.clip),
+                    From::Stack(i) => &made[i].1,
+                    From::Blur(i) => &blurred[i].1,
+                };
                 pass.set_bind_group(1, bind, &[]);
                 pass.draw(0..4, 0..1);
                 i += 1;
             }
         }
         self.gpu.queue.submit([enc.finish()]);
-        made.into_iter().map(|m| m.0).chain(below).for_each(|t| self.chain.shelf.give(t));
+        made.into_iter().chain(blurred).map(|m| m.0).chain(below).for_each(|t| self.chain.shelf.give(t));
         self.chain.shelf.tidy();
     }
 
@@ -470,17 +563,17 @@ impl Renderer {
 
         self.upload(CARD, pic.clone());
         let look = Look { clip: CARD, seed: 1, solid: true, time, frame: (time * 30.0) as i32 };
-        let layer = |u, stack| Layer { clip: CARD, u, blend: Blend::Normal, stack };
-        let mut layers = vec![layer(ground, None), layer(u, None)];
+        let layer = |u, from| Layer { clip: CARD, u, blend: Blend::Normal, from };
+        let mut layers = vec![layer(ground, From::Clip), layer(u, From::Clip)];
         let mut stacks = vec![];
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
-        if let Some((u, stack)) = Stack::new(&u, look, (k, size), effects.to_vec(), limit, |u| vec![u]) {
-            layers[1] = layer(u, Some(0));
+        if let Some(stack) = Stack::new(&u, look, (k, size), effects.to_vec(), limit, |u| vec![u]) {
+            layers[1] = layer(stack.sheet.place(&u), From::Stack(0));
             stacks.push(stack);
         }
         let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, pic.w, pic.h, wgpu::TextureFormat::Rgba8Unorm));
         let mine = std::mem::replace(&mut self.target, card);
-        self.compose(&mut layers, &stacks, (pic.w, pic.h));
+        self.compose(&mut layers, &stacks, &[], (pic.w, pic.h));
         let gpu = self.gpu.clone();
         let data = self.grab(false).read(&gpu).unwrap_or_else(|_| pic.data.clone());
         self.card = Some(std::mem::replace(&mut self.target, mine));
@@ -500,18 +593,13 @@ impl Renderer {
         let mut at = first as u32;
         let mut out = vec![];
         for s in stacks {
-            let deep = self.deep.get_or_insert_with(|| {
-                let d = &gpu.device;
-                let shader = d.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
-                let groups = [0, 1].map(|i| self.layer.get_bind_group_layout(i));
-                pipe(d, &shader, &groups.each_ref().map(Some), "layer_v", "layer_f", DEEP, true)
-            });
+            let deep = self.deep();
             let mut t = self.chain.shelf.take(&gpu.device, s.sheet.size.0, s.sheet.size.1, DEEP);
             {
                 let view = t.create_view(&Default::default());
                 let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
-                pass.set_pipeline(deep);
-                pass.set_bind_group(1, &self.pictures[&s.clip].bind, &[]);
+                pass.set_pipeline(&deep);
+                pass.set_bind_group(1, self.picture(s.clip), &[]);
                 for _ in &s.sheet.parts {
                     pass.set_bind_group(0, uniforms, &[at * 256]);
                     pass.draw(0..4, 0..1);
@@ -529,6 +617,53 @@ impl Renderer {
             out.push((t, bind));
         }
         out
+    }
+
+    /// Add up what moving clips look like while the shutter is open. Their uniforms begin at `first`.
+    fn moving(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        uniforms: &wgpu::BindGroup,
+        first: usize,
+        moving: &[Moving],
+        stacks: &[(wgpu::Texture, wgpu::BindGroup)],
+        size: (u32, u32),
+    ) -> Vec<(wgpu::Texture, wgpu::BindGroup)> {
+        let d = self.gpu.device.clone();
+        let mut at = first as u32;
+        let mut out = vec![];
+        for m in moving {
+            let deep = self.deep();
+            let [one, sum] = [0, 1].map(|_| self.chain.shelf.take(&d, size.0, size.1, DEEP));
+            for (i, boxes) in m.samples.iter().enumerate() {
+                let view = one.create_view(&Default::default());
+                let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+                pass.set_pipeline(&deep);
+                let bind = if let From::Stack(i) = m.from { &stacks[i].1 } else { self.picture(m.clip) };
+                pass.set_bind_group(1, bind, &[]);
+                for _ in boxes {
+                    pass.set_bind_group(0, uniforms, &[at * 256]);
+                    pass.draw(0..4, 0..1);
+                    at += 1;
+                }
+                drop(pass);
+                self.blur.get_or_insert_with(|| Blur::new(&d)).add(&d, enc, &one, &sum, i, m.samples.len());
+            }
+            self.chain.shelf.give(one);
+            let bind = self.bind([&sum.create_view(&Default::default()), &self.chain.white]);
+            out.push((sum, bind));
+        }
+        out
+    }
+
+    fn deep(&mut self) -> wgpu::RenderPipeline {
+        let make = || {
+            let d = &self.gpu.device;
+            let shader = d.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
+            let groups = [0, 1].map(|i| self.layer.get_bind_group_layout(i));
+            pipe(d, &shader, &groups.each_ref().map(Some), "layer_v", "layer_f", DEEP, true)
+        };
+        self.deep.get_or_insert_with(make).clone()
     }
 
     fn blender(&mut self) {
@@ -574,6 +709,22 @@ impl Renderer {
         ready
     }
 
+    /// what a clip shows, before any effect
+    fn picture(&self, id: Id) -> &wgpu::BindGroup {
+        self.tweens.get(&id).map_or_else(|| &self.pictures[&id].bind, |t| &t.1)
+    }
+
+    /// have the picture of a clip ready, `between` when it is made out of two
+    fn source(&mut self, id: Id, pic: Arc<Frame>, between: Option<([Arc<Frame>; 2], f32, Between)>) {
+        match between {
+            Some((pair, x, how)) => self.tween(id, pair, x, how),
+            None => {
+                self.tweens.remove(&id);
+                self.upload(id, pic);
+            }
+        }
+    }
+
     fn upload(&mut self, id: Id, f: Arc<Frame>) {
         if self.pictures.get(&id).is_some_and(|p| Arc::ptr_eq(&p.frame, &f)) {
             return;
@@ -581,47 +732,57 @@ impl Renderer {
         let same = self.pictures.get(&id).is_some_and(|p| (p.frame.w, p.frame.h, p.frame.data.len()) == (f.w, f.h, f.data.len()));
         let d = &self.gpu.device;
         if !same {
-            use wgpu::TextureFormat::*;
-            let make = |w, h, format| {
-                d.create_texture(&wgpu::TextureDescriptor {
-                    label: None,
-                    size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })
-            };
-            let tex = if f.rgba {
-                // a text split into letters brings a map of them
-                let map = f.data.len() as u32 > f.w * f.h * 4;
-                [make(f.w, f.h, Rgba8Unorm), if map { make(f.w, f.h, Rg8Unorm) } else { make(1, 1, Rg8Unorm) }]
-            } else {
-                [make(f.w, f.h, R8Unorm), make(f.w / 2, f.h / 2, Rg8Unorm)]
-            };
+            let tex = planes(d, &f);
             let views = [tex[0].create_view(&Default::default()), tex[1].create_view(&Default::default())];
             let bind = self.bind([&views[0], &views[1]]);
             self.pictures.insert(id, Picture { frame: f.clone(), tex, bind });
         }
         let p = self.pictures.get_mut(&id).unwrap();
         p.frame = f.clone();
-        let write = |tex: &wgpu::Texture, data: &[u8], row: u32| {
-            let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
-            self.gpu.queue.write_texture(tex.as_image_copy(), data, layout, tex.size());
-        };
-        if f.rgba {
-            let (rgba, map) = f.data.split_at((f.w * f.h * 4) as usize);
-            write(&p.tex[0], rgba, f.w * 4);
-            if !map.is_empty() {
-                write(&p.tex[1], map, f.w * 2);
+        fill(&self.gpu.queue, &p.tex, &f);
+    }
+
+    /// The two pictures around a moment, the closer one before first. Err has what there is when they are not both there.
+    #[allow(clippy::type_complexity)]
+    fn pair(&mut self, id: Id, l: &Picked, next: i64, wait: bool) -> (Result<[Arc<Frame>; 2], Option<Arc<Frame>>>, bool) {
+        let old = self.pairs.get(&id).filter(|p| (&p.0, p.1) == (&l.spec, self.pool.step)).cloned();
+        let have = |k: i64| old.iter().flat_map(|p| &p.2).find(|f| f.0 == k).map(|f| f.1.clone());
+        let mut got = vec![];
+        // in the order the decoder brings them
+        for k in [l.k.min(next), l.k.max(next)] {
+            let (f, right) = have(k).map_or_else(|| self.pool.get(id, &l.spec, k, wait), |f| (Some(f), true));
+            match f {
+                Some(f) if right => got.push((k, f)),
+                f => return (Err(got.pop().map(|g| g.1).or(f)), false),
             }
-        } else {
-            let y = (f.w * f.h) as usize;
-            write(&p.tex[0], &f.data[..y], f.w);
-            write(&p.tex[1], &f.data[y..], f.w);
         }
+        let pair: [(i64, Arc<Frame>); 2] = got.try_into().ok().unwrap();
+        let kind = |f: &Frame| (f.w, f.h, f.rgba);
+        if kind(&pair[0].1) != kind(&pair[1].1) {
+            return (Err(Some(pair[0].1.clone())), false); // one of them is still a proxy
+        }
+        self.pairs.insert(id, (l.spec.clone(), self.pool.step, pair.clone()));
+        let mut out = pair.map(|p| p.1);
+        if next < l.k {
+            out.swap(0, 1);
+        }
+        (Ok(out), true)
+    }
+
+    /// make the picture of a clip out of two
+    fn tween(&mut self, id: Id, [a, b]: [Arc<Frame>; 2], x: f32, how: Between) {
+        let Gpu { device: d, queue: q, .. } = &self.gpu;
+        let Some(passes) = &self.passes else { return };
+        let old = self.tweens.remove(&id);
+        let was = old.as_ref().map(|t| t.0.out.clone());
+        let bind = old.as_ref().map(|t| t.1.clone());
+        let mut slot = old.map(|t| t.0);
+        passes.make(d, q, &mut slot, [&a, &b], x, how);
+        let t = slot.unwrap();
+        let bind = bind
+            .filter(|_| was.as_ref() == Some(&t.out))
+            .unwrap_or_else(|| self.bind([&t.out.create_view(&Default::default()), &self.chain.white]));
+        self.tweens.insert(id, (t, bind));
     }
 
     /// Queue a copy of `target` into a buffer the processor can read, as nv12 or rgba.
@@ -670,8 +831,50 @@ impl Renderer {
     }
 }
 
+/// textures for a picture: brightness and colour, or rgba and the map of the letters
+pub(super) fn planes(d: &wgpu::Device, f: &Frame) -> [wgpu::Texture; 2] {
+    use wgpu::TextureFormat::*;
+    let make = |w, h, format| {
+        d.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        })
+    };
+    if f.rgba {
+        // a text split into letters brings a map of them
+        let map = f.data.len() as u32 > f.w * f.h * 4;
+        [make(f.w, f.h, Rgba8Unorm), if map { make(f.w, f.h, Rg8Unorm) } else { make(1, 1, Rg8Unorm) }]
+    } else {
+        [make(f.w, f.h, R8Unorm), make(f.w / 2, f.h / 2, Rg8Unorm)]
+    }
+}
+
+pub(super) fn fill(q: &wgpu::Queue, tex: &[wgpu::Texture; 2], f: &Frame) {
+    let write = |tex: &wgpu::Texture, data: &[u8], row: u32| {
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
+        q.write_texture(tex.as_image_copy(), data, layout, tex.size());
+    };
+    if f.rgba {
+        let (rgba, map) = f.data.split_at((f.w * f.h * 4) as usize);
+        write(&tex[0], rgba, f.w * 4);
+        if !map.is_empty() {
+            write(&tex[1], map, f.w * 2);
+        }
+    } else {
+        let y = (f.w * f.h) as usize;
+        write(&tex[0], &f.data[..y], f.w);
+        write(&tex[1], &f.data[y..], f.w);
+    }
+}
+
 /// a bind group with only this texture
-fn one(d: &wgpu::Device, layout: &wgpu::BindGroupLayout, t: &wgpu::Texture) -> wgpu::BindGroup {
+pub(super) fn one(d: &wgpu::Device, layout: &wgpu::BindGroupLayout, t: &wgpu::Texture) -> wgpu::BindGroup {
     d.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout,

@@ -20,6 +20,7 @@ mod speakers;
 mod spectral;
 mod spectrum;
 mod stage;
+mod stretch;
 mod sweep;
 mod sync;
 #[cfg(test)]

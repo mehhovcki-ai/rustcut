@@ -62,7 +62,7 @@ impl Slot {
     pub(super) fn limit(self, v: f32) -> f32 {
         let i = self.info();
         match self {
-            Slot::Clip(Param::X | Param::Y | Param::Scale | Param::Rotation) => v,
+            Slot::Clip(Param::X | Param::Y | Param::Time | Param::Scale | Param::Rotation) => v,
             // curves that overshoot must not turn a sound around or crop less than nothing
             _ if v.is_nan() => i.default,
             _ => v.clamp(i.min, i.max),

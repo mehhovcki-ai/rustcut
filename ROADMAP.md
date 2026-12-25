@@ -30,7 +30,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 38 | 3 | 45 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 8 | 8 | 28 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 12 | 8 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 2 | 4 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 20 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 69 of 291 done, 52 started.
+**Until production:** 73 of 291 done, 52 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -144,10 +144,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Drive any property from the sound, by volume or by frequency band. *So far: the levels are there, visualisers use them.*
 
 **Speed**
-- [ ] Speed ramps with a curve editor and ready-made curves
-- [ ] Time remapping with keyframes
-- [ ] Slow motion that generates in-between frames
-- [ ] Motion blur for animated layers
+- [x] Speed ramps with a curve editor and ready-made curves
+- [x] Time remapping with keyframes
+- [x] Slow motion that generates in-between frames
+- [x] Motion blur for animated layers
 
 ## 0.3: effects and compositing
 
@@ -247,7 +247,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Effects**
 - [x] Equaliser, compressor, limiter, gate, expander and de-esser
 - [x] Reverb, delay, chorus, flanger, phaser, distortion and telephone
-- [ ] Pitch, time stretch and voice changer presets. *So far: pitch and voices, stretching still has small seams.*
+- [ ] Pitch, time stretch and voice changer presets. *So far: pitch and voices, and any speed with the pitch kept or bent along.*
 - [x] Remove noise, hum, clicks, echo and wind
 - [ ] Repair recordings that were too loud
 - [x] One-click voice enhancement

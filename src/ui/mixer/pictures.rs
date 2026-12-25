@@ -104,9 +104,7 @@ fn now(ed: &Editor, whose: Whose) -> Option<Vec<f32>> {
         }
     };
     let pcm = ed.bank.peek(ed.p.media_of(c)?, Heard::by(c))?;
-    let t = ed.p.fps.sample((head - c.start).clamp(0, c.len - 1));
-    let first = (c.src_in * SR as f64 / c.speed) as i64;
-    let at = first + if c.reverse { ed.p.fps.sample(c.len) - t } else { t };
+    let at = c.sample_at((head - c.start).clamp(0, c.len - 1) as f64, ed.p.fps);
     let mut bins = vec![0f32; SPAN / 2];
     let gain = from_db(c.gain);
     Looker::new(SPAN).look(|i| mono(pcm.samples(), at + i as i64) * gain, &mut bins);

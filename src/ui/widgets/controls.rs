@@ -149,7 +149,9 @@ pub fn fold(ui: &mut Ui, name: &str, id: &str, rows: impl FnOnce(&mut Ui)) {
     let id = Id::unique(("fold", id));
     let mut open = ui.data(|d| d.get_temp(id).unwrap_or(false));
     ui.add_space(4.0);
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover());
+    // an id of its own: signs that come and go above would shift a counted one between press and release
+    let r = ui.interact(rect, id.with("head"), Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, open, name));
     if r.clicked() {
         open = !open;

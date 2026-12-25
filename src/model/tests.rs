@@ -1015,3 +1015,260 @@ fn recordings_line_up() {
     p.pack_main();
     assert_eq!(p, before);
 }
+
+/// clips that play in every way there is
+pub fn paces() -> Vec<(&'static str, Project, Id)> {
+    let base = || {
+        let mut p = Project { magnetic: false, ..Default::default() };
+        p.media.push(Media { id: 100, dur: 60.0, video: true, audio: true, w: 1920, h: 1080, fps: 30.0, ..Default::default() });
+        p.next_id = 101;
+        let (_, mut c) = p.clip_from(100, 0).unwrap();
+        (c.len, c.src_in) = (300, 20.0);
+        let id = c.id;
+        p.tracks[0].clips.push(c);
+        (p, id)
+    };
+    let mut all = vec![];
+    let (mut p, id) = base();
+    p.set_speed(id, 0.7);
+    all.push(("steady", p, id));
+    for (name, shape) in Ramp::ready() {
+        for reverse in [false, true] {
+            let (mut p, id) = base();
+            let part = p.clip(id).unwrap().part(p.fps);
+            p.set_ramp(id, Some(Ramp::new(&shape, part, false)));
+            p.clip_mut(id).unwrap().reverse = reverse;
+            all.push((name, p, id));
+        }
+    }
+    let (mut p, id) = base();
+    p.remap(id);
+    let a = p.clip_mut(id).unwrap().anim(Param::Time);
+    // forwards, held, backwards
+    a.keys = [(0, 0.0, Ease::InOut), (100, 5.0, Ease::Hold), (150, 5.0, Ease::Linear), (300, 1.0, Ease::Linear)]
+        .map(|(t, v, ease)| Key { t, v, ease })
+        .to_vec();
+    all.push(("remap", p, id));
+    all
+}
+/// which moment of the source a frame of the timeline shows
+fn seen(p: &Project, f: i64) -> f64 {
+    let c = &p.tracks[0].clips[p.tracks[0].at(f).unwrap()];
+    c.source_at((f - c.start) as f64, p.fps)
+}
+
+#[test]
+fn a_ramp_adds_up() {
+    let r = |ease| Ramp { points: vec![Point { at: 10.0, v: 1.0, ease }, Point { at: 14.0, v: 3.0, ease: Ease::InOut }], keep: false };
+    // four seconds at two on average, and the exact place after a quarter of the way
+    for (ease, quarter) in [(Ease::Linear, 0.625), (Ease::InOut, 0.5 + 4.0 * (1.0 / 64.0 - 1.0 / 512.0))] {
+        let c = Clip { src_in: 10.0, ramp: Some(r(ease)), ..Clip::new(1, Kind::Media(1), 0, 60) };
+        assert!((c.run_to(14.0) - 2.0).abs() < 1e-9 && (c.run(0.5) - 10.0 - quarter).abs() < 1e-9, "{ease:?}: {}", c.run(0.5));
+        assert!((c.run(3.0) - 17.0).abs() < 1e-9 && (c.run(-1.0) - 9.0).abs() < 1e-9, "goes on at the speed of its ends");
+        assert!((r(ease).speed(14.0) - 3.0).abs() < 1e-6 && (r(ease).speed(2.0) - 1.0).abs() < 1e-9);
+    }
+    let c = Clip { src_in: 10.0, ramp: Some(r(Ease::Hold)), ..Clip::new(1, Kind::Media(1), 0, 60) };
+    assert!((c.run_to(14.0) - 4.0).abs() < 1e-9 && (c.run(5.0) - 17.0).abs() < 1e-9);
+}
+
+#[test]
+fn both_ways_through_a_ramp() {
+    for (name, p, id) in paces() {
+        let c = p.clip(id).unwrap();
+        for k in 0..c.len {
+            let s = c.source_at(k as f64, p.fps);
+            // the sum of the speeds on the way, in tiny steps
+            let step = c.moment(k as f64 + 0.001, p.fps) - c.moment(k as f64, p.fps);
+            let corner = c.remapped() && c.params[&Param::Time].keys.iter().any(|x| x.t == k);
+            assert!(corner || (step * 1000.0 * 30.0 - c.rate(k as f64, p.fps)).abs() < 0.2, "{name} at {k}");
+            let Some(back) = c.frame_at(c.moment(k as f64, p.fps), p.fps) else { continue };
+            assert!((back - k as f64).abs() < 1e-6, "{name} at {k}: {back}, shows {s}");
+        }
+        // forwards the part it uses is what the ramp was laid over
+        if !c.remapped() {
+            let (a, b) = c.part(p.fps);
+            let last = c.ramp.as_ref().map_or(c.speed, |r| r.points.last().unwrap().v);
+            assert!((a - 20.0).abs() < 1e-9 && (b - 30.0).abs() <= last / 60.0 + 1e-6, "{name} uses {a} to {b}");
+        }
+    }
+}
+
+#[test]
+fn cuts_do_not_show_in_a_ramp() {
+    for (name, p, id) in paces() {
+        let len = p.clip(id).unwrap().len;
+        let before: Vec<f64> = (0..len).map(|f| seen(&p, f)).collect();
+        let same = |p: &Project, from: i64, to: i64, what: &str| {
+            for f in from..to {
+                assert!((before[f as usize] - seen(p, f)).abs() < 1e-5, "{name} {what}, frame {f}: {} {}", before[f as usize], seen(p, f));
+            }
+        };
+        let mut q = p.clone();
+        q.split(id, len / 3).unwrap();
+        let right = q.split(id, len / 7).unwrap();
+        same(&q, 0, len, "split");
+        q.trim_start(right, len / 7 + 9, false);
+        q.trim_start(right, len / 7, false);
+        same(&q, 0, len, "trimmed and back");
+        let mut q = p.clone();
+        q.trim_start(id, 20, false);
+        q.trim_end(id, len - 20, false);
+        same(&q, 20, len - 20, "trimmed");
+        let mut q = p.clone();
+        q.trim_start(id, 20, true);
+        let c = q.clip(id).unwrap();
+        assert_eq!((c.start, c.len), (0, len - 20));
+        assert!((seen(&q, 5) - before[25]).abs() < 1e-5, "{name} ripple");
+        // the title on the second half stays on its picture
+        assert_eq!(c.cut_since(p.clip(id).unwrap(), p.fps), if c.reverse { 0 } else { 20 }, "{name}");
+        let mut q = p.clone();
+        let still = q.freeze(id, 40, 10).unwrap();
+        assert!((q.clip(still).unwrap().src_in - before[40]).abs() < 1e-5 && (seen(&q, 45) - before[40]).abs() < 1e-5);
+
+        // another frame rate: the same picture at the same second
+        let mut q = p.clone();
+        q.set_fps(Fps { num: 60, den: 1 });
+        // backwards a frame is seen from its start, which is half as far away now
+        let early = if q.clip(id).unwrap().reverse { 1 } else { 0 };
+        for f in 0..q.clip(id).unwrap().len / 2 - early {
+            let c = q.clip(id).unwrap();
+            assert!(
+                (c.moment(f as f64 * 2.0, q.fps) - p.clip(id).unwrap().moment(f as f64, p.fps)).abs() < 0.06,
+                "{name} at 60 fps, frame {f}"
+            );
+        }
+        let text = serde_json::to_string(&p).unwrap();
+        let mut old: Project = serde_json::from_str(&text).unwrap();
+        old.check().unwrap();
+        assert!(old == p, "{name} is saved");
+    }
+}
+
+#[test]
+fn beats_and_recordings_follow_a_ramp() {
+    for (name, mut p, id) in paces() {
+        p.media[0].beats = Beats { at: (0..120).map(|i| i as f64 / 2.0).collect(), bar: 4, first: 0 };
+        let c = p.clip(id).unwrap().clone();
+        let beats: Vec<(i64, bool)> = p.beats(&c).collect();
+        // every frame that is closest to a beat, by looking at all of them
+        let near = |f: i64| {
+            let (a, b) = (c.moment(f as f64 - 0.5, p.fps) * 2.0, c.moment(f as f64 + 0.5, p.fps) * 2.0);
+            a.min(b).ceil() <= a.max(b).floor()
+        };
+        assert!(beats.len() >= 10 && beats.iter().all(|b| near(b.0)), "{name}: {beats:?}");
+        let found = (1..c.len - 1).filter(|f| near(*f)).filter(|f| !beats.iter().any(|b| (b.0 - f).abs() <= 1)).count();
+        // while keyframes hold a picture on a beat it does not beat all the time
+        assert!(found == 0 || name == "remap", "{name} misses {found}");
+        // cut on the beats nothing else changes
+        let before: Vec<f64> = (0..c.len).map(|f| seen(&p, f)).collect();
+        assert!(p.cut_at_beats(&set(&[id]), 1) > 5, "{name}");
+        assert!((0..c.len).all(|f| (seen(&p, f) - before[f as usize]).abs() < 1e-5), "{name} cut at its beats");
+    }
+
+    // a second recording next to a clip with a curve plays the same moments
+    let (_, mut p, id) = paces().remove(3);
+    p.media.push(Media { id: 101, dur: 60.0, audio: true, ..Default::default() });
+    let (_, c) = p.clip_from(101, 500).unwrap();
+    let voice = c.id;
+    p.tracks[1].clips.push(c);
+    let how = Together { mute: false, group: false, clock: true };
+    p.align(id, &[Aligned { clip: voice, offset: 2.5, drift: 80.0 }], how);
+    let (a, b) = (p.clip(id).unwrap(), p.clip(voice).unwrap());
+    for f in (0..a.len).step_by(7) {
+        let want = (a.moment(f as f64, p.fps) - 2.5) * 1.00008;
+        assert!((b.moment((f - b.start) as f64, p.fps) - want).abs() < 1e-6, "frame {f}");
+    }
+
+    // another take of a clip with a curve: the curve stays on its place in time
+    let (_, mut p, id) = paces().remove(3);
+    p.media.push(Media { id: 101, dur: 60.0, audio: true, video: true, w: 10, h: 10, ..Default::default() });
+    p.clip_mut(id).unwrap().takes = vec![Recorded { media: 100, at: 0.0 }, Recorded { media: 101, at: 3.0 }];
+    let old = p.clip(id).unwrap().clone();
+    p.choose_take(id, 1);
+    let new = p.clip(id).unwrap();
+    assert_eq!(new.kind, Kind::Media(101));
+    assert!((0..old.len).all(|k| (new.moment(k as f64, p.fps) - old.moment(k as f64, p.fps) - 3.0).abs() < 1e-6));
+}
+
+#[test]
+fn changing_a_ramp() {
+    let (_, mut p, id) = paces().remove(1);
+    let part = p.clip(id).unwrap().part(p.fps);
+    // back to normal, the same ten seconds
+    p.set_ramp(id, None);
+    let c = p.clip(id).unwrap();
+    assert!((c.len - 300).abs() <= 1 && !c.bent() && (c.part(p.fps).1 - part.1).abs() < 0.04, "{} {:?}", c.len, c.part(p.fps));
+    // keep the length: twice as fast shows twice as much
+    let twice = vec![(0.0, 2.0, Ease::Linear), (1.0, 2.0, Ease::Linear)];
+    let len = p.clip(id).unwrap().len;
+    p.set_ramp(id, Some(Ramp::new(&twice, part, true)));
+    let c = p.clip(id).unwrap();
+    assert_eq!(c.len, len);
+    assert!((c.part(p.fps).1 - 40.0).abs() < 0.1);
+    // stretched with the edge, the shape stays and all of it is slower
+    p.set_ramp(id, Some(Ramp::new(&Ramp::ready()[1].1, part, false)));
+    let (len, mid) = (p.clip(id).unwrap().len, p.clip(id).unwrap().source_at(50.0, p.fps));
+    p.stretch(id, false, len * 2, true);
+    let c = p.clip(id).unwrap();
+    assert_eq!(c.len, len * 2);
+    assert!((c.source_at(100.0, p.fps) - mid).abs() < 1e-6);
+    // never slower than a tenth
+    p.stretch(id, false, 1 << 30, true);
+    let c = p.clip(id).unwrap();
+    assert!((c.speed * c.ramp.as_ref().unwrap().range().0 - SLOWEST).abs() < 1e-3);
+    // slipping moves the footage under the curve
+    let (_, mut p, id) = paces().remove(1);
+    let (a, rate) = (seen(&p, 30), p.clip(id).unwrap().rate(30.0, p.fps));
+    p.slip(id, 15);
+    assert!((seen(&p, 30) - a - 0.5).abs() < 1e-6 && (p.clip(id).unwrap().rate(30.0, p.fps) - rate).abs() < 1e-6);
+
+    // keyframes take over what a ramp did, and can be turned around
+    for (name, mut p, id) in paces() {
+        let c = p.clip(id).unwrap().clone();
+        p.remap(id);
+        let d = p.clip(id).unwrap().clone();
+        assert!(d.remapped() && d.ramp.is_none());
+        let n = d.params[&Param::Time].keys.len();
+        assert!(n <= 16, "{name} needs {n} keys");
+        for k in 0..c.len {
+            let (a, b) = (c.source_at(k as f64, p.fps), d.source_at(k as f64, p.fps));
+            assert!((a - b).abs() < 0.009, "{name} as keys at {k}: {a} {b}");
+        }
+        let mut e = d.clone();
+        e.turn_around();
+        for k in 0..=c.len {
+            let (a, b) = (d.moment(k as f64, p.fps), e.moment((c.len - k) as f64, p.fps));
+            let held = d.rate(k as f64, p.fps) == 0.0 || name == "remap";
+            assert!(held || (a - b).abs() < 1e-4, "{name} turned at {k}: {a} {b}");
+        }
+    }
+
+    // numbers from strangers
+    let mut r = Ramp { points: vec![], keep: false };
+    r.tidy();
+    assert_eq!(r.speed(3.0), 1.0);
+    let odd = |at, v| Point { at, v, ease: Ease::Steps(3) };
+    let mut r = Ramp { points: vec![odd(5.0, 1e9), odd(1.0, -4.0), odd(5.0, 1.0), odd(f64::NAN, 1.0)], keep: false };
+    r.tidy();
+    assert_eq!(r.points.iter().map(|p| (p.at, p.v)).collect::<Vec<_>>(), [(1.0, SLOWEST), (5.0, FASTEST)]);
+}
+
+#[test]
+fn slipping_a_clip_with_time_keys_leaves_a_project_that_opens() {
+    let (mut p, id) = setup();
+    p.clip_mut(id[1]).unwrap().src_in = 2.0;
+    p.remap(id[1]);
+    // backwards from later in the file, so the base is after everything that is shown
+    p.clip_mut(id[1]).unwrap().params.get_mut(&Param::Time).unwrap().keys.iter_mut().for_each(|k| k.v += 1.0);
+    let shows = |p: &Project| p.clip(id[1]).unwrap().source_at(0.0, p.fps);
+    let was = shows(&p);
+    p.slip(id[1], -80);
+    assert!((was - shows(&p) - 80.0 / 30.0).abs() < 1e-5, "{was} {}", shows(&p));
+    assert!(p.clip(id[1]).unwrap().src_in >= 0.0 && p.check().is_ok());
+    // a file that was written before this was found
+    let c = p.clip_mut(id[1]).unwrap();
+    c.src_in = -0.5;
+    let was = shows(&p);
+    p.check().unwrap();
+    assert!((shows(&p) - was).abs() < 1e-5);
+}

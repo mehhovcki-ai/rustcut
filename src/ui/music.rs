@@ -201,7 +201,7 @@ impl Editor {
         let Some(c) = self.songs().into_iter().next() else { return self.say(NO_MUSIC) };
         // what is heard now was handed out a little earlier
         let t = (at / SR as f64 - self.player.late()) * self.p.fps.f64() - c.start as f64;
-        let secs = c.sample_at(t, self.p.fps) as f64 / SR as f64 * c.speed;
+        let secs = c.moment(t, self.p.fps);
         let Kind::Media(media) = c.kind else { return };
         let taps = self.music.taps.get_or_insert(Taps { media, sound: c.sound, at: vec![], last: Instant::now() });
         if taps.media != media || taps.last.elapsed() > Duration::from_secs(3) {
@@ -246,7 +246,7 @@ impl Editor {
         let p = self.p.clone();
         let mut clips: Vec<&Clip> = vec![];
         for id in self.selected() {
-            let Some(c) = p.clip(id).filter(|c| !c.freeze && !c.reverse) else { continue };
+            let Some(c) = p.clip(id).filter(|c| !c.freeze && !c.reverse && !c.remapped()) else { continue };
             // a picture and its detached sound are one recording
             if p.media_of(c).is_some_and(|m| m.audio) && !clips.iter().any(|o| o.kind == c.kind) {
                 clips.push(c);
@@ -310,6 +310,9 @@ impl Editor {
         if c.reverse {
             return self.say("Music that plays backwards can not be fitted");
         }
+        if c.bent() {
+            return self.say("Music with a speed curve can not be fitted, set its speed to Normal first");
+        }
         // most often it should end with the picture
         let p = &self.p;
         let video = p.of_kind(TrackKind::Video).iter().filter_map(|&t| p.tracks[t].clips.last()).map(|c| c.end()).max().unwrap_or(0);
@@ -342,7 +345,7 @@ impl Editor {
         f.busy = true;
         let (turn, want, exact, id, bank, before) = (f.turn, f.want, f.exact, f.clip, self.bank.clone(), f.before.clone());
         self.spawn(move || {
-            let part = (c.src_in, c.src_in + before.fps.secs(c.len) * c.speed);
+            let part = c.part(before.fps);
             let r = whole(&bank, &m, c.sound).and_then(|s| remix(s.samples(), &m.beats, part, want * c.speed));
             let made = r.map(|r| {
                 let mut p = (*before).clone();

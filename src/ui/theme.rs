@@ -112,7 +112,9 @@ pub fn strong(size: f32) -> FontId {
 
 pub fn curve(s: Slot) -> Color32 {
     let i = match s {
-        Slot::Clip(p) => Param::PICTURE.into_iter().chain(Param::SOUND).chain(Param::TEXT_ROWS).position(|x| x == p).unwrap_or(0),
+        Slot::Clip(p) => {
+            Param::PICTURE.into_iter().chain(Param::SOUND).chain(Param::TEXT_ROWS).chain([Param::Time]).position(|x| x == p).unwrap_or(0)
+        }
         // any, but the same one every time
         Slot::Sound(id, v) => v.key.bytes().map(usize::from).sum::<usize>() + id as usize * 3,
         Slot::Effect(id, v, part) => v.key.bytes().map(usize::from).sum::<usize>() + part as usize * 5 + id as usize * 3,

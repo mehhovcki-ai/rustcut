@@ -1,4 +1,6 @@
 mod bake;
+mod between;
+mod blur;
 mod chain;
 #[cfg(test)]
 mod footage;
@@ -21,4 +23,4 @@ pub use layout::*;
 pub use renderer::*;
 pub use text::*;
 
-use renderer::{begin, canvas};
+use renderer::{begin, canvas, fill, one, planes};

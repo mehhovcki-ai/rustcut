@@ -48,6 +48,14 @@ pub struct Clip {
     /// at another speed the pitch goes along, like on a tape, instead of staying
     #[serde(default)]
     pub tape: bool,
+    /// a speed that changes on the way, `speed` counts on top of it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp: Option<Ramp>,
+    #[serde(default)]
+    pub between: Between,
+    /// motion blur in degrees of a shutter, 0 for none. None: as the project says
+    #[serde(default)]
+    pub shutter: Option<f32>,
     /// which sound track of the file is heard, counted from 0
     #[serde(default)]
     pub sound: u8,
@@ -108,6 +116,9 @@ impl Clip {
             group: None,
             params: BTreeMap::new(),
             tape: false,
+            ramp: None,
+            between: Between::Repeat,
+            shutter: None,
             sound: 0,
             side: Channel::Both,
             gain: 0.0,
@@ -137,10 +148,9 @@ impl Clip {
         self.params.extend(was_a.map(|v| (b, v)));
         self.params.extend(was_b.map(|v| (a, v)));
     }
-    /// where in its decoded sound `t` frames after its start are, the way the mixer reads it
+    /// which sample of its file is heard `t` frames after its start
     pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {
-        let t = if self.reverse { self.len as f64 - t } else { t };
-        ((self.src_in / self.speed + t / fps.f64()) * SR as f64).round() as i64
+        (self.moment(t, fps) * SR as f64).round() as i64
     }
     /// 0..1 from the fades at both ends
     pub fn fade(&self, t: f64) -> f32 {
@@ -155,16 +165,20 @@ impl Clip {
     }
     /// frames taken off the front compared to `was`, 0 for a slip or when the source can not tell
     pub(super) fn cut_since(&self, was: &Clip, fps: Fps) -> i64 {
-        if self.len == was.len || self.reverse || self.freeze || self.speed != was.speed {
+        if let (Some(a), Some(b)) = (self.params.get(&Param::Time), was.params.get(&Param::Time)) {
+            // the keys stay on their pictures
+            return a.keys.first().zip(b.keys.first()).map_or(0, |(a, b)| b.t - a.t);
+        }
+        if self.len == was.len || self.reverse || self.freeze || self.speed != was.speed || self.ramp != was.ramp {
             return 0;
         }
-        ((self.src_in - was.src_in) / self.speed * fps.f64()).round() as i64
+        (was.run_to(self.src_in) * fps.f64()).round() as i64
     }
     /// cut `d` frames off the front, or add them when negative
     pub(super) fn shift_head(&mut self, d: i64, fps: Fps) {
         self.len -= d;
-        if !self.reverse && !self.freeze {
-            self.src_in = (self.src_in + fps.secs(d) * self.speed).max(0.0);
+        if !self.reverse && !self.freeze && !self.remapped() {
+            self.src_in = self.run(fps.secs(d)).max(0.0);
         }
         self.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
         self.marks.iter_mut().for_each(|m| m.t -= d);
@@ -186,8 +200,8 @@ impl Clip {
         }
     }
     pub(super) fn set_tail(&mut self, len: i64, fps: Fps) {
-        if self.reverse && !self.freeze {
-            self.src_in = (self.src_in + fps.secs(self.len - len) * self.speed).max(0.0);
+        if self.reverse && !self.freeze && !self.remapped() {
+            self.src_in = self.run(fps.secs(self.len - len)).max(0.0);
         }
         self.len = len;
     }

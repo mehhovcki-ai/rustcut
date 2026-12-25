@@ -1,6 +1,6 @@
 use super::*;
 use crate::export::tests::put;
-use crate::media::tests::{clear, dir, make, proxies, proxy_file};
+use crate::media::tests::{clear, counter, dir, make, proxies, proxy_file};
 use crate::model::*;
 use eframe::wgpu::util::DeviceExt;
 
@@ -642,4 +642,379 @@ fn cards_show_the_effect_and_leave_the_player_alone() {
     let s = r.effect_picture(&pic, &with("shadow"), 0.0).data;
     assert_eq!(s[..3], [115; 3]);
     assert!(r.grab(false).read(&gpu).unwrap() == before);
+}
+
+/// The counter video, and how bright each of its frames comes out at 64 x 36.
+fn counted(gpu: &Gpu, f: &std::path::Path) -> Vec<f64> {
+    let c = counter("30", 100);
+    make(
+        &c.iter()
+            .map(|s| s.as_str())
+            .chain(["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-color_range", "tv"])
+            .collect::<Vec<_>>(),
+        f,
+    );
+    let mut p = Project { w: 64, h: 36, ..Default::default() };
+    put(&mut p, 0, f, 0, 100, 0);
+    let mut r = Renderer::new(gpu.clone());
+    let all: Vec<f64> = (0..100)
+        .map(|k| {
+            assert!(r.draw(&p, k, (64, 36), true));
+            middle(&r.grab(false).read(gpu).unwrap())
+        })
+        .collect();
+    assert!(all.windows(2).all(|w| w[0] <= w[1]), "{all:?}");
+    all
+}
+fn middle(px: &[u8]) -> f64 {
+    px[(18 * 64 + 32) * 4] as f64
+}
+
+/// every way to play a clip, of a film with 100 frames
+fn short_paces(f: &std::path::Path) -> Vec<(&'static str, Project, Id)> {
+    let mut all = crate::model::tests::paces();
+    for (name, p, id) in &mut all {
+        (p.w, p.h) = (64, 36);
+        p.media[0] = Media { id: 100, ..crate::media::probe(f).unwrap() };
+        // they use seconds 20 to 30, the film has three
+        let c = p.clip_mut(*id).unwrap();
+        c.src_in = 0.5;
+        c.ramp.iter_mut().flat_map(|r| &mut r.points).for_each(|p| p.at = (p.at - 20.0) / 4.0 + 0.5);
+        c.params.values_mut().flat_map(|a| &mut a.keys).for_each(|k| k.v /= 2.5);
+        c.len = if *name == "remap" { 300 } else { (c.run_to(3.0) * 30.0) as i64 };
+    }
+    all
+}
+
+#[test]
+fn frames_through_ramps_are_exact() {
+    let d = dir("ramps");
+    let f = d.join("n.mp4");
+    let gpu = Gpu::headless().unwrap();
+    let count = counted(&gpu, &f);
+    for (name, p, id) in short_paces(&f) {
+        let c = p.clip(id).unwrap().clone();
+        let mut r = Renderer::new(gpu.clone());
+        // as it is exported, and here and there
+        for k in (0..c.len).chain([c.len / 2, 3, c.len - 1, c.len / 3]) {
+            assert!(r.draw(&p, k, (64, 36), true));
+            let px = r.grab(false).read(&gpu).unwrap();
+            let n = middle(&px);
+            let s = c.source_at(k as f64, p.fps) * 30.0;
+            // exactly between two frames either is right
+            let right = [s, s + 0.06].iter().any(|s| n == count[(s.floor() as usize).min(99)]);
+            assert!(right, "{name} reverse {} frame {k}: {n} instead of {s}", c.reverse);
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn proxies_follow_ramps() {
+    let d = dir("rampproxy");
+    let f = d.join("n.mp4");
+    let gpu = Gpu::headless().unwrap();
+    let count = counted(&gpu, &f);
+    for (name, mut p, id) in short_paces(&f) {
+        let c = p.clip(id).unwrap().clone();
+        let mut r = Renderer::new(gpu.clone());
+        r.pool.use_proxies(&proxies(&p.media), true);
+        (p.w, p.h) = (64, 36);
+        for (step, k) in (0..c.len).step_by(17).flat_map(|k| [(1, k), (-1, k)]) {
+            r.pool.step = step;
+            let start = std::time::Instant::now();
+            while !r.draw(&p, k, (64, 36), false) {
+                assert!(start.elapsed().as_secs() < 20);
+            }
+            assert!(r.pool.streams.is_empty(), "this is no proxy");
+            let v = middle(&r.grab(false).read(&gpu).unwrap());
+            let s = (c.source_at(k as f64, p.fps) * 30.0 + 0.03) as usize;
+            assert!((v - count[s.min(99)]).abs() <= 3.0, "{name} frame {k} at {step}: {v} instead of {}", count[s.min(99)]);
+        }
+    }
+    clear(&d);
+}
+
+#[test]
+fn scrubbing_a_ramp_shows_the_right_moment() {
+    let d = dir("rampscrub");
+    let f = d.join("n.mp4");
+    let gpu = Gpu::headless().unwrap();
+    let count = counted(&gpu, &f);
+    for (name, mut p, id) in short_paces(&f) {
+        if !["Montage", "Ramp up", "remap"].contains(&name) {
+            continue;
+        }
+        for how in [Between::Repeat, Between::Flow] {
+            p.clip_mut(id).unwrap().between = how;
+            let c = p.clip(id).unwrap().clone();
+            let mut r = Renderer::new(gpu.clone());
+            r.pool.keep = 1 << 26;
+            r.pool.use_proxies(&proxies(&p.media), false);
+            // near enough: a proxy is a little off in brightness, and flow lies between two frames
+            let right = |r: &mut Renderer, k: i64| {
+                let v = middle(&r.grab(false).read(&gpu).unwrap());
+                let s = c.source_at(k as f64, p.fps) * 30.0 + 0.03;
+                let (a, b) = (count[(s as usize).min(99)], count[(s as usize + 1).min(99)]);
+                (a - 3.0..=if how == Between::Flow { b } else { a } + 3.0).contains(&v)
+            };
+            // the mouse moves on every few milliseconds, there and back
+            let mut last = 0;
+            for k in (0..c.len).step_by(5).chain((0..c.len).rev().step_by(9)) {
+                let start = std::time::Instant::now();
+                loop {
+                    r.draw(&p, k, (64, 36), false);
+                    if right(&mut r, k) {
+                        break;
+                    }
+                    assert!(start.elapsed().as_secs() < 5, "{name} {how:?}: frame {k} shows something else");
+                }
+                last = k;
+            }
+            // resting there, the real picture comes, the same as in an export
+            let start = std::time::Instant::now();
+            while !r.draw(&p, last, (64, 36), false) {
+                assert!(start.elapsed().as_secs() < 20, "{name} {how:?}: the real picture never came");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let shown = r.grab(false).read(&gpu).unwrap();
+            let mut e = Renderer::new(gpu.clone());
+            assert!(e.draw(&p, last, (64, 36), true));
+            assert!(error(&shown, &e.grab(false).read(&gpu).unwrap()) < 0.5, "{name} {how:?}: not what the export makes");
+        }
+    }
+    clear(&d);
+}
+
+/// average difference per colour, 0 to 255
+fn error(a: &[u8], b: &[u8]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / (a.len() as f64 * 0.75)
+}
+
+/// a picture that is computed, `at` gives red, green and blue from 0 to 1
+fn drawn(w: u32, h: u32, at: impl Fn(f32, f32) -> [f32; 3]) -> std::sync::Arc<crate::media::Frame> {
+    let px = (0..w * h).flat_map(|i| {
+        let [r, g, b] = at((i % w) as f32, (i / w) as f32).map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        [r, g, b, 255]
+    });
+    std::sync::Arc::new(crate::media::Frame { w, h, rgba: true, data: px.collect() })
+}
+
+/// what the passes make of two pictures
+fn halfway(gpu: &Gpu, a: &std::sync::Arc<crate::media::Frame>, b: &std::sync::Arc<crate::media::Frame>, x: f32, how: Between) -> Vec<u8> {
+    let passes = between::Passes::new(&gpu.device);
+    let mut slot = None;
+    passes.make(&gpu.device, &gpu.queue, &mut slot, [a, b], x, how);
+    let mut r = Renderer::new(gpu.clone());
+    r.target = slot.unwrap().out;
+    r.grab(false).read(gpu).unwrap()
+}
+
+/// smooth hills, every place looks different
+fn hills(x: f32, y: f32) -> f32 {
+    0.5 + 0.2 * (x * 0.05).sin() * (y * 0.037).cos() + 0.15 * (x * 0.13 + y * 0.11).sin() + 0.1 * (x * 0.31 - y * 0.23).sin()
+}
+
+#[test]
+fn flow_beats_blending() {
+    let gpu = Gpu::headless().unwrap();
+    // a square with a pattern of its own moves over a background that moves the other way
+    let scene = |t: f32| {
+        drawn(640, 360, move |x, y| {
+            let (u, v) = (x - 200.0 - 50.0 * t, y - 120.0 - 14.0 * t);
+            if (0.0..110.0).contains(&u) && (0.0..110.0).contains(&v) {
+                let k = hills(u * 3.0 + 70.0, v * 3.0);
+                [k, 0.3, 1.0 - k]
+            } else {
+                [hills(x + 6.0 * t, y); 3]
+            }
+        })
+    };
+    for x in [0.25, 0.5, 0.75] {
+        let (a, b, truth) = (scene(0.0), scene(1.0), scene(x));
+        let [blend, flow] = [Between::Blend, Between::Flow].map(|how| error(&halfway(&gpu, &a, &b, x, how), &truth.data));
+        println!("at {x}: blend {blend:.2}, flow {flow:.2}");
+        assert!(flow < blend * 0.35, "at {x}: flow is off by {flow}, blending by {blend}");
+    }
+    // the same bars again and again: the short way is the likely one
+    let bars = |t: f32| drawn(640, 360, move |x, _| [0.5 + 0.4 * ((x - 5.0 * t) * 0.2).sin(); 3]);
+    let [blend, flow] = [Between::Blend, Between::Flow].map(|how| error(&halfway(&gpu, &bars(0.0), &bars(1.0), 0.5, how), &bars(0.5).data));
+    assert!(flow < blend * 0.5, "a pattern that repeats: {flow}, blending {blend}");
+    // a cut: one of both, whole
+    let (a, b) = (scene(0.0), drawn(640, 360, |x, y| [0.9 - 0.3 * (y / 360.0), 0.1 + 0.1 * hills(y, x), 0.05]));
+    for (x, want) in [(0.4, &a), (0.6, &b)] {
+        assert!(error(&halfway(&gpu, &a, &b, x, Between::Flow), &want.data) < 0.01);
+        assert!(error(&halfway(&gpu, &a, &b, x, Between::Blend), &want.data) < 0.01);
+    }
+}
+
+#[test]
+fn slow_motion_in_a_project() {
+    let d = dir("slow");
+    let gpu = Gpu::headless().unwrap();
+    let f = d.join("n.mp4");
+    let count = counted(&gpu, &f);
+    for how in [Between::Repeat, Between::Blend, Between::Flow] {
+        for reverse in [false, true] {
+            let mut p = Project { w: 64, h: 36, ..Default::default() };
+            let id = put(&mut p, 0, &f, 0, 120, 10);
+            let c = p.clip_mut(id).unwrap();
+            (c.speed, c.between, c.reverse) = (0.25, how, reverse);
+            let c = c.clone();
+            let mut r = Renderer::new(gpu.clone());
+            for k in (0..40).chain([7, 6, 90]) {
+                assert!(r.draw(&p, k, (64, 36), true));
+                let px = r.grab(false).read(&gpu).unwrap();
+                let s = c.source_at(k as f64, p.fps) * 30.0;
+                // one brightness moves by nothing, so flow comes out as the mix too
+                let i = (s + 0.03).floor();
+                let x = if how == Between::Repeat { 0.0 } else { (s - i).max(0.0) };
+                let want = count[i as usize] * (1.0 - x) + count[i as usize + 1] * x;
+                assert!((middle(&px) - want).abs() <= if x == 0.0 { 0.0 } else { 1.5 }, "{how:?} reverse {reverse} frame {k}, {s}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn motion_blur() {
+    let d = dir("blur");
+    let gpu = Gpu::headless().unwrap();
+    let f = d.join("w.png");
+    make(&["-f", "lavfi", "-i", "color=white:s=64x64", "-frames:v", "1", "-pix_fmt", "rgb24"], &f);
+    let mut r = Renderer::new(gpu.clone());
+    let mut p = Project { w: 640, h: 360, ..Default::default() };
+    let id = put(&mut p, 0, &f, 0, 60, 0);
+    let c = p.clip_mut(id).unwrap();
+    c.anim(Param::Scale).v = 0.25;
+    c.anim(Param::Rotation).v = 7.0;
+    let mut shot = |p: &Project, k: i64| {
+        assert!(r.draw(p, k, (640, 360), true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let with = |p: &Project, own: Option<f32>, all: f32| {
+        let mut p = Project { shutter: all, ..p.clone() };
+        p.clip_mut(id).unwrap().shutter = own;
+        p
+    };
+    // a layer that stands still
+    let still = shot(&p, 30);
+    assert!(shot(&with(&p, Some(360.0), 0.0), 30) == still);
+
+    // 64 pixels per frame to the right: half a frame of light is a ramp of 32 pixels on both sides
+    let c = p.clip_mut(id).unwrap();
+    c.anim(Param::Rotation).v = 0.0;
+    c.anim(Param::X).keys = vec![Key { t: 25, v: -0.5, ease: Ease::Linear }, Key { t: 35, v: 0.5, ease: Ease::Linear }];
+    let sharp = shot(&p, 30);
+    let light = |px: &[u8]| (0..640).map(|x| px[(180 * 640 + x) * 4] as f64 / 255.0).collect::<Vec<_>>();
+    let blurred = shot(&with(&p, Some(180.0), 0.0), 30);
+    let (a, b) = (light(&sharp), light(&blurred));
+    assert!((a.iter().sum::<f64>() - 90.0).abs() < 1.5 && (b.iter().sum::<f64>() - 90.0).abs() < 1.5, "as much light as before");
+    for x in 0..640 {
+        let edge = (x as f64 + 0.5 - 320.0).abs() - 45.0;
+        let want = (0.5 - edge / 32.0).clamp(0.0, 1.0);
+        assert!((b[x] - want).abs() < 0.05, "at {x}: {} instead of {want}", b[x]);
+    }
+    // the project can ask for it, a clip can say no
+    assert!(shot(&with(&p, None, 180.0), 30) == blurred);
+    assert!(shot(&with(&p, Some(0.0), 180.0), 30) == sharp);
+    // and before it moves nothing changes
+    assert!(shot(&with(&p, Some(180.0), 0.0), 10) == shot(&p, 10));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// Leaves out every second frame of real footage and makes it again. Prints how far off that is, how long it takes,
+/// and puts pictures into shots/: RUSTCUT_FOOTAGE=file cargo test flow_on_footage -- --ignored --nocapture
+#[test]
+#[ignore]
+fn flow_on_footage() {
+    let file = std::path::PathBuf::from(std::env::var("RUSTCUT_FOOTAGE").unwrap());
+    let gpu = Gpu::headless().unwrap();
+    let m = crate::media::probe(&file).unwrap();
+    println!("measured on {}: {} x {}, {} fps", gpu.name, m.w, m.h, m.fps);
+    let passes = between::Passes::new(&gpu.device);
+    let secs: Vec<f64> = std::env::var("AT").unwrap_or("1,3,5".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    for at in secs {
+        let mut p = Project { w: m.w, h: m.h, fps: Fps::nearest(m.fps), ..Default::default() };
+        put(&mut p, 0, &file, 0, 9, (at * m.fps) as i64);
+        let mut r = Renderer::new(gpu.clone());
+        let frames: Vec<_> = (0..9)
+            .map(|k| {
+                assert!(r.draw(&p, k, (m.w, m.h), true));
+                std::sync::Arc::new(crate::media::Frame { w: m.w, h: m.h, rgba: true, data: r.grab(false).read(&gpu).unwrap() })
+            })
+            .collect();
+        let (mut sum, mut slot) = ([0.0; 3], None);
+        for k in [0, 2, 4, 6] {
+            for (i, how) in [Between::Blend, Between::Flow].into_iter().enumerate() {
+                let start = std::time::Instant::now();
+                passes.make(&gpu.device, &gpu.queue, &mut slot, [&frames[k], &frames[k + 2]], 0.5, how);
+                r.target = slot.as_ref().unwrap().out.clone();
+                let px = r.grab(false).read(&gpu).unwrap();
+                if i == 1 {
+                    sum[2] += start.elapsed().as_secs_f64() / 4.0;
+                }
+                sum[i] += error(&px, &frames[k + 1].data) / 4.0;
+                if k == 2 {
+                    for (name, data) in [(["blend", "flow"][i], &px), ("true", &frames[3].data)] {
+                        let raw = std::env::temp_dir().join(format!("rustcut-time-{}.rgba", std::process::id()));
+                        std::fs::write(&raw, data).unwrap();
+                        let size = format!("{}x{}", m.w, m.h);
+                        make(
+                            &["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size, "-i", raw.to_str().unwrap(), "-pix_fmt", "rgb24"],
+                            &std::path::PathBuf::from(format!("shots/{name}-{at}.png")),
+                        );
+                        std::fs::remove_file(raw).unwrap();
+                    }
+                }
+            }
+        }
+        println!("measured at {at} s: blend {:.2}, flow {:.2}, {:.0} ms", sum[0], sum[1], sum[2] * 1000.0);
+    }
+}
+
+/// Plays speed curves as fast as the clock goes and counts what comes too late, without proxies and with them:
+/// RUSTCUT_FOOTAGE=file cargo test play_ramps -- --ignored --nocapture
+#[test]
+#[ignore]
+fn play_ramps() {
+    let file = std::path::PathBuf::from(std::env::var("RUSTCUT_FOOTAGE").unwrap());
+    let gpu = Gpu::headless().unwrap();
+    for (name, bend) in Ramp::ready() {
+        for (small, between) in [(false, Between::Repeat), (true, Between::Repeat), (true, Between::Blend)] {
+            let mut p = Project { fps: Fps { num: 60, den: 1 }, ..Default::default() };
+            let id = put(&mut p, 0, &file, 0, 400, 0);
+            let part = p.clip(id).unwrap().part(p.fps);
+            p.set_ramp(id, Some(Ramp::new(&bend, part, false)));
+            let c = p.clip_mut(id).unwrap();
+            c.between = between;
+            let len = c.len;
+            let mut r = Renderer::new(gpu.clone());
+            r.pool.keep = 512 << 20;
+            if small {
+                r.pool.use_proxies(&proxies(&p.media), false);
+            }
+            while !r.draw(&p, 0, (960, 540), false) {}
+            r.pool.step = 1;
+            let (start, mut all, mut late, mut last, mut gap) = (std::time::Instant::now(), 0, 0, 0, 0);
+            loop {
+                let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+                if k >= len {
+                    break;
+                }
+                all += 1;
+                if r.draw(&p, k, (960, 540), false) {
+                    last = k
+                } else {
+                    late += 1
+                }
+                gap = gap.max(k - last);
+                let _ = gpu.device.poll(eframe::wgpu::PollType::wait_indefinitely());
+                let next = (k + 1) as f64 / 60.0 - start.elapsed().as_secs_f64();
+                std::thread::sleep(std::time::Duration::from_secs_f64(next.max(0.0)));
+            }
+            println!("measured {name}, proxies {small}, {between:?}: {late} of {all} late, longest wait {gap} frames, {len} in the clip");
+        }
+    }
 }

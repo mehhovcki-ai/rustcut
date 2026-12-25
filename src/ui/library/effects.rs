@@ -126,7 +126,7 @@ fn film(ed: &mut Editor) {
     let video = |c: &&Clip| p.media_of(c).is_some_and(|m| m.video);
     let of = |c: &Clip| {
         let m = p.media_of(c)?;
-        let middle = c.src_in + p.fps.secs(c.len / 2) * c.speed;
+        let middle = c.moment(c.len as f64 / 2.0, p.fps);
         Some((m.clone(), if m.still { 0 } else { middle.min(m.dur - 2.0).max(0.0) as i64 }))
     };
     let chosen = ed.sel.iter().filter_map(|id| p.clip(*id)).find(video).and_then(of);

@@ -34,6 +34,9 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     item(ed, ui, Action::Split, true);
     item(ed, ui, Action::ClipMarker, true);
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
+    let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
+    item(ed, ui, Action::SpeedCurve, moves && c.ramp.is_none());
+    item(ed, ui, Action::TimeKeys, moves && !c.remapped());
     ui.separator();
     for a in [Action::Cut, Action::Copy] {
         item(ed, ui, a, true);
@@ -76,7 +79,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
         each(ed, |x| x.muted = !c.muted);
     }
     if ui.add_enabled(media, egui::Button::new(if c.reverse { "Play forwards" } else { "Reverse" })).clicked() {
-        each(ed, |x| x.reverse = !c.reverse);
+        each(ed, Clip::turn_around);
     }
     if ui
         .add_enabled(media, egui::Button::new("Replace file"))

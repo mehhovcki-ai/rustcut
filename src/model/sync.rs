@@ -24,7 +24,8 @@ pub struct Together {
 impl Project {
     /// Put recordings of the same moment next to `base`, to the sample and not only to the frame. `base` stays.
     pub fn align(&mut self, base: Id, found: &[Aligned], how: Together) {
-        let Some(a) = self.clip(base).cloned() else { return };
+        // keyframes of the time can not be carried over to another file
+        let Some(a) = self.clip(base).filter(|c| !c.remapped()).cloned() else { return };
         let fps = self.fps.f64();
         for f in found {
             let Some(old) = self.clip(f.clip).cloned() else { continue };
@@ -32,25 +33,28 @@ impl Project {
             for id in self.with_groups(&[f.clip].into()) {
                 let Some((t, i)) = self.edit(id) else { continue };
                 let c = &self.tracks[t].clips[i];
-                if c.kind != old.kind || c.reverse || c.freeze || id == base {
+                if c.kind != old.kind || c.reverse || c.freeze || c.remapped() || id == base {
                     continue;
                 }
                 let mut c = self.tracks[t].clips.remove(i);
-                let last = c.src_in + c.len as f64 / fps * c.speed;
+                let last = c.part(self.fps).1;
                 let rate = 1.0 + f.drift * 1e-6;
                 // without the correction it is right in the middle and off by the same at both ends
                 let mid = (c.src_in + last) / 2.0;
                 let (rate, offset) = if how.clock { (rate, f.offset) } else { (1.0, f.offset + mid / rate - mid) };
                 c.speed = a.speed * rate;
+                // both play every moment at the same time, so a curve is the same one in the seconds of this file
+                c.ramp = a.ramp.clone();
+                c.ramp.iter_mut().flat_map(|r| &mut r.points).for_each(|p| p.at = (p.at - offset) * rate);
                 // which second of it is heard at a frame of the timeline
-                let at = |frame: i64| rate * (a.src_in + (frame - a.start) as f64 / fps * a.speed - offset);
-                let mut start = a.start + (((c.src_in / rate + offset - a.src_in) / a.speed) * fps).round() as i64;
+                let at = |frame: i64| rate * (a.moment((frame - a.start) as f64, self.fps) - offset);
+                let mut start = a.start + a.frame_at(c.src_in / rate + offset, self.fps).unwrap_or(0.0).round() as i64;
                 start = start.max(0);
                 while at(start) < 0.0 {
                     start += 1;
                 }
                 (c.start, c.src_in) = (start, at(start));
-                c.len = (((last - c.src_in) / c.speed * fps + 0.01).floor() as i64).max(1);
+                c.len = ((c.run_to(last) * fps + 0.01).floor() as i64).max(1);
                 let kind = self.tracks[t].kind;
                 let main = self.magnetic && self.of_kind(TrackKind::Video).first() == Some(&t);
                 if !main && self.tracks[t].free(c.start, c.end()) {

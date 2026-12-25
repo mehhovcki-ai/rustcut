@@ -1,6 +1,8 @@
 //! The clips of a track: their place in the source, fades, gain, and effects of their own.
+use crate::audio::stretch::{Sound, Stretch};
 use crate::audio::*;
 use crate::model::*;
+use std::collections::HashMap;
 
 /// clip edges with silence next to them fade this many samples, a cut through a wave clicks
 const EDGE: i64 = 128;
@@ -40,7 +42,7 @@ impl<'a> Piece<'a> {
             open: lead == 0 && !before.is_some_and(|b| p.sounds(b)),
             shut: next.is_none() && !after.is_some_and(|n| p.sounds(n)),
             fps: p.fps,
-            first: (c.src_in * SR as f64 / c.speed).round() as i64,
+            first: (c.src_in * SR as f64).round() as i64,
         }
     }
     /// left, right and what is in the middle, from volume, pan and fades
@@ -59,6 +61,10 @@ impl<'a> Piece<'a> {
         }
         if self.shut {
             g *= ((self.end - s) as f32 / EDGE as f32).clamp(0.0, 1.0);
+        }
+        if c.remapped() {
+            // held on one moment there is nothing to hear
+            g *= (c.rate(t, self.fps).abs() as f32 / 0.08).min(1.0);
         }
         let [l, r] = pan(c.get(Param::Pan, t));
         [l * g, r * g, g]
@@ -82,16 +88,19 @@ impl<'a> Piece<'a> {
             (s, g0) = (e, g1);
         }
     }
-    /// which sample of the decoded source plays at `j`
+    /// which sample of the file plays at `j` at normal speed
     fn source(&self, j: i64) -> i64 {
         self.first + if self.c.reverse { self.end - 1 - j } else { j - self.from }
+    }
+    /// the same at any speed, between two samples too
+    fn place(&self, j: f64) -> f64 {
+        self.c.moment((j - self.from as f64) / SR as f64 * self.fps.f64(), self.fps) * SR as f64
     }
 }
 
 /// a decoded sound and where its channels go
 struct Source<'a> {
-    all: &'a [i16],
-    channels: usize,
+    sound: Sound<'a>,
     side: Channel,
     /// channel of the file and speaker, for more than plain stereo
     wide: Vec<(usize, usize)>,
@@ -117,20 +126,62 @@ impl<'a> Source<'a> {
         } else {
             vec![]
         };
-        Source { all: pcm.all(), channels: n, side: c.side, wide }
+        Source { sound: Sound { all: pcm.all(), channels: n }, side: c.side, wide }
     }
     fn plain(&self) -> bool {
-        self.channels == 2 && self.wide.is_empty()
+        self.sound.channels == 2 && self.wide.is_empty()
     }
-    fn stereo(&self, k: i64) -> Option<[f32; 2]> {
-        let k = usize::try_from(k).ok()? * 2;
-        let &[l, r] = self.all.get(k..k + 2)? else { return None };
-        let v = match self.side {
-            Channel::Both => [l, r],
-            Channel::Left => [l, l],
-            Channel::Right => [r, r],
-        };
-        Some(v.map(f32::from))
+    /// what goes to the two speakers of a plain sound
+    fn stereo(&self, v: &[f32]) -> [f32; 2] {
+        match self.side {
+            Channel::Both => [v[0], v[1]],
+            Channel::Left => [v[0]; 2],
+            Channel::Right => [v[1]; 2],
+        }
+    }
+
+    /// What pieces that were cut from one play in the chunk at `at`, all channels of a moment after the other, before
+    /// any gain. Nothing before `start`. `voice` belongs to these pieces and remembers how their sound is put together.
+    fn line(&self, voice: &mut Stretch, pieces: &[Piece], at: i64, start: i64, way: i64) -> Vec<f32> {
+        let n = self.sound.channels;
+        let mut out = vec![0f32; STEP as usize * n];
+        let (a, b) = (start.max(at), pieces[pieces.len() - 1].last.min(at + STEP));
+        if a >= b {
+            return out;
+        }
+        if pieces[0].c.pitch() == Pitch::Kept {
+            let piece = |j: f64| &pieces[pieces.partition_point(|x| x.from as f64 <= j).max(1) - 1];
+            let part = &mut out[(a - at) as usize * n..(b - at) as usize * n];
+            // in the order it is heard, which is the other way round when it is played backwards
+            voice.fill(self.sound, if way < 0 { 1 - b } else { a }, part, |x| piece(x * way as f64).place(x * way as f64));
+            if way < 0 {
+                let all = part.len() / n;
+                (0..all / 2).for_each(|i| (0..n).for_each(|c| part.swap(i * n + c, (all - 1 - i) * n + c)));
+            }
+            return out;
+        }
+        for (i, x) in pieces.iter().enumerate() {
+            let from = if i == 0 { a } else { a.max(x.from) };
+            let to = pieces.get(i + 1).map_or(b, |n| b.min(n.from));
+            let mut bent = (i64::MIN, 0.0, 0.0);
+            for j in from..to {
+                let o = &mut out[(j - at) as usize * n..][..n];
+                if x.c.pitch() == Pitch::Plain {
+                    if let Some(v) = self.sound.moment(x.source(j)) {
+                        o.iter_mut().zip(v).for_each(|(o, v)| *o = *v as f32);
+                    }
+                    continue;
+                }
+                // a straight line for a short step, counted from the start of the clip
+                let s = x.from + (j - x.from).div_euclid(64) * 64;
+                if bent.0 != s {
+                    let p = x.place(s as f64);
+                    bent = (s, p, (x.place(s as f64 + 64.0) - p) / 64.0);
+                }
+                self.sound.read(bent.1 + bent.2 * (j - s) as f64, bent.2, o);
+            }
+        }
+        out
     }
     /// pairs of speakers it needs
     fn pairs(&self) -> usize {
@@ -147,16 +198,21 @@ struct Running {
     pairs: usize,
 }
 
+/// what the clips of a track remember from one chunk to the next
 #[derive(Default)]
-pub struct ClipChains(Vec<Running>);
+pub struct ClipChains {
+    chains: Vec<Running>,
+    /// how the sound of clips is put together that keep their pitch at another speed, by the first of those cut from one
+    voices: HashMap<Id, (Stretch, bool)>,
+}
 
 /// does `b` go on where `a` ends as if there was no cut, so its effects can too
 fn joined(a: &Clip, b: &Clip, fps: Fps) -> bool {
     let same = a.end() == b.start && a.kind == b.kind && a.speed == b.speed && a.reverse == b.reverse && a.tape == b.tape;
+    let same = same && a.ramp == b.ramp && a.remapped() == b.remapped();
     let sound =
         a.sound == b.sound && a.side == b.side && a.route == b.route && a.muted == b.muted && a.repairs == b.repairs && b.trans.is_none();
-    let (early, late) = if a.reverse { (b, a) } else { (a, b) };
-    let goes_on = (early.src_in + fps.secs(early.len) * early.speed - late.src_in).abs() < 0.001;
+    let goes_on = (a.moment(a.len as f64, fps) - b.moment(0.0, fps)).abs() < 0.001;
     let kinds = |c: &Clip| c.sound_effects.iter().map(|e| std::mem::discriminant(&e.fx)).collect::<Vec<_>>();
     same && sound && goes_on && kinds(a) == kinds(b)
 }
@@ -177,7 +233,8 @@ impl ClipChains {
     ) -> bool {
         let to = at + STEP;
         let mut any = false;
-        self.0.iter_mut().for_each(|r| r.used = false);
+        self.chains.iter_mut().for_each(|r| r.used = false);
+        self.voices.values_mut().for_each(|v| v.1 = false);
         let first = track.clips.partition_point(|c| p.fps.sample(c.end()) <= at);
         // ponytail: the echo of a clip is lost once 16 more have ended after it
         let mut i = first.saturating_sub(if track.clips.iter().any(|c| !c.sound_effects.is_empty()) { 16 } else { 1 });
@@ -191,21 +248,23 @@ impl ClipChains {
                 continue;
             }
             let Some(m) = p.media_of(c) else { continue };
-            if !c.sound_effects.is_empty() {
+            let mut head = k;
+            if !c.sound_effects.is_empty() || c.pitch() == Pitch::Kept {
                 // all that was cut from one piece at once
                 let clips = &track.clips;
-                let mut head = k;
                 while head > 0 && joined(&clips[head - 1], &clips[head], p.fps) {
                     head -= 1;
                 }
                 while clips.get(i).is_some_and(|n| joined(&clips[i - 1], n, p.fps)) {
                     i += 1;
                 }
+            }
+            if !c.sound_effects.is_empty() {
                 any |= self.through(p, track, bank, m, head..i, (at, way), out, pairs, ready, work);
                 continue;
             }
-            let piece = Piece::new(p, track, k);
-            if piece.last <= at {
+            let pieces: Vec<Piece> = (head..i).map(|i| Piece::new(p, track, i)).collect();
+            if pieces[pieces.len() - 1].last <= at {
                 continue;
             }
             any = true;
@@ -215,26 +274,33 @@ impl ClipChains {
                 continue;
             };
             let source = Source::new(p, c, &pcm);
-            let level = if c.gain == 0.0 { 1.0 } else { from_db(c.gain) } / 32768.0;
             *pairs = (*pairs).max(source.pairs());
-            if source.plain() {
-                let out = &mut out[0];
-                piece.each(at, |j, g| {
-                    let Some(v) = source.stereo(piece.source(j)) else { return };
-                    let o = &mut out[(j - at) as usize];
-                    *o = [o[0] + v[0] * (g[0] * level), o[1] + v[1] * (g[1] * level)];
-                });
-            } else {
-                piece.each(at, |j, g| {
-                    let Some(all) = source.moment(piece.source(j)) else { return };
-                    for &(from, to) in &source.wide {
-                        let g = if to / 2 == 1 { g[2] } else { g[to % 2] };
-                        out[to / 2][(j - at) as usize][to % 2] += all[from] as f32 * (g * level);
-                    }
-                });
+            let voice = self.voices.entry(pieces[0].c.id).or_default();
+            voice.1 = true;
+            let n = source.sound.channels;
+            let line = source.line(&mut voice.0, &pieces, at, pieces[0].from, way);
+            for x in &pieces {
+                let level = if x.c.gain == 0.0 { 1.0 } else { from_db(x.c.gain) } / 32768.0;
+                if source.plain() {
+                    let out = &mut out[0];
+                    x.each(at, |j, g| {
+                        let i = (j - at) as usize;
+                        let (v, o) = (source.stereo(&line[i * n..]), &mut out[i]);
+                        *o = [o[0] + v[0] * (g[0] * level), o[1] + v[1] * (g[1] * level)];
+                    });
+                } else {
+                    x.each(at, |j, g| {
+                        let i = (j - at) as usize;
+                        for &(from, to) in &source.wide {
+                            let g = if to / 2 == 1 { g[2] } else { g[to % 2] };
+                            out[to / 2][i][to % 2] += line[i * n + from] * (g * level);
+                        }
+                    });
+                }
             }
         }
-        self.0.retain(|r| r.used);
+        self.chains.retain(|r| r.used);
+        self.voices.retain(|_, v| v.1);
         any
     }
 
@@ -273,14 +339,16 @@ impl ClipChains {
         let split = effects.iter().position(|e| e.fx.tail() > 0.0).unwrap_or(effects.len());
         let (late, after) = (chain_late(effects) as i64, chain_late(&effects[split..]) as i64);
 
-        let found = self.0.iter().position(|r| r.id == head.id && r.chain.fits(effects));
+        let found = self.chains.iter().position(|r| r.id == head.id && r.chain.fits(effects));
         let n = found.unwrap_or_else(|| {
-            self.0.retain(|r| r.id != head.id);
-            self.0.push(Running { id: head.id, chain: Chain::new(effects, at), used: true, pairs: source.pairs() });
-            self.0.len() - 1
+            self.chains.retain(|r| r.id != head.id);
+            self.chains.push(Running { id: head.id, chain: Chain::new(effects, at), used: true, pairs: source.pairs() });
+            self.chains.len() - 1
         });
-        let run = &mut self.0[n];
+        let run = &mut self.chains[n];
         run.used = true;
+        let voice = self.voices.entry(head.id).or_default();
+        voice.1 = true;
         // `k` chunks later for the ear
         let mut one = |k: i64, shown: bool| -> Box<Pairs> {
             let turn = |b: &mut Pairs| {
@@ -290,19 +358,20 @@ impl ClipChains {
             };
             let mut b = silence();
             let from = at + (k + late) * STEP * way;
-            for (n, x) in pieces.iter().enumerate() {
-                let level = if x.c.gain == 0.0 { 1.0 } else { from_db(x.c.gain) } / 32768.0;
-                // before the first one the file goes on, effects that have to swing in hear that
-                let start = if n == 0 && k < 0 { i64::MIN } else { x.from };
-                for j in start.max(from)..x.last.min(from + STEP) {
+            // before the first one the file goes on, effects that have to swing in hear that
+            let start = if k < 0 { i64::MIN } else { pieces[0].from };
+            let n = source.sound.channels;
+            let line = source.line(&mut voice.0, &pieces, from, start, way);
+            for (x, piece) in pieces.iter().enumerate() {
+                let level = if piece.c.gain == 0.0 { 1.0 } else { from_db(piece.c.gain) } / 32768.0;
+                for j in if x == 0 { start } else { piece.from }.max(from)..piece.last.min(from + STEP) {
                     let i = (j - from) as usize;
                     if source.plain() {
-                        if let Some(v) = source.stereo(x.source(j)) {
-                            b[0][i] = [b[0][i][0] + v[0] * level, b[0][i][1] + v[1] * level];
-                        }
-                    } else if let Some(all) = source.moment(x.source(j)) {
+                        let v = source.stereo(&line[i * n..]);
+                        b[0][i] = [b[0][i][0] + v[0] * level, b[0][i][1] + v[1] * level];
+                    } else {
                         for &(c, to) in &source.wide {
-                            b[to / 2][i][to % 2] += all[c] as f32 * level;
+                            b[to / 2][i][to % 2] += line[i * n + c] * level;
                         }
                     }
                 }
@@ -349,13 +418,5 @@ impl ClipChains {
             o.iter_mut().zip(b).for_each(|(o, v)| *o = [o[0] + v[0], o[1] + v[1]]);
         }
         true
-    }
-}
-
-impl Source<'_> {
-    /// all channels of one moment
-    fn moment(&self, k: i64) -> Option<&[i16]> {
-        let k = usize::try_from(k).ok()? * self.channels;
-        self.all.get(k..k + self.channels)
     }
 }

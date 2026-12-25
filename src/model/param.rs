@@ -15,6 +15,8 @@ pub enum Param {
     CropB,
     Volume,
     Pan,
+    /// Seconds from `src_in` to what is shown. A clip that has this one is played by it and nothing else.
+    Time,
     // of a text, what its `TextStyle` says counts until one of these is there
     TextSize,
     TextR,
@@ -98,6 +100,7 @@ impl Param {
             Param::CropR => ("Crop right", 0.0, 0.99, 0.0, "%", 100.0),
             Param::CropB => ("Crop bottom", 0.0, 0.99, 0.0, "%", 100.0),
             Param::Volume => ("Volume", 0.0, 4.0, 1.0, "%", 100.0),
+            Param::Time => ("Source time", -1e6, 1e6, 0.0, "s", 1.0),
             Param::Pan => ("Pan", -1.0, 1.0, 0.0, "%", 100.0),
             Param::TextSize => ("Size", 4.0, 2000.0, 96.0, "", 1.0),
             Param::Outline => ("Outline", 0.0, 40.0, 0.0, "", 1.0),

@@ -1,4 +1,5 @@
-use super::drag::{BAR, Grip, Level, fade_handles, level};
+use super::drag::{BAR, Level, fade_handles, level};
+use super::speed::Speed;
 use super::{Lanes, View};
 use crate::audio::{Heard, PEAK, Pcm};
 use crate::model::*;
@@ -67,9 +68,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
 
     if rect.width() > 6.0 && rect.height() > BAR + 8.0 {
         let mut body = below;
-        // while it is stretched every step has another speed, and each would be decoded
-        let busy = matches!(v.drag.as_ref().map(|d| &d.grip), Some(Grip::Edge { stretch: true, ids, .. }) if ids.contains(&c.id));
-        let sound = media.filter(|m| m.audio && !c.muted && !c.freeze && !busy);
+        let sound = media.filter(|m| m.audio && !c.muted && !c.freeze);
         if kind == TrackKind::Video {
             let wave = if sound.is_some() && body.height() > 26.0 { body.height() * 0.35 } else { 0.0 };
             let mut pics = body;
@@ -88,6 +87,9 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         }
     }
 
+    if let Some(on) = Speed::new(rect, l, c).filter(|_| !gone) {
+        on.paint(paint, seen, c, ed.p.fps, selected);
+    }
     if !c.sound_effects.is_empty() && media.is_some() && !c.muted {
         // its echo rings on, the next clip is drawn over that
         let end = l.x(c.end() + (c.tail() * ed.p.fps.f64()) as i64);
@@ -252,8 +254,10 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
     if gone {
         s.insert_str(0, "Missing: ");
     }
+    if c.bent() {
+        s += if c.remapped() { "  time keys" } else { "  curve" };
     // a clock that was corrected is nothing to tell
-    if (c.speed - 1.0).abs() > 0.005 {
+    } else if (c.speed - 1.0).abs() > 0.005 {
         s += &format!("  {}x", (c.speed * 100.0).round() / 100.0);
     }
     for (on, mark) in [(c.reverse, "  reverse"), (c.freeze, "  freeze"), (c.muted, "  muted"), (c.group.is_some(), "  group")] {
@@ -276,14 +280,7 @@ pub fn thumbs(paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, seen: Rangef
             break;
         }
         let k = (i * wide / scale) as f64;
-        let k = if c.freeze {
-            0.0
-        } else if c.reverse {
-            c.len as f64 - k
-        } else {
-            k
-        };
-        let mut uv = strip.uv(c.src_in + k / fps.f64() * c.speed);
+        let mut uv = strip.uv(c.moment(k, fps));
         let to = (x + wide).min(rect.right());
         uv.max.x = uv.min.x + uv.width() * (to - x) / wide;
         mesh.add_rect_with_uv(Rect::from_min_max(pos2(x, rect.top()), pos2(to, rect.bottom())), uv, Color32::WHITE);
@@ -294,22 +291,22 @@ pub fn thumbs(paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, seen: Rangef
 
 /// Loudness from the bottom up, one column per point.
 pub fn wave(paint: &Painter, c: &Clip, pcm: &Pcm, rect: Rect, seen: Rangef, scale: f32, fps: Fps) {
-    // the sound is decoded at the speed of the clip, so one second of it is one second on the timeline
-    let per_frame = (SR / PEAK) as f64 / fps.f64();
-    let first = c.src_in / c.speed * (SR / PEAK) as f64;
+    let peak = |k: f64| c.moment(k, fps) * (SR / PEAK) as f64;
     let color = theme::TEXT.gamma_multiply(0.5);
     let mut mesh = Mesh::default();
     let (from, to) = (rect.left().max(seen.min), rect.right().min(seen.max));
     let mut x = from;
+    let mut last = peak(((x - rect.left()) / scale) as f64);
     while x < to {
         let k = ((x - rect.left()) / scale) as f64;
         let k2 = k + 1.0 / scale as f64;
-        let (a, b) = if c.reverse { (c.len as f64 - k2, c.len as f64 - k) } else { (k, k2) };
-        let a = (first + a * per_frame).max(0.0) as usize;
-        let b = ((first + b * per_frame).max(0.0) as usize).clamp(a + 1, pcm.peaks.len().max(a + 1));
-        let peak = pcm.peaks.get(a..b).and_then(|s| s.iter().max()).copied().unwrap_or(0);
+        let next = peak(k2);
+        let (a, b) = (last.min(next).max(0.0) as usize, last.max(next).max(0.0) as usize);
+        last = next;
+        let b = b.clamp(a + 1, pcm.peaks.len().max(a + 1));
+        let loud = pcm.peaks.get(a..b).and_then(|s| s.iter().max()).copied().unwrap_or(0);
         // the root lifts quiet sounds, closer to how loud they seem
-        let h = (peak as f32 / 255.0 * c.get(Param::Volume, k) * c.fade(k)).clamp(0.0, 1.0).sqrt() * (rect.height() - 1.0);
+        let h = (loud as f32 / 255.0 * c.get(Param::Volume, k) * c.fade(k)).clamp(0.0, 1.0).sqrt() * (rect.height() - 1.0);
         let n = mesh.vertices.len() as u32;
         mesh.colored_vertex(pos2(x, rect.bottom() - h), color);
         mesh.colored_vertex(pos2(x, rect.bottom()), color);

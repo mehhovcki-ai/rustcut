@@ -108,7 +108,7 @@ fn behind(ed: &Editor, paint: &Painter, rect: Rect) {
         let Some(m) = ed.p.media_of(c) else { continue };
         let Some(Some(s)) = ed.strips.get(&m.path) else { continue };
         let h = (rect.width() / s.aspect).max(rect.height());
-        let secs = c.src_in + ed.p.fps.secs(head - c.start) * c.speed;
+        let secs = c.source_at((head - c.start) as f64, ed.p.fps);
         let paint = paint.with_clip_rect(rect.intersect(paint.clip_rect()));
         paint.image(s.tex.id(), Rect::from_center_size(rect.center(), vec2(h * s.aspect, h)), s.uv(secs), Color32::GRAY);
         return;

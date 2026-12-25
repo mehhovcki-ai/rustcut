@@ -10,6 +10,7 @@ pub mod effects;
 mod picture;
 mod place;
 mod project;
+pub mod ramp;
 pub mod row;
 mod sound;
 mod speed;
@@ -164,7 +165,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         Some(s) => {
             let k = (pic.width() / s.aspect).min(pic.height());
             let at = Rect::from_center_size(pic.center(), vec2(k * s.aspect, k));
-            paint.image(s.tex.id(), at, s.uv(first.src_in), egui::Color32::WHITE);
+            paint.image(s.tex.id(), at, s.uv(first.source_at(0.0, p.fps)), egui::Color32::WHITE);
         }
         None => icons::paint(&paint, pic.center(), sign, 18.0, theme::TEXT, false),
     }

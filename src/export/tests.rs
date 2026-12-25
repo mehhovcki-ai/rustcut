@@ -49,11 +49,8 @@ fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<Pat
     prog.end.lock().unwrap().take().unwrap()
 }
 
-#[test]
-fn every_frame_and_sample_lands_right() {
-    let d = dir("export");
-    let src = d.join("a.mp4");
-    // sound: one beep of 0.1 s at each full second, frame numbers in the picture
+/// one beep of 0.1 s at each full second, frame numbers in the picture
+fn beeps(src: &Path) {
     let mut c = counter("30", 100);
     c.extend(["-f", "lavfi", "-i", "aevalsrc='0.5*sin(6283*t)*lt(mod(t,1),0.1)':d=3.34:s=48000"].map(String::from));
     let at = c.iter().position(|a| a == "-frames:v").unwrap();
@@ -62,7 +59,14 @@ fn every_frame_and_sample_lands_right() {
     c.extend(
         ["-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv420p", "-color_range", "tv", "-c:a", "pcm_s16le", "-f", "mov"].map(String::from),
     );
-    make(&c.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &src);
+    make(&c.iter().map(|s| s.as_str()).collect::<Vec<_>>(), src);
+}
+
+#[test]
+fn every_frame_and_sample_lands_right() {
+    let d = dir("export");
+    let src = d.join("a.mp4");
+    beeps(&src);
 
     let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
     put(&mut p, 0, &src, 0, 20, 50); // beep at source frame 60 -> 10
@@ -433,4 +437,56 @@ fn surround_and_echoes_get_into_the_file() {
     assert_eq!(m.sounds[0].channels, 2);
     assert!((m.dur - 6.5).abs() < 0.05, "2 s of clip and 4.5 s of echo, not {}", m.dur);
     clear(&d);
+}
+
+#[test]
+fn sound_and_picture_stay_together_in_ramps() {
+    let d = dir("rampsync");
+    let src = d.join("a.mp4");
+    beeps(&src);
+    let ready = Ramp::ready();
+    let shape = |name: &str| ready.iter().find(|r| r.0 == name).unwrap().1.clone();
+    for name in ["Montage", "Hero", "Ramp up", "Ramp down", "steady", "keys"] {
+        for (tape, reverse) in [(true, false), (false, false), (false, true)] {
+            let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+            let id = put(&mut p, 0, &src, 0, 90, 5);
+            match name {
+                "steady" => p.set_speed(id, 0.6),
+                _ => {
+                    let part = p.clip(id).unwrap().part(p.fps);
+                    let shape = shape(if name == "keys" { "Hero" } else { name });
+                    p.set_ramp(id, Some(Ramp::new(&shape, part, false)));
+                }
+            }
+            if name == "keys" {
+                p.remap(id);
+            }
+            let c = p.clip_mut(id).unwrap();
+            c.tape = tape;
+            if reverse {
+                c.turn_around();
+            }
+            let c = c.clone();
+            let out = d.join("o.mp4");
+            go(&p, &out, |_| {}).unwrap();
+            let grey = decode(&out, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]);
+            let number = |f: i64| (grey[f.min(c.len - 1) as usize * 86400 + 320 * 90 + 160] as f64 - 16.0) / 2.0;
+            // before the first frame as if it went on
+            let shows = |f: i64| if f < 0 { 2.0 * number(0) - number(-f) } else { number(f) };
+            let pcm: Vec<i16> = bytemuck::pod_collect_to_vec(&decode(&out, &["-f", "s16le", "-ac", "1", "-ar", "48000"]));
+            let loud: Vec<usize> = (0..pcm.len()).filter(|&i| pcm[i].unsigned_abs() > 3000).collect();
+            // where it gets loud after 40 ms of silence
+            let starts = loud.iter().enumerate().filter(|(i, at)| *i == 0 || *at - loud[i - 1] > 1920).map(|(_, at)| *at as f64 / 1600.0);
+            let starts: Vec<f64> = starts.collect();
+            assert_eq!(starts.len(), 3, "{name} tape {tape} reverse {reverse}: {starts:?}");
+            for (n, at) in starts.into_iter().enumerate() {
+                // backwards the end of a beep comes first, it lies in the third frame
+                let beep = if reverse { (3 - n) as f64 * 30.0 + 2.5 } else { (n + 1) as f64 * 30.0 };
+                let (a, b) = (shows(at.floor() as i64 - 1), shows(at.floor() as i64 + 1));
+                let (a, b) = (a.min(b) - 0.6, a.max(b) + 0.6);
+                assert!((a..=b).contains(&beep), "{name} tape {tape} reverse {reverse}: frame {beep} is heard at {at}, seen is {a} to {b}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }

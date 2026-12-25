@@ -1,7 +1,7 @@
-use super::Sel;
 use super::row::{GAP, Num, group, line, number, slider, take};
+use super::{Sel, ramp};
 use crate::model::*;
-use crate::ui::widgets::{icons, math, toggle, under};
+use crate::ui::widgets::{choice, icons, math, toggle, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, DragValue, Rect, Sense, Ui, UiBuilder, vec2};
 
@@ -21,6 +21,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let frozen = sel.clips().all(|c| c.freeze);
     if let Some(moving) = sel.only(|_, c, _| !c.freeze) {
         speed(ed, ui, &moving);
+        ramp::between(ed, ui, &moving);
     }
     if group(ui, "Direction", sel.clips().any(|c| c.reverse)) {
         sel.change(ed, |c| c.reverse = false);
@@ -29,7 +30,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let w = ((rest.width() - GAP) / 2.0).min(116.0);
     let (back, _) = sel.same(|c| c.reverse);
     if toggle(ui, take(&mut rest, w), icons::REWIND, "Reverse", back).on_hover_text("Play it backwards").clicked() {
-        sel.change(ed, |c| c.reverse = !back);
+        sel.change(ed, Clip::turn_around);
     }
     let hint = "Hold the first picture for the whole clip. Shift+F holds the one at the playhead for two seconds instead";
     if toggle(ui, take(&mut rest, w), icons::SNOWFLAKE, "Freeze", frozen).on_hover_text(hint).clicked() {
@@ -38,88 +39,148 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             c.freeze = !frozen;
             // held it can be longer than the file is
             if let Some(m) = p.media_of(c).filter(|_| frozen) {
-                let most = ((m.dur - c.src_in) / c.speed * p.fps.f64()) as i64;
+                let most = (c.run_to(m.dur) * p.fps.f64()) as i64;
                 c.len = c.len.min(most.max(1));
             }
         });
     }
 }
 
+/// one speed, a curve, or keyframes
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Normal,
+    Curve,
+    Keys,
+}
+
+fn way(c: &Clip) -> Way {
+    match () {
+        _ if c.remapped() => Way::Keys,
+        _ if c.ramp.is_some() => Way::Curve,
+        _ => Way::Normal,
+    }
+}
+
 fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let (now, unlike) = sel.same(way);
+    ui.add_space(6.0);
+    let area = line(ui, theme::BAR);
+    let area = area.with_max_x(area.right().min(area.left() + 400.0));
+    let ways = [
+        (Way::Normal, "Normal", "The same speed all the way"),
+        (Way::Curve, "Curve", "The speed changes on the way, with a curve you can bend here or on the clip"),
+        (Way::Keys, "Keyframes", "Keyframes say which moment of the footage is shown when"),
+    ];
+    if let Some(i) = choice(ui, area, &ways.map(|w| (w.1, w.2, w.0 == now && !unlike))) {
+        let to = ways[i].0;
+        if to != now || unlike {
+            let p = ed.edit();
+            for id in &sel.ids {
+                match to {
+                    Way::Normal => p.set_ramp(*id, None),
+                    Way::Curve => p.start_ramp(*id),
+                    Way::Keys => p.remap(*id),
+                }
+            }
+        }
+        return;
+    }
+    if unlike {
+        ui.weak("These clips are not played the same way. Choose one for all of them.");
+        return;
+    }
+    match now {
+        Way::Normal => {}
+        Way::Curve => ramp::show(ed, ui, sel),
+        Way::Keys => {
+            ui.add_space(4.0);
+            ui.weak("Change \"Source time\" in the keyframes panel: a rising line plays, a flat one holds the picture, a falling one plays backwards.");
+            if ui.button("Show the keyframes").clicked() {
+                ed.show_keys = true;
+            }
+            pitch(ed, ui, sel);
+            return;
+        }
+    }
+    let curve = now == Way::Curve;
     let fps = sel.p.fps;
     let (speed, mixed) = sel.same(|c| c.speed);
     let (len, other) = sel.same(|c| c.len);
     let mut new: Option<Box<dyn Fn(&Clip) -> f64>> = None;
     let (tape, unclear) = sel.same(|c| c.tape);
     let mut along = None;
-    if group(ui, "Speed", mixed || unclear || speed != 1.0 || tape) {
+    if !curve && group(ui, "Speed", mixed || unclear || speed != 1.0 || tape) {
         new = Some(Box::new(|_| 1.0));
         along = Some(false);
     }
-    let area = line(ui, 34.0);
-    let w = (area.width().min(400.0) + GAP) / QUICK.len() as f32;
-    for (i, v) in QUICK.into_iter().enumerate() {
-        let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - GAP, area.height()));
-        let r = ui.interact(rect, ui.scope_id().with(("speed", i)), Sense::click());
-        let (name, on) = (format!("{v}x"), !mixed && v == speed);
-        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
-        under(ui.painter(), rect, &r, on, theme::RAISED);
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
-        if r.clicked() {
-            new = Some(Box::new(move |_| v));
-        }
-    }
-    // always in the same three places, also while there is no pitch to talk about
-    let mut rest = line(ui, theme::BAR);
-    let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
-    // the reverb and the bass that belong to a style, on the clips that sound
-    let echo = tape && sel.clips().any(|c| style(c).is_some());
     let mut soft = None;
-    for (name, v, hint) in STYLES {
-        let rect = take(&mut rest, w);
+    if curve {
+        pitch(ed, ui, sel);
+    } else {
+        let area = line(ui, 34.0);
+        let w = (area.width().min(400.0) + GAP) / QUICK.len() as f32;
+        for (i, v) in QUICK.into_iter().enumerate() {
+            let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - GAP, area.height()));
+            let r = ui.interact(rect, ui.scope_id().with(("speed", i)), Sense::click());
+            let (name, on) = (format!("{v}x"), !mixed && v == speed);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
+            under(ui.painter(), rect, &r, on, theme::RAISED);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
+            if r.clicked() {
+                new = Some(Box::new(move |_| v));
+            }
+        }
+        // always in the same three places, also while there is no pitch to talk about
+        let mut rest = line(ui, theme::BAR);
+        let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
+        // the reverb and the bass that belong to a style, on the clips that sound
+        let echo = tape && sel.clips().any(|c| style(c).is_some());
+        for (name, v, hint) in STYLES {
+            let rect = take(&mut rest, w);
+            let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+            let on = tape && !unclear && !mixed && v == speed && !echo;
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+            under(ui.painter(), rect, &r, on, theme::RAISED);
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
+            if r.on_hover_text(hint).clicked() {
+                new = Some(Box::new(move |_| v));
+                along = Some(true);
+                soft = echo.then_some(false);
+            }
+        }
+        if speed != 1.0 || mixed {
+            pitch_toggle(ed, ui, sel, take(&mut rest, w));
+        }
+        let mut row = line(ui, theme::BAR);
+        let name = "Slowed + reverb";
+        let rect = take(&mut row, 2.0 * w + GAP);
         let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-        let on = tape && !unclear && !mixed && v == speed && !echo;
+        let on = echo && !unclear && !mixed && speed == STYLES[0].1;
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
         under(ui.painter(), rect, &r, on, theme::RAISED);
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
-        if r.on_hover_text(hint).clicked() {
+        if r.on_hover_text("Slowed, with more bass and a soft reverb that rings on after the end").clicked() {
+            new = Some(Box::new(|_| STYLES[0].1));
+            (along, soft) = (Some(true), Some(true));
+        }
+        if echo {
+            reverb(ed, ui, sel);
+        }
+        let mut rest = line(ui, theme::ROW);
+        let n = Num { min: 0.1, max: 100.0, slide: (0.1, 100.0), log: true, step: 0.01, decimals: 2, unit: "x" };
+        let wide = (rest.width() - 60.0 - GAP).min(232.0);
+        let slid = slider(ui, take(&mut rest, wide), speed, &n);
+        if let Some(v) = number(ui, take(&mut rest, 60.0), "", (speed, mixed), &n).or(slid) {
             new = Some(Box::new(move |_| v));
-            along = Some(true);
-            soft = echo.then_some(false);
         }
-    }
-    if speed != 1.0 || mixed {
-        let word = if w > 100.0 { "Pitch follows" } else { "Pitch" };
-        let hint = "On: the pitch goes up and down with the speed, like a tape. Off: voices keep their pitch";
-        if toggle(ui, take(&mut rest, w), icons::WAVEFORM, word, tape && !unclear).on_hover_text(hint).clicked() {
-            along = Some(!tape || unclear);
-        }
-    }
-    let mut row = line(ui, theme::BAR);
-    let name = "Slowed + reverb";
-    let rect = take(&mut row, 2.0 * w + GAP);
-    let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-    let on = echo && !unclear && !mixed && speed == STYLES[0].1;
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-    under(ui.painter(), rect, &r, on, theme::RAISED);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
-    if r.on_hover_text("Slowed, with more bass and a soft reverb that rings on after the end").clicked() {
-        new = Some(Box::new(|_| STYLES[0].1));
-        (along, soft) = (Some(true), Some(true));
-    }
-    if echo {
-        reverb(ed, ui, sel);
-    }
-    let mut rest = line(ui, theme::ROW);
-    let n = Num { min: 0.1, max: 100.0, slide: (0.1, 100.0), log: true, step: 0.01, decimals: 2, unit: "x" };
-    let wide = (rest.width() - 60.0 - GAP).min(232.0);
-    let slid = slider(ui, take(&mut rest, wide), speed, &n);
-    if let Some(v) = number(ui, take(&mut rest, 60.0), "", (speed, mixed), &n).or(slid) {
-        new = Some(Box::new(move |_| v));
     }
 
     group(ui, "Length", false);
-    let before = fps.secs((len as f64 * speed).round() as i64);
+    let (before, _) = sel.same(|c| {
+        let part = c.part(fps);
+        ((part.1 - part.0) * 100.0).round() / 100.0
+    });
     let after = fps.secs(len);
     for (name, secs, field) in [("Before", before, false), ("Now", after, true)] {
         let mut rest = line(ui, theme::ROW);
@@ -139,7 +200,7 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     if let Some(new) = new {
         // from the start of the drag, or lengths rounded on the way would add up
-        let to: Vec<(Id, f64)> = sel.clips().map(|c| (c.id, new(c).clamp(0.1, 100.0))).collect();
+        let to: Vec<(Id, f64)> = sel.clips().map(|c| (c.id, new(c))).collect();
         ed.redo_drag(|p| to.iter().for_each(|(id, v)| p.set_speed(*id, *v)));
     }
     if let Some(on) = along {
@@ -154,6 +215,22 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 slowed().into_iter().for_each(|e| _ = c.add_sound_effect(e));
             }
         });
+    }
+}
+
+/// whether voices keep their pitch
+fn pitch(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let mut rest = line(ui, theme::BAR);
+    pitch_toggle(ed, ui, sel, take(&mut rest, 116.0));
+}
+
+fn pitch_toggle(ed: &mut Editor, ui: &mut Ui, sel: &Sel, rect: Rect) {
+    let (tape, unclear) = sel.same(|c| c.tape);
+    let word = if rect.width() > 100.0 { "Pitch follows" } else { "Pitch" };
+    let hint = "On: the pitch goes up and down with the speed, like a tape. Off: voices keep their pitch";
+    if toggle(ui, rect, icons::WAVEFORM, word, tape && !unclear).on_hover_text(hint).clicked() {
+        let to = !tape || unclear;
+        sel.change(ed, |c| c.tape = to);
     }
 }
 

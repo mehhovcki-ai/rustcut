@@ -51,8 +51,8 @@ pub(super) fn bands(s: &[[i16; 2]]) -> Bands {
     })
 }
 
-/// a clip that sounds at a moment: the sound, the sample in it, how loud
-type Source = (Arc<Pcm>, i64, f32);
+/// a clip that sounds at a moment: the sound, the sample in it, how loud, and how many times higher than in the file
+type Source = (Arc<Pcm>, i64, f32, f32);
 
 /// a sound is not decoded or looked through yet
 pub struct Wait;
@@ -99,10 +99,15 @@ impl Bank {
                 break;
             }
             let mut sum = [0f32; BANDS];
-            for (pcm, at, gain) in self.heard(p, what, t, wait)? {
+            for (pcm, at, gain, high) in self.heard(p, what, t, wait)? {
                 let bands = pcm.bands(wait).ok_or(Wait)?;
+                // on a tape that runs faster every tone moves up some bands
+                let up = (high.ln() / (Tones::HIGHEST / Tones::LOWEST).ln() * BANDS as f32).round() as i32;
                 let Some(v) = usize::try_from(at / HOP).ok().and_then(|k| bands.get(k)) else { continue };
-                sum.iter_mut().zip(v).for_each(|(s, v)| *s += POWER[*v as usize] * gain * gain);
+                for (b, s) in sum.iter_mut().enumerate() {
+                    let v = usize::try_from(b as i32 - up).ok().and_then(|b| v.get(b));
+                    *s += v.map_or(0.0, |v| POWER[*v as usize] * gain * gain);
+                }
             }
             for (o, x) in out.iter_mut().zip(power(sum)) {
                 let db = 10.0 * x.max(1e-12).log10();
@@ -116,8 +121,8 @@ impl Bank {
     pub fn wave(&self, p: &Project, what: Hear, t: f64, secs: f32, n: usize, wait: bool) -> Result<Vec<f32>, Wait> {
         let mut out = vec![0f32; n];
         let step = secs * SR as f32 / n as f32;
-        for (pcm, at, gain) in self.heard(p, what, t, wait)? {
-            let s = pcm.samples();
+        for (pcm, at, gain, high) in self.heard(p, what, t, wait)? {
+            let (s, step) = (pcm.samples(), step * high);
             for (i, o) in out.iter_mut().enumerate() {
                 // the mean of what one point stands for, single samples would flicker
                 let from = at + ((i as f32 - n as f32 / 2.0) * step) as i64;
@@ -153,7 +158,11 @@ impl Bank {
                 };
                 let Some(m) = p.media_of(c).filter(|m| m.audio && !c.freeze) else { continue };
                 match self.sound(m, c, wait) {
-                    Some(pcm) => out.push((pcm, c.sample_at(t - c.start as f64, p.fps), gain)),
+                    Some(pcm) => {
+                        let t = t - c.start as f64;
+                        let high = if c.pitch() == Pitch::Along { c.rate(t, p.fps).abs().clamp(0.01, 100.0) } else { 1.0 };
+                        out.push((pcm, c.sample_at(t, p.fps), gain, high as f32))
+                    }
                     None if self.error(m, Heard::by(c)).is_some() => {}
                     None => return Err(Wait),
                 }

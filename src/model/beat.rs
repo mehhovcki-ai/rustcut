@@ -52,27 +52,28 @@ impl Beats {
     pub fn shift(&mut self) {
         self.at = self.at.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
     }
-    /// The numbers of every `n`th beat, counted from the start of a bar.
-    fn each(&self, n: usize) -> impl Iterator<Item = usize> {
+    /// is this one of every `n`, counted from the start of a bar
+    fn nth(&self, i: usize, n: usize) -> bool {
         let n = n.max(1);
-        (self.first as usize % n..self.at.len()).step_by(n)
+        i % n == self.first as usize % n
     }
 }
 
 impl Project {
     /// Frames on the timeline where the music of a clip beats, and whether a bar starts there.
     pub fn beats<'a>(&'a self, c: &'a Clip) -> impl Iterator<Item = (i64, bool)> + 'a {
-        let beats = self.media_of(c).filter(|_| !c.freeze).map(|m| &m.beats);
-        beats.into_iter().flat_map(move |b| (0..b.at.len()).filter_map(move |i| Some((self.beat(c, b.at[i])?, b.down(i)))))
+        self.media_of(c).into_iter().flat_map(move |m| self.numbered(c, &m.beats).map(|(i, f)| (f, m.beats.down(i))))
     }
 
-    /// where a second of the file shows up on the timeline
-    fn beat(&self, c: &Clip, t: f64) -> Option<i64> {
-        let k = (t - c.src_in) / c.speed * self.fps.f64();
-        let k = if c.reverse { c.len as f64 - k } else { k };
+    /// the same with the number of each beat
+    fn numbered(&self, c: &Clip, b: &Beats) -> impl Iterator<Item = (usize, i64)> + use<> {
+        let (start, len) = (c.start, c.len);
         // rounding must not put it on the end, that belongs to the next clip
-        let k = k.round() as i64;
-        (0 <= k && k < c.len).then_some(c.start + k)
+        c.when(&b.at, self.fps)
+            .into_iter()
+            .map(|(i, k)| (i, k.round() as i64))
+            .filter(move |k| (0..len).contains(&k.1))
+            .map(move |(i, k)| (i, start + k))
     }
 
     /// the clips whose beats count: those among `ids`, or else everything that is heard
@@ -85,7 +86,9 @@ impl Project {
 
     /// every `n`th beat on the timeline
     pub fn beat_frames(&self, ids: &BTreeSet<Id>, n: usize) -> BTreeSet<i64> {
-        let of = |c| self.media_of(c).into_iter().flat_map(move |m| m.beats.each(n).filter_map(move |i| self.beat(c, m.beats.at[i])));
+        let of = |c| {
+            self.media_of(c).into_iter().flat_map(move |m| self.numbered(c, &m.beats).filter(move |b| m.beats.nth(b.0, n)).map(|b| b.1))
+        };
         self.music(ids).into_iter().flat_map(of).collect()
     }
 

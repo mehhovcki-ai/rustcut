@@ -30,7 +30,7 @@ impl Project {
             return;
         }
         let c = &mut self.tracks[t].clips[i];
-        c.src_in = (c.src_in + new.at - now.at).max(0.0);
+        c.move_source((new.at - now.at).max(-c.src_in));
         c.kind = Kind::Media(new.media);
     }
 
@@ -62,7 +62,7 @@ impl Project {
             if let Some(i) = on.at(start) {
                 let c = &on.clips[i];
                 let room = on.clips.get(i + 1).map_or(FAR, |n| n.start);
-                if !c.takes.is_empty() && c.speed == 1.0 && !c.reverse && !c.freeze && end <= room.max(c.end()) {
+                if !c.takes.is_empty() && c.pitch() == Pitch::Plain && !c.reverse && !c.freeze && end <= room.max(c.end()) {
                     let mut id = c.id;
                     id = self.cut(id, start).unwrap_or(id);
                     if punch {

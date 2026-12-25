@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(42);
+    let what = d.below(46);
     let few = d.small();
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
     let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
@@ -145,12 +145,19 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             let from = d.below(300) as f64 / 100.0;
             _ = p.add_take(d.pick(&t), sounds[0], from, (at.max(0), 1 + d.below(300) as i64), d.yes());
         }
+        38 => {
+            let ready = Ramp::ready();
+            let part = p.clip(id).map_or((0.0, 1.0), |c| c.part(p.fps));
+            p.set_ramp(id, d.yes().then(|| Ramp::new(&ready[d.below(ready.len())].1, part, d.yes())));
+        }
+        39 => p.start_ramp(id),
+        40 => p.remap(id),
         36 => p.choose_take(id, d.below(4)),
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
                 match d.below(6) {
-                    0 => c.reverse = !c.reverse,
+                    0 => c.turn_around(),
                     1 => c.flip(d.yes()),
                     2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
@@ -188,10 +195,24 @@ pub fn sound(p: &Project) -> Result<(), String> {
             }
             // A cut can land between two frames of the source, and changing the frame rate rounds lengths.
             // The last picture stays for that moment.
-            let last = c.src_in + p.fps.secs(c.len - 1) * c.speed;
+            let last = p.fps.secs(c.len - 1);
+            // A speed curve that keeps the length may run past the end.
             // Takes of one moment have different lengths, a short one is silent at the end.
-            if !m.still && !c.freeze && c.takes.is_empty() && c.len > 1 && last > m.dur + p.fps.secs(3) * c.speed + 0.001 {
-                return Err(format!("{here}: shows {:.3} to {last:.3} of {:.3} s at {}x", c.src_in, m.dur, c.speed));
+            let keeps = c.ramp.as_ref().is_some_and(|r| r.keep);
+            if !m.still
+                && !c.freeze
+                && !keeps
+                && !c.remapped()
+                && c.takes.is_empty()
+                && c.len > 1
+                && last > c.run_to(m.dur) + p.fps.secs(3) + 1e-6
+            {
+                return Err(format!(
+                    "{here}: {last:.3} s long, its file has {:.3} s from {:.3} on at {}x",
+                    c.run_to(m.dur),
+                    c.src_in,
+                    c.speed
+                ));
             }
         }
     }

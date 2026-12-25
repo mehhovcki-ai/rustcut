@@ -123,6 +123,8 @@ pub struct Editor {
     pub focus_text: bool,
     /// The edges of the selected clip crop it in the player, without holding Alt. Width by height when it has to keep a shape.
     pub cropping: bool,
+    /// somebody wants to see the keyframes panel
+    pub show_keys: bool,
     pub crop_shape: Option<f32>,
     /// the file the Source panel shows
     pub source: Option<Id>,
@@ -215,6 +217,7 @@ impl Editor {
             skim: None,
             focus_text: false,
             cropping: false,
+            show_keys: false,
             crop_shape: None,
             source: None,
             lit: None,

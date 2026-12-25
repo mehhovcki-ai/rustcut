@@ -635,7 +635,7 @@ pub fn takes(ed: &mut Editor, ui: &mut Ui, c: &Clip) {
         let wave = Rect::from_min_max(rect.min + vec2(66.0, 3.0), pos2(bin.left() - 4.0, rect.bottom() - 3.0));
         let mut own = c.clone();
         own.kind = Kind::Media(t.media);
-        own.src_in = now.map_or(c.src_in, |n| c.src_in + t.at - c.takes[n].at).max(0.0);
+        own.move_source(now.map_or(0.0, |n| t.at - c.takes[n].at).max(-c.src_in));
         if let Some(pcm) = ed.bank.sound(&m, &own, false) {
             crate::ui::timeline::wave(ui.painter(), &own, &pcm, wave, wave.x_range(), wave.width() / own.len as f32, ed.p.fps);
         } else {

@@ -12,6 +12,9 @@ pub struct Project {
     /// clips on other tracks follow the main clip they sit on
     #[serde(default = "yes")]
     pub linked: bool,
+    /// motion blur of all clips that do not say otherwise, in degrees of a shutter
+    #[serde(default)]
+    pub shutter: f32,
     pub next_id: Id,
     pub range: Option<(i64, i64)>,
     pub markers: Vec<Marker>,
@@ -36,6 +39,7 @@ impl Default for Project {
             fps: Fps { num: 30, den: 1 },
             magnetic: true,
             linked: true,
+            shutter: 0.0,
             next_id: 1,
             range: None,
             markers: vec![],
@@ -102,11 +106,6 @@ impl Project {
         self.find(id).filter(|&(t, _)| !self.tracks[t].lock)
     }
 
-    /// seconds of the file from where a clip starts in it, None for what has no end
-    pub(super) fn left(&self, c: &Clip) -> Option<f64> {
-        self.media_of(c).filter(|m| !m.still && !c.freeze).map(|m| (m.dur - c.src_in).max(0.0))
-    }
-
     pub fn set_fps(&mut self, fps: Fps) {
         let r = fps.f64() / self.fps.f64();
         let f = |t: i64| (t as f64 * r).round() as i64;
@@ -140,10 +139,14 @@ impl Project {
         // picture stays for them, but one frame of a very fast clip becomes many.
         self.fps = fps;
         for (t, i) in (0..self.tracks.len()).flat_map(|t| (0..self.tracks[t].clips.len()).map(move |i| (t, i))).collect::<Vec<_>>() {
-            let Some(left) = self.left(&self.tracks[t].clips[i]) else { continue };
+            let most = self.longest(&self.tracks[t].clips[i]);
             let c = &mut self.tracks[t].clips[i];
-            c.src_in = c.src_in.min(c.src_in + left - fps.secs(c.len) * c.speed).max(0.0);
-            c.len = c.len.min(((left / c.speed * fps.f64()).ceil() as i64 + 2).max(1));
+            if c.len > most && c.ramp.is_none() {
+                c.src_in = (c.src_in - fps.secs(c.len - most) * c.speed).max(0.0);
+            }
+            let most = self.longest(&self.tracks[t].clips[i]);
+            let c = &mut self.tracks[t].clips[i];
+            c.len = c.len.min(most.saturating_add(2));
         }
         self.markers.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
         self.range = self.range.map(|(a, b)| (f(a), f(b)));

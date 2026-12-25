@@ -32,14 +32,19 @@ impl Project {
             if c.sound as usize >= m.sounds.len() {
                 (c.sound, c.side) = (0, Channel::Both);
             }
+            if !same_part {
+                c.move_source(-c.src_in);
+            }
             if m.still {
-                (c.src_in, c.speed, c.reverse, c.freeze) = (0.0, 1.0, false, false);
+                (c.src_in, c.speed, c.reverse, c.freeze, c.ramp) = (0.0, 1.0, false, false, None);
+                c.params.remove(&Param::Time);
                 continue;
             }
-            let need = if c.freeze { fps.secs(1) } else { fps.secs(c.len) * c.speed };
-            c.src_in = if same_part { c.src_in.min(m.dur - need).max(0.0) } else { 0.0 };
-            let fits = ((m.dur - c.src_in) / c.speed * fps.f64() + 0.01).floor() as i64;
-            if !c.freeze && fits < c.len {
+            // the same part can be past the end of the new file, then it shows what comes before that
+            let over = if c.remapped() { 0.0 } else { c.part(fps).1.max(c.src_in + fps.secs(1)) - m.dur };
+            c.move_source(-over.clamp(0.0, c.src_in));
+            let fits = if c.freeze || c.remapped() { c.len } else { (c.run_to(m.dur) * fps.f64() + 0.01).floor() as i64 };
+            if fits < c.len {
                 c.len = fits.max(1);
                 c.fade_in = c.fade_in.min(c.len);
                 c.fade_out = c.fade_out.min(c.len - c.fade_in);

@@ -101,8 +101,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         );
     };
     let m = ed.p.media_of(&c).unwrap().clone();
-    let len = ed.p.fps.secs(c.len) * c.speed;
-    let own = (c.src_in, (c.src_in + len).min(m.dur.max(c.src_in + 0.01)));
+    let part = c.part(ed.p.fps);
+    let own = (part.0, part.1.min(m.dur).max(part.0 + 0.01));
     if ed.spectrum.clip != Some(c.id) {
         let s = &mut ed.spectrum;
         if s.db == 0.0 {
@@ -117,9 +117,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if area.height() < 40.0 || area.width() < 60.0 {
         return;
     }
-    // seconds of the file, so always at normal speed
-    let plain = Clip { speed: 1.0, tape: false, ..c.clone() };
-    let pcm = ed.bank.sound(&m, &plain, false);
+    let pcm = ed.bank.sound(&m, &c, false);
     let r = ui.interact(area, ui.scope_id().with("tones"), Sense::click_and_drag());
     navigate(ed, ui, &r, area, own);
     let map = Map { rect: area, look: ed.spectrum.look };
@@ -128,7 +126,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     scales(ui, map);
 
     // the playhead, and a click under the picture moves it
-    let head = c.sample_at((ed.head() - c.start) as f64, ed.p.fps) as f64 / SR as f64 * c.speed;
+    let head = c.moment((ed.head() - c.start) as f64, ed.p.fps);
     let clip = ui.painter().with_clip_rect(area.with_max_y(all.bottom()));
     if (c.start..c.end()).contains(&ed.head()) {
         clip.vline(map.x(head), area.top()..=all.bottom(), Stroke::new(1.5, theme::accent()));
@@ -136,8 +134,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let bar = Rect::from_min_max(area.left_bottom(), pos2(area.right(), all.bottom()));
     let bar = ui.interact(bar, ui.scope_id().with("time"), Sense::click_and_drag());
     if let Some(p) = bar.interact_pointer_pos() {
-        let k = (map.t(p.x) - c.src_in) / c.speed * ed.p.fps.f64();
-        let k = if c.reverse { c.len as f64 - k } else { k };
+        // with keyframes a moment can come several times, then the one closest to the playhead
+        let (t, now) = (map.t(p.x).clamp(own.0, own.1), (ed.head() - c.start) as f64);
+        let all = c.when(&[t], ed.p.fps).into_iter().map(|w| w.1);
+        let Some(k) = all.min_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs())) else { return };
         let to = c.start + (k.round() as i64).clamp(0, c.len - 1);
         if to != ed.head() {
             ed.seek(to);

@@ -16,7 +16,8 @@ impl Project {
         let (mut at, mut start, mut new) = (0.0, c.start, vec![]);
         for (k, p) in pieces.iter().enumerate() {
             let end = c.start + ((at + (p[1] - p[0]) / speed) * fps).round() as i64;
-            let mut x = Clip { speed, start, len: (end - start).max(1), group: Some(group), ..c.clone() };
+            let mut x = Clip { speed, start, len: (end - start).max(1), group: Some(group), ramp: None, ..c.clone() };
+            x.params.remove(&Param::Time);
             // frames are coarser than beats: start inside of the piece exactly where the frame does
             x.src_in = (p[0] + ((start - c.start) as f64 / fps - at) * speed).max(0.0);
             // keyframes were for another order of things

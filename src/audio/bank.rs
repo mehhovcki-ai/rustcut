@@ -1,17 +1,15 @@
 use crate::audio::*;
 use crate::model::*;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-/// which sound of a file, and how it is played
+/// Which sound of a file, and what is done to it before anything plays it. The speed is not: the mixer does that.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Heard {
     pub(super) sound: u8,
-    pub(super) speed: u64,
-    pub(super) tape: bool,
     /// with all channels of the file, not put together for two speakers
     pub(super) wide: bool,
     /// `Clip::repairs_key`
@@ -21,10 +19,10 @@ pub struct Heard {
 impl Heard {
     /// the first sound track as it is
     pub fn plain() -> Heard {
-        Heard { sound: 0, speed: 1f64.to_bits(), tape: false, wide: false, repairs: 0 }
+        Heard { sound: 0, wide: false, repairs: 0 }
     }
     pub fn by(c: &Clip) -> Heard {
-        Heard { sound: c.sound, speed: c.speed.to_bits(), tape: c.tape && c.speed != 1.0, wide: false, repairs: c.repairs_key() }
+        Heard { sound: c.sound, wide: false, repairs: c.repairs_key() }
     }
     /// as the mixer needs it for this project
     /// ponytail: a repaired surround sound is heard in stereo, let `patch` go through all channels if anybody needs more
@@ -37,7 +35,7 @@ impl Heard {
 type Key = (PathBuf, Heard);
 type Slots = HashMap<Key, Option<Result<Arc<Pcm>, String>>>;
 
-/// decoded sounds by file and way of playing it, made in the background
+/// decoded sounds by file and what was done to them, made in the background
 #[derive(Clone, Default)]
 pub struct Bank(Arc<(Mutex<Slots>, Condvar)>);
 
@@ -47,7 +45,7 @@ impl Bank {
         self.start(m, Heard { repairs: 0, ..how }, &[])
     }
 
-    /// The sound a clip plays, at its speed and with its repairs. With `wait` only a failed one is None.
+    /// The sound a clip plays, with its repairs, at the speed of the file. With `wait` only a failed one is None.
     pub fn sound(&self, m: &Media, c: &Clip, wait: bool) -> Option<Arc<Pcm>> {
         let got = self.start(m, Heard::by(c), &c.repairs);
         if !wait || got.is_some() {

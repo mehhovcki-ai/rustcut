@@ -163,6 +163,18 @@ impl Ease {
         }
     }
 
+    /// the same way walked backwards
+    pub(super) fn mirrored(self) -> Ease {
+        match self {
+            Ease::In => Ease::Out,
+            Ease::Out => Ease::In,
+            Ease::Curve(c, Dir::In) => Ease::Curve(c, Dir::Out),
+            Ease::Curve(c, Dir::Out) => Ease::Curve(c, Dir::In),
+            Ease::Bezier(x1, y1, x2, y2) => Ease::Bezier(1.0 - x2, 1.0 - y2, 1.0 - x1, 1.0 - y1),
+            e => e, // hold, steps and springs have no mirror image, they start over from the other side
+        }
+    }
+
     /// speed at the end, 1 is the speed of a straight line
     pub(super) fn end_speed(self) -> f32 {
         const H: f32 = 1e-3;

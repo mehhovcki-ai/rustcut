@@ -135,26 +135,10 @@ fn painting_repairs_the_sound() {
     assert!(tone(&after.samples()[480_000..528_000], 50.0) < 0.003);
     near(rms(&after.samples()[480_000..528_000].iter().map(|v| v.map(|v| v as f32 / 32768.0)).collect::<Vec<_>>())[0], 0.0058, 0.001);
     // and at another speed the repair is still there
-    s.p.clip_mut(id).unwrap().speed = 2.0;
-    let fast = sound(&s);
-    assert_eq!(fast.samples().len() / 4800, 100);
-    assert!(tone(&fast.samples()[240_000..264_000], 50.0) < 0.01);
-}
-
-#[test]
-fn a_tiny_speed_change_is_exact() {
-    let mut s = Studio::new("drift");
-    let m = s.media(20.0, |i| if i as i64 % 48000 == 24000 { 0.9 } else { 0.0 });
-    let id = s.clip(0, m, 0, 90, 0).id;
-    s.p.clip_mut(id).unwrap().speed = 1.0001;
-    let c = s.p.clip(id).unwrap();
-    let pcm = s.bank.sound(s.p.media_of(c).unwrap(), c, true).unwrap();
-    let v = pcm.samples();
-    for k in [0, 10, 19] {
-        let at = ((k * 48000 + 24000) as f64 / 1.0001).round() as usize;
-        let top = (at - 200..at + 200).max_by_key(|i| v[*i][0].unsigned_abs()).unwrap();
-        assert!(top.abs_diff(at) <= 1, "click {k} at {top} instead of {at}");
-    }
+    let c = s.p.clip_mut(id).unwrap();
+    (c.speed, c.len) = (2.0, 300);
+    let fast: Vec<[i16; 2]> = s.mix(5 * SR, 24000, 1024).iter().map(|v| v.map(|v| (v * 32768.0) as i16)).collect();
+    assert!(tone(&fast, 50.0) < 0.01);
 }
 
 /// A computed song: drums, bass and chords. `beat(t)` counts beats, `bar` of them in a bar, `swing` is where

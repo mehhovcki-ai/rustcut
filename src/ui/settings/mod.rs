@@ -73,6 +73,8 @@ pub struct Settings {
     pub record: record::Choice,
     pub tools: Tools,
     pub export_presets: BTreeMap<String, export::Choice>,
+    /// speed curves the user saved
+    pub curves: BTreeMap<String, crate::model::Bend>,
     /// written by a newer rustcut, kept for it
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -100,6 +102,7 @@ impl Default for Settings {
             record: Default::default(),
             tools: Default::default(),
             export_presets: BTreeMap::new(),
+            curves: BTreeMap::new(),
             other: Map::new(),
         }
     }

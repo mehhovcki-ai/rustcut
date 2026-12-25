@@ -23,6 +23,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         ui.add_space(4.0);
         markers(ed, ui);
     });
+    fold(ui, "Motion blur", "project motion blur", |ui| {
+        ui.weak("For everything that moves by keyframes or animations. A clip can have its own.");
+        if let Some(v) = super::ramp::amount(ui, (ed.p.shutter as f64, false)) {
+            ed.edit().shutter = v as f32;
+        }
+    });
     if new != old {
         let p = ed.edit();
         (p.w, p.h) = new;

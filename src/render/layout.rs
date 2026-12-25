@@ -19,6 +19,12 @@ pub struct Uniform {
 }
 
 impl Uniform {
+    /// a finished picture that covers the canvas
+    pub(super) fn sheet((w, h): (f32, f32)) -> Uniform {
+        let all = [0.0, 0.0, w, h];
+        Uniform { ax: [w, 0.0, 0.0, h], origin: all, window: all, more: [1.0, 2.0, 0.0, 0.0], texel: [w, h, 1.0, 0.0], ..Uniform::PLAIN }
+    }
+
     const PLAIN: Uniform = Uniform {
         ax: [0.0; 4],
         origin: [0.0; 4],
@@ -263,12 +269,24 @@ pub struct Sheet {
     pub size: (u32, u32),
     /// the picture, or its letters
     pub parts: Vec<Uniform>,
-    /// what is left to draw on the canvas: the whole texture
-    pub placed: Uniform,
+    /// how much of the picture the texture covers, l t r b, and how to look at it
+    part: [f32; 4],
+    kind: f32,
     pub rect: [f32; 4],
     pub all: [f32; 4],
     /// pixels in one canvas height
     pub unit: f32,
+}
+
+impl Sheet {
+    /// What is left to draw on the canvas: the whole texture, where the clip would be without effects.
+    pub fn place(&self, u: &Uniform) -> Uniform {
+        let mut placed = u.part(self.part);
+        placed.more = [u.more[0], self.kind, 0.0, 0.0];
+        placed.texel = [self.size.0 as f32, self.size.1 as f32, 1.0, 0.0];
+        placed.texel[2] = placed.shrink();
+        placed
+    }
 }
 
 /// `u` is where the clip would be without effects, `room` the space effects need around it in canvas heights.
@@ -318,14 +336,11 @@ pub fn sheet(
         p.texel[2] = p.shrink();
     }
     let uv = |x: f32, i: usize| (x * px[i] + at[i]) / size[i];
-    let mut placed = u.part([0, 1, 2, 3].map(|i| (if i < 2 { 0.0 } else { size[i % 2] } - at[i % 2]) / px[i % 2]));
-    placed.more = [u.more[0], if solid { 3.0 } else { 2.0 }, 0.0, 0.0];
-    placed.texel = [size[0], size[1], 1.0, 0.0];
-    placed.texel[2] = placed.shrink();
     Some(Sheet {
         size: (size[0] as u32, size[1] as u32),
         parts,
-        placed,
+        part: [0, 1, 2, 3].map(|i| (if i < 2 { 0.0 } else { size[i % 2] } - at[i % 2]) / px[i % 2]),
+        kind: if solid { 3.0 } else { 2.0 },
         rect: [uv(l, 0), uv(t, 1), uv(r, 0), uv(b, 1)],
         all: [uv(0.0, 0), uv(0.0, 1), uv(1.0, 0), uv(1.0, 1)],
         unit,
@@ -343,6 +358,58 @@ pub(super) fn detail(c: &Clip) -> f32 {
     let top = c.anim_at(Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max));
     2f32.powf(top.max(0.05).log2().ceil())
 }
+
+/// What a clip shows at a moment: which decoder, and which of its pictures.
+pub struct Picked {
+    pub spec: Spec,
+    pub k: i64,
+    /// pictures the decoder goes on by for one on the timeline, in the next moment
+    pub rate: f64,
+    /// How far the moment is from picture `k` on the way to the one behind it in the source, and the number of that.
+    pub mix: Option<(f32, i64)>,
+}
+
+/// Clips with a steady speed get a decoder that puts out exactly their frames. When the speed changes, or pictures
+/// between the frames are wanted, it puts out every frame of the source and the right one is picked here.
+pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Picked {
+    let s = spec(p, c, m, canvas);
+    if m.still || c.freeze || !(c.bent() || c.between != Between::Repeat) {
+        return Picked { spec: s, k, rate: 1.0, mix: None };
+    }
+    let near = Fps::nearest(m.fps);
+    let fps = if (m.fps / near.f64() - 1.0).abs() < 0.002 {
+        near
+    } else {
+        // Such a rate often is the average of one that changes. Smaller steps lose nothing, but neighbours would be the same picture.
+        let own = m.fps.clamp(1.0, 1000.0);
+        let times = if c.between == Between::Repeat { (120.0 / own).ceil() } else { 1.0 };
+        Fps { num: (own * times * 1000.0).round() as u32, den: 1000 }
+    };
+    let (now, next) = (c.source_at(k as f64, p.fps), c.source_at(k as f64 + 1.0, p.fps));
+    // a frame counts one millisecond early, as in `Spec`
+    let n = ((now + 0.001) * fps.f64()).floor().max(0.0);
+    let back = next < now;
+    let number = |n: i64| if back { FAR - 1 - n } else { n };
+    let rate = (next - now).abs() * fps.f64();
+    let x = (now * fps.f64() - n) as f32;
+    // faster than every second frame nobody sees what is in between, and a held picture should be a real one
+    let smooth = c.between != Between::Repeat && rate > 0.0 && rate < 2.0;
+    // as good as there
+    let (n, x) = if smooth && x >= 0.98 { (n + 1.0, 0.0) } else { (n, x) };
+    let mix = smooth && x > 0.02;
+    // about as long as it takes to start a decoder
+    let soon = p.fps.f64() * 0.3;
+    let ahead = (c.source_at(k as f64 + soon, p.fps) - now).abs() * fps.f64() / soon;
+    Picked {
+        spec: Spec { src_in: 0.0, speed: 1.0, fps, reverse: back.then_some(FAR), ..s },
+        k: number(n as i64),
+        rate: ahead,
+        mix: mix.then_some((x, number(n as i64 + 1))),
+    }
+}
+
+/// more frames than any file has, backwards they are counted down from here
+const FAR: i64 = 1 << 40;
 
 pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32)) -> Spec {
     let (fw, fh) = fit(m.w as f32, m.h as f32, (canvas.0 as f32, canvas.1 as f32));
