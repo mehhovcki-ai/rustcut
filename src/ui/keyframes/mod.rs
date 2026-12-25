@@ -28,7 +28,7 @@ pub struct View {
     speed: bool,
     /// also list values without keys
     all: bool,
-    hidden: BTreeSet<Param>,
+    hidden: BTreeSet<Slot>,
     clips: Vec<Id>,
     /// Pixels per frame and the first frame on screen, counted from the first clip. Only used once `zoomed`.
     scale: f32,
@@ -43,13 +43,15 @@ pub struct View {
     range: (f32, f32),
     drag: Option<plot::Drag>,
     /// what the right click was on
-    target: Option<(Id, Param)>,
+    target: Option<(Id, Slot)>,
 }
 
 #[derive(Debug)]
 enum What {
     Clip(String),
-    Value(Param),
+    /// the values of this effect come next
+    Effect(String),
+    Value(Slot),
     /// this many values are not shown
     More(usize),
     /// the clip has a ready-made animation, which moves it without keys
@@ -66,7 +68,7 @@ struct Line {
 }
 
 impl Line {
-    fn param(&self) -> Option<Param> {
+    fn slot(&self) -> Option<Slot> {
         if let What::Value(p) = self.what { Some(p) } else { None }
     }
 }
@@ -74,8 +76,8 @@ impl Line {
 impl View {
     fn lines(&self, p: &Project) -> Vec<Line> {
         let mut out = vec![];
-        let keyed = |c: &Clip, v: &Param| c.params.get(v).is_some_and(|a| !a.keys.is_empty());
-        let clips: Vec<(&Clip, Vec<Param>)> = self.clips.iter().filter_map(|&id| Some((p.clip(id)?, ops::values(p, id)))).collect();
+        let keyed = |c: &Clip, v: &Slot| c.anim_at(*v).is_some_and(|a| !a.keys.is_empty());
+        let clips: Vec<(&Clip, Vec<Slot>)> = self.clips.iter().filter_map(|&id| Some((p.clip(id)?, ops::values(p, id)))).collect();
         // an empty list would leave nothing to click on
         let all = self.all || !clips.iter().any(|(c, v)| v.iter().any(|v| keyed(c, v)));
         let mut more = 0;
@@ -88,9 +90,15 @@ impl View {
                     _ => p.media_of(c).map_or("Clip".into(), |m| m.name.clone()),
                 }));
             }
-            let (with, without): (Vec<Param>, Vec<Param>) = values.iter().partition(|v| keyed(c, v));
-            with.iter().chain(without.iter().filter(|_| all)).for_each(|v| add(What::Value(*v)));
-            more += without.len();
+            // the values of the clip itself, then those of one effect after the other
+            let of = |s: &Slot| if let Slot::Effect(id, ..) = s { *id } else { 0 };
+            for values in values.chunk_by(|a, b| of(a) == of(b)) {
+                let (with, without): (Vec<Slot>, Vec<Slot>) = values.iter().partition(|v| keyed(c, v));
+                more += without.len();
+                let name = c.effect(of(&values[0])).and_then(|e| e.kind()).filter(|_| all || !with.is_empty());
+                name.into_iter().for_each(|k| add(What::Effect(k.name.into())));
+                with.iter().chain(without.iter().filter(|_| all)).for_each(|v| add(What::Value(*v)));
+            }
             if !locked && [c.anim_in, c.anim_out, c.anim_loop].iter().any(|m| m.is_some()) {
                 add(What::Motion);
             }
@@ -131,7 +139,7 @@ impl View {
             }
             Action::SelectAll => {
                 let lines = self.lines(&ed.p);
-                let values = lines.iter().filter_map(|l| Some((l.clip, l.param()?)));
+                let values = lines.iter().filter_map(|l| Some((l.clip, l.slot()?)));
                 self.sel = values.filter(|v| !self.curves || !self.hidden.contains(&v.1)).flat_map(|v| keys_of(&ed.p, v)).collect();
             }
             // Escape closes the menu, that is enough
@@ -196,9 +204,9 @@ fn selected(ed: &Editor) -> Vec<Id> {
     clips.into_iter().map(|c| c.1).collect()
 }
 
-fn keys_of(p: &Project, (id, param): (Id, Param)) -> impl Iterator<Item = (Id, Param, i64)> + '_ {
-    let a = p.clip(id).and_then(|c| c.params.get(&param));
-    a.into_iter().flat_map(move |a| a.keys.iter().map(move |k| (id, param, k.t)))
+fn keys_of(p: &Project, (id, slot): (Id, Slot)) -> impl Iterator<Item = (Id, Slot, i64)> + '_ {
+    let a = p.clip(id).and_then(|c| c.anim_at(slot));
+    a.into_iter().flat_map(move |a| a.keys.iter().map(move |k| (id, slot, k.t)))
 }
 
 fn text(ui: &Ui, clip: Rect, pos: egui::Pos2, align: Align2, s: impl ToString, c: Color32) -> Rect {

@@ -9,7 +9,7 @@ mod attributes;
 mod picture;
 mod place;
 mod project;
-mod row;
+pub mod row;
 mod sound;
 mod speed;
 mod strip;

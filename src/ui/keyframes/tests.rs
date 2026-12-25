@@ -7,13 +7,13 @@ fn project(keys: &[(i64, f32)]) -> (Project, Sel) {
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 100, 200);
     c.anim(Param::X).keys = keys.iter().map(|&(t, v)| Key { t, v, ease: Ease::Linear }).collect();
     p.tracks[0].clips.push(c);
-    (p, keys.iter().map(|k| (7, Param::X, k.0)).collect())
+    (p, keys.iter().map(|k| (7, Param::X.into(), k.0)).collect())
 }
 fn keys(p: &Project) -> Vec<(i64, f32)> {
     p.clip(7).unwrap().params[&Param::X].keys.iter().map(|k| (k.t, k.v)).collect()
 }
 fn pick(t: &[i64]) -> Sel {
-    t.iter().map(|t| (7, Param::X, *t)).collect()
+    t.iter().map(|t| (7, Param::X.into(), *t)).collect()
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn paste_goes_to_the_playhead_of_another_clip() {
     let from = copy(&p, &[7], &sel);
     p.tracks[0].clips.push(Clip::new(8, Kind::Text(TextStyle::default()), 300, 50));
     let new = paste(&mut p, &[8], &from, 320);
-    assert_eq!(new, [(8, Param::X, 20), (8, Param::X, 30)].into());
+    assert_eq!(new, [(8, Param::X.into(), 20), (8, Param::X.into(), 30)].into());
     // two clips get the same keys on the same frames of the timeline
     paste(&mut p, &[7, 8], &from, 300);
     assert_eq!(keys(&p), [(5, 0.0), (15, 0.1), (200, 0.0), (210, 0.1)]);
@@ -149,4 +149,39 @@ fn the_view_follows_the_playhead() {
     assert_eq!(page(100.0, 50.0, 151.0, 400.0), 146.0, "ran out on the right");
     assert_eq!(page(100.0, 50.0, 90.0, 400.0), 45.0, "and on the left");
     assert_eq!(page(100.0, 50.0, 500.0, 400.0), 100.0, "not on this clip");
+}
+
+#[test]
+fn effects_and_colours_are_values_like_any_other() {
+    let mut p = Project::default();
+    let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 100, 200);
+    let glow = c.add_effect(EffectKind::find("glow").unwrap());
+    let shadow = c.add_effect(EffectKind::find("shadow").unwrap());
+    let tint = c.effect(glow).unwrap().slot("tint", 0).unwrap();
+    let mut d = Clip { id: 8, start: 300, effects: vec![], ..c.clone() };
+    // the same effects in another order
+    let (b, a) = (d.add_effect(EffectKind::find("shadow").unwrap()), d.add_effect(EffectKind::find("glow").unwrap()));
+    assert_eq!((shadow, b, a), (2, 1, 2));
+    p.tracks[0].clips = vec![c, d];
+    assert!(values(&p, 7).contains(&tint) && values(&p, 7).contains(&Slot::Clip(Param::TextR)));
+
+    let c = p.clip_mut(7).unwrap();
+    watch(c, tint, 10);
+    put(c, tint, 20, 0.0);
+    key(c, tint, 20, true);
+    let frames = |p: &Project, id: Id, s: Slot| -> Vec<Vec<i64>> {
+        s.parts().iter().map(|s| p.clip(id).unwrap().anim_at(*s).map_or(vec![], |a| a.keys.iter().map(|k| k.t).collect())).collect()
+    };
+    assert_eq!(frames(&p, 7, tint), vec![vec![10, 20]; 4], "all four numbers of a colour");
+    let sel: Sel = [(7, tint, 10), (7, tint, 20)].into();
+    let sel = shift(&mut p, &sel, false, 5, 0.0);
+    assert_eq!((frames(&p, 7, tint), sel.len()), (vec![vec![15, 25]; 4], 2));
+
+    let from = copy(&p, &[7], &sel);
+    let new = paste(&mut p, &[8], &from, 310);
+    let there = p.clip(8).unwrap().effect(a).unwrap().slot("tint", 0).unwrap();
+    assert_eq!(new, [(8, there, 10), (8, there, 20)].into());
+    assert_eq!(frames(&p, 8, there), vec![vec![10, 20]; 4]);
+    delete(&mut p, &new);
+    assert_eq!(frames(&p, 8, there), vec![Vec::<i64>::new(); 4]);
 }

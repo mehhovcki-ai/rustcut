@@ -364,7 +364,7 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
 fn stick(p: &Project, sel: &BTreeSet<Id>, t: i64, reach: i64) -> i64 {
     let keys = sel.iter().filter_map(|id| p.clip(*id)).flat_map(|c| {
         let inside = |k: &Key| (0..=c.len).contains(&k.t);
-        c.params.values().flat_map(|a| &a.keys).filter(move |k| inside(k)).map(|k| c.start + k.t)
+        c.anims().flat_map(|a| &a.keys).filter(move |k| inside(k)).map(|k| c.start + k.t)
     });
     let cut = p.snap(&[t], &BTreeSet::new(), None, reach).map(|(_, to)| to);
     keys.chain(cut).filter(|to| (to - t).abs() <= reach).min_by_key(|to| (to - t).abs()).unwrap_or(t)
