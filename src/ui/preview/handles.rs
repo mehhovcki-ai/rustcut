@@ -374,7 +374,8 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
 fn path(c: &Clip, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
     let at = |t: i64| v.show(anchor(c, t as f64, natural, canvas));
     let stops = stops(c);
-    let (from, to) = (stops.first().copied().unwrap_or(0).max(0), stops.last().copied().unwrap_or(0).min(c.len - 1));
+    // after the last keyframe it can go on or repeat
+    let (from, to) = (stops.first().copied().unwrap_or(0).max(0), c.len - 1);
     let mut last = None;
     // very long ways get fewer dots, nobody can tell thousands apart
     for t in (from..=to).step_by((to - from).max(0) as usize / 2000 + 1) {

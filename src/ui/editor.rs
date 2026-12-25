@@ -49,6 +49,8 @@ pub struct Editor {
     /// The project before the change that is going on. A drag always starts over from this one.
     pub base: Arc<Project>,
     undo: VecDeque<Arc<Project>>,
+    /// the text field that was active in the last frame
+    field: Option<egui::Id>,
     redo: Vec<Arc<Project>>,
     pub path: Option<PathBuf>,
     pub saved: Arc<Project>,
@@ -75,8 +77,12 @@ pub struct Editor {
     pub ripple: bool,
     /// clicking a clip cuts it there
     pub blade: bool,
+    /// frame under the mouse in the timeline, the player shows it while nothing plays
+    pub skim: Option<i64>,
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
+    /// the file the Source panel shows
+    pub source: Option<Id>,
 
     pub fullscreen: bool,
     /// guides over the preview, never part of the picture
@@ -101,6 +107,7 @@ impl Editor {
             saved: p.clone(),
             p,
             undo: VecDeque::new(),
+            field: None,
             redo: vec![],
             path: None,
             sel: BTreeSet::new(),
@@ -119,7 +126,9 @@ impl Editor {
             snap: true,
             ripple: false,
             blade: false,
+            skim: None,
             focus_text: false,
+            source: None,
             fullscreen: false,
             overlay: Overlay::default(),
             show_export: false,
@@ -151,13 +160,16 @@ impl Editor {
     }
 
     pub fn settle(&mut self) {
-        let busy = self.ctx.input(|i| i.pointer.any_down()) || self.ctx.text_edit_focused();
+        // going from one text field to the next ends a step too
+        let field = self.ctx.memory(|m| m.focused()).filter(|_| self.ctx.text_edit_focused());
+        let busy = self.ctx.input(|i| i.pointer.any_down()) || (field.is_some() && field == self.field);
+        self.field = field;
         if !busy {
             self.commit();
         }
     }
 
-    /// everything that changed so far becomes an undo step
+    /// everything that changed since the last time becomes one undo step
     fn commit(&mut self) {
         if Arc::ptr_eq(&self.p, &self.base) {
             return;

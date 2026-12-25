@@ -80,7 +80,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     }
     if ed.fullscreen {
         screen.drag = None;
-        let head = ed.head();
+        let head = shown(ed);
         let tex = screen.draw(ed, head);
         picture(&painter, tex, Rect::from_center_size(area.center(), size * fit));
         meter::show(ed, &mut screen.level, ui, all);
@@ -111,11 +111,14 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     if handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
     }
-    let head = ed.head();
+    let head = shown(ed);
     let tex = screen.draw(ed, head);
     picture(&painter, tex, view.canvas);
     handles::overlays(ed.overlay, view.canvas, &painter);
-    handles::paint(ed, &screen.drag, view, area, ui, &painter);
+    // handles are for the picture at the playhead
+    if ed.skim.is_none() || ed.rate != 0.0 {
+        handles::paint(ed, &screen.drag, view, area, ui, &painter);
+    }
 
     if screen.zoom != 1.0 || screen.pan != Vec2::ZERO {
         let text = format!("{:.0}%", k * ui.ctx().pixels_per_point() * 100.0);
@@ -151,6 +154,11 @@ fn empty(ed: &mut Editor, ui: &mut egui::Ui, area: Rect) {
             }
         });
     });
+}
+
+/// the frame under the mouse in the timeline goes before the playhead
+fn shown(ed: &Editor) -> i64 {
+    ed.skim.filter(|_| ed.rate == 0.0).unwrap_or_else(|| ed.head())
 }
 
 fn picture(painter: &egui::Painter, tex: egui::TextureId, at: Rect) {

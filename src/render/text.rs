@@ -2,6 +2,16 @@ use crate::media::Frame;
 use crate::model::TextStyle;
 use cosmic_text::{Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight};
 
+/// a text ready to be moved letter by letter
+pub struct Letters {
+    /// after the rgba pixels come two bytes for each pixel: the number of its letter, from 1
+    pub frame: Frame,
+    /// where each letter is in the frame, l t r b from 0 to 1. Turned around for a space.
+    pub boxes: Vec<[f32; 4]>,
+    /// font size in pixels of the frame
+    pub size: f32,
+}
+
 pub struct Text {
     fonts: FontSystem,
     cache: SwashCache,
@@ -25,6 +35,15 @@ impl Text {
 
     /// draw the text as it looks on a canvas of `w` by `h`, cut to its own size
     pub fn draw(&mut self, s: &TextStyle, w: u32, h: u32) -> Frame {
+        self.paint(s, w, h, false).frame
+    }
+
+    /// The same without its background, with a map of which pixel belongs to which letter.
+    pub fn letters(&mut self, s: &TextStyle, w: u32, h: u32) -> Letters {
+        self.paint(s, w, h, true)
+    }
+
+    fn paint(&mut self, s: &TextStyle, w: u32, h: u32, split: bool) -> Letters {
         let k = h as f32 / 1080.0;
         let size = (s.size * k).max(1.0);
         let mut b = Buffer::new(&mut self.fonts, Metrics::new(size, size * 1.2));
@@ -46,21 +65,28 @@ impl Text {
             y0 = y0.min(run.line_top as i32);
             y1 = y1.max((run.line_top + run.line_height) as i32);
         }
+        // glyphs that make up one character count as one letter, in reading order
+        let mut names: Vec<_> = b.layout_runs().enumerate().flat_map(|(i, r)| r.glyphs.iter().map(move |g| (i, g.start))).collect();
+        names.sort();
+        names.dedup();
         let [r, g, bl, a] = s.color;
-        b.draw(&mut self.fonts, &mut self.cache, Color::rgba(r, g, bl, 255), |x, y, w, h, c| {
-            if c.a() == 0 {
-                return;
-            }
-            for y in y..y + h as i32 {
-                for x in x..x + w as i32 {
+        for (i, run) in b.layout_runs().enumerate() {
+            for glyph in run.glyphs {
+                let n = names.binary_search(&(i, glyph.start)).unwrap_or(0) as u32;
+                let at = glyph.physical((0.0, run.line_y), 1.0);
+                self.cache.with_pixels(&mut self.fonts, at.cache_key, Color::rgba(r, g, bl, 255), |x, y, c| {
+                    if c.a() == 0 {
+                        return;
+                    }
+                    let (x, y) = (x + at.x, y + at.y);
                     (x0, x1) = (x0.min(x), x1.max(x + 1));
                     (y0, y1) = (y0.min(y), y1.max(y + 1));
-                    dots.push((x, y, c));
-                }
+                    dots.push((x, y, c, n));
+                });
             }
-        });
+        }
         if dots.is_empty() {
-            return Frame { w: 2, h: 2, rgba: true, data: vec![0; 16] };
+            return Letters { frame: Frame { w: 2, h: 2, rgba: true, data: vec![0; 16] }, boxes: vec![], size };
         }
 
         let outline = s.outline * k;
@@ -69,12 +95,17 @@ impl Text {
         let (w, h) = (((x1 - x0 + pad * 2).min(8192)) as usize, ((y1 - y0 + pad * 2).min(8192)) as usize);
         // premultiplied, 0..1
         let mut ink = vec![[0f32; 4]; w * h];
-        for (x, y, c) in dots {
+        // letter number and how much of the pixel it covers
+        let mut owner = vec![(u32::MAX, 0u8); if split { w * h } else { 0 }];
+        for (x, y, c, n) in dots {
             let (x, y) = ((x - x0 + pad) as usize, (y - y0 + pad) as usize);
             if x < w && y < h {
                 let a = c.a() as f32 / 255.0;
                 let top = [c.r() as f32 / 255.0 * a, c.g() as f32 / 255.0 * a, c.b() as f32 / 255.0 * a, a];
                 over(&mut ink[y * w + x], top);
+                if split && c.a() > owner[y * w + x].1 {
+                    owner[y * w + x] = (n, c.a());
+                }
             }
         }
         let mut body: Vec<f32> = ink.iter().map(|p| p[3]).collect();
@@ -84,7 +115,7 @@ impl Text {
         }
 
         let mut out = vec![[0f32; 4]; w * h];
-        if let Some(c) = s.back {
+        if let Some(c) = s.back.filter(|_| !split) {
             out.fill(premultiply(c, 1.0));
         }
         if shadow > 0.0 {
@@ -102,15 +133,60 @@ impl Text {
             }
             over(p, ink[i].map(|v| v * a as f32 / 255.0));
         }
-        let data = out
+        let mut data: Vec<u8> = out
             .iter()
             .flat_map(|p| {
                 let a = p[3].max(1e-6);
                 [p[0] / a, p[1] / a, p[2] / a, p[3]].map(|v| (v * 255.0 + 0.5) as u8)
             })
             .collect();
-        Frame { w: w as u32, h: h as u32, rgba: true, data }
+        let mut boxes = vec![];
+        if split {
+            let owner = nearest(owner.into_iter().map(|o| o.0).collect(), w, h);
+            // ponytail: past 1000 letters neighbours move together
+            let group = names.len() as u32 / 1000 + 1;
+            boxes = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; names.len().div_ceil(group as usize)];
+            data.reserve(w * h * 2);
+            for (i, n) in owner.into_iter().enumerate() {
+                let n = n / group;
+                data.extend((n as u16 + 1).to_le_bytes());
+                if out[i][3] > 0.0 {
+                    let (x, y, b) = ((i % w) as f32, (i / w) as f32, &mut boxes[n as usize]);
+                    *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1.0), b[3].max(y + 1.0)];
+                }
+            }
+            let (w, h) = (w as f32, h as f32);
+            boxes.iter_mut().for_each(|b| *b = [b[0] / w, b[1] / h, b[2] / w, b[3] / h]);
+        }
+        Letters { frame: Frame { w: w as u32, h: h as u32, rgba: true, data }, boxes, size }
     }
+}
+
+/// give every pixel the letter closest to it, two passes are close enough to the true distance
+fn nearest(owner: Vec<u32>, w: usize, h: usize) -> Vec<u32> {
+    const NONE: u32 = u32::MAX;
+    let mut from: Vec<u32> = owner.iter().enumerate().map(|(i, o)| if *o == NONE { NONE } else { i as u32 }).collect();
+    let far = |i: usize, s: u32| {
+        let s = s as usize;
+        (i % w).abs_diff(s % w).pow(2) + (i / w).abs_diff(s / w).pow(2)
+    };
+    let mut look = |i: usize, dx: isize, dy: isize| {
+        let (x, y) = ((i % w) as isize + dx, (i / w) as isize + dy);
+        if x < 0 || y < 0 || x >= w as isize || y >= h as isize {
+            return;
+        }
+        let s = from[y as usize * w + x as usize];
+        if s != NONE && (from[i] == NONE || far(i, s) < far(i, from[i])) {
+            from[i] = s;
+        }
+    };
+    for i in 0..w * h {
+        [(-1, 0), (-1, -1), (0, -1), (1, -1)].into_iter().for_each(|(x, y)| look(i, x, y));
+    }
+    for i in (0..w * h).rev() {
+        [(1, 0), (1, 1), (0, 1), (-1, 1)].into_iter().for_each(|(x, y)| look(i, x, y));
+    }
+    from.into_iter().map(|s| owner.get(s as usize).copied().unwrap_or(0)).collect()
 }
 
 fn premultiply(c: [u8; 4], k: f32) -> [f32; 4] {
