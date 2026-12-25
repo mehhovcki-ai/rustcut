@@ -160,3 +160,50 @@ fn linked_clips_follow_the_main_track() {
     p.follow_main(&before);
     assert_eq!(at(&p), [10, 100, 200]);
 }
+
+#[test]
+fn easing() {
+    for e in Ease::all().into_iter().chain([Ease::In, Ease::Out, Ease::Spring { stiffness: 100.0, damping: 20.0, mass: 1.0 }]) {
+        let name = e.name();
+        assert_eq!((e.at(0.0), e.at(1.0)), (0.0, 1.0), "{name}");
+        assert!((0..=1000).all(|i| (-1.0..=2.0).contains(&e.at(i as f32 / 1000.0))), "{name} leaves its range");
+        assert!(e.at(1e-4).abs() < 0.02, "{name} starts with a jump");
+        if !matches!(e, Ease::Hold | Ease::Steps(_)) {
+            assert!((e.at(1.0 - 1e-4) - 1.0).abs() < 0.02, "{name} ends with a jump");
+        }
+        let text = serde_json::to_string(&e).unwrap();
+        assert_eq!(serde_json::from_str::<Ease>(&text).unwrap(), e);
+    }
+    let names: BTreeSet<String> = Ease::all().iter().map(|e| e.name()).collect();
+    assert_eq!(names.len(), Ease::all().len());
+    // css ease-in-out, value from the spec's own formula
+    assert!((Ease::Bezier(0.42, 0.0, 0.58, 1.0).at(0.25) - 0.1292).abs() < 1e-3);
+    // saved by the first version, with the shapes they had then
+    for (name, half) in [("Linear", 0.25), ("Hold", 0.0), ("In", 0.015625), ("Out", 0.578125), ("InOut", 0.15625)] {
+        let a: Anim =
+            serde_json::from_str(&format!(r#"{{"v":0.0,"keys":[{{"t":0,"v":0.0,"ease":"{name}"}},{{"t":4,"v":1.0,"ease":"Linear"}}]}}"#))
+                .unwrap();
+        assert_eq!(a.at(1.0), half, "{name}");
+        assert_eq!((a.at(-5.0), a.at(4.0), a.at(99.0)), (0.0, 1.0, 1.0));
+    }
+}
+
+#[test]
+fn after_the_last_key() {
+    let key = |t, v| Key { t, v, ease: Ease::Linear };
+    let a = |after| Anim { v: 0.0, keys: vec![key(10, 0.0), key(20, 1.0)], after };
+    for (after, want) in [
+        (After::Hold, [0.0, 0.5, 1.0, 1.0, 1.0]),
+        (After::Loop, [0.0, 0.5, 0.0, 0.3, 0.5]),
+        (After::PingPong, [0.0, 0.5, 1.0, 0.7, 0.5]),
+        (After::Times(2), [0.0, 0.5, 0.0, 0.3, 1.0]),
+        (After::Continue, [0.0, 0.5, 1.0, 1.3, 2.5]),
+    ] {
+        for (t, w) in [5.0, 15.0, 20.0, 23.0, 35.0].into_iter().zip(want) {
+            assert!((a(after).at(t) - w).abs() < 1e-3, "{after:?} at {t}: {} instead of {w}", a(after).at(t));
+        }
+    }
+    // keys on top of each other must not break anything
+    let same = Anim { v: 0.0, keys: vec![key(3, 1.0), key(3, 2.0)], after: After::Loop };
+    assert!(same.at(9.0).is_finite());
+}
