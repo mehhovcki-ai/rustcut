@@ -40,7 +40,22 @@ impl Part {
         let Some(to) = self.of(to) else { return };
         for id in &to.ids {
             if self == Part::Speed {
-                p.set_speed(*id, from.speed);
+                // the shape of a curve fits any clip, keyframes of the time only their own
+                match &from.ramp {
+                    Some(r) => {
+                        let mut bend = r.shape(from.part(p.fps));
+                        bend.iter_mut().for_each(|b| b.1 *= from.speed);
+                        if let Some(part) = p.clip(*id).map(|c| c.part(p.fps)) {
+                            p.set_ramp(*id, Some(Ramp::new(&bend, part, r.keep)));
+                        }
+                    }
+                    None => {
+                        if p.clip(*id).is_some_and(|c| c.bent()) {
+                            p.set_ramp(*id, None);
+                        }
+                        p.set_speed(*id, from.speed);
+                    }
+                }
             }
             let video = p.find(*id).is_some_and(|(t, _)| p.tracks[t].kind == TrackKind::Video);
             let Some(c) = p.clip_mut(*id) else { continue };
@@ -49,10 +64,10 @@ impl Part {
                 c.params.extend(from.params.iter().filter(|(p, _)| all.contains(p)).map(|(p, a)| (*p, a.clone())));
             };
             match self {
-                Part::Speed => (c.reverse, c.tape) = (from.reverse, from.tape),
+                Part::Speed => (c.reverse, c.tape, c.between) = (from.reverse, from.tape, from.between),
                 Part::Picture => {
                     params(c, &Param::PICTURE);
-                    (c.flip_h, c.flip_v, c.blend) = (from.flip_h, from.flip_v, from.blend);
+                    (c.flip_h, c.flip_v, c.blend, c.shutter) = (from.flip_h, from.flip_v, from.blend, from.shutter);
                 }
                 Part::Sound => {
                     params(c, &Param::SOUND);

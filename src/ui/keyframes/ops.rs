@@ -39,7 +39,8 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
     };
     let own = Param::PICTURE.into_iter().filter(|_| picture).chain(Param::TEXT_ROWS.into_iter().filter(text));
     let effects = c.effects.iter().filter(|_| picture).flat_map(|e| e.slots());
-    own.chain(Param::SOUND.into_iter().filter(|_| sound)).map(Slot::Clip).chain(effects).collect()
+    let time = p.media_of(c).filter(|m| !m.still).map(|_| Param::Time);
+    own.chain(time).chain(Param::SOUND.into_iter().filter(|_| sound)).map(Slot::Clip).chain(effects).collect()
 }
 
 /// Take the `old` frames out and put `new` in. A new key replaces the one that stood on its frame.

@@ -54,6 +54,8 @@ pub struct Settings {
     /// what the last export used
     pub export: export::Choice,
     pub export_presets: BTreeMap<String, export::Choice>,
+    /// speed curves the user saved
+    pub curves: BTreeMap<String, crate::model::Bend>,
     /// written by a newer rustcut, kept for it
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -79,6 +81,7 @@ impl Default for Settings {
             recent: vec![],
             export: Default::default(),
             export_presets: BTreeMap::new(),
+            curves: BTreeMap::new(),
             other: Map::new(),
         }
     }

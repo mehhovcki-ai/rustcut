@@ -4,6 +4,7 @@ mod headers;
 mod menu;
 mod overview;
 mod ruler;
+mod speed;
 
 pub use clips::{thumbs, wave};
 pub use drag::Level;

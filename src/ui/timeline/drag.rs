@@ -1,5 +1,7 @@
+use super::speed::Speed;
 use super::{Lanes, Row, View, ZOOM, overview};
 use crate::model::*;
+use crate::ui::inspector::ramp::times;
 use crate::ui::{Action, Editor};
 use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, pos2};
 use std::collections::BTreeSet;
@@ -48,6 +50,12 @@ pub(super) enum Grip {
     Level {
         id: Id,
         key: Option<i64>,
+    },
+    /// Point `i` of a speed curve. `bend` is the curve with that point in it, which may just have been added.
+    Speed {
+        id: Id,
+        i: usize,
+        bend: Bend,
     },
     /// visible part in the overview: the whole window, or its left (-1) or right (1) end
     Window {
@@ -123,10 +131,16 @@ impl Drag {
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Body,
-    Edge { start: bool },
-    Fade { start: bool },
+    Edge {
+        start: bool,
+    },
+    Fade {
+        start: bool,
+    },
     Level,
     Key(i64),
+    /// a point of the speed curve, or the line between two
+    Speed(Option<usize>),
 }
 
 /// clip and part of it under the mouse, nothing on locked tracks
@@ -143,6 +157,14 @@ fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
     }
     // the line only takes the mouse on a selected clip, or every second move would change the volume
     let rect = Rect::from_min_max(pos2(a, row.top + 1.0), pos2(b, row.bottom - 2.0));
+    if let Some(on) = Speed::new(rect, l, c).filter(|_| ed.sel.contains(&c.id)) {
+        let near = on.points(c, ed.p.fps).into_iter().find(|(_, at)| at.distance(pos) <= 7.0);
+        // the edges of the clip are for trimming
+        let inside = pos.x > a + 8.0 && pos.x < b - 8.0;
+        if near.is_some() || (inside && (on.y(on.at(c, pos.x, ed.p.fps)) - pos.y).abs() <= 4.0) {
+            return Some((c.id, Part::Speed(near.map(|n| n.0))));
+        }
+    }
     let on = Level::new(track.kind, rect, l, c).filter(|_| ed.sel.contains(&c.id));
     let anim = on.as_ref().and_then(|on| c.params.get(&on.param));
     if let Some((on, a)) = on.as_ref().zip(anim)
@@ -203,7 +225,8 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
             Part::Edge { start } if m.command && !m.shift && !m.alt && cut_at(&ed.p, id, start).is_some() => CursorIcon::ResizeColumn,
             Part::Edge { .. } if m.command && !m.alt => CursorIcon::ResizeEast,
             Part::Edge { .. } if !m.alt => CursorIcon::ResizeHorizontal,
-            Part::Key(_) => CursorIcon::Move,
+            Part::Key(_) | Part::Speed(Some(_)) => CursorIcon::Move,
+            Part::Speed(None) => CursorIcon::ResizeVertical,
             Part::Level if m.alt => CursorIcon::Copy,
             Part::Level => CursorIcon::ResizeVertical,
             _ if m.alt => CursorIcon::AllScroll,
@@ -213,6 +236,13 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
     }
     if area.clicked() && ed.p.duration() == 0 {
         ed.act(Action::Import);
+    }
+    if let Some((id, Part::Speed(Some(i)))) = under.filter(|_| area.double_clicked()) {
+        if let Some(mut bend) = bend_of(&ed.p, id).filter(|b| i > 0 && i + 1 < b.len()) {
+            bend.remove(i);
+            set_bend(ed, id, &bend);
+        }
+        return;
     }
     if area.double_clicked() && v.hover.and_then(|id| ed.p.clip(id)).is_some_and(|c| matches!(c.kind, Kind::Text(_))) {
         ed.focus_text = true;
@@ -266,6 +296,10 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
                     None => edge(ed, id, start, m.command),
                 },
                 Part::Key(t) => Grip::Level { id, key: Some(t) },
+                Part::Speed(i) if !m.alt => match grab_speed(&ed.p, l, id, i, pos.x) {
+                    Some((i, bend)) => Grip::Speed { id, i, bend },
+                    None => Grip::Clips(id),
+                },
                 Part::Level if !m.alt => Grip::Level { id, key: None },
                 _ if m.alt && m.shift => Grip::Slide(id),
                 _ if m.alt => Grip::Slip,
@@ -274,6 +308,43 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
         }
     };
     v.drag = Some(Drag::new(grip, l, pos));
+}
+
+/// the speed curve of a clip, from 0 to 1 over the part of the source it uses
+fn bend_of(p: &Project, id: Id) -> Option<Bend> {
+    let c = p.clip(id)?;
+    let mut bend = c.ramp.as_ref()?.shape(c.part(p.fps));
+    bend.iter_mut().for_each(|b| b.1 *= c.speed);
+    Some(bend)
+}
+
+/// the same curve on a clip and everything grouped with it, or its sound would run away
+fn set_bend(ed: &mut Editor, id: Id, bend: &Bend) {
+    ed.redo_drag(|p| {
+        for id in p.with_groups(&[id].into()) {
+            let Some((part, Some(old))) = p.clip(id).map(|c| (c.part(p.fps), c.ramp.clone())) else { continue };
+            p.set_ramp(id, Some(Ramp::new(bend, part, old.keep)));
+        }
+    });
+}
+
+/// where a place on the screen is in the source, from 0 to 1 over the part the clip uses
+fn share(p: &Project, l: &Lanes, c: &Clip, x: f32) -> f64 {
+    let part = c.part(p.fps);
+    ((c.moment(l.frame(x) - c.start as f64, p.fps) - part.0) / (part.1 - part.0).max(1e-9)).clamp(0.0, 1.0)
+}
+
+/// Point `i` to drag, or a new one where the line was taken.
+fn grab_speed(p: &Project, l: &Lanes, id: Id, i: Option<usize>, x: f32) -> Option<(usize, Bend)> {
+    let mut bend = bend_of(p, id)?;
+    let c = p.clip(id)?;
+    let i = i.unwrap_or_else(|| {
+        let at = share(p, l, c, x);
+        let i = bend.partition_point(|b| b.0 < at).clamp(1, bend.len() - 1);
+        bend.insert(i, (at, c.rate(l.frame(x) - c.start as f64, p.fps).abs(), bend[i - 1].2));
+        i
+    });
+    Some((i, bend))
 }
 
 /// a line over the clip under the mouse, and a click cuts there
@@ -341,7 +412,7 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
         Grip::Edge { stretch: true, .. } => CursorIcon::ResizeEast,
         Grip::Edge { .. } | Grip::Range { .. } => CursorIcon::ResizeHorizontal,
         Grip::Slip | Grip::Slide(_) => CursorIcon::AllScroll,
-        Grip::Level { key: Some(_), .. } => CursorIcon::Move,
+        Grip::Level { key: Some(_), .. } | Grip::Speed { .. } => CursorIcon::Move,
         Grip::Window { side: 0, .. } => CursorIcon::Grabbing,
         Grip::Window { .. } => CursorIcon::ResizeHorizontal,
         Grip::Cut { .. } => CursorIcon::ResizeColumn,
@@ -352,7 +423,7 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
     let (left, right) = (l.rect.left() + 24.0, l.rect.right() - 24.0);
     let over =
         (pos.x - right).max(0.0) * (pos.x > d.from.x) as u8 as f32 - (left - pos.x).clamp(0.0, 60.0) * (pos.x < d.from.x) as u8 as f32;
-    if over != 0.0 && !matches!(d.grip, Grip::Height(_) | Grip::Level { .. } | Grip::Window { .. }) {
+    if over != 0.0 && !matches!(d.grip, Grip::Height(_) | Grip::Level { .. } | Grip::Speed { .. } | Grip::Window { .. }) {
         ed.scroll = (ed.scroll + (over * 20.0 * dt / ed.scale) as f64).max(0.0);
         ui.request_repaint();
     }
@@ -446,7 +517,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             });
             if let Some(c) = ids.first().and_then(|id| ed.p.clip(*id)) {
                 let secs = ed.p.fps.secs(c.len);
-                note = Some(if *stretch { format!("{:.2}x, {secs:.2} s", c.speed) } else { format!("{secs:.2} s") });
+                note = Some(if *stretch && !c.bent() { format!("{:.2}x, {secs:.2} s", c.speed) } else { format!("{secs:.2} s") });
             }
         }
         Grip::Slip => {
@@ -520,6 +591,24 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
                 shown = k.v;
             });
             note = Some(format!("{} {:.0}{}", info.name, shown * info.show, info.unit));
+        }
+        Grip::Speed { id, i, bend } => {
+            let Some((t, n)) = base.find(*id) else { return };
+            let c = &base.tracks[t].clips[n];
+            let Some(row) = l.rows(&base).into_iter().find(|r| r.t == t) else { return };
+            let rect = Rect::from_min_max(pos2(l.x(c.start), row.top + 1.0), pos2(l.x(c.end()), row.bottom - 2.0));
+            let Some(on) = Speed::new(rect, l, c) else { return };
+            let (i, mut bend) = (*i, bend.clone());
+            let y = on.y(bend[i].1) + pos.y - drag.from.y;
+            bend[i].1 = if ed.snap && !m.shift && (y - on.y(1.0)).abs() < 4.0 { 1.0 } else { on.value(y) };
+            // up and down is what is wanted most, so sideways needs a clear move
+            if i > 0 && i + 1 < bend.len() && (pos.x - drag.from.x).abs() > 6.0 {
+                let to = bend[i].0 + share(&base, l, c, pos.x) - share(&base, l, c, drag.from.x);
+                bend[i].0 = to.clamp(bend[i - 1].0 + 0.005, bend[i + 1].0 - 0.005);
+            }
+            set_bend(ed, *id, &bend);
+            let secs = ed.p.clip(*id).map_or(0.0, |c| ed.p.fps.secs(c.len));
+            note = Some(format!("{}, {secs:.2} s", times(bend[i].1)));
         }
         Grip::Window { scroll, scale, side, strip } => {
             let d = (pos.x - drag.from.x) as f64 * overview::step(&base, *strip);

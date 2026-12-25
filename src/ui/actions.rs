@@ -27,6 +27,8 @@ pub enum Action {
     TrimStart,
     TrimEnd,
     Freeze,
+    SpeedCurve,
+    TimeKeys,
     DetachAudio,
     SeparateSounds,
     SeparateSides,
@@ -90,6 +92,8 @@ impl Action {
             TrimStart,
             TrimEnd,
             Freeze,
+            SpeedCurve,
+            TimeKeys,
             DetachAudio,
             SeparateSounds,
             SeparateSides,
@@ -153,6 +157,8 @@ impl Action {
             Action::TrimStart => ("Trim start to playhead", "Q"),
             Action::TrimEnd => ("Trim end to playhead", "W"),
             Action::Freeze => ("Freeze frame", "Shift+F"),
+            Action::SpeedCurve => ("Speed curve on the clip", "Ctrl+Shift+R"),
+            Action::TimeKeys => ("Keyframes for the time", "Ctrl+Alt+T"),
             Action::DetachAudio => ("Detach audio", "Ctrl+Shift+S"),
             Action::SeparateSounds => ("Separate sound tracks", "Ctrl+Shift+T"),
             Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
@@ -253,6 +259,15 @@ impl Editor {
                         self.sel = [new].into();
                     }
                 }
+            }
+            Action::SpeedCurve | Action::TimeKeys => {
+                let ids: Vec<Id> = if self.sel.is_empty() { self.under_head(head) } else { self.selected().into_iter().collect() };
+                let p = self.edit();
+                for id in ids.iter() {
+                    if a == Action::SpeedCurve { p.start_ramp(*id) } else { p.remap(*id) }
+                }
+                self.show_keys |= a == Action::TimeKeys;
+                self.sel.extend(ids);
             }
             Action::DetachAudio | Action::SeparateSounds | Action::SeparateSides => {
                 let ids: Vec<Id> = if self.sel.is_empty() { self.under_head(head) } else { self.selected().into_iter().collect() };

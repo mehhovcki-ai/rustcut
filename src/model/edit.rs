@@ -176,6 +176,16 @@ impl Project {
         self.resize(t, i, len);
     }
 
+    /// a curve to bend, which plays as the clip does now
+    pub fn start_ramp(&mut self, id: Id) {
+        let fps = self.fps;
+        let Some(c) = self.clip(id).filter(|c| c.ramp.is_none() && !c.freeze) else { return };
+        // out of keyframes nothing is left but where they begin and end
+        let v = if c.remapped() { 1.0 } else { c.speed.clamp(SLOWEST, FASTEST) };
+        let ramp = Ramp::new(&vec![(0.0, v, Ease::InOut), (1.0, v, Ease::InOut)], c.part(fps), false);
+        self.set_ramp(id, Some(ramp));
+    }
+
     /// Play a clip by keyframes of the source moment, starting with what it does now.
     pub fn remap(&mut self, id: Id) {
         let Some((t, i)) = self.edit(id) else { return };

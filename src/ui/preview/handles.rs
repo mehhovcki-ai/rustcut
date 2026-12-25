@@ -455,14 +455,7 @@ pub fn picture_part(
     tint: Color32,
 ) {
     let Some(Some(strip)) = p.media_of(c).map(|m| ed.strips.get(&m.path).and_then(|s| s.as_ref())) else { return };
-    let k = if c.freeze {
-        0.0
-    } else if c.reverse {
-        c.len as f64 - t
-    } else {
-        t
-    };
-    quad(u, [l, t0, r, b], strip.tex.id(), strip.uv(c.src_in + k / p.fps.f64() * c.speed), (c.flip_h, c.flip_v), v, painter, tint);
+    quad(u, [l, t0, r, b], strip.tex.id(), strip.uv(c.moment(t, p.fps)), (c.flip_h, c.flip_v), v, painter, tint);
 }
 
 /// a picture bent into the place a layer has on the canvas

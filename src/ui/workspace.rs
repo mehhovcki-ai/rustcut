@@ -199,7 +199,22 @@ impl Workspace {
         self.tabs[self.at].tree.as_mut().unwrap()
     }
 
+    /// the keyframes panel, on this page or on the one that has it
+    fn show_keys(&mut self) {
+        let keys = |t: &Tile<Panel>| matches!(t, Tile::Pane(Panel::Keyframes));
+        if self.tree().tiles.find_pane(&Panel::Keyframes).is_none()
+            && let Some(i) = self.tabs.iter().position(|t| t.base == Some(Page::Animate))
+        {
+            self.at = i;
+        }
+        self.tree().make_active(|_, t| keys(t));
+        self.save();
+    }
+
     pub fn show(&mut self, ed: &mut Editor, screen: &mut Screen, ui: &mut Ui) {
+        if std::mem::take(&mut ed.show_keys) {
+            self.show_keys();
+        }
         let mut panes = Panes { ed, screen, arranging: self.arranging };
         self.tree().ui(&mut panes, ui);
         if ui.data_mut(|d| d.remove_temp::<bool>(move_mixer())).is_some() {

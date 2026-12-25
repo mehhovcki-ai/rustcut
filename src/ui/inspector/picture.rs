@@ -1,5 +1,5 @@
 use super::row::{self, GAP, cell, changed, group, keys, line, take};
-use super::{Sel, place, strip, transition};
+use super::{Sel, place, ramp, strip, transition};
 use crate::model::*;
 use crate::ui::widgets::fold;
 use crate::ui::{Editor, theme};
@@ -27,6 +27,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     transition::show(ed, ui, &sel);
 
     ui.add_space(8.0);
+    fold(ui, "Motion blur", "motion blur", |ui| ramp::blur(ed, ui, &sel));
     fold(ui, "Exact numbers", "Video", |ui| {
         let [l, r, t, b] =
             if ui.available_width() < 300.0 { ["← ", "→ ", "↑ ", "↓ "] } else { ["Left ", "Right ", "Top ", "Bottom "] };

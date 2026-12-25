@@ -103,7 +103,13 @@ impl View {
             let c = if keyed { theme::KEY } else { c };
             icons::paint(paint, pos2(row.left() + 14.0, mid), icons::TIMER, icons::SIZE, c, keyed);
         });
-        if watch && let Some(c) = ops::open(ed.edit(), line.clip) {
+        if watch && slot == Slot::Clip(Param::Time) {
+            // this one is not a look but the way the clip plays, and its sound goes along
+            for id in ed.p.with_groups(&[line.clip].into()) {
+                if keyed { ed.edit().set_ramp(id, None) } else { ed.edit().remap(id) }
+            }
+            self.all |= !keyed;
+        } else if watch && let Some(c) = ops::open(ed.edit(), line.clip) {
             ops::watch(c, slot, t);
             // the rest of the list must not vanish under the mouse
             self.all |= !keyed;
@@ -176,7 +182,8 @@ impl View {
             _ => {
                 let mut v = now * info.show;
                 let old = v;
-                let wide = (info.max - info.min) * info.show;
+                // a moment is found by hundredths of a second
+                let wide = if info.unit == "s" { 10.0 } else { (info.max - info.min) * info.show };
                 let speed = (wide / 400.0).clamp(0.01, 0.5) * if ui.input(|i| i.modifiers.command) { 10.0 } else { 1.0 };
                 let number = DragValue::new(&mut v)
                     .range(info.min * info.show..=info.max * info.show)

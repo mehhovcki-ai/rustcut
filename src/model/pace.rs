@@ -176,7 +176,7 @@ impl Ramp {
 impl Clip {
     /// played by keyframes that say which moment of the source is shown
     pub fn remapped(&self) -> bool {
-        self.params.contains_key(&Param::Time)
+        self.params.get(&Param::Time).is_some_and(|a| !a.keys.is_empty())
     }
 
     /// played at anything but one steady speed
