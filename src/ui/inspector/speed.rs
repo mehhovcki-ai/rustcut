@@ -9,6 +9,9 @@ pub fn fits(_: &Track, _: &Clip, m: Option<&Media>) -> bool {
     m.is_some_and(|m| !m.still)
 }
 
+/// what these edits are called, both let the pitch go along
+const STYLES: [(&str, f64, &str); 2] =
+    [("Slowed", 0.8, "Slower and deeper, 0.8x with the pitch along"), ("Nightcore", 1.2, "Faster and higher, 1.2x with the pitch along")];
 const QUICK: [f64; 6] = [0.25, 0.5, 1.0, 1.5, 2.0, 4.0];
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
@@ -47,8 +50,11 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (speed, mixed) = sel.same(|c| c.speed);
     let (len, other) = sel.same(|c| c.len);
     let mut new: Option<Box<dyn Fn(&Clip) -> f64>> = None;
-    if group(ui, "Speed", mixed || speed != 1.0) {
+    let (tape, unclear) = sel.same(|c| c.tape);
+    let mut along = None;
+    if group(ui, "Speed", mixed || unclear || speed != 1.0 || tape) {
         new = Some(Box::new(|_| 1.0));
+        along = Some(false);
     }
     let area = line(ui, 34.0);
     let w = (area.width().min(400.0) + GAP) / QUICK.len() as f32;
@@ -61,6 +67,28 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
         if r.clicked() {
             new = Some(Box::new(move |_| v));
+        }
+    }
+    // always in the same three places, also while there is no pitch to talk about
+    let mut rest = line(ui, theme::BAR);
+    let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
+    for (name, v, hint) in STYLES {
+        let rect = take(&mut rest, w);
+        let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+        let on = tape && !unclear && !mixed && v == speed;
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+        under(ui.painter(), rect, &r, on, theme::RAISED);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
+        if r.on_hover_text(hint).clicked() {
+            new = Some(Box::new(move |_| v));
+            along = Some(true);
+        }
+    }
+    if speed != 1.0 || mixed {
+        let word = if w > 100.0 { "Pitch follows" } else { "Pitch" };
+        let hint = "On: the pitch goes up and down with the speed, like a tape. Off: voices keep their pitch";
+        if toggle(ui, take(&mut rest, w), icons::WAVEFORM, word, tape && !unclear).on_hover_text(hint).clicked() {
+            along = Some(!tape || unclear);
         }
     }
     let mut rest = line(ui, theme::ROW);
@@ -94,6 +122,9 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         // from the start of the drag, or lengths rounded on the way would add up
         let to: Vec<(Id, f64)> = sel.clips().map(|c| (c.id, new(c).clamp(0.1, 100.0))).collect();
         ed.redo_drag(|p| to.iter().for_each(|(id, v)| p.set_speed(*id, *v)));
+    }
+    if let Some(on) = along {
+        sel.change(ed, |c| c.tape = on);
     }
 }
 

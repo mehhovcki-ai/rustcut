@@ -47,7 +47,7 @@ impl Part {
                 c.params.extend(from.params.iter().filter(|(p, _)| all.contains(p)).map(|(p, a)| (*p, a.clone())));
             };
             match self {
-                Part::Speed => c.reverse = from.reverse,
+                Part::Speed => (c.reverse, c.tape) = (from.reverse, from.tape),
                 Part::Picture => {
                     params(c, &Param::PICTURE);
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);

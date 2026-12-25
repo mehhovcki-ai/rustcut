@@ -1,6 +1,6 @@
 use super::drag::{BAR, Grip, Level, fade_handles, level};
 use super::{Lanes, View};
-use crate::audio::{PEAK, Pcm};
+use crate::audio::{Heard, PEAK, Pcm};
 use crate::model::*;
 use crate::ui::thumbs::Strip;
 use crate::ui::widgets::{elide, icons};
@@ -79,9 +79,9 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             }
         }
         if let Some(m) = sound.filter(|_| body.height() > 4.0) {
-            match ed.bank.get(m, c.sound, c.speed) {
+            match ed.bank.get(m, Heard::by(c)) {
                 Some(pcm) => wave(paint, c, &pcm, body, l.rect.x_range(), l.scale, ed.p.fps),
-                None if ed.bank.error(m, c.sound, c.speed).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
+                None if ed.bank.error(m, Heard::by(c)).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
                 None => {}
             }
         }

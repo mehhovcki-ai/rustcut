@@ -1,7 +1,7 @@
 use super::{State, begin, size_name};
 use crate::export::free_name;
-use crate::ui::widgets::{big, main, modal};
 use crate::ui::Editor;
+use crate::ui::widgets::{big, main, modal};
 use eframe::egui::{self, RichText};
 use std::time::SystemTime;
 
@@ -18,8 +18,7 @@ pub fn show(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
         let size = size_name(old.map_or(0, |m| m.len()));
         let old = age.map_or(size.clone(), |a| format!("{size}, from {}", ago(a.as_secs())));
         ui.label(
-            RichText::new(format!("There is already a file with this name in this folder: {old}. Replacing it can not be undone."))
-                .weak(),
+            RichText::new(format!("There is already a file with this name in this folder: {old}. Replacing it can not be undone.")).weak(),
         );
         ui.add_space(10.0);
         ui.horizontal(|ui| {

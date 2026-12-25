@@ -277,7 +277,7 @@ fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f32>)
 fn wave(ed: &Editor, paint: &Painter, rect: Rect, m: &Media) {
     paint.rect_filled(rect, theme::ROUND, theme::body(theme::AUDIO_CLIP));
     let n = (rect.width() / 3.0) as usize;
-    let pcm = ed.bank.peek(m, 0, 1.0);
+    let pcm = ed.bank.peek(m, crate::audio::Heard::plain());
     for i in 0..n {
         let loud = match &pcm {
             Some(pcm) => {
