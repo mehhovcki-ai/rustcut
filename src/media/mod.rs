@@ -1,5 +1,7 @@
 mod cache;
 mod frame;
+#[cfg(test)]
+mod formats;
 mod pool;
 mod probe;
 mod spec;
