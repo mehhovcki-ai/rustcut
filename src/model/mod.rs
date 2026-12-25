@@ -15,6 +15,7 @@ mod track;
 mod transition;
 
 pub use clip::*;
+pub use file::*;
 pub use keyframe::*;
 pub use marker::*;
 pub use media::*;

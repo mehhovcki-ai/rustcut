@@ -1,26 +1,54 @@
 use super::*;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Write a file so that a crash or a full disk leaves the old one or the new one, never half of it.
+pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let write = || {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    let r = write();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+
+const NEWER: &str = "this project was made with a newer rustcut";
 
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
-        let tmp = path.with_extension("rustcut.tmp");
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
-            std::fs::rename(&tmp, path)
-        };
-        write().map_err(|e| format!("could not save {}: {e}", path.display()))
+        replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {e}", path.display()))
     }
 
     pub fn load(path: &Path) -> Result<Project, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("could not open {}: {e}", path.display()))?;
-        let mut p: Project = serde_json::from_str(&text).map_err(|e| format!("{} is not a rustcut project: {e}", path.display()))?;
+        let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > 1);
+        let mut p: Project = serde_json::from_str(&text).map_err(|e| {
+            if serde_json::from_str(&text).is_ok_and(|v| newer(&v)) {
+                return NEWER.into();
+            }
+            format!("{} is not a rustcut project: {e}", path.display())
+        })?;
+        p.check().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
+        if let Some(dir) = path.parent() {
+            p.relink(dir);
+        }
+        Ok(p)
+    }
+
+    /// Projects come from strangers. Repair what can be repaired, refuse the rest.
+    pub fn check(&mut self) -> Result<(), String> {
+        let p = self;
         if p.version > 1 {
-            return Err("this project was made with a newer rustcut".into());
+            return Err(NEWER.into());
         }
         let ok = |x: f64, lo: f64, hi: f64| x.is_finite() && x >= lo && x <= hi;
         let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
@@ -47,23 +75,23 @@ impl Project {
             }
         }
         if bad {
-            return Err(format!("{} is damaged", path.display()));
+            return Err("is damaged".into());
         }
+        p.range = p.range.filter(|&(a, b)| 0 <= a && a < b && b < FAR);
         p.next_id = p.next_id.max(top + 1);
-        if let Some(dir) = path.parent() {
-            p.relink(dir);
-        }
-        Ok(p)
+        Ok(())
     }
 
-    /// point missing media at files with the same name in `dir`
+    /// Point missing media at files with the same name in `dir`, or in the folders they were in before:
+    /// /old/film/shots/a.mp4 is looked for as film/shots/a.mp4, shots/a.mp4 and a.mp4.
     pub fn relink(&mut self, dir: &Path) -> usize {
         let mut found = 0;
         for m in self.media.iter_mut().filter(|m| !m.path.exists()) {
             // split by hand, a Windows path has to resolve on any system
             let full = m.path.to_string_lossy().into_owned();
-            let near = dir.join(full.rsplit(['/', '\\']).next().unwrap_or(""));
-            if near.is_file() {
+            let parts: Vec<&str> = full.split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".." && !s.contains(':')).collect();
+            let tails = (parts.len().saturating_sub(4)..parts.len()).map(|i| dir.join(parts[i..].iter().collect::<PathBuf>()));
+            if let Some(near) = tails.into_iter().find(|p| p.is_file()) {
                 m.path = near;
                 found += 1;
             }

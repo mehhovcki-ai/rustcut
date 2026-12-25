@@ -27,6 +27,8 @@ pub struct Progress {
     pub total: AtomicI64,
     pub stop: AtomicBool,
     pub encoder: Mutex<String>,
+    /// what it is doing while no pictures are written
+    pub stage: Mutex<&'static str>,
     /// the finished file, or what went wrong
     pub end: Mutex<Option<Result<PathBuf, String>>>,
 }
