@@ -268,3 +268,87 @@ fn taps_set_the_beat() {
     assert_eq!((b.at[0] < 0.6, b.at[b.at.len() - 1] > 19.4), (true, true), "from start to end");
     assert!(tapped(&o, &[1.0, 2.0], 30.0).is_none());
 }
+
+/// `noise` repeats itself roughly after a while, which is exactly what syncing looks for
+fn random(i: f64) -> f32 {
+    let mut x = (i as i64 as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    for k in [0xBF58_476D_1CE4_E5B9u64, 0x94D0_49BB_1331_11EB] {
+        x = (x ^ (x >> 30)).wrapping_mul(k);
+    }
+    ((x ^ (x >> 31)) % 20001) as f32 / 10000.0 - 1.0
+}
+
+/// something like people talking: noise and tones that come and go, never the same twice
+fn talk(i: f64) -> f32 {
+    let t = i / SR as f64;
+    let step = (t * 5.0).floor();
+    let r = |k: f64| random(step * 3.0 + k + 77.0);
+    let on = (r(0.0) > -0.2) as u8 as f32 * (0.5 + 0.5 * r(1.0)) * (t.fract() * 5.0).fract().mul_add(-1.0, 1.0) as f32;
+    let f = 120.0 + 60.0 * r(2.0) as f64;
+    let voice: f64 = (1..4).map(|k| (std::f64::consts::TAU * f * k as f64 * t).sin() / k as f64).sum();
+    // noise that is the same function of time in both recordings, between the samples too
+    let hiss = random(i.floor()) * (1.0 - i.fract() as f32) + random(i.floor() + 1.0) * i.fract() as f32;
+    on * (0.2 * voice as f32 + 0.15 * hiss)
+}
+
+/// a recording of `talk` that starts at a second, with a clock that is off by `ppm`, a loudness and its own noise
+fn recorded(from: f64, secs: f64, ppm: f64, gain: f32, hiss: f32, seed: u32) -> Vec<[i16; 2]> {
+    let own = |i: usize| random(i as f64 + seed as f64 * 1e9);
+    (0..(secs * SR as f64) as usize)
+        .map(|i| {
+            let v = talk((from * SR as f64) + i as f64 * (1.0 + ppm * 1e-6)) * gain + own(i) * hiss;
+            [(v * 20000.0).clamp(-32000.0, 32000.0) as i16; 2]
+        })
+        .collect()
+}
+
+#[test]
+fn recordings_find_each_other() {
+    let camera = recorded(0.0, 90.0, 0.0, 0.6, 0.08, 1);
+    // started later, earlier and much shorter, louder or quieter, with noise as loud as the voice
+    for (from, secs, gain, hiss) in [(12.3456, 60.0, 1.0, 0.02), (-7.1, 80.0, 0.05, 0.005), (71.2, 8.0, 1.0, 0.1), (3.0, 60.0, 0.5, 0.2)] {
+        let m = sync(&camera, &recorded(from, secs, 0.0, gain, hiss, 2)).unwrap();
+        println!("{from}: off by {:.3} ms, drift {:.2}, sure {:.2}", (m.offset - from) * 1000.0, m.drift, m.sure);
+        assert!((m.offset - from).abs() < 0.0005 && m.drift.abs() < 5.0 && m.sure > 0.7, "{from}: {m:?}");
+    }
+    // clocks that run apart
+    let long = recorded(0.0, 240.0, 0.0, 0.6, 0.05, 1);
+    for ppm in [100.0, -60.0] {
+        let m = sync(&long, &recorded(20.0, 210.0, ppm, 0.9, 0.05, 3)).unwrap();
+        println!("{ppm} ppm: off by {:.3} ms, drift {:.2}, sure {:.2}", (m.offset - 20.0) * 1000.0, m.drift, m.sure);
+        assert!((m.offset - 20.0).abs() < 0.001 && (m.drift + ppm).abs() < 3.0 && m.sure > 0.7, "{ppm}: {m:?}");
+    }
+    // another place, another time
+    if let Some(m) = sync(&camera, &recorded(1000.0, 60.0, 0.0, 1.0, 0.02, 4)) {
+        println!("strangers: {m:?}");
+        assert!(m.sure < 0.4);
+    }
+    assert!(sync(&camera, &vec![[0; 2]; 480_000]).is_none_or(|m| m.sure < 0.3));
+}
+
+#[test]
+fn music_gets_the_length_it_should() {
+    // 96 beats of 0.5 s, the chords repeat every 16
+    let song = Song::new(49.0, 4, 0.5, |_| 120.0);
+    let s = song.sound();
+    let (beats, _) = find_beats(&Onsets::new(&s)).unwrap();
+    let all = |r: &Remix| r.pieces.iter().map(|p| format!("{:.2}-{:.2}", p[0], p[1])).collect::<Vec<_>>().join(" ");
+    for want in [15.0, 30.0, 48.9, 75.0, 180.0] {
+        let r = remix(&s, &beats, (0.0, 49.0), want).unwrap();
+        println!("{want} s: {:.2} s, alike {:.2}: {}", r.secs(), r.alike, all(&r));
+        assert!((r.secs() - want).abs() < 0.6);
+        assert_eq!((r.pieces[0][0], r.pieces[r.pieces.len() - 1][1]), (0.0, 49.0), "beginning and end stay");
+        assert!(r.alike > 0.75, "{}", r.alike);
+        for w in r.pieces.windows(2) {
+            let place = |t: f64| (0..song.beats.len()).min_by(|a, b| (song.beats[*a] as f64 - t).abs().total_cmp(&(song.beats[*b] as f64 - t).abs())).unwrap();
+            let (i, j) = (place(w[0][1]), place(w[1][0]));
+            assert!((song.beats[i] as f64 - w[0][1]).abs() < 0.025 && (song.beats[j] as f64 - w[1][0]).abs() < 0.03, "joints are on beats");
+            assert_eq!(i % 16, j % 16, "the chords go on");
+            // the waves lie on each other: as far from their beats as the other
+            let miss = (w[1][0] - song.beats[j] as f64) - (w[0][1] - song.beats[i] as f64);
+            assert!(miss.abs() < 0.002, "{miss}");
+        }
+    }
+    assert!(remix(&s, &Beats::default(), (0.0, 49.0), 20.0).is_none());
+    assert!(remix(&s, &beats, (0.0, 5.0), 20.0).is_none());
+}

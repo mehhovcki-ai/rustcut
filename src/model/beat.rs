@@ -156,14 +156,7 @@ impl Project {
             }
         }
         // whoever is in the way now makes room
-        for t in &mut self.tracks {
-            t.sort();
-            let mut wall = 0;
-            for c in &mut t.clips {
-                c.start = c.start.max(wall);
-                wall = c.end();
-            }
-        }
+        self.tracks.iter_mut().for_each(Track::make_room);
         done
     }
 }

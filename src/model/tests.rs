@@ -554,3 +554,25 @@ fn cuts_on_the_beat() {
     let sound = p.tracks.iter().skip(1).flat_map(|t| &t.clips).find(|c| c.group.is_some()).unwrap();
     assert_eq!((sound.start, sound.len), (0, 8));
 }
+
+#[test]
+fn a_remix_is_made_of_clips() {
+    let (mut p, _) = setup();
+    let id = music(&mut p);
+    p.clip_mut(id).unwrap().len = 300;
+    let (_, mut c) = p.clip_from(200, 300).unwrap();
+    c.len = 30;
+    let after = c.id;
+    p.tracks[1].clips.push(c);
+    let new = p.refit(id, &[[0.0, 4.25], [12.25, 20.0]], None);
+    let at: Vec<_> = p.tracks[1].clips.iter().map(|c| (c.start, c.len)).collect();
+    assert_eq!(at, [(0, 128), (128, 232), (360, 30)]); // 4.25 s are 127.5 frames
+    assert_eq!((new.len(), p.clip(after).unwrap().start), (2, 360));
+    // sound goes on without a gap: the second piece starts as much late as its frame does
+    let b = p.clip(new[1]).unwrap();
+    assert!((b.src_in - (12.25 + 0.5 / 30.0)).abs() < 1e-9 && b.trans.is_some());
+    // exactly 10 s by playing 20% faster
+    let new = p.refit(new[0], &[[0.0, 12.0]], Some(10.0));
+    let c = p.clip(new[0]).unwrap();
+    assert_eq!((c.len, c.speed), (300, 1.2));
+}

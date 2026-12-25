@@ -7,8 +7,10 @@ mod meter;
 mod mix;
 mod pcm;
 mod player;
+mod remix;
 mod repair;
 mod spectrum;
+mod sync;
 #[cfg(test)]
 mod tests;
 
@@ -21,4 +23,6 @@ pub use meter::*;
 pub use mix::*;
 pub use pcm::*;
 pub use player::*;
+pub use remix::*;
 pub use spectrum::*;
+pub use sync::*;

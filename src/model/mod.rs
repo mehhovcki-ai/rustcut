@@ -12,6 +12,7 @@ mod media;
 mod param;
 mod project;
 mod put;
+mod remix;
 mod repair;
 mod sound;
 #[cfg(test)]
