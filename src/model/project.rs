@@ -12,6 +12,9 @@ pub struct Project {
     /// clips on other tracks follow the main clip they sit on
     #[serde(default = "yes")]
     pub linked: bool,
+    /// motion blur of all clips that do not say otherwise, in degrees of a shutter
+    #[serde(default)]
+    pub shutter: f32,
     pub next_id: Id,
     pub range: Option<(i64, i64)>,
     pub markers: Vec<Marker>,
@@ -31,6 +34,7 @@ impl Default for Project {
             fps: Fps { num: 30, den: 1 },
             magnetic: true,
             linked: true,
+            shutter: 0.0,
             next_id: 1,
             range: None,
             markers: vec![],

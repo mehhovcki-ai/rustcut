@@ -1,0 +1,278 @@
+use crate::model::*;
+use serde::{Deserialize, Serialize};
+
+pub const SLOWEST: f64 = 0.1;
+pub const FASTEST: f64 = 100.0;
+
+/// A point of a speed curve. `ease` shapes the way to the next one: Linear, Hold for a sudden change, or smooth.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Point {
+    /// second in the source
+    pub at: f64,
+    pub v: f64,
+    pub ease: Ease,
+}
+
+/// How fast the source is played at each of its moments. Because it sits on the source, cutting the clip does not
+/// change it. Between two points the speed changes evenly in the time one watches, not in the source: that looks
+/// natural and has a formula, so nothing has to be added up in small steps.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Ramp {
+    /// in order, never empty
+    pub points: Vec<Point>,
+    /// the clip stays as long as it is and shows more or less of the source instead
+    #[serde(default)]
+    pub keep: bool,
+}
+
+/// a speed curve without a clip: where, from 0 to 1, how fast, and the way to the next point
+pub type Bend = Vec<(f64, f64, Ease)>;
+
+/// what is shown when a moment of the source lies between two of its frames
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Between {
+    /// the frame before
+    #[default]
+    Repeat,
+    /// both on top of each other
+    Blend,
+    /// everything is moved to where it was at that moment
+    Flow,
+}
+
+const READY: [(&str, &[(f64, f64)]); 9] = [
+    ("Montage", &[(0.0, 1.0), (0.18, 5.0), (0.36, 0.5), (0.5, 0.5), (0.7, 5.0), (0.85, 0.7), (1.0, 1.0)]),
+    ("Hero", &[(0.0, 3.0), (0.3, 3.0), (0.45, 0.5), (0.6, 0.5), (0.75, 3.0), (1.0, 3.0)]),
+    ("Bullet", &[(0.0, 5.0), (0.42, 5.0), (0.47, 0.25), (0.53, 0.25), (0.58, 5.0), (1.0, 5.0)]),
+    ("Jump in", &[(0.0, 0.5), (0.3, 0.5), (0.45, 6.0), (0.75, 6.0), (0.85, 1.0), (1.0, 1.0)]),
+    ("Jump out", &[(0.0, 1.0), (0.15, 1.0), (0.25, 6.0), (0.55, 6.0), (0.7, 0.5), (1.0, 0.5)]),
+    ("Flash in", &[(0.0, 8.0), (0.35, 8.0), (0.6, 1.0), (1.0, 1.0)]),
+    ("Flash out", &[(0.0, 1.0), (0.4, 1.0), (0.65, 8.0), (1.0, 8.0)]),
+    ("Ramp up", &[(0.0, 0.5), (0.25, 0.5), (0.75, 4.0), (1.0, 4.0)]),
+    ("Ramp down", &[(0.0, 4.0), (0.25, 4.0), (0.75, 0.5), (1.0, 0.5)]),
+];
+
+impl Point {
+    /// seconds until the next point is reached
+    fn way(&self, next: &Point) -> f64 {
+        let mean = if self.ease == Ease::Hold { self.v } else { (self.v + next.v) / 2.0 };
+        (next.at - self.at) / mean
+    }
+    /// source seconds played `t` seconds after this point
+    fn played(&self, next: &Point, t: f64) -> f64 {
+        let all = self.way(next);
+        let x = (t / all).clamp(0.0, 1.0);
+        let turned = match self.ease {
+            Ease::Hold => 0.0,
+            Ease::Linear => x * x / 2.0,
+            _ => x * x * x * (1.0 - x / 2.0),
+        };
+        self.v * t + (next.v - self.v) * all * turned
+    }
+}
+
+impl Ramp {
+    /// ready-made curves
+    pub fn ready() -> Vec<(&'static str, Bend)> {
+        let smooth = |p: &[(f64, f64)]| p.iter().map(|&(x, v)| (x, v, Ease::InOut)).collect();
+        READY.iter().map(|(name, p)| (*name, smooth(p))).collect()
+    }
+
+    /// lay a curve over the part `from..to` of a source
+    pub fn new(shape: &Bend, (from, to): (f64, f64), keep: bool) -> Ramp {
+        let points = shape.iter().map(|&(x, v, ease)| Point { at: from + x * (to - from), v, ease }).collect();
+        let mut r = Ramp { points, keep };
+        r.tidy();
+        r
+    }
+
+    /// the other way round, with the points outside the part left out
+    pub fn shape(&self, (from, to): (f64, f64)) -> Bend {
+        let wide = (to - from).max(1e-9);
+        let mut s: Bend = self.points.iter().map(|p| ((p.at - from) / wide, p.v, p.ease)).filter(|p| (0.0..=1.0).contains(&p.0)).collect();
+        if s.first().is_none_or(|p| p.0 > 1e-6) {
+            s.insert(0, (0.0, self.speed(from), Ease::InOut));
+        }
+        if s[s.len() - 1].0 < 1.0 - 1e-6 {
+            s.push((1.0, self.speed(to), Ease::InOut));
+        }
+        s
+    }
+
+    /// Numbers from a file or a mouse into the range the formulas can take.
+    pub fn tidy(&mut self) {
+        self.points.retain(|p| p.at.is_finite() && p.at.abs() <= 1e7 && p.v.is_finite());
+        self.points.sort_by(|a, b| a.at.total_cmp(&b.at));
+        self.points.dedup_by(|b, a| b.at - a.at < 1e-4);
+        self.points.truncate(1000);
+        for p in &mut self.points {
+            p.v = p.v.clamp(SLOWEST, FASTEST);
+            if !matches!(p.ease, Ease::Linear | Ease::Hold) {
+                p.ease = Ease::InOut;
+            }
+        }
+        if self.points.is_empty() {
+            self.points.push(Point { at: 0.0, v: 1.0, ease: Ease::InOut });
+        }
+    }
+
+    /// slowest and fastest point
+    pub fn range(&self) -> (f64, f64) {
+        self.points.iter().fold((f64::MAX, 0.0), |r, p| (r.0.min(p.v), r.1.max(p.v)))
+    }
+
+    /// seconds from the first point to the source moment `at`
+    fn time(&self, at: f64) -> f64 {
+        let (first, last) = (self.points[0], self.points[self.points.len() - 1]);
+        if at <= first.at {
+            return (at - first.at) / first.v;
+        }
+        let mut before = 0.0;
+        for w in self.points.windows(2) {
+            let all = w[0].way(&w[1]);
+            if at < w[1].at {
+                let (mut lo, mut hi) = (0.0, all);
+                for _ in 0..52 {
+                    let mid = (lo + hi) / 2.0;
+                    if w[0].at + w[0].played(&w[1], mid) < at { lo = mid } else { hi = mid }
+                }
+                return before + (lo + hi) / 2.0;
+            }
+            before += all;
+        }
+        before + (at - last.at) / last.v
+    }
+
+    /// source moment `t` seconds after the first point, and the speed there
+    fn source(&self, mut t: f64) -> (f64, f64) {
+        let (first, last) = (self.points[0], self.points[self.points.len() - 1]);
+        if t <= 0.0 {
+            return (first.at + t * first.v, first.v);
+        }
+        for w in self.points.windows(2) {
+            let all = w[0].way(&w[1]);
+            if t < all {
+                let x = t / all;
+                let turned = match w[0].ease {
+                    Ease::Hold => 0.0,
+                    Ease::Linear => x,
+                    _ => x * x * (3.0 - 2.0 * x),
+                };
+                return (w[0].at + w[0].played(&w[1], t), w[0].v + (w[1].v - w[0].v) * turned);
+            }
+            t -= all;
+        }
+        (last.at + t * last.v, last.v)
+    }
+
+    /// speed at a moment of the source
+    pub fn speed(&self, at: f64) -> f64 {
+        self.source(self.time(at)).1
+    }
+}
+
+/// Which moment of the source belongs to which moment of the timeline. This is the only place that knows. `k` and
+/// `t` count frames from the start of the clip, the source is in seconds.
+impl Clip {
+    /// played by keyframes that say which moment of the source is shown
+    pub fn remapped(&self) -> bool {
+        self.params.contains_key(&Param::Time)
+    }
+
+    /// played at anything but one steady speed
+    pub fn bent(&self) -> bool {
+        !self.freeze && (self.ramp.is_some() || self.remapped())
+    }
+
+    /// source second after playing forwards for `t` seconds from `src_in`
+    pub(super) fn run(&self, t: f64) -> f64 {
+        match &self.ramp {
+            Some(r) => r.source(r.time(self.src_in) + t * self.speed).0,
+            None => self.src_in + t * self.speed,
+        }
+    }
+
+    /// the way back: seconds of playing from `src_in` to a source second
+    pub(super) fn run_to(&self, at: f64) -> f64 {
+        match &self.ramp {
+            Some(r) => (r.time(at) - r.time(self.src_in)) / self.speed,
+            None => (at - self.src_in) / self.speed,
+        }
+    }
+
+    /// The source at a moment between two frames as well, for sound and drawings. It can lie outside the file.
+    pub fn moment(&self, t: f64, fps: Fps) -> f64 {
+        let secs = |t: f64| t / fps.f64();
+        match () {
+            _ if self.freeze => self.src_in,
+            _ if self.remapped() => self.src_in + self.get(Param::Time, t) as f64,
+            _ if self.reverse => self.run(secs(self.len as f64 - t)),
+            _ => self.run(secs(t)),
+        }
+    }
+
+    /// The source second picture `k` shows. Backwards the last picture comes first, and each is seen from its start.
+    pub fn source_at(&self, k: f64, fps: Fps) -> f64 {
+        let back = self.reverse && !self.remapped() && !self.freeze;
+        self.moment(if back { k + 1.0 } else { k }, fps)
+    }
+
+    /// The moment of the clip that shows a source second. None when there may be none or several.
+    pub fn frame_at(&self, at: f64, fps: Fps) -> Option<f64> {
+        if self.freeze || self.remapped() {
+            return None;
+        }
+        let t = self.run_to(at) * fps.f64();
+        Some(if self.reverse { self.len as f64 - t } else { t })
+    }
+
+    /// source seconds that pass in one second at `t`, below zero backwards
+    pub fn rate(&self, t: f64, fps: Fps) -> f64 {
+        const H: f64 = 0.01;
+        (self.moment(t + H, fps) - self.moment(t - H, fps)) / (2.0 * H) * fps.f64()
+    }
+
+    /// first and last second of the source the clip uses
+    pub fn part(&self, fps: Fps) -> (f64, f64) {
+        if self.remapped() && !self.freeze {
+            let all = (0..=self.len).map(|k| self.moment(k as f64, fps));
+            return all.fold((f64::MAX, f64::MIN), |r, s| (r.0.min(s), r.1.max(s)));
+        }
+        (self.src_in, if self.freeze { self.src_in } else { self.run(fps.secs(self.len)) })
+    }
+
+    /// change the direction
+    pub fn turn_around(&mut self) {
+        match self.params.get_mut(&Param::Time) {
+            Some(a) => {
+                let len = self.len;
+                // each way between two keys is walked backwards, so its curve is turned too
+                let mut keys: Vec<Key> = a.keys.iter().rev().map(|k| Key { t: len - k.t, ..*k }).collect();
+                for i in 0..keys.len().saturating_sub(1) {
+                    keys[i].ease = keys[i + 1].ease.mirrored();
+                }
+                a.keys = keys;
+            }
+            None => self.reverse = !self.reverse,
+        }
+    }
+
+    /// The way the source is played now, written as keyframes of the source moment. Straight lines, as many as it
+    /// takes to stay within a few milliseconds.
+    pub(super) fn time_keys(&self, fps: Fps) -> Anim {
+        let at = |k: i64| self.source_at(k as f64, fps) - self.src_in;
+        let mut keys = vec![0];
+        let mut todo = vec![(0, self.len)];
+        while let Some((a, b)) = todo.pop() {
+            let line = |k: i64| at(a) + (at(b) - at(a)) * (k - a) as f64 / (b - a) as f64;
+            if b - a > 1 && (a + 1..b).any(|k| (line(k) - at(k)).abs() > 0.004) {
+                let mid = (a + b) / 2;
+                todo.extend([(mid, b), (a, mid)]);
+            } else {
+                keys.push(b);
+            }
+        }
+        let keys = keys.into_iter().map(|t| Key { t, v: at(t) as f32, ease: Ease::Linear }).collect();
+        Anim { v: 0.0, keys, after: After::Hold }
+    }
+}

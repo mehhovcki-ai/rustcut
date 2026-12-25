@@ -4,12 +4,11 @@ impl Project {
     /// frames of source left before the first and after the last frame of a clip
     pub(super) fn room(&self, c: &Clip) -> (i64, i64) {
         let Some(m) = self.media_of(c) else { return (FAR, FAR) };
-        if m.still || c.freeze {
+        if m.still || c.freeze || c.remapped() {
             return (FAR, FAR);
         }
-        let per = c.speed / self.fps.f64();
-        let low = (c.src_in / per + 0.01).floor() as i64;
-        let high = ((m.dur - c.src_in) / per + 0.01).floor() as i64 - c.len;
+        let frames = |secs: f64| (secs * self.fps.f64() + 0.01).floor() as i64;
+        let (low, high) = (frames(-c.run_to(0.0)), frames(c.run_to(m.dur)) - c.len);
         if c.reverse { (high.max(0), low.max(0)) } else { (low.max(0), high.max(0)) }
     }
 
@@ -66,14 +65,15 @@ impl Project {
     pub fn slip(&mut self, id: Id, frames: i64) {
         let Some((t, i)) = self.edit(id) else { return };
         let c = &self.tracks[t].clips[i];
-        let (head, tail) = self.room(c);
-        if head == FAR {
-            return;
-        }
-        let (low, high) = if c.reverse { (tail, head) } else { (head, tail) };
-        let d = self.fps.secs(frames.clamp(-low, high)) * c.speed;
+        let Some(dur) = self.media_of(c).filter(|m| !m.still && !c.freeze).map(|m| m.dur) else { return };
+        let (from, to) = c.part(self.fps);
+        let speed = if c.bent() { 1.0 } else { c.speed };
+        let room = |secs: f64| ((secs / speed * self.fps.f64() + 0.01).floor() as i64).max(0);
+        let d = self.fps.secs(frames.clamp(-room(from), room(dur - to))) * speed;
         let c = &mut self.tracks[t].clips[i];
-        c.src_in = (c.src_in + d).max(0.0);
+        c.src_in = if c.remapped() { c.src_in + d } else { (c.src_in + d).max(0.0) };
+        // the curve stays where it is on the timeline
+        c.ramp.iter_mut().flat_map(|r| &mut r.points).for_each(|p| p.at += d);
     }
 
     /// move a clip between two neighbours that give and take the time
@@ -137,14 +137,54 @@ impl Project {
 
     pub fn set_speed(&mut self, id: Id, speed: f64) {
         let Some((t, i)) = self.edit(id) else { return };
-        let speed = speed.clamp(0.1, 100.0);
+        let c = &mut self.tracks[t].clips[i];
+        let (low, high) = c.ramp.as_ref().map_or((1.0, 1.0), |r| r.range());
+        let speed = speed.clamp(SLOWEST / low, (FASTEST / high).max(SLOWEST / low));
+        let len = (c.len as f64 * c.speed / speed).round() as i64;
+        c.speed = speed;
+        self.resize(t, i, len);
+    }
+
+    /// new length with everything on the clip in proportion, what follows makes room
+    fn resize(&mut self, t: usize, i: usize, len: i64) {
         let clips = &mut self.tracks[t].clips;
-        let len = (clips[i].len as f64 * clips[i].speed / speed).round() as i64;
         clips[i].stretch(len);
-        clips[i].speed = speed;
         let end = clips[i].end();
         let push = clips.get(i + 1).map_or(0, |n| (end - n.start).max(0));
         clips[i + 1..].iter_mut().for_each(|c| c.start += push);
+    }
+
+    /// Give a clip another speed curve, or normal speed with None. It goes on showing the same part of its source
+    /// and gets as long as that takes, unless the curve says it should keep its length.
+    pub fn set_ramp(&mut self, id: Id, ramp: Option<Ramp>) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let fps = self.fps;
+        let Some(dur) = self.media_of(&self.tracks[t].clips[i]).filter(|m| !m.still).map(|m| m.dur) else { return };
+        let c = &mut self.tracks[t].clips[i];
+        let (from, to) = c.part(fps);
+        let (from, to) = (from.clamp(0.0, dur), to.clamp(0.0, dur));
+        c.params.remove(&Param::Time);
+        (c.src_in, c.speed, c.ramp) = (from, 1.0, ramp);
+        c.ramp.iter_mut().for_each(|r| r.tidy());
+        if c.ramp.as_ref().is_some_and(|r| r.keep) {
+            return;
+        }
+        let len = (c.run_to(to) * fps.f64()).round() as i64;
+        self.resize(t, i, len);
+    }
+
+    /// Play a clip by keyframes of the source moment, starting with what it does now.
+    pub fn remap(&mut self, id: Id) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let fps = self.fps;
+        let c = &self.tracks[t].clips[i];
+        if c.remapped() || !self.media_of(c).is_some_and(|m| !m.still) {
+            return;
+        }
+        let c = &mut self.tracks[t].clips[i];
+        let keys = c.time_keys(fps);
+        c.params.insert(Param::Time, keys);
+        (c.freeze, c.reverse, c.ramp, c.speed) = (false, false, None, 1.0);
     }
 
     /// move an edge and play the same part of the source faster or slower, so it still fills the clip
@@ -153,8 +193,10 @@ impl Project {
         let clips = &self.tracks[t].clips;
         let c = &clips[i];
         // text, pictures and frozen frames have no speed, only their keyframes move
-        let timed = !c.freeze && self.media_of(c).is_some_and(|m| !m.still);
-        let (low, high) = if timed { (c.len as f64 * c.speed / 100.0, c.len as f64 * c.speed / 0.1) } else { (1.0, FAR as f64) };
+        let timed = !c.freeze && !c.remapped() && self.media_of(c).is_some_and(|m| !m.still);
+        let (slow, fast) = c.ramp.as_ref().map_or((1.0, 1.0), |r| r.range());
+        let all = c.len as f64 * c.speed;
+        let (low, high) = if timed { (all * fast / FASTEST, all * slow / SLOWEST) } else { (1.0, FAR as f64) };
         let mut len = if start { c.end() - to } else { to - c.start }.clamp((low.ceil() as i64).max(1), (high as i64).max(1));
         if !ripple {
             let room = if start {
@@ -217,7 +259,7 @@ impl Project {
             self.tracks[t].clips[i].muted = true;
             a.trans = None;
             (a.anim_in, a.anim_out, a.anim_loop) = (None, None, None);
-            a.params.retain(|p, _| Param::SOUND.contains(p));
+            a.params.retain(|p, _| Param::SOUND.contains(p) || *p == Param::Time);
         } else if let [(sound, side), rest @ ..] = parts {
             // the clip itself becomes the first part
             let c = &mut self.tracks[t].clips[i];
@@ -238,7 +280,9 @@ impl Project {
             return None;
         }
         let k = at - c.start;
-        c.src_in += self.fps.secs(if c.reverse { c.len - 1 - k } else { k }) * c.speed;
+        c.src_in = c.source_at(k as f64, self.fps).max(0.0);
+        c.params.remove(&Param::Time);
+        c.ramp = None;
         for p in c.params.values_mut() {
             *p = Anim { v: p.at(k as f64), ..Default::default() };
         }

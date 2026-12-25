@@ -68,6 +68,7 @@ impl Project {
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let mut top = ids.iter().max().copied().unwrap_or(0);
         p.master.limit();
+        p.shutter = p.shutter.clamp(0.0, 360.0);
         for t in &mut p.tracks {
             t.sort();
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
@@ -77,6 +78,10 @@ impl Project {
             for c in &mut t.clips {
                 top = top.max(c.id).max(c.group.unwrap_or(0));
                 bad |= !(0..FAR).contains(&c.start) || !(1..FAR).contains(&c.len) || !ok(c.src_in, 0.0, 1e7) || !ok(c.speed, 0.1, 100.0);
+                c.ramp.iter_mut().for_each(|r| r.tidy());
+                c.shutter = c.shutter.map(|s| s.clamp(0.0, 360.0));
+                bad |=
+                    c.params.get(&Param::Time).is_some_and(|a| a.keys.iter().map(|k| k.v).chain([a.v]).any(|v| !ok(v as f64, -1e7, 1e7)));
                 bad |= matches!(c.kind, Kind::Media(m) if !ids.contains(&m)) || c.sound >= 64;
                 if let Kind::Text(s) = &mut c.kind {
                     s.size = s.size.clamp(4.0, 2000.0);
