@@ -191,6 +191,8 @@ impl Editor {
             return;
         }
         if *self.p != *self.base {
+            // the first clip shows from start to end, however long it is
+            self.zoom_fit |= self.base.duration() == 0;
             let base = self.base.clone();
             let p = self.edit();
             p.pack_main();

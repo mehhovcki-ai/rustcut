@@ -17,7 +17,8 @@ pub const PEAK: i64 = SR / 100;
 
 impl Pcm {
     pub(super) fn load(path: &Path) -> std::io::Result<Pcm> {
-        let f = std::fs::File::open(path)?;
+        // Windows only lets a writable file get a new date
+        let f = std::fs::File::options().read(true).write(true).open(path).or_else(|_| std::fs::File::open(path))?;
         let _ = f.try_lock_shared();
         let _ = f.set_modified(std::time::SystemTime::now()); // the cache drops what was not used for longest
         // an empty file can not be mapped
