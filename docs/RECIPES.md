@@ -18,7 +18,9 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
-| start ffmpeg | `media::ffmpeg()`, a path as input: `media::input(path)` |
+| start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
+| markers, also those of clips | `Project::marks`, `mark_mut`, `remove_mark`, `chapters` |
+| another file in a clip | `Project::replace` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value with keys, `Row` |
@@ -33,7 +35,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 4. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
 5. Use it in the renderer or mixer, never only in the preview.
 6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
-7. A test in the folder where the logic is.
+7. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
 
 ## A new effect
 

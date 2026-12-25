@@ -19,6 +19,9 @@ New ones go on top of their section. If you want to change one, bring a reason t
 - **Our own small ffmpeg for Windows** (tools/ffmpeg.sh): 15 MB instead of 130 MB zipped. It opens everything ffmpeg can open by itself, and has only the encoders and filters we use.
 - **One renderer for preview and export.** What you see is what you get, by construction.
 - **Composite in Rec.709 as people see it,** not in linear light. That is what the consumer editors do, and what users expect from opacity and blends. Colour management (0.6) may add a linear mode.
+- **HDR becomes SDR with SDR white at 203 nits** (ITU-R BT.2408), and only what is brighter gets bent. The curve that comes with every ffmpeg recipe (hable at 100 nits) made normal scenes a fifth darker. It is one table for picture and thumbnail, computed in `media/hdr.rs`, because ffmpeg's own HLG makes colours too strong.
+- **Flipping a clip also swaps its crop,** so what was cropped away stays away.
+- **A replaced file keeps the clip's length,** or shortens the clip when the new file is shorter. "Everywhere" keeps the moment each clip starts at, a single clip shows the new file from its beginning.
 - **Constant project frame rate, exact frames.** Decoders start at the key frame before a moment and hold the last picture shown at that time. That is exact for variable frame rates, plain seeking is not. (media/spec.rs)
 - **Sound is decoded once, completely,** into a cache file that is mapped into memory. Random access, waveforms and mixing become trivial, length costs disk and no memory.
 - **Undo by comparing whole projects.** Projects are small and shared by reference, so there is no command pattern and nothing to forget.

@@ -12,8 +12,6 @@ Last updated on 25 December 2026. The first test versions run on Windows and Lin
 
 **Known weak spots**
 - Jumping to a far away frame takes 0.3 to 0.5 seconds, the quick copies above are meant to fix that
-- Playing backwards at 8x drops most pictures
-- Looping hitches for a moment when it jumps back
 - Nobody has checked yet how the sound effects sound, only that their numbers are right
 
 **Soon:** all texts of the program move into one place, so translations do not get harder with every new feature.
@@ -31,18 +29,18 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
-| 0.1 | Cut a real video and export it | 35 | 6 | 45 |
+| 0.1 | Cut a real video and export it | 38 | 3 | 45 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 8 | 7 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
 | 0.5 | Mix, clean up and record sound | 2 | 6 | 20 |
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
-| 0.7 | Huge projects, multicam, professional formats | 2 | 8 | 31 |
+| 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 31 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 54 of 291 done, 53 started.
+**Until production:** 57 of 291 done, 51 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -53,13 +51,13 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.1: cut and export
 
 **Import**
-- [ ] Open MP4, MOV, MKV, WebM, AVI, GIF, common audio files and images, by button or drag and drop. *So far: MP4, MOV, MKV, WAV and PNG tested, the others not tried yet.*
+- [ ] Open MP4, MOV, MKV, WebM, AVI, GIF, common audio files and images, by button or drag and drop. *So far: 49 kinds of video, 31 of sound and 26 of pictures are tested, also with the Windows ffmpeg. Dropping files and folders from the desktop was not tried on Windows since they line up in order.*
 - [x] Media bin with thumbnails, sorting and hover preview
 - [x] Variable frame rate footage, such as phone videos and screen recordings, stays in sync
-- [ ] Rotated, anamorphic, transparent and HDR footage shows correctly. *So far: transparent pictures tested, the rest is built but not tried with real footage.*
+- [x] Rotated, anamorphic, transparent and HDR footage shows correctly
 
 **Playback**
-- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: works on AMD (RX 6600). NVIDIA and Intel are not confirmed yet.*
+- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: works on AMD (RX 6600). NVIDIA and Intel are not confirmed yet, Settings > Check this PC tries them.*
 - [x] Seek to the exact frame
 - [x] Picture and sound locked to the audio clock
 - [x] Frame stepping, J/K/L playback, loop a range
@@ -70,7 +68,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Split, trim, move, duplicate, copy, paste, delete
 - [x] Select many clips at once, group them, link and unlink picture and sound
 - [x] Ripple delete, ripple trim, roll, slip and slide
-- [ ] Insert, overwrite and replace a clip while keeping its effects. *So far: insert and overwrite work, replacing a file was not tried.*
+- [x] Insert, overwrite and replace a clip while keeping its effects
 - [x] Snap to the playhead, markers and clip edges
 - [x] Magnetic mode that closes gaps by itself
 - [x] Markers with names, colours and notes
@@ -80,7 +78,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Select everything before or after the playhead, and close all gaps at once
 
 **Picture and sound basics**
-- [ ] Position, scale, rotation, anchor point, flip, crop and opacity. *So far: all built, flip was not tried.*
+- [x] Position, scale, rotation, anchor point, flip, crop and opacity
 - [x] Drag, resize and rotate directly in the preview, with alignment guides
 - [x] Constant speed change, reverse and freeze frame
 - [x] The pitch stays when the speed changes, or follows it like a tape, with Slowed and Nightcore in one click
@@ -94,7 +92,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Export**
 - [x] H.264, HEVC and AV1 at any resolution and frame rate, 4K60 included †
 - [x] Unlimited exports †
-- [ ] Hardware encoding with NVENC, Quick Sync and AMF. *So far: AMF starts on an AMD card (RX 6600), a whole export with it was not tried. NVENC and Quick Sync are not confirmed yet.*
+- [ ] Hardware encoding with NVENC, Quick Sync and AMF. *So far: AMF starts on an AMD card (RX 6600), a whole export with it was not tried. NVENC and Quick Sync are not confirmed yet, Settings > Check this PC tries them. When one gives up, the processor finishes the video.*
 - [x] Export a range, a single frame, a GIF or only the sound
 - [x] Quality, bitrate and estimated file size
 - [x] Cancel at any time without damaging an older file of the same name, and a question before one is replaced
@@ -329,7 +327,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Export queue, presets, and several formats from one export. *So far: presets.*
 - [ ] Export without re-encoding where a clip was only cut
 - [ ] ProRes, DNxHR, transparent video, image sequences and separate audio stems
-- [ ] Chapters, metadata, cover image and several audio tracks
+- [ ] Chapters, metadata, cover image and several audio tracks. *So far: chapters from markers.*
 - [ ] Quality check after export: black frames, silence, clipping and flashing
 - [ ] Watch folders and command line rendering. *So far: command line rendering.*
 - [ ] Drag clips and finished videos out into other programs
@@ -446,7 +444,7 @@ rustcut counts as production ready when every box above and below is ticked.
 
 **It works on other PCs**
 - [ ] Tested on real NVIDIA, AMD and Intel graphics, on Windows 10 and 11. *So far: runs on one real Windows PC, and all tests pass on Windows at GitHub.*
-- [ ] Keeps working when hardware encoding is missing or the graphics driver restarts. *So far: falls back to the processor, a driver restart was not tried.*
+- [ ] Keeps working when hardware encoding is missing or the graphics driver restarts. *So far: falls back to the processor, also in the middle of an export, a driver restart was not tried.*
 - [ ] Correct on high-DPI screens, on mixed screens and with file names in any language. *So far: file names in any language.*
 
 **Everyone can use it**
