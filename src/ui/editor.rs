@@ -73,6 +73,8 @@ pub struct Editor {
     pub ripple: bool,
     /// clicking a clip cuts it there
     pub blade: bool,
+    /// frame under the mouse in the timeline, the player shows it while nothing plays
+    pub skim: Option<i64>,
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
 
@@ -116,6 +118,7 @@ impl Editor {
             snap: true,
             ripple: false,
             blade: false,
+            skim: None,
             focus_text: false,
             fullscreen: false,
             show_export: false,

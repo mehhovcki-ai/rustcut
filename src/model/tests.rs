@@ -201,3 +201,30 @@ fn detached_sound_stays_with_its_picture() {
     p.move_clips(&group, 0, TrackKind::Video, 1);
     assert_eq!((p.of_kind(TrackKind::Video).len(), p.of_kind(TrackKind::Audio).len()), (2, 1));
 }
+
+#[test]
+fn stretching_keeps_the_source_part() {
+    let (mut p, id) = setup();
+    p.clip_mut(id[1]).unwrap().anim(Param::X).key(45, 1.0);
+    p.stretch(id[1], false, 135, false);
+    let c = p.clip(id[1]).unwrap();
+    assert_eq!((c.start, c.len, c.speed, c.src_in, c.params[&Param::X].keys[0].t), (90, 45, 2.0, 2.0, 23));
+    p.stretch(id[1], true, 0, false);
+    assert_eq!((starts(&p)[1], p.clip(id[1]).unwrap().speed), ((90, 45), 2.0), "the clip before is in the way");
+    p.stretch(id[1], false, 9999, true);
+    assert_eq!(starts(&p), [(0, 90), (90, 900), (1035, 90)]);
+    assert!((p.clip(id[1]).unwrap().speed - 0.1).abs() < 1e-9);
+}
+
+#[test]
+fn overlap_becomes_a_dissolve() {
+    let (mut p, id) = setup();
+    p.move_clips(&set(&[id[1]]), -30, TrackKind::Video, 0);
+    assert_eq!(starts(&p), [(0, 60), (60, 90), (180, 90)]);
+    assert_eq!(p.clip(id[1]).unwrap().trans, Some(Trans { kind: TransKind::Dissolve, len: 30 }));
+    // from the other side the moved clip is the one that ends early
+    let (mut p, id) = setup();
+    p.move_clips(&set(&[id[0]]), 20, TrackKind::Video, 0);
+    assert_eq!(starts(&p), [(20, 70), (90, 90), (180, 90)]);
+    assert_eq!(p.clip(id[1]).unwrap().trans.unwrap().len, 20);
+}

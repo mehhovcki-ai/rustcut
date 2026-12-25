@@ -1,4 +1,4 @@
-use super::drag::{BAR, fade_handles};
+use super::drag::{BAR, Grip, Level, fade_handles, level};
 use super::{Lanes, View};
 use crate::audio::{PEAK, Pcm};
 use crate::model::*;
@@ -60,7 +60,9 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
 
     if rect.width() > 6.0 && rect.height() > BAR + 8.0 {
         let mut body = Rect::from_min_max(pos2(rect.left(), rect.top() + BAR), rect.max);
-        let sound = media.filter(|m| m.audio && !c.muted && !c.freeze);
+        // while it is stretched every step has another speed, and each would be decoded
+        let busy = matches!(v.drag.as_ref().map(|d| &d.grip), Some(Grip::Edge { stretch: true, ids, .. }) if ids.contains(&c.id));
+        let sound = media.filter(|m| m.audio && !c.muted && !c.freeze && !busy);
         if kind == TrackKind::Video {
             let wave = if sound.is_some() && body.height() > 26.0 { body.height() * 0.35 } else { 0.0 };
             let mut pics = body;
@@ -76,6 +78,25 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
                 None if ed.bank.error(m, c.speed).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
                 None => {}
             }
+        }
+    }
+
+    let line = c.params.get(&level(kind));
+    if (selected || line.is_some())
+        && let Some(on) = Level::new(kind, rect, l, c)
+    {
+        let info = on.param.info();
+        let y = |x: f32| on.y(line.map_or(info.default, |a| a.at(((x - rect.left()) / l.scale) as f64)));
+        let stroke = Stroke::new(1.2, theme::TEXT.gamma_multiply(if selected { 0.9 } else { 0.4 }));
+        if line.is_none_or(|a| a.keys.is_empty()) {
+            paint.hline(seen.x_range(), y(0.0), stroke);
+        } else {
+            let n = (seen.width() / 3.0).ceil();
+            let at = |i: usize| seen.left() + seen.width() * i as f32 / n;
+            paint.line((0..=n as usize).map(|i| pos2(at(i), y(at(i)))).collect(), stroke);
+        }
+        for k in line.iter().flat_map(|a| &a.keys).filter(|_| selected) {
+            paint.circle(pos2(l.x(c.start + k.t), on.y(k.v)), 3.5, theme::KEY, Stroke::new(1.0, theme::BACK));
         }
     }
 
@@ -119,7 +140,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
     }
 
     if selected {
-        for k in c.params.values().flat_map(|a| &a.keys).filter(|k| (0..=c.len).contains(&k.t)) {
+        for k in c.params.iter().filter(|(p, _)| **p != level(kind)).flat_map(|(_, a)| &a.keys).filter(|k| (0..=c.len).contains(&k.t)) {
             let at = pos2(l.x(c.start + k.t), rect.bottom() - 6.0);
             let d = [vec2(0.0, -4.0), vec2(4.0, 0.0), vec2(0.0, 4.0), vec2(-4.0, 0.0)].map(|d| at + d);
             paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));

@@ -80,7 +80,38 @@ impl Project {
                 }
             }
         }
-        self.settle_down(moving, dt);
+        let cross = !self.magnetic && self.cross(&mut moving, dt);
+        self.settle_down(moving, if cross { 0 } else { dt });
+    }
+
+    /// Lifted clips that lie over a neighbour by less than half turn the overlap into a dissolve: the clip on the
+    /// left ends where the right one starts, and plays on under the transition. False when that is not possible.
+    fn cross(&mut self, moving: &mut [(usize, Clip)], dt: i64) -> bool {
+        let mut todo = vec![];
+        for (t, c) in moving.iter() {
+            let (start, end) = (c.start + dt, c.end() + dt);
+            for o in self.tracks[*t].clips.iter().filter(|o| o.start < end && o.end() > start) {
+                let over = if o.start < start { o.end() - start } else { end - o.start };
+                let inside = o.start >= start && o.end() <= end || o.start <= start && o.end() >= end;
+                if start < 0 || inside || over * 2 >= o.len.min(c.len) {
+                    return false;
+                }
+                todo.push((c.id, o.id, o.start < start, over));
+            }
+        }
+        if todo.is_empty() {
+            return false;
+        }
+        moving.iter_mut().for_each(|(_, c)| c.start += dt);
+        let fps = self.fps;
+        for (id, other, left, over) in todo {
+            let c = &mut moving.iter_mut().find(|(_, c)| c.id == id).unwrap().1;
+            let Some(o) = self.clip_mut(other) else { continue };
+            let (a, b) = if left { (o, c) } else { (c, o) };
+            a.set_tail(b.start - a.start, fps);
+            b.trans = Some(Trans { kind: TransKind::Dissolve, len: over });
+        }
+        true
     }
 
     /// put lifted clips back `dt` later, or on the closest spot where all of them fit

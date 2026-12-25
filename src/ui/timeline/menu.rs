@@ -1,10 +1,11 @@
 use super::View;
+use super::drag::{level, remove_key};
 use crate::model::*;
 use crate::ui::{Action, Ask, Editor, keys};
 use eframe::egui;
 
 /// right click on a clip, or on the empty timeline
-pub(super) fn show(ed: &mut Editor, v: &View, ui: &mut egui::Ui) {
+pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.set_min_width(230.0);
     let item = |ed: &mut Editor, ui: &mut egui::Ui, a: Action, on: bool| {
         let b = egui::Button::new(a.info().0).shortcut_text(keys::bound(&ed.settings.keys, a).to_string());
@@ -20,12 +21,20 @@ pub(super) fn show(ed: &mut Editor, v: &View, ui: &mut egui::Ui) {
         item(ed, ui, Action::Marker, true);
         item(ed, ui, Action::SelectAll, true);
         ui.separator();
-        ripple(ed, ui);
+        switches(ed, v, ui);
         return;
     };
     let kind = ed.p.tracks[t].kind;
     let c = ed.p.tracks[t].clips[i].clone();
     let media = matches!(c.kind, Kind::Media(_));
+
+    if let Some(t) = v.menu_key {
+        if ui.button("Delete keyframe").clicked() {
+            remove_key(ed, c.id, level(kind), t);
+            v.menu_key = None;
+        }
+        ui.separator();
+    }
 
     item(ed, ui, Action::Split, true);
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
@@ -65,11 +74,12 @@ pub(super) fn show(ed: &mut Editor, v: &View, ui: &mut egui::Ui) {
         each(ed, |x| x.trans = None);
     }
     ui.separator();
-    ripple(ed, ui);
+    switches(ed, v, ui);
 }
 
-/// trims push the rest of the track along, also outside of the main track
-fn ripple(ed: &mut Editor, ui: &mut egui::Ui) {
+fn switches(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
+    ui.checkbox(&mut v.skim, "Preview under the mouse");
+    // trims push the rest of the track along, also outside of the main track
     let mut on = ed.ripple;
     if ui.checkbox(&mut on, Action::Ripple.info().0).clicked() {
         ed.act(Action::Ripple);

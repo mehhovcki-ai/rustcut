@@ -18,7 +18,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
         let (i, t) = (row.t, &p.tracks[row.t]);
         let r = Rect::from_x_y_ranges(rect.x_range(), row.top..=row.bottom);
         let id = egui::Id::unique(("track", i));
-        let mut ui = ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(6.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
+        let mut ui = ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(5.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
         ui.set_clip_rect(rect);
         ui.painter().hline(rect.x_range(), row.bottom - 0.5, Stroke::new(1.0, theme::LINE));
         let head = ui.interact(r, id, Sense::CLICK);
@@ -38,10 +38,12 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
                 field.request_focus();
             }
         } else {
-            if switch(&mut ui, [icons::OPEN, icons::LOCKED], t.lock, theme::SNAP, ["Lock track", "Unlock track"]) {
+            // a narrow panel keeps the most used one, the others are in the menu
+            let wide = rect.width() > 60.0;
+            if wide && switch(&mut ui, [icons::OPEN, icons::LOCKED], t.lock, theme::SNAP, ["Lock track", "Unlock track"]) {
                 change = Some(Box::new(move |p| p.tracks[i].lock ^= true));
             }
-            if t.kind == TrackKind::Video && switch(&mut ui, [icons::SHOWN, icons::HIDDEN], t.hide, theme::BAD, ["Hide track", "Show track"]) {
+            if wide && t.kind == TrackKind::Video && switch(&mut ui, [icons::SHOWN, icons::HIDDEN], t.hide, theme::BAD, ["Hide track", "Show track"]) {
                 change = Some(Box::new(move |p| p.tracks[i].hide ^= true));
             }
             if switch(&mut ui, [icons::SOUND, icons::MUTED], t.mute, theme::BAD, ["Mute track", "Unmute track"]) {
@@ -56,6 +58,17 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             if ui.button("Rename").clicked() {
                 v.rename = Some((i, t.name.clone()));
             }
+            for (name, on) in [("Mute", t.mute), ("Hide", t.hide), ("Lock", t.lock)] {
+                let mut now = on;
+                if (name != "Hide" || t.kind == TrackKind::Video) && ui.checkbox(&mut now, name).clicked() {
+                    change = Some(Box::new(move |p| match name {
+                        "Mute" => p.tracks[i].mute = now,
+                        "Hide" => p.tracks[i].hide = now,
+                        _ => p.tracks[i].lock = now,
+                    }));
+                }
+            }
+            ui.separator();
             // the next track of the same kind, up on the screen is forwards for video and backwards for audio
             let same = p.of_kind(t.kind);
             let at = same.iter().position(|x| *x == i).unwrap_or(0);

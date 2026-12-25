@@ -1,4 +1,4 @@
-use super::{Lanes, Row, View};
+use super::{Lanes, Row, View, ZOOM, overview};
 use crate::model::*;
 use crate::ui::{Action, Editor};
 use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, pos2};
@@ -24,6 +24,8 @@ pub(super) enum Grip {
         start: bool,
         at: i64,
         ripple: bool,
+        /// change the speed instead of the length of the source
+        stretch: bool,
         skip: BTreeSet<Id>,
     },
     Slip,
@@ -42,6 +44,53 @@ pub(super) enum Grip {
         start: bool,
     },
     Height(usize),
+    /// volume or opacity of a clip, all of it or the keyframe at this time
+    Level {
+        id: Id,
+        key: Option<i64>,
+    },
+    /// visible part in the overview: the whole window, or its left (-1) or right (1) end
+    Window {
+        scroll: f64,
+        scale: f32,
+        side: i32,
+        strip: Rect,
+    },
+}
+
+/// the value that has a line on the clip
+pub(super) fn level(kind: TrackKind) -> Param {
+    if kind == TrackKind::Audio { Param::Volume } else { Param::Opacity }
+}
+
+pub(super) fn remove_key(ed: &mut Editor, id: Id, param: Param, t: i64) {
+    if let Some(a) = ed.edit().clip_mut(id).and_then(|c| c.params.get_mut(&param)) {
+        a.keys.retain(|k| k.t != t);
+    }
+}
+
+/// where the volume or opacity line of a clip is on screen
+pub(super) struct Level {
+    pub param: Param,
+    top: f32,
+    bottom: f32,
+}
+
+impl Level {
+    /// `rect` is the clip on screen, small ones have no line
+    pub fn new(kind: TrackKind, rect: Rect, l: &Lanes, c: &Clip) -> Option<Level> {
+        let on = Level { param: level(kind), top: rect.top() + BAR + 3.0, bottom: rect.bottom() - 4.0 };
+        (on.bottom - on.top > 14.0 && c.len as f32 * l.scale > 40.0).then_some(on)
+    }
+    /// 100% volume is in the middle, there is room for louder above it
+    pub fn y(&self, v: f32) -> f32 {
+        let f = if self.param == Param::Volume { (v / 4.0).max(0.0).sqrt() } else { v };
+        self.bottom - f.clamp(0.0, 1.0) * (self.bottom - self.top)
+    }
+    fn value(&self, y: f32) -> f32 {
+        let f = ((self.bottom - y) / (self.bottom - self.top)).clamp(0.0, 1.0);
+        if self.param == Param::Volume { f * f * 4.0 } else { f }
+    }
 }
 
 #[derive(Clone)]
@@ -70,6 +119,8 @@ enum Part {
     Body,
     Edge { start: bool },
     Fade { start: bool },
+    Level,
+    Key(i64),
 }
 
 /// clip and part of it under the mouse, nothing on locked tracks
@@ -84,10 +135,24 @@ fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
     {
         return Some((c.id, Part::Fade { start }));
     }
+    // the line only takes the mouse on a selected clip, or every second move would change the volume
+    let rect = Rect::from_min_max(pos2(a, row.top + 1.0), pos2(b, row.bottom - 2.0));
+    let on = Level::new(track.kind, rect, l, c).filter(|_| ed.sel.contains(&c.id));
+    let anim = on.as_ref().and_then(|on| c.params.get(&on.param));
+    if let Some((on, a)) = on.as_ref().zip(anim)
+        && let Some(k) = a.keys.iter().find(|k| pos2(l.x(c.start + k.t), on.y(k.v)).distance(pos) <= 6.0)
+    {
+        return Some((c.id, Part::Key(k.t)));
+    }
+    let on_line = on.is_some_and(|on| {
+        let v = c.get(on.param, l.frame(pos.x) - c.start as f64);
+        (on.y(v) - pos.y).abs() <= 4.0
+    });
     let near = 8f32.min((b - a) / 4.0);
     let part = match pos.x {
         x if x < a + near => Part::Edge { start: true },
         x if x > b - near => Part::Edge { start: false },
+        _ if on_line => Part::Level,
         _ => Part::Body,
     };
     Some((c.id, part))
@@ -129,9 +194,13 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
     if let Some((id, part)) = under {
         let icon = match part {
             Part::Fade { .. } => CursorIcon::PointingHand,
-            Part::Edge { start } if m.command && !m.alt && cut_at(&ed.p, id, start).is_some() => CursorIcon::ResizeColumn,
+            Part::Edge { start } if m.command && !m.shift && !m.alt && cut_at(&ed.p, id, start).is_some() => CursorIcon::ResizeColumn,
+            Part::Edge { .. } if m.command && !m.alt => CursorIcon::ResizeEast,
             Part::Edge { .. } if !m.alt => CursorIcon::ResizeHorizontal,
-            _ if m.alt => CursorIcon::ResizeEast,
+            Part::Key(_) => CursorIcon::Move,
+            Part::Level if m.alt => CursorIcon::Copy,
+            Part::Level => CursorIcon::ResizeVertical,
+            _ if m.alt => CursorIcon::AllScroll,
             _ => CursorIcon::Grab,
         };
         ui.set_cursor_icon(icon);
@@ -142,11 +211,28 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
     if area.double_clicked() && v.hover.and_then(|id| ed.p.clip(id)).is_some_and(|c| matches!(c.kind, Kind::Text(_))) {
         ed.focus_text = true;
     }
+    if let Some((id, part @ (Part::Level | Part::Key(_)))) = under.filter(|_| area.clicked() && m.alt)
+        && let Some((t, i)) = ed.p.find(id)
+    {
+        // Alt+click puts a keyframe on the line or takes it away
+        let (param, at) = (level(ed.p.tracks[t].kind), l.frame(area.hover_pos().unwrap_or_default().x).round() as i64);
+        match part {
+            Part::Key(t) => remove_key(ed, id, param, t),
+            _ => {
+                let c = &mut ed.edit().tracks[t].clips[i];
+                let k = (at - c.start).clamp(0, c.len);
+                let v = c.get(param, k as f64);
+                c.anim(param).key(k, v);
+            }
+        }
+        return;
+    }
     if area.clicked() || area.secondary_clicked() {
         let ids = under.map(|h| ed.p.with_groups(&[h.0].into())).unwrap_or_default();
         let known = under.is_some_and(|h| ed.sel.contains(&h.0));
         if area.secondary_clicked() {
             v.menu = v.hover;
+            v.menu_key = under.and_then(|h| if let Part::Key(t) = h.1 { Some(t) } else { None });
             if !known {
                 ed.sel = ids;
             }
@@ -165,14 +251,16 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
         Some((id, part)) => {
             if !ed.sel.contains(&id) {
                 let ids = ed.p.with_groups(&[id].into());
-                if more && !m.alt { ed.sel.extend(ids) } else { ed.sel = ids }
+                if more && part == Part::Body && !m.alt { ed.sel.extend(ids) } else { ed.sel = ids }
             }
             match part {
                 Part::Fade { start } => Grip::Fade { id, start },
-                Part::Edge { start } if !m.alt => match cut_at(&ed.p, id, start).filter(|_| m.command) {
+                Part::Edge { start } if !m.alt => match cut_at(&ed.p, id, start).filter(|_| m.command && !m.shift) {
                     Some((ids, at)) => Grip::Cut { ids, at },
-                    None => edge(ed, id, start),
+                    None => edge(ed, id, start, m.command),
                 },
+                Part::Key(t) => Grip::Level { id, key: Some(t) },
+                Part::Level if !m.alt => Grip::Level { id, key: None },
                 _ if m.alt && m.shift => Grip::Slide(id),
                 _ if m.alt => Grip::Slip,
                 _ => Grip::Clips(id),
@@ -198,7 +286,7 @@ fn blade(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Respons
 }
 
 /// trim everything selected that has an edge at the same place
-fn edge(ed: &Editor, id: Id, start: bool) -> Grip {
+fn edge(ed: &Editor, id: Id, start: bool, stretch: bool) -> Grip {
     let side = |c: &Clip| if start { c.start } else { c.end() };
     let at = ed.p.clip(id).map_or(0, side);
     let mut ids = vec![];
@@ -214,7 +302,7 @@ fn edge(ed: &Editor, id: Id, start: bool) -> Grip {
     if !ripple {
         skip = ids.iter().copied().collect();
     }
-    Grip::Edge { ids, start, at, ripple, skip }
+    Grip::Edge { ids, start, at, ripple, stretch, skip }
 }
 
 /// position among the tracks of one kind. Outside of all tracks this is one more than there are.
@@ -244,16 +332,20 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
         Grip::Playhead | Grip::Around(_) => CursorIcon::Default,
         Grip::Fade { .. } => CursorIcon::PointingHand,
         Grip::Clips(_) | Grip::Marker(_) => CursorIcon::Grabbing,
+        Grip::Edge { stretch: true, .. } => CursorIcon::ResizeEast,
         Grip::Edge { .. } | Grip::Range { .. } => CursorIcon::ResizeHorizontal,
-        Grip::Slip | Grip::Slide(_) => CursorIcon::ResizeEast,
+        Grip::Slip | Grip::Slide(_) => CursorIcon::AllScroll,
+        Grip::Level { key: Some(_), .. } => CursorIcon::Move,
+        Grip::Window { side: 0, .. } => CursorIcon::Grabbing,
+        Grip::Window { .. } => CursorIcon::ResizeHorizontal,
         Grip::Cut { .. } => CursorIcon::ResizeColumn,
-        Grip::Height(_) => CursorIcon::ResizeVertical,
+        Grip::Height(_) | Grip::Level { .. } => CursorIcon::ResizeVertical,
     });
 
     // scroll along near both ends, but not for a drag that only started there
     let (left, right) = (l.rect.left() + 24.0, l.rect.right() - 24.0);
     let over = (pos.x - right).max(0.0) * (pos.x > d.from.x) as u8 as f32 - (left - pos.x).clamp(0.0, 60.0) * (pos.x < d.from.x) as u8 as f32;
-    if over != 0.0 && !matches!(d.grip, Grip::Height(_)) {
+    if over != 0.0 && !matches!(d.grip, Grip::Height(_) | Grip::Level { .. } | Grip::Window { .. }) {
         ed.scroll = (ed.scroll + (over * 20.0 * dt / ed.scale) as f64).max(0.0);
         ui.request_repaint();
     }
@@ -264,6 +356,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
     let moved = (l.frame(pos.x) - drag.frame).round() as i64;
     let base = ed.base.clone();
     let mut line = None;
+    let mut note = None;
     // distance after snapping, for edges that are at `at` without the drag
     let mut snapped = |at: &[i64], skip: &BTreeSet<Id>| {
         let edges: Vec<i64> = at.iter().map(|e| e + moved).collect();
@@ -309,13 +402,21 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             // no line when the clips had to go somewhere else
             line = line.filter(|_| ed.p.clip(*id).is_some_and(|c| c.start == held.start + d));
         }
-        Grip::Edge { ids, start, at, ripple, skip } => {
+        Grip::Edge { ids, start, at, ripple, stretch, skip } => {
             let to = at + snapped(&[*at], skip);
             ed.redo_drag(|p| {
                 for id in ids {
-                    if *start { p.trim_start(*id, to, *ripple) } else { p.trim_end(*id, to, *ripple) }
+                    match (stretch, start) {
+                        (true, _) => p.stretch(*id, *start, to, *ripple),
+                        (_, true) => p.trim_start(*id, to, *ripple),
+                        _ => p.trim_end(*id, to, *ripple),
+                    }
                 }
             });
+            if let Some(c) = ids.first().and_then(|id| ed.p.clip(*id)) {
+                let secs = ed.p.fps.secs(c.len);
+                note = Some(if *stretch { format!("{:.2}x, {secs:.2} s", c.speed) } else { format!("{secs:.2} s") });
+            }
         }
         Grip::Slip => {
             let sel = ed.sel.clone();
@@ -358,6 +459,50 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             let to = to + snapped(&[to], &none);
             ed.redo_drag(|p| p.range = Some(if *start { (to.clamp(0, b - 1), b) } else { (a, to.max(a + 1)) }));
         }
+        Grip::Level { id, key } => {
+            let Some((t, i)) = base.find(*id) else { return };
+            let (track, c) = (&base.tracks[t], &base.tracks[t].clips[i]);
+            let Some(row) = l.rows(&base).into_iter().find(|r| r.t == t) else { return };
+            let rect = Rect::from_min_max(pos2(l.x(c.start), row.top + 1.0), pos2(l.x(c.end()), row.bottom - 2.0));
+            let Some(on) = Level::new(track.kind, rect, l, c) else { return };
+            let info = on.param.info();
+            let stick = ed.snap && !m.shift;
+            let to = |v: f32| {
+                let y = on.y(v) + pos.y - drag.from.y;
+                // 100% is easy to find again
+                if stick && (y - on.y(info.default)).abs() < 4.0 { info.default } else { on.value(y) }
+            };
+            let mut shown = 0.0;
+            ed.redo_drag(|p| {
+                let a = p.tracks[t].clips[i].anim(on.param);
+                let Some(n) = key.and_then(|t| a.keys.iter().position(|k| k.t == t)) else {
+                    a.v = to(a.v);
+                    a.keys.iter_mut().for_each(|k| k.v = to(k.v));
+                    shown = a.keys.first().map_or(a.v, |k| k.v);
+                    return;
+                };
+                // a keyframe stays between its neighbours
+                let low = n.checked_sub(1).map_or(0, |n| a.keys[n].t + 1);
+                let high = a.keys.get(n + 1).map_or(c.len, |k| k.t - 1).max(low);
+                let k = &mut a.keys[n];
+                (k.t, k.v) = ((k.t + moved).clamp(low, high), to(k.v));
+                shown = k.v;
+            });
+            note = Some(format!("{} {:.0}{}", info.name, shown * info.show, info.unit));
+        }
+        Grip::Window { scroll, scale, side, strip } => {
+            let d = (pos.x - drag.from.x) as f64 * overview::step(&base, *strip);
+            let wide = (l.rect.width() / scale) as f64;
+            if *side == 0 {
+                ed.scroll = (scroll + d).max(0.0);
+            } else {
+                let least = (l.rect.width() / ZOOM.end()) as f64;
+                let (a, b) = if *side < 0 { ((scroll + d).clamp(0.0, scroll + wide - least), scroll + wide) } else { (*scroll, scroll + (wide + d).max(least)) };
+                ed.scale = (l.rect.width() / (b - a) as f32).clamp(*ZOOM.start(), *ZOOM.end());
+                ed.scroll = a;
+                v.scale = ed.scale;
+            }
+        }
         Grip::Height(t) => ed.redo_drag(|p| {
             // tracks over the main one stand on their lower edge and grow upwards
             let up = p.of_kind(TrackKind::Video).iter().skip(1).any(|x| x == t);
@@ -367,14 +512,29 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             }
         }),
     }
-    v.snap = line;
+    (v.snap, v.note) = (line, note);
 }
 
-/// A file from the media bin over the tracks. The clip is really there while it hovers, so what
-/// is seen is what letting go gives, and leaving takes it out again.
-pub(super) fn from_bin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response) {
-    let over = area.dnd_hover_payload::<Id>().zip(ui.input(|i| i.pointer.latest_pos()));
-    let Some((media, pos)) = over else {
+/// A file or a transition from the library over the tracks. The change is really made while it hovers, so
+/// what is seen is what letting go gives, and leaving takes it back.
+pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response) {
+    let pos = ui.input(|i| i.pointer.latest_pos());
+    if let Some((kind, pos)) = area.dnd_hover_payload::<TransKind>().zip(pos) {
+        let id = transition_target(&ed.base, l, pos);
+        ed.redo_drag(|p| {
+            let second = p.fps.f64().round() as i64;
+            if let Some(c) = id.and_then(|id| p.clip_mut(id)) {
+                c.trans = Some(Trans { kind: *kind, len: c.trans.map_or(second, |t| t.len).clamp(1, c.len) });
+            }
+        });
+        v.dropping = true;
+        if area.dnd_release_payload::<TransKind>().is_some() {
+            v.dropping = false;
+            ed.sel = id.into_iter().collect();
+        }
+        return;
+    }
+    let Some((media, pos)) = area.dnd_hover_payload::<Id>().zip(pos) else {
         if std::mem::take(&mut v.dropping) {
             ed.p = ed.base.clone();
             v.snap = None;
@@ -426,4 +586,16 @@ pub(super) fn from_bin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, 
         v.snap = None;
         ed.sel = new.into_iter().collect();
     }
+}
+
+/// The clip that gets a transition dropped at `pos`: the one under the mouse, or the next one when
+/// the mouse is closer to the cut between them.
+fn transition_target(p: &Project, l: &Lanes, pos: Pos2) -> Option<Id> {
+    let row = l.rows(p).into_iter().find(|r| (r.top..r.bottom).contains(&pos.y))?;
+    let track = p.tracks.get(row.t).filter(|t| !t.lock)?;
+    let at = l.frame(pos.x).floor() as i64;
+    let i = track.at(at)?;
+    let c = &track.clips[i];
+    let next = track.clips.get(i + 1).filter(|n| n.start == c.end() && at - c.start > c.len / 2);
+    Some(next.unwrap_or(c).id)
 }
