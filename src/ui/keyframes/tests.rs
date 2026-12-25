@@ -142,3 +142,11 @@ fn numbers_on_the_ruler() {
     assert_eq!(value_step(3.0), 5.0);
     assert_eq!([frame_name(-5, 30), frame_name(60, 30)], ["-5f", "2s"]);
 }
+
+#[test]
+fn the_view_follows_the_playhead() {
+    assert_eq!(page(100.0, 50.0, 120.0, 400.0), 100.0, "in view");
+    assert_eq!(page(100.0, 50.0, 151.0, 400.0), 146.0, "ran out on the right");
+    assert_eq!(page(100.0, 50.0, 90.0, 400.0), 45.0, "and on the left");
+    assert_eq!(page(100.0, 50.0, 500.0, 400.0), 100.0, "not on this clip");
+}

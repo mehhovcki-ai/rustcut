@@ -221,6 +221,32 @@ impl View {
             self.top = (self.top - r.drag_delta().y).clamp(0.0, (lines.len() as f32 * ROW - body.height()).max(0.0));
             self.zoomed = true;
         }
+        let scrubbing = scrub.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) || scrub.clicked();
+        // a drag that leaves the picture takes it along, the right end is often the end of the screen too
+        let wide = body.width() as f64 / self.scale as f64;
+        let room = 40.0 / self.scale as f64;
+        let mut view = self.scroll;
+        if scrubbing || self.drag.is_some() {
+            let over = (mouse.x - body.right() + 24.0).max(0.0) * 3.0 - (body.left() - mouse.x).max(0.0);
+            if over != 0.0 {
+                let dt = ui.input(|i| i.stable_dt.min(0.1));
+                view += (over.clamp(-120.0, 120.0) * 12.0 * dt / self.scale) as f64;
+                ui.request_repaint();
+            }
+        } else if ed.head() != self.seen {
+            view = ops::page(view, wide, (ed.head() - from) as f64, (to - from) as f64);
+        }
+        self.seen = ed.head();
+        if view != self.scroll {
+            // never further than a little past the clip, but a view that is out there already may stay
+            let (low, high) = ((-room).min(self.scroll), ((to - from) as f64 + room - wide).max(self.scroll));
+            let to = view.clamp(low, high);
+            if let Some(d) = &mut self.drag {
+                d.from.x -= ((to - self.scroll) * self.scale as f64) as f32; // what was grabbed there moved
+            }
+            self.scroll = to;
+            self.zoomed = true;
+        }
         if self.drag.is_none() && self.curves {
             self.range = self.fit_range(&p, lines);
         }
@@ -232,15 +258,18 @@ impl View {
             per: ((self.range.1 - self.range.0) / body.height()).max(1e-9),
         };
 
-        if scrub.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) || scrub.clicked() {
-            let t = ax.t(mouse.x).round() as i64;
+        // the mouse in the plot
+        let mut dots = self.dots(&p, lines, &ax);
+        if scrubbing {
+            // sticks to keys, so the next change lands on them instead of making a new one beside
+            let t = ax.t(mouse.x.clamp(body.left(), body.right()));
+            let targets = dots.iter().map(|d| d.t).chain([from, to]).filter(|_| ed.snap && !mods.shift);
+            let t = ops::snap(t, targets, 7.0 / ax.scale).unwrap_or(t.round() as i64);
             if t.max(0) != ed.head() {
                 ed.seek(t);
             }
         }
 
-        // the mouse in the plot
-        let mut dots = self.dots(&p, lines, &ax);
         if !self.sel.is_empty() {
             // keys that are gone after an undo or not on screen any more must not be changed unseen
             self.sel = dots.iter().map(|d| d.key).filter(|k| self.sel.contains(k)).collect();

@@ -191,6 +191,18 @@ pub fn paste(p: &mut Project, clips: &[Id], from: &[Copied], head: i64) -> Sel {
     out
 }
 
+/// Turn the page when the playhead is on the clip but not in view: `at` and `len` count from the start of the clip.
+pub fn page(scroll: f64, wide: f64, at: f64, len: f64) -> f64 {
+    let seen = (scroll..=scroll + wide).contains(&at);
+    if seen || !(0.0..=len).contains(&at) {
+        scroll
+    } else if at < scroll {
+        at - wide * 0.9
+    } else {
+        at - wide * 0.1
+    }
+}
+
 /// the target closest to `t`, not further away than `reach` frames
 pub fn snap(t: f64, targets: impl Iterator<Item = i64>, reach: f64) -> Option<i64> {
     let far = |x: &i64| (*x as f64 - t).abs();
