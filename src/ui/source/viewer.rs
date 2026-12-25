@@ -218,7 +218,7 @@ impl Editor {
         v.since = Instant::now();
         v.skim = None;
         if v.rate == 1.0 {
-            self.player.play(p, v.at);
+            self.player.play(p, v.at, 1);
         }
         self.ctx.request_repaint();
     }
@@ -236,7 +236,7 @@ impl Editor {
         self.source_seek(if rate > 0.0 && now >= p.duration() - 1 { 0 } else { now });
         self.viewer.rate = rate;
         if rate == 1.0 {
-            self.player.play(p, self.viewer.at);
+            self.player.play(p, self.viewer.at, 1);
         }
     }
 
