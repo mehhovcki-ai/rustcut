@@ -1,0 +1,110 @@
+use crate::model::{Project, replace_file};
+use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+/// A project and the file it belongs to, None before it got a name.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Work {
+    pub path: Option<PathBuf>,
+    pub project: Arc<Project>,
+}
+
+/// One draft in the autosave folder. The lock next to it is held as long as its window lives, the system
+/// lets go of it however the window ends. A draft whose lock is free was left behind by a crash.
+pub struct Slot {
+    file: PathBuf,
+    _lock: File,
+}
+
+fn lock(path: &Path) -> Option<File> {
+    let f = File::options().create(true).append(true).open(path).ok()?;
+    f.try_lock().ok()?;
+    Some(f)
+}
+
+impl Slot {
+    pub fn new(dir: &Path) -> Result<Slot, String> {
+        std::fs::create_dir_all(dir).map_err(|e| format!("could not write to {}: {e}", dir.display()))?;
+        let name = |n: u32| dir.join(format!("{}-{n}", std::process::id()));
+        // the number of a dead process can come back, never touch what it left
+        let free = (0..1000).map(name).find(|p| !p.with_extension("json").exists() && !p.with_extension("lock").exists());
+        let file = free.ok_or("too many drafts")?.with_extension("json");
+        let _lock = lock(&file.with_extension("lock")).ok_or(format!("could not write to {}", dir.display()))?;
+        Ok(Slot { file, _lock })
+    }
+    pub fn write(&self, w: &Work) -> Result<(), String> {
+        let text = serde_json::to_vec(w).map_err(|e| e.to_string())?;
+        replace_file(&self.file, &text).map_err(|e| format!("could not write {}: {e}", self.file.display()))
+    }
+    pub fn remove(self) {
+        let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_file(self.file.with_extension("lock"));
+    }
+}
+
+/// A draft of a window that did not end well
+pub struct Lost {
+    pub slot: Slot,
+    pub work: Work,
+    pub age: Duration,
+}
+
+pub fn lost(dir: &Path) -> Vec<Lost> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let file = e.path();
+        if file.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let Some(_lock) = lock(&file.with_extension("lock")) else { continue };
+        let slot = Slot { file, _lock };
+        let work = std::fs::read(&slot.file).ok().and_then(|b| serde_json::from_slice::<Work>(&b).ok());
+        let Some(mut work) = work else { continue };
+        if Arc::make_mut(&mut work.project).check().is_ok() {
+            let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+            out.push(Lost { slot, work, age: age.unwrap_or_default() });
+        }
+    }
+    out.sort_by_key(|l| l.age);
+    out
+}
+
+fn hash(path: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let dir = path.parent().and_then(|d| d.canonicalize().ok()).unwrap_or_default();
+    let mut h = std::hash::DefaultHasher::new();
+    dir.join(path.file_name().unwrap_or_default()).hash(&mut h);
+    h.finish()
+}
+
+/// Projects save themselves, so two windows must not have the same one open. None when another one does.
+pub fn claim(dir: &Path, project: &Path) -> Option<File> {
+    let _ = std::fs::create_dir_all(dir);
+    lock(&dir.join(format!("open-{:016x}.lock", hash(project))))
+}
+
+/// Keep a copy of a project file, and the last ten of them. A folder per project name, and the place of
+/// the project in the file name, as two projects can have the same name.
+pub fn backup(dir: &Path, project: &Path) {
+    const KEEP: usize = 10;
+    let Ok(now) = std::fs::read(project) else { return };
+    let name = project.file_stem().unwrap_or_default().to_string_lossy();
+    let dir = dir.join(&*name);
+    let _ = std::fs::create_dir_all(&dir);
+    let mine = format!("{name} {:08x} ", hash(project) as u32);
+    let mut old: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    old.retain(|p| p.extension().is_some_and(|x| x == "rustcut") && p.file_name().unwrap_or_default().to_string_lossy().starts_with(&mine));
+    old.sort(); // the time in the name always has 13 digits
+    if old.last().and_then(|p| std::fs::read(p).ok()).is_some_and(|b| b == now) {
+        return;
+    }
+    let ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
+    if replace_file(&dir.join(format!("{mine}{ms}.rustcut")), &now).is_ok() {
+        for p in old.iter().rev().skip(KEEP - 1) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}

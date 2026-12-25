@@ -9,6 +9,8 @@ pub struct Pcm {
     map: Option<Mmap>,
     /// loudest sample of every 10 ms, 0..255
     pub peaks: Vec<u8>,
+    /// a shared lock on the cache file tells every rustcut that it is in use
+    _file: std::fs::File,
 }
 
 pub const PEAK: i64 = SR / 100;
@@ -16,9 +18,11 @@ pub const PEAK: i64 = SR / 100;
 impl Pcm {
     pub(super) fn load(path: &Path) -> std::io::Result<Pcm> {
         let f = std::fs::File::open(path)?;
+        let _ = f.try_lock_shared();
+        let _ = f.set_modified(std::time::SystemTime::now()); // the cache drops what was not used for longest
         // an empty file can not be mapped
         let map = if f.metadata()?.len() >= 4 { Some(unsafe { Mmap::map(&f)? }) } else { None };
-        let mut pcm = Pcm { map, peaks: vec![] };
+        let mut pcm = Pcm { map, peaks: vec![], _file: f };
         pcm.peaks = pcm
             .samples()
             .chunks(PEAK as usize)

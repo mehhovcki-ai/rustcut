@@ -1,6 +1,10 @@
 use crate::ui::Action;
 use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The user is giving an action a new key, so keys do nothing else.
+pub static RECORDING: AtomicBool = AtomicBool::new(false);
 
 /// "Ctrl+Shift+Z" to a shortcut and back. Empty means unbound.
 pub fn parse(s: &str) -> Option<KeyboardShortcut> {
@@ -17,14 +21,25 @@ pub fn parse(s: &str) -> Option<KeyboardShortcut> {
     Some(KeyboardShortcut::new(m, key?))
 }
 
+pub fn held(m: Modifiers) -> String {
+    let all = [(m.command || m.ctrl, "Ctrl+"), (m.shift, "Shift+"), (m.alt, "Alt+")];
+    all.iter().filter(|a| a.0).map(|a| a.1).collect()
+}
+
 pub fn write(m: Modifiers, key: Key) -> String {
-    let mut s = String::new();
-    for (on, name) in [(m.command || m.ctrl, "Ctrl+"), (m.shift, "Shift+"), (m.alt, "Alt+")] {
-        if on {
-            s += name;
-        }
-    }
-    s + key.name()
+    held(m) + key.name()
+}
+
+/// "Ctrl+Comma" the way it stands on the keyboard: "Ctrl+,"
+pub fn pretty(s: &str) -> String {
+    let Some(k) = parse(s) else { return String::new() };
+    let sign = match k.logical_key {
+        Key::Minus => "-",
+        Key::Quote => "'",
+        Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight => k.logical_key.name(),
+        key => key.symbol_or_name(),
+    };
+    held(k.modifiers) + sign
 }
 
 /// What each action is bound to: the default, unless the user changed it.
@@ -32,29 +47,50 @@ pub fn bound(custom: &BTreeMap<Action, String>, a: Action) -> &str {
     custom.get(&a).map_or(a.info().1, |s| s.as_str())
 }
 
+/// The key that an event stands for, named by where it sits: Shift+/ and not Shift+?
+pub fn typed(e: &Event, now: Modifiers) -> Option<(Modifiers, Key)> {
+    Some(match e {
+        // egui turns the clipboard keys into events of their own, on Windows also Shift+Delete and Shift+Insert
+        Event::Copy => (Modifiers::COMMAND, Key::C),
+        Event::Cut if now.shift => (now, Key::Delete),
+        Event::Cut => (Modifiers::COMMAND, Key::X),
+        Event::Paste(_) | Event::PasteImage(_) if now.shift => (now, Key::Insert),
+        Event::Paste(_) | Event::PasteImage(_) => (Modifiers::COMMAND, Key::V),
+        Event::Key { key, pressed: true, modifiers, .. } => {
+            let key = match key {
+                Key::Plus => Key::Equals,
+                Key::Colon if modifiers.shift => Key::Semicolon,
+                Key::Questionmark if modifiers.shift => Key::Slash,
+                Key::Pipe if modifiers.shift => Key::Backslash,
+                Key::Exclamationmark if modifiers.shift => Key::Num1,
+                Key::OpenCurlyBracket if modifiers.shift => Key::OpenBracket,
+                Key::CloseCurlyBracket if modifiers.shift => Key::CloseBracket,
+                k => *k,
+            };
+            (*modifiers, key)
+        }
+        _ => return None,
+    })
+}
+
+/// holding the key down does it again and again
+fn repeats(a: Action) -> bool {
+    use Action::*;
+    matches!(a, Undo | Redo | StepBack | StepForward | JumpBack | JumpForward | PrevCut | NextCut | ZoomIn | ZoomOut)
+}
+
 /// Actions whose keys were pressed since the last frame. Nothing while the user is typing.
 pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> {
-    if ctx.text_edit_focused() {
+    if ctx.text_edit_focused() || RECORDING.load(Ordering::Relaxed) || ctx.memory(|m| m.top_modal_layer().is_some()) {
         return vec![];
     }
     let mut out = vec![];
-    ctx.input_mut(|i| {
-        // egui turns the clipboard keys into events of their own
-        let mut keys: Vec<(Modifiers, Key)> = vec![];
-        i.events.retain(|e| {
-            let k = match e {
-                Event::Copy => (Modifiers::COMMAND, Key::C),
-                Event::Cut => (Modifiers::COMMAND, Key::X),
-                Event::Paste(_) => (Modifiers::COMMAND, Key::V),
-                Event::Key { key, pressed: true, modifiers, .. } => (*modifiers, *key),
-                _ => return true,
-            };
-            keys.push(k);
-            true
-        });
-        for (m, key) in keys {
+    ctx.input(|i| {
+        for e in &i.events {
+            let Some((m, key)) = typed(e, i.modifiers) else { continue };
+            let again = matches!(e, Event::Key { repeat: true, .. });
             let name = write(m, key);
-            out.extend(Action::ALL.iter().copied().filter(|a| bound(custom, *a) == name));
+            out.extend(Action::ALL.iter().copied().filter(|&a| bound(custom, a) == name && (!again || repeats(a))));
         }
     });
     out.dedup();
@@ -76,5 +112,17 @@ mod tests {
                 panic!("{a:?} and {other:?} both use {k}");
             }
         }
+    }
+
+    #[test]
+    fn keys_are_named_by_their_place() {
+        let key = |key, modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let name = |e: &Event, m| typed(e, m).map(|(m, k)| write(m, k)).unwrap();
+        assert_eq!(name(&key(Key::OpenCurlyBracket, Modifiers::SHIFT), Modifiers::SHIFT), "Shift+OpenBracket");
+        assert_eq!(name(&key(Key::Plus, Modifiers::CTRL), Modifiers::CTRL), "Ctrl+Equals");
+        // Shift+Delete arrives as a cut on Windows
+        assert_eq!(name(&Event::Cut, Modifiers::SHIFT), "Shift+Delete");
+        assert_eq!(name(&Event::Cut, Modifiers::CTRL), "Ctrl+X");
+        assert_eq!((pretty("Ctrl+Comma"), pretty("Up"), pretty("")), ("Ctrl+,".into(), "Up".into(), String::new()));
     }
 }
