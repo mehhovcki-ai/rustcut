@@ -23,7 +23,8 @@ pub fn thumbs(m: &Media) -> Option<Thumbs> {
         c.args(["-map", "0:V:0"]);
     }
     let rate = if m.still { String::new() } else { format!("fps=1/{every}:start_time=0:round=up,") };
-    c.args(["-vf", &format!("{rate}scale={w}:{h}:flags=area,format=rgba"), "-fps_mode", "passthrough"]);
+    let colours = scaled(&m.path, (!m.hdr).then_some(&m.matrix), m.alpha, (w, h), "area", ",format=rgba");
+    c.args(["-vf", &(rate + &colours), "-fps_mode", "passthrough"]);
     let out = c.args(["-f", "rawvideo", "pipe:1"]).stdout(Stdio::piped()).output().ok()?;
     let frames: Vec<_> = out.stdout.chunks_exact((w * h * 4) as usize).map(|f| f.to_vec()).collect();
     (!frames.is_empty()).then_some(Thumbs { every, w, h, frames })

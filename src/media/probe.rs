@@ -92,12 +92,12 @@ pub fn probe(path: &Path) -> Result<Media, String> {
     Ok(m)
 }
 
-/// every program begins these files in one of a few ways, whatever they are called
-fn is_mp4(path: &Path) -> bool {
+/// the first bytes tell an mp4 from other files, whatever it is called
+fn head(path: &Path) -> [u8; 12] {
     use std::io::Read;
-    let mut head = [0; 8];
-    let read = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
-    read.is_ok() && [b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"].contains(&head[4..].try_into().unwrap())
+    let mut head = [0; 12];
+    let _ = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    head
 }
 
 /// Why this is nothing to edit with, in words for people. What ffprobe said is only looked at.
@@ -105,17 +105,21 @@ fn refused(path: &Path, format: &str, said: &str, streams: &[serde_json::Value])
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     let real = |s: &&serde_json::Value| s["codec_type"] == "audio" || is_video(s);
     let one = streams.iter().find(real);
+    let head = head(path);
+    let sized = |v: &&serde_json::Value| number(&v["width"]).is_some_and(|w| w > 0.0) || v["codec_type"] == "audio";
     let why = if path.metadata().is_ok_and(|m| m.len() == 0) {
         "this file is empty"
     } else if format == "svg_pipe" || ["svg", "svgz"].contains(&ext.as_str()) {
         "SVG drawings can not be opened. Save it as PNG first, as large as you need it"
     } else if ["tty", "hls", "concat", "dash", "imf"].contains(&format) {
         "this is a text file, not a video, sound or picture"
-    } else if said.contains("moov atom not found") && is_mp4(path) {
+    } else if &head[4..8] == b"ftyp" && [b"heic", b"heix", b"mif1", b"avif", b"miaf"].contains(&head[8..].try_into().unwrap()) && one.filter(sized).is_none() {
+        "this kind of HEIC or AVIF picture needs a newer ffmpeg"
+    } else if said.contains("moov atom not found") && [b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"].contains(&head[4..8].try_into().unwrap()) {
         "this recording was cut off before it was finished, so it can not be read"
     } else if let Some(v) = one.filter(|v| v["codec_name"].as_str().is_none_or(|c| c == "unknown")) {
         return Some(format!("it was made with {}, which can not be read", v["codec_tag_string"].as_str().unwrap_or("something unknown")));
-    } else if one.is_some_and(|v| v["codec_name"] == "webp" && number(&v["width"]).is_none_or(|w| w == 0.0)) {
+    } else if one.is_some_and(|v| v["codec_name"] == "webp") && one.filter(sized).is_none() {
         "moving WebP pictures need a newer ffmpeg"
     } else if one.is_none() {
         "this is not a video, sound or picture, or it is damaged"

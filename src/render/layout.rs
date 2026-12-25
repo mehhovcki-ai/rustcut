@@ -178,8 +178,12 @@ impl Uniform {
     }
 
     /// The same layer showing only letter `n`, moved by its poses. `frame` is the size of the text picture, `font` that of its letters.
-    pub fn letter(&self, n: usize, part: [f32; 4], poses: &[Pose], frame: (f32, f32), font: f32) -> Uniform {
+    pub fn letter(&self, n: usize, [l, t, r, b]: [f32; 4], poses: &[Pose], frame: (f32, f32), font: f32) -> Uniform {
         let mut u = *self;
+        // in a flipped text the letter is on the other side
+        let turn = |a: f32, b: f32, on: f32| if on > 0.5 { (1.0 - b, 1.0 - a) } else { (a, b) };
+        let ((l, r), (t, b)) = (turn(l, r, u.more[2]), turn(t, b, u.more[3]));
+        let part = [l, t, r, b];
         // to pixels of the text picture and back
         let mut all = ONE;
         let at = [(part[0] + part[2]) / 2.0 * frame.0, (part[1] + part[3]) / 2.0 * frame.1];

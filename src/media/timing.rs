@@ -17,6 +17,8 @@ pub struct Timing {
     pub video: f64,
     /// seconds to seek further back, for files without a list of their key frames
     pub early: f64,
+    /// which of the two kinds of HDR it is, when it is
+    pub hlg: bool,
 }
 
 type Seen = HashMap<PathBuf, (Option<SystemTime>, Timing)>;
@@ -39,8 +41,9 @@ pub fn timing(path: &Path) -> Timing {
 pub(super) fn note(path: &Path, j: &Value) -> Timing {
     let start = number(&j["format"]["start_time"]).unwrap_or(0.0);
     let v = j["streams"].as_array().and_then(|s| s.iter().find(|s| is_video(s)));
-    let mut t = Timing { start, video: start, early: 0.0 };
+    let mut t = Timing { start, video: start, early: 0.0, hlg: false };
     if let Some(v) = v {
+        t.hlg = v["color_transfer"] == "arib-std-b67";
         let fps = ratio(&v["avg_frame_rate"]).or(ratio(&v["r_frame_rate"])).unwrap_or(30.0);
         let first = number(&v["start_time"]).unwrap_or(start);
         t.video = first - ((first - start) * fps).round() / fps;

@@ -91,6 +91,15 @@ impl Clip {
             _ => v.clamp(i.min, i.max),
         }
     }
+    /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too.
+    pub fn flip(&mut self, over: bool) {
+        let (flag, a, b) =
+            if over { (&mut self.flip_v, Param::CropT, Param::CropB) } else { (&mut self.flip_h, Param::CropL, Param::CropR) };
+        *flag = !*flag;
+        let (was_a, was_b) = (self.params.remove(&a), self.params.remove(&b));
+        self.params.extend(was_a.map(|v| (b, v)));
+        self.params.extend(was_b.map(|v| (a, v)));
+    }
     pub fn anim(&mut self, p: Param) -> &mut Anim {
         self.params.entry(p).or_insert_with(|| Anim { v: p.info().default, ..Default::default() })
     }

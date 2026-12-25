@@ -1,4 +1,6 @@
 mod bake;
+#[cfg(test)]
+mod footage;
 mod gpu;
 mod grab;
 mod layout;

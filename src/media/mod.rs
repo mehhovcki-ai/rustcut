@@ -2,6 +2,7 @@ mod cache;
 #[cfg(test)]
 mod formats;
 mod frame;
+mod hdr;
 mod pool;
 mod probe;
 mod spec;

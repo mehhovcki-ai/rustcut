@@ -1,6 +1,6 @@
 use crate::media::*;
 use crate::model::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 
@@ -63,13 +63,8 @@ impl Spec {
             vf = format!("settb=AVTB,setpts=(PTS-{:.0})/{},fps={num}/{den}:start_time=0:round=up,", zero * 1e6 + 1500.0, self.speed);
         }
         open(&mut c, &self.path);
-        if self.hdr {
-            vf +=
-                "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,";
-        }
-        let matrix = if self.hdr { "bt709" } else { &self.matrix };
-        vf += &format!("scale={}:{}:flags=bicubic:in_color_matrix={matrix}", self.w, self.h);
-        vf += if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
+        let out = if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
+        vf += &scaled(&self.path, (!self.hdr).then_some(self.matrix.as_str()), self.alpha, (self.w, self.h), "bicubic", out);
         if !self.still {
             c.args(["-map", "0:V:0"]); // a picture from a phone is many streams, ffmpeg knows how they go together
         }
@@ -80,4 +75,16 @@ impl Spec {
         c.args(["-f", "rawvideo", "pipe:1"]).stdout(Stdio::piped());
         c
     }
+}
+
+/// Filters for the size and Rec.709 colours. HDR has no `matrix` here, it is always BT.2020. `out` ends the last
+/// filter and says what the pictures come out as.
+pub(super) fn scaled(path: &Path, matrix: Option<&str>, alpha: bool, (w, h): (u32, u32), flags: &str, out: &str) -> String {
+    let size = format!("scale={w}:{h}:flags={flags}");
+    let Some(matrix) = matrix else {
+        let deep = if alpha { "gbrap10le" } else { "gbrp10le" };
+        let table = hdr::table(timing(path).hlg);
+        return format!("{size}:in_color_matrix=bt2020,format={deep},lut3d={table}:interp=tetrahedral,scale=flags={flags}{out}");
+    };
+    format!("{size}:in_color_matrix={matrix}{out}")
 }
