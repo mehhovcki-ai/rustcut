@@ -30,4 +30,4 @@ General rules do not belong in it, they are in CLAUDE.md and docs/START.md. The 
 
 ## Releasing
 
-Version in Cargo.toml, push, wait for the green run at GitHub, then `tools/release.sh` with the notes. It builds, signs and uploads. A version like `0.2.0-beta.1` goes only to people on that channel or a wilder one. A line `Required: reason` makes every installed copy ask, only for real security fixes.
+Version in Cargo.toml, push, wait for the green run at GitHub, then `tools/release.sh` with the notes. It builds, signs, uploads and tells the Discord channel (`tools/notify.py`, the webhook is a secret and lives next to the signing key). A version like `0.2.0-beta.1` goes only to people on that channel or a wilder one. A line `Required: reason` makes every installed copy ask, only for real security fixes.

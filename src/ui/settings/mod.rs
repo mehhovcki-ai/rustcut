@@ -55,6 +55,7 @@ pub struct Settings {
     pub cache_gb: u64,
     pub undo_steps: usize,
     pub ui_scale: f32,
+    pub accent: [u8; 3],
     /// security fixes are announced without it too
     pub ask_update: bool,
     /// keep looking while the program is open, every so many minutes
@@ -87,6 +88,7 @@ impl Default for Settings {
             cache_gb: 20,
             undo_steps: 200,
             ui_scale: 1.0,
+            accent: crate::ui::theme::ACCENTS[0].0,
             ask_update: true,
             poll_update: true,
             poll_minutes: 10,

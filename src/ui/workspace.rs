@@ -1,11 +1,12 @@
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
-use crate::ui::widgets::tab;
+use crate::ui::widgets::{icon_button, icons, tab};
 use crate::ui::{Editor, inspector, keyframes, library, loudness, mixer, record, source, spectrum, theme, timeline, transport};
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
-use egui_tiles::{Behavior, Container, Linear, LinearDir, SimplificationOptions, TabState, TileId, Tiles, Tree, UiResponse};
+use egui_tiles::{
+    Behavior, Container, ContainerKind, Linear, LinearDir, SimplificationOptions, TabState, Tabs, Tile, TileId, Tiles, Tree, UiResponse,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Everything that can be shown, hidden and moved around.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -41,7 +42,7 @@ impl Panel {
 }
 
 /// Ready-made layouts for one kind of work each. The user can change every one of them.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Page {
     Cut,
     Assemble,
@@ -54,10 +55,22 @@ impl Page {
         (Page::Cut, "Cut", "Library, player, details and timeline"),
         (Page::Assemble, "Assemble", "Source next to the player, to pick the good parts of long footage"),
         (Page::Animate, "Animate", "Keyframes and curves of the selected clip under the timeline"),
-        (Page::Sound, "Sound", "Mixer with faders and meters, large timeline"),
+        (Page::Sound, "Sound", "Mixer with faders and meters beside the player"),
     ];
 
-    fn layout(self) -> Tree<Panel> {
+    /// `cut` is how the first page looks now. Pages that only add a panel start from it, so nothing jumps
+    /// when one goes to them.
+    fn layout(self, cut: Option<&Tree<Panel>>) -> Tree<Panel> {
+        let with = |panel, at, share| {
+            let mut t = cut.cloned().unwrap_or_else(|| Page::Cut.layout(None));
+            add(&mut t, panel, at, share);
+            t
+        };
+        match self {
+            Page::Animate => return with(Panel::Keyframes, Panel::Timeline, Some(0.55)),
+            Page::Sound => return with(Panel::Mixer, Panel::Details, None),
+            Page::Cut | Page::Assemble => {}
+        }
         let mut t = Tiles::default();
         let row = |t: &mut Tiles<Panel>, dir: LinearDir, parts: &[(TileId, f32)]| {
             let mut l = Linear::new(dir, parts.iter().map(|p| p.0).collect());
@@ -67,48 +80,82 @@ impl Page {
         let [library, player, details, timeline] =
             [Panel::Library, Panel::Player, Panel::Details, Panel::Timeline].map(|p| t.insert_pane(p));
         let (h, v) = (LinearDir::Horizontal, LinearDir::Vertical);
-        let root = match self {
-            Page::Cut => {
-                let top = row(&mut t, h, &[(library, 0.24), (player, 0.53), (details, 0.23)]);
-                row(&mut t, v, &[(top, 0.6), (timeline, 0.4)])
+        let root = if self == Page::Assemble {
+            let source = t.insert_pane(Panel::Source);
+            let side = t.insert_tab_tile(vec![library, details]);
+            let top = row(&mut t, h, &[(source, 0.5), (player, 0.5)]);
+            let low = row(&mut t, h, &[(side, 0.25), (timeline, 0.75)]);
+            row(&mut t, v, &[(top, 0.52), (low, 0.48)])
+        } else {
+            let top = row(&mut t, h, &[(library, 0.24), (player, 0.53), (details, 0.23)]);
+            row(&mut t, v, &[(top, 0.6), (timeline, 0.4)])
+        };
+        Tree::new(egui::Id::unique("workspace"), root, t)
+    }
+}
+
+/// Show a panel in the place of the one called `at`, everything else stays where it is. With a share it gets that
+/// much of the place, below the other. Without one the two are tabs and the new one is in front.
+fn add(tree: &mut Tree<Panel>, panel: Panel, at: Panel, share: Option<f32>) {
+    let t = &mut tree.tiles;
+    if let Some(id) = t.find_pane(&panel) {
+        t.set_visible(id, true);
+        return;
+    }
+    let new = t.insert_pane(panel);
+    // the place keeps its id and with it its size
+    if let Some(place) = t.find_pane(&at) {
+        let old = t.insert_pane(at);
+        t.set_visible(place, true);
+        let both = match share {
+            Some(x) => {
+                let mut l = Linear::new(LinearDir::Vertical, vec![old, new]);
+                l.shares.set_share(old, 1.0 - x);
+                l.shares.set_share(new, x);
+                Container::Linear(l)
             }
-            Page::Assemble => {
-                let source = t.insert_pane(Panel::Source);
-                let side = t.insert_tab_tile(vec![library, details]);
-                let top = row(&mut t, h, &[(source, 0.5), (player, 0.5)]);
-                let low = row(&mut t, h, &[(side, 0.25), (timeline, 0.75)]);
-                row(&mut t, v, &[(top, 0.52), (low, 0.48)])
-            }
-            Page::Animate => {
-                let keys = t.insert_pane(Panel::Keyframes);
-                let side = t.insert_tab_tile(vec![details, library]);
-                let top = row(&mut t, h, &[(player, 0.74), (side, 0.26)]);
-                row(&mut t, v, &[(top, 0.5), (timeline, 0.2), (keys, 0.3)])
-            }
-            Page::Sound => {
-                let [mixer, tones, loud, record] = [Panel::Mixer, Panel::Tones, Panel::Loudness, Panel::Record].map(|p| t.insert_pane(p));
-                let mixer = t.insert_tab_tile(vec![mixer, tones, loud]);
-                let side = t.insert_tab_tile(vec![player, record, library, details]);
-                let top = row(&mut t, h, &[(mixer, 0.68), (side, 0.32)]);
-                row(&mut t, v, &[(top, 0.45), (timeline, 0.55)])
+            None => {
+                let mut tabs = Tabs::new(vec![new, old]);
+                tabs.set_active(new);
+                Container::Tabs(tabs)
             }
         };
-        Tree::new(egui::Id::unique(("workspace", self as u8)), root, t)
+        *t.get_mut(place).unwrap() = Tile::Container(both);
+    } else {
+        tree.root = Some(tree.root.map_or(new, |all| t.insert_horizontal_tile(vec![all, new])));
     }
+}
+
+/// a page of the top bar
+#[derive(Clone, Serialize, Deserialize)]
+struct Tab {
+    name: String,
+    /// what it goes back to, None for a page of the user
+    base: Option<Page>,
+    /// None until it is opened for the first time
+    tree: Option<Tree<Panel>>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
-    pub page: Page,
-    pages: BTreeMap<Page, Tree<Panel>>,
+    tabs: Vec<Tab>,
+    at: usize,
     /// headers on every panel, to drag them around
+    #[serde(skip)]
     pub arranging: bool,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
-        Workspace { page: Page::Cut, pages: BTreeMap::new(), arranging: false }
+        Workspace { tabs: Page::ALL.map(|p| p.0.tab()).into(), at: 0, arranging: false }
+    }
+}
+
+impl Page {
+    fn tab(self) -> Tab {
+        let name = Page::ALL.iter().find(|p| p.0 == self).unwrap().1;
+        Tab { name: name.into(), base: Some(self), tree: None }
     }
 }
 
@@ -118,74 +165,197 @@ struct Panes<'a> {
     arranging: bool,
 }
 
+/// what the menu of a page wants
+enum Change {
+    Copy,
+    Move(usize),
+    Reset,
+    Remove,
+}
+
+/// where the mixer leaves the wish to be moved
+pub fn move_mixer() -> egui::Id {
+    egui::Id::unique("move mixer")
+}
+
 impl Workspace {
     pub fn load() -> Workspace {
         let s = std::fs::read(config_dir().join("workspace.json")).ok();
         let mut w: Workspace = s.and_then(|s| serde_json::from_slice(&s).ok()).unwrap_or_default();
-        w.arranging = false;
+        w.tidy();
         w
     }
     pub fn save(&self) {
         let _ = std::fs::write(config_dir().join("workspace.json"), serde_json::to_vec(self).unwrap_or_default());
     }
 
+    /// there is always a page to show
+    fn tidy(&mut self) {
+        if self.tabs.is_empty() {
+            self.tabs.push(Page::Cut.tab());
+        }
+        self.at = self.at.min(self.tabs.len() - 1);
+    }
+
     fn tree(&mut self) -> &mut Tree<Panel> {
-        let page = self.page;
-        self.pages.entry(page).or_insert_with(|| page.layout())
+        if self.tabs[self.at].tree.is_none() {
+            let cut = self.tabs.iter().find(|t| t.base == Some(Page::Cut)).and_then(|t| t.tree.as_ref());
+            self.tabs[self.at].tree = Some(self.tabs[self.at].base.unwrap_or(Page::Cut).layout(cut));
+        }
+        self.tabs[self.at].tree.as_mut().unwrap()
     }
 
     pub fn show(&mut self, ed: &mut Editor, screen: &mut Screen, ui: &mut Ui) {
         let mut panes = Panes { ed, screen, arranging: self.arranging };
         self.tree().ui(&mut panes, ui);
+        if ui.data_mut(|d| d.remove_temp::<bool>(move_mixer())).is_some() {
+            self.move_mixer();
+            self.save();
+        }
+    }
+
+    /// A command wants to show a panel: the microphone beside the details, what follows the time at the timeline.
+    pub fn open(&mut self, panel: Panel) {
+        let tree = self.tree();
+        if tree.tiles.find_pane(&panel).is_none() {
+            let at = if panel == Panel::Record { Panel::Details } else { Panel::Timeline };
+            let host = tree.tiles.find_pane(&at).and_then(|id| tree.tiles.parent_of(id));
+            let new = host
+                .filter(|h| matches!(tree.tiles.get_container(*h), Some(Container::Tabs(_))))
+                .map(|h| (h, tree.tiles.insert_pane(panel)));
+            match new {
+                Some((host, new)) => {
+                    if let Some(Tile::Container(c)) = tree.tiles.get_mut(host) {
+                        c.add_child(new);
+                    }
+                }
+                None => add(tree, panel, at, None),
+            }
+        }
+        if let Some(id) = tree.tiles.find_pane(&panel) {
+            tree.tiles.set_visible(id, true);
+            tree.make_active(|t, _| t == id);
+        }
+        self.save();
+    }
+
+    /// between a place beside the player, where faders are long, and one under the timeline with room for many tracks
+    fn move_mixer(&mut self) {
+        let tree = self.tree();
+        let Some(id) = tree.tiles.find_pane(&Panel::Mixer) else { return };
+        let below = tree.tiles.parent_of(id).is_some_and(|p| {
+            let around = tree.tiles.get_container(p);
+            around.is_some_and(|c| {
+                c.kind() == ContainerKind::Vertical && c.children().any(|c| tree.tiles.get_pane(c) == Some(&Panel::Timeline))
+            })
+        });
+        tree.remove_recursively(id);
+        tree.simplify(&SimplificationOptions::default());
+        if below { add(tree, Panel::Mixer, Panel::Details, None) } else { add(tree, Panel::Mixer, Panel::Timeline, Some(0.6)) }
     }
 
     /// page buttons in the top bar
     pub fn pages(&mut self, ui: &mut Ui) {
-        for (page, name, hint) in Page::ALL {
+        let mut change = None;
+        for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            let (name, on) = (if t.name.trim().is_empty() { "Page" } else { &t.name }, self.at == i);
             let wide = ui.painter().layout_no_wrap(name.into(), theme::BODY, theme::TEXT).size().x + 24.0;
             let (rect, r) = ui.allocate_exact_size(vec2(wide, ui.max_rect().height()), Sense::click());
-            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, self.page == page, name));
-            tab(ui.painter(), rect, &r, name, None, self.page == page);
-            if r.on_hover_text(hint).clicked() {
-                self.page = page;
+            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, name));
+            tab(ui.painter(), rect, &r, name, None, on);
+            let hint = Page::ALL.iter().find(|p| Some(p.0) == t.base).map_or("Your own page", |p| p.2);
+            let r = r.on_hover_text(format!("{hint}\nRight click to change this page"));
+            if r.clicked() {
+                self.at = i;
                 self.save();
             }
+            // typing a name must not close it
+            let stay = egui::PopupCloseBehavior::CloseOnClickOutside;
+            egui::Popup::context_menu(&r).close_behavior(stay).show(|ui| {
+                if let Some(c) = self.page_menu(ui, i) {
+                    change = Some((i, c));
+                    ui.close();
+                }
+            });
+        }
+        let plus = icon_button(ui, icons::PLUS, None, "Add a page");
+        egui::Popup::menu(&plus).show(|ui| {
+            if ui.button("New page like this one").clicked() {
+                change = Some((self.at, Change::Copy));
+            }
+            for (page, name, hint) in Page::ALL {
+                if !self.tabs.iter().any(|t| t.base == Some(page)) && ui.button(name).on_hover_text(hint).clicked() {
+                    self.tabs.push(page.tab());
+                    self.at = self.tabs.len() - 1;
+                    self.save();
+                }
+            }
+        });
+        if let Some((i, c)) = change {
+            self.change(i, c);
+            self.save();
         }
     }
 
-    /// put a panel on screen, next to the details when this page does not have it
-    pub fn open(&mut self, panel: Panel) {
-        let tree = self.tree();
-        let id = tree.tiles.find_pane(&panel).unwrap_or_else(|| {
-            let new = tree.tiles.insert_pane(panel);
-            // music and tones are wide, the microphone is narrow
-            let wide = matches!(panel, Panel::Tones | Panel::Loudness);
-            let host = tree.tiles.find_pane(if wide { &Panel::Timeline } else { &Panel::Details });
-            match (host, tree.root) {
-                (Some(host), _) => {
-                    let place = tree.tiles.parent_of(host);
-                    let tabs = tree.tiles.insert_tab_tile(vec![host, new]);
-                    match place.and_then(|p| tree.tiles.get_mut(p)) {
-                        Some(egui_tiles::Tile::Container(Container::Linear(l))) => {
-                            let share = l.shares[host];
-                            l.children.iter_mut().filter(|c| **c == host).for_each(|c| *c = tabs);
-                            l.shares.set_share(tabs, share);
-                        }
-                        Some(egui_tiles::Tile::Container(Container::Tabs(t))) => {
-                            // they are in tabs already, one more
-                            t.children.iter_mut().filter(|c| **c == host).for_each(|c| *c = tabs);
-                        }
-                        Some(egui_tiles::Tile::Container(Container::Grid(_)) | egui_tiles::Tile::Pane(_)) | None => tree.root = Some(tabs),
-                    }
-                }
-                (None, Some(old)) => tree.root = Some(tree.tiles.insert_horizontal_tile(vec![old, new])),
-                (None, None) => tree.root = Some(new),
+    fn page_menu(&mut self, ui: &mut Ui, i: usize) -> Option<Change> {
+        ui.set_min_width(180.0);
+        let name = egui::TextEdit::singleline(&mut self.tabs[i].name).char_limit(24).desired_width(130.0);
+        let name = ui.horizontal(|ui| [ui.weak("Name"), ui.add(name)]).inner[1].clone();
+        // ready to type, or the letters would be shortcuts
+        if ui.memory(|m| m.focused().is_none()) && !name.lost_focus() {
+            name.request_focus();
+        }
+        if name.changed() {
+            self.save();
+        }
+        if name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            ui.close();
+        }
+        let count = self.tabs.len();
+        let mut out = None;
+        for (text, can, what) in [
+            ("Move left", i > 0, Change::Move(i.saturating_sub(1))),
+            ("Move right", i + 1 < count, Change::Move(i + 1)),
+            ("New page like this one", true, Change::Copy),
+            ("Reset the layout", self.tabs[i].base.is_some(), Change::Reset),
+            ("Remove", count > 1, Change::Remove),
+        ] {
+            if ui.add_enabled(can, egui::Button::new(text)).clicked() {
+                out = Some(what);
             }
-            new
-        });
-        tree.tiles.set_visible(id, true);
-        tree.make_active(|t, _| t == id);
-        self.save();
+        }
+        out
+    }
+
+    fn change(&mut self, i: usize, c: Change) {
+        match c {
+            Change::Copy => {
+                self.at = i;
+                let old = self.tree();
+                // panels remember things by the id of their tree
+                let id = egui::Id::unique(("workspace", std::time::SystemTime::now()));
+                let tree = old.root.map_or_else(|| Tree::empty(id), |root| Tree::new(id, root, old.tiles.clone()));
+                let taken = |n: &String| self.tabs.iter().any(|t| t.name == *n);
+                let name = (1..).map(|n| format!("My page {n}")).find(|n| !taken(n)).unwrap();
+                self.tabs.insert(i + 1, Tab { name, base: None, tree: Some(tree) });
+                self.at = i + 1;
+            }
+            Change::Move(to) => {
+                self.tabs.swap(i, to);
+                if self.at == i {
+                    self.at = to;
+                } else if self.at == to {
+                    self.at = i;
+                }
+            }
+            Change::Reset => self.tabs[i].tree = None,
+            Change::Remove => {
+                self.tabs.remove(i);
+                self.at -= (self.at > i) as usize;
+            }
+        }
+        self.tidy();
     }
 
     /// the View menu: panels on and off, moving them, back to the original layout
@@ -197,14 +367,11 @@ impl Workspace {
             if ui.checkbox(&mut on, name).changed() {
                 match id {
                     Some(id) => tree.tiles.set_visible(id, on),
-                    None => {
-                        // next to everything else, from there it can be dragged
-                        let new = tree.tiles.insert_pane(panel);
-                        match tree.root {
-                            Some(old) => tree.root = Some(tree.tiles.insert_horizontal_tile(vec![old, new])),
-                            None => tree.root = Some(new),
-                        }
-                    }
+                    // from there it can be dragged
+                    None => match panel {
+                        Panel::Keyframes => add(tree, panel, Panel::Timeline, Some(0.55)),
+                        _ => add(tree, panel, Panel::Details, None),
+                    },
                 }
                 self.save();
             }
@@ -214,8 +381,13 @@ impl Workspace {
             self.save();
             ui.close();
         }
-        if ui.button("Reset this page").clicked() {
-            self.pages.remove(&self.page);
+        if ui.add_enabled(self.tabs[self.at].base.is_some(), egui::Button::new("Reset this page")).clicked() {
+            self.change(self.at, Change::Reset);
+            self.save();
+            ui.close();
+        }
+        if ui.button("Reset all pages").on_hover_text("Brings back the four pages rustcut comes with, your own ones go").clicked() {
+            *self = Workspace::default();
             self.save();
             ui.close();
         }
@@ -284,4 +456,44 @@ impl Behavior<Panel> for Panes<'_> {
     fn tab_outline_stroke(&self, _: &egui::Visuals, _: &Tiles<Panel>, _: TileId, _: &TabState) -> Stroke {
         Stroke::NONE
     }
+}
+
+#[test]
+fn pages() {
+    let has = |w: &mut Workspace, p: Panel| w.tree().tiles.find_pane(&p).is_some();
+    let mut w = Workspace::default();
+    let cut = [Panel::Library, Panel::Player, Panel::Details, Panel::Timeline];
+    // what was changed on the first page is there on those that only add a panel
+    assert!(cut.iter().all(|p| has(&mut w, *p)));
+    let library = w.tree().tiles.find_pane(&Panel::Library).unwrap();
+    w.tree().tiles.set_visible(library, false);
+    for (i, new) in [(2, Panel::Keyframes), (3, Panel::Mixer)] {
+        w.at = i;
+        assert!(has(&mut w, new) && cut.iter().all(|p| has(&mut w, *p)), "{new:?}");
+        assert!(!w.tree().is_visible(library));
+        let mixer = w.tree().tiles.find_pane(&new).unwrap();
+        assert!(w.tree().active_tiles().contains(&mixer) || i == 2);
+    }
+    // the mixer goes down and back, nothing gets lost on the way
+    let place = |w: &mut Workspace| {
+        let t = &w.tree().tiles;
+        let around = t.parent_of(t.find_pane(&Panel::Mixer).unwrap()).unwrap();
+        t.get_container(around).unwrap().kind()
+    };
+    for kind in [ContainerKind::Tabs, ContainerKind::Vertical, ContainerKind::Tabs, ContainerKind::Vertical] {
+        assert_eq!(place(&mut w), kind);
+        w.move_mixer();
+        assert!(cut.iter().all(|p| has(&mut w, *p)));
+    }
+    // a copy is a page of its own
+    w.change(3, Change::Copy);
+    assert_eq!((w.at, w.tabs.len()), (4, 5));
+    assert!(w.tabs[3].tree.as_ref().unwrap().id() != w.tabs[4].tree.as_ref().unwrap().id());
+    w.change(4, Change::Move(3));
+    assert_eq!((w.at, w.tabs[3].base), (3, None));
+    let mut w: Workspace = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
+    assert!((w.at, w.tabs.len()) == (3, 5) && has(&mut w, Panel::Mixer));
+    // the last page stays
+    (0..9).for_each(|_| w.change(0, Change::Remove));
+    assert!(w.tabs.len() == 1 && !w.tree().is_empty());
 }

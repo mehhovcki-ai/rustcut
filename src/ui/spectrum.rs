@@ -131,7 +131,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let head = c.sample_at((ed.head() - c.start) as f64, ed.p.fps) as f64 / SR as f64 * c.speed;
     let clip = ui.painter().with_clip_rect(area.with_max_y(all.bottom()));
     if (c.start..c.end()).contains(&ed.head()) {
-        clip.vline(map.x(head), area.top()..=all.bottom(), Stroke::new(1.5, theme::ACCENT));
+        clip.vline(map.x(head), area.top()..=all.bottom(), Stroke::new(1.5, theme::accent()));
     }
     let bar = Rect::from_min_max(area.left_bottom(), pos2(area.right(), all.bottom()));
     let bar = ui.interact(bar, ui.scope_id().with("time"), Sense::click_and_drag());

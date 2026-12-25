@@ -340,7 +340,7 @@ fn picture(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui, area: R
         bar::wave(&paint, area.shrink2(vec2(0.0, 8.0)), &pcm, part.from, part.to, theme::GOOD);
         let x = (p.fps.secs(now) - part.from) / (part.to - part.from).max(1e-6);
         if (0.0..=1.0).contains(&x) {
-            paint.vline(area.left() + x as f32 * area.width(), area.y_range(), Stroke::new(2.0, theme::ACCENT));
+            paint.vline(area.left() + x as f32 * area.width(), area.y_range(), Stroke::new(2.0, theme::accent()));
         }
     }
 

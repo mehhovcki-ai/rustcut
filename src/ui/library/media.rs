@@ -59,6 +59,8 @@ enum Do {
     Source(Id),
     Details(Id),
     Remove(Id),
+    Light(Id),
+    Next(Id),
 }
 
 /// The imported files.
@@ -81,6 +83,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         Some(Do::Details(m)) => view.details = Some(m),
         Some(Do::Remove(m)) if uses(&ed.p, m) > 0 => view.remove = Some(m),
         Some(Do::Remove(m)) => remove(ed.edit(), m),
+        Some(Do::Light(m)) => ed.lit = Some(m).filter(|m| ed.lit != Some(*m)),
+        Some(Do::Next(m)) => {
+            ed.lit = Some(m);
+            if let Some((start, id)) = next(&ed.p, m, ed.head()) {
+                ed.sel = [id].into();
+                ed.seek(start);
+            }
+        }
         None => {}
     }
     details(ed, &mut view);
@@ -105,7 +115,7 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
         let name = |s: Sort| match s {
             Sort::Added => "Added",
             Sort::Name => "Name",
-            Sort::Kind => "Kind",
+            Sort::Kind => "Type",
             Sort::Length => "Length",
         };
         dropdown("sort", 80.0, name(view.sort)).show_ui(ui, |ui| {
@@ -182,8 +192,8 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         let y = pic.bottom() - 1.0;
         paint.hline(pic.left()..=pic.left() + x * pic.width(), y, Stroke::new(2.0, theme::DIM));
     }
-    if over && !list {
-        ring(&paint, pic, false);
+    if ed.lit == Some(m.id) || over && !list {
+        ring(&paint, pic, ed.lit == Some(m.id));
     }
 
     let mut run = None;
@@ -240,6 +250,9 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     {
         ghost(ui.ctx(), p, &m.name, |paint, r| picture(ed, paint, r, m, None));
     }
+    if r.clicked() && !r.double_clicked() {
+        run = Some(Do::Light(m.id));
+    }
     if r.double_clicked() {
         run = Some(if missing { Do::Find(m.id) } else { Do::Add(m.id) });
     }
@@ -247,11 +260,13 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         for (name, what) in [
             ("Add to timeline", Do::Add(m.id)),
             ("Open in Source", Do::Source(m.id)),
+            ("Next use on the timeline", Do::Next(m.id)),
             ("Find file", Do::Find(m.id)),
             ("Show details", Do::Details(m.id)),
             ("Remove from project", Do::Remove(m.id)),
         ] {
-            if ui.button(name).clicked() {
+            let can = !matches!(what, Do::Next(_)) || uses(&ed.p, m.id) > 0;
+            if ui.add_enabled(can, egui::Button::new(name)).clicked() {
                 run = Some(what);
                 ui.close();
             }
@@ -325,6 +340,12 @@ fn gap(main: &Track, head: i64, sel: &BTreeSet<Id>) -> i64 {
     main.clips.iter().flat_map(|c| [c.start, c.end()]).min_by_key(|t| (t - head).abs()).unwrap_or(0)
 }
 
+/// start and id of the next clip with this file, after the last one comes the first
+fn next(p: &Project, media: Id, head: i64) -> Option<(i64, Id)> {
+    let all = || p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media)).map(|c| (c.start, c.id));
+    all().filter(|c| c.0 > head).min().or_else(|| all().min())
+}
+
 fn uses(p: &Project, media: Id) -> usize {
     let takes = |c: &Clip| c.takes.iter().any(|t| t.media == media);
     p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media) || takes(c)).count()
@@ -368,7 +389,7 @@ fn details(ed: &Editor, view: &mut View) {
         return;
     };
     let yes = |b: bool| if b { "Yes" } else { "No" }.to_string();
-    let mut lines = vec![("Kind", kind(m).to_string())];
+    let mut lines = vec![("Type", kind(m).to_string())];
     if !m.still {
         lines.push(("Length", clock(m.dur)));
     }
@@ -432,6 +453,11 @@ mod tests {
             let (kind, c) = p.clip_from(m, 0).unwrap();
             p.place(kind, c);
         }
+        // from one use to the next and around again
+        let starts: Vec<i64> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(1)).map(|c| c.start).collect();
+        let (a, b) = (starts[0].min(starts[1]), starts[0].max(starts[1]));
+        let at = |head| next(&p, 1, head).unwrap().0;
+        assert_eq!((at(b), at(a), next(&p, 9, 0)), (a, if a == b { a } else { b }, None));
         p.tracks[0].lock = true;
         assert_eq!(uses(&p, 1), 2);
         remove(&mut p, 1);

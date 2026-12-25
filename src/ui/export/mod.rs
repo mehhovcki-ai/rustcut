@@ -554,7 +554,7 @@ fn running(st: &State, ui: &mut Ui) {
     let part = st.progress().unwrap_or(0.0);
     ui.add_space(10.0);
     ui.label(RichText::new(format!("{:.0}%", (part * 100.0).floor())).font(theme::strong(theme::BIG)));
-    ui.add(egui::ProgressBar::new(part).desired_width(720.0).desired_height(8.0).corner_radius(theme::ROUND).fill(theme::ACCENT));
+    ui.add(egui::ProgressBar::new(part).desired_width(720.0).desired_height(8.0).corner_radius(theme::ROUND).fill(theme::accent()));
     ui.add_space(4.0);
     let text = if r.prog.stop.load(Ordering::Relaxed) {
         "Stopping".to_string()

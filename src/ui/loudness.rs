@@ -112,7 +112,7 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
     }
     let secs = |x: f32| ((x - area.left()) / area.width()).clamp(0.0, 1.0) as f64 * n as f64 / 10.0;
     let head = area.left() + (ed.p.fps.secs(ed.head()) * 10.0 / n as f64) as f32 * area.width();
-    paint.vline(head, area.y_range(), Stroke::new(1.5, theme::ACCENT));
+    paint.vline(head, area.y_range(), Stroke::new(1.5, theme::accent()));
     if let Some(p) = r.interact_pointer_pos() {
         let to = (secs(p.x) * ed.p.fps.f64()).round() as i64;
         if to != ed.head() {

@@ -2,7 +2,7 @@
 use eframe::egui::{self, ColorImage, TextureOptions, Ui, vec2};
 
 pub fn show(ui: &mut Ui) {
-    let id = egui::Id::new("mark");
+    let id = egui::Id::unique("mark");
     let texture = ui.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
         let i = read(include_bytes!("../../assets/icon/bar.png"));
         let image = ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);

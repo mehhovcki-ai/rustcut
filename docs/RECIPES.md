@@ -42,7 +42,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 
 ## A new command
 
-Add it to `Action` (ui/actions.rs): the enum, `ALL`, `info()` with name and key, `act()`. It then has a key, can be rebound, and `keys` tests that no two share one. Buttons and menus call `ed.act(...)`, tooltips use `keys::bound`. If a panel needs keys for itself, look how `source_focus` and the keyframes panel take them first.
+Add it to `Action` (ui/actions.rs): the enum, `ALL`, `info()` with name and key, `act()`. It then has a key (empty for rare commands that have a menu entry), can be rebound, and `keys` tests that no two share one. Buttons and menus call `ed.act(...)`, tooltips use `keys::bound`. If a panel needs keys for itself, look how `source_focus` and the keyframes panel take them first.
 
 ## A new panel
 

@@ -61,7 +61,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
     let below = rect.with_min_y(name.bottom());
     paint.rect_filled(rect, round, theme::body(fill));
     let top = CornerRadius { sw: 0, se: 0, ..CornerRadius::from(round) };
-    paint.rect_filled(name, top, if selected { theme::ACCENT } else { fill });
+    paint.rect_filled(name, top, if selected { theme::accent() } else { fill });
     let seen = rect.intersect(l.rect);
     let media = ed.p.media_of(c).filter(|_| !gone);
 
@@ -168,7 +168,9 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let d = [vec2(0.0, -4.0), vec2(4.0, 0.0), vec2(0.0, 4.0), vec2(-4.0, 0.0)].map(|d| at + d);
             paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));
         }
-        paint.rect_stroke(rect, round, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+        paint.rect_stroke(rect, round, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
+    } else if ed.lit.is_some_and(|m| c.kind == Kind::Media(m)) {
+        paint.rect_stroke(rect, round, Stroke::new(2.0, theme::TEXT), StrokeKind::Inside);
     } else if rect.width() > 3.0 {
         paint.rect_stroke(rect, round, Stroke::new(1.0, theme::BACK), StrokeKind::Inside);
     }

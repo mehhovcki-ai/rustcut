@@ -121,5 +121,5 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
     if let Some(f) = ed.viewer.skim {
         line(f, Stroke::new(1.0, theme::TEXT));
     }
-    line(ed.source_head(), Stroke::new(2.0, theme::ACCENT));
+    line(ed.source_head(), Stroke::new(2.0, theme::accent()));
 }

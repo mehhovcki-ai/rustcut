@@ -4,6 +4,10 @@ export RUSTUP_HOME=$t/rustup CARGO_HOME=$t/cargo CARGO_BUILD_JOBS=8 CARGO_TERM_C
 export PATH=$t/cargo/bin:$t/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64/bin:$PATH
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 
+# There is no graphics card here, and what stands in for one starts 32 threads in every program that asks, ffmpeg too.
+# With several builds at a time the machine ran out of threads, then ffmpeg froze and tests failed at random.
+export LP_NUM_THREADS=2
+
 # this machine has other jobs: at most three builds at a time, the rest wait in line
 cargo() {
     local i
@@ -22,5 +26,3 @@ cargo() {
     done
 }
 export -f cargo
-# the software renderer starts one thread per core in every program, ffmpeg too, and the machine runs out of them
-export LP_NUM_THREADS=2
