@@ -6,17 +6,35 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-type Key = (PathBuf, u8, u64);
+/// which sound of a file, and how it is played
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Heard {
+    sound: u8,
+    speed: u64,
+    tape: bool,
+}
+
+impl Heard {
+    /// the first sound track as it is
+    pub fn plain() -> Heard {
+        Heard { sound: 0, speed: 1f64.to_bits(), tape: false }
+    }
+    pub fn by(c: &Clip) -> Heard {
+        Heard { sound: c.sound, speed: c.speed.to_bits(), tape: c.tape && c.speed != 1.0 }
+    }
+}
+
+type Key = (PathBuf, Heard);
 type Slots = HashMap<Key, Option<Result<Arc<Pcm>, String>>>;
 
-/// decoded sounds by file, its sound track and speed, made in the background
+/// decoded sounds by file and way of playing it, made in the background
 #[derive(Clone, Default)]
 pub struct Bank(Arc<(Mutex<Slots>, Condvar)>);
 
 impl Bank {
     /// None while it is being decoded or when it failed
-    pub fn get(&self, m: &Media, sound: u8, speed: f64) -> Option<Arc<Pcm>> {
-        let key = (m.path.clone(), sound, speed.to_bits());
+    pub fn get(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
+        let key = (m.path.clone(), how);
         let mut slots = self.0.0.lock().unwrap();
         if let Some(s) = slots.get(&key) {
             return s.as_ref()?.as_ref().ok().cloned();
@@ -24,9 +42,9 @@ impl Bank {
         slots.insert(key.clone(), None);
         drop(slots);
         let bank = self.clone();
-        let mono = m.sounds.get(sound as usize).is_some_and(|s| s.channels == 1);
+        let mono = m.sounds.get(how.sound as usize).is_some_and(|s| s.channels == 1);
         std::thread::spawn(move || {
-            let r = decode(&key.0, sound, mono, speed).map(Arc::new);
+            let r = decode(&key.0, how.sound, mono, f64::from_bits(how.speed), how.tape).map(Arc::new);
             bank.0.0.lock().unwrap().insert(key, Some(r));
             bank.0.1.notify_all();
         });
@@ -34,8 +52,8 @@ impl Bank {
     }
 
     /// the sound if it is there already, without starting to decode it
-    pub fn peek(&self, m: &Media, sound: u8, speed: f64) -> Option<Arc<Pcm>> {
-        self.0.0.lock().unwrap().get(&(m.path.clone(), sound, speed.to_bits()))?.as_ref()?.as_ref().ok().cloned()
+    pub fn peek(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
+        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().ok().cloned()
     }
 
     /// block until every sound the project uses is there
@@ -43,8 +61,8 @@ impl Bank {
         for t in p.tracks.iter().filter(|t| p.hears(t)) {
             for c in t.clips.iter().filter(|c| p.sounds(c)) {
                 let Some(m) = p.media_of(c).filter(|m| m.audio) else { continue };
-                self.get(m, c.sound, c.speed);
-                let key = (m.path.clone(), c.sound, c.speed.to_bits());
+                self.get(m, Heard::by(c));
+                let key = (m.path.clone(), Heard::by(c));
                 let mut slots = self.0.0.lock().unwrap();
                 loop {
                     if stop.load(Ordering::Relaxed) {
@@ -61,8 +79,8 @@ impl Bank {
         Ok(())
     }
 
-    pub fn error(&self, m: &Media, sound: u8, speed: f64) -> Option<String> {
-        self.0.0.lock().unwrap().get(&(m.path.clone(), sound, speed.to_bits()))?.as_ref()?.as_ref().err().cloned()
+    pub fn error(&self, m: &Media, how: Heard) -> Option<String> {
+        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().err().cloned()
     }
     pub fn forget(&self, path: &Path) {
         self.0.0.lock().unwrap().retain(|k, _| k.0 != path);

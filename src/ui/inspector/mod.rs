@@ -1,16 +1,18 @@
 use crate::model::*;
-use crate::ui::widgets::{self, clock, elide};
+use crate::ui::widgets::{self, clock, elide, icons};
 use crate::ui::{Editor, inspector_animation, theme};
-use eframe::egui::{self, Sense, vec2};
+use eframe::egui::{self, Rect, vec2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 mod attributes;
-mod param_row;
 mod picture;
+mod place;
 mod project;
+mod row;
 mod sound;
 mod speed;
+mod strip;
 mod text;
 mod transition;
 
@@ -84,6 +86,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 4.0;
     let sel = Sel::new(&ed.p, &ed.sel, |_, _, _| true);
     let mut body: Option<Tab> = None;
+    if !ed.sel.is_empty() {
+        title(ed, ui, &sel);
+    }
     if !sel.ids.is_empty() {
         let tabs = tabs(&sel);
         let id = egui::Id::unique("inspector tab");
@@ -100,18 +105,24 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
         }
         body = tabs.get(open).copied();
     }
-    ui.add_space(4.0);
+    // cropping is for the clip and the tab it was switched on for
+    let on = egui::Id::unique("cropping");
+    let what = (sel.ids.clone(), body.map_or("", |b| b.0));
+    if ui.data(|d| d.get_temp::<(BTreeSet<Id>, &str)>(on)).is_some_and(|old| old != what) {
+        ed.cropping = false;
+    }
+    ui.data_mut(|d| d.insert_temp(on, what));
     egui::ScrollArea::vertical().id_salt(body.map_or("", |b| b.0)).auto_shrink(false).show(ui, |ui| {
         // a very wide panel does not need sliders of a metre
-        ui.set_max_width(ui.available_width().min(480.0));
+        // the bar on the right has a place of its own
+        ui.set_max_width((ui.available_width() - 6.0).min(480.0));
         if ed.sel.is_empty() {
             project::show(ed, ui);
         } else {
-            title(ed, ui, &sel);
             match body {
                 // a field that is being typed in must not carry over to the next selection
                 Some((name, show)) => drop(ui.push_id((name, sel.ids.first()), |ui| show(ed, ui, &sel))),
-                None => drop(ui.label(egui::RichText::new("This track is locked. Unlock it to change the clip.").color(theme::DIM))),
+                None => drop(ui.weak("This track is locked. Unlock it to change the clip.")),
             }
         }
         ui.add_space(12.0);
@@ -119,48 +130,46 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     ed.focus_text = false;
 }
 
+/// what is selected, with a small picture, and what can be done with all its values at once
 fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
-    let clips: Vec<&Clip> = ed.p.tracks.iter().flat_map(|t| &t.clips).filter(|c| ed.sel.contains(&c.id)).collect();
-    let (name, more) = match clips[..] {
+    let p = ed.p.clone();
+    let clips: Vec<&Clip> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| ed.sel.contains(&c.id)).collect();
+    let Some(&first) = clips.first() else { return };
+    let mut rect = row::line(ui, 36.0);
+    let pic = row::take(&mut rect, 58.0).with_max_x(rect.left() - row::GAP);
+    let pic = Rect::from_center_size(pic.center(), vec2(58.0, 33.0));
+    let paint = ui.painter().with_clip_rect(pic.intersect(ui.clip_rect()));
+    let media = p.media_of(first);
+    let strip = media.and_then(|m| ed.strips.get(&m.path)?.as_ref()).filter(|_| media.is_some_and(|m| m.video));
+    let (fill, sign, kind) = match (&first.kind, media) {
+        (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, "Text"),
+        (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
+        (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, "Picture"),
+        _ => (theme::VIDEO_CLIP, icons::FILM_STRIP, "Video"),
+    };
+    paint.rect_filled(pic, theme::ROUND, if strip.is_some() { theme::BACK } else { fill });
+    match strip {
+        Some(s) => {
+            let k = (pic.width() / s.aspect).min(pic.height());
+            let at = Rect::from_center_size(pic.center(), vec2(k * s.aspect, k));
+            paint.image(s.tex.id(), at, s.uv(first.src_in), egui::Color32::WHITE);
+        }
+        None => icons::paint(&paint, pic.center(), sign, 18.0, theme::TEXT, false),
+    }
+    if !sel.ids.is_empty() {
+        attributes::menu(ed, ui, &mut rect, sel);
+    }
+    rect.min.x += 6.0;
+    let (name, about) = match clips[..] {
         [c] => {
             let name = match &c.kind {
                 Kind::Text(s) => s.text.lines().next().unwrap_or("").to_string(),
-                Kind::Media(m) => ed.p.media(*m).map_or(String::new(), |m| m.name.clone()),
+                Kind::Media(_) => media.map_or(String::new(), |m| m.name.clone()),
             };
-            (name, clock(ed.p.fps.secs(c.len)))
+            (name, format!("{kind}, {}", clock(p.fps.secs(c.len))))
         }
-        _ => (format!("{} clips", clips.len()), String::new()),
+        _ => (format!("{} clips", clips.len()), "Changes go to all of them".into()),
     };
-    let (mut rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-    if !sel.ids.is_empty() {
-        let button = rect.with_min_x(rect.right() - 24.0);
-        rect.max.x = button.left() - 6.0;
-        attributes::menu(ed, ui, button, sel);
-    }
-    let font = egui::FontId::proportional(12.0);
-    let right = ui.painter().text(rect.right_center(), egui::Align2::RIGHT_CENTER, more, font, theme::DIM);
-    elide(ui.painter(), rect.left_center(), right.left() - rect.left() - 8.0, &name, 14.0, theme::TEXT);
-}
-
-/// Rows that are not needed every day, folded away until someone wants them.
-pub fn more(ui: &mut egui::Ui, tab: &str, rows: impl FnOnce(&mut egui::Ui)) {
-    let id = egui::Id::unique(("inspector more", tab));
-    let mut open = ui.data(|d| d.get_temp(id).unwrap_or(false));
-    ui.add_space(4.0);
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, "More"));
-    if r.clicked() {
-        open = !open;
-        ui.data_mut(|d| d.insert_temp(id, open));
-    }
-    let color = if r.hovered() { theme::TEXT } else { theme::DIM };
-    let paint = ui.painter();
-    paint.hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, theme::LINE));
-    paint.text(rect.left_center() + vec2(14.0, 0.0), egui::Align2::LEFT_CENTER, "More", egui::FontId::proportional(12.0), color);
-    let c = rect.left_center() + vec2(5.0, 0.0);
-    let tip = if open { [vec2(-4.0, -2.0), vec2(0.0, 2.0), vec2(4.0, -2.0)] } else { [vec2(-2.0, -4.0), vec2(2.0, 0.0), vec2(-2.0, 4.0)] };
-    paint.line(tip.map(|d| c + d).to_vec(), egui::Stroke::new(1.3, color));
-    if open {
-        ui.push_id("more", rows);
-    }
+    elide(ui.painter(), rect.left_top() + vec2(0.0, 11.0), rect.width(), &name, theme::strong(theme::BODY.size), theme::TEXT);
+    elide(ui.painter(), rect.left_top() + vec2(0.0, 27.0), rect.width(), &about, theme::SMALL, theme::DIM);
 }

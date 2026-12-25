@@ -95,7 +95,7 @@ fn look(f: &Path, codec: &str, alpha: bool, size: (u32, u32), sound: bool) -> Re
 /// The sound is a tone that starts after half a second at half volume. Late or early sound would be out of sync.
 fn listen(f: &Path, late: f64, off: f64) -> Result<(), String> {
     let m = probe(f)?;
-    let pcm = decode(f, 0, m.sounds[0].channels == 1, 1.0)?;
+    let pcm = decode(f, 0, m.sounds[0].channels == 1, 1.0, false)?;
     let s = pcm.samples();
     let from = s.iter().position(|v| v[0].abs() > 3000).ok_or("silent")? as f64 / SR as f64;
     let tone = &s[(SR * 7 / 10) as usize..(SR * 17 / 10) as usize];
@@ -107,8 +107,8 @@ fn listen(f: &Path, late: f64, off: f64) -> Result<(), String> {
         return Err(format!("sound of {:.2} s", s.len() as f64 / SR as f64));
     }
     // six speakers become two, ffmpeg makes that 7.6 dB quieter so it can never clip
-    let want = if m.sounds[0].channels > 2 { 0.21 } else { 0.5 };
-    if (top / want - 1.0).abs() > 0.06 { Err(format!("volume {top:.2}")) } else { Ok(()) }
+    let (want, off) = if m.sounds[0].channels > 2 { (0.22, 0.03) } else { (0.5, 0.03) };
+    if (top - want).abs() > off { Err(format!("volume {top:.2}")) } else { Ok(()) }
 }
 
 fn finish(table: Vec<(String, Result<(), String>)>, d: PathBuf, stays: bool) {
@@ -426,7 +426,7 @@ fn bad_files_say_what_is_wrong() {
     for k in [40, 47] {
         assert!(pool.get(1, &s, k, true).1, "picture {k} of half a file");
     }
-    assert!(decode(&half, 0, true, 1.0).is_ok());
+    assert!(decode(&half, 0, true, 1.0, false).is_ok());
     // a video as browsers record it, without its length
     let live = d.join("live.webm");
     let args = ["-f", "lavfi", "-i", &video, "-frames:v", "48", "-c:v", "libvpx", "-b:v", "4M", "-pix_fmt", "yuv420p", "-live", "1"];

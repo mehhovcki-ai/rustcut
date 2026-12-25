@@ -1,4 +1,4 @@
-use super::handles::{Grab, angle, dragged, snap, stops};
+use super::handles::{Grab, angle, dragged, shaped, snap, stops};
 use crate::media::Pool;
 use crate::model::*;
 use crate::render::{Gpu, Renderer, spec};
@@ -128,4 +128,16 @@ fn dragging_handles() {
     c.anim(Param::Y).key(10, 0.1);
     c.anim(Param::Y).key(30, 0.1);
     assert_eq!(stops(&c).into_iter().collect::<Vec<_>>(), [10, 30]);
+}
+
+#[test]
+fn a_crop_keeps_its_shape() {
+    // a square out of a picture twice as wide as high
+    for (side, crop) in [(0, [0.3, 0.0, 0.2, 0.0]), (2, [0.1, 0.0, 0.6, 0.0]), (1, [0.25, 0.4, 0.25, 0.0]), (3, [0.0, 0.0, 0.0, 0.1])] {
+        let [l, t, r, b] = shaped(crop, side, 0.5);
+        assert!(((1.0 - l - r) / (1.0 - t - b) - 0.5).abs() < 1e-4, "{side}: {l} {t} {r} {b}");
+        assert!([l, t, r, b].iter().all(|v| (-1e-4..1.0).contains(v)), "{side}: {l} {t} {r} {b}");
+        let still = [r, b, l, t][side];
+        assert!((still - [crop[2], crop[3], crop[0], crop[1]][side]).abs() < 1e-4, "the side across stays");
+    }
 }
