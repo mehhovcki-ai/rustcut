@@ -181,10 +181,10 @@ fn nearest(owner: Vec<u32>, w: usize, h: usize) -> Vec<u32> {
         }
     };
     for i in 0..w * h {
-        [(-1, 0), (-1, -1), (0, -1), (1, -1)].map(|(x, y)| look(i, x, y));
+        [(-1, 0), (-1, -1), (0, -1), (1, -1)].into_iter().for_each(|(x, y)| look(i, x, y));
     }
     for i in (0..w * h).rev() {
-        [(1, 0), (1, 1), (0, 1), (-1, 1)].map(|(x, y)| look(i, x, y));
+        [(1, 0), (1, 1), (0, 1), (-1, 1)].into_iter().for_each(|(x, y)| look(i, x, y));
     }
     from.into_iter().map(|s| owner.get(s as usize).copied().unwrap_or(0)).collect()
 }
