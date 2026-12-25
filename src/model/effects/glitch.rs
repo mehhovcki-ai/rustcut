@@ -9,9 +9,9 @@ pub static ALL: &[EffectKind] = &[EffectKind {
     group: GROUP,
     search: "chromatic aberration colour fringe shift glitch 3d",
     values: &[
-        Value::length("distance", "Distance", 0.3, 0.012),
+        Value::length("distance", "Distance", 0.3, 0.015),
         Value::angle("angle", "Angle", 0.0),
-        Value::share("lens", "Only near the edge", 0.0),
+        Value::share("lens", "At edges", 0.0),
     ],
     passes: &[full("split")],
     room: Room::Soft(&[("distance", 1.0)]),

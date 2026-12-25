@@ -38,7 +38,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
             let rect = Rect::from_x_y_ranges(a..=b.max(a + 1.0), lane.top() + 1.0..=lane.bottom() - 1.0);
             let gone = match c.kind {
                 Kind::Media(_) => ed.p.media_of(c).is_none_or(|m| missing.contains(&m.path)),
-                Kind::Text(_) => false,
+                _ => false,
             };
             clip(ed, v, l, &paint, c, track.kind, rect, gone);
         }
@@ -50,6 +50,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
     let fill = match c.kind {
         _ if gone => theme::MUTED,
         Kind::Text(_) => theme::TEXT_CLIP,
+        Kind::Visual(_) => theme::AUDIO_CLIP,
         Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
         Kind::Media(_) => theme::VIDEO_CLIP,
     };
@@ -79,12 +80,27 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             }
         }
         if let Some(m) = sound.filter(|_| body.height() > 4.0) {
-            match ed.bank.get(m, Heard::by(c)) {
+            match ed.bank.sound(m, c, false) {
                 Some(pcm) => wave(paint, c, &pcm, body, l.rect.x_range(), l.scale, ed.p.fps),
                 None if ed.bank.error(m, Heard::by(c)).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
                 None => {}
             }
         }
+    }
+
+    if !c.sound_effects.is_empty() && media.is_some() && !c.muted {
+        // its echo rings on, the next clip is drawn over that
+        let end = l.x(c.end() + (c.tail() * ed.p.fps.f64()) as i64);
+        if end > rect.right() + 1.0 {
+            let tail = vec![below.right_center(), pos2(end, below.bottom()), below.right_bottom()];
+            paint.add(Shape::convex_polygon(tail, theme::body(fill).gamma_multiply(0.8), Stroke::NONE));
+        }
+        if rect.width() > 60.0 && below.height() > 16.0 {
+            paint.text(below.right_bottom() - vec2(5.0, 3.0), Align2::RIGHT_BOTTOM, "fx", theme::SMALL, theme::TEXT);
+        }
+    }
+    if sound_marks(media, c) && below.height() > 8.0 {
+        beats(ed, l, paint, c, below);
     }
 
     let line = c.params.get(&level(kind));
@@ -138,7 +154,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let icon = match (&c.kind, kind) {
                 _ if gone => icons::PROHIBIT,
                 (Kind::Text(_), _) => icons::TEXT_T,
-                (_, TrackKind::Audio) => icons::WAVEFORM,
+                (_, TrackKind::Audio) | (Kind::Visual(_), _) => icons::WAVEFORM,
                 _ if media.is_some_and(|m| m.still) => icons::IMAGE,
                 _ => icons::FILM_STRIP,
             };
@@ -149,6 +165,10 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         // the handle of a long fade stands in the middle, the name goes to where there is room
         if let Some([x, _]) = shown.filter(|x| x[0] > left - 6.0) {
             if x - 8.0 - left > 90.0 { right = right.min(x - 8.0) } else { left = x + 9.0 }
+        }
+        if right - left > 40.0 && (c.blend != Blend::Normal || !c.effects.is_empty()) {
+            icons::paint(paint, pos2(right - 5.0, name.center().y), icons::SPARKLE, 12.0, ink, true);
+            right -= 16.0;
         }
         elide(paint, pos2(left, name.center().y), right - left, &label(ed, c, gone), theme::SMALL, ink);
         for x in shown.into_iter().flatten() {
@@ -177,10 +197,35 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));
         }
         paint.rect_stroke(rect, round, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
-    } else if ed.lit.is_some_and(|m| c.kind == Kind::Media(m)) {
+    } else if v.target == Some(c.id) || ed.lit.is_some_and(|m| c.kind == Kind::Media(m)) {
         paint.rect_stroke(rect, round, Stroke::new(2.0, theme::TEXT), StrokeKind::Inside);
     } else if rect.width() > 3.0 {
         paint.rect_stroke(rect, round, Stroke::new(1.0, theme::BACK), StrokeKind::Inside);
+    }
+}
+
+/// does this clip show where its music beats
+fn sound_marks(m: Option<&Media>, c: &Clip) -> bool {
+    m.is_some_and(|m| !m.beats.at.is_empty()) && !c.muted
+}
+
+/// Fine marks under the name, longer ones where a bar starts. Far out only the bars, or nothing.
+fn beats(ed: &Editor, l: &Lanes, paint: &Painter, c: &Clip, rect: Rect) {
+    let all: Vec<(f32, bool)> = ed.p.beats(c).map(|(f, bar)| (l.x(f), bar)).collect();
+    let gap = |bars: bool| {
+        let mut on = all.iter().filter(|b| b.1 || !bars).map(|b| b.0);
+        on.next().zip(on.next()).map_or(0.0, |(a, b)| (b - a).abs())
+    };
+    let bars = if gap(false) >= 5.0 {
+        false
+    } else if gap(true) >= 5.0 {
+        true
+    } else {
+        return;
+    };
+    for (x, bar) in all.into_iter().filter(|b| (b.1 || !bars) && l.rect.x_range().contains(b.0)) {
+        let high = if bar && !bars { 9.0 } else { 5.0 };
+        paint.vline(x, rect.top()..=rect.top() + high, Stroke::new(1.0, theme::KEY.gamma_multiply(if bar { 0.95 } else { 0.6 })));
     }
 }
 
@@ -188,6 +233,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
 fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
     let mut s = match &c.kind {
         Kind::Text(t) => t.text.lines().next().unwrap_or("").to_string(),
+        Kind::Visual(v) => v.name().into(),
         Kind::Media(_) => ed.p.media_of(c).map_or("?".into(), |m| m.name.clone()),
     };
     // separated parts of one sound would all have the same name
@@ -200,10 +246,14 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
         Channel::Left => s.insert_str(0, "Left  "),
         Channel::Right => s.insert_str(0, "Right  "),
     }
+    if let Some(n) = c.take().filter(|_| c.takes.len() > 1) {
+        s += &format!("  take {} of {}", n + 1, c.takes.len());
+    }
     if gone {
         s.insert_str(0, "Missing: ");
     }
-    if c.speed != 1.0 {
+    // a clock that was corrected is nothing to tell
+    if (c.speed - 1.0).abs() > 0.005 {
         s += &format!("  {}x", (c.speed * 100.0).round() / 100.0);
     }
     for (on, mark) in [(c.reverse, "  reverse"), (c.freeze, "  freeze"), (c.muted, "  muted"), (c.group.is_some(), "  group")] {

@@ -2,19 +2,23 @@ use crate::ui::Editor;
 use crate::ui::widgets::{self, icons, ring};
 use eframe::egui::{self, Ui};
 
+pub mod effects;
 pub mod media;
 mod text;
 mod transitions;
+mod visuals;
 
 pub use text::{pictures, styles, text_texture};
 
 type Show = fn(&mut Editor, &mut Ui);
 
 /// everything that can be added to the timeline, one line per tab
-const TABS: [(&str, &str, Show); 3] = [
+const TABS: [(&str, &str, Show); 5] = [
     ("Media", icons::FILM_STRIP, media::show),
     ("Text", icons::TEXT_T, text::show),
+    ("Effects", icons::SPARKLE, effects::show),
     ("Transitions", icons::FLIP_HORIZONTAL, transitions::show),
+    ("Visualisers", icons::EQUALIZER, visuals::show),
 ];
 
 pub fn show(ed: &mut Editor, ui: &mut Ui) {

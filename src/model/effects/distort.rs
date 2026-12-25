@@ -24,11 +24,7 @@ pub static ALL: &[EffectKind] = &[
         name: "Fisheye",
         group: GROUP,
         search: "bulge lens barrel pincushion wide angle gopro",
-        values: &[
-            Value::both_ways("amount", "Strength", 0.5),
-            Value::point("centre", "Centre"),
-            Value::switch("fill", "Fill the frame", true),
-        ],
+        values: &[Value::both_ways("amount", "Strength", 0.7), Value::point("centre", "Centre"), Value::switch("fill", "Fill frame", true)],
         passes: &[full("bend")],
         room: Room::No,
         shader: include_str!("../../render/effects/fisheye.wgsl"),

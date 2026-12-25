@@ -1,6 +1,7 @@
 mod clips;
 mod drag;
 mod headers;
+mod line;
 mod menu;
 mod overview;
 mod ruler;
@@ -48,6 +49,8 @@ struct View {
     snap: Option<i64>,
     /// clip under the mouse
     hover: Option<Id>,
+    /// clip that gets the effect that is held over it
+    target: Option<Id>,
     /// clip the right click menu was opened on, and the keyframe
     menu: Option<Id>,
     menu_key: Option<i64>,
@@ -93,19 +96,20 @@ impl Lanes {
         let mut top = self.main;
         let video = p.of_kind(TrackKind::Video);
         for &t in video.iter().skip(1) {
-            out.push(Row { t, top: top - p.tracks[t].height, bottom: top });
-            top -= p.tracks[t].height;
+            let low = top - line::room(&p.tracks[t]);
+            out.push(Row { t, top: low - p.tracks[t].height, bottom: low });
+            top = low - p.tracks[t].height;
         }
         out.reverse();
         let mut y = self.main;
         if let Some(&t) = video.first() {
             out.push(Row { t, top: y, bottom: y + p.tracks[t].height + MAIN });
-            y += p.tracks[t].height + MAIN;
+            y += p.tracks[t].height + MAIN + line::room(&p.tracks[t]);
         }
         y += GAP;
         for t in p.of_kind(TrackKind::Audio) {
             out.push(Row { t, top: y, bottom: y + p.tracks[t].height });
-            y += p.tracks[t].height;
+            y += p.tracks[t].height + line::room(&p.tracks[t]);
         }
         out
     }
@@ -159,6 +163,8 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     headers::show(ed, &mut v, &l, ui, heads);
     ui.painter().rect_filled(rect, 0.0, theme::BACK);
     clips::paint(ed, &v, &l, ui);
+    line::heads(ed, &l, ui, heads);
+    line::show(ed, &mut v, &l, ui);
     ruler::paint(ed, &v, &l, ui, above);
     overview::paint(ed, &v, &l, ui, whole);
     ruler::edit_marker(ed, &mut v, &bar);
@@ -307,9 +313,10 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
     }
     ed.scroll = ed.scroll.clamp(0.0, furthest(len, (rect.width() / ed.scale) as f64));
     v.scale = ed.scale;
-    let rows = Lanes::new(ed, &View::default(), rect).rows(&ed.p);
+    let lanes = Lanes::new(ed, &View::default(), rect);
+    let rows = lanes.rows(&ed.p);
     let above = rows.first().map_or(0.0, |r| r.top - SPACE - rect.top());
-    let below = rows.last().map_or(0.0, |r| r.bottom + SPACE - rect.bottom());
+    let below = line::end(&ed.p, &lanes) + SPACE - rect.bottom();
     v.y = v.y.clamp(above.min(0.0), below.max(0.0));
 }
 

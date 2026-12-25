@@ -1,7 +1,7 @@
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{icon_button, icons, tab};
-use crate::ui::{Editor, inspector, keyframes, library, mixer, source, theme, timeline, transport};
+use crate::ui::{Editor, inspector, keyframes, library, loudness, mixer, record, source, spectrum, theme, timeline, transport};
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
 use egui_tiles::{
     Behavior, Container, ContainerKind, Linear, LinearDir, SimplificationOptions, TabState, Tabs, Tile, TileId, Tiles, Tree, UiResponse,
@@ -18,10 +18,13 @@ pub enum Panel {
     Timeline,
     Keyframes,
     Mixer,
+    Record,
+    Loudness,
+    Tones,
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 7] = [
+    pub const ALL: [(Panel, &'static str); 10] = [
         (Panel::Library, "Library"),
         (Panel::Source, "Source"),
         (Panel::Player, "Player"),
@@ -29,6 +32,9 @@ impl Panel {
         (Panel::Timeline, "Timeline"),
         (Panel::Keyframes, "Keyframes"),
         (Panel::Mixer, "Mixer"),
+        (Panel::Record, "Record"),
+        (Panel::Loudness, "Loudness"),
+        (Panel::Tones, "Tones"),
     ];
     pub fn name(self) -> &'static str {
         Panel::ALL.iter().find(|p| p.0 == self).unwrap().1
@@ -208,6 +214,31 @@ impl Workspace {
         }
     }
 
+    /// A command wants to show a panel: the microphone beside the details, what follows the time at the timeline.
+    pub fn open(&mut self, panel: Panel) {
+        let tree = self.tree();
+        if tree.tiles.find_pane(&panel).is_none() {
+            let at = if panel == Panel::Record { Panel::Details } else { Panel::Timeline };
+            let host = tree.tiles.find_pane(&at).and_then(|id| tree.tiles.parent_of(id));
+            let new = host
+                .filter(|h| matches!(tree.tiles.get_container(*h), Some(Container::Tabs(_))))
+                .map(|h| (h, tree.tiles.insert_pane(panel)));
+            match new {
+                Some((host, new)) => {
+                    if let Some(Tile::Container(c)) = tree.tiles.get_mut(host) {
+                        c.add_child(new);
+                    }
+                }
+                None => add(tree, panel, at, None),
+            }
+        }
+        if let Some(id) = tree.tiles.find_pane(&panel) {
+            tree.tiles.set_visible(id, true);
+            tree.make_active(|t, _| t == id);
+        }
+        self.save();
+    }
+
     /// between a place beside the player, where faders are long, and one under the timeline with room for many tracks
     fn move_mixer(&mut self) {
         let tree = self.tree();
@@ -382,6 +413,9 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::Library => inside(ui, &mut |ui| library::show(ed, ui)),
             Panel::Details => inside(ui, &mut |ui| inspector::show(ed, ui)),
             Panel::Mixer => inside(ui, &mut |ui| mixer::show(ed, ui)),
+            Panel::Record => inside(ui, &mut |ui| record::show(ed, ui)),
+            Panel::Loudness => inside(ui, &mut |ui| loudness::show(ed, ui)),
+            Panel::Tones => inside(ui, &mut |ui| spectrum::show(ed, ui)),
             Panel::Source => source::show(ed, &self.screen.state, ui),
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),

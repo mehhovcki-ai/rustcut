@@ -1,5 +1,6 @@
 use crate::model::*;
-use crate::render::{Renderer, Uniform, outline, place};
+use crate::render::{Renderer, Uniform, outline, place, placed};
+use crate::ui::inspector::effects::point;
 use crate::ui::{Editor, theme};
 use eframe::egui::epaint::Vertex;
 use eframe::egui::{
@@ -74,6 +75,8 @@ pub(super) enum Grab {
     Crop(usize),
     /// a keyframe of the position, by its time in the clip
     Key(i64),
+    /// a point of an effect, its x
+    Point(Slot),
 }
 
 pub struct Drag {
@@ -147,6 +150,8 @@ pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2,
             vec![(Param::X, g(Param::X) + (to.x - from.x) / canvas.x), (Param::Y, g(Param::Y) + (to.y - from.y) / canvas.y)]
         }
         Grab::Rotate => vec![(Param::Rotation, g(Param::Rotation) + turn)],
+        // not about the place of the clip, see `pull`
+        Grab::Point(_) => vec![],
         Grab::Scale => {
             // distance from the anchor, along the line to the corner
             let d = from - anchor;
@@ -189,6 +194,14 @@ pub fn angle(m: Vec2, a: Vec2, b: Vec2) -> f32 {
     a.rot90().dot(b).atan2(a.dot(b)).to_degrees() * -1.0
 }
 
+/// points of effects that are open in the details, on the screen
+fn points(ed: &Editor, p: &Project, s: &Seen, v: View) -> Vec<(Pos2, Slot)> {
+    let Some(c) = p.clip(s.id) else { return vec![] };
+    let u = placed(p, c, v.head, s.natural.into());
+    let mine = ed.points.iter().filter(|x| x.0 == s.id);
+    mine.filter_map(|(_, slot)| Some((v.show(point(c, &u, *slot, (v.head - c.start) as f64)?), *slot))).collect()
+}
+
 /// the one selected clip that gets handles
 fn sole<'a>(ed: &Editor, seen: &'a [Seen]) -> Option<&'a Seen> {
     let sel = ed.selected();
@@ -204,6 +217,11 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick || mine.contains(&s.id)) && s.has(v.find(at)));
     let grab = |ed: &Editor, at: Pos2, alt: bool| {
         let s = sole(ed, &seen).filter(|_| ed.rate == 0.0)?;
+        if v.pick
+            && let Some((_, slot)) = points(ed, &p, s, v).into_iter().find(|x| x.0.distance(at) < 10.0)
+        {
+            return Some((Grab::Point(slot), s.id));
+        }
         let alt = alt || ed.cropping && v.pick;
         let h = Handles::new(s, v, r.rect).at(at, alt, s.has(v.find(at))).or_else(|| {
             let c = p.clip(s.id).filter(|_| !alt)?;
@@ -270,7 +288,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     {
         let middle = (s.quad[0] + s.quad[2]) / 2.0;
         ui.ctx().set_cursor_icon(match grab {
-            Grab::Move | Grab::Key(_) => CursorIcon::Move,
+            Grab::Move | Grab::Key(_) | Grab::Point(_) => CursorIcon::Move,
             Grab::Rotate if drag.is_some() => CursorIcon::Grabbing,
             Grab::Rotate => CursorIcon::Grab,
             Grab::Scale => arrow(ui.input(|i| i.pointer.latest_pos()).map_or(Vec2::X, |p| v.find(p) - middle)),
@@ -293,6 +311,21 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let natural: Vec2 = ed.renderer.natural(&base, c).into();
     let at = if let Grab::Key(t) = d.grab { t } else { d.head - c.start };
     let t = at as f64;
+    if let Grab::Point(Slot::Effect(id, value, _)) = d.grab {
+        let Some(to) = placed(&base, c, d.head, natural.into()).find(to.x, to.y) else { return };
+        ed.redo_drag(|p| {
+            let Some(c) = p.clip_mut(d.id) else { return };
+            for i in 0..2 {
+                // the middle holds on a little
+                let x = to[i as usize] - 0.5;
+                let x = if x.abs() < 0.012 && !free { 0.0 } else { x.clamp(value.min, value.max) };
+                if let Some(a) = c.anim_mut(Slot::Effect(id, value, i)) {
+                    a.set(at, x);
+                }
+            }
+        });
+        return;
+    }
     let sel = ed.selected();
     let seen = seen(&mut ed.renderer, &base, View { head: d.head, ..v });
     d.snapped = [None; 2];
@@ -408,6 +441,15 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         && !stops(c).is_empty()
     {
         path(c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
+    }
+    if v.pick {
+        for (at, _) in points(ed, &p, s, v) {
+            for line in [Stroke::new(4.0, theme::BACK), Stroke::new(1.5, theme::TEXT)] {
+                painter.circle_stroke(at, 7.0, line);
+                painter.line_segment([at - vec2(3.0, 0.0), at + vec2(3.0, 0.0)], line);
+                painter.line_segment([at - vec2(0.0, 3.0), at + vec2(0.0, 3.0)], line);
+            }
+        }
     }
     let alt = ed.cropping || ui.input(|i| i.modifiers.alt);
     let cropping = v.pick && drag.as_ref().map_or(alt, |d| matches!(d.grab, Grab::Crop(_)));

@@ -372,6 +372,7 @@ fn write(gpu: &Gpu, p: &Project, path: &PathBuf) -> Line {
         sound_bitrate: 256,
         range: None,
         chapters: false,
+        stereo: false,
     };
     let (prog, start, what) = (Progress::default(), Instant::now(), "Exporting 1080p60".to_string());
     export::run(p, &set, gpu.clone(), &Bank::default(), &prog);

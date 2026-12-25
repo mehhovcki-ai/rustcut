@@ -7,20 +7,25 @@ pub enum Format {
     Wav,
     Mp3,
     Png,
+    Flac,
 }
 
 impl Format {
-    pub const ALL: [(Format, &'static str, &'static str); 7] = [
+    pub const ALL: [(Format, &'static str, &'static str); 8] = [
         (Format::H264, "H.264, plays everywhere", "mp4"),
         (Format::Hevc, "HEVC, smaller files", "mp4"),
         (Format::Av1, "AV1, smallest files", "mp4"),
         (Format::Gif, "GIF", "gif"),
         (Format::Mp3, "MP3, sound only", "mp3"),
         (Format::Wav, "WAV, sound only", "wav"),
+        (Format::Flac, "FLAC, sound only, smaller than WAV", "flac"),
         (Format::Png, "PNG, this frame", "png"),
     ];
     pub fn ext(self) -> &'static str {
         Format::ALL.iter().find(|f| f.0 == self).unwrap().2
+    }
+    pub fn sound_only(self) -> bool {
+        matches!(self, Format::Wav | Format::Mp3 | Format::Flac)
     }
     pub fn video(self) -> bool {
         matches!(self, Format::H264 | Format::Hevc | Format::Av1)

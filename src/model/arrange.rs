@@ -212,7 +212,8 @@ impl Project {
         // of clips that are being moved the marks go along
         let marks =
             self.marks().into_iter().filter(|m| matches!(m.1, Mark::Clip(id, _) if !skip.contains(&id))).map(|m| m.0).collect::<Vec<_>>();
-        let points = clips.chain(self.markers.iter().flat_map(|m| [m.t, m.t + m.len])).chain(marks).chain(playhead).chain([0]);
+        let beats = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| self.beats(c)).map(|b| b.0);
+        let points = clips.chain(self.markers.iter().flat_map(|m| [m.t, m.t + m.len])).chain(marks).chain(beats).chain(playhead).chain([0]);
         points.flat_map(|p| edges.iter().map(move |e| (p - e, p))).filter(|(d, _)| d.abs() <= reach).min_by_key(|(d, _)| d.abs())
     }
 

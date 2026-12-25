@@ -8,11 +8,15 @@ mod inspector_animation;
 mod keyframes;
 mod keys;
 mod library;
+mod loudness;
 mod mark;
 mod mixer;
+mod music;
 mod preview;
+mod record;
 mod settings;
 mod source;
+mod spectrum;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -25,5 +29,5 @@ mod workspace;
 
 pub use actions::Action;
 pub use app::start;
-pub use editor::{Ask, Drop, Editor, Swap};
+pub use editor::{Ask, Drop, Editor, Msg, Swap};
 pub use settings::Settings;

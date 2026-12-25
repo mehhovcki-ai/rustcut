@@ -83,6 +83,7 @@ fn render(args: &[&str]) -> Result<(), String> {
         bitrate: None,
         sound_bitrate: 256,
         chapters: false,
+        stereo: false,
         range: p.range,
     };
     let mut it = rest.iter();

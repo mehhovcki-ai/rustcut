@@ -1,6 +1,6 @@
 //! Every kind of file people bring, made with ffmpeg and read back. RUSTCUT_SAMPLES names a folder that keeps
 //! the files, so another ffmpeg can be tried with the same ones, see docs/ARCHITECTURE.md.
-use crate::audio::decode;
+use crate::audio::{Heard, decode};
 use crate::media::tests::{dir, spec};
 use crate::media::*;
 use crate::model::*;
@@ -95,7 +95,7 @@ fn look(f: &Path, codec: &str, alpha: bool, size: (u32, u32), sound: bool) -> Re
 /// The sound is a tone that starts after half a second at half volume. Late or early sound would be out of sync.
 fn listen(f: &Path, late: f64, off: f64) -> Result<(), String> {
     let m = probe(f)?;
-    let pcm = decode(f, 0, m.sounds[0].channels == 1, 1.0, false)?;
+    let pcm = decode(f, Heard::plain(), m.sounds[0].channels.min(2), &[])?;
     let s = pcm.samples();
     let from = s.iter().position(|v| v[0].abs() > 3000).ok_or("silent")? as f64 / SR as f64;
     let tone = &s[(SR * 7 / 10) as usize..(SR * 17 / 10) as usize];
@@ -426,7 +426,7 @@ fn bad_files_say_what_is_wrong() {
     for k in [40, 47] {
         assert!(pool.get(1, &s, k, true).1, "picture {k} of half a file");
     }
-    assert!(decode(&half, 0, true, 1.0, false).is_ok());
+    assert!(decode(&half, Heard::plain(), 1, &[]).is_ok());
     // a video as browsers record it, without its length
     let live = d.join("live.webm");
     let args = ["-f", "lavfi", "-i", &video, "-frames:v", "48", "-c:v", "libvpx", "-b:v", "4M", "-pix_fmt", "yuv420p", "-live", "1"];

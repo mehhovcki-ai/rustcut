@@ -6,6 +6,15 @@ use std::collections::BTreeMap;
 pub enum Kind {
     Media(Id),
     Text(TextStyle),
+    /// moves with a sound
+    Visual(Visual),
+}
+
+impl Kind {
+    /// made by rustcut and not from a file: always there, without sound, and it belongs on top of the picture
+    pub fn drawn(&self) -> bool {
+        !matches!(self, Kind::Media(_))
+    }
 }
 
 /// which channel of the sound is heard, a single one comes out of both speakers
@@ -44,12 +53,26 @@ pub struct Clip {
     pub sound: u8,
     #[serde(default)]
     pub side: Channel,
+    /// dB before everything else, to make recordings equally loud
+    #[serde(default)]
+    pub gain: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sound_effects: Vec<Effect>,
+    /// for every speaker the channel of the file it plays, counted from 1, 0 for none. Empty: as the file says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub route: Vec<u8>,
     #[serde(default)]
     pub anim_in: Option<Motion>,
     #[serde(default)]
     pub anim_out: Option<Motion>,
     #[serde(default)]
     pub anim_loop: Option<Motion>,
+    /// what was painted on the spectrogram
+    #[serde(default)]
+    pub repairs: Vec<Repair>,
+    /// everything that was recorded for this moment, empty for other clips
+    #[serde(default)]
+    pub takes: Vec<Recorded>,
     /// what happens to the picture before it is placed, in this order
     #[serde(default)]
     pub effects: Vec<VisualEffect>,
@@ -87,9 +110,14 @@ impl Clip {
             tape: false,
             sound: 0,
             side: Channel::Both,
+            gain: 0.0,
+            sound_effects: vec![],
+            route: vec![],
             anim_in: None,
             anim_out: None,
             anim_loop: None,
+            repairs: vec![],
+            takes: vec![],
             effects: vec![],
             blend: Blend::Normal,
             done: 0,
@@ -108,6 +136,11 @@ impl Clip {
         let (was_a, was_b) = (self.params.remove(&a), self.params.remove(&b));
         self.params.extend(was_a.map(|v| (b, v)));
         self.params.extend(was_b.map(|v| (a, v)));
+    }
+    /// where in its decoded sound `t` frames after its start are, the way the mixer reads it
+    pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {
+        let t = if self.reverse { self.len as f64 - t } else { t };
+        ((self.src_in / self.speed + t / fps.f64()) * SR as f64).round() as i64
     }
     /// 0..1 from the fades at both ends
     pub fn fade(&self, t: f64) -> f32 {

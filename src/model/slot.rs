@@ -7,6 +7,8 @@ pub enum Slot {
     Clip(Param),
     /// id of the effect on its clip, which value, which part of it: x y of a point, r g b a of a colour
     Effect(Id, &'static Value, u8),
+    /// id of the effect on its sound, and which value
+    Sound(Id, &'static Value),
 }
 
 impl From<Param> for Slot {
@@ -19,6 +21,7 @@ impl Slot {
     pub fn info(self) -> ParamInfo {
         match self {
             Slot::Clip(p) => p.info(),
+            Slot::Sound(_, v) => ParamInfo { name: v.name, min: v.min, max: v.max, default: v.default[0], unit: v.unit, show: v.show },
             Slot::Effect(_, v, part) => {
                 ParamInfo { name: v.name, min: v.min, max: v.max, default: v.default[part as usize], unit: v.unit, show: v.show }
             }
@@ -29,7 +32,7 @@ impl Slot {
         match self {
             Slot::Clip(p) if Param::COLOURS.iter().any(|c| c.contains(&p)) => ValueKind::Colour,
             Slot::Clip(_) => ValueKind::Number,
-            Slot::Effect(_, v, _) => v.kind,
+            Slot::Effect(_, v, _) | Slot::Sound(_, v) => v.kind,
         }
     }
     /// "Centre X" for a part of a point
@@ -67,6 +70,13 @@ impl Slot {
     }
 }
 
+/// `id` is the second glow of `from`: the second glow of `to`
+fn nth(from: &[(Id, &str)], to: &[(Id, &str)], id: Id) -> Option<Id> {
+    let i = from.iter().position(|e| e.0 == id)?;
+    let before = from[..i].iter().filter(|e| e.1 == from[i].1).count();
+    to.iter().filter(|e| e.1 == from[i].1).nth(before).map(|e| e.0)
+}
+
 impl Clip {
     /// a value at frame `t` of the clip, keyframes included
     pub fn get(&self, s: impl Into<Slot>, t: f64) -> f32 {
@@ -78,6 +88,7 @@ impl Clip {
         match s.into() {
             Slot::Clip(p) => self.params.get(&p),
             Slot::Effect(id, v, part) => self.effect(id)?.values.get(v.key)?.get(part as usize),
+            Slot::Sound(id, v) => self.sound_effect(id)?.lines.get(v.key),
         }
     }
     /// The same to change it, made when it is not there. None when the clip does not have this effect.
@@ -85,6 +96,7 @@ impl Clip {
         match s.into() {
             Slot::Clip(p) => Some(self.anim(p)),
             Slot::Effect(id, v, part) => self.effects.iter_mut().find(|e| e.id == id)?.anim(v, part),
+            Slot::Sound(id, v) => self.sound_effects.iter_mut().find(|e| e.id == id)?.line(v.key),
         }
     }
     pub fn anim(&mut self, p: Param) -> &mut Anim {
@@ -94,30 +106,46 @@ impl Clip {
     /// what an untouched value is
     pub fn default(&self, s: impl Into<Slot>) -> f32 {
         match (s.into(), &self.kind) {
+            (Slot::Sound(id, v), _) => self.sound_effect(id).and_then(|e| e.plain(v.key)).unwrap_or(v.default[0]),
             (Slot::Clip(p), Kind::Text(t)) => t.get(p).unwrap_or(p.info().default),
             (s, _) => s.info().default,
         }
     }
     /// every number, whether it has keys or not
     pub fn anims(&self) -> impl Iterator<Item = &Anim> {
-        self.params.values().chain(self.effects.iter().flat_map(|e| e.values.values().flatten()))
+        let sound = self.sound_effects.iter().flat_map(|e| e.lines.values());
+        self.params.values().chain(self.effects.iter().flat_map(|e| e.values.values().flatten())).chain(sound)
     }
     pub fn anims_mut(&mut self) -> impl Iterator<Item = &mut Anim> {
-        self.params.values_mut().chain(self.effects.iter_mut().flat_map(|e| e.values.values_mut().flatten()))
+        let sound = self.sound_effects.iter_mut().flat_map(|e| e.lines.values_mut());
+        self.params.values_mut().chain(self.effects.iter_mut().flat_map(|e| e.values.values_mut().flatten())).chain(sound)
+    }
+    pub fn sound_effect(&self, id: Id) -> Option<&Effect> {
+        self.sound_effects.iter().find(|e| e.id == id)
     }
     pub fn effect(&self, id: Id) -> Option<&VisualEffect> {
         self.effects.iter().find(|e| e.id == id)
     }
     /// The slot that means here what `s` means on `from`: the same value of the first blur for one of the first blur.
     pub fn like(&self, from: &Clip, s: Slot) -> Option<Slot> {
-        let Slot::Effect(id, v, part) = s else { return Some(s) };
         if self.id == from.id {
             return Some(s);
         }
-        let i = from.effects.iter().position(|e| e.id == id)?;
-        let kind = &from.effects[i].kind;
-        let nth = from.effects[..i].iter().filter(|e| e.kind == *kind).count();
-        self.effects.iter().filter(|e| e.kind == *kind).nth(nth).map(|e| Slot::Effect(e.id, v, part))
+        match s {
+            Slot::Clip(_) => Some(s),
+            Slot::Effect(id, v, part) => Some(Slot::Effect(self.twin(from, id)?, v, part)),
+            Slot::Sound(id, v) => {
+                let all = |c: &Clip| -> Vec<(Id, &str)> { c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect() };
+                Some(Slot::Sound(nth(&all(from), &all(self), id)?, v))
+            }
+        }
+    }
+    /// the effect that is here what `id` is on `from`: the second glow for its second glow
+    pub fn twin(&self, from: &Clip, id: Id) -> Option<Id> {
+        fn all(c: &Clip) -> Vec<(Id, &str)> {
+            c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect()
+        }
+        if self.id == from.id { Some(id) } else { nth(&all(from), &all(self), id) }
     }
     /// back to how it is on a new clip
     pub fn reset(&mut self, s: Slot) {
@@ -128,6 +156,9 @@ impl Clip {
                     if let Kind::Text(t) = &mut self.kind {
                         t.set(p, p.info().default);
                     }
+                }
+                Slot::Sound(id, v) => {
+                    self.sound_effects.iter_mut().filter(|e| e.id == id).for_each(|e| e.set_plain(v.key, v.default[0]));
                 }
                 Slot::Effect(id, v, _) => {
                     self.effects.iter_mut().filter(|e| e.id == id).for_each(|e| _ = e.values.remove(v.key));

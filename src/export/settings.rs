@@ -21,6 +21,8 @@ pub struct Settings {
     pub bitrate: Option<u32>,
     /// kbit/s of the sound next to a picture and in mp3
     pub sound_bitrate: u32,
+    /// fold a surround project down to two speakers
+    pub stereo: bool,
     /// frames of the project, end not included
     pub range: Option<(i64, i64)>,
     /// markers become chapters of the video

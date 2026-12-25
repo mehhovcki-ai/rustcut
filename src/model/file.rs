@@ -65,14 +65,16 @@ impl Project {
         let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
         bad |= p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
+        p.media.iter_mut().for_each(|m| m.beats.tidy());
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let mut top = ids.iter().max().copied().unwrap_or(0);
         p.master.limit();
+        top = p.buses.iter().map(|b| b.id).fold(top, Id::max);
+        p.limit_buses();
         for t in &mut p.tracks {
             t.sort();
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
             t.height = t.height.clamp(24.0, 400.0);
-            t.limit_sound();
             top = top.max(t.id);
             for c in &mut t.clips {
                 top = top.max(c.id).max(c.group.unwrap_or(0));
@@ -83,25 +85,17 @@ impl Project {
                     s.outline = s.outline.clamp(0.0, 40.0);
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
+                if let Kind::Visual(v) = &mut c.kind {
+                    v.tidy();
+                }
                 c.motions().for_each(|m| m.tidy());
-                // a clip needs far fewer, more would only be there to hang the graphics card
-                c.effects.truncate(64);
+                c.limit_sound();
+                c.tidy_repairs();
+                c.tidy_takes(&ids);
                 bad |= !(-FAR..FAR).contains(&c.done);
                 c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
-                let mut seen = BTreeSet::new();
-                let mut free = c.effects.iter().map(|e| e.id).filter(|id| *id < FAR as Id).max().unwrap_or(0);
-                for e in &mut c.effects {
-                    if e.id == 0 || e.id >= FAR as Id || !seen.insert(e.id) {
-                        free += 1;
-                        e.id = free;
-                    }
-                    e.values.values_mut().for_each(|v| v.truncate(16));
-                }
-                for a in c.anims_mut() {
-                    a.keys.iter_mut().for_each(|k| k.ease.tidy());
-                    a.keys.sort_by_key(|k| k.t);
-                    a.keys.dedup_by_key(|k| k.t);
-                }
+                tidy_effects(&mut c.effects);
+                c.anims_mut().for_each(Anim::tidy);
             }
         }
         if bad {

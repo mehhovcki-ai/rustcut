@@ -1,5 +1,7 @@
 use super::{Lanes, Row, View, ZOOM, overview};
 use crate::model::*;
+use crate::ui::inspector::effects::TAB;
+use crate::ui::library::effects::Dragged;
 use crate::ui::{Action, Editor};
 use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, pos2};
 use std::collections::BTreeSet;
@@ -585,6 +587,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
 /// what is seen is what letting go gives, and leaving takes it back.
 pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response) {
     let pos = ui.input(|i| i.pointer.latest_pos());
+    v.target = None;
     if let Some((kind, pos)) = area.dnd_hover_payload::<TransKind>().zip(pos) {
         let id = transition_target(&ed.base, l, pos);
         ed.redo_drag(|p| {
@@ -597,6 +600,26 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         if area.dnd_release_payload::<TransKind>().is_some() {
             v.dropping = false;
             ed.sel = id.into_iter().collect();
+        }
+        return;
+    }
+    if let Some((kind, pos)) = area.dnd_hover_payload::<Dragged>().zip(pos) {
+        let id = clip_under(&ed.base, l, pos);
+        ed.redo_drag(|p| {
+            if let Some(c) = id.and_then(|id| p.clip_mut(id)) {
+                c.add_effect(*kind);
+            }
+        });
+        v.dropping = true;
+        if area.dnd_release_payload::<Dragged>().is_some() {
+            v.dropping = false;
+            if id.is_none() {
+                ed.say("drop an effect on a clip with a picture");
+            }
+            ed.sel = id.into_iter().collect();
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
+        } else {
+            v.target = id;
         }
         return;
     }
@@ -649,7 +672,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
             v.snap = Some(line);
         }
         // text belongs on top of the picture, not into the main track
-        let lowest = matches!(c.kind, Kind::Text(_)) as usize;
+        let lowest = c.kind.drawn() as usize;
         let row = row_at(&base, &l.rows(&base), kind, pos.y).max(lowest);
         while p.of_kind(kind).len() <= row {
             p.add_track(kind);
@@ -690,6 +713,13 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
 fn clip_at(p: &Project, l: &Lanes, pos: Pos2) -> Option<Id> {
     let row = l.rows(p).into_iter().find(|r| (r.top..r.bottom).contains(&pos.y))?;
     let track = p.tracks.get(row.t)?;
+    Some(track.clips[track.at(l.frame(pos.x).floor() as i64)?].id)
+}
+
+/// the clip with a picture at `pos` that may be changed
+fn clip_under(p: &Project, l: &Lanes, pos: Pos2) -> Option<Id> {
+    let row = l.rows(p).into_iter().find(|r| (r.top..r.bottom).contains(&pos.y))?;
+    let track = p.tracks.get(row.t).filter(|t| !t.lock && t.kind == TrackKind::Video)?;
     Some(track.clips[track.at(l.frame(pos.x).floor() as i64)?].id)
 }
 

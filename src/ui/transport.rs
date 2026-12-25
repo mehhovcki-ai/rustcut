@@ -180,6 +180,7 @@ fn snapshot(ed: &mut Editor) {
             bitrate: None,
             sound_bitrate: 256,
             chapters: false,
+            stereo: false,
             range: Some((frame, frame + 1)),
         };
         let prog = export::Progress::default();
