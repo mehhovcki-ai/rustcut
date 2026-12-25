@@ -26,6 +26,9 @@ New ones go on top of their section. If you want to change one, bring a reason t
 - **Undo by comparing whole projects.** Projects are small and shared by reference, so there is no command pattern and nothing to forget.
 - **DirectX 12, then Vulkan, then OpenGL,** the first that really makes a device.
 - **curl and tar of the system for updates.** No network library in the program, Windows has both since 2018.
+- **Pages keep the player and the library where they are.** A tester was lost for a second when every panel jumped. A page that only adds a panel starts from how Cut looks, only Assemble has a layout of its own. The mixer sits beside the player and moves under the timeline with one click, for many tracks.
+- **No simple mode and full mode.** One interface that unfolds: pages, folded groups, search. Everybody can make it their own.
+- **Few and good transitions first,** the large library comes with 0.9.
 
 ## Working
 

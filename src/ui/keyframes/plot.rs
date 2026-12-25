@@ -350,8 +350,8 @@ impl View {
             paint.vline(ax.x(t as f64), body.y_range(), Stroke::new(1.0, theme::KEY));
         }
         let head = ax.x(ed.head() as f64);
-        paint.vline(head, area.y_range(), Stroke::new(1.0, theme::ACCENT));
-        paint.add(shape(pos2(head, ruler.bottom() - 5.0), 5.0, &[(-1.0, -1.0), (1.0, -1.0), (0.0, 1.0)], theme::ACCENT, Stroke::NONE));
+        paint.vline(head, area.y_range(), Stroke::new(1.0, theme::accent()));
+        paint.add(shape(pos2(head, ruler.bottom() - 5.0), 5.0, &[(-1.0, -1.0), (1.0, -1.0), (0.0, 1.0)], theme::accent(), Stroke::NONE));
         if let Some(Drag { what: Grab::Box(_), from, moved: true, .. }) = &self.drag {
             let b = Rect::from_two_pos(*from, mouse);
             paint.rect(b, 0.0, theme::TEXT.gamma_multiply(0.08), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
@@ -462,9 +462,9 @@ impl View {
         }
 
         if let Some(b) = self.bounds(dots) {
-            paint.rect_filled(b, theme::ROUND, theme::ACCENT.gamma_multiply(0.07));
+            paint.rect_filled(b, theme::ROUND, theme::accent().gamma_multiply(0.07));
             for x in [b.left(), b.right()] {
-                paint.vline(x, b.y_range(), Stroke::new(2.0, theme::ACCENT.gamma_multiply(0.7)));
+                paint.vline(x, b.y_range(), Stroke::new(2.0, theme::accent().gamma_multiply(0.7)));
             }
         }
         for (.., [from, to]) in self.handles(p, dots, ax) {
@@ -595,7 +595,7 @@ impl View {
 
 /// a key: its shape says how the value leaves it
 fn mark(at: Pos2, ease: Ease, size: f32, fill: Color32, ring: bool) -> Shape {
-    let line = if ring { Stroke::new(if size < 0.8 { 1.0 } else { 2.0 }, theme::ACCENT) } else { Stroke::NONE };
+    let line = if ring { Stroke::new(if size < 0.8 { 1.0 } else { 2.0 }, theme::accent()) } else { Stroke::NONE };
     match ease {
         Ease::Hold | Ease::Steps(_) => {
             const SQUARE: [(f32, f32); 4] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];

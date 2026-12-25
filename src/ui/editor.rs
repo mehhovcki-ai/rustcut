@@ -104,6 +104,8 @@ pub struct Editor {
     pub crop_shape: Option<f32>,
     /// the file the Source panel shows
     pub source: Option<Id>,
+    /// the file clicked in the library, its clips are outlined on the timeline
+    pub lit: Option<Id>,
 
     /// the source panel was clicked last, so the playback keys and I, O act on it
     pub source_focus: bool,
@@ -175,6 +177,7 @@ impl Editor {
             cropping: false,
             crop_shape: None,
             source: None,
+            lit: None,
             source_focus: false,
             viewer: Viewer::default(),
             fullscreen: false,
@@ -291,7 +294,7 @@ impl Editor {
         self.undo.clear();
         self.redo.clear();
         self.sel.clear();
-        self.source = None;
+        (self.source, self.lit) = (None, None);
         self.viewer.expect = None;
         self.path = path;
         self.seek(0);

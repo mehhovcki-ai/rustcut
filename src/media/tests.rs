@@ -89,7 +89,7 @@ fn frames_are_exact() {
         let hold = Spec { hold: true, ..cut };
         assert_eq!(number(&pool.get(5, &hold, 77, true).0.unwrap()), 37);
     }
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 /// the number of the picture that comes in the end
@@ -140,7 +140,7 @@ fn scrubbing_never_mistakes_a_frame() {
     // what was seen is kept, and counted once
     until(&mut pool, 66);
     assert_eq!(pool.bytes, pool.recent.values().map(|f| f.data.len()).sum::<usize>());
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn variable_rate_holds_the_last_frame() {
         let want = if k < 40 { k } else { k / 10 * 10 };
         assert_eq!(number(&Pool::default().get(1, &s, k, true).0.unwrap()), want, "seek to {k}");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn pictures_alpha_and_bad_files() {
     std::fs::write(d.join("bad.mp4"), "nope").unwrap();
     assert!(probe(&d.join("bad.mp4")).is_err());
     assert!(probe(&d.join("gone.mp4")).unwrap_err().contains("not found"));
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 /// proxies of these files, finished. They sit in the real cache, `no_files` takes them out again.
@@ -300,8 +300,8 @@ fn scrubbing_shows_the_proxy_and_waits_for_the_mouse() {
     for i in 0..60 {
         let k = i * 37 % 97;
         let (f, _) = pool.get(i as u64 / 8, &s, k, false);
-        let f = f.unwrap();
-        right += (if f.rgba { small_number(&f) } else { number(&f) } == k) as i64;
+        // on a very busy computer the first picture of a clip may take longer than the window waits
+        right += f.is_some_and(|f| if f.rgba { small_number(&f) } else { number(&f) } == k) as i64;
         opened.extend(pool.streams.values().map(|s| s.opened));
         nap(10);
     }

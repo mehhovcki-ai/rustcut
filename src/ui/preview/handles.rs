@@ -415,7 +415,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let p = ed.p.clone();
     let seen = seen(&mut ed.renderer, &p, v);
     let sel = ed.selected();
-    let line = Stroke::new(1.5, theme::ACCENT);
+    let line = Stroke::new(1.5, theme::accent());
     for s in seen.iter().filter(|s| sel.contains(&s.id)) {
         for line in [theme::edge(line.width), line] {
             painter.add(Shape::closed_line(s.quad.map(|q| v.show(q)).to_vec(), line));

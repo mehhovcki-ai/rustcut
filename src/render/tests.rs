@@ -198,7 +198,9 @@ fn animations_as_keys() {
 fn proxies_look_like_the_source() {
     let d = dir("proxylook");
     let gpu = Gpu::headless().unwrap();
-    let bars = |size: &str| format!("smptebars=s={size}:r=30:d=0.5");
+    // only filters that are in our own small ffmpeg, Windows is tested with that
+    let bar = |every: u32| format!("'191*mod(floor(X*8/W/{every}),2)'");
+    let bars = |size: &str| format!("color=s={size}:r=30:d=0.5,format=gbrp,geq=r={}:g={}:b={}", bar(1), bar(2), bar(4));
     let x264 = ["-c:v", "libx264", "-qp", "4"];
     let hd = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:range=tv";
     let sd = "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p";
@@ -207,7 +209,9 @@ fn proxies_look_like_the_source() {
     for (name, size, vf) in
         [("hd.mp4", "1280x720", hd), ("sd.mp4", "640x360", sd), ("full.mp4", "1280x720", full), ("hdr.mp4", "1280x720", hdr)]
     {
-        make(&["-f", "lavfi", "-i", &bars(size), "-vf", vf].into_iter().chain(x264).collect::<Vec<_>>(), &d.join(name));
+        // our own x264 has no 10 bit
+        let codec: &[&str] = if name == "hdr.mp4" { &["-c:v", "libsvtav1", "-crf", "8"] } else { &x264 };
+        make(&[&["-f", "lavfi", "-i", &bars(size), "-vf", vf], codec].concat(), &d.join(name));
     }
     let hd = d.join("hd.mp4").to_string_lossy().into_owned();
     make(&["-display_rotation", "90", "-i", &hd, "-c", "copy"], &d.join("turned.mp4"));
@@ -351,7 +355,10 @@ fn blend_modes() {
 /// a picture over the whole canvas, and a text on top
 fn scene(d: &std::path::Path) -> (Project, [Id; 2]) {
     let back = d.join("back.png");
-    make(&["-f", "lavfi", "-i", "testsrc2=s=1920x1080", "-vf", "gblur=6", "-frames:v", "1", "-pix_fmt", "rgb24"], &back);
+    make(
+        &["-f", "lavfi", "-i", "testsrc2=s=1920x1080", "-vf", "scale=160:90,scale=1920:1080", "-frames:v", "1", "-pix_fmt", "rgb24"],
+        &back,
+    );
     let mut p = Project { w: 1920, h: 1080, magnetic: false, ..Default::default() };
     let video = put(&mut p, 0, &back, 0, 60, 0);
     let text = p.id();

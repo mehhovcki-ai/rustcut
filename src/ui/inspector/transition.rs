@@ -15,7 +15,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (trans, mixed) = sel.same(|c| c.trans.map(|t| t.kind));
     let name = |k: TransKind| if sound { "Crossfade" } else { TransKind::ALL.iter().find(|x| x.0 == k).map_or("", |x| x.1) };
     group(ui, "Transition", false);
-    let mut row = Row::new(ui, "Kind");
+    let mut row = Row::new(ui, "Type");
     let shown = if mixed { "mixed" } else { trans.map_or("None", name) };
     let area = row.wide();
     let mut pick = None;
