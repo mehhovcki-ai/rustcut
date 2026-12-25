@@ -24,8 +24,13 @@ src/
     bake     a ready-made animation written as keyframes
     renderer draws layers, transitions           grab  reads the picture back
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
-  audio/     pcm (decoded sound), bank (all of them), mix (Mixer: the sound of player and export), effects,
-             meter (levels for the ui), loudness (LUFS), player
+  audio/     pcm (decoded sound), bank (all of them), player, meter (levels for the ui), loudness (LUFS)
+    mix      Mixer: tracks, groups and sends into the sound of player and export
+    clips    the clips of a track: fades, gain, effects of their own
+    stage    one effect with its memory, and chains of them, late ones included
+    effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
+    spectral noise, echo, voice      clean  hum, clicks, wind    learn  effects that listen first
+    speakers surround and folding down    limiter    spectrum  the Fourier transform
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
   cli.rs     rustcut render ...
@@ -39,6 +44,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **One renderer.** `Renderer::draw` makes both the preview and the export. A look that exists only in the preview is a bug.
 - **Time is in project frames** (`i64`) on the timeline and in seconds only inside a source file. Keyframes count from the start of their clip.
 - **Frame `k` of a clip** shows the source at `src_in + k / fps * speed`, backwards from the end when `reverse` is set. `Spec` turns that into an ffmpeg command.
+- **Sound is mixed in chunks of 256 samples** counted from where playing began, so the size of a block changes nothing. An effect that has to look ahead says so in `stage::late`, and `Plan` lets everything before it run earlier.
 - **Changing the project** in the ui happens through `ed.edit()`. Undo is automatic: `ed.settle()` makes one step of everything that changed once the mouse is up and no text field is active. Never push undo steps by hand.
 - **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
 - **The playhead is where the sound is.** `Player` counts samples at any speed, with or without a sound card, and `ed.head()` asks it. Pictures that come too late are left out, sound never waits. `pool.step` tells the decoders the direction and speed.

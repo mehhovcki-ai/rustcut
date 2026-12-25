@@ -22,6 +22,10 @@ New ones go on top of their section. If you want to change one, bring a reason t
 - **Constant project frame rate, exact frames.** Decoders start at the key frame before a moment and hold the last picture shown at that time. That is exact for variable frame rates, plain seeking is not. (media/spec.rs)
 - **Sound is decoded once, completely,** into a cache file that is mapped into memory. Random access, waveforms and mixing become trivial, length costs disk and no memory.
 - **Undo by comparing whole projects.** Projects are small and shared by reference, so there is no command pattern and nothing to forget.
+- **A group or shared effect is a track without clips** (`Project::buses`). Fader, effects, lines and the mixer strip are the same code for both.
+- **Sound effects run while playing,** also noise removal and pitch. Only what they learn (noise, hum, loudness of a voice) is worked out once in the background and kept in the project, so the export needs no waiting and sounds the same.
+- **On a clip the volume comes before the first echo and after everything else.** A fade then ends the voice and not its reverb, and a quieter clip is not compressed less. Echoes make the project longer.
+- **Automation of a track stays where it is when clips move.** It belongs to the time, the volume line of a clip belongs to the clip.
 - **DirectX 12, then Vulkan, then OpenGL,** the first that really makes a device.
 - **curl and tar of the system for updates.** No network library in the program, Windows has both since 2018.
 - **Pages keep the player and the library where they are.** A tester was lost for a second when every panel jumped. A page that only adds a panel starts from how Cut looks, only Assemble has a layout of its own. The mixer sits beside the player and moves under the timeline with one click, for many tracks.

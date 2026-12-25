@@ -35,7 +35,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 8 | 7 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
-| 0.5 | Mix, clean up and record sound | 2 | 6 | 20 |
+| 0.5 | Mix, clean up and record sound | 10 | 1 | 20 |
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 8 | 31 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
@@ -241,18 +241,18 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.5: sound
 
 **Mixing**
-- [ ] Mixer with faders, pan, solo, mute, meters, groups and sends. *So far: all but groups and sends.*
-- [ ] Volume drawing on clips, and automation recorded live. *So far: drawing works, recording it live does not exist yet.*
-- [ ] Clip gain, and matching the loudness of selected clips
-- [ ] Mono, stereo, 5.1 and 7.1, with channel routing. *So far: mono and stereo, each channel can be used alone.*
+- [x] Mixer with faders, pan, solo, mute, meters, groups and sends
+- [x] Volume drawing on clips, and automation recorded live
+- [x] Clip gain, and matching the loudness of selected clips
+- [x] Mono, stereo, 5.1 and 7.1, with channel routing
 
 **Effects**
-- [ ] Equaliser, compressor, limiter, gate, expander and de-esser. *So far: all but the expander.*
-- [ ] Reverb, delay, chorus, flanger, distortion and telephone. *So far: reverb, delay and telephone.*
-- [ ] Pitch, time stretch and voice changer presets
-- [ ] Remove noise, hum, clicks, echo and wind
+- [x] Equaliser, compressor, limiter, gate, expander and de-esser
+- [x] Reverb, delay, chorus, flanger, phaser, distortion and telephone
+- [ ] Pitch, time stretch and voice changer presets. *So far: pitch and voices, stretching still has small seams.*
+- [x] Remove noise, hum, clicks, echo and wind
 - [ ] Repair recordings that were too loud
-- [ ] One-click voice enhancement. *So far: two voice presets in the mixer.*
+- [x] One-click voice enhancement
 
 **Tools**
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring

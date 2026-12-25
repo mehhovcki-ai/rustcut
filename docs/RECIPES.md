@@ -15,6 +15,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | a value of a clip at a moment | `clip.get(Param::X, t)`, change it: `clip.anim(p).set(t, v)` which respects keyframes |
 | any value by its address, also one of an effect | `Slot`: `clip.get(slot, t)`, `clip.anim_at(slot)`, `clip.anim_mut(slot)`, all of an effect: `effect.slots()` |
 | the text of a clip at a moment | `clip.style(t)`, never `Kind::Text` alone, its size and colours can have keyframes |
+| the settings of a sound effect, of a strip or a clip | `Whose::effects`, a value of a strip that may have a line: `ed.strip_value`, `ed.set_strip` |
 | background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
@@ -77,6 +78,15 @@ fn steps_of(uv: vec2f) -> vec4f {
 3. `tools/remote.sh "SHEET=~/some-photo.jpg cargo test sheet_of -- --ignored"` draws it on a full picture, a small turned one and a text, `ONLY="posterise steps=3"` with other values. Look at `shots/effects-posterise.png` at full size: the default has to look good at once.
 
 The test `effects` checks every entry: does something, the same twice, alike at 360 and 1080 lines, halves at half the mix, gone at 0.
+
+## A new sound effect
+
+1. Its settings as a table with `settings!` in model/sound_effect.rs, a variant in `Fx`, a line in `every!` with name and hint, a place in `GROUPS`, a few `presets`. New settings of an effect that exists go to the end of its table.
+2. A struct with `new(&settings, at)` and `run(&settings, levels, chunk)` in the file of `audio/` it belongs to, and a line in `dsps!` (audio/stage.rs). It gets one pair of speakers at a time. If it holds the sound back, by whole chunks only, say so in `late`.
+3. A test in audio/tests/effects.rs with a number it has to reach. `every_effect_survives_every_setting` tries the ends of all sliders by itself.
+4. A picture in ui/mixer/pictures.rs if one helps. Sliders, keys, saving, limits, presets, clips and tracks come for free.
+
+`cargo test examples -- --ignored` writes sounds to listen to into `shots/`.
 
 ## A new command
 
