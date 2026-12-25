@@ -58,7 +58,8 @@ pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> 
             out.extend(Action::ALL.iter().copied().filter(|a| allowed(*a) && bound(custom, *a) == name));
         }
     });
-    out.dedup();
+    // a clipboard key can arrive twice, as a key and as an event. Other repeats are real presses
+    out.dedup_by(|a, b| a == b && matches!(a, Copy | Cut | Paste));
     out
 }
 
