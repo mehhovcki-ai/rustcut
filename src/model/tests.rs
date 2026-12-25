@@ -293,7 +293,9 @@ fn animations_and_edits() {
     assert!(m.ease.at(0.5).is_finite());
     let mut old: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
     for c in old["tracks"][0]["clips"].as_array_mut().unwrap() {
-        ["anim_in", "anim_out", "anim_loop"].map(|k| c.as_object_mut().unwrap().remove(k).unwrap());
+        for k in ["anim_in", "anim_out", "anim_loop"] {
+            c.as_object_mut().unwrap().remove(k).unwrap();
+        }
     }
     std::fs::write(&f, old.to_string()).unwrap();
     assert_eq!(Project::load(&f).unwrap().clip(right).unwrap().anim_out, None);
