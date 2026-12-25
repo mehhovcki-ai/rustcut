@@ -53,7 +53,10 @@ pub enum Action {
     ZoomFit,
     Snap,
     Magnetic,
+    Link,
     Ripple,
+    Blade,
+    Select,
     Fullscreen,
 }
 
@@ -108,7 +111,10 @@ impl Action {
             ZoomFit,
             Snap,
             Magnetic,
+            Link,
             Ripple,
+            Blade,
+            Select,
             Fullscreen,
         ]
     };
@@ -119,7 +125,7 @@ impl Action {
             Action::New => ("New project", "Ctrl+N"),
             Action::Open => ("Open project", "Ctrl+O"),
             Action::Save => ("Save", "Ctrl+S"),
-            Action::SaveAs => ("Save as", "Ctrl+Shift+S"),
+            Action::SaveAs => ("Save as", "Ctrl+Alt+S"),
             Action::Import => ("Import media", "Ctrl+I"),
             Action::Export => ("Export", "Ctrl+E"),
             Action::Settings => ("Settings", "Ctrl+Comma"),
@@ -132,15 +138,15 @@ impl Action {
             Action::SelectAll => ("Select all", "Ctrl+A"),
             Action::Deselect => ("Select nothing", "Escape"),
             Action::Delete => ("Delete", "Delete"),
-            Action::RippleDelete => ("Delete and close the gap", "Shift+Delete"),
-            Action::Split => ("Split at playhead", "S"),
+            Action::RippleDelete => ("Delete and close the gap", "Ctrl+Shift+D"),
+            Action::Split => ("Split at playhead", "Ctrl+B"),
             Action::TrimStart => ("Trim start to playhead", "Q"),
             Action::TrimEnd => ("Trim end to playhead", "W"),
             Action::Freeze => ("Freeze frame", "Shift+F"),
-            Action::DetachAudio => ("Detach audio", "Ctrl+Shift+D"),
+            Action::DetachAudio => ("Detach audio", "Ctrl+Shift+S"),
             Action::Group => ("Group", "Ctrl+G"),
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
-            Action::AddText => ("Add text", "T"),
+            Action::AddText => ("Add text", "Ctrl+T"),
             Action::Play => ("Play or pause", "Space"),
             Action::PlayBack => ("Play backwards, faster each press", "J"),
             Action::Stop => ("Stop", "K"),
@@ -162,9 +168,12 @@ impl Action {
             Action::ZoomOut => ("Zoom out", "Ctrl+Minus"),
             Action::ZoomFit => ("Fit the timeline", "Shift+Z"),
             Action::Snap => ("Snapping", "N"),
-            Action::Magnetic => ("Magnetic main track", "Shift+M"),
+            Action::Magnetic => ("Magnetic main track", "P"),
+            Action::Link => ("Clips follow the main track", "Backtick"),
             Action::Ripple => ("Ripple trims", "R"),
-            Action::Fullscreen => ("Fullscreen preview", "F"),
+            Action::Blade => ("Blade: click to cut", "B"),
+            Action::Select => ("Select", "A"),
+            Action::Fullscreen => ("Fullscreen preview", "Ctrl+F"),
         }
     }
 }
@@ -199,6 +208,7 @@ impl Editor {
             Action::Deselect => {
                 self.sel.clear();
                 self.fullscreen = false;
+                self.blade = false;
             }
             Action::Delete | Action::RippleDelete => {
                 let sel = self.selected();
@@ -290,7 +300,13 @@ impl Editor {
                 let p = self.edit();
                 p.magnetic = !p.magnetic;
             }
+            Action::Link => {
+                let p = self.edit();
+                p.linked = !p.linked;
+            }
             Action::Ripple => self.ripple = !self.ripple,
+            Action::Blade => self.blade = true,
+            Action::Select => self.blade = false,
             Action::Fullscreen => self.fullscreen = !self.fullscreen,
         }
     }
