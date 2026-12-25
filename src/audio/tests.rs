@@ -450,7 +450,10 @@ fn old_and_odd_projects() {
 
     // numbers no slider can make
     let mut odd = serde_json::to_value(&s.p).unwrap();
-    odd["master"]["volume"] = 1e300.into();
+    odd["master"]["volume"] = 1e300.into(); // more than the number can hold, nothing to repair
+    std::fs::write(&file, odd.to_string()).unwrap();
+    assert!(Project::load(&file).is_err());
+    odd["master"]["volume"] = 1e30.into();
     let t = &mut odd["tracks"][0];
     (t["volume"], t["pan"], t["id"]) = ((-5.0).into(), 90.0.into(), 5000.into());
     t["effects"][0]["fx"]["Eq"]["bands"][2]["q"] = 0.0.into();
