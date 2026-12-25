@@ -184,7 +184,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
             });
-            ui.menu_button("Sound", |ui| {
+            ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
                 for a in [Record, SyncSound] {
