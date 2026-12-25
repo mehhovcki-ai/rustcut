@@ -1,5 +1,6 @@
 use crate::model::*;
 use crate::render::Renderer;
+use crate::ui::settings::UseProxies;
 use crate::ui::{Action, Editor};
 use eframe::{egui, egui_wgpu, wgpu};
 use std::collections::HashMap;
@@ -178,6 +179,7 @@ impl Editor {
         if let Some(r) = &mut v.renderer {
             r.pool.close_unused(Duration::from_secs(3));
             r.pool.step = v.rate as i64;
+            r.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         }
         if let Some(p) = v.p.clone().filter(|_| v.rate != 0.0) {
             self.player.update(&p);

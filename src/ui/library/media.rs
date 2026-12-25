@@ -187,6 +187,10 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     let at = ui.input(|i| i.pointer.hover_pos()).filter(|p| over && pic.contains(*p) && !m.still);
     let at = at.map(|p| (p.x - pic.left()) / pic.width());
     picture(ed, &paint, pic, m, at);
+    if let Some(x) = ed.proxies.progress(&m.path) {
+        let y = pic.bottom() - 1.0;
+        paint.hline(pic.left()..=pic.left() + x * pic.width(), y, Stroke::new(2.0, theme::DIM));
+    }
     if over && !list {
         paint.rect_stroke(pic, 3.0, Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
     }

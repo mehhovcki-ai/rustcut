@@ -57,6 +57,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
 impl eframe::App for App {
     fn on_exit(&mut self) {
         self.space.save();
+        self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {

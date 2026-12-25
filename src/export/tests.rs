@@ -1,9 +1,9 @@
 use super::*;
 use crate::audio::Bank;
-use crate::media::tests::{counter, dir, make};
+use crate::media::tests::{counter, dir, make, proxies, proxy_file};
 use crate::media::{ffmpeg, probe};
 use crate::model::*;
-use crate::render::Gpu;
+use crate::render::{Gpu, Renderer};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -100,5 +100,44 @@ fn every_frame_and_sample_lands_right() {
     assert!(go(&p, &old, |s| s.encoder = "nonsense".into()).is_err());
     assert_eq!(std::fs::read(&old).unwrap(), b"precious");
     assert!(std::fs::read_dir(&d).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("part")));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn exports_never_use_proxies() {
+    let d = dir("noproxy");
+    let (src, other) = (d.join("grey.mp4"), d.join("red.mp4"));
+    for (color, f) in [("gray", &src), ("red", &other)] {
+        make(&["-f", "lavfi", "-i", &format!("color={color}:s=320x180:r=30:d=1"), "-c:v", "libx264", "-pix_fmt", "yuv420p"], f);
+    }
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    put(&mut p, 0, &src, 0, 30, 0);
+    // a proxy with the wrong picture in it, so it shows when one is used
+    let wrong = probe(&other).unwrap();
+    drop(proxies(std::slice::from_ref(&wrong)));
+    std::fs::rename(proxy_file(&wrong), proxy_file(&p.media[0])).unwrap();
+    let small = proxies(&p.media);
+
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    r.pool.use_proxies(&small, true);
+    let mut middle = |wait: bool| {
+        r.pool.step = if wait { 0 } else { -1 };
+        while !r.draw(&p, 10, (320, 180), wait) {}
+        let px = r.grab(false).read(&gpu).unwrap();
+        [0, 1, 2].map(|i| px[(90 * 320 + 160) * 4 + i])
+    };
+    let red = middle(false);
+    assert!(red[0] > 200 && red[1] < 40, "the wrong proxy is not used: {red:?}");
+    // what an export asks for is always the real one, even from a pool that has proxies
+    let grey = middle(true);
+    assert!(grey.iter().all(|v| v.abs_diff(128) < 4), "{grey:?}");
+    for name in ["o.mp4", "o.png"] {
+        let out = d.join(name);
+        go(&p, &out, |s| s.format = if name.ends_with("png") { Format::Png } else { Format::H264 }).unwrap();
+        let px = decode(&out, &["-f", "rawvideo", "-pix_fmt", "rgb24"]);
+        assert!(!px.is_empty() && px.iter().all(|v| v.abs_diff(128) < 6), "{name}");
+    }
+    std::fs::remove_file(proxy_file(&p.media[0])).unwrap();
     std::fs::remove_dir_all(d).unwrap();
 }
