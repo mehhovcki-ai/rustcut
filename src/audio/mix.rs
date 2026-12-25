@@ -1,5 +1,7 @@
+use crate::audio::stretch::{Stretch, between};
 use crate::audio::*;
 use crate::model::*;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The mix is made in pieces of this size, whatever size is asked for. Gains and effects then never
@@ -17,6 +19,8 @@ struct Strip {
     buf: Box<Chunk>,
     /// None: start with fresh effects
     chain: Option<Vec<Stage>>,
+    /// clips that keep their pitch at another speed
+    voices: HashMap<Id, Stretch>,
     /// left and right, from fader and pan
     gain: [Glide; 2],
     /// goes to 0 and back while the effects are exchanged
@@ -36,6 +40,7 @@ impl Default for Strip {
         Strip {
             buf: Box::new([[0.0; 2]; CHUNK]),
             chain: None,
+            voices: HashMap::new(),
             gain: [Glide(0.0); 2],
             fade: Glide(1.0),
             duck: f32::NAN,
@@ -178,7 +183,7 @@ impl Strip {
             return;
         }
         self.buf.fill([0.0; 2]);
-        if clips(p, t, bank, at, &mut self.buf, ready) {
+        if clips(p, t, bank, (at, way), &mut self.buf, &mut self.voices, ready) {
             self.quiet = 0;
         } else if self.quiet > SR as usize * 5 / 2 {
             return; // the longest echo is over too
@@ -229,7 +234,19 @@ impl Strip {
 }
 
 /// add the clips of a track, true when there was one
-fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, ready: &mut bool) -> bool {
+fn clips(
+    p: &Project,
+    track: &Track,
+    bank: &Bank,
+    (at, way): (i64, i64),
+    out: &mut Chunk,
+    voices: &mut HashMap<Id, Stretch>,
+    ready: &mut bool,
+) -> bool {
+    // as it is, bent like a tape, or put together anew
+    let plain = |c: &Clip| c.speed == 1.0 && !c.bent();
+    let stretched = |c: &Clip| !plain(c) && !c.tape;
+    let mut heard = vec![];
     let to = at + CHUNK as i64;
     let mut any = false;
     let first = track.clips.partition_point(|c| p.fps.sample(c.end()) <= at).saturating_sub(1);
@@ -241,7 +258,9 @@ fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, read
         // a transition keeps the clip before it playing underneath
         let after = track.clips.get(i + 1).filter(|n| n.start == c.end());
         let next = after.and_then(|n| n.trans.map(|t| t.len.min(n.len)));
-        let last = p.fps.sample(c.end() + next.unwrap_or(0));
+        // the grains of two clips do not fit together, so one goes over into the other
+        let over = next.is_none() && stretched(c) && after.is_some_and(|n| p.sounds(n));
+        let last = p.fps.sample(c.end() + next.unwrap_or(0)) + if over { EDGE } else { 0 };
         if last <= at || !p.sounds(c) {
             continue;
         }
@@ -252,10 +271,11 @@ fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, read
             continue;
         };
         let pcm = pcm.samples();
-        let first = (c.src_in * SR as f64 / c.speed).round() as i64;
+        let first = (c.src_in * SR as f64).round() as i64;
+        let place = |j: f64| c.moment((j - from as f64) / SR as f64 * p.fps.f64(), p.fps) * SR as f64;
         let before = track.before(i);
         let lead = if before.is_some() { c.trans.map_or(0, |t| t.len) } else { 0 };
-        let open = lead == 0 && !before.is_some_and(|b| p.sounds(b));
+        let open = lead == 0 && !before.is_some_and(|b| p.sounds(b) && !stretched(b));
         let shut = next.is_none() && !after.is_some_and(|n| p.sounds(n));
         let gain = |s: i64| {
             let t = (s - from) as f64 / SR as f64 * p.fps.f64();
@@ -269,21 +289,44 @@ fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, read
             if open {
                 g *= ((s - from) as f32 / EDGE as f32).min(1.0);
             }
-            if shut {
-                g *= ((end - s) as f32 / EDGE as f32).clamp(0.0, 1.0);
+            if shut || over {
+                g *= ((last - s) as f32 / EDGE as f32).clamp(0.0, 1.0);
+            }
+            if c.remapped() {
+                // held on one moment there is nothing to hear
+                g *= (c.rate(t, p.fps).abs() as f32 / 0.08).min(1.0);
             }
             pan(c.get(Param::Pan, t)).map(|x| x * g / 32768.0)
         };
         let (a, b) = (from.max(at), last.min(to));
+        let mut voice = [[0f32; 2]; CHUNK];
+        if stretched(c) {
+            // in the order it is heard, which is the other way round when it is played backwards
+            let voice = &mut voice[..(b - a) as usize];
+            voices.entry(c.id).or_default().fill(pcm, if way < 0 { 1 - b } else { a }, voice, |x| place(x * way as f64));
+            if way < 0 {
+                voice.reverse();
+            }
+            heard.push(c.id);
+        }
         // gain once per short step counted from the start of the clip, straight lines between
         let mut s = from + (a - from) / 64 * 64;
         let mut g0 = gain(s);
         while s < b {
             let e = (s + 64).min(last);
             let g1 = gain(e);
+            let (p0, rate) =
+                if plain(c) || !c.tape { (0.0, 0.0) } else { (place(s as f64), (place(e as f64) - place(s as f64)) / (e - s) as f64) };
             for j in s.max(a)..e.min(b) {
-                let k = first + if c.reverse { end - 1 - j } else { j - from };
-                let Some(&[l, r]) = usize::try_from(k).ok().and_then(|k| pcm.get(k)) else { continue };
+                let [l, r] = if plain(c) {
+                    let k = first + if c.reverse { end - 1 - j } else { j - from };
+                    let Some(v) = usize::try_from(k).ok().and_then(|k| pcm.get(k)) else { continue };
+                    v.map(f32::from)
+                } else if c.tape {
+                    between(pcm, p0 + rate * (j - s) as f64, rate)
+                } else {
+                    voice[(j - a) as usize]
+                };
                 let v = match c.side {
                     Channel::Both => [l, r],
                     Channel::Left => [l, l],
@@ -291,11 +334,12 @@ fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, read
                 };
                 let x = (j - s) as f32 / (e - s) as f32;
                 let o = &mut out[(j - at) as usize];
-                o[0] += v[0] as f32 * (g0[0] + (g1[0] - g0[0]) * x);
-                o[1] += v[1] as f32 * (g0[1] + (g1[1] - g0[1]) * x);
+                o[0] += v[0] * (g0[0] + (g1[0] - g0[0]) * x);
+                o[1] += v[1] * (g0[1] + (g1[1] - g0[1]) * x);
             }
             (s, g0) = (e, g1);
         }
     }
+    voices.retain(|id, _| heard.contains(id));
     any
 }

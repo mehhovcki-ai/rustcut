@@ -6,28 +6,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-/// which sound of a file, and how it is played
+/// Which sound of a file. How fast it is played does not matter, the mixer does that.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Heard {
     sound: u8,
-    speed: u64,
-    tape: bool,
 }
 
 impl Heard {
     /// the first sound track as it is
     pub fn plain() -> Heard {
-        Heard { sound: 0, speed: 1f64.to_bits(), tape: false }
+        Heard { sound: 0 }
     }
     pub fn by(c: &Clip) -> Heard {
-        Heard { sound: c.sound, speed: c.speed.to_bits(), tape: c.tape && c.speed != 1.0 }
+        Heard { sound: c.sound }
     }
 }
 
 type Key = (PathBuf, Heard);
 type Slots = HashMap<Key, Option<Result<Arc<Pcm>, String>>>;
 
-/// decoded sounds by file and way of playing it, made in the background
+/// decoded sounds by file and sound track, made in the background
 #[derive(Clone, Default)]
 pub struct Bank(Arc<(Mutex<Slots>, Condvar)>);
 
@@ -44,7 +42,7 @@ impl Bank {
         let bank = self.clone();
         let mono = m.sounds.get(how.sound as usize).is_some_and(|s| s.channels == 1);
         std::thread::spawn(move || {
-            let r = decode(&key.0, how.sound, mono, f64::from_bits(how.speed), how.tape).map(Arc::new);
+            let r = decode(&key.0, how.sound, mono).map(Arc::new);
             bank.0.0.lock().unwrap().insert(key, Some(r));
             bank.0.1.notify_all();
         });

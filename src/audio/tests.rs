@@ -644,3 +644,145 @@ fn pitch_stays_or_follows_the_speed() {
         near(at, 2.5, 0.03);
     }
 }
+
+/// Share of the sound that is none of these tones, 0 to 1. What a stretched chord should consist of is known.
+fn stray(v: &[Frame], tones: &[f64]) -> f32 {
+    // the best sines and cosines of all the tones together
+    let n = tones.len() * 2;
+    let wave = |k: usize, i: usize| {
+        let a = std::f64::consts::TAU * tones[k / 2] * i as f64 / SR as f64;
+        if k % 2 == 0 { a.sin() } else { a.cos() }
+    };
+    let mut m = vec![vec![0f64; n + 1]; n];
+    let mut all = 0.0;
+    for (i, x) in v.iter().enumerate() {
+        let row: Vec<f64> = (0..n).map(|k| wave(k, i)).chain([x[0] as f64]).collect();
+        all += row[n] * row[n];
+        for (a, m) in m.iter_mut().enumerate() {
+            m.iter_mut().zip(&row).for_each(|(m, b)| *m += row[a] * b);
+        }
+    }
+    let right: Vec<f64> = m.iter().map(|r| r[n]).collect();
+    for i in 0..n {
+        let top = m[i].clone();
+        for r in (0..n).filter(|r| *r != i) {
+            let k = m[r][i] / top[i];
+            m[r].iter_mut().zip(&top).for_each(|(a, b)| *a -= k * b);
+        }
+    }
+    let fits: f64 = (0..n).map(|i| m[i][n] / m[i][i] * right[i]).sum();
+    (1.0 - fits / all).max(0.0).sqrt() as f32
+}
+
+/// the same sound through ffmpeg, which is what a good stretch has to beat
+fn atempo(s: &Studio, media: Id, speed: f64) -> Vec<Frame> {
+    let o = ffmpeg()
+        .arg("-i")
+        .arg(&s.p.media(media).unwrap().path)
+        .args(["-af", &format!("atempo={speed}"), "-f", "f32le", "-ac", "2", "-"])
+        .stdout(Stdio::piped())
+        .output()
+        .unwrap();
+    bytemuck::pod_collect_to_vec(&o.stdout)
+}
+
+/// hits of noise that die away, four in a second
+fn drum(i: f32) -> f32 {
+    let t = i % (SR as f32 / 4.0);
+    if i < SR as f32 / 8.0 { 0.0 } else { noise(i) * 0.6 * (-t / 900.0).exp() }
+}
+
+/// when a drum is hit: the energy of 2.5 ms is much more than that of the 10 ms before
+fn hits(v: &[Frame]) -> Vec<f32> {
+    let e: Vec<f32> = v.chunks(120).map(|c| c.iter().map(|x| x[0] * x[0]).sum::<f32>() / 120.0).collect();
+    let mut at: Vec<f32> = vec![];
+    for i in 4..e.len() {
+        let t = i as f32 / 400.0;
+        if e[i] > 0.002 && e[i] > 5.0 * e[i - 4..i].iter().fold(0f32, |m, x| m.max(*x)) && at.last().is_none_or(|l| t - l > 0.006) {
+            at.push(t);
+        }
+    }
+    at
+}
+
+#[test]
+fn stretched_better_than_by_ffmpeg() {
+    let mut s = Studio::new("stretch");
+    let hz = |f: f64, i: f32| (std::f64::consts::TAU * f * i as f64 / SR as f64).sin() as f32;
+    let voice: Vec<f64> = (1..=18).map(|n| 131.0 * n as f64).collect();
+    let chord = vec![220.0, 277.18, 329.63, 440.0, 554.37];
+    for (name, tones, level) in [("sine", vec![1000.0], 0.5), ("voice", voice, 0.12), ("chord", chord, 0.15)] {
+        let m = s.media(8.0, |i| tones.iter().enumerate().map(|(n, f)| level * hz(*f, i + 7.0 * n as f32) / (1.0 + n as f32 * 0.15)).sum());
+        for speed in [0.5, 0.8, 0.95, 1.2, 1.5, 2.0] {
+            s.p.tracks.clear();
+            s.clip(0, m, 0, 90, 0).speed = speed;
+            let ours = stray(&s.mix(SR / 2, SR as usize, 1000), &tones);
+            let theirs = stray(&atempo(&s, m, speed)[SR as usize / 2..][..SR as usize], &tones);
+            println!("measured {name} at {speed}: ours {ours:.4}, atempo {theirs:.4}");
+            // no two moments of a chord sound the same, there it is only as good
+            let share = if name == "chord" { 1.05 } else { 0.5 };
+            assert!(ours < theirs.max(0.01) * share, "{name} at {speed}: {ours}, atempo has {theirs}");
+        }
+    }
+    // every hit is heard once, and in time
+    let m = s.media(8.0, drum);
+    for speed in [0.5, 0.8, 1.2, 1.5] {
+        s.p.tracks.clear();
+        s.clip(0, m, 0, (7.0 / speed * 30.0) as i64, 0).speed = speed;
+        let ours = hits(&s.mix(0, (7.0 / speed * SR as f64) as usize, 1000));
+        let theirs = hits(&atempo(&s, m, speed)[..(7.0 / speed * SR as f64) as usize]);
+        println!("measured drums at {speed}: ours {} hits, atempo {}, there are 27", ours.len(), theirs.len());
+        let want: Vec<f32> = (1..28).map(|n| n as f32 / 4.0 / speed as f32).collect();
+        assert_eq!(ours.len(), want.len(), "at {speed}: {ours:?}");
+        for (a, b) in ours.iter().zip(want) {
+            near(*a, b, 0.006);
+        }
+    }
+}
+
+#[test]
+fn cuts_and_directions_of_a_stretched_sound() {
+    let mut s = Studio::new("stretchcut");
+    let m = s.media(8.0, |i| 0.4 * (TAU * 200.0 * i / SR as f32).sin());
+    s.clip(0, m, 0, 200, 10).speed = 0.8;
+    let id = s.p.tracks[0].clips[0].id;
+    let whole = jump(&s.mix(SR, SR as usize, 1000));
+    // over a cut nothing clicks and nothing gets quiet
+    for speed in [0.8, 1.3] {
+        s.p.tracks[0].clips.truncate(1);
+        s.p.clip_mut(id).unwrap().len = 100;
+        s.p.set_speed(id, speed);
+        s.p.split(id, 45).unwrap();
+        let v = s.mix(SR, SR as usize, 1000);
+        assert!(jump(&v) < whole * 1.2, "a click at {speed}: {} instead of {whole}", jump(&v));
+        assert!(
+            v.chunks(480).all(|c| (0.25..0.31).contains(&rms(c)[0])),
+            "{speed}: {:?}",
+            v.chunks(480).map(|c| rms(c)[0]).collect::<Vec<_>>()
+        );
+    }
+    // played backwards it is still one clean tone
+    let mut out = vec![[0f32; 2]; SR as usize / 2];
+    let mut mixer = Mixer::new(None);
+    for (i, b) in out.chunks_mut(1000).enumerate() {
+        mixer.mix(&s.p, &s.bank, 2 * SR - (i * 1000) as i64, -1, b);
+    }
+    let (freq, dirt) = tone(&out[..SR as usize / 4]);
+    near(freq, 200.0, 1.0);
+    assert!(dirt < 0.02, "{dirt}");
+
+    // keyframes: forwards, held, backwards
+    s.p.tracks.clear();
+    let c = s.clip(0, m, 0, 90, 0);
+    let key = |t, v| Key { t, v, ease: Ease::Linear };
+    c.anim(Param::Time).keys = vec![key(0, 1.0), key(30, 2.0), key(60, 2.0), key(90, 0.5)];
+    for tape in [false, true] {
+        s.p.tracks[0].clips[0].tape = tape;
+        let v = s.mix(0, 3 * SR as usize, 1000);
+        let level = |from: f32| rms(&v[(from * SR as f32) as usize..][..SR as usize / 4])[0];
+        near(level(0.5), 0.283, 0.01);
+        assert!(level(1.4) < 1e-3, "a held picture is silent");
+        near(level(2.4), 0.283, 0.01);
+        near(tone(&v[SR as usize * 9 / 4..][..SR as usize / 2]).0, if tape { 300.0 } else { 200.0 }, 2.0);
+    }
+}

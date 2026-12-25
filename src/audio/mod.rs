@@ -5,6 +5,7 @@ mod meter;
 mod mix;
 mod pcm;
 mod player;
+mod stretch;
 #[cfg(test)]
 mod tests;
 
