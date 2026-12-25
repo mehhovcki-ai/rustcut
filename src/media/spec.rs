@@ -45,7 +45,8 @@ impl Spec {
             // negative time. fps then holds the last frame shown at or before each output time.
             // That is exact for variable frame rates too, where dropping early frames is not.
             let at = (self.src_in + self.fps.secs(first) * self.speed).max(0.0);
-            if HWACCEL.load(Ordering::Relaxed) && !self.alpha {
+            // on a Mac the first frame after a seek came out one too early, see frames_are_exact
+            if HWACCEL.load(Ordering::Relaxed) && !self.alpha && !cfg!(target_os = "macos") {
                 c.args(["-hwaccel", "auto"]);
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {

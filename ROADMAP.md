@@ -42,7 +42,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 8 | 42 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 53 of 290 done, 53 started.
+**Until production:** 54 of 290 done, 52 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -73,7 +73,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Insert, overwrite and replace a clip while keeping its effects. *So far: insert and overwrite work, replacing a file was not tried.*
 - [x] Snap to the playhead, markers and clip edges
 - [x] Magnetic mode that closes gaps by itself
-- [ ] Markers with names, colours and notes. *So far: names and moving work, colours and notes were not tried.*
+- [x] Markers with names, colours and notes
 - [x] Audio waveforms and video thumbnails on clips
 - [x] Smooth zoom and scroll
 - [ ] Name, colour and switch off single clips
