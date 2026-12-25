@@ -57,7 +57,7 @@ fn every_frame_and_sample_lands_right() {
     );
     make(&c.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &src);
 
-    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
     put(&mut p, 0, &src, 0, 20, 50); // beep at source frame 60 -> 10
     let back = put(&mut p, 0, &src, 20, 10, 5);
     p.clip_mut(back).unwrap().reverse = true;

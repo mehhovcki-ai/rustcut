@@ -7,7 +7,11 @@ pub struct Project {
     pub w: u32,
     pub h: u32,
     pub fps: Fps,
+    /// the main track, the lowest video track, never has gaps
     pub magnetic: bool,
+    /// clips on other tracks follow the main clip they sit on
+    #[serde(default = "yes")]
+    pub linked: bool,
     pub next_id: Id,
     pub range: Option<(i64, i64)>,
     pub markers: Vec<Marker>,
@@ -23,7 +27,8 @@ impl Default for Project {
             w: 1920,
             h: 1080,
             fps: Fps { num: 30, den: 1 },
-            magnetic: false,
+            magnetic: true,
+            linked: true,
             next_id: 1,
             range: None,
             markers: vec![],
@@ -109,4 +114,8 @@ impl Project {
         self.range = self.range.map(|(a, b)| (f(a), f(b)));
         self.fps = fps;
     }
+}
+
+fn yes() -> bool {
+    true
 }
