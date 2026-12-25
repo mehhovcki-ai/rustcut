@@ -1,9 +1,11 @@
 use super::handles::{Grab, angle, dragged, shaped, snap, stops};
-use crate::media::Pool;
+use crate::media::tests::proxy_file;
+use crate::media::{Frame, Pool, Proxies};
 use crate::model::*;
 use crate::render::{Gpu, Renderer, spec};
 use eframe::egui::vec2;
 use eframe::wgpu;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const SIZE: (u32, u32) = (960, 540);
@@ -14,7 +16,26 @@ fn ffmpegs() -> usize {
     String::from_utf8_lossy(&o.stdout).trim().parse().unwrap_or(0)
 }
 
-/// Not a test, it prints numbers to compare before and after a change to playback:
+/// a picture reduced to a few colours, to tell which frame it is whatever size and format it has
+fn tiny(f: &Frame) -> Vec<f32> {
+    let (w, h) = (f.w as usize, f.h as usize);
+    let at = |x: usize, y: usize| {
+        if f.rgba {
+            let p = &f.data[(y * w + x) * 4..];
+            return 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32;
+        }
+        (f.data[y * w + x] as f32 - 16.0) * 255.0 / 219.0
+    };
+    let mut out = vec![];
+    for (cy, cx) in (0..36).flat_map(|y| (0..64).map(move |x| (y, x))) {
+        let (x, y) = (cx * w / 64..(cx + 1) * w / 64, cy * h / 36..(cy + 1) * h / 36);
+        let n = x.len() * y.len();
+        out.push(y.flat_map(|y| x.clone().map(move |x| (x, y))).map(|(x, y)| at(x, y)).sum::<f32>() / n as f32);
+    }
+    out
+}
+
+/// Not a test, it prints numbers to compare before and after a change to playback, without proxies and with them:
 /// RUSTCUT_DEMO=~/rustcut/media/demo.rustcut cargo test measure_playback -- --ignored --nocapture
 #[test]
 #[ignore]
@@ -23,77 +44,161 @@ fn measure_playback() {
     let gpu = Gpu::headless().unwrap();
     let mut r = Renderer::new(gpu.clone());
     let fps = p.fps.f64();
-    let fresh = || {
-        let mut pool = Pool::default();
-        pool.keep = 512 << 20;
-        pool
-    };
-    let draw = |r: &mut Renderer, f: i64, step: i64| {
-        r.pool.step = step;
-        let ok = r.draw(&p, f, SIZE, false);
-        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        ok
-    };
-    let until = |r: &mut Renderer, f: i64| {
-        let t = Instant::now();
-        while !draw(r, f, 0) {
-            std::thread::sleep(Duration::from_millis(3));
-            assert!(t.elapsed().as_secs() < 20, "frame {f} never came");
-        }
-        t.elapsed().as_millis()
-    };
-
-    for (name, from, rate, secs) in [
-        ("1x", 0, 1.0, 5.0),
-        ("1x over the cuts", 270, 1.0, 5.0),
-        ("-1x", 599, -1.0, 5.0),
-        ("2x", 0, 2.0, 4.5),
-        ("4x", 0, 4.0, 2.4),
-        ("-8x", 599, -8.0, 1.2),
-    ] {
-        r.pool = fresh();
-        until(&mut r, from);
-        let step = if rate < 0.0 { f64::min(rate, -1.0) } else { rate } as i64;
-        let (start, mut last, mut good) = (Instant::now(), Instant::now(), 0);
-        let (mut draws, mut gap) = (0, Duration::ZERO);
-        while start.elapsed().as_secs_f64() < secs {
-            let tick = Instant::now();
-            draws += 1;
-            if draw(&mut r, from + (start.elapsed().as_secs_f64() * rate * fps) as i64, step) {
-                good += 1;
-                gap = gap.max(last.elapsed());
-                last = Instant::now();
-            }
-            std::thread::sleep(Duration::from_secs_f64(1.0 / fps).saturating_sub(tick.elapsed()));
-        }
-        println!("play {name}: {} of {:.0} refreshes made, {} late, longest wait {} ms", draws, secs * fps, draws - good, gap.as_millis());
-    }
-
-    r.pool = fresh();
-    let t: Vec<u128> = [20, 250, 130, 420, 330, 590, 60, 510].iter().map(|f| until(&mut r, *f)).collect();
-    println!("seek to the right frame: {t:?} ms");
-    until(&mut r, 280);
-    let t: Vec<u128> = (200..280).rev().map(|f| until(&mut r, f)).collect();
-    println!("80 steps back: {} ms on average, {} at most", t.iter().sum::<u128>() / 80, t.iter().max().unwrap());
-
-    // a mouse dragging the playhead to and fro inside one clip
-    r.pool = fresh();
+    // every frame of the first clip the slow way, to tell what the others show
     let c = &p.tracks[0].clips[0];
     let s = spec(&p, c, p.media_of(c).unwrap(), SIZE);
-    let (mut most, mut shown, mut old) = (0, 0, None);
-    let at = |i: i64| (150.0 + 140.0 * (i as f64 / 14.0).sin()) as i64;
-    for i in 0..180 {
-        let (f, _) = r.pool.get(c.id, &s, at(i), false);
-        shown += f.as_ref().is_some_and(|f| old.as_ref().is_none_or(|o| !std::sync::Arc::ptr_eq(f, o))) as usize;
-        old = f;
-        most = if i % 10 == 0 { most.max(ffmpegs()) } else { most };
-        std::thread::sleep(Duration::from_millis(16));
+    let mut slow = Pool::default();
+    let all: Vec<Vec<f32>> = (0..c.len).map(|k| tiny(&slow.get(1, &s, k, true).0.unwrap())).collect();
+    drop(slow);
+    let near = |f: &Frame, k: i64| {
+        let t = tiny(f);
+        let off = |a: &Vec<f32>| a.iter().zip(&t).map(|(a, b)| (a - b).abs()).sum::<f32>();
+        let best = (0..all.len()).min_by(|a, b| off(&all[*a]).total_cmp(&off(&all[*b]))).unwrap() as i64;
+        (best - k).abs() <= 1
+    };
+
+    for on in [false, true] {
+        println!("--- {}", if on { "with proxies" } else { "without proxies" });
+        let small = Proxies::default();
+        if on {
+            for m in &p.media {
+                let _ = std::fs::remove_file(proxy_file(m));
+            }
+            for m in p.media.iter().filter(|m| m.video) {
+                let t = Instant::now();
+                let one = Proxies::default();
+                while one.keep(std::slice::from_ref(m), u64::MAX) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let mb = std::fs::metadata(proxy_file(m)).unwrap().len() as f64 / 1e6;
+                let min = m.dur / 60.0;
+                println!(
+                    "proxy of {}, {} x {} at {:.0} fps: {:.1} s and {:.0} MB for each minute",
+                    m.name,
+                    m.w,
+                    m.h,
+                    m.fps,
+                    t.elapsed().as_secs_f64() / min,
+                    mb / min
+                );
+            }
+            while small.keep(&p.media, u64::MAX) {}
+        }
+        let fresh = || {
+            let mut pool = Pool::default();
+            pool.keep = 512 << 20;
+            if on {
+                pool.use_proxies(&small, false);
+            }
+            pool
+        };
+        let draw = |r: &mut Renderer, f: i64, step: i64| {
+            r.pool.step = step;
+            let ok = r.draw(&p, f, SIZE, false);
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            ok
+        };
+        let until = |r: &mut Renderer, f: i64| {
+            let t = Instant::now();
+            while !draw(r, f, 0) {
+                std::thread::sleep(Duration::from_millis(3));
+                assert!(t.elapsed().as_secs() < 20, "frame {f} never came");
+            }
+            t.elapsed().as_millis()
+        };
+
+        for (name, from, rate, secs) in [
+            ("1x", 0, 1.0, 5.0),
+            ("1x over the cuts", 270, 1.0, 5.0),
+            ("-1x", 599, -1.0, 5.0),
+            ("2x", 0, 2.0, 4.5),
+            ("4x", 0, 4.0, 2.4),
+            ("-8x", 599, -8.0, 1.2),
+        ] {
+            r.pool = fresh();
+            until(&mut r, from);
+            let step = if rate < 0.0 { f64::min(rate, -1.0) } else { rate } as i64;
+            let (start, mut last, mut good) = (Instant::now(), Instant::now(), 0);
+            let (mut draws, mut gap) = (0, Duration::ZERO);
+            while start.elapsed().as_secs_f64() < secs {
+                let tick = Instant::now();
+                draws += 1;
+                if draw(&mut r, from + (start.elapsed().as_secs_f64() * rate * fps) as i64, step) {
+                    good += 1;
+                    gap = gap.max(last.elapsed());
+                    last = Instant::now();
+                }
+                std::thread::sleep(Duration::from_secs_f64(1.0 / fps).saturating_sub(tick.elapsed()));
+            }
+            println!(
+                "play {name}: {} of {:.0} refreshes made, {} late, longest wait {} ms",
+                draws,
+                secs * fps,
+                draws - good,
+                gap.as_millis()
+            );
+        }
+
+        // from a jump to any picture of the right place, and to the real one
+        r.pool = fresh();
+        let jumps = [20, 250, 130, 290, 90, 200, 60, 170];
+        r.pool.get(c.id, &s, 0, false);
+        let t: Vec<(f64, u128)> = jumps
+            .iter()
+            .map(|k| {
+                std::thread::sleep(Duration::from_millis(500));
+                let (t, mut any) = (Instant::now(), None);
+                loop {
+                    let (f, right) = r.pool.get(c.id, &s, *k, false);
+                    let now = t.elapsed();
+                    if any.is_none() && (right || f.is_some_and(|f| near(&f, *k))) {
+                        any = Some(now.as_secs_f64() * 1000.0);
+                    }
+                    if right {
+                        return (any.unwrap(), now.as_millis());
+                    }
+                    std::thread::sleep(Duration::from_millis(3));
+                }
+            })
+            .collect();
+        println!("jump to a right picture: {:.1?} ms", t.iter().map(|t| t.0).collect::<Vec<_>>());
+        println!("jump to the real picture: {:?} ms", t.iter().map(|t| t.1).collect::<Vec<_>>());
+        until(&mut r, 280);
+        let t: Vec<u128> = (200..280).rev().map(|f| until(&mut r, f)).collect();
+        println!("80 steps back: {} ms on average, {} at most", t.iter().sum::<u128>() / 80, t.iter().max().unwrap());
+
+        // a mouse dragging the playhead to and fro inside one clip
+        r.pool = fresh();
+        while ffmpegs() > 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (mut most, mut shown) = (0, vec![]);
+        let mut longest = Duration::ZERO;
+        let at = |i: i64| (150.0 + 140.0 * (i as f64 / 14.0).sin()) as i64;
+        for i in 0..180 {
+            let t = Instant::now();
+            let (f, _) = r.pool.get(c.id, &s, at(i), false);
+            longest = longest.max(t.elapsed());
+            shown.push((at(i), f));
+            most = if i % 10 == 0 { most.max(ffmpegs()) } else { most };
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        let t = Instant::now();
+        while !r.pool.get(c.id, &s, at(179), false).1 {
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        let stopped = t.elapsed().as_millis();
+        let same = |a: &Option<Arc<Frame>>, b: &Option<Arc<Frame>>| a.as_ref().map(Arc::as_ptr) == b.as_ref().map(Arc::as_ptr);
+        let new = 1 + shown.windows(2).filter(|w| !same(&w[0].1, &w[1].1)).count();
+        let right = shown.iter().filter(|(k, f)| f.as_ref().is_some_and(|f| near(f, *k))).count();
+        println!(
+            "scrubbing 3 s: {new} pictures shown, right at {right} of 180 places, {most} ffmpeg at most, window held up {:.1} ms at most, real picture {stopped} ms after stopping",
+            longest.as_secs_f64() * 1000.0
+        );
     }
-    let t = Instant::now();
-    while !r.pool.get(c.id, &s, at(179), false).1 {
-        std::thread::sleep(Duration::from_millis(3));
+    for m in &p.media {
+        let _ = std::fs::remove_file(proxy_file(m));
     }
-    println!("scrubbing 3 s: {shown} pictures shown, {most} ffmpeg at most, right frame {} ms after stopping", t.elapsed().as_millis());
 }
 
 #[test]

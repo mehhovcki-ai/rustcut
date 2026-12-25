@@ -260,6 +260,12 @@ impl Editor {
         }
     }
 
+    /// where projects are opened and saved: next to this one or the last one, or in Videos
+    pub fn projects(&self) -> PathBuf {
+        let last = self.path.as_ref().or(self.settings.recent.first());
+        last.and_then(|p| p.parent()).filter(|d| d.is_dir()).map_or_else(videos, |d| d.to_path_buf())
+    }
+
     /// do `then`, after asking when work would be lost
     fn leave_for(&mut self, then: Then) {
         if self.path.is_some() {
@@ -272,8 +278,7 @@ impl Editor {
     }
 
     fn ask_name(&mut self, then: Option<Then>, trouble: String) {
-        let recent = self.settings.recent.first().and_then(|p| p.parent()).filter(|d| d.is_dir());
-        let folder = recent.map_or_else(videos, |d| d.to_path_buf());
+        let folder = self.projects();
         let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("My project".into(), |s| s.to_string_lossy().into_owned());
         let mut names = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") });
         let name = names.find(|n| !folder.join(format!("{n}.rustcut")).exists()).unwrap();

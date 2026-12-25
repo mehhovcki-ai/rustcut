@@ -13,6 +13,17 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+/// When normal playback shows the small copies. Scrubbing always does, unless there are none.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum UseProxies {
+    /// where the real pictures come too late
+    #[default]
+    Auto,
+    Always,
+    /// do not even make them
+    Never,
+}
+
 /// What the user chose for the whole program. Every field needs a default, so older files keep loading.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +36,7 @@ pub struct Settings {
     pub hwaccel: bool,
     /// lines of the preview picture, lower is faster
     pub preview_height: u32,
+    pub proxies: UseProxies,
     pub cache_gb: u64,
     pub undo_steps: usize,
     pub ui_scale: f32,
@@ -53,6 +65,7 @@ impl Default for Settings {
             autosave_secs: 5,
             hwaccel: true,
             preview_height: 720,
+            proxies: UseProxies::Auto,
             cache_gb: 20,
             undo_steps: 200,
             ui_scale: 1.0,

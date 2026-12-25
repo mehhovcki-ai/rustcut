@@ -1,6 +1,6 @@
 use super::*;
 use crate::export::tests::put;
-use crate::media::tests::{dir, make};
+use crate::media::tests::{clear, dir, make, proxies, proxy_file};
 use crate::model::*;
 use eframe::wgpu::util::DeviceExt;
 
@@ -192,6 +192,59 @@ fn animations_as_keys() {
     let k = bake(&p, &c, 1, natural).unwrap();
     assert_eq!(k.params[&Param::X].keys.len(), 2);
     assert_eq!(bake(&p, &k, 2, natural).unwrap().params[&Param::X].keys.len(), 4);
+}
+
+#[test]
+fn proxies_look_like_the_source() {
+    let d = dir("proxylook");
+    let gpu = Gpu::headless().unwrap();
+    let bars = |size: &str| format!("smptebars=s={size}:r=30:d=0.5");
+    let x264 = ["-c:v", "libx264", "-qp", "4"];
+    let hd = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:range=tv";
+    let sd = "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p";
+    let full = "scale=out_color_matrix=bt709:out_range=pc,format=yuvj420p,setparams=colorspace=bt709:range=pc";
+    let hdr = "scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:range=tv";
+    for (name, size, vf) in
+        [("hd.mp4", "1280x720", hd), ("sd.mp4", "640x360", sd), ("full.mp4", "1280x720", full), ("hdr.mp4", "1280x720", hdr)]
+    {
+        make(&["-f", "lavfi", "-i", &bars(size), "-vf", vf].into_iter().chain(x264).collect::<Vec<_>>(), &d.join(name));
+    }
+    let hd = d.join("hd.mp4").to_string_lossy().into_owned();
+    make(&["-display_rotation", "90", "-i", &hd, "-c", "copy"], &d.join("turned.mp4"));
+
+    for name in ["hd.mp4", "sd.mp4", "full.mp4", "hdr.mp4", "turned.mp4"] {
+        let mut p = Project { w: 320, h: 180, ..Default::default() };
+        if name == "turned.mp4" {
+            (p.w, p.h) = (180, 320);
+        }
+        put(&mut p, 0, &d.join(name), 0, 10, 0);
+        let m = p.media[0].clone();
+        assert_eq!((m.hdr, m.h > m.w), (name == "hdr.mp4", name == "turned.mp4"), "{name}");
+        let mut r = Renderer::new(gpu.clone());
+        r.pool.use_proxies(&proxies(&p.media), false);
+        let [real, small] = [true, false].map(|wait| {
+            r.pool.step = if wait { 0 } else { -1 };
+            while !r.draw(&p, 5, (p.w, p.h), wait) {}
+            r.grab(false).read(&gpu).unwrap()
+        });
+        assert!(real != small, "{name}: this is no proxy");
+        assert!(real.iter().any(|v| *v < 60) && real.iter().enumerate().any(|(i, v)| i % 4 < 3 && *v > 100), "{name}: nothing to see");
+        // compare away from the edges between two bars, where a smaller picture has to be softer
+        let at = |px: &[u8], x: usize, y: usize| [0, 1, 2].map(|i| px[(y * p.w as usize + x) * 4 + i]);
+        let mut spots = 0;
+        for (x, y) in (4..p.w as usize - 4).step_by(7).flat_map(|x| (4..p.h as usize - 4).step_by(7).map(move |y| (x, y))) {
+            let a = at(&real, x, y);
+            let flat = |(dx, dy): (i32, i32)| at(&real, (x as i32 + dx) as usize, (y as i32 + dy) as usize) == a;
+            if [(-4, 0), (4, 0), (0, -4), (0, 4)].into_iter().all(flat) {
+                let b = at(&small, x, y);
+                assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 5), "{name} at {x},{y}: {b:?} instead of {a:?}");
+                spots += 1;
+            }
+        }
+        assert!(spots > 300, "{name}: {spots}");
+        std::fs::remove_file(proxy_file(&m)).unwrap();
+    }
+    clear(&d);
 }
 
 /// what a blend mode does to one pixel, below and top from 0 to 1. Written apart from the shader on purpose.

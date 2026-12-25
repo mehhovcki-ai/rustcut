@@ -2,6 +2,8 @@ mod cache;
 mod frame;
 mod pool;
 mod probe;
+mod proxy;
+mod reader;
 mod spec;
 mod stream;
 #[cfg(test)]
@@ -13,6 +15,7 @@ pub use cache::*;
 pub use frame::*;
 pub use pool::*;
 pub use probe::*;
+pub use proxy::*;
 pub use spec::*;
 pub use stream::*;
 pub use thumbs::*;
