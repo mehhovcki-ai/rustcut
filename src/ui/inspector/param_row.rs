@@ -325,37 +325,55 @@ fn keys(ed: &mut Editor, row: &mut Row, sel: &Sel, params: &[Param], head: i64) 
 
     let Some(ease) = ease.filter(|_| on) else { return };
     let r = row.icon(cells[3], "How it moves to the next key", |paint, r, color| curve(paint, r, ease, color));
+    let mut pick = None;
     Popup::menu(&r).show(|ui| {
-        ui.set_width(120.0);
         for (e, name) in EASES {
-            let (rect, r) = ui.allocate_exact_size(vec2(120.0, 22.0), Sense::click());
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, e == ease, name));
-            if r.hovered() || e == ease {
-                ui.painter().rect_filled(rect, 3.0, if r.hovered() { theme::LINE } else { theme::RAISED });
-            }
-            let glyph = Rect::from_min_size(rect.min + vec2(4.0, 0.0), vec2(14.0, 22.0));
-            curve(ui.painter(), glyph, e, theme::KEY);
-            ui.painter().text(rect.left_center() + vec2(26.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(12.0), theme::TEXT);
-            if r.clicked() {
-                sel.change(ed, |c| {
-                    let t = head - c.start;
-                    let anims = c.params.iter_mut().filter(|(p, _)| params.contains(p));
-                    anims.flat_map(|(_, a)| &mut a.keys).filter(|k| k.t == t).for_each(|k| k.ease = e);
-                });
-                ui.close();
+            if ease_line(ui, e, name, e == ease) {
+                pick = Some(e);
             }
         }
+        ui.menu_button("More curves", |ui| {
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for e in Ease::all().into_iter().filter(|e| EASES.iter().all(|x| x.0 != *e)) {
+                    if ease_line(ui, e, &e.name(), e == ease) {
+                        pick = Some(e);
+                    }
+                }
+            });
+        });
     });
+    if let Some(e) = pick {
+        sel.change(ed, |c| {
+            let t = head - c.start;
+            let anims = c.params.iter_mut().filter(|(p, _)| params.contains(p));
+            anims.flat_map(|(_, a)| &mut a.keys).filter(|k| k.t == t).for_each(|k| k.ease = e);
+        });
+    }
 }
 
+/// the ones needed every day, in plain words
 const EASES: [(Ease, &str); 5] =
     [(Ease::Linear, "Straight"), (Ease::Hold, "Hold"), (Ease::In, "Slow start"), (Ease::Out, "Slow end"), (Ease::InOut, "Smooth")];
+
+fn ease_line(ui: &mut Ui, e: Ease, name: &str, on: bool) -> bool {
+    let (rect, r) = ui.allocate_exact_size(vec2(130.0, 22.0), Sense::click());
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    if r.hovered() || on {
+        ui.painter().rect_filled(rect, 3.0, if r.hovered() { theme::LINE } else { theme::RAISED });
+    }
+    curve(ui.painter(), Rect::from_min_size(rect.min + vec2(4.0, 0.0), vec2(14.0, 22.0)), e, theme::KEY);
+    ui.painter().text(rect.left_center() + vec2(26.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(12.0), theme::TEXT);
+    if r.clicked() {
+        ui.close();
+    }
+    r.clicked()
+}
 
 /// a small graph of the ease, drawn from the real thing
 fn curve(paint: &Painter, rect: Rect, ease: Ease, color: Color32) {
     let r = Rect::from_center_size(rect.center(), vec2(9.0, 9.0));
-    let a = Anim { keys: vec![Key { t: 0, v: 0.0, ease }, Key { t: 9, v: 1.0, ease }], ..Default::default() };
-    let points = (0..=9).map(|t| pos2(r.left() + t as f32, r.bottom() - a.at(t as f64) * r.height())).collect();
+    let at = |i: i32| i as f32 / 24.0;
+    let points = (0..=24).map(|i| pos2(r.left() + at(i) * r.width(), r.bottom() - ease.at(at(i)) * r.height())).collect();
     paint.line(points, Stroke::new(1.3, color));
 }
 
