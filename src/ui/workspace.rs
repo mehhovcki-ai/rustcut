@@ -1,6 +1,6 @@
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
-use crate::ui::{Editor, inspector, keyframes, media_bin, mixer, source, theme, timeline, transport};
+use crate::ui::{Editor, inspector, keyframes, library, mixer, source, theme, timeline, transport};
 use eframe::egui::{self, Color32, Frame, Margin, Stroke, Ui, WidgetText};
 use egui_tiles::{Behavior, Container, Linear, LinearDir, SimplificationOptions, TabState, TileId, Tiles, Tree, UiResponse};
 use serde::{Deserialize, Serialize};
@@ -183,7 +183,7 @@ impl Behavior<Panel> for Panes<'_> {
             Frame::new().inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| add(ui));
         };
         match panel {
-            Panel::Library => inside(ui, &mut |ui| media_bin::show(ed, ui)),
+            Panel::Library => inside(ui, &mut |ui| library::show(ed, ui)),
             Panel::Details => inside(ui, &mut |ui| inspector::show(ed, ui)),
             Panel::Mixer => inside(ui, &mut |ui| mixer::show(ed, ui)),
             Panel::Source => source::show(ed, ui),

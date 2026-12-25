@@ -7,7 +7,7 @@ mod inspector;
 mod inspector_animation;
 mod keyframes;
 mod keys;
-mod media_bin;
+mod library;
 mod mixer;
 mod preview;
 mod settings;
@@ -16,6 +16,7 @@ mod theme;
 mod thumbs;
 mod timeline;
 mod transport;
+mod widgets;
 mod workspace;
 
 pub use actions::Action;

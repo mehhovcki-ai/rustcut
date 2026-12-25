@@ -112,6 +112,11 @@ impl Renderer {
         self.text.fonts()
     }
 
+    /// what a style looks like on a canvas of `w` by `h`, for the list of ready ones
+    pub fn text_picture(&mut self, s: &TextStyle, w: u32, h: u32) -> Frame {
+        self.text.draw(s, w, h)
+    }
+
     fn text_frame(&mut self, c: &Clip, s: &TextStyle, size: (u32, u32), sharp: f32) -> Arc<Frame> {
         let h = (size.1 as f32 * sharp) as u32;
         let w = (size.0 as f32 * sharp) as u32;
