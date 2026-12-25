@@ -2,7 +2,8 @@ use crate::media::HWACCEL;
 use crate::model::Project;
 use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
-use crate::ui::{Action, Drop, Editor, export, inspector, keys, media_bin, preview, settings, theme, timeline, transport};
+use crate::ui::workspace::Workspace;
+use crate::ui::{Action, Drop, Editor, export, keys, preview, settings, theme};
 use eframe::egui::{self, Align2, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
 use std::path::PathBuf;
@@ -12,6 +13,7 @@ use std::sync::atomic::Ordering;
 struct App {
     ed: Editor,
     screen: Screen,
+    space: Workspace,
 }
 
 /// Open the window. Returns when it is closed.
@@ -47,12 +49,16 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         if let Some(path) = open {
             ed.open(&path);
         }
-        Ok(Box::new(App { ed, screen: Screen::new(state) }))
+        Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load() }))
     };
     eframe::run_native("rustcut", options, Box::new(make)).map_err(|e| format!("could not open the window: {e}"))
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        self.space.save();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let ed = &mut self.ed;
@@ -70,22 +76,8 @@ impl eframe::App for App {
         if ed.fullscreen {
             egui::CentralPanel::no_frame().show(ui, |ui| preview::show(ed, &mut self.screen, ui));
         } else {
-            egui::Panel::top("bar").show(ui, |ui| bar(ed, ui));
-            egui::Panel::bottom("timeline")
-                .resizable(true)
-                .default_size(320.0)
-                .size_range(140.0..=700.0)
-                .show(ui, |ui| timeline::show(ed, ui));
-            egui::Panel::left("bin").resizable(true).default_size(270.0).size_range(180.0..=520.0).show(ui, |ui| media_bin::show(ed, ui));
-            egui::Panel::right("inspector")
-                .resizable(true)
-                .default_size(310.0)
-                .size_range(240.0..=520.0)
-                .show(ui, |ui| inspector::show(ed, ui));
-            egui::CentralPanel::no_frame().show(ui, |ui| {
-                egui::Panel::bottom("transport").show(ui, |ui| transport::show(ed, ui));
-                preview::show(ed, &mut self.screen, ui);
-            });
+            egui::Panel::top("bar").show(ui, |ui| bar(ed, &mut self.space, ui));
+            self.space.show(ed, &mut self.screen, ui);
         }
         export::show(ed, &ctx);
         settings::show(ed, &ctx);
@@ -111,7 +103,7 @@ impl eframe::App for App {
     }
 }
 
-fn bar(ed: &mut Editor, ui: &mut egui::Ui) {
+fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
     ui.add_space(3.0);
     ui.horizontal(|ui| {
         let mut run = None;
@@ -143,6 +135,9 @@ fn bar(ed: &mut Editor, ui: &mut egui::Ui) {
                 item(ed, ui, a, true, &mut run);
             }
         });
+        ui.menu_button("View", |ui| space.menu(ui));
+        ui.separator();
+        space.pages(ui);
         if let Some(a) = run {
             ed.act(a);
         }
