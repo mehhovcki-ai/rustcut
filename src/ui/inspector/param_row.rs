@@ -37,7 +37,8 @@ pub struct Num {
 
 impl Row {
     pub fn new(ui: &mut Ui, name: &str) -> Row {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
+        // narrower than this the slider would get a negative width, cut the row off instead
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(200.0), HEIGHT), Sense::hover());
         let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name));
         ui.spacing_mut().interact_size = vec2(20.0, HEIGHT - 2.0);
         ui.spacing_mut().button_padding = vec2(4.0, 1.0);
