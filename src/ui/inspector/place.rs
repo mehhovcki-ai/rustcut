@@ -156,7 +156,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut found = false;
     for (i, spot) in SPOTS.iter().enumerate() {
         let to = sent(&first, t, natural, canvas, spot);
-        let on = !found && to.iter().all(|(p, v)| (first.get(*p, t as f64) - v).abs() < 2e-3);
+        let on = !found && sel.ids.len() == 1 && to.iter().all(|(p, v)| (first.get(*p, t as f64) - v).abs() < 2e-3);
         found |= on;
         if spot_tile(ui, tile(i), canvas, spot, on) {
             send(ed, sel, |c, t, natural, canvas| sent(c, t, natural, canvas, spot));
@@ -262,8 +262,12 @@ fn label(ui: &Ui, rect: Rect, text: &str, color: Color32) {
 fn grid(ui: &Ui, rect: Rect, canvas: Vec2, c: &Clip, t: i64, natural: Vec2) -> Option<Vec2> {
     let b = bounds(c, t as f64, natural, canvas);
     let room = canvas - b.size();
-    // a clip as large as the canvas stands at all of them, that is the middle
-    let at = |i: usize| if room[i].abs() < 1.0 { 0.5 } else { b.min[i] / room[i] };
+    // a clip as large as the canvas stands at all of them, that is the middle, unless it was pushed aside
+    let at = |i: usize| match room[i].abs() < 1.0 {
+        true if b.min[i].abs() < 1.0 => 0.5,
+        true => f32::INFINITY,
+        false => b.min[i] / room[i],
+    };
     let at = vec2(at(0), at(1));
     let word = rect.width() > 44.0;
     let step = vec2(rect.width() / 3.0, (rect.height() - if word { 16.0 } else { 4.0 }) / 3.0);
