@@ -2,11 +2,12 @@
 use super::{Open, View, audible, dim};
 use crate::audio::eq_db;
 use crate::model::{Shape as Band_, *};
+use crate::ui::widgets::math;
 use crate::ui::{Editor, theme};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{
     self, Align2, Button, Color32, Context, FontId, Grid, Id, Painter, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Shape,
-    Slider, SliderClamping, Stroke, Ui, UiBuilder, pos2, remap, vec2,
+    Slider, SliderClamping, Stroke, Ui, pos2, remap, vec2,
 };
 
 const ROW: f32 = 21.0;
@@ -20,7 +21,7 @@ struct Held(usize, usize);
 pub fn button(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize) {
     let n = ed.p.tracks[t].effects.len() + !ed.p.tracks[t].duck.by.is_empty() as usize;
     let text = RichText::new(if n == 0 { "Fx".into() } else { format!("Fx {n}") }).size(11.0);
-    let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("fx"));
+    let mut ui = ui.new_child(super::place(rect).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)).id_salt("fx"));
     ui.spacing_mut().button_padding.x = 1.0;
     let config = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     let b = MenuButton::from_button(Button::new(text).min_size(rect.size())).config(config).ui(&mut ui, |ui| {
@@ -31,7 +32,7 @@ pub fn button(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usiz
 }
 
 pub fn list(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize) {
-    let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("effects"));
+    let mut ui = ui.new_child(super::place(rect).id_salt("effects"));
     ui.painter().rect_filled(rect, 3.0, theme::PANEL);
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical().auto_shrink(false).show(&mut ui, |ui| {
@@ -63,7 +64,7 @@ pub fn list(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize)
             }
         }
         if !ed.p.tracks[t].duck.by.is_empty() {
-            let r = row(ui, usize::MAX, LOWERED, true, view.open == Some(Open::Duck(t)));
+            let r = row(ui, usize::MAX, "Lowered", true, view.open == Some(Open::Duck(t)));
             if r.main.clicked() {
                 view.open = Some(Open::Duck(t));
             }
@@ -132,9 +133,9 @@ fn row(ui: &mut Ui, i: usize, name: &str, on: bool, open: bool) -> Row {
 }
 
 fn add(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
-    let size = vec2(ui.available_width(), ROW);
-    let button = Button::new(RichText::new("+ Effect").size(11.0).color(theme::DIM)).min_size(size).fill(Color32::TRANSPARENT);
-    MenuButton::from_button(button).ui(ui, |ui| {
+    ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    // inside the popup of a small strip this opens beside it
+    ui.menu_button(RichText::new("+ Effect").size(11.0).color(theme::DIM), |ui| {
         for fx in Fx::all() {
             if ui.button(fx.name()).on_hover_text(fx.hint()).clicked() {
                 let list = &mut ed.edit().tracks[t].effects;
@@ -172,11 +173,11 @@ fn others(ed: &Editor, t: usize) -> Vec<usize> {
 }
 
 /// settings of the effect that was clicked
-pub fn window(ed: &mut Editor, view: &mut View, ctx: &Context) {
+pub fn window(ed: &mut Editor, view: &mut View, ctx: &Context, at: Pos2) {
     let there = |t: usize| ed.p.tracks.get(t).filter(|t| audible(&ed.p, t));
     let title = match view.open {
-        Some(Open::Effect(t, i)) => there(t).and_then(|tr| Some(format!("{}: {}", tr.name, tr.effects.get(i)?.fx.name()))),
-        Some(Open::Duck(t)) => there(t).map(|tr| format!("{}: {}", tr.name, LOWERED.to_lowercase())),
+        Some(Open::Effect(t, i)) => there(t).and_then(|tr| Some(format!("{}: {}", tr.effects.get(i)?.fx.name(), tr.name))),
+        Some(Open::Duck(t)) => there(t).map(|tr| format!("{LOWERED}: {}", tr.name)),
         None => None,
     };
     let (Some(title), Some(what)) = (title, view.open) else {
@@ -185,7 +186,6 @@ pub fn window(ed: &mut Editor, view: &mut View, ctx: &Context) {
     };
     let mut open = true;
     let window = egui::Window::new(title).id(Id::unique("mixer settings")).open(&mut open).resizable(false).collapsible(false);
-    let at = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(pos2(200.0, 200.0)) + vec2(60.0, -40.0);
     window.default_pos(at).show(ctx, |ui| {
         ui.set_width(360.0);
         match what {
@@ -260,9 +260,9 @@ fn knobs(ui: &mut Ui, list: Vec<Knob>, old: Vec<Knob>) {
             let s = Slider::new(k.v, k.min..=k.max).logarithmic(k.log).clamping(SliderClamping::Always).update_while_editing(false);
             let s = if share {
                 s.custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
-                    .custom_parser(|s| s.replace('%', "").trim().parse::<f64>().ok().map(|v| v / 100.0))
+                    .custom_parser(|s| math(s).map(|v| v / 100.0))
             } else {
-                s.suffix(k.unit).max_decimals(if k.max > 1000.0 { 0 } else { 1 + (k.max <= 10.0) as usize })
+                s.suffix(k.unit).custom_parser(math).max_decimals(if k.max > 1000.0 { 0 } else { 1 + (k.max <= 10.0) as usize })
             };
             let r = ui.add(s);
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, k.name));

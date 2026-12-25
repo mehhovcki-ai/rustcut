@@ -33,6 +33,9 @@ struct View {
     loud: loud::Loud,
 }
 
+/// colour of a switch that is normally on
+const CALM: Color32 = Color32::from_rgb(52, 92, 60);
+
 /// can anything on this track ever sound
 fn audible(p: &Project, t: &Track) -> bool {
     t.kind == TrackKind::Audio || t.clips.iter().any(|c| p.media_of(c).is_some_and(|m| m.audio))
@@ -50,7 +53,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let master = area.with_min_x(area.right() - STRIP.max(area.width().min(700.0) * 0.18));
     let tracks = area.with_max_x(master.left() - 8.0);
     let shown: Vec<usize> = (0..ed.p.tracks.len()).filter(|&t| audible(&ed.p, &ed.p.tracks[t])).collect();
-    let mut left = ui.new_child(UiBuilder::new().max_rect(tracks).id_salt("tracks"));
+    let count = shown.len();
+    let mut left = ui.new_child(place(tracks).id_salt("tracks"));
+    left.style_mut().always_scroll_the_only_direction = true;
     if shown.is_empty() {
         left.colored_label(theme::DIM, "Every track with sound gets a fader here.");
     }
@@ -60,15 +65,22 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             for t in shown {
                 let rect = ui.allocate_exact_size(vec2(STRIP, tracks.height()), egui::Sense::hover()).0;
                 if ui.is_rect_visible(rect) {
-                    let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(t));
+                    let mut ui = ui.new_child(place(rect).id_salt(t));
                     track(ed, view, &mut ui, t);
                 }
             }
         });
     });
-    let mut right = ui.new_child(UiBuilder::new().max_rect(master).id_salt("master"));
+    let mut right = ui.new_child(place(master).id_salt("master"));
     whole(ed, view, &mut right);
-    effects::window(ed, view, ui.ctx());
+    // beside the strips or under the panel, not over what it changes
+    let used = tracks.left() + (STRIP + GAP) * count as f32 + 8.0;
+    effects::window(ed, view, ui.ctx(), if used + 380.0 < master.left() { pos2(used, area.top() + 4.0) } else { pos2(area.left(), area.bottom() + 12.0) });
+}
+
+/// a part of the panel with its contents under each other
+fn place(rect: Rect) -> UiBuilder {
+    UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min))
 }
 
 /// takes rows off the top and the bottom of a strip
@@ -142,7 +154,7 @@ fn whole(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
     let small = rows.0.height() < 290.0;
     if small {
         let rect = rows.top(22.0);
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("more"));
+        let mut ui = ui.new_child(place(rect).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)).id_salt("more"));
         ui.spacing_mut().button_padding.x = 3.0;
         let menu = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let button = egui::Button::new(egui::RichText::new("Loudness").size(11.0)).min_size(rect.size());
@@ -152,7 +164,7 @@ fn whole(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
         });
     } else {
         let rect = rows.top(132.0);
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("settings"));
+        let mut ui = ui.new_child(place(rect).id_salt("settings"));
         ui.set_clip_rect(rect.expand(2.0));
         master_settings(ed, view, &mut ui);
     }
@@ -167,7 +179,7 @@ fn master_settings(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
     let text = if m.limiter && cut > 0.05 { format!("Limiter -{cut:.1}") } else { "Limiter".into() };
     let rect = ui.allocate_exact_size(vec2(w, 22.0), egui::Sense::hover()).0;
     let hint = format!("Turns peaks down before they get over {} dB, so nothing is ever cut off", m.ceiling);
-    let limiter = parts::toggle(ui, rect, &text, m.limiter, theme::GOOD, &hint);
+    let limiter = parts::toggle(ui, rect, &text, m.limiter, CALM, &hint);
     if limiter.clicked() {
         m.limiter = !m.limiter;
     }
@@ -178,7 +190,7 @@ fn master_settings(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
     view.loud.show(ui, m.match_loudness.then_some(m.target));
     let rect = ui.allocate_exact_size(vec2(w, 22.0), egui::Sense::hover()).0;
     let hint = "Match loudness on export: the finished file gets the loudness chosen below";
-    if parts::toggle(ui, rect, "Match", m.match_loudness, theme::GOOD, hint).clicked() {
+    if parts::toggle(ui, rect, "Match", m.match_loudness, CALM, hint).clicked() {
         m.match_loudness = !m.match_loudness;
     }
     let name = |t: f32| match t {

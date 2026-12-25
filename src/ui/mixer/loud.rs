@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// Measures the loudness of the whole project again after every change, in the background.
+/// ponytail: always all of it, some minutes for a project of hours. Keep the hops of unchanged parts if that annoys.
 #[derive(Default)]
 pub struct Loud {
     of: Option<Arc<Project>>,

@@ -2,7 +2,7 @@
 use crate::audio::Reading;
 use crate::model::*;
 use crate::ui::theme;
-use eframe::egui::text::{LayoutJob, TextWrapping};
+use crate::ui::widgets::{elide, math};
 use eframe::egui::{Align2, Color32, CursorIcon, DragValue, FontId, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use std::time::Instant;
 
@@ -28,10 +28,7 @@ fn level(place: f32) -> f32 {
 }
 
 pub fn title(ui: &Ui, rect: Rect, text: &str, color: Color32) {
-    let mut job = LayoutJob::simple_singleline(text.into(), FontId::proportional(11.5), color);
-    job.wrap = TextWrapping::truncate_at_width(rect.width());
-    let g = ui.painter().layout_job(job);
-    ui.painter().galley(rect.center() - g.size() / 2.0, g, color);
+    elide(ui.painter(), rect.left_center(), rect.width(), text, 11.5, color);
     ui.interact(rect, ui.scope_id().with("title"), Sense::hover()).on_hover_text(text);
 }
 
@@ -41,7 +38,7 @@ pub fn toggle(ui: &Ui, rect: Rect, text: &str, on: bool, color: Color32, hint: &
     let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name));
     let (back, fore) = match (on, r.hovered()) {
-        (true, _) => (color, theme::BACK),
+        (true, _) => (color, if color == super::CALM { theme::TEXT } else { theme::BACK }),
         (false, true) => (theme::LINE, theme::TEXT),
         _ => (theme::RAISED, theme::TEXT),
     };
@@ -68,6 +65,7 @@ fn pull(ui: &Ui, r: &Response, now: f32, step: f32) -> Option<f32> {
 fn small_number(ui: &mut Ui, rect: Rect, number: DragValue) -> Response {
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = vec2(2.0, 1.0);
+        ui.spacing_mut().interact_size = rect.size();
         ui.style_mut().override_font_id = Some(FontId::proportional(11.0));
         ui.put(rect, number.update_while_editing(false))
     })
@@ -106,9 +104,9 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
         let s = s.trim().to_lowercase();
         match s.chars().next()? {
             'c' => Some(0.0),
-            'l' => s[1..].trim().parse::<f64>().ok().map(|v| -v),
-            'r' => s[1..].trim().parse().ok(),
-            _ => s.parse().ok(),
+            'l' => math(&s[1..]).map(|v| -v),
+            'r' => math(&s[1..]),
+            _ => math(&s),
         }
     };
     let number = DragValue::new(&mut v).range(-100.0..=100.0).speed(0.5).custom_formatter(show).custom_parser(read);
@@ -122,10 +120,7 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
 pub fn decibels(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let mut v = to_db(now).max(FLOOR) as f64;
     let show = |v: f64, _: std::ops::RangeInclusive<usize>| if v <= FLOOR as f64 { "-inf dB".into() } else { format!("{:.1} dB", v + 0.0) };
-    let read = |s: &str| {
-        let s = s.to_lowercase().replace("db", "").replace(',', ".");
-        if s.contains("inf") { Some(FLOOR as f64) } else { s.trim().parse().ok().filter(|v: &f64| v.is_finite()) }
-    };
+    let read = |s: &str| if s.to_lowercase().contains("inf") { Some(FLOOR as f64) } else { math(s) };
     let number = DragValue::new(&mut v).range(FLOOR as f64..=12.0).speed(0.1).custom_formatter(show).custom_parser(read);
     small_number(ui, rect, number).on_hover_text("Click to type, drag to change").changed().then_some(volume(v as f32)).filter(|v| *v != now)
 }

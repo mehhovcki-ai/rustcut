@@ -18,7 +18,8 @@ src/
     layout   where a clip sits on the canvas     text  letters to pixels
     bake     a ready-made animation written as keyframes
     renderer draws layers, transitions           grab  reads the picture back
-  audio/     pcm (decoded sound), bank (all of them), mix, player
+  audio/     pcm (decoded sound), bank (all of them), mix (Mixer: the sound of player and export), effects,
+             meter (levels for the ui), loudness (LUFS), player
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
   cli.rs     rustcut render ...
