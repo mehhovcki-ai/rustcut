@@ -209,13 +209,17 @@ impl Project {
             for c in &track.clips {
                 let Some((was_t, i)) = before.find(c.id) else { continue };
                 let was = &before.tracks[was_t].clips[i];
-                if was_t != t || was.start != c.start {
-                    continue;
+                let own = c.cut_since(was, self.fps);
+                if was_t != t || (c.start != was.start && c.start != was.start + own) {
+                    continue; // moved by hand
                 }
-                let Some(host) = old.iter().find(|h| h.start <= c.start && c.start < h.end()) else { continue };
+                let Some(host) = old.iter().find(|h| h.start <= was.start && was.start < h.end()) else { continue };
                 let Some(now) = self.tracks[main].clips.iter().find(|n| n.id == host.id) else { continue };
-                if now.start != host.start {
-                    moves.push((now.start - host.start, c.id));
+                // stay on the same moment of the picture, also when the front of the main clip was cut off
+                let to = was.start + own + now.start - host.start - now.cut_since(host, self.fps);
+                let to = to.max(now.start.min(was.start + own));
+                if to != c.start {
+                    moves.push((to - c.start, c.id));
                 }
             }
         }

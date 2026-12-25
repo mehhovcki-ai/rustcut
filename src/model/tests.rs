@@ -369,3 +369,31 @@ fn animations_and_edits() {
     assert_eq!(Project::load(&f).unwrap().clip(right).unwrap().anim_out, None);
     std::fs::remove_file(f).unwrap();
 }
+
+#[test]
+fn cutting_the_front_keeps_what_sits_on_it() {
+    for magnetic in [true, false] {
+        let (mut p, id) = setup();
+        p.magnetic = magnetic;
+        p.detach_audio(id[1]);
+        let sound = p.tracks[1].clips[0].id;
+        let mut title = Clip::new(p.id(), Kind::Text(TextStyle::default()), 150, 20);
+        title.group = None;
+        let title_id = title.id;
+        p.add_track(TrackKind::Video);
+        p.tracks[2].clips.push(title);
+        let before = p.clone();
+        // Q: cut everything before frame 110 off the second clip and its sound
+        for c in [id[1], sound] {
+            p.trim_start(c, 110, false);
+        }
+        p.pack_main();
+        p.follow_main(&before);
+        p.follow_main(&before);
+        let (v, a) = (p.clip(id[1]).unwrap(), p.clip(sound).unwrap());
+        assert_eq!((v.start, v.len, v.src_in), (a.start, a.len, a.src_in), "magnetic {magnetic}");
+        assert_eq!(v.start, if magnetic { 90 } else { 110 });
+        // the title was 60 frames into the picture of that clip and still is
+        assert_eq!(p.clip(title_id).unwrap().start, if magnetic { 130 } else { 150 });
+    }
+}

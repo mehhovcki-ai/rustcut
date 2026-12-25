@@ -85,6 +85,13 @@ impl Clip {
         }
         f.clamp(0.0, 1.0) as f32
     }
+    /// frames taken off the front compared to `was`, 0 for a slip or when the source can not tell
+    pub(super) fn cut_since(&self, was: &Clip, fps: Fps) -> i64 {
+        if self.len == was.len || self.reverse || self.freeze || self.speed != was.speed {
+            return 0;
+        }
+        ((self.src_in - was.src_in) / self.speed * fps.f64()).round() as i64
+    }
     /// cut `d` frames off the front, or add them when negative
     pub(super) fn shift_head(&mut self, d: i64, fps: Fps) {
         self.len -= d;
