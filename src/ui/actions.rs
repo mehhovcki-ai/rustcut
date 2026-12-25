@@ -1,5 +1,5 @@
 use crate::model::*;
-use crate::ui::{Ask, Editor};
+use crate::ui::{Ask, Editor, theme};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -308,7 +308,7 @@ impl Editor {
                 if let Some(i) = p.markers.iter().position(|m| m.t == head) {
                     p.markers.remove(i);
                 } else {
-                    p.markers.push(Marker { t: head, name: String::new(), note: String::new(), color: [255, 214, 92] });
+                    p.markers.push(Marker { t: head, color: theme::MARKERS[0], ..Default::default() });
                     p.markers.sort_by_key(|m| m.t);
                 }
             }

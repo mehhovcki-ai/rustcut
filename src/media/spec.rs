@@ -38,7 +38,18 @@ impl Spec {
 
     /// ffmpeg that writes frames `first..` of the clip, always going forward in the source
     pub(super) fn command(&self, first: i64, count: Option<usize>) -> Command {
-        let mut c = ffmpeg();
+        let out = if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
+        let mut c = self.filtered(ffmpeg(), first, HWACCEL.load(Ordering::Relaxed), out);
+        if let Some(n) = count {
+            c.args(["-frames:v", &n.to_string()]);
+        }
+        c.args(["-f", "rawvideo", "pipe:1"]).stdout(Stdio::piped());
+        c
+    }
+
+    /// Adds to `c` how to read the source, which of its frames are shown when, their size and colours.
+    /// `out` ends the scale filter and says what the pictures come out as.
+    pub(super) fn filtered(&self, mut c: Command, first: i64, hwaccel: bool, out: &str) -> Command {
         let mut vf = String::new();
         if !self.still {
             // -noaccurate_seek starts at the key frame before `at` and gives what comes earlier a
@@ -46,10 +57,11 @@ impl Spec {
             // That is exact for variable frame rates too, where dropping early frames is not.
             // Times stay as they are in the file, `zero` is the one that belongs to `at`.
             let at = (self.src_in + self.fps.secs(first) * self.speed).max(0.0);
-            let clock = timing(&self.path);
+            let clock = inside(&self.path);
             let zero = clock.video + at;
             let seek = zero - clock.start - clock.early;
-            if HWACCEL.load(Ordering::Relaxed) && !self.alpha {
+            // on a Mac the first frame after a seek came out one too early, see frames_are_exact
+            if hwaccel && !self.alpha && !cfg!(target_os = "macos") {
                 c.args(["-hwaccel", "auto"]);
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {
@@ -60,19 +72,11 @@ impl Spec {
                 c.args(["-noaccurate_seek", "-ss", &format!("{seek:.6}")]);
             }
             let Fps { num, den } = self.fps;
-            vf = format!("settb=AVTB,setpts=(PTS-{:.0})/{},fps={num}/{den}:start_time=0:round=up,", zero * 1e6 + 1500.0, self.speed);
+            vf = format!("settb=AVTB,setpts=(PTS-{:.0})/{},fps={num}/{den}:start_time=0:round=up,", zero * 1e6 + 1000.0, self.speed);
         }
         open(&mut c, &self.path);
-        let out = if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
         vf += &scaled(&self.path, (!self.hdr).then_some(self.matrix.as_str()), self.alpha, (self.w, self.h), "bicubic", out);
-        if !self.still {
-            c.args(["-map", "0:V:0"]); // a picture from a phone is many streams, ffmpeg knows how they go together
-        }
-        c.args(["-vf", &vf, "-fps_mode", "passthrough"]);
-        if let Some(n) = count {
-            c.args(["-frames:v", &n.to_string()]);
-        }
-        c.args(["-f", "rawvideo", "pipe:1"]).stdout(Stdio::piped());
+        filter(&mut c, &self.path, &vf);
         c
     }
 }
@@ -83,7 +87,7 @@ pub(super) fn scaled(path: &Path, matrix: Option<&str>, alpha: bool, (w, h): (u3
     let size = format!("scale={w}:{h}:flags={flags}");
     let Some(matrix) = matrix else {
         let deep = if alpha { "gbrap10le" } else { "gbrp10le" };
-        let table = hdr::table(timing(path).hlg);
+        let table = hdr::table(inside(path).hlg);
         return format!("{size}:in_color_matrix=bt2020,format={deep},lut3d={table}:interp=tetrahedral,scale=flags={flags}{out}");
     };
     format!("{size}:in_color_matrix={matrix}{out}")

@@ -3,22 +3,25 @@ mod cache;
 mod formats;
 mod frame;
 mod hdr;
+mod inside;
 mod pool;
 mod probe;
+mod proxy;
+mod reader;
 mod spec;
 mod stream;
 #[cfg(test)]
 pub mod tests;
 mod thumbs;
-mod timing;
 mod tools;
 
 pub use cache::*;
 pub use frame::*;
+pub use inside::*;
 pub use pool::*;
 pub use probe::*;
+pub use proxy::*;
 pub use spec::*;
 pub use stream::*;
 pub use thumbs::*;
-pub use timing::*;
 pub use tools::*;

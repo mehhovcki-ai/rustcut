@@ -216,7 +216,7 @@ fn videos_of_every_kind() {
                 };
                 (i, name.to_string(), r)
             }));
-            if jobs.len() >= 6 {
+            if jobs.len() >= 3 {
                 table.extend(jobs.drain(..).map(|j| j.join().unwrap()));
             }
         }

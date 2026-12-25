@@ -1,15 +1,17 @@
 use crate::media::*;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{LazyLock, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-/// How the clock inside a file relates to ours, which starts at 0. ffmpeg can move clocks by itself, but gets it
-/// wrong after a seek in transport streams, so it is told to leave them alone and this is used instead.
+/// What a decoder has to know about a file, and a project does not. ffmpeg can move the clock of a file to 0 by
+/// itself, but gets it wrong after a seek in transport streams, so it is told to leave it alone.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct Timing {
+pub struct Inside {
     /// where the file begins, for its sound
     pub start: f64,
     /// Where its pictures begin. Encoders let the sound start a few milliseconds before the picture, that is
@@ -19,9 +21,39 @@ pub struct Timing {
     pub early: f64,
     /// which of the two kinds of HDR it is, when it is
     pub hlg: bool,
+    pub grid: Option<Grid>,
 }
 
-type Seen = HashMap<PathBuf, (Option<SystemTime>, Timing)>;
+/// phones cut a picture into tiles, every one a stream, ffmpeg puts them together as this group
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Grid {
+    pub group: usize,
+    pub w: f64,
+    pub h: f64,
+    pub turn: Option<f64>,
+}
+
+fn grid(path: &Path) -> Option<Grid> {
+    let j = ask(path, &["-show_stream_groups"]).ok()?.0;
+    j["stream_groups"].as_array()?.iter().enumerate().find_map(|(group, g)| {
+        let c = &g["components"][0];
+        let on = g["disposition"]["default"] == 1 && number(&c["nb_tiles"])? > 1.0;
+        on.then_some(Grid { group, w: number(&c["width"])?, h: number(&c["height"])?, turn: turned(g) })
+    })
+}
+
+/// which way is up, in degrees
+pub(super) fn turned(v: &Value) -> Option<f64> {
+    v["side_data_list"].as_array()?.iter().find_map(|d| number(&d["rotation"]))
+}
+
+/// one picture in the clothes of a video
+pub(super) fn is_heif(j: &Value) -> bool {
+    let brand = j["format"]["tags"]["major_brand"].as_str().unwrap_or("");
+    ["avif", "heic", "heix", "heim", "heis", "mif1"].contains(&brand)
+}
+
+type Seen = HashMap<PathBuf, (Option<SystemTime>, Inside)>;
 static SEEN: LazyLock<Mutex<Seen>> = LazyLock::new(Default::default);
 
 fn changed(path: &Path) -> Option<SystemTime> {
@@ -29,7 +61,7 @@ fn changed(path: &Path) -> Option<SystemTime> {
 }
 
 /// asks ffprobe when the file was not looked at yet, so not for the ui thread
-pub fn timing(path: &Path) -> Timing {
+pub fn inside(path: &Path) -> Inside {
     let now = changed(path);
     if let Some(t) = SEEN.lock().unwrap().get(path).filter(|t| t.0 == now) {
         return t.1;
@@ -38,11 +70,12 @@ pub fn timing(path: &Path) -> Timing {
     note(path, &j)
 }
 
-pub(super) fn note(path: &Path, j: &Value) -> Timing {
+pub(super) fn note(path: &Path, j: &Value) -> Inside {
     let start = number(&j["format"]["start_time"]).unwrap_or(0.0);
     let v = j["streams"].as_array().and_then(|s| s.iter().find(|s| is_video(s)));
-    let mut t = Timing { start, video: start, early: 0.0, hlg: false };
+    let mut t = Inside { start, video: start, early: 0.0, hlg: false, grid: None };
     if let Some(v) = v {
+        t.grid = if is_heif(j) { grid(path) } else { None };
         t.hlg = v["color_transfer"] == "arib-std-b67";
         let fps = ratio(&v["avg_frame_rate"]).or(ratio(&v["r_frame_rate"])).unwrap_or(30.0);
         let first = number(&v["start_time"]).unwrap_or(start);
@@ -87,16 +120,44 @@ pub(super) fn packets(path: &Path, more: &[&str]) -> Vec<(f64, f64, bool)> {
     vec![]
 }
 
+/// `output()` for a program that may hang: it is stopped after `most`, what it said until then counts
+fn within(mut c: Command, most: Duration) -> std::io::Result<Output> {
+    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let (mut out, mut err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let guard = std::thread::spawn(move || {
+        if wait.recv_timeout(most) == Err(RecvTimeoutError::Timeout) {
+            let _ = child.kill();
+        }
+        child.wait()
+    });
+    let words = std::thread::spawn(move || {
+        let mut s = vec![];
+        let _ = err.read_to_end(&mut s);
+        s
+    });
+    let mut stdout = vec![];
+    let _ = out.read_to_end(&mut stdout);
+    let stderr = words.join().unwrap_or_default();
+    drop(done);
+    Ok(Output { status: guard.join().unwrap()?, stdout, stderr })
+}
+
+#[test]
+fn a_program_that_hangs_is_stopped() {
+    let start = std::time::Instant::now();
+    let mut c = ffmpeg();
+    c.args(["-re", "-f", "lavfi", "-i", "color=black:s=16x16:d=60", "-f", "rawvideo", "pipe:1"]);
+    assert!(!within(c, Duration::from_millis(1500)).unwrap().stdout.is_empty());
+    assert!(start.elapsed().as_secs() < 30);
+}
+
 /// what ffprobe finds, and what it complains about
 pub(super) fn ask(path: &Path, what: &[&str]) -> Result<(Value, String), String> {
     let mut c = tool("ffprobe");
     c.args(["-v", "error", "-of", "json"]).args(what);
     open(&mut c, path);
-    let out = c
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("could not start ffprobe, it should sit next to rustcut: {e}"))?;
+    let out = within(c, Duration::from_secs(60)).map_err(|e| format!("could not start ffprobe, it should sit next to rustcut: {e}"))?;
     Ok((serde_json::from_slice(&out.stdout).unwrap_or_default(), String::from_utf8_lossy(&out.stderr).into_owned()))
 }
 

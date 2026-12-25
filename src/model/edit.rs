@@ -125,6 +125,9 @@ impl Project {
         right.trans = None;
         right.fade_in = 0;
         right.anim_in = None;
+        if right.seed == 0 {
+            right.seed = id;
+        }
         if let Some(m) = right.anim_loop.as_mut().filter(|m| m.seed == 0) {
             m.seed = id; // or a random loop would jump at the cut
         }
@@ -210,6 +213,7 @@ impl Project {
         let c = &mut self.tracks[t].clips[i];
         let group = *c.group.get_or_insert(new);
         let mut a = c.clone();
+        a.marks.clear();
         a.group = Some(group);
         a.muted = false;
         let mut parts = parts;
@@ -218,6 +222,7 @@ impl Project {
             a.trans = None;
             (a.anim_in, a.anim_out, a.anim_loop) = (None, None, None);
             a.params.retain(|p, _| Param::SOUND.contains(p));
+            (a.effects, a.blend) = (vec![], Blend::Normal);
         } else if let [(sound, side), rest @ ..] = parts {
             // the clip itself becomes the first part
             let c = &mut self.tracks[t].clips[i];
@@ -239,11 +244,22 @@ impl Project {
         }
         let k = at - c.start;
         c.src_in += self.fps.secs(if c.reverse { c.len - 1 - k } else { k }) * c.speed;
+        let still = c.clone();
         for p in c.params.values_mut() {
             *p = Anim { v: p.at(k as f64), ..Default::default() };
         }
+        for s in c.effects.iter().flat_map(|e| e.slots()).flat_map(|s| s.parts()).collect::<Vec<_>>() {
+            if still.anim_at(s).is_some()
+                && let Some(a) = c.anim_mut(s)
+            {
+                *a = Anim { v: still.get(s, k as f64), ..Default::default() };
+            }
+        }
+        c.done += k;
+        c.seed = if c.seed == 0 { c.id } else { c.seed };
         (c.freeze, c.start, c.len, c.trans, c.fade_in, c.fade_out) = (true, at, len, None, 0, 0);
         (c.anim_in, c.anim_out) = (None, None);
+        c.marks.clear();
         if let Some(m) = &mut c.anim_loop {
             m.done += k;
             m.seed = if m.seed == 0 { c.id } else { m.seed };

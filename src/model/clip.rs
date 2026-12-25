@@ -50,6 +50,19 @@ pub struct Clip {
     pub anim_out: Option<Motion>,
     #[serde(default)]
     pub anim_loop: Option<Motion>,
+    /// what happens to the picture before it is placed, in this order
+    #[serde(default)]
+    pub effects: Vec<VisualEffect>,
+    #[serde(default)]
+    pub blend: Blend,
+    /// Frames cut off the front so far and what random things come from, 0 takes the id of the clip.
+    /// Effects that move on their own go on over a cut with these two.
+    #[serde(default)]
+    pub done: i64,
+    #[serde(default)]
+    pub seed: Id,
+    #[serde(default)]
+    pub marks: Vec<Marker>,
 }
 
 impl Clip {
@@ -77,19 +90,15 @@ impl Clip {
             anim_in: None,
             anim_out: None,
             anim_loop: None,
+            effects: vec![],
+            blend: Blend::Normal,
+            done: 0,
+            seed: 0,
+            marks: vec![],
         }
     }
     pub fn end(&self) -> i64 {
         self.start + self.len
-    }
-    pub fn get(&self, p: Param, t: f64) -> f32 {
-        let i = p.info();
-        let v = self.params.get(&p).map_or(i.default, |a| a.at(t));
-        match p {
-            Param::X | Param::Y | Param::Scale | Param::Rotation => v,
-            // curves that overshoot must not turn a sound around or crop less than nothing
-            _ => v.clamp(i.min, i.max),
-        }
     }
     /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too.
     pub fn flip(&mut self, over: bool) {
@@ -99,9 +108,6 @@ impl Clip {
         let (was_a, was_b) = (self.params.remove(&a), self.params.remove(&b));
         self.params.extend(was_a.map(|v| (b, v)));
         self.params.extend(was_b.map(|v| (a, v)));
-    }
-    pub fn anim(&mut self, p: Param) -> &mut Anim {
-        self.params.entry(p).or_insert_with(|| Anim { v: p.info().default, ..Default::default() })
     }
     /// 0..1 from the fades at both ends
     pub fn fade(&self, t: f64) -> f32 {
@@ -127,11 +133,9 @@ impl Clip {
         if !self.reverse && !self.freeze {
             self.src_in = (self.src_in + fps.secs(d) * self.speed).max(0.0);
         }
-        for a in self.params.values_mut() {
-            for k in &mut a.keys {
-                k.t -= d;
-            }
-        }
+        self.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
+        self.marks.iter_mut().for_each(|m| m.t -= d);
+        self.done += d;
         if let Some(m) = &mut self.anim_loop {
             m.done += d;
         }
@@ -140,9 +144,12 @@ impl Clip {
     pub(super) fn stretch(&mut self, len: i64) {
         let r = len.max(1) as f64 / self.len as f64;
         self.len = len.max(1);
-        for a in self.params.values_mut() {
+        for a in self.anims_mut() {
             a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
             a.keys.dedup_by_key(|k| k.t);
+        }
+        for m in &mut self.marks {
+            (m.t, m.len) = ((m.t as f64 * r).round() as i64, (m.len as f64 * r).round() as i64);
         }
     }
     pub(super) fn set_tail(&mut self, len: i64, fps: Fps) {

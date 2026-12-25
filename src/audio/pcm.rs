@@ -1,4 +1,4 @@
-use crate::media::{cache_dir, ffmpeg, input, timing};
+use crate::media::{cache_dir, ffmpeg, input, inside};
 use crate::model::*;
 use memmap2::Mmap;
 use std::path::Path;
@@ -48,7 +48,7 @@ pub fn decode(path: &Path, sound: u8, mono: bool, speed: f64, tape: bool) -> Res
     }
     let part = file.with_extension(format!("{}.part", std::process::id()));
     // the clock of the file and not the one of this sound, which may start later than the picture
-    let mut af = format!("asetpts=PTS-({:.6})/TB,aresample=48000:async=1:first_pts=0", timing(path).start);
+    let mut af = format!("asetpts=PTS-({:.6})/TB,aresample=48000:async=1:first_pts=0", inside(path).start);
     if mono {
         // ffmpeg would make it 3 dB quieter on its way to two speakers
         af += ",pan=stereo|c0=c0|c1=c0";

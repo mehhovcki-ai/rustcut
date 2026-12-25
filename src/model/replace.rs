@@ -1,0 +1,58 @@
+use crate::model::*;
+use std::collections::BTreeSet;
+
+impl Project {
+    /// Show another file in these clips. Place, length, effects, keyframes, animations and transitions stay.
+    /// `same_part` keeps the moment they start at, for a better version of the same footage, otherwise the file is
+    /// shown from its beginning. Sound that belongs to a clip changes along when the new file has some, and stays
+    /// when not. Returns the clips that became shorter because the file is.
+    pub fn replace(&mut self, ids: &BTreeSet<Id>, media: Id, same_part: bool) -> Result<BTreeSet<Id>, String> {
+        let m = self.media(media).ok_or("this file is not in the project")?.clone();
+        // separated sound of the same file goes along with its picture
+        let mut all = ids.clone();
+        for c in ids.iter().filter_map(|id| self.clip(*id)).filter(|c| c.group.is_some()) {
+            let sound = |o: &&Clip| o.group == c.group && o.kind == c.kind;
+            all.extend(self.tracks.iter().filter(|t| t.kind == TrackKind::Audio).flat_map(|t| &t.clips).filter(sound).map(|c| c.id));
+        }
+        let (fps, mut shorter, mut done, mut why) = (self.fps, BTreeSet::new(), 0, "this clip is locked");
+        for id in all {
+            let Some((t, i)) = self.edit(id) else { continue };
+            let picture = self.tracks[t].kind == TrackKind::Video;
+            let c = &mut self.tracks[t].clips[i];
+            if !matches!(c.kind, Kind::Media(_)) {
+                why = "a text has no file to replace";
+                continue;
+            }
+            if if picture { !m.video } else { !m.audio } {
+                why = if picture { "a sound can not take the place of a picture" } else { "the new file has no sound" };
+                continue;
+            }
+            c.kind = Kind::Media(media);
+            done += 1;
+            if c.sound as usize >= m.sounds.len() {
+                (c.sound, c.side) = (0, Channel::Both);
+            }
+            if m.still {
+                (c.src_in, c.speed, c.reverse, c.freeze) = (0.0, 1.0, false, false);
+                continue;
+            }
+            let need = if c.freeze { fps.secs(1) } else { fps.secs(c.len) * c.speed };
+            c.src_in = if same_part { c.src_in.min(m.dur - need).max(0.0) } else { 0.0 };
+            let fits = ((m.dur - c.src_in) / c.speed * fps.f64() + 0.01).floor() as i64;
+            if !c.freeze && fits < c.len {
+                c.len = fits.max(1);
+                c.fade_in = c.fade_in.min(c.len);
+                c.fade_out = c.fade_out.min(c.len - c.fade_in);
+                if let Some(t) = &mut c.trans {
+                    t.len = t.len.min(c.len);
+                }
+                shorter.insert(id);
+            }
+        }
+        if done == 0 { Err(why.into()) } else { Ok(shorter) }
+    }
+
+    pub fn users(&self, media: Id) -> BTreeSet<Id> {
+        self.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media)).map(|c| c.id).collect()
+    }
+}

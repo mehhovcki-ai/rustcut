@@ -110,13 +110,15 @@ impl Project {
                 for m in c.motions() {
                     (m.len, m.done) = (f(m.len).max(1), f(m.done));
                 }
-                for a in c.params.values_mut() {
+                c.done = f(c.done);
+                c.marks.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
+                for a in c.anims_mut() {
                     a.keys.iter_mut().for_each(|k| k.t = f(k.t));
                     a.keys.dedup_by_key(|k| k.t);
                 }
             }
         }
-        self.markers.iter_mut().for_each(|m| m.t = f(m.t));
+        self.markers.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
         self.range = self.range.map(|(a, b)| (f(a), f(b)));
         self.fps = fps;
     }

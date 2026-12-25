@@ -1,0 +1,221 @@
+//! Random edits with random numbers, and what has to be true after each of them. The test is short, for a longer
+//! run: FUZZ_SECS=60 cargo test random_edits -- --nocapture. A failure prints its seed, FUZZ_SEED repeats it.
+use super::*;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+pub struct Dice(u64);
+
+impl Dice {
+    pub fn new(seed: u64) -> Dice {
+        Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+    /// 0 to `n`, which is not included
+    pub fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as usize % n.max(1)
+    }
+    pub fn yes(&mut self) -> bool {
+        self.below(2) == 0
+    }
+    pub fn pick<T: Clone>(&mut self, all: &[T]) -> Option<T> {
+        all.get(self.below(all.len())).cloned()
+    }
+    /// mostly close to the project, now and then far out
+    pub fn frame(&mut self, end: i64) -> i64 {
+        match self.below(12) {
+            0 => -(self.below(100_000) as i64),
+            1 => self.below(1_000_000) as i64,
+            2 => 0,
+            _ => self.below(end as usize + 60) as i64,
+        }
+    }
+    fn small(&mut self) -> i64 {
+        self.below(200) as i64 - 100
+    }
+}
+
+pub fn start() -> Project {
+    let mut p = Project::default();
+    let tracks = |n: usize| (0..n).map(|i| Sound { name: format!("{i}"), channels: 2 }).collect::<Vec<_>>();
+    for (dur, video, still, sounds) in
+        [(10.0, true, false, 1), (0.21, true, false, 0), (3.337, true, false, 3), (0.0, true, true, 0), (61.7, false, false, 1)]
+    {
+        let id = p.id();
+        let name = format!("{dur}");
+        p.media.push(Media {
+            id,
+            name,
+            dur,
+            w: 64,
+            h: 36,
+            fps: 30.0,
+            video,
+            still,
+            audio: sounds > 0,
+            sounds: tracks(sounds),
+            ..Default::default()
+        });
+    }
+    p
+}
+
+/// one random edit, its name is for the message when it goes wrong
+fn step(p: &mut Project, d: &mut Dice) -> String {
+    let clips: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+    let media: Vec<Id> = p.media.iter().map(|m| m.id).collect();
+    let end = p.duration();
+    let (at, m) = (d.frame(end), d.pick(&media).unwrap());
+    let id = d.pick(&clips).unwrap_or(0);
+    let some: BTreeSet<Id> = (0..d.below(4)).filter_map(|_| d.pick(&clips)).chain([id]).collect();
+    let kind = if d.yes() { TrackKind::Video } else { TrackKind::Audio };
+    let ripple = d.yes();
+    let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
+    let edge = if d.yes() { near } else { at };
+    let what = d.below(34);
+    let few = d.small();
+    let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
+    let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
+    match what {
+        0 => p.trim_start(id, edge, ripple),
+        1 => p.trim_end(id, edge, ripple),
+        2 => p.roll(id, edge),
+        3 => p.slip(id, few),
+        4 => p.slide(id, few),
+        5 | 6 => _ = p.split(id, near),
+        7 => p.set_speed(id, speed),
+        8 => p.stretch(id, d.yes(), edge, ripple),
+        9 => p.detach_audio(id),
+        10 => p.separate_sounds(id),
+        11 => p.separate_sides(id),
+        12 => _ = p.freeze(id, near, 1 + d.below(90) as i64),
+        13 => p.delete(&some, ripple),
+        14..=16 => p.move_clips(&p.with_groups(&some), if d.yes() { few } else { at - near }, kind, d.below(5) as i32 - 2),
+        17 | 18 => {
+            if let Some((kind, c)) = p.clip_from(m, at.max(0)) {
+                match (d.below(3), free.filter(|&t| p.tracks[t].kind == kind)) {
+                    (0, Some(t)) => p.insert(t, c),
+                    (1, Some(t)) => p.overwrite(t, c),
+                    _ => p.place(kind, c),
+                }
+            }
+        }
+        19 => {
+            let id = p.id();
+            p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), at.max(0), 1 + d.below(200) as i64));
+        }
+        20..=22 => {
+            let secs = |d: &mut Dice| d.yes().then(|| d.below(1200) as f64 / 100.0);
+            let marks = (secs(d), secs(d));
+            let take = [Take::Both, Take::Picture, Take::Sound][d.below(3)];
+            let how = [Put::Insert, Put::Overwrite, Put::End][d.below(3)];
+            p.put(m, marks, take, how, at.max(0));
+        }
+        23 => p.set_fps(Fps::usual()[d.below(11)]),
+        24 => _ = p.replace(&some, m, d.yes()),
+        25 => p.range = Some((at.max(0), at.max(0) + 1 + d.below(500) as i64)),
+        26 => p.magnetic = !p.magnetic,
+        27 => p.linked = !p.linked,
+        28 => {
+            let t = d.below(p.tracks.len());
+            p.tracks[t].lock = !p.tracks[t].lock && d.yes();
+        }
+        29 => {
+            let g = d.yes().then(|| p.id());
+            some.iter().for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| c.group = g));
+        }
+        30 => {
+            let m = Marker { t: at.max(0), len: d.below(50) as i64, ..Default::default() };
+            if let Some(c) = p.clip_mut(id) { c.marks.push(m) } else { p.markers.push(m) }
+        }
+        _ => {
+            if let Some(c) = p.clip_mut(id) {
+                match d.below(6) {
+                    0 => c.reverse = !c.reverse,
+                    1 => c.flip(d.yes()),
+                    2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
+                    3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
+                    4 => c.anim_loop = Some(Motion::new(MotionKind::LOOP[d.below(MotionKind::LOOP.len())], Fps { num: 30, den: 1 })),
+                    _ => {
+                        let all = [Param::X, Param::Scale, Param::Rotation, Param::CropL, Param::Opacity, Param::Volume];
+                        let (k, v) = (d.pick(&all).unwrap(), d.below(400) as f32 / 100.0 - 1.0);
+                        c.anim(k).key(d.below(300) as i64, v);
+                    }
+                }
+            }
+        }
+    }
+    format!("{what}: clip {id} of {some:?}, frame {at}, edge {edge}, by {few}, file {m}, speed {speed}, ripple {ripple}, {kind:?}")
+}
+
+/// what has to be true of every project
+pub fn sound(p: &Project) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for (t, track) in p.tracks.iter().enumerate() {
+        for (i, c) in track.clips.iter().enumerate() {
+            let here = format!("track {t} clip {i} ({}): {}..{}", c.id, c.start, c.end());
+            if !seen.insert(c.id) {
+                return Err(format!("{here}: its id is used twice"));
+            }
+            if c.start < 0 || c.len < 1 {
+                return Err(here);
+            }
+            if i > 0 && track.clips[i - 1].end() > c.start {
+                return Err(format!("{here} is over the one before, which ends at {}", track.clips[i - 1].end()));
+            }
+            let Some(m) = p.media_of(c) else { continue };
+            if (track.kind == TrackKind::Video && !m.video) || (track.kind == TrackKind::Audio && !m.audio) {
+                return Err(format!("{here}: a file of the wrong kind"));
+            }
+            // a cut can land between two source frames, so one frame of room
+            let last = c.src_in + p.fps.secs(c.len - 1) * c.speed;
+            if !m.still && !c.freeze && c.len > 1 && last > m.dur + p.fps.secs(1) * c.speed + 0.001 {
+                return Err(format!("{here}: shows {:.3} to {last:.3} of {:.3} s at {}x", c.src_in, m.dur, c.speed));
+            }
+        }
+    }
+    let main = p.of_kind(TrackKind::Video).first().map(|&t| &p.tracks[t]).filter(|t| p.magnetic && !t.lock);
+    if main.is_some_and(|t| t.clips.first().is_some_and(|c| c.start != 0) || t.clips.windows(2).any(|w| w[0].end() != w[1].start)) {
+        return Err("a gap in the magnetic track".into());
+    }
+    let text = serde_json::to_string(p).unwrap();
+    let mut back: Project = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if back != *p {
+        return Err("comes back different from its file".into());
+    }
+    back.check().map_err(|e| format!("can not be opened again: it {e}"))?;
+    Ok(())
+}
+
+#[test]
+fn random_edits_leave_a_sound_project() {
+    let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    let time = Duration::from_secs(number("FUZZ_SECS").unwrap_or(2));
+    let (begin, only) = (Instant::now(), number("FUZZ_SEED"));
+    let mut seed = only.unwrap_or(1);
+    let mut edits = 0;
+    while begin.elapsed() < time {
+        let (mut d, mut p) = (Dice::new(seed), start());
+        for n in 0..120 {
+            let before = p.clone();
+            let what = step(&mut p, &mut d);
+            // what the editor does after every change
+            p.pack_main();
+            p.follow_main(&before);
+            if let Err(e) = sound(&p) {
+                panic!("seed {seed}, edit {n}, {what}\n{e}");
+            }
+            edits += 1;
+            if p.duration() > 5_000_000 {
+                break;
+            }
+        }
+        if only.is_some() {
+            break;
+        }
+        seed += 1;
+    }
+    println!("{edits} edits, {} projects", seed - 1);
+}

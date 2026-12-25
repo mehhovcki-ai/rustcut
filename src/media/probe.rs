@@ -14,7 +14,7 @@ pub fn probe(path: &Path) -> Result<Media, String> {
     if let Some(why) = refused(path, format, &said, &streams) {
         return Err(format!("{name}: {why}"));
     }
-    note(path, &j);
+    let known = note(path, &j);
     let mut m = Media { path: path.to_path_buf(), name, dur: num(&j["format"]["duration"]).unwrap_or(0.0), ..Default::default() };
     for s in streams.iter().filter(|s| s["codec_type"] == "audio").take(64) {
         let tag = |k: &str| s["tags"][k].as_str().map(str::trim).filter(|t| !t.is_empty());
@@ -28,13 +28,10 @@ pub fn probe(path: &Path) -> Result<Media, String> {
     if let Some(v) = video {
         let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
         m.video = true;
-        let brand = j["format"]["tags"]["major_brand"].as_str().unwrap_or("");
-        let heif = ["avif", "heic", "heix", "heim", "heis", "mif1"].contains(&brand);
-        m.still = format == "image2" || format.ends_with("_pipe") || heif;
+        m.still = format == "image2" || format.ends_with("_pipe") || is_heif(&j);
         m.vcodec = text("codec_name");
         let (w, h) = (num(&v["width"]).unwrap_or(0.0), num(&v["height"]).unwrap_or(0.0));
         let w = w * ratio(&v["sample_aspect_ratio"]).unwrap_or(1.0);
-        let turned = |v: &serde_json::Value| v["side_data_list"].as_array().and_then(|l| l.iter().find_map(|d| num(&d["rotation"])));
         let mut turn = turned(v);
         let (mut w, mut h) = (w, h);
         if m.still && turn.is_none() {
@@ -42,14 +39,8 @@ pub fn probe(path: &Path) -> Result<Media, String> {
             let frame = ask(path, &["-select_streams", "V:0", "-show_frames", "-read_intervals", "%+#1"])?.0;
             turn = turned(&frame["frames"][0]);
         }
-        if heif && let Ok((g, _)) = ask(path, &["-show_stream_groups"]) {
-            // phones cut pictures into tiles, every one a stream
-            let grid = g["stream_groups"].as_array().and_then(|g| g.iter().find(|g| num(&g["components"][0]["nb_tiles"]) > Some(1.0)));
-            if let Some(g) = grid {
-                let c = &g["components"][0];
-                (w, h) = (num(&c["width"]).unwrap_or(w), num(&c["height"]).unwrap_or(h));
-                turn = turned(g).or(turned(c)).or(turn);
-            }
+        if let Some(g) = known.grid {
+            (w, h, turn) = (g.w, g.h, g.turn);
         }
         let turn = turn.unwrap_or(0.0);
         let (w, h) = if (turn.abs() % 180.0 - 90.0).abs() < 1.0 { (h, w) } else { (w, h) };
@@ -113,9 +104,14 @@ fn refused(path: &Path, format: &str, said: &str, streams: &[serde_json::Value])
         "SVG drawings can not be opened. Save it as PNG first, as large as you need it"
     } else if ["tty", "hls", "concat", "dash", "imf"].contains(&format) {
         "this is a text file, not a video, sound or picture"
-    } else if &head[4..8] == b"ftyp" && [b"heic", b"heix", b"mif1", b"avif", b"miaf"].contains(&head[8..].try_into().unwrap()) && one.filter(sized).is_none() {
+    } else if &head[4..8] == b"ftyp"
+        && [b"heic", b"heix", b"mif1", b"avif", b"miaf"].contains(&head[8..].try_into().unwrap())
+        && one.filter(sized).is_none()
+    {
         "this kind of HEIC or AVIF picture needs a newer ffmpeg"
-    } else if said.contains("moov atom not found") && [b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"].contains(&head[4..8].try_into().unwrap()) {
+    } else if said.contains("moov atom not found")
+        && [b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"].contains(&head[4..8].try_into().unwrap())
+    {
         "this recording was cut off before it was finished, so it can not be read"
     } else if let Some(v) = one.filter(|v| v["codec_name"].as_str().is_none_or(|c| c == "unknown")) {
         return Some(format!("it was made with {}, which can not be read", v["codec_tag_string"].as_str().unwrap_or("something unknown")));

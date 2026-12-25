@@ -206,7 +206,10 @@ impl Project {
     /// closest snap target for any of `edges`: (how far to move, where the line goes)
     pub fn snap(&self, edges: &[i64], skip: &BTreeSet<Id>, playhead: Option<i64>, reach: i64) -> Option<(i64, i64)> {
         let clips = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| [c.start, c.end()]);
-        let points = clips.chain(self.markers.iter().map(|m| m.t)).chain(playhead).chain([0]);
+        // of clips that are being moved the marks go along
+        let marks =
+            self.marks().into_iter().filter(|m| matches!(m.1, Mark::Clip(id, _) if !skip.contains(&id))).map(|m| m.0).collect::<Vec<_>>();
+        let points = clips.chain(self.markers.iter().flat_map(|m| [m.t, m.t + m.len])).chain(marks).chain(playhead).chain([0]);
         points.flat_map(|p| edges.iter().map(move |e| (p - e, p))).filter(|(d, _)| d.abs() <= reach).min_by_key(|(d, _)| d.abs())
     }
 
