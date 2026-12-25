@@ -1,25 +1,95 @@
 use crate::media::Spec;
 use crate::model::*;
-use eframe::wgpu;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct Uniform {
+pub struct Uniform {
     pub ax: [f32; 4],
     pub origin: [f32; 4],
     pub crop: [f32; 4],
     pub window: [f32; 4],
     pub more: [f32; 4],
     pub texel: [f32; 4],
+    pub depth: [f32; 4],
+    pub mask: [f32; 4],
+    pub iris: [f32; 4],
+    pub fx: [f32; 4],
+    pub blur: [f32; 4],
+    pub fill: [f32; 4],
+}
+
+impl Uniform {
+    /// scale on the canvas, then move by pixels
+    pub fn shift(&mut self, k: f32, by: [f32; 2]) {
+        let [du, dv, d, _] = self.depth;
+        let [ux, uy, vx, vy] = self.ax;
+        self.ax = [ux * k + by[0] * du, uy * k + by[1] * du, vx * k + by[0] * dv, vy * k + by[1] * dv];
+        self.origin[0] = self.origin[0] * k + by[0] * d;
+        self.origin[1] = self.origin[1] * k + by[1] * d;
+    }
+
+    /// canvas pixel of a point of the picture
+    pub fn at(&self, u: f32, v: f32) -> [f32; 2] {
+        let d = self.depth[0] * u + self.depth[1] * v + self.depth[2];
+        [0, 1].map(|i| (self.origin[i] + u * self.ax[i] + v * self.ax[i + 2]) / d)
+    }
+
+    /// how visible the mask and the round opening leave a point, the same as in the shader
+    pub fn open(&self, u: f32, v: f32) -> f32 {
+        let px = [self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3])];
+        let [l, t, r, b] = self.mask;
+        let straight = ((u - l).min(r - u) * px[0]).min((v - t).min(b - v) * px[1]);
+        let ring = self.iris[2] - ((u - self.iris[0]) * px[0]).hypot((v - self.iris[1]) * px[1]);
+        Ease::InOut.at(straight.min(ring) / self.iris[3] + 0.5)
+    }
+
+    /// corners of the visible part in canvas pixels
+    pub fn corners(&self) -> [[f32; 2]; 4] {
+        let [l, t, r, b] = self.crop;
+        [self.at(l, t), self.at(r, t), self.at(r, b), self.at(l, b)]
+    }
+}
+
+/// a flat transform with perspective, rows first
+type Mat = [[f32; 3]; 3];
+
+const ONE: Mat = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// `b` first, then `a`
+fn mul(a: Mat, b: Mat) -> Mat {
+    [0, 1, 2].map(|r| [0, 1, 2].map(|c| (0..3).map(|i| a[r][i] * b[i][c]).sum()))
+}
+
+fn moved(x: f32, y: f32) -> Mat {
+    [[1.0, 0.0, x], [0.0, 1.0, y], [0.0, 0.0, 1.0]]
+}
+
+fn turned(degrees: f32) -> Mat {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    [[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]]
+}
+
+/// scale, tilt and turn of a pose around the point `at`. `size` is the longer side, it sets how strong the perspective is.
+fn bend(p: &Pose, at: [f32; 2], size: f32) -> Mat {
+    let mut m = [[p.scale[0], 0.0, 0.0], [0.0, p.scale[1], 0.0], [0.0, 0.0, 1.0]];
+    let far = 1.6 * size;
+    for (axis, angle) in p.tilt.iter().enumerate().filter(|a| *a.1 != 0.0) {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let mut t = ONE;
+        // seen exactly from the side there is nothing left to draw
+        t[axis][axis] = if cos.abs() < 0.001 { 0.001 } else { cos };
+        t[2][axis] = sin / far;
+        m = mul(t, m);
+    }
+    mul(moved(at[0], at[1]), mul(turned(p.turn), mul(m, moved(-at[0], -at[1]))))
 }
 
 /// corners of a layer on the canvas, as fractions of the canvas, for the handles in the preview
 pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> [[f32; 2]; 4] {
     let (w, h) = (p.w as f32, p.h as f32);
-    let u = place(c, (frame - c.start) as f64, natural, (w, h));
-    let at = |x: f32, y: f32| [(u.origin[0] + x * u.ax[0] + y * u.ax[2]) / w, (u.origin[1] + x * u.ax[1] + y * u.ax[3]) / h];
-    let [l, t, r, b] = u.crop;
-    [at(l, t), at(r, t), at(r, b), at(l, b)]
+    let t = (frame - c.start) as f64;
+    let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
+    place(c, t, &c.poses(t, tail, p.fps), natural, (w, h)).corners().map(|[x, y]| [x / w, y / h])
 }
 
 /// size of a picture at 100% scale: as big as fits on the canvas
@@ -28,25 +98,111 @@ pub fn fit(w: f32, h: f32, canvas: (f32, f32)) -> (f32, f32) {
     (w * s, h * s)
 }
 
-pub(super) fn place(c: &Clip, t: f64, natural: (f32, f32), canvas: (f32, f32)) -> Uniform {
+/// Where a clip ends up on the canvas: its own numbers first, the ready-made animations on top.
+pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32, f32)) -> Uniform {
     let g = |p| c.get(p, t);
     let scale = g(Param::Scale).max(0.0001);
     let (w, h) = (natural.0 * scale, natural.1 * scale);
-    let (sin, cos) = g(Param::Rotation).to_radians().sin_cos();
     let (px, py) = (g(Param::AnchorX) * 0.5, g(Param::AnchorY) * 0.5);
-    let ax = [cos * w, sin * w, -sin * h, cos * h];
+    let (u0, v0) = (0.5 + px, 0.5 + py);
+    let (l, t) = (g(Param::CropL), g(Param::CropT));
+    let crop = [l, t, (1.0 - g(Param::CropR)).max(l), (1.0 - g(Param::CropB)).max(t)];
+
     // the anchor stays where it is, the picture turns and scales around it
-    let cx = canvas.0 * (0.5 + g(Param::X)) + px * natural.0;
-    let cy = canvas.1 * (0.5 + g(Param::Y)) + py * natural.1;
-    let (u, v) = (0.5 + px, 0.5 + py);
-    let crop = [g(Param::CropL), g(Param::CropT), 1.0 - g(Param::CropR), 1.0 - g(Param::CropB)];
-    Uniform {
-        ax,
-        origin: [cx - u * ax[0] - v * ax[2], cy - u * ax[1] - v * ax[3], canvas.0, canvas.1],
-        crop: [crop[0], crop[1], crop[2].max(crop[0]), crop[3].max(crop[1])],
+    let own = mul(
+        moved(canvas.0 * (0.5 + g(Param::X)) + px * natural.0, canvas.1 * (0.5 + g(Param::Y)) + py * natural.1),
+        turned(g(Param::Rotation)),
+    );
+    // from uv to pixels around the anchor
+    let local = [[w, 0.0, -u0 * w], [0.0, h, -v0 * h], [0.0, 0.0, 1.0]];
+    let mut u = Uniform {
+        ax: [0.0; 4],
+        origin: [0.0, 0.0, canvas.0, canvas.1],
+        crop,
         window: [0.0, 0.0, canvas.0, canvas.1],
-        more: [g(Param::Opacity).clamp(0.0, 1.0), 0.0, c.flip_h as u8 as f32, c.flip_v as u8 as f32],
+        more: [g(Param::Opacity), 0.0, c.flip_h as u8 as f32, c.flip_v as u8 as f32],
         texel: [1.0; 4],
+        depth: [0.0, 0.0, 1.0, 0.0],
+        mask: [-9.0, -9.0, 9.0, 9.0],
+        iris: [0.5, 0.5, 1e9, 1.0],
+        fx: [0.0; 4],
+        blur: [0.0; 4],
+        fill: [0.0; 4],
+    };
+    u.put(mul(own, local));
+
+    let (cw, ch) = (crop[2] - crop[0], crop[3] - crop[1]);
+    let rest = u.corners();
+    let mut all = ONE;
+    let mut by = [0.0; 2];
+    for p in poses.iter().filter(|p| **p != Pose::REST) {
+        let at = p.pivot.map_or([0.0; 2], |[x, y]| [(crop[0] + x * cw - u0) * w, (crop[1] + y * ch - v0) * h]);
+        all = mul(bend(p, at, w.max(h)), all);
+        // how far it is from its place to just outside the canvas
+        let axis = (p.side.vec()[1] != 0.0) as usize;
+        let ends = rest.map(|c| c[axis]);
+        let (low, high) = (ends.iter().copied().fold(f32::MAX, f32::min), ends.iter().copied().fold(f32::MIN, f32::max));
+        let size = [canvas.0, canvas.1][axis];
+        let out = if p.side.vec()[axis] < 0.0 { -high.max(0.0) } else { (size - low).max(0.0) };
+        by[axis] += p.travel * out * 1.02;
+        by = [by[0] + p.shift[0] * canvas.0, by[1] + p.shift[1] * canvas.1];
+
+        u.more[0] *= p.alpha.clamp(0.0, 1.0);
+        let m = [p.mask[0] * cw + crop[0], p.mask[1] * ch + crop[1], p.mask[2] * cw + crop[0], p.mask[3] * ch + crop[1]];
+        u.mask = [u.mask[0].max(m[0]), u.mask[1].max(m[1]), u.mask[2].min(m[2]), u.mask[3].min(m[3])];
+        let reach = (cw * w).hypot(ch * h) / 2.0;
+        u.iris = [crop[0] + cw / 2.0, crop[1] + ch / 2.0, u.iris[2].min(p.iris * reach), u.iris[3].max(p.soft * reach)];
+        if p.iris >= 9.0 && p.soft > 0.0 {
+            // a straight edge is soft along its own side, not along the diagonal
+            u.iris[3] = p.soft * if p.mask[0] > -9.0 || p.mask[2] < 9.0 { cw * w } else { ch * h };
+        }
+        u.fx = [u.fx[0].max(p.block * canvas.1), u.fx[1] + p.slice * canvas.1, u.fx[2] + p.seed, 0.0];
+        let more = [p.blur[0], p.blur[1], p.split[0], p.split[1]];
+        u.blur = std::array::from_fn(|i| u.blur[i] + more[i] * canvas.1);
+    }
+    if all != ONE {
+        u.put(mul(own, mul(all, local)));
+    }
+    if by != [0.0; 2] {
+        u.shift(1.0, by);
+    }
+    u
+}
+
+impl Uniform {
+    /// `m` goes from uv to canvas pixels
+    fn put(&mut self, m: Mat) {
+        self.ax = [m[0][0], m[1][0], m[0][1], m[1][1]];
+        (self.origin[0], self.origin[1]) = (m[0][2], m[1][2]);
+        (self.depth[0], self.depth[1], self.depth[2]) = (m[2][0], m[2][1], m[2][2]);
+    }
+
+    /// The same layer showing only letter `n`, moved by its poses. `frame` is the size of the text picture, `font` that of its letters.
+    pub fn letter(&self, n: usize, part: [f32; 4], poses: &[Pose], frame: (f32, f32), font: f32) -> Uniform {
+        let mut u = *self;
+        // to pixels of the text picture and back
+        let mut all = ONE;
+        let at = [(part[0] + part[2]) / 2.0 * frame.0, (part[1] + part[3]) / 2.0 * frame.1];
+        for p in poses.iter().filter(|p| **p != Pose::REST) {
+            all = mul(moved(p.shift[0] * font, p.shift[1] * font), mul(bend(p, at, font), all));
+            u.more[0] *= p.alpha.clamp(0.0, 1.0);
+        }
+        let px = [[frame.0, 0.0, 0.0], [0.0, frame.1, 0.0], [0.0, 0.0, 1.0]];
+        let uv = [[1.0 / frame.0, 0.0, 0.0], [0.0, 1.0 / frame.1, 0.0], [0.0, 0.0, 1.0]];
+        if all != ONE {
+            let me = [[u.ax[0], u.ax[2], u.origin[0]], [u.ax[1], u.ax[3], u.origin[1]], [u.depth[0], u.depth[1], u.depth[2]]];
+            u.put(mul(me, mul(uv, mul(all, px))));
+        }
+        // two more pixels, the edge of the box must not show
+        let pad = [2.0 / frame.0, 2.0 / frame.1];
+        u.crop = [
+            u.crop[0].max(part[0] - pad[0]),
+            u.crop[1].max(part[1] - pad[1]),
+            u.crop[2].min(part[2] + pad[0]),
+            u.crop[3].min(part[3] + pad[1]),
+        ];
+        u.depth[3] = n as f32 + 1.0;
+        u
     }
 }
 

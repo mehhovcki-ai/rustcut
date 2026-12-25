@@ -1,0 +1,392 @@
+mod clips;
+mod drag;
+mod headers;
+mod icons;
+mod menu;
+mod overview;
+mod ruler;
+
+use crate::model::*;
+use crate::ui::{Action, Editor, keys, theme};
+use drag::Drag;
+use eframe::egui::{self, Pos2, Rect, Response, Sense, Stroke, pos2, vec2};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// width of the track headers, in a normal and in a narrow panel
+const HEAD: [f32; 2] = [88.0, 34.0];
+/// strip with the whole project, left out when the panel is low
+const STRIP: f32 = 22.0;
+const RULER: f32 = 26.0;
+/// room above and below the tracks, a clip dropped there gets a new track
+const SPACE: f32 = 30.0;
+/// between the video and the audio tracks
+const GAP: f32 = 6.0;
+/// how much taller the main track is than its height says
+const MAIN: f32 = 20.0;
+/// frames per second go up to 240 and projects run for hours
+const ZOOM: std::ops::RangeInclusive<f32> = 0.002..=60.0;
+
+/// what the timeline remembers between frames
+#[derive(Clone, Default)]
+struct View {
+    /// vertical scroll in points
+    y: f32,
+    /// the playhead one frame ago, to notice when it leaves the screen
+    head: i64,
+    rate: f64,
+    /// zoom one frame ago
+    scale: f32,
+    drag: Option<Drag>,
+    /// where the snap line goes
+    snap: Option<i64>,
+    /// clip under the mouse
+    hover: Option<Id>,
+    /// clip the right click menu was opened on, and the keyframe
+    menu: Option<Id>,
+    menu_key: Option<i64>,
+    rename: Option<(usize, String)>,
+    /// marker that is being edited, where, and whether its name still has to take the keyboard
+    marker: Option<(usize, Pos2, bool)>,
+    /// clip and frame where the blade would cut
+    cut: Option<(Id, i64)>,
+    /// value that is being dragged, shown next to the mouse
+    note: Option<String>,
+    /// moving the mouse over clips shows their frames in the player
+    skim: bool,
+    /// `ed.p` holds something from the library that was not let go yet
+    dropping: bool,
+    missing: Arc<Mutex<BTreeSet<PathBuf>>>,
+    checked: Option<Instant>,
+}
+
+/// where frames and tracks are on the screen
+#[derive(Clone, Copy)]
+struct Lanes {
+    rect: Rect,
+    scale: f32,
+    scroll: f64,
+    /// Upper edge of the main track. Everything else is stacked up and down from here, so new tracks
+    /// never push away what is under the mouse.
+    main: f32,
+}
+
+impl Lanes {
+    fn new(ed: &Editor, v: &View, rect: Rect) -> Lanes {
+        Lanes { rect, scale: ed.scale, scroll: ed.scroll, main: rect.center().y - (56.0 + MAIN) / 2.0 - v.y }
+    }
+    fn x(&self, frame: i64) -> f32 {
+        self.rect.left() + ((frame as f64 - self.scroll) * self.scale as f64) as f32
+    }
+    fn frame(&self, x: f32) -> f64 {
+        self.scroll + ((x - self.rect.left()) / self.scale) as f64
+    }
+    /// All tracks from top to bottom: the last video track first, the main track, then the audio tracks.
+    fn rows(&self, p: &Project) -> Vec<Row> {
+        let mut out = Vec::with_capacity(p.tracks.len());
+        let mut top = self.main;
+        let video = p.of_kind(TrackKind::Video);
+        for &t in video.iter().skip(1) {
+            out.push(Row { t, top: top - p.tracks[t].height, bottom: top });
+            top -= p.tracks[t].height;
+        }
+        out.reverse();
+        let mut y = self.main;
+        if let Some(&t) = video.first() {
+            out.push(Row { t, top: y, bottom: y + p.tracks[t].height + MAIN });
+            y += p.tracks[t].height + MAIN;
+        }
+        y += GAP;
+        for t in p.of_kind(TrackKind::Audio) {
+            out.push(Row { t, top: y, bottom: y + p.tracks[t].height });
+            y += p.tracks[t].height;
+        }
+        out
+    }
+}
+
+/// one track on the screen
+struct Row {
+    t: usize,
+    top: f32,
+    bottom: f32,
+}
+
+/// "01:02:03:04", hours, minutes, seconds, frames
+fn timecode(frame: i64, fps: Fps) -> String {
+    let n = (fps.f64().round() as i64).max(1);
+    let s = frame / n;
+    format!("{:02}:{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60, frame % n)
+}
+
+/// Tracks, clips, ruler and playhead.
+pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| inside(ed, ui));
+}
+
+fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
+    let id = egui::Id::unique("timeline");
+    let mut v = ui.data_mut(|d| d.remove_temp::<View>(id)).unwrap_or_default();
+    toolbar(ed, ui);
+
+    let all = ui.available_rect_before_wrap();
+    ui.allocate_rect(all, Sense::hover());
+    let strip = if all.height() > 220.0 { STRIP } else { 0.0 };
+    let corner = pos2(all.left() + HEAD[(all.width() < 420.0) as usize], all.top() + strip + RULER);
+    let rect = Rect::from_min_max(corner, all.max);
+    let above = Rect::from_min_max(pos2(corner.x, all.top() + strip), pos2(all.right(), corner.y));
+    let whole = Rect::from_min_max(pos2(corner.x, all.top()), pos2(all.right(), all.top() + (strip - 3.0).max(0.0)));
+    let heads = Rect::from_min_max(pos2(all.left(), corner.y), pos2(corner.x, all.bottom()));
+    let sense = Sense::CLICK | Sense::DRAG;
+    let bar = ui.interact(above, id.with("ruler"), sense);
+    let area = ui.interact(rect, id.with("lanes"), sense);
+    let strip = ui.interact(whole, id.with("strip"), sense);
+
+    navigate(ed, &mut v, ui, all, rect);
+    let l = Lanes::new(ed, &v, rect);
+    v.note = None;
+    overview::input(ed, &mut v, &l, ui, &strip);
+    let bar = ruler::input(ed, &mut v, &l, ui, bar);
+    drag::begin(ed, &mut v, &l, ui, &area);
+    drag::from_library(ed, &mut v, &l, ui, &area);
+    drag::update(ed, &mut v, &l, ui);
+    area.context_menu(|ui| menu::show(ed, &mut v, ui));
+    skim(ed, &v, &l, &area);
+    keep_head_visible(ed, &mut v, rect);
+    find_missing(ed, &mut v);
+
+    // everything above may have moved things, so the picture is drawn from fresh numbers
+    let l = Lanes::new(ed, &v, rect);
+    headers::show(ed, &mut v, &l, ui, heads);
+    ui.painter().rect_filled(rect, 0.0, theme::BACK);
+    clips::paint(ed, &v, &l, ui);
+    ruler::paint(ed, &l, ui, above);
+    overview::paint(ed, &v, &l, ui, whole);
+    ruler::edit_marker(ed, &mut v, &bar);
+    overlay(ed, &v, &l, ui, above);
+    ui.data_mut(|d| d.insert_temp(id, v));
+}
+
+/// What does not fit into a narrow panel goes into the menu at the end, the least used first.
+fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
+    use Action::*;
+    const WIDE: f32 = 33.0;
+    let (any, some) = (!ed.sel.is_empty(), ed.p.duration() > 0);
+    let (undo, redo, blade) = (ed.can_undo(), ed.can_redo(), ed.blade);
+    let (link, snap, magnetic) = (ed.p.linked, ed.snap, ed.p.magnetic);
+    // action, icon, how early it is left out, enabled, lit
+    let left = [
+        (Select, icons::SELECT, 1, true, Some(!blade)),
+        (Blade, icons::BLADE, 2, true, Some(blade)),
+        (Undo, icons::UNDO, 3, undo, None),
+        (Redo, icons::REDO, 8, redo, None),
+        (Split, icons::SPLIT, 0, some, None),
+        (TrimStart, icons::TRIM_START, 9, some, None),
+        (TrimEnd, icons::TRIM_END, 10, some, None),
+        (Delete, icons::DELETE, 4, any, None),
+        (Freeze, icons::FREEZE, 13, some, None),
+        (Marker, icons::MARKER, 12, true, None),
+    ];
+    let right = [
+        (ZoomFit, icons::FIT, 5, some, None),
+        (ZoomIn, icons::ZOOM_IN, 14, true, None),
+        (ZoomOut, icons::ZOOM_OUT, 15, true, None),
+        (Link, icons::LINK, 11, true, Some(link)),
+        (Snap, icons::SNAP, 7, true, Some(snap)),
+        (Magnetic, icons::MAGNET, 6, true, Some(magnetic)),
+    ];
+    // one place is for the menu, or for the three separators when everything fits
+    let room = (ui.available_width() / WIDE) as i32 - 1;
+    let count = (left.len() + right.len()) as i32;
+    let room = room.min(count);
+    let button = |ed: &mut Editor, ui: &mut egui::Ui, (a, icon, order, on, lit): (Action, icons::Lines, i32, bool, Option<bool>)| {
+        if order >= room {
+            return;
+        }
+        let color = match lit {
+            Some(true) => theme::SNAP,
+            Some(false) => theme::DIM,
+            None => theme::TEXT,
+        };
+        let r = ui.add_enabled_ui(on, |ui| icons::button(ui, icon, vec2(30.0, 28.0), color, lit == Some(true), a.info().0)).inner;
+        if tip(ed, r, a).clicked() {
+            ed.act(a);
+        }
+    };
+    ui.add_space(3.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = WIDE - 30.0;
+        for (i, b) in left.into_iter().enumerate() {
+            if (i == 2 || i == 4) && room == count {
+                ui.separator();
+            }
+            button(ed, ui, b);
+        }
+        if room < count {
+            let more = icons::button(ui, icons::MORE, vec2(30.0, 28.0), theme::TEXT, false, "More").on_hover_text("More");
+            egui::Popup::menu(&more).show(|ui| {
+                ui.set_min_width(230.0);
+                for (a, _, order, on, lit) in left.into_iter().chain(right.into_iter().rev()) {
+                    if order >= room {
+                        let name = egui::Button::new(a.info().0).selected(lit == Some(true));
+                        if ui.add_enabled(on, name.shortcut_text(keys::bound(&ed.settings.keys, a).to_string())).clicked() {
+                            ed.act(a);
+                        }
+                    }
+                }
+            });
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            button(ed, ui, right[0]);
+            button(ed, ui, right[1]);
+            if room == count && ui.available_width() > 5.0 * WIDE + 130.0 {
+                let mut scale = ed.scale;
+                ui.spacing_mut().slider_width = 120.0;
+                if ui.add(egui::Slider::new(&mut scale, ZOOM).logarithmic(true).show_value(false)).on_hover_text("Zoom").changed() {
+                    ed.zoom(scale / ed.scale);
+                }
+            }
+            button(ed, ui, right[2]);
+            if room == count {
+                ui.separator();
+            }
+            right[3..].iter().for_each(|b| button(ed, ui, *b));
+        });
+    });
+    ui.add_space(1.0);
+}
+
+/// tooltip with the name of the action and its key
+fn tip(ed: &Editor, r: Response, a: Action) -> Response {
+    let key = keys::bound(&ed.settings.keys, a);
+    let text = if key.is_empty() { a.info().0.to_string() } else { format!("{} ({key})", a.info().0) };
+    r.on_hover_text(&text).on_disabled_hover_text(&text)
+}
+
+/// wheel, zoom and "fit"
+fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect) {
+    let len = ed.p.duration() as f64;
+    if ed.zoom_fit {
+        ed.zoom_fit = false;
+        ed.scroll = 0.0;
+        if len > 0.0 {
+            ed.scale = ((rect.width() - 40.0).max(50.0) / len as f32).clamp(*ZOOM.start(), *ZOOM.end());
+        }
+    }
+    // keys and buttons zoom around the playhead, which is of no use when that is somewhere else
+    let (head, wide) = (ed.head() as f64, (rect.width() / ed.scale) as f64);
+    if v.scale != 0.0 && v.scale != ed.scale && !(ed.scroll..=ed.scroll + wide).contains(&head) && ed.scroll > 0.0 {
+        ed.scroll = head - wide / 2.0;
+    }
+    if ui.rect_contains_pointer(all) {
+        let (wheel, zoom, pos) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta(), i.pointer.latest_pos()));
+        if let Some(pos) = pos.filter(|_| zoom != 1.0) {
+            let x = (pos.x - rect.left()).max(0.0);
+            let under = ed.scroll + (x / ed.scale) as f64;
+            ed.scale = (ed.scale * zoom).clamp(*ZOOM.start(), *ZOOM.end());
+            ed.scroll = under - (x / ed.scale) as f64;
+        }
+        if wheel.x != 0.0 {
+            let end = len - (rect.width() / ed.scale) as f64 * 0.5;
+            ed.scroll = (ed.scroll - (wheel.x / ed.scale) as f64).min(end);
+        }
+        v.y -= wheel.y;
+    }
+    ed.scroll = ed.scroll.max(0.0);
+    v.scale = ed.scale;
+    let rows = Lanes::new(ed, &View::default(), rect).rows(&ed.p);
+    let above = rows.first().map_or(0.0, |r| r.top - SPACE - rect.top());
+    let below = rows.last().map_or(0.0, |r| r.bottom + SPACE - rect.bottom());
+    v.y = v.y.clamp(above.min(0.0), below.max(0.0));
+}
+
+/// tell the player which frame is under the mouse
+fn skim(ed: &mut Editor, v: &View, l: &Lanes, area: &Response) {
+    let on = v.skim && v.drag.is_none() && !v.dropping && v.hover.is_some() && ed.rate == 0.0;
+    let to = area.hover_pos().filter(|_| on).map(|pos| l.frame(pos.x).floor() as i64);
+    if to != ed.skim {
+        ed.skim = to;
+        ed.ctx.request_repaint();
+    }
+}
+
+/// Turn the page when the playhead runs out of the picture. Someone who scrolled away while it plays is left alone,
+/// also when it stops.
+fn keep_head_visible(ed: &mut Editor, v: &mut View, rect: Rect) {
+    let head = ed.head();
+    let wide = (rect.width() / ed.scale) as f64;
+    let seen = |f: i64| (ed.scroll..=ed.scroll + wide).contains(&(f as f64));
+    let still = ed.rate == 0.0 && v.rate == 0.0;
+    if head != v.head && !seen(head) && (still || seen(v.head)) {
+        ed.scroll = (head as f64 - wide * if ed.rate < 0.0 { 0.9 } else { 0.1 }).max(0.0);
+    }
+    (v.head, v.rate) = (head, ed.rate);
+}
+
+/// look for lost files now and then, away from the ui thread because a network drive can take seconds
+fn find_missing(ed: &Editor, v: &mut View) {
+    const EVERY: Duration = Duration::from_secs(3);
+    if v.checked.is_some_and(|t| t.elapsed() < EVERY) {
+        return;
+    }
+    v.checked = Some(Instant::now());
+    let (p, ctx, missing) = (ed.p.clone(), ed.ctx.clone(), v.missing.clone());
+    std::thread::spawn(move || {
+        let gone = p.media.iter().filter(|m| !m.path.exists()).map(|m| m.path.clone()).collect();
+        let mut old = missing.lock().unwrap();
+        if *old != gone {
+            *old = gone;
+            ctx.request_repaint();
+        }
+    });
+    ed.ctx.request_repaint_after(EVERY);
+}
+
+/// lines and boxes on top of the clips
+fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
+    let paint = ui.painter().with_clip_rect(l.rect);
+    let y = l.rect.y_range();
+    for m in &ed.p.markers {
+        let [r, g, b] = m.color;
+        paint.vline(l.x(m.t), y, Stroke::new(1.0, egui::Color32::from_rgb(r, g, b).gamma_multiply(0.35)));
+    }
+    if let Some((a, b)) = ed.p.range {
+        for f in [a, b] {
+            paint.vline(l.x(f), y, Stroke::new(1.0, theme::DIM.gamma_multiply(0.6)));
+        }
+    }
+    if let Some(r) = v.drag.as_ref().and_then(|d| d.rubber_band(l, ui)) {
+        paint.rect(r, 0.0, theme::TEXT.gamma_multiply(0.08), Stroke::new(1.0, theme::DIM), egui::StrokeKind::Inside);
+    }
+    if let Some((id, f)) = v.cut
+        && let Some((t, _)) = ed.p.find(id)
+        && let Some(r) = l.rows(&ed.p).iter().find(|r| r.t == t)
+    {
+        paint.vline(l.x(f), r.top - 3.0..=r.bottom + 2.0, Stroke::new(1.5, theme::TEXT));
+    }
+    if let Some(f) = v.snap {
+        paint.vline(l.x(f), y, Stroke::new(1.0, theme::SNAP));
+    }
+    if let Some(f) = ed.skim {
+        paint.vline(l.x(f), y, Stroke::new(1.0, theme::TEXT.gamma_multiply(0.6)));
+    }
+    if ed.p.duration() == 0 {
+        let at = pos2(l.rect.center().x, l.main + (56.0 + MAIN) / 2.0);
+        paint.text(at, egui::Align2::CENTER_CENTER, "Drag media here to start", egui::FontId::proportional(15.0), theme::DIM);
+    }
+    let x = l.x(v.head);
+    let paint = ui.painter().with_clip_rect(ruler.union(l.rect));
+    paint.vline(x, ruler.top() + 12.0..=l.rect.bottom(), Stroke::new(1.5, theme::ACCENT));
+    let grip = Rect::from_center_size(pos2(x, ruler.top() + 7.0), vec2(9.0, 12.0));
+    paint.rect_filled(grip, 2.0, theme::ACCENT);
+    if let Some((text, pos)) = v.note.clone().zip(ui.input(|i| i.pointer.latest_pos())) {
+        let text = ui.painter().layout_no_wrap(text, egui::FontId::proportional(12.0), theme::TEXT);
+        let size = text.size() + vec2(12.0, 6.0);
+        let x = (pos.x + 14.0).min(l.rect.right() - size.x).max(l.rect.left());
+        let r = Rect::from_min_size(pos2(x, (pos.y - 30.0).max(ruler.top())), size);
+        paint.rect(r, 3.0, theme::RAISED, Stroke::new(1.0, theme::LINE), egui::StrokeKind::Inside);
+        paint.galley(r.min + vec2(6.0, 3.0), text, theme::TEXT);
+    }
+}

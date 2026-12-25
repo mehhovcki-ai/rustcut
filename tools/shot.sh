@@ -9,7 +9,8 @@ set -e
 name=$1 project=$2
 cargo build 2>&1 | grep -E '^error' -A9 && exit 1
 steps=$(mktemp); [ -t 0 ] || cat > "$steps"
-export project name steps XDG_CONFIG_HOME=$(mktemp -d) ALSA_CONFIG_PATH=/dev/null
+export project name steps XDG_CONFIG_HOME=$(mktemp -d /tmp/rustcut-shot.XXXX) ALSA_CONFIG_PATH=/dev/null
+trap 'rm -rf "$steps" "$steps.run" "$XDG_CONFIG_HOME"' EXIT
 cat > "$steps.run" <<'R'
 shot() { import -window root "shots/$1.png"; echo "shots/$1.png"; }
 target/debug/rustcut $project 2> shots/log.txt &

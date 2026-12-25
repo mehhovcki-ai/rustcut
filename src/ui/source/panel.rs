@@ -1,7 +1,7 @@
-use super::{bar, viewer::SourcePart};
+use super::bar;
 use crate::model::*;
-use crate::ui::{Action, Editor, keys, theme};
-use eframe::egui::{self, Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use crate::ui::{Action, Editor, keys, theme, widgets};
+use eframe::egui::{self, Align, Color32, CursorIcon, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use eframe::egui_wgpu;
 
 const ROW: f32 = 28.0;
@@ -367,19 +367,21 @@ fn picture(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui, area: R
     }
 
     let r = ui.interact(area, ui.scope_id().with("picture"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
-    r.dnd_set_drag_payload::<SourcePart>(part);
+    if r.drag_started()
+        && let Some(clip) = (*ed.p).clone().clip_of_part(part.media, part.from, part.to, ed.viewer.take, 0)
+    {
+        r.dnd_set_drag_payload::<(TrackKind, Clip)>(clip);
+    }
     if let Some(at) = ui.ctx().pointer_latest_pos().filter(|_| r.dragged()) {
-        let paint = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("ghost")));
         let len = ((part.to - part.from) * p.fps.f64()).round() as i64;
-        let mut box_ = Rect::from_min_size(at + vec2(12.0, 12.0), vec2(96.0, 20.0));
-        if let Some(Some(strip)) = ed.strips.get(&m.path) {
-            box_.max.y += 96.0 / strip.aspect;
-            let pic = box_.with_max_y(box_.bottom() - 20.0);
-            paint.image(strip.tex.id(), pic, strip.uv(part.from), Color32::WHITE);
-        }
-        let label = box_.with_min_y(box_.bottom() - 20.0);
-        paint.rect_filled(label, 0.0, theme::RAISED);
-        paint.text(label.center(), Align2::CENTER_CENTER, clock(len, p.fps), FontId::monospace(12.0), theme::TEXT);
+        widgets::ghost(ui.ctx(), at, &clock(len, p.fps), |paint, r| {
+            if let Some(Some(strip)) = ed.strips.get(&m.path) {
+                let pic = Rect::from_center_size(r.center(), vec2(r.height() * strip.aspect, r.height()));
+                paint.image(strip.tex.id(), pic, strip.uv(part.from), Color32::WHITE);
+            } else if let Some(pcm) = ed.bank.get(m, 1.0) {
+                bar::wave(paint, r, &pcm, part.from, part.to, theme::GOOD);
+            }
+        });
     }
 }
 

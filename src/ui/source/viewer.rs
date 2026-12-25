@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// The marked part of a file while it is dragged to the timeline, in seconds of the source.
+/// the marked part of a file, in seconds of the source
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct SourcePart {
     pub media: Id,
