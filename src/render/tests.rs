@@ -735,6 +735,57 @@ fn proxies_follow_ramps() {
     clear(&d);
 }
 
+#[test]
+fn scrubbing_a_ramp_shows_the_right_moment() {
+    let d = dir("rampscrub");
+    let f = d.join("n.mp4");
+    let gpu = Gpu::headless().unwrap();
+    let count = counted(&gpu, &f);
+    for (name, mut p, id) in short_paces(&f) {
+        if !["Montage", "Ramp up", "remap"].contains(&name) {
+            continue;
+        }
+        for how in [Between::Repeat, Between::Flow] {
+            p.clip_mut(id).unwrap().between = how;
+            let c = p.clip(id).unwrap().clone();
+            let mut r = Renderer::new(gpu.clone());
+            r.pool.keep = 1 << 26;
+            r.pool.use_proxies(&proxies(&p.media), false);
+            // near enough: a proxy is a little off in brightness, and flow lies between two frames
+            let right = |r: &mut Renderer, k: i64| {
+                let v = middle(&r.grab(false).read(&gpu).unwrap());
+                let s = c.source_at(k as f64, p.fps) * 30.0 + 0.03;
+                let (a, b) = (count[(s as usize).min(99)], count[(s as usize + 1).min(99)]);
+                (a - 3.0..=if how == Between::Flow { b } else { a } + 3.0).contains(&v)
+            };
+            // the mouse moves on every few milliseconds, there and back
+            let mut last = 0;
+            for k in (0..c.len).step_by(5).chain((0..c.len).rev().step_by(9)) {
+                let start = std::time::Instant::now();
+                loop {
+                    r.draw(&p, k, (64, 36), false);
+                    if right(&mut r, k) {
+                        break;
+                    }
+                    assert!(start.elapsed().as_secs() < 5, "{name} {how:?}: frame {k} shows something else");
+                }
+                last = k;
+            }
+            // resting there, the real picture comes, the same as in an export
+            let start = std::time::Instant::now();
+            while !r.draw(&p, last, (64, 36), false) {
+                assert!(start.elapsed().as_secs() < 20, "{name} {how:?}: the real picture never came");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let shown = r.grab(false).read(&gpu).unwrap();
+            let mut e = Renderer::new(gpu.clone());
+            assert!(e.draw(&p, last, (64, 36), true));
+            assert!(error(&shown, &e.grab(false).read(&gpu).unwrap()) < 0.5, "{name} {how:?}: not what the export makes");
+        }
+    }
+    clear(&d);
+}
+
 /// average difference per colour, 0 to 255
 fn error(a: &[u8], b: &[u8]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / (a.len() as f64 * 0.75)
