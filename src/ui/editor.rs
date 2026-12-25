@@ -537,9 +537,10 @@ impl Editor {
     pub fn ask(&mut self, ask: Ask) {
         let name =
             self.path.as_ref().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or("untitled.rustcut".into());
+        let folder = self.projects();
         self.spawn(move || {
             let d = rfd::FileDialog::new();
-            let project = |d: rfd::FileDialog| d.add_filter("rustcut project", &["rustcut"]);
+            let project = |d: rfd::FileDialog| d.add_filter("rustcut project", &["rustcut"]).set_directory(folder);
             let one = |p: Option<PathBuf>| p.into_iter().collect();
             Msg::Picked(
                 ask,
