@@ -4,14 +4,18 @@ mod editor;
 mod export;
 mod files;
 mod inspector;
+mod keyframes;
 mod keys;
 mod media_bin;
+mod mixer;
 mod preview;
 mod settings;
+mod source;
 mod theme;
 mod thumbs;
 mod timeline;
 mod transport;
+mod workspace;
 
 pub use actions::Action;
 pub use app::start;
