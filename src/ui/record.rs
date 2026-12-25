@@ -60,7 +60,9 @@ pub struct State {
     heard: Option<(Arc<Project>, Arc<Project>)>,
     /// recordings a crash left in this folder
     left: Vec<PathBuf>,
-    looked: Option<PathBuf>,
+    /// where and when they were looked for, and those nobody wants
+    looked: Option<(PathBuf, Instant)>,
+    unwanted: Vec<PathBuf>,
     measuring: bool,
 }
 
@@ -321,9 +323,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         ed.open_mic();
     }
     let dir = ed.recordings();
-    if ed.record.looked.as_ref() != Some(&dir) && !ed.recording() {
-        ed.record.left = left_behind(&dir);
-        ed.record.looked = Some(dir.clone());
+    let known = |l: &(PathBuf, Instant)| l.0 == dir && l.1.elapsed() < Duration::from_secs(3);
+    if !ed.record.looked.as_ref().is_some_and(known) && !ed.recording() {
+        ed.record.left = left_behind(&dir).into_iter().filter(|p| !ed.record.unwanted.contains(p)).collect();
+        ed.record.looked = Some((dir.clone(), Instant::now()));
     }
 
     let old = ed.settings.record.clone();
@@ -363,6 +366,7 @@ fn crashed(ed: &mut Editor, ui: &mut Ui) {
         }
         if ui.button("Leave it").on_hover_text(path.display().to_string()).clicked() {
             ed.record.left.remove(0);
+            ed.record.unwanted.push(path);
         }
     });
     ui.add_space(6.0);
@@ -468,7 +472,7 @@ fn button(ed: &mut Editor, ui: &mut Ui) {
     }
     let text = match counting(ed) {
         Some(n) => format!("{n}"),
-        None if on => clock(ed.record.tape.secs()),
+        None if on => clock(spent(ed)),
         None => word.into(),
     };
     let sign = pos2(rect.center().x - 36.0, rect.center().y);
@@ -483,6 +487,11 @@ fn button(ed: &mut Editor, ui: &mut Ui) {
         ed.act(Action::Record);
     }
     ui.add_space(6.0);
+}
+
+/// seconds recorded, without the countdown
+fn spent(ed: &Editor) -> f64 {
+    ed.record.job.as_ref().map_or(0.0, |j| ed.p.fps.secs((ed.head() - j.from).max(0)))
 }
 
 /// seconds until it begins
@@ -604,7 +613,7 @@ pub fn overlay(ed: &Editor, paint: &Painter, area: Rect) {
         paint.galley(area.center() - text.size() / 2.0, text, theme::TEXT);
         return;
     }
-    let text = paint.layout_no_wrap(clock(ed.record.tape.secs()), theme::BODY, theme::TEXT);
+    let text = paint.layout_no_wrap(clock(spent(ed)), theme::BODY, theme::TEXT);
     let back = Rect::from_min_size(area.min + vec2(8.0, 8.0), text.size() + vec2(30.0, 8.0));
     paint.rect_filled(back, theme::ROUND, theme::BACK.gamma_multiply(0.7));
     paint.circle_filled(pos2(back.left() + 12.0, back.center().y), 5.0, theme::BAD);

@@ -132,7 +132,7 @@ fn words(e: &cpal::Error) -> String {
     match e.kind() {
         PermissionDenied if cfg!(windows) => format!("Windows does not let rustcut use the microphone. {settings}"),
         PermissionDenied => "The system does not let rustcut use the microphone.".into(),
-        DeviceNotAvailable | StreamInvalidated => "The microphone was unplugged or switched off.".into(),
+        DeviceNotAvailable | StreamInvalidated => "The microphone can not be reached. Is it plugged in and switched on?".into(),
         DeviceBusy => "Another program uses this microphone alone. Close it and try again.".into(),
         HostUnavailable => "The sound system of this computer does not answer.".into(),
         // a refused microphone comes without a kind of its own there, and its text is in the language of the system
@@ -307,12 +307,6 @@ impl Tape {
         Listening { peak: std::mem::take(&mut t.peak), dead: t.fed.is_some() && !t.alive, lost: t.lost.clone() }
     }
 
-    /// seconds recorded so far
-    pub fn secs(&self) -> f64 {
-        let t = self.lock();
-        t.count as f64 / t.rate.max(1) as f64
-    }
-
     /// Record into a new file in `dir`, called `name` and a number.
     pub fn record(&self, dir: &Path, name: &str) -> Result<Recording, String> {
         let bad = |e: std::io::Error| format!("Could not record into {}: {}", dir.display(), plain(&e));
@@ -321,14 +315,13 @@ impl Tape {
         let n = (1..100_000).find(free).ok_or("This folder is full of recordings.")?;
         let path = dir.join(format!("{name} {n}{UNFINISHED}"));
         let file = File::options().write(true).create_new(true).open(&path).map_err(bad)?;
-        // tells other windows that somebody is still writing
-        let _ = file.try_lock();
         let mut t = self.lock();
         let mut wav = Wav::new(file, t.rate, t.mono).map_err(bad)?;
         let (tx, rx) = channel::<Vec<Frame>>();
         let (say, done) = channel();
         std::thread::spawn(move || {
-            let mut write = || -> std::io::Result<()> {
+            // the file is closed when this is over, only then it can get another name on every system
+            let write = move || -> std::io::Result<()> {
                 while let Ok(block) = rx.recv() {
                     wav.push(&block)?;
                 }
@@ -402,9 +395,10 @@ pub fn finished(path: &Path) -> Result<PathBuf, String> {
 pub fn left_behind(dir: &Path) -> Vec<PathBuf> {
     let all = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
     let mine = all.filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(UNFINISHED)));
-    // one that is being written is locked
-    let mut found: Vec<PathBuf> =
-        mine.filter(|p| File::open(p).is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() > HEAD as u64) && f.try_lock().is_ok())).collect();
+    // Another window may be writing one, that grows all the time. A lock would keep others from reading it on Windows.
+    let old = |t: std::time::SystemTime| t.elapsed().is_ok_and(|e| e > Duration::from_secs(3));
+    let still = |m: std::fs::Metadata| m.len() > HEAD as u64 && m.modified().is_ok_and(old);
+    let mut found: Vec<PathBuf> = mine.filter(|p| p.metadata().is_ok_and(still)).collect();
     found.sort();
     found
 }
@@ -465,7 +459,7 @@ impl Wav {
         self.file.seek(SeekFrom::End(0)).map(drop)
     }
 
-    fn finish(&mut self) -> std::io::Result<()> {
+    fn finish(self) -> std::io::Result<()> {
         self.file.sync_all()
     }
 }

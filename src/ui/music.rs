@@ -456,7 +456,7 @@ fn fitted(ed: &mut Editor, ctx: &egui::Context) {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label("New length");
-            let field = DragValue::new(&mut want).range(5.0..=3600.0).speed(0.5).max_decimals(1).suffix(" s").custom_parser(time);
+            let field = DragValue::new(&mut want).range(5.0..=3600.0).speed(0.5).max_decimals(1).custom_parser(time);
             ui.add(field.custom_formatter(|v, _| format!("{}.{:.0}", clock(v), (v.fract() * 10.0).floor())).update_while_editing(false));
             for (name, secs) in [("0:15", 15.0), ("0:30", 30.0), ("1:00", 60.0)] {
                 if ui.button(name).clicked() {

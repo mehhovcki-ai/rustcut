@@ -124,7 +124,7 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
     for (name, color) in [("3 s", theme::GOOD), ("0.4 s", theme::DIM), ("whole so far", theme::TEXT)] {
         let g = paint.layout_no_wrap(name.into(), theme::SMALL, color);
         let w = g.size().x;
-        paint.galley(pos2(x, area.bottom() - 16.0), g, color);
+        paint.galley(pos2(x, area.top() + 6.0), g, color);
         x += w + 12.0;
     }
     if let Some(p) = r.hover_pos() {

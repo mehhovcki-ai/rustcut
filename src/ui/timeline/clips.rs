@@ -224,7 +224,8 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
     if gone {
         s.insert_str(0, "Missing: ");
     }
-    if c.speed != 1.0 {
+    // a clock that was corrected is nothing to tell
+    if (c.speed - 1.0).abs() > 0.005 {
         s += &format!("  {}x", (c.speed * 100.0).round() / 100.0);
     }
     for (on, mark) in [(c.reverse, "  reverse"), (c.freeze, "  freeze"), (c.muted, "  muted"), (c.group.is_some(), "  group")] {

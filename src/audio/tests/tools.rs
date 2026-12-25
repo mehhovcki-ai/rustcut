@@ -402,9 +402,12 @@ fn a_recording_lands_where_it_was_spoken() {
             near(crate::media::probe(&rec.path).unwrap().dur as f32, 2.5, 0.05);
         }
     }
-    assert!((tape.secs() - 5.0).abs() < 1e-6 && rec.trouble().is_none());
+    assert!(rec.trouble().is_none());
     let copy = d.join("copy of a crash (recording).wav");
     std::fs::copy(&rec.path, &copy).unwrap();
+    let f = std::fs::File::options().write(true).open(&copy).unwrap();
+    f.set_modified(std::time::SystemTime::now() - Duration::from_secs(9)).unwrap();
+    drop(f);
     let r = rec.stop(None).unwrap();
     assert_eq!((r.path.file_name().unwrap().to_str(), r.side, &r.trouble), (Some("Voice 1.wav"), Channel::Left, &None));
     // the first sample belongs a second before the start, 20 ms earlier, and blocks are 2 ms late in the middle
@@ -441,4 +444,33 @@ fn a_signal_is_found_in_a_noisy_room() {
     assert_eq!(super::super::record::find(&signal, &heard), Some(31_234));
     let nothing: Vec<f32> = (0..90_000).map(|i| 0.05 * noise(i as f32)).collect();
     assert_eq!(super::super::record::find(&signal, &nothing), None);
+}
+
+/// Two hours against one, takes a while and 2 GB: cargo test hours -- --ignored --nocapture
+#[test]
+#[ignore]
+fn hours_of_recording_find_each_other() {
+    let sound = |t: f64| {
+        let loud = |k: f64| random(k + 1e7).max(0.0).powi(2);
+        let (k, x) = ((t * 4.0).floor(), (t * 4.0).fract() as f32);
+        let i = t * SR as f64;
+        let wave = random(i.floor()) * (1.0 - i.fract() as f32) + random(i.floor() + 1.0) * i.fract() as f32;
+        wave * (loud(k) * (1.0 - x) + loud(k + 1.0) * x)
+    };
+    let record = |from: f64, secs: i64, ppm: f64| -> Vec<[i16; 2]> {
+        each((secs * SR) as usize, 2, |_, i| {
+            [((sound(from + i as f64 / SR as f64 * (1.0 + ppm * 1e-6)) + random(i as f64 + ppm * 1e9) * 0.02) * 20000.0) as i16; 2]
+        })
+    };
+    let (a, b) = (record(0.0, 7200, 0.0), record(1800.0, 3600, 80.0));
+    let start = std::time::Instant::now();
+    let m = sync(&a, &b).unwrap();
+    println!(
+        "{:.1} s, off by {:.3} ms, drift {:.2}, sure {:.2}",
+        start.elapsed().as_secs_f32(),
+        (m.offset - 1800.0) * 1000.0,
+        m.drift,
+        m.sure
+    );
+    assert!((m.offset - 1800.0).abs() < 0.001 && (m.drift + 80.0).abs() < 1.0 && m.sure > 0.7);
 }

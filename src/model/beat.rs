@@ -31,7 +31,10 @@ impl Beats {
     pub fn bpm(&self) -> Option<f64> {
         let mut gaps: Vec<f64> = self.at.windows(2).map(|w| w[1] - w[0]).collect();
         gaps.sort_by(f64::total_cmp);
-        gaps.get(gaps.len() / 2).map(|g| 60.0 / g)
+        // each one is off by some ms, all that are about the same together are not
+        let usual = *gaps.get(gaps.len() / 2)?;
+        gaps.retain(|g| (g / usual - 1.0).abs() < 0.08);
+        Some(60.0 * gaps.len() as f64 / gaps.iter().sum::<f64>())
     }
     /// a beat between every two
     pub fn double(&mut self) {
