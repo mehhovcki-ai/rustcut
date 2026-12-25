@@ -90,8 +90,7 @@ impl Pool {
         let slow = || self.late.get(&spec.path).and_then(|l| l.1).is_some_and(|t| t.elapsed() < Duration::from_secs(60));
         match self.step {
             0 => false,
-            // a ramp at its fastest passes more frames than decoders can follow
-            1 => self.only_proxies || self.rate.is_some_and(|r| r > 3.0) || slow(),
+            1 => self.only_proxies || slow(),
             _ => true,
         }
     }

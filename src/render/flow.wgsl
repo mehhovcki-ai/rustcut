@@ -73,10 +73,12 @@ fn cost(at: vec2f, v: vec2f) -> f32 {
     var best = vec2f(0.0);
     var low = cost(at, best);
     if job.top > 0.5 {
-        for (var i = 0; i < 81; i++) {
-            let v = vec2f(f32(i % 9 - 4), f32(i / 9 - 4));
-            let c = cost(at, v / job.size) + 0.0008 * length(v);
-            if c < low { low = c; best = v / job.size; }
+        for (var y = -4; y <= 4; y++) {
+            for (var x = -4; x <= 4; x++) {
+                let v = vec2f(f32(x), f32(y));
+                let c = cost(at, v / job.size) + 0.0008 * length(v);
+                if c < low { low = c; best = v / job.size; }
+            }
         }
         return vec4f(best, low, 1.0);
     }

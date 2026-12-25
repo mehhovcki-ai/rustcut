@@ -884,3 +884,48 @@ fn sheet_of_effects() {
         std::fs::remove_file(raw).unwrap();
     }
 }
+
+/// Plays speed curves as fast as the clock goes and counts what comes too late, without proxies and with them:
+/// RUSTCUT_FOOTAGE=file cargo test play_ramps -- --ignored --nocapture
+#[test]
+#[ignore]
+fn play_ramps() {
+    let file = std::path::PathBuf::from(std::env::var("RUSTCUT_FOOTAGE").unwrap());
+    let gpu = Gpu::headless().unwrap();
+    for (name, bend) in Ramp::ready() {
+        for (small, between) in [(false, Between::Repeat), (true, Between::Repeat), (true, Between::Blend)] {
+            let mut p = Project { fps: Fps { num: 60, den: 1 }, ..Default::default() };
+            let id = put(&mut p, 0, &file, 0, 400, 0);
+            let part = p.clip(id).unwrap().part(p.fps);
+            p.set_ramp(id, Some(Ramp::new(&bend, part, false)));
+            let c = p.clip_mut(id).unwrap();
+            c.between = between;
+            let len = c.len;
+            let mut r = Renderer::new(gpu.clone());
+            r.pool.keep = 512 << 20;
+            if small {
+                r.pool.use_proxies(&proxies(&p.media), false);
+            }
+            while !r.draw(&p, 0, (960, 540), false) {}
+            r.pool.step = 1;
+            let (start, mut all, mut late, mut last, mut gap) = (std::time::Instant::now(), 0, 0, 0, 0);
+            loop {
+                let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+                if k >= len {
+                    break;
+                }
+                all += 1;
+                if r.draw(&p, k, (960, 540), false) {
+                    last = k
+                } else {
+                    late += 1
+                }
+                gap = gap.max(k - last);
+                let _ = gpu.device.poll(eframe::wgpu::PollType::wait_indefinitely());
+                let next = (k + 1) as f64 / 60.0 - start.elapsed().as_secs_f64();
+                std::thread::sleep(std::time::Duration::from_secs_f64(next.max(0.0)));
+            }
+            println!("measured {name}, proxies {small}, {between:?}: {late} of {all} late, longest wait {gap} frames, {len} in the clip");
+        }
+    }
+}

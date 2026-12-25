@@ -7,7 +7,7 @@ use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, CursorIcon, Id as Name, Painter, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 const HIGH: f32 = 150.0;
-const TILE: f32 = 40.0;
+const TILE: f32 = 34.0;
 
 /// how high a speed stands between the slowest and `top`, from 0 to 1. Twice as fast is the same way up everywhere.
 pub fn height(v: f64, top: f64) -> f32 {
@@ -125,11 +125,11 @@ fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: &Bend, keep: bool) {
     let made = Ramp::ready().into_iter().map(|(n, b)| (n.to_string(), b));
     let all: Vec<(String, Bend)> = made.chain(own.iter().cloned()).collect();
     let first_own = all.len() - own.len();
-    let columns = ((ui.available_width() + GAP) / (66.0 + GAP)).floor().clamp(3.0, 5.0) as usize;
+    let columns = ((ui.available_width() + GAP) / (62.0 + GAP)).floor().clamp(3.0, 5.0) as usize;
     let alike =
         |a: &Bend, b: &Bend| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a.0 - b.0).abs() < 0.02 && (a.1 / b.1 - 1.0).abs() < 0.02);
     for (n, tiles) in (0..=all.len()).collect::<Vec<_>>().chunks(columns).enumerate() {
-        let area = line(ui, TILE + 17.0);
+        let area = line(ui, TILE + 16.0);
         let w = (area.width() + GAP) / columns as f32;
         for (i, k) in tiles.iter().enumerate() {
             let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - GAP, TILE));
@@ -201,7 +201,7 @@ fn editor(ed: &mut Editor, ui: &mut Ui, sel: &Sel, c: &Clip, now: &Ramp, bend: &
     let mut chosen: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
     let top = held.as_ref().map_or(ceiling(now), |h| h.top);
     // the points at both ends stay whole
-    let rect = area.shrink2(vec2(8.0, 8.0));
+    let rect = Rect::from_min_max(area.min + vec2(8.0, 8.0), area.max - vec2(34.0, 8.0));
     let to_x = |x: f64| rect.left() + rect.width() * x as f32;
     let to_y = |v: f64| rect.bottom() - rect.height() * height(v, top);
     let place = |p: &(f64, f64, Ease)| pos2(to_x(p.0), to_y(p.1));
@@ -283,7 +283,7 @@ fn editor(ed: &mut Editor, ui: &mut Ui, sel: &Sel, c: &Clip, now: &Ramp, bend: &
     paint.rect_filled(area, theme::ROUND, theme::BACK);
     for v in [0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 100.0].into_iter().filter(|v| *v <= top && (top < 50.0 || ![0.5, 2.0, 5.0].contains(v))) {
         paint.hline(rect.x_range(), to_y(v), Stroke::new(1.0, if v == 1.0 { theme::ON } else { theme::RAISED }));
-        paint.text(pos2(area.right() - 4.0, to_y(v) - 1.0), Align2::RIGHT_BOTTOM, times(v), theme::SMALL, theme::DIM);
+        paint.text(pos2(area.right() - 5.0, to_y(v)), Align2::RIGHT_CENTER, times(v), theme::SMALL, theme::DIM);
     }
     // the change that was just made is on the clip already
     let shown = ed.p.clip(c.id).and_then(|n| n.ramp.clone().map(|r| (r, n.part(ed.p.fps))));
@@ -351,7 +351,7 @@ pub fn blur(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let on = now.unwrap_or(all) > 0.0;
     let mut rest = line(ui, theme::BAR);
     let hint = "Blurs the clip along its way when keyframes or an animation move it, like a camera does";
-    if toggle(ui, take(&mut rest, 116.0), icons::WIND, "Motion blur", on && !mixed).on_hover_text(hint).clicked() {
+    if toggle(ui, take(&mut rest, 116.0), icons::WIND, "On", on && !mixed).on_hover_text(hint).clicked() {
         let to = if on { 0.0 } else { 180.0 };
         // nothing of its own when that is what the project does anyway
         sel.change(ed, |c| c.shutter = Some(to).filter(|t| *t != all));

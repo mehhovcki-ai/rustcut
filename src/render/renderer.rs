@@ -59,8 +59,9 @@ pub struct Renderer {
     letters: HashMap<Id, (TextStyle, u32, u32, Arc<Frame>, Vec<[f32; 4]>, f32)>,
     pictures: HashMap<Id, Picture>,
     pairs: HashMap<Id, Pair>,
-    /// made when the first clip wants pictures between its frames
+    /// made on the side once a clip wants pictures between its frames, drivers take their time with shaders
     passes: Option<Passes>,
+    making: Option<std::thread::JoinHandle<Passes>>,
     tweens: HashMap<Id, (Tween, wgpu::BindGroup)>,
     /// made when the first layer is blurred
     blur: Option<Blur>,
@@ -128,6 +129,7 @@ impl Renderer {
             pictures: HashMap::new(),
             pairs: HashMap::new(),
             passes: None,
+            making: None,
             tweens: HashMap::new(),
             blur: None,
             layer,
@@ -186,6 +188,15 @@ impl Renderer {
         let mut stacks: Vec<Stack> = vec![];
         let mut moving: Vec<Moving> = vec![];
         self.now = frame;
+        if self.passes.is_none() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.between != Between::Repeat) {
+            let d = self.gpu.device.clone();
+            let making = self.making.take().unwrap_or_else(|| std::thread::spawn(move || Passes::new(&d)));
+            if wait || making.is_finished() {
+                self.passes = making.join().ok();
+            } else {
+                self.making = Some(making);
+            }
+        }
         let video: Vec<_> = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide).collect();
 
         for track in &video {
@@ -237,7 +248,10 @@ impl Renderer {
                         let (f, right) = match l.mix {
                             None => self.pool.get(c.id, &l.spec, l.k, wait),
                             Some((x, next)) => {
-                                let (pair, right) = self.pair(c.id, &l, next, wait);
+                                let (mut pair, mut right) = self.pair(c.id, &l, next, wait);
+                                if self.passes.is_none() {
+                                    (pair, right) = (Err(pair.map_or_else(|f| f, |p| Some(p[0].clone()))), false);
+                                }
                                 // while it plays the quick way has to do
                                 let how = if step != 0 && !wait { Between::Blend } else { c.between };
                                 between = pair.as_ref().ok().map(|p| (p.clone(), x, how));
@@ -635,7 +649,7 @@ impl Renderer {
     /// make the picture of a clip out of two
     fn tween(&mut self, id: Id, [a, b]: [Arc<Frame>; 2], x: f32, how: Between) {
         let Gpu { device: d, queue: q, .. } = &self.gpu;
-        let passes = self.passes.get_or_insert_with(|| Passes::new(d));
+        let Some(passes) = &self.passes else { return };
         let old = self.tweens.remove(&id);
         let was = old.as_ref().map(|t| t.0.out.clone());
         let bind = old.as_ref().map(|t| t.1.clone());

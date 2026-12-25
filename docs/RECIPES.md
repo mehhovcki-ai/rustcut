@@ -13,6 +13,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | closest cut, marker or edge | `Project::snap` |
 | frames, seconds, samples | `Fps::secs`, `sample`, `frame_of_sample`, `nearest` |
 | a value of a clip at a moment | `clip.get(Param::X, t)`, change it: `clip.anim(p).set(t, v)` which respects keyframes |
+| which moment of its file a clip shows, and back | `clip.source_at(k, fps)`, `clip.moment(t, fps)`, `clip.frame_at(secs, fps)`, the part it uses: `clip.part(fps)` |
+| turn a clip around | `clip.turn_around()`, keyframes of the time are mirrored |
 | any value by its address, also one of an effect | `Slot`: `clip.get(slot, t)`, `clip.anim_at(slot)`, `clip.anim_mut(slot)`, all of an effect: `effect.slots()` |
 | the text of a clip at a moment | `clip.style(t)`, never `Kind::Text` alone, its size and colours can have keyframes |
 | background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
@@ -114,6 +116,13 @@ X"
 ```
 
 The window is 1600 x 900, pictures land in `shots/` here. Drags need several small moves with pauses, a jump is not a drag. Read the picture at full size. Put two states below each other with `convert a.png b.png -crop 1600x350+0+550 +repage -append both.png`. There is no window manager and no sound card there, file dialogs and drops from the desktop do not work.
+
+## Measuring speed curves and made-up frames
+
+```
+tools/remote.sh "RUSTCUT_FOOTAGE=~/some-video.mp4 cargo test play_ramps -- --ignored --nocapture"       # what comes too late
+tools/remote.sh "RUSTCUT_FOOTAGE=~/people.mp4 AT=0.4,2 cargo test flow_on_footage -- --ignored --nocapture"  # how far off, pictures in shots/
+```
 
 ## Before you commit
 

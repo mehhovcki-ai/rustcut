@@ -21,6 +21,9 @@ New ones go on top of their section. If you want to change one, bring a reason t
 - **Composite in Rec.709 as people see it,** not in linear light. That is what the consumer editors do, and what users expect from opacity and blends. Colour management (0.6) may add a linear mode.
 - **Constant project frame rate, exact frames.** Decoders start at the key frame before a moment and hold the last picture shown at that time. That is exact for variable frame rates, plain seeking is not. (media/spec.rs)
 - **Sound is decoded once, completely,** into a cache file that is mapped into memory. Random access, waveforms and mixing become trivial, length costs disk and no memory.
+- **Between two points of a speed curve the speed changes evenly in time, not over the source.** It looks natural and has a closed formula, so length and frames are exact and nothing is added up in steps.
+- **Our own time stretch instead of ffmpeg's atempo.** atempo makes a seam in every grain, testers heard the sound "tear", and it can not follow a curve. Ours goes on undisturbed as long as it can and never plays the start of a drum twice: 0.04 % stray sound on a voice instead of 10 to 36 %, 27 of 27 hits at half speed where atempo makes 46. On chords both are about equal. (audio/stretch.rs)
+- **Made-up frames on the graphics card, not by minterpolate.** Every second frame of real footage left out and made again is off by 4.1 to 5.6 with ours, 4.5 to 7.7 with minterpolate, 8.5 to 10.8 by blending. While it plays the preview blends, an export and a paused picture have the real ones.
 - **Undo by comparing whole projects.** Projects are small and shared by reference, so there is no command pattern and nothing to forget.
 - **DirectX 12, then Vulkan, then OpenGL,** the first that really makes a device.
 - **curl and tar of the system for updates.** No network library in the program, Windows has both since 2018.

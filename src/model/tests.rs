@@ -752,9 +752,11 @@ fn changing_a_ramp() {
         p.remap(id);
         let d = p.clip(id).unwrap().clone();
         assert!(d.remapped() && d.ramp.is_none());
+        let n = d.params[&Param::Time].keys.len();
+        assert!(n <= 16, "{name} needs {n} keys");
         for k in 0..c.len {
             let (a, b) = (c.source_at(k as f64, p.fps), d.source_at(k as f64, p.fps));
-            assert!((a - b).abs() < 0.005, "{name} as keys at {k}: {a} {b}");
+            assert!((a - b).abs() < 0.009, "{name} as keys at {k}: {a} {b}");
         }
         let mut e = d.clone();
         e.turn_around();

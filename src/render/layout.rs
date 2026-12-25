@@ -342,7 +342,7 @@ pub(super) fn detail(c: &Clip) -> f32 {
 pub struct Look {
     pub spec: Spec,
     pub k: i64,
-    /// pictures the decoder goes on by for one on the timeline
+    /// pictures the decoder goes on by for one on the timeline, in the next moment
     pub rate: f64,
     /// How far the moment is from picture `k` on the way to the one behind it in the source, and the number of that.
     pub mix: Option<(f32, i64)>,
@@ -372,11 +372,17 @@ pub fn look(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Loo
     let rate = (next - now).abs() * fps.f64();
     let x = (now * fps.f64() - n) as f32;
     // faster than every second frame nobody sees what is in between, and a held picture should be a real one
-    let mix = c.between != Between::Repeat && rate > 0.0 && rate < 2.0 && (0.02..0.98).contains(&x);
+    let smooth = c.between != Between::Repeat && rate > 0.0 && rate < 2.0;
+    // as good as there
+    let (n, x) = if smooth && x >= 0.98 { (n + 1.0, 0.0) } else { (n, x) };
+    let mix = smooth && x > 0.02;
+    // about as long as it takes to start a decoder
+    let soon = p.fps.f64() * 0.3;
+    let ahead = (c.source_at(k as f64 + soon, p.fps) - now).abs() * fps.f64() / soon;
     Look {
         spec: Spec { src_in: 0.0, speed: 1.0, fps, reverse: back.then_some(FAR), ..s },
         k: number(n as i64),
-        rate,
+        rate: ahead,
         mix: mix.then_some((x, number(n as i64 + 1))),
     }
 }

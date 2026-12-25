@@ -257,22 +257,35 @@ impl Clip {
         }
     }
 
-    /// The way the source is played now, written as keyframes of the source moment. Straight lines, as many as it
-    /// takes to stay within a few milliseconds.
+    /// The way the source is played now, written as keyframes of the source moment: one at each point of a curve, and
+    /// between them as few as it takes to stay within a few milliseconds.
     pub(super) fn time_keys(&self, fps: Fps) -> Anim {
-        let at = |k: i64| self.source_at(k as f64, fps) - self.src_in;
-        let mut keys = vec![0];
-        let mut todo = vec![(0, self.len)];
+        let at = |k: f64| self.source_at(k, fps) - self.src_in;
+        let fit = |a: i64, b: i64| {
+            let (x, wide) = (a as f64, (b - a) as f64);
+            let (from, way) = (at(x), at(b as f64) - at(x));
+            // slopes at both ends, 1 is a straight line
+            let slope = |k: f64| (at(k + 0.01) - at(k)) / 0.01 * wide / way;
+            let (s0, s1) = (slope(x) as f32, slope(b as f64 - 0.01) as f32);
+            let good = |e: &Ease| (1..b - a).all(|k| (from + way * e.at((k as f64 / wide) as f32) as f64 - at(x + k as f64)).abs() < 0.008);
+            [Ease::Linear, Ease::Bezier(1.0 / 3.0, s0 / 3.0, 2.0 / 3.0, 1.0 - s1 / 3.0)].into_iter().find(good)
+        };
+        let points = self.ramp.iter().flat_map(|r| &r.points).filter_map(|p| self.frame_at(p.at, fps)).map(|k| k.round() as i64);
+        let mut stops: Vec<i64> = points.filter(|k| (1..self.len).contains(k)).chain([0, self.len]).collect();
+        stops.sort();
+        stops.dedup();
+        let mut todo: Vec<(i64, i64)> = stops.windows(2).map(|w| (w[0], w[1])).rev().collect();
+        let mut keys = vec![];
         while let Some((a, b)) = todo.pop() {
-            let line = |k: i64| at(a) + (at(b) - at(a)) * (k - a) as f64 / (b - a) as f64;
-            if b - a > 1 && (a + 1..b).any(|k| (line(k) - at(k)).abs() > 0.004) {
-                let mid = (a + b) / 2;
-                todo.extend([(mid, b), (a, mid)]);
-            } else {
-                keys.push(b);
+            match fit(a, b) {
+                Some(ease) => keys.push(Key { t: a, v: at(a as f64) as f32, ease }),
+                None => {
+                    let mid = (a + b) / 2;
+                    todo.extend([(mid, b), (a, mid)]);
+                }
             }
         }
-        let keys = keys.into_iter().map(|t| Key { t, v: at(t) as f32, ease: Ease::Linear }).collect();
+        keys.push(Key { t: self.len, v: at(self.len as f64) as f32, ease: Ease::Linear });
         Anim { v: 0.0, keys, after: After::Hold }
     }
 }
