@@ -46,6 +46,9 @@ pub enum Action {
     PrevCut,
     NextCut,
     Marker,
+    ClipMarker,
+    PrevMarker,
+    NextMarker,
     RangeIn,
     RangeOut,
     RangeClear,
@@ -109,6 +112,9 @@ impl Action {
             PrevCut,
             NextCut,
             Marker,
+            ClipMarker,
+            PrevMarker,
+            NextMarker,
             RangeIn,
             RangeOut,
             RangeClear,
@@ -172,6 +178,9 @@ impl Action {
             Action::PrevCut => ("Previous cut", "Up"),
             Action::NextCut => ("Next cut", "Down"),
             Action::Marker => ("Add marker", "M"),
+            Action::ClipMarker => ("Add marker to the clip", "Shift+M"),
+            Action::PrevMarker => ("Previous marker", "Shift+Up"),
+            Action::NextMarker => ("Next marker", "Shift+Down"),
             Action::RangeIn => ("Range starts here", "I"),
             Action::RangeOut => ("Range ends here", "O"),
             Action::RangeClear => ("Clear range", "Shift+X"),
@@ -297,7 +306,7 @@ impl Editor {
             Action::End => self.seek(self.p.duration()),
             Action::PrevCut | Action::NextCut => {
                 let clips = self.p.tracks.iter().flat_map(|t| &t.clips).flat_map(|c| [c.start, c.end()]);
-                let cuts: BTreeSet<i64> = clips.chain(self.p.markers.iter().map(|m| m.t)).chain([0]).collect();
+                let cuts: BTreeSet<i64> = clips.chain(self.p.marks().into_iter().map(|m| m.0)).chain([0]).collect();
                 let to = if a == Action::PrevCut { cuts.range(..head).next_back() } else { cuts.range(head + 1..).next() };
                 if let Some(&t) = to {
                     self.seek(t);
@@ -310,6 +319,24 @@ impl Editor {
                 } else {
                     p.markers.push(Marker { t: head, color: theme::MARKERS[0], ..Default::default() });
                     p.markers.sort_by_key(|m| m.t);
+                }
+            }
+            Action::ClipMarker => {
+                // of a picture with its separated sound one is enough
+                let ids = self.under_head(head);
+                let Some(c) = ids.first().and_then(|id| self.edit().clip_mut(*id)) else { return };
+                let t = head - c.start;
+                match c.marks.iter().position(|m| m.t == t) {
+                    Some(i) => _ = c.marks.remove(i),
+                    None => c.marks.push(Marker { t, color: theme::MARKERS[3], ..Default::default() }),
+                }
+            }
+            Action::PrevMarker | Action::NextMarker => {
+                let marks = self.p.marks();
+                let mut all = marks.iter().map(|m| m.0);
+                let to = if a == Action::PrevMarker { all.rfind(|t| *t < head) } else { all.find(|t| *t > head) };
+                if let Some(t) = to {
+                    self.seek(t);
                 }
             }
             Action::RangeIn => {

@@ -39,7 +39,9 @@ pub(super) enum Grip {
         id: Id,
         start: bool,
     },
-    Marker(usize),
+    Marker(Mark),
+    /// the end of a marker that has a length
+    MarkerEnd(Mark),
     Range {
         start: bool,
     },
@@ -123,10 +125,16 @@ impl Drag {
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Body,
-    Edge { start: bool },
-    Fade { start: bool },
+    Edge {
+        start: bool,
+    },
+    Fade {
+        start: bool,
+    },
     Level,
     Key(i64),
+    /// a marker of the clip
+    Mark(usize),
 }
 
 /// clip and part of it under the mouse, nothing on locked tracks
@@ -135,6 +143,10 @@ fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
     let track = &ed.p.tracks[row.t];
     let c = &track.clips[track.at(l.frame(pos.x).floor() as i64).filter(|_| !track.lock)?];
     let (a, b) = (l.x(c.start), l.x(c.end()));
+    let mark = c.marks.iter().position(|m| (0..c.len).contains(&m.t) && (l.x(c.start + m.t) - pos.x).abs() <= 5.0);
+    if let Some(i) = mark.filter(|_| pos.y < row.top + BAR) {
+        return Some((c.id, Part::Mark(i)));
+    }
     if pos.y < row.top + BAR
         && let Some([x, y]) = fade_handles(c, l)
         && let Some(start) = [(x, true), (y, false)].into_iter().find_map(|(x, s)| ((pos.x - x).abs() <= 5.0).then_some(s))
@@ -200,6 +212,7 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
     if let Some((id, part)) = under {
         let icon = match part {
             Part::Fade { .. } => CursorIcon::PointingHand,
+            Part::Mark(_) => CursorIcon::Grab,
             Part::Edge { start } if m.command && !m.shift && !m.alt && cut_at(&ed.p, id, start).is_some() => CursorIcon::ResizeColumn,
             Part::Edge { .. } if m.command && !m.alt => CursorIcon::ResizeEast,
             Part::Edge { .. } if !m.alt => CursorIcon::ResizeHorizontal,
@@ -210,6 +223,12 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
             _ => CursorIcon::Grab,
         };
         ui.set_cursor_icon(icon);
+    }
+    if let Some((id, Part::Mark(i))) = under
+        && (area.double_clicked() || area.secondary_clicked())
+    {
+        v.marker = area.hover_pos().map(|at| (Mark::Clip(id, i), at + egui::vec2(0.0, 8.0), true));
+        return;
     }
     if area.clicked() && ed.p.duration() == 0 {
         ed.act(Action::Import);
@@ -261,6 +280,7 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
             }
             match part {
                 Part::Fade { start } => Grip::Fade { id, start },
+                Part::Mark(i) => Grip::Marker(Mark::Clip(id, i)),
                 Part::Edge { start } if !m.alt => match cut_at(&ed.p, id, start).filter(|_| m.command && !m.shift) {
                     Some((ids, at)) => Grip::Cut { ids, at },
                     None => edge(ed, id, start, m.command),
@@ -282,7 +302,7 @@ fn blade(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Respons
     ui.set_cursor_icon(CursorIcon::Crosshair);
     let at = l.frame(pos.x).round() as i64;
     let near = |f: &i64| ed.snap && !ui.input(|i| i.modifiers.shift) && (l.x(*f) - pos.x).abs() <= REACH;
-    let to = ed.p.markers.iter().map(|m| m.t).chain([v.head]).filter(near).min_by_key(|f| (f - at).abs());
+    let to = ed.p.marks().into_iter().map(|m| m.0).chain([v.head]).filter(near).min_by_key(|f| (f - at).abs());
     v.snap = to;
     let at = to.unwrap_or(at);
     v.cut = Some((id, at));
@@ -339,7 +359,7 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
         Grip::Fade { .. } => CursorIcon::PointingHand,
         Grip::Clips(_) | Grip::Marker(_) => CursorIcon::Grabbing,
         Grip::Edge { stretch: true, .. } => CursorIcon::ResizeEast,
-        Grip::Edge { .. } | Grip::Range { .. } => CursorIcon::ResizeHorizontal,
+        Grip::Edge { .. } | Grip::Range { .. } | Grip::MarkerEnd(_) => CursorIcon::ResizeHorizontal,
         Grip::Slip | Grip::Slide(_) => CursorIcon::AllScroll,
         Grip::Level { key: Some(_), .. } => CursorIcon::Move,
         Grip::Window { side: 0, .. } => CursorIcon::Grabbing,
@@ -478,11 +498,22 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             }
         }),
         // a click with a shaky hand is no drag
-        Grip::Marker(_) | Grip::Range { .. } if (pos.x - drag.from.x).abs() < 3.0 => ed.p = base,
-        Grip::Marker(i) => {
-            let Some(at) = base.markers.get(*i).map(|m| m.t) else { return };
-            let to = (at + snapped(&[at], &none)).max(0);
-            ed.redo_drag(|p| p.markers[*i].t = to);
+        Grip::Marker(_) | Grip::MarkerEnd(_) | Grip::Range { .. } if (pos.x - drag.from.x).abs() < 3.0 => ed.p = base,
+        Grip::Marker(at) => {
+            let Some(m) = base.mark(*at) else { return };
+            // those of a clip count from its start and stay inside
+            let (zero, last) = match at {
+                Mark::Clip(id, _) => base.clip(*id).map_or((0, 0), |c| (c.start, c.len - 1)),
+                Mark::Line(_) => (0, i64::MAX),
+            };
+            let to = (m.t + snapped(&[zero + m.t], &none)).clamp(0, last);
+            ed.redo_drag(|p| p.mark_mut(*at).into_iter().for_each(|m| m.t = to));
+        }
+        Grip::MarkerEnd(at) => {
+            let Some(m) = base.mark(*at) else { return };
+            let len = (m.len + snapped(&[m.t + m.len], &none)).max(0);
+            ed.redo_drag(|p| p.mark_mut(*at).into_iter().for_each(|m| m.len = len));
+            note = Some(format!("{:.2} s", base.fps.secs(len)));
         }
         Grip::Range { start } => {
             let Some((a, b)) = base.range else { return };

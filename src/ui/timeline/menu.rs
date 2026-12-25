@@ -32,6 +32,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     }
 
     item(ed, ui, Action::Split, true);
+    item(ed, ui, Action::ClipMarker, true);
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
     ui.separator();
     for a in [Action::Cut, Action::Copy] {

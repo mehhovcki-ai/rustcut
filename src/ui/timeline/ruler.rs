@@ -2,15 +2,19 @@ use super::drag::{Drag, Grip};
 use super::{Lanes, View, tag, timecode};
 use crate::model::*;
 use crate::ui::widgets::ring;
-use crate::ui::{Editor, theme};
+use crate::ui::{Action, Editor, theme};
 use eframe::egui::{self, Align2, Color32, CursorIcon, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
 
-/// marker or end of the range under the mouse
+/// marker, end of a marker that has a length, or end of the range under the mouse
 fn hit(p: &Project, l: &Lanes, x: f32) -> Option<Grip> {
     let far = |f: i64| (l.x(f) - x).abs();
-    let marker = (0..p.markers.len()).min_by(|a, b| far(p.markers[*a].t).total_cmp(&far(p.markers[*b].t)));
-    if let Some(i) = marker.filter(|i| far(p.markers[*i].t) <= 6.0) {
-        return Some(Grip::Marker(i));
+    let marks = || p.markers.iter().enumerate();
+    let marker = marks().min_by(|a, b| far(a.1.t).total_cmp(&far(b.1.t)));
+    if let Some((i, _)) = marker.filter(|(_, m)| far(m.t) <= 6.0) {
+        return Some(Grip::Marker(Mark::Line(i)));
+    }
+    if let Some((i, _)) = marks().find(|(_, m)| m.len > 0 && far(m.t + m.len) <= 5.0) {
+        return Some(Grip::MarkerEnd(Mark::Line(i)));
     }
     let (a, b) = p.range?;
     let start = far(a) < far(b);
@@ -23,35 +27,47 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
     if v.drag.is_none() && bar.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
         v.drag = Some(Drag::new(under.clone().unwrap_or(Grip::Playhead), l, pos));
     }
-    let Some(Grip::Marker(i)) = under else {
+    let Some(Grip::Marker(at)) = under else {
+        if bar.double_clicked() && under.is_none() {
+            // the first of the two clicks has moved the playhead here
+            ed.act(Action::Marker);
+            let new = ed.p.markers.iter().position(|m| m.t == ed.head());
+            v.marker = new.map(|i| (Mark::Line(i), pos2(l.x(ed.head()), bar.rect.bottom()), true));
+        }
         return if under.is_some() { bar.on_hover_cursor(CursorIcon::ResizeHorizontal) } else { bar };
     };
-    let m = ed.p.markers[i].clone();
+    let Some(m) = ed.p.mark(at).cloned() else { return bar };
     if bar.double_clicked() || bar.secondary_clicked() {
-        v.marker = Some((i, pos2(l.x(m.t), bar.rect.bottom()), true));
+        v.marker = Some((at, pos2(l.x(m.t), bar.rect.bottom()), true));
     } else if bar.clicked() {
         ed.seek(m.t);
     }
     if v.marker.is_some() || v.drag.is_some() {
         return bar;
     }
-    bar.on_hover_cursor(CursorIcon::Grab).on_hover_ui_at_pointer(|ui| {
-        ui.label(if m.name.is_empty() { "Marker" } else { &m.name });
-        ui.weak(timecode(ed.p.fps, m.t));
-        if !m.note.is_empty() {
-            ui.label(&m.note);
-        }
-    })
+    bar.on_hover_cursor(CursorIcon::Grab).on_hover_ui_at_pointer(|ui| about(ui, &m, m.t, ed.p.fps))
 }
 
-/// name, note and colour of a marker
+/// what a marker says while the mouse is on it
+pub(super) fn about(ui: &mut egui::Ui, m: &Marker, at: i64, fps: Fps) {
+    ui.label(if m.name.is_empty() { "Marker" } else { &m.name });
+    let until = if m.len > 0 { format!(" to {}", timecode(fps, at + m.len)) } else { String::new() };
+    ui.weak(timecode(fps, at) + &until);
+    if !m.note.is_empty() {
+        ui.label(&m.note);
+    }
+}
+
+/// name, note, colour and length of a marker
 pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
-    let Some((i, at, focus)) = v.marker else { return };
-    let Some(old) = ed.p.markers.get(i).cloned() else {
+    let Some((which, at, focus)) = v.marker else { return };
+    let Some(old) = ed.p.mark(which).cloned() else {
         v.marker = None;
         return;
     };
     let (mut m, mut open, mut delete) = (old.clone(), true, false);
+    let fps = ed.p.fps;
+    let mut done = false;
     egui::Popup::from_response(bar)
         .id(egui::Id::unique("marker"))
         .at_position(at)
@@ -62,9 +78,17 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
             let name = ui.add(egui::TextEdit::singleline(&mut m.name).hint_text("Name").desired_width(f32::INFINITY));
             if focus {
                 name.request_focus();
-                v.marker = Some((i, at, !name.has_focus()));
+                v.marker = Some((which, at, !name.has_focus()));
             }
+            done = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.add(egui::TextEdit::multiline(&mut m.note).hint_text("Note").desired_rows(3).desired_width(f32::INFINITY));
+            ui.horizontal(|ui| {
+                ui.label("Lasts");
+                let mut secs = fps.secs(m.len);
+                if ui.add(egui::DragValue::new(&mut secs).speed(0.05).range(0.0..=36000.0).max_decimals(2).suffix(" s")).changed() {
+                    m.len = (secs * fps.f64()).round() as i64;
+                }
+            });
             ui.horizontal(|ui| {
                 for c in theme::MARKERS {
                     let (r, dot) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::CLICK);
@@ -80,11 +104,13 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
             });
         });
     if delete {
-        ed.edit().markers.remove(i);
-    } else if m != old {
-        ed.edit().markers[i] = m;
+        ed.edit().remove_mark(which);
+    } else if m != old
+        && let Some(x) = ed.edit().mark_mut(which)
+    {
+        *x = m;
     }
-    if delete || !open {
+    if delete || done || !open {
         v.marker = None;
     }
 }
@@ -134,6 +160,11 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
     }
     paint.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::LINE));
     for m in &ed.p.markers {
+        if m.len > 0 {
+            let r = Rect::from_x_y_ranges(l.x(m.t)..=l.x(m.t + m.len), rect.bottom() - 6.0..=rect.bottom() - 1.0);
+            paint.rect_filled(r, 0.0, color(m.color).gamma_multiply(0.6));
+            paint.vline(r.right(), r.top() - 4.0..=r.bottom(), Stroke::new(2.0, color(m.color)));
+        }
         let at = |dx: f32, dy: f32| -> Pos2 { pos2(l.x(m.t) + dx, rect.bottom() + dy) };
         let flag = vec![at(-5.0, -13.0), at(5.0, -13.0), at(5.0, -6.0), at(0.0, -1.0), at(-5.0, -6.0)];
         paint.add(Shape::convex_polygon(flag, color(m.color), Stroke::new(1.0, theme::BACK)));

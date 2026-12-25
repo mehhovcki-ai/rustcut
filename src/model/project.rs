@@ -93,6 +93,11 @@ impl Project {
         self.find(id).filter(|&(t, _)| !self.tracks[t].lock)
     }
 
+    /// seconds of the file from where a clip starts in it, None for what has no end
+    pub(super) fn left(&self, c: &Clip) -> Option<f64> {
+        self.media_of(c).filter(|m| !m.still && !c.freeze).map(|m| (m.dur - c.src_in).max(0.0))
+    }
+
     pub fn set_fps(&mut self, fps: Fps) {
         let r = fps.f64() / self.fps.f64();
         let f = |t: i64| (t as f64 * r).round() as i64;
@@ -118,9 +123,17 @@ impl Project {
                 }
             }
         }
+        // A length that was rounded up must not reach past the end of its file. A frame or two do not matter, the last
+        // picture stays for them, but one frame of a very fast clip becomes many.
+        self.fps = fps;
+        for (t, i) in (0..self.tracks.len()).flat_map(|t| (0..self.tracks[t].clips.len()).map(move |i| (t, i))).collect::<Vec<_>>() {
+            let Some(left) = self.left(&self.tracks[t].clips[i]) else { continue };
+            let c = &mut self.tracks[t].clips[i];
+            c.src_in = c.src_in.min(c.src_in + left - fps.secs(c.len) * c.speed).max(0.0);
+            c.len = c.len.min(((left / c.speed * fps.f64()).ceil() as i64 + 2).max(1));
+        }
         self.markers.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
         self.range = self.range.map(|(a, b)| (f(a), f(b)));
-        self.fps = fps;
     }
 }
 

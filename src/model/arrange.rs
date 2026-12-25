@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Project {
     pub fn delete(&mut self, ids: &BTreeSet<Id>, ripple: bool) {
@@ -38,6 +38,7 @@ impl Project {
             track.clips = stay;
             moving.extend(Vec::into_iter(out).map(|c: Clip| (t, c)));
         }
+        let home: BTreeMap<Id, usize> = moving.iter().map(|(t, c)| (c.id, *t)).collect();
         // they move as one block, or clips from two tracks could end up on top of each other
         let old = self.of_kind(kind);
         let row = |t: usize| old.iter().position(|&x| x == t).map(|r| r as i32);
@@ -70,8 +71,10 @@ impl Project {
             // the rest of the block goes as far as the main clip really went
             dt = self.clip(id).map_or(0, |c| c.start - was);
             if self.linked {
-                // what sits on a main clip is moved by follow_main, when all main clips are in place
-                let (stay, free) = moving.into_iter().partition(|(_, c)| hosts.iter().any(|h| (h.0..h.1).contains(&c.start)));
+                // What sits on a main clip is moved by follow_main, when all main clips are in place. On another track
+                // its place may be taken, so there it is put like the rest.
+                let stays = |(t, c): &(usize, Clip)| home[&c.id] == *t && hosts.iter().any(|h| (h.0..h.1).contains(&c.start));
+                let (stay, free) = moving.into_iter().partition(stays);
                 moving = free;
                 for (t, c) in Vec::into_iter(stay) {
                     self.tracks[t].clips.push(c);

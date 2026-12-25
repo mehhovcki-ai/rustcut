@@ -63,7 +63,7 @@ pub fn start() -> Project {
 }
 
 /// one random edit, its name is for the message when it goes wrong
-fn step(p: &mut Project, d: &mut Dice) -> String {
+pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let clips: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
     let media: Vec<Id> = p.media.iter().map(|m| m.id).collect();
     let end = p.duration();
@@ -169,9 +169,10 @@ pub fn sound(p: &Project) -> Result<(), String> {
             if (track.kind == TrackKind::Video && !m.video) || (track.kind == TrackKind::Audio && !m.audio) {
                 return Err(format!("{here}: a file of the wrong kind"));
             }
-            // a cut can land between two source frames, so one frame of room
+            // A cut can land between two frames of the source, and changing the frame rate rounds lengths.
+            // The last picture stays for that moment.
             let last = c.src_in + p.fps.secs(c.len - 1) * c.speed;
-            if !m.still && !c.freeze && c.len > 1 && last > m.dur + p.fps.secs(1) * c.speed + 0.001 {
+            if !m.still && !c.freeze && c.len > 1 && last > m.dur + p.fps.secs(3) * c.speed + 0.001 {
                 return Err(format!("{here}: shows {:.3} to {last:.3} of {:.3} s at {}x", c.src_in, m.dur, c.speed));
             }
         }
@@ -192,11 +193,11 @@ pub fn sound(p: &Project) -> Result<(), String> {
 #[test]
 fn random_edits_leave_a_sound_project() {
     let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
-    let time = Duration::from_secs(number("FUZZ_SECS").unwrap_or(2));
     let (begin, only) = (Instant::now(), number("FUZZ_SEED"));
+    let more = |seed| number("FUZZ_SECS").map_or(seed <= 250, |s| begin.elapsed() < Duration::from_secs(s));
     let mut seed = only.unwrap_or(1);
     let mut edits = 0;
-    while begin.elapsed() < time {
+    while more(seed) {
         let (mut d, mut p) = (Dice::new(seed), start());
         for n in 0..120 {
             let before = p.clone();

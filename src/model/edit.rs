@@ -141,8 +141,10 @@ impl Project {
     pub fn set_speed(&mut self, id: Id, speed: f64) {
         let Some((t, i)) = self.edit(id) else { return };
         let speed = speed.clamp(0.1, 100.0);
+        // a clip that was a fraction of a frame long can not have become a whole one, so look at its file too
+        let most = self.left(&self.tracks[t].clips[i]).map_or(f64::MAX, |s| (s / speed * self.fps.f64()).ceil());
         let clips = &mut self.tracks[t].clips;
-        let len = (clips[i].len as f64 * clips[i].speed / speed).round() as i64;
+        let len = (clips[i].len as f64 * clips[i].speed / speed).round().min(most) as i64;
         clips[i].stretch(len);
         clips[i].speed = speed;
         let end = clips[i].end();
@@ -157,7 +159,10 @@ impl Project {
         let c = &clips[i];
         // text, pictures and frozen frames have no speed, only their keyframes move
         let timed = !c.freeze && self.media_of(c).is_some_and(|m| !m.still);
-        let (low, high) = if timed { (c.len as f64 * c.speed / 100.0, c.len as f64 * c.speed / 0.1) } else { (1.0, FAR as f64) };
+        // frames of the file that are there, a clip of one very fast frame claims more
+        let left = self.left(c).map_or(FAR as f64, |s| s * self.fps.f64());
+        let used = (c.len as f64 * c.speed).min(left);
+        let (low, high) = if timed { (used / 100.0, used / 0.1) } else { (1.0, FAR as f64) };
         let mut len = if start { c.end() - to } else { to - c.start }.clamp((low.ceil() as i64).max(1), (high as i64).max(1));
         if !ripple {
             let room = if start {
@@ -171,7 +176,7 @@ impl Project {
         let c = &mut clips[i];
         let old = c.len;
         if timed {
-            c.speed *= old as f64 / len as f64;
+            c.speed = (used / len as f64).clamp(0.1, 100.0);
         }
         c.stretch(len);
         if ripple {

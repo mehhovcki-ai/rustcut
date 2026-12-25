@@ -53,7 +53,7 @@ struct View {
     menu_key: Option<i64>,
     rename: Option<(usize, String)>,
     /// marker that is being edited, where, and whether its name still has to take the keyboard
-    marker: Option<(usize, Pos2, bool)>,
+    marker: Option<(Mark, Pos2, bool)>,
     /// clip and frame where the blade would cut
     cut: Option<(Id, i64)>,
     /// value that is being dragged, shown next to the mouse
