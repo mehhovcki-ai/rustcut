@@ -8,4 +8,4 @@ Free video editor for Windows (and Linux), in Rust. Read `docs/ARCHITECTURE.md` 
 - `docs/UI.md` says how the interface should feel. Follow it for anything on screen.
 - Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation. Comments say why, not what.
 - Take ideas from other editors, never their code: most are GPL.
-- `cargo fmt` before a commit, no new warnings.
+- `cargo fmt` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
