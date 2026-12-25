@@ -15,6 +15,7 @@ struct App {
     ed: Editor,
     screen: Screen,
     space: Workspace,
+    title: String,
     /// looked up at the start, later the running file has moved away
     exe: std::io::Result<PathBuf>,
 }
@@ -56,7 +57,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
             // a project, or a video dropped on the program
             ed.import(vec![path], Some(Drop { track: None, frame: 0 }));
         }
-        Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load(), exe: std::env::current_exe() }))
+        Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load(), title: String::new(), exe: std::env::current_exe() }))
     };
     eframe::run_native("rustcut", options, Box::new(make)).map_err(|e| format!("could not open the window: {e}"))
 }
@@ -124,7 +125,9 @@ impl eframe::App for App {
 
         let file = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |s| s.to_string_lossy().into_owned());
         let title = format!("{}{file} - rustcut", if ed.path.is_none() && ed.unsaved() { "* " } else { "" });
-        if ctx.input(|i| i.viewport().title.as_deref() != Some(&title)) {
+        // sent once, every command to the window makes it draw again
+        if self.title != title {
+            self.title = title.clone();
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
     }
