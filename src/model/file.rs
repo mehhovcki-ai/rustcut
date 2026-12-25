@@ -92,18 +92,8 @@ impl Project {
                 c.limit_sound();
                 c.tidy_repairs();
                 c.tidy_takes(&ids);
-                // a clip needs far fewer, more would only be there to hang the graphics card
-                c.effects.truncate(64);
                 bad |= !(-FAR..FAR).contains(&c.done);
-                let mut seen = BTreeSet::new();
-                let mut free = c.effects.iter().map(|e| e.id).filter(|id| *id < FAR as Id).max().unwrap_or(0);
-                for e in &mut c.effects {
-                    if e.id == 0 || e.id >= FAR as Id || !seen.insert(e.id) {
-                        free += 1;
-                        e.id = free;
-                    }
-                    e.values.values_mut().for_each(|v| v.truncate(16));
-                }
+                tidy_effects(&mut c.effects);
                 c.anims_mut().for_each(Anim::tidy);
             }
         }

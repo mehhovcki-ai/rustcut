@@ -31,6 +31,46 @@ struct Stack {
     scene: Scene,
 }
 
+/// what a stack has to know about its clip
+struct Look {
+    clip: Id,
+    seed: Id,
+    /// the picture is a full rectangle without anything transparent
+    solid: bool,
+    time: f32,
+    frame: i32,
+}
+
+impl Stack {
+    /// `u` is where the clip goes, drawn at `scale` times `natural`. Gives where the finished texture goes instead.
+    fn new(
+        u: &Uniform,
+        look: Look,
+        (scale, natural): (f32, (f32, f32)),
+        effects: Vec<EffectNow>,
+        limit: u32,
+        split: impl FnOnce(Uniform) -> Vec<Uniform>,
+    ) -> Option<(Uniform, Stack)> {
+        let (mut full, mut room) = (look.solid, 0.0);
+        for e in &effects {
+            full &= !matches!(e.kind.room, Room::Open(_));
+            room += e.room(full);
+        }
+        let sheet = sheet(u, scale, natural, (room, full), limit, split)?;
+        let scene = Scene {
+            rect: sheet.rect,
+            all: sheet.all,
+            unit: sheet.unit,
+            solid: look.solid,
+            time: look.time,
+            frame: look.frame,
+            seed: look.seed as u32,
+            clip: look.clip,
+        };
+        Some((sheet.placed, Stack { clip: look.clip, sheet, effects, scene }))
+    }
+}
+
 pub struct Renderer {
     pub gpu: Gpu,
     pub pool: Pool,
@@ -55,6 +95,8 @@ pub struct Renderer {
     chroma: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     pub target: wgpu::Texture,
+    /// takes the place of `target` for `effect_picture`
+    card: Option<wgpu::Texture>,
     nv12: Option<[wgpu::Texture; 2]>,
     /// where pictures that move with the sound listen, the one of the player and the export
     pub sound: Bank,
@@ -115,6 +157,7 @@ impl Renderer {
             chroma,
             sampler,
             target,
+            card: None,
             nv12: None,
             sound: Bank::default(),
             visuals: Visuals::default(),
@@ -294,30 +337,34 @@ impl Renderer {
                     self.upload(c.id, pic);
                     continue;
                 }
-                let solid = !pic.rgba && !masked;
-                let (mut full, mut room) = (solid, 0.0);
-                for e in &effects {
-                    full &= !matches!(e.kind.room, Room::Open(_));
-                    room += e.room(full);
-                }
                 let limit = self.gpu.device.limits().max_texture_dimension_2d;
-                let Some(sheet) = sheet(&u, sharpness(c, t), natural, (room, full), limit, split) else { continue };
                 let run = t as i64 + c.done;
-                let scene = Scene {
-                    rect: sheet.rect,
-                    all: sheet.all,
-                    unit: sheet.unit,
-                    solid,
+                let look = Look {
+                    clip: c.id,
+                    seed: if c.seed == 0 { c.id } else { c.seed },
+                    solid: !pic.rgba && !masked,
                     time: p.fps.secs(run) as f32,
                     frame: run as i32,
-                    seed: if c.seed == 0 { c.id } else { c.seed } as u32,
-                    clip: c.id,
                 };
-                layers.push(Layer { clip: c.id, u: sheet.placed, blend: c.blend, stack: Some(stacks.len()) });
-                stacks.push(Stack { clip: c.id, sheet, effects, scene });
+                let Some((u, stack)) = Stack::new(&u, look, (sharpness(c, t), natural), effects, limit, split) else { continue };
+                layers.push(Layer { clip: c.id, u, blend: c.blend, stack: Some(stacks.len()) });
+                stacks.push(stack);
                 self.upload(c.id, pic);
             }
         }
+        self.compose(&mut layers, &stacks, size);
+
+        // textures and text of clips that left the screen
+        self.pictures.retain(|id, _| layers.iter().any(|l| l.clip == *id));
+        self.letters.retain(|id, _| layers.iter().any(|l| l.clip == *id));
+        if self.texts.len() > 200 {
+            self.texts.retain(|t, _| layers.iter().any(|l| l.clip == t.0));
+        }
+        ready
+    }
+
+    /// Draw these layers into `target`, the first one at the bottom.
+    fn compose(&mut self, layers: &mut Vec<Layer>, stacks: &[Stack], size: (u32, u32)) {
         // nothing to see, nothing to do
         layers.retain(|l| l.u.more[0] > 0.0);
 
@@ -326,7 +373,7 @@ impl Renderer {
             self.target = canvas(d, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
             self.nv12 = None;
         }
-        for l in &mut layers {
+        for l in layers.iter_mut() {
             l.u.fx[3] = l.blend as u32 as f32;
         }
         let all: Vec<&Uniform> = layers.iter().map(|l| &l.u).chain(stacks.iter().flat_map(|s| &s.sheet.parts)).collect();
@@ -349,7 +396,7 @@ impl Renderer {
             }],
         });
         let mut enc = d.create_command_encoder(&Default::default());
-        let made = self.stacks(&mut enc, &uniforms, layers.len(), &stacks);
+        let made = self.stacks(&mut enc, &uniforms, layers.len(), stacks);
         if layers.iter().any(|l| l.blend != Blend::Normal) {
             self.blender();
         }
@@ -389,14 +436,39 @@ impl Renderer {
         self.gpu.queue.submit([enc.finish()]);
         made.into_iter().map(|m| m.0).chain(below).for_each(|t| self.chain.shelf.give(t));
         self.chain.shelf.tidy();
+    }
 
-        // textures and text of clips that left the screen
-        self.pictures.retain(|id, _| layers.iter().any(|l| l.clip == *id));
-        self.letters.retain(|id, _| layers.iter().any(|l| l.clip == *id));
-        if self.texts.len() > 200 {
-            self.texts.retain(|t, _| layers.iter().any(|l| l.clip == t.0));
+    /// What effects make of a small picture, for the cards of the library.
+    pub fn effect_picture(&mut self, pic: &Arc<Frame>, effects: &[EffectNow], time: f32) -> Frame {
+        const CARD: Id = Id::MAX;
+        let size = (pic.w as f32, pic.h as f32);
+        let clip = Clip::new(CARD, Kind::Text(TextStyle::default()), 0, 1);
+        let mut u = place(&clip, 0.0, &[], size, size);
+        (u.more[1], u.texel) = (1.0, [size.0, size.1, 1.0, 0.0]);
+        // a shadow falls on something, and an outline needs room
+        let mut ground = u;
+        ground.fill = [0.45, 0.45, 0.45, 1.0];
+        let open = effects.iter().any(|e| matches!(e.kind.room, Room::Open(_)));
+        let k = if open { 0.7 } else { 1.0 };
+        u.shift(k, [size.0 * (1.0 - k) / 2.0, size.1 * (1.0 - k) / 2.0]);
+
+        self.upload(CARD, pic.clone());
+        let look = Look { clip: CARD, seed: 1, solid: true, time, frame: (time * 30.0) as i32 };
+        let layer = |u, stack| Layer { clip: CARD, u, blend: Blend::Normal, stack };
+        let mut layers = vec![layer(ground, None), layer(u, None)];
+        let mut stacks = vec![];
+        let limit = self.gpu.device.limits().max_texture_dimension_2d;
+        if let Some((u, stack)) = Stack::new(&u, look, (k, size), effects.to_vec(), limit, |u| vec![u]) {
+            layers[1] = layer(u, Some(0));
+            stacks.push(stack);
         }
-        ready
+        let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, pic.w, pic.h, wgpu::TextureFormat::Rgba8Unorm));
+        let mine = std::mem::replace(&mut self.target, card);
+        self.compose(&mut layers, &stacks, (pic.w, pic.h));
+        let gpu = self.gpu.clone();
+        let data = self.grab(false).read(&gpu).unwrap_or_else(|_| pic.data.clone());
+        self.card = Some(std::mem::replace(&mut self.target, mine));
+        Frame { w: pic.w, h: pic.h, rgba: true, data }
     }
 
     /// Draw the clips that have effects into textures of their own and run the effects over them.

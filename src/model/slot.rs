@@ -70,6 +70,13 @@ impl Slot {
     }
 }
 
+/// `id` is the second glow of `from`: the second glow of `to`
+fn nth(from: &[(Id, &str)], to: &[(Id, &str)], id: Id) -> Option<Id> {
+    let i = from.iter().position(|e| e.0 == id)?;
+    let before = from[..i].iter().filter(|e| e.1 == from[i].1).count();
+    to.iter().filter(|e| e.1 == from[i].1).nth(before).map(|e| e.0)
+}
+
 impl Clip {
     /// a value at frame `t` of the clip, keyframes included
     pub fn get(&self, s: impl Into<Slot>, t: f64) -> f32 {
@@ -124,18 +131,21 @@ impl Clip {
         if self.id == from.id {
             return Some(s);
         }
-        if let Slot::Sound(id, v) = s {
-            let name = |e: &Effect| e.fx.name();
-            let i = from.sound_effects.iter().position(|e| e.id == id)?;
-            let kind = name(&from.sound_effects[i]);
-            let nth = from.sound_effects[..i].iter().filter(|e| name(e) == kind).count();
-            return self.sound_effects.iter().filter(|e| name(e) == kind).nth(nth).map(|e| Slot::Sound(e.id, v));
+        match s {
+            Slot::Clip(_) => Some(s),
+            Slot::Effect(id, v, part) => Some(Slot::Effect(self.twin(from, id)?, v, part)),
+            Slot::Sound(id, v) => {
+                let all = |c: &Clip| -> Vec<(Id, &str)> { c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect() };
+                Some(Slot::Sound(nth(&all(from), &all(self), id)?, v))
+            }
         }
-        let Slot::Effect(id, v, part) = s else { return Some(s) };
-        let i = from.effects.iter().position(|e| e.id == id)?;
-        let kind = &from.effects[i].kind;
-        let nth = from.effects[..i].iter().filter(|e| e.kind == *kind).count();
-        self.effects.iter().filter(|e| e.kind == *kind).nth(nth).map(|e| Slot::Effect(e.id, v, part))
+    }
+    /// the effect that is here what `id` is on `from`: the second glow for its second glow
+    pub fn twin(&self, from: &Clip, id: Id) -> Option<Id> {
+        fn all(c: &Clip) -> Vec<(Id, &str)> {
+            c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect()
+        }
+        if self.id == from.id { Some(id) } else { nth(&all(from), &all(self), id) }
     }
     /// back to how it is on a new clip
     pub fn reset(&mut self, s: Slot) {

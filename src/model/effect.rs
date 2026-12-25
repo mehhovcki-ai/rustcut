@@ -245,6 +245,23 @@ impl VisualEffect {
     }
 }
 
+/// Effects come from projects and presets of strangers. Repairs what can be repaired.
+pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
+    const TOP: Id = 1 << 40;
+    // a clip needs far fewer, more would only be there to hang the graphics card
+    all.truncate(64);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut free = all.iter().map(|e| e.id).filter(|id| *id < TOP).max().unwrap_or(0);
+    for e in all {
+        if e.id == 0 || e.id >= TOP || !seen.insert(e.id) {
+            free += 1;
+            e.id = free;
+        }
+        e.values.values_mut().for_each(|v| v.truncate(16));
+        e.values.values_mut().flatten().for_each(Anim::tidy);
+    }
+}
+
 impl Clip {
     /// Put a new effect at the end of the stack.
     pub fn add_effect(&mut self, kind: &EffectKind) -> Id {

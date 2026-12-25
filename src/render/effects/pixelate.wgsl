@@ -4,12 +4,12 @@ fn small(uv: vec2f) -> vec4f {
 }
 fn block(centre: vec2f, wide: f32) -> vec4f {
     var sum = vec4f(0.0);
-    for (var y = 0; y < 8; y++) {
-        for (var x = 0; x < 8; x++) {
-            sum += src_at(centre + to_uv(((vec2f(f32(x), f32(y)) + 0.5) / 8.0 - 0.5) * wide));
+    for (var y = 0; y < 6; y++) {
+        for (var x = 0; x < 6; x++) {
+            sum += src_at(centre + to_uv(((vec2f(f32(x), f32(y)) + 0.5) / 6.0 - 0.5) * wide));
         }
     }
-    return sum / 64.0;
+    return sum / 36.0;
 }
 fn blocks(uv: vec2f) -> vec4f {
     let s = px(v.size);

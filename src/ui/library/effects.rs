@@ -1,0 +1,228 @@
+use crate::media::Frame;
+use crate::model::*;
+use crate::ui::editor::Msg;
+use crate::ui::inspector::effects::{TAB, targets};
+use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid};
+use crate::ui::{Editor, theme};
+use eframe::egui::{self, Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// what is dragged from here onto a clip
+pub type Dragged = &'static EffectKind;
+
+/// A short piece of the user's own footage, and what the effects make of it.
+#[derive(Default)]
+pub struct Reel {
+    /// the file, and the second in it
+    pub from: Option<(PathBuf, i64)>,
+    pub frames: Vec<Arc<Frame>>,
+    cards: HashMap<&'static str, TextureHandle>,
+    /// the one under the mouse, and since when
+    moving: Option<(&'static str, TextureHandle, f64)>,
+}
+
+/// pictures per second in there
+pub const RATE: f64 = 12.0;
+
+impl Reel {
+    pub fn put(&mut self, frames: Vec<Frame>) {
+        self.frames = frames.into_iter().map(Arc::new).collect();
+        self.cards.clear();
+        self.moving = None;
+    }
+}
+
+/// all effects, to put on a clip
+pub fn show(ed: &mut Editor, ui: &mut Ui) {
+    let id = ui.scope_id().with("find");
+    let (mut word, mut group): (String, &'static str) = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let list = 124.0;
+        let field = (ui.available_width() - list - 14.0).max(60.0);
+        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search effects"));
+        dropdown("groups", list, if group.is_empty() { "All" } else { group }).show_ui(ui, |ui| {
+            ui.selectable_value(&mut group, "", "All");
+            let mut last = "";
+            for k in EffectKind::all().filter(|k| std::mem::replace(&mut last, k.group) != k.group) {
+                ui.selectable_value(&mut group, k.group, k.group);
+            }
+        });
+    });
+    ui.add_space(4.0);
+    let all = found(&word, group);
+    ui.data_mut(|d| d.insert_temp(id, (word, group)));
+    if all.is_empty() {
+        let area = ui.available_rect_before_wrap();
+        empty(ui, area, "", "No effect with that name", "Try another word, or choose All");
+        return;
+    }
+
+    film(ed);
+    let (mut add, mut over) = (None, None);
+    // a few each time, so opening the tab does not stop the window
+    let mut left = 3;
+    grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
+        let kind = all[i];
+        let card = Card::new(ui, rect, kind.name);
+        if card.over {
+            over = Some(kind);
+        }
+        let tex = if card.over { moving(ed, ui, kind) } else { still(ed, ui, kind, &mut left) };
+        let draw = |paint: &Painter, r: Rect| {
+            if let Some(t) = &tex {
+                paint.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        };
+        draw(ui.painter(), card.pic);
+        if card.plus(ui, "Add to the selected clip") {
+            add = Some(kind);
+        }
+        card.drag(ui, kind, kind.name, draw);
+    });
+    if over.is_none() {
+        ed.reel.moving = None;
+    }
+    if let Some(kind) = add {
+        put(ed, ui, kind);
+    } else if let Some(kind) = over.filter(|_| !ui.input(|i| i.pointer.any_down())) {
+        // the player shows it on the clip itself
+        let ids = targets(ed);
+        if !ids.is_empty() {
+            ed.try_on(&ids, |c| _ = c.add_effect(kind));
+        }
+    }
+}
+
+fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {
+    let ids = targets(ed);
+    if ids.is_empty() {
+        ed.say("An effect goes on a clip. Select one, or move the playhead over it.");
+        return;
+    }
+    for id in &ids {
+        if let Some(c) = ed.edit().clip_mut(*id) {
+            c.add_effect(kind);
+        }
+    }
+    ed.sel = ids;
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
+}
+
+/// every word has to be somewhere in the name, the group or what else people call it
+fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
+    let words = words.to_lowercase();
+    let fits = |k: &&EffectKind| {
+        let all = format!("{} {} {}", k.name, k.group, k.search).to_lowercase();
+        (group.is_empty() || k.group == group) && words.split_whitespace().all(|w| all.contains(w))
+    };
+    EffectKind::all().filter(fits).collect()
+}
+
+/// Get a piece of the selected clip. Without one the last piece stays, or it is of the first clip there is.
+fn film(ed: &mut Editor) {
+    let p = ed.p.clone();
+    let video = |c: &&Clip| p.media_of(c).is_some_and(|m| m.video);
+    let of = |c: &Clip| {
+        let m = p.media_of(c)?;
+        let middle = c.src_in + p.fps.secs(c.len / 2) * c.speed;
+        Some((m.clone(), if m.still { 0 } else { middle.min(m.dur - 2.0).max(0.0) as i64 }))
+    };
+    let chosen = ed.sel.iter().filter_map(|id| p.clip(*id)).find(video).and_then(of);
+    let any = || {
+        let clip = p.tracks.iter().flat_map(|t| &t.clips).find(video).and_then(of);
+        clip.or_else(|| Some((p.media.iter().find(|m| m.video)?.clone(), 0)))
+    };
+    let have = ed.reel.from.as_ref().is_some_and(|f| p.media.iter().any(|m| m.path == f.0));
+    let want = if have { chosen } else { chosen.or_else(any) };
+    match want {
+        Some((m, at)) => {
+            let from = Some((m.path.clone(), at));
+            if ed.reel.from != from {
+                ed.reel.from = from.clone();
+                ed.spawn(move || Msg::Reel(from, crate::media::reel(&m, at as f64, RATE)));
+            }
+        }
+        None if !have && (ed.reel.from.is_some() || ed.reel.frames.is_empty()) => {
+            ed.reel.from = None;
+            ed.reel.put(vec![landscape()]);
+        }
+        None => {}
+    }
+}
+
+/// how it looks when it is added, with `mix` of it
+fn picture(ed: &mut Editor, kind: &EffectKind, frame: usize, time: f64, mix: f32) -> Option<ColorImage> {
+    let pic = ed.reel.frames.get(frame % ed.reel.frames.len().max(1))?.clone();
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 1);
+    c.add_effect(kind);
+    let mut now = c.effects_at(0.0);
+    now.iter_mut().for_each(|e| e.mix = mix);
+    let f = ed.renderer.effect_picture(&pic, &now, time as f32);
+    Some(ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data))
+}
+
+fn still(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind, left: &mut u32) -> Option<TextureHandle> {
+    if !ed.reel.cards.contains_key(kind.key) {
+        if *left == 0 {
+            ui.ctx().request_repaint();
+            return None;
+        }
+        *left -= 1;
+        let image = picture(ed, kind, 0, 0.0, 1.0)?;
+        ed.reel.cards.insert(kind.key, ui.ctx().load_texture("effect", image, Default::default()));
+    }
+    ed.reel.cards.get(kind.key).cloned()
+}
+
+/// Under the mouse the footage plays: a moment without the effect, then it comes in.
+fn moving(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) -> Option<TextureHandle> {
+    let now = ui.input(|i| i.time);
+    let since = ed.reel.moving.as_ref().filter(|m| m.0 == kind.key).map_or(now, |m| m.2);
+    let t = now - since;
+    let round = t % 2.4;
+    let mix = Ease::InOut.at(((round - 0.4) / 0.6) as f32);
+    let image = picture(ed, kind, (t * RATE) as usize, t, mix)?;
+    ui.ctx().request_repaint();
+    match &mut ed.reel.moving {
+        Some((key, tex, _)) if *key == kind.key => tex.set(image, Default::default()),
+        m => *m = Some((kind.key, ui.ctx().load_texture("moving effect", image, Default::default()), since)),
+    }
+    ed.reel.moving.as_ref().map(|m| m.1.clone())
+}
+
+/// something to look at while there is no footage: a sun over hills
+fn landscape() -> Frame {
+    let (w, h) = (320u32, 180u32);
+    let mut data = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let p = vec2(x as f32 / h as f32, y as f32 / h as f32);
+            let hill = |far: f32, high: f32| p.y > high + 0.07 * (p.x * far).sin() + 0.03 * (p.x * far * 2.7).cos();
+            let sun = (p - vec2(1.15, 0.4)).length();
+            let c = match () {
+                _ if hill(5.0, 0.8) => [24, 44, 52],
+                _ if hill(3.0, 0.62) => [52, 88, 96],
+                _ if sun < 0.13 => [255, 244, 214],
+                _ => [0, 1, 2].map(|i| (([62.0, 116.0, 168.0][i] * (1.0 - p.y)) + [250.0, 172.0, 120.0][i] * p.y) as u8),
+            };
+            data.extend([c[0], c[1], c[2], 255]);
+        }
+    }
+    Frame { w, h, rgba: true, data }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effects_are_found_by_what_people_call_them() {
+        let names = |w: &str, g: &str| found(w, g).iter().map(|k| k.key).collect::<Vec<_>>();
+        assert_eq!(names("STROKE", ""), ["outline"]);
+        assert_eq!(names("blur dir", ""), ["motion_blur"]);
+        assert!(names("", "Blur").contains(&"blur") && !names("", "Blur").contains(&"glow"));
+        assert!(names("blur", "Distort").is_empty());
+    }
+}

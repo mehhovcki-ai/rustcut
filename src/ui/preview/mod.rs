@@ -43,7 +43,9 @@ impl Screen {
     pub fn draw(&mut self, ed: &mut Editor, head: i64) -> egui::TextureId {
         let h = ed.settings.preview_height.clamp(144, 4320).min(ed.p.h);
         let size = ((ed.p.w * h / ed.p.h).max(2) / 2 * 2, h / 2 * 2);
-        let p = ed.p.clone();
+        let trial = ed.trial.take();
+        ed.tried = trial.is_some();
+        let p = trial.unwrap_or(ed.p.clone());
         if !ed.renderer.draw(&p, head, size, false) {
             ed.ctx.request_repaint_after(std::time::Duration::from_millis(8)); // a decoder is still busy
         }

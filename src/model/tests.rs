@@ -564,7 +564,7 @@ fn switches_jump_and_untouched_values_cost_nothing() {
     let e = c.effect(id).unwrap();
     let (alone, red) = (e.slot("alone", 0).unwrap(), e.slot("colour", 0).unwrap());
     assert!(e.slot("colour", 4).is_none() && e.slot("radius", 0).is_none());
-    assert_eq!((red.parts().len(), c.get(e.slot("colour", 3).unwrap(), 0.0)), (4, 0.6));
+    assert_eq!((red.parts().len(), c.get(e.slot("colour", 3).unwrap(), 0.0)), (4, 0.7));
     assert!(e.values.is_empty());
     for (t, v) in [(10, 0.0), (20, 1.0)] {
         c.anim_mut(alone).unwrap().key(t, v);

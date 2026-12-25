@@ -86,7 +86,7 @@ impl Anim {
         a.v + (b.v - a.v) * a.ease.at(((t - a.t as f64) / (b.t - a.t) as f64) as f32)
     }
 
-    /// a file may hold anything
+    /// numbers from a file may be anything and come in any order
     pub(super) fn tidy(&mut self) {
         self.keys.retain(|k| k.v.is_finite());
         self.keys.iter_mut().for_each(|k| k.ease.tidy());

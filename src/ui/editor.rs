@@ -38,6 +38,8 @@ pub enum Msg {
     Imported(Result<Media, String>, Option<Drop>),
     Replaced(Id, Result<Media, String>),
     Thumbs(PathBuf, Option<Thumbs>),
+    /// a piece of footage for the effects in the library, and where it is from
+    Reel(Option<(PathBuf, i64)>, Vec<crate::media::Frame>),
     Picked(Ask, Vec<PathBuf>),
     /// clips and the gain that makes them equally loud
     Gains(Result<Vec<(Id, f32)>, String>),
@@ -52,6 +54,10 @@ pub struct Editor {
     pub ctx: egui::Context,
     /// the project on screen, change it through `edit()`
     pub p: Arc<Project>,
+    /// shown in the player instead of `p` for one frame, see `try_on`
+    pub trial: Option<Arc<Project>>,
+    /// the player shows a trial right now
+    pub tried: bool,
     /// The project before the change that is going on. A drag always starts over from this one.
     pub base: Arc<Project>,
     undo: VecDeque<Arc<Project>>,
@@ -74,6 +80,10 @@ pub struct Editor {
     pub player: Player,
     pub bank: Bank,
     pub renderer: Renderer,
+    /// footage the effects in the library are shown on
+    pub reel: crate::ui::library::effects::Reel,
+    /// points of effects one can drag in the player, with their clip
+    pub points: Vec<(Id, Slot)>,
     pub proxies: Proxies,
     pub strips: HashMap<PathBuf, Option<Strip>>,
     pub settings: Settings,
@@ -145,6 +155,8 @@ impl Editor {
         let p = Arc::new(Project::default());
         Editor {
             ctx,
+            trial: None,
+            tried: false,
             base: p.clone(),
             saved: p.clone(),
             p,
@@ -161,6 +173,8 @@ impl Editor {
             player: Player::new(bank.clone()),
             bank,
             renderer,
+            reel: Default::default(),
+            points: vec![],
             proxies: Proxies::default(),
             strips: HashMap::new(),
             settings: Settings::load(),
@@ -218,6 +232,16 @@ impl Editor {
         let same = Arc::ptr_eq(&self.p, &self.base);
         change(Arc::make_mut(&mut self.p));
         if same { self.base = self.p.clone() } else { change(Arc::make_mut(&mut self.base)) }
+    }
+    /// Show in the player what a change to these clips would look like, as long as this is called for every frame.
+    /// Nothing is changed.
+    pub fn try_on(&mut self, ids: &BTreeSet<Id>, change: impl FnMut(&mut Clip)) {
+        let mut p = (*self.p).clone();
+        p.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| ids.contains(&c.id)).for_each(change);
+        self.trial = Some(Arc::new(p));
+        if !self.tried {
+            self.ctx.request_repaint();
+        }
     }
 
     /// Start over from the project as it was before the drag, then apply the drag as a whole.
@@ -524,6 +548,12 @@ impl Editor {
             Msg::Do(f) => f(self),
             Msg::Said(Ok(text)) => self.say(text),
             Msg::Said(Err(e)) => self.complain(e),
+            Msg::Reel(from, frames) => {
+                // the mouse may have gone on to another clip
+                if self.reel.from == from {
+                    self.reel.put(frames);
+                }
+            }
             Msg::Thumbs(path, t) => {
                 let strip = t.map(|t| Strip::new(&self.ctx, &t));
                 self.strips.insert(path, strip);

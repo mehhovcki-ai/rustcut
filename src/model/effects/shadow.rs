@@ -10,11 +10,11 @@ pub static ALL: &[EffectKind] = &[
         group: GROUP,
         search: "depth lift behind",
         values: &[
-            Value::colour("colour", "Colour", [0.0, 0.0, 0.0, 0.6]),
-            Value::length("distance", "Distance", 0.5, 0.02),
+            Value::colour("colour", "Colour", [0.0, 0.0, 0.0, 0.7]),
+            Value::length("distance", "Distance", 0.5, 0.025),
             Value::angle("angle", "Angle", 45.0),
             Value::length("soft", "Softness", 0.3, 0.03),
-            Value::switch("alone", "Only the shadow", false),
+            Value::switch("alone", "Hide clip", false),
         ],
         passes: &[by("across", "soft"), by("down", "soft"), full("under")],
         room: Room::Open(&[("distance", 1.0), ("soft", 1.0)]),
@@ -26,7 +26,7 @@ pub static ALL: &[EffectKind] = &[
         group: GROUP,
         search: "stroke border edge sticker contour frame",
         values: &[
-            Value::length("width", "Width", 0.1, 0.008),
+            Value::length("width", "Width", 0.1, 0.012),
             Value::colour("colour", "Colour", [1.0; 4]),
             Value::choice("side", "Where", &["Outside", "Inside", "Middle"]),
         ],

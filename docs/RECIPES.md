@@ -17,6 +17,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | the text of a clip at a moment | `clip.style(t)`, never `Kind::Text` alone, its size and colours can have keyframes |
 | the settings of a sound effect, of a strip or a clip | `Whose::effects`, a value of a strip that may have a line: `ed.strip_value`, `ed.set_strip` |
 | background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
+| show a change in the player while the mouse is on it | `ed.try_on(&ids, \|clip\| ...)` in every frame, nothing is changed |
+| what an effect does to a small picture | `renderer.effect_picture` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a path as input: `media::input(path)` |
@@ -29,7 +31,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | open a panel from a command | `ed.show_panel = Some(Panel::...)` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
-| rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value with keys, `Row` |
+| rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
 | colours, sizes, icons | `ui/theme.rs`, never write a colour in a panel |
 
