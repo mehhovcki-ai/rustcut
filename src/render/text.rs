@@ -1,5 +1,5 @@
 use crate::media::Frame;
-use crate::project::TextStyle;
+use crate::model::TextStyle;
 use cosmic_text::{Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight};
 
 pub struct Text {
@@ -9,7 +9,9 @@ pub struct Text {
 
 impl Default for Text {
     fn default() -> Self {
-        Text { fonts: FontSystem::new(), cache: SwashCache::new() }
+        let mut fonts = FontSystem::new();
+        fonts.db_mut().load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec()); // a system without fonts would panic
+        Text { fonts, cache: SwashCache::new() }
     }
 }
 
@@ -28,10 +30,11 @@ impl Text {
         let mut b = Buffer::new(&mut self.fonts, Metrics::new(size, size * 1.2));
         b.set_size(Some(w as f32 * 0.9), None);
         let family = if s.font.is_empty() { Family::SansSerif } else { Family::Name(&s.font) };
-        let attrs = Attrs::new()
-            .family(family)
-            .weight(if s.bold { Weight::BOLD } else { Weight::NORMAL })
-            .style(if s.italic { Style::Italic } else { Style::Normal });
+        let attrs = Attrs::new().family(family).weight(if s.bold { Weight::BOLD } else { Weight::NORMAL }).style(if s.italic {
+            Style::Italic
+        } else {
+            Style::Normal
+        });
         let align = [Align::Left, Align::Center, Align::Right][(s.align.clamp(-1, 1) + 1) as usize];
         b.set_text(&s.text, &attrs, Shaping::Advanced, Some(align));
         b.shape_until_scroll(&mut self.fonts, false);

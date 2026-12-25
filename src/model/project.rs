@@ -1,0 +1,112 @@
+use crate::model::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Project {
+    pub version: u32,
+    pub w: u32,
+    pub h: u32,
+    pub fps: Fps,
+    pub magnetic: bool,
+    pub next_id: Id,
+    pub range: Option<(i64, i64)>,
+    pub markers: Vec<Marker>,
+    pub media: Vec<Media>,
+    /// video tracks go bottom to top
+    pub tracks: Vec<Track>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        let mut p = Project {
+            version: 1,
+            w: 1920,
+            h: 1080,
+            fps: Fps { num: 30, den: 1 },
+            magnetic: false,
+            next_id: 1,
+            range: None,
+            markers: vec![],
+            media: vec![],
+            tracks: vec![],
+        };
+        p.add_track(TrackKind::Video);
+        p.add_track(TrackKind::Audio);
+        p
+    }
+}
+
+impl Project {
+    pub fn id(&mut self) -> Id {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+
+    pub fn add_track(&mut self, kind: TrackKind) -> usize {
+        let n = self.of_kind(kind).len() + 1;
+        let name = if kind == TrackKind::Video { format!("Video {n}") } else { format!("Audio {n}") };
+        self.tracks.push(Track { kind, name, mute: false, hide: false, lock: false, height: 56.0, clips: vec![] });
+        self.tracks.len() - 1
+    }
+
+    pub fn of_kind(&self, kind: TrackKind) -> Vec<usize> {
+        (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind).collect()
+    }
+
+    pub fn duration(&self) -> i64 {
+        self.tracks.iter().filter_map(|t| t.clips.last()).map(|c| c.end()).max().unwrap_or(0)
+    }
+
+    pub fn find(&self, id: Id) -> Option<(usize, usize)> {
+        self.tracks.iter().enumerate().find_map(|(t, tr)| Some((t, tr.clips.iter().position(|c| c.id == id)?)))
+    }
+
+    pub fn clip(&self, id: Id) -> Option<&Clip> {
+        self.find(id).map(|(t, i)| &self.tracks[t].clips[i])
+    }
+
+    pub fn clip_mut(&mut self, id: Id) -> Option<&mut Clip> {
+        self.find(id).map(|(t, i)| &mut self.tracks[t].clips[i])
+    }
+
+    pub fn media(&self, id: Id) -> Option<&Media> {
+        self.media.iter().find(|m| m.id == id)
+    }
+
+    pub fn media_of(&self, c: &Clip) -> Option<&Media> {
+        match c.kind {
+            Kind::Media(m) => self.media(m),
+            _ => None,
+        }
+    }
+
+    /// unlocked position of a clip
+    pub(super) fn edit(&self, id: Id) -> Option<(usize, usize)> {
+        self.find(id).filter(|&(t, _)| !self.tracks[t].lock)
+    }
+
+    pub fn set_fps(&mut self, fps: Fps) {
+        let r = fps.f64() / self.fps.f64();
+        let f = |t: i64| (t as f64 * r).round() as i64;
+        for t in &mut self.tracks {
+            let mut wall = 0;
+            for c in &mut t.clips {
+                let end = f(c.end());
+                c.start = f(c.start).max(wall);
+                c.len = (end - c.start).max(1);
+                wall = c.end();
+                (c.fade_in, c.fade_out) = (f(c.fade_in), f(c.fade_out));
+                if let Some(tr) = &mut c.trans {
+                    tr.len = f(tr.len).max(1);
+                }
+                for a in c.params.values_mut() {
+                    a.keys.iter_mut().for_each(|k| k.t = f(k.t));
+                    a.keys.dedup_by_key(|k| k.t);
+                }
+            }
+        }
+        self.markers.iter_mut().for_each(|m| m.t = f(m.t));
+        self.range = self.range.map(|(a, b)| (f(a), f(b)));
+        self.fps = fps;
+    }
+}

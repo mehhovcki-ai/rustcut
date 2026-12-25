@@ -1,0 +1,143 @@
+use super::*;
+use std::collections::BTreeSet;
+
+impl Project {
+    pub fn delete(&mut self, ids: &BTreeSet<Id>, ripple: bool) {
+        for t in self.tracks.iter_mut().filter(|t| !t.lock) {
+            let mut gone = 0;
+            t.clips.retain_mut(|c| {
+                if ids.contains(&c.id) {
+                    gone += c.len;
+                    return false;
+                }
+                if ripple {
+                    c.start -= gone;
+                }
+                true
+            });
+        }
+    }
+
+    /// adds everything grouped with the clips
+    pub fn with_groups(&self, ids: &BTreeSet<Id>) -> BTreeSet<Id> {
+        let all = || self.tracks.iter().flat_map(|t| &t.clips);
+        let groups: BTreeSet<Id> = all().filter(|c| ids.contains(&c.id)).filter_map(|c| c.group).collect();
+        all().filter(|c| ids.contains(&c.id) || c.group.is_some_and(|g| groups.contains(&g))).map(|c| c.id).collect()
+    }
+
+    /// Move clips by time and by track. When something is in the way they land on the
+    /// closest free spot. Moving past the last track makes a new one.
+    pub fn move_clips(&mut self, ids: &BTreeSet<Id>, dt: i64, dtrack: i32) {
+        let mut moving = vec![];
+        for (t, track) in self.tracks.iter_mut().enumerate().filter(|(_, t)| !t.lock) {
+            let (out, stay) = std::mem::take(&mut track.clips).into_iter().partition(|c| ids.contains(&c.id));
+            track.clips = stay;
+            moving.extend(Vec::into_iter(out).map(|c: Clip| (t, c)));
+        }
+        if moving.is_empty() {
+            return;
+        }
+        let from: Vec<TrackKind> = moving.iter().map(|(t, _)| self.tracks[*t].kind).collect();
+        for ((t, _), kind) in moving.iter_mut().zip(from) {
+            let row = self.of_kind(kind).iter().position(|x| x == t).unwrap_or(0) as i32;
+            let row = (row + dtrack).max(0) as usize;
+            while self.of_kind(kind).len() <= row {
+                self.add_track(kind);
+            }
+            let to = self.of_kind(kind)[row];
+            if !self.tracks[to].lock {
+                *t = to;
+            }
+        }
+
+        let main = self.of_kind(TrackKind::Video).first().copied();
+        if self.magnetic && moving.iter().all(|(t, _)| Some(*t) == main) {
+            // others are keyed by their middle, so a clip slots in once it passes half of a neighbour
+            let track = &mut self.tracks[main.unwrap()];
+            let mut all: Vec<(i64, Clip)> = track.clips.drain(..).map(|c| (c.start + c.len / 2, c)).collect();
+            all.extend(moving.into_iter().map(|(_, c)| (c.start + dt, c)));
+            all.sort_by_key(|(k, _)| *k);
+            track.clips = all.into_iter().map(|(_, c)| c).collect();
+            self.pack_main();
+            return;
+        }
+
+        // ponytail: tries every clip edge, fine until thousands of clips move at once
+        let first = moving.iter().map(|(_, c)| c.start).min().unwrap();
+        let fits = |d: i64| first + d >= 0 && moving.iter().all(|(t, c)| self.tracks[*t].free(c.start + d, c.end() + d));
+        let mut tries = vec![dt, -first];
+        for (t, c) in &moving {
+            for o in &self.tracks[*t].clips {
+                tries.push(o.end() - c.start);
+                tries.push(o.start - c.end());
+            }
+        }
+        tries.sort_by_key(|d| (d - dt).abs());
+        let d = tries.into_iter().find(|&d| fits(d)).unwrap_or(0);
+        for (t, mut c) in moving {
+            c.start += d;
+            self.tracks[t].clips.push(c);
+            self.tracks[t].sort();
+        }
+    }
+
+    /// magnetic mode: the first video track never has gaps
+    pub fn pack_main(&mut self) {
+        let Some(&t) = self.of_kind(TrackKind::Video).first() else { return };
+        if !self.magnetic || self.tracks[t].lock {
+            return;
+        }
+        let mut at = 0;
+        for c in &mut self.tracks[t].clips {
+            c.start = at;
+            at += c.len;
+        }
+    }
+
+    /// push everything after `clip.start` to the right and drop the clip in
+    pub fn insert(&mut self, t: usize, clip: Clip) {
+        if let Some(i) = self.tracks[t].at(clip.start) {
+            self.split(self.tracks[t].clips[i].id, clip.start);
+        }
+        let track = &mut self.tracks[t];
+        track.clips.iter_mut().filter(|c| c.start >= clip.start).for_each(|c| c.start += clip.len);
+        track.clips.push(clip);
+        track.sort();
+    }
+
+    /// drop the clip in and cut away whatever was under it
+    pub fn overwrite(&mut self, t: usize, clip: Clip) {
+        for at in [clip.start, clip.end()] {
+            if let Some(i) = self.tracks[t].at(at) {
+                self.split(self.tracks[t].clips[i].id, at);
+            }
+        }
+        let track = &mut self.tracks[t];
+        track.clips.retain(|c| c.end() <= clip.start || c.start >= clip.end());
+        track.clips.push(clip);
+        track.sort();
+    }
+
+    /// drop the clip on the first track of its kind with room at that time
+    pub fn place(&mut self, kind: TrackKind, clip: Clip) {
+        let free = self.of_kind(kind).into_iter().find(|&t| !self.tracks[t].lock && self.tracks[t].free(clip.start, clip.end()));
+        let t = free.unwrap_or_else(|| self.add_track(kind));
+        self.tracks[t].clips.push(clip);
+        self.tracks[t].sort();
+    }
+
+    pub fn clip_from(&mut self, media: Id, start: i64) -> Option<(TrackKind, Clip)> {
+        let m = self.media(media)?;
+        let len = if m.still { 5.0 } else { m.dur };
+        let len = (len * self.fps.f64() + 0.01).floor() as i64;
+        let kind = if m.video { TrackKind::Video } else { TrackKind::Audio };
+        Some((kind, Clip::new(self.id(), Kind::Media(media), start, len)))
+    }
+
+    /// closest snap target for any of `edges`: (how far to move, where the line goes)
+    pub fn snap(&self, edges: &[i64], skip: &BTreeSet<Id>, playhead: Option<i64>, reach: i64) -> Option<(i64, i64)> {
+        let clips = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| [c.start, c.end()]);
+        let points = clips.chain(self.markers.iter().map(|m| m.t)).chain(playhead).chain([0]);
+        points.flat_map(|p| edges.iter().map(move |e| (p - e, p))).filter(|(d, _)| d.abs() <= reach).min_by_key(|(d, _)| d.abs())
+    }
+}

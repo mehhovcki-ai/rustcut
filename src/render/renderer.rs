@@ -1,47 +1,10 @@
-use crate::media::{Frame, Pool, Spec};
-use crate::project::{Clip, Id, Kind, Media, Param, Project, TextStyle, TrackKind, TransKind};
-use crate::text::Text;
+use crate::media::{Frame, Pool};
+use crate::model::*;
+use crate::render::*;
 use eframe::wgpu;
 use std::collections::HashMap;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
-
-#[derive(Clone)]
-pub struct Gpu {
-    pub device: wgpu::Device,
-    pub queue: wgpu::Queue,
-    pub name: String,
-}
-
-impl Gpu {
-    /// for the command line and tests, the window brings its own
-    pub fn headless() -> Result<Gpu, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() };
-        let adapter = pollster::block_on(instance.request_adapter(&options)).map_err(|e| format!("no usable graphics driver: {e}"))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&Gpu::wants(&adapter))).map_err(|e| e.to_string())?;
-        let i = adapter.get_info();
-        Ok(Gpu { device, queue, name: format!("{} ({:?})", i.name, i.backend) })
-    }
-    pub fn wants(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
-        let max = adapter.limits().max_texture_dimension_2d;
-        wgpu::DeviceDescriptor {
-            required_limits: wgpu::Limits { max_texture_dimension_2d: max, ..wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()) },
-            ..Default::default()
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Uniform {
-    ax: [f32; 4],
-    origin: [f32; 4],
-    crop: [f32; 4],
-    window: [f32; 4],
-    more: [f32; 4],
-    texel: [f32; 4],
-}
 
 struct Picture {
     frame: Arc<Frame>,
@@ -61,72 +24,6 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     pub target: wgpu::Texture,
     nv12: Option<[wgpu::Texture; 2]>,
-}
-
-/// corners of a layer on the canvas, as fractions of the canvas, for the handles in the preview
-pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> [[f32; 2]; 4] {
-    let (w, h) = (p.w as f32, p.h as f32);
-    let u = place(c, (frame - c.start) as f64, natural, (w, h));
-    let at = |x: f32, y: f32| [(u.origin[0] + x * u.ax[0] + y * u.ax[2]) / w, (u.origin[1] + x * u.ax[1] + y * u.ax[3]) / h];
-    let [l, t, r, b] = u.crop;
-    [at(l, t), at(r, t), at(r, b), at(l, b)]
-}
-
-/// size of a picture at 100% scale: as big as fits on the canvas
-pub fn fit(w: f32, h: f32, canvas: (f32, f32)) -> (f32, f32) {
-    let s = (canvas.0 / w).min(canvas.1 / h);
-    (w * s, h * s)
-}
-
-fn place(c: &Clip, t: f64, natural: (f32, f32), canvas: (f32, f32)) -> Uniform {
-    let g = |p| c.get(p, t);
-    let scale = g(Param::Scale).max(0.0001);
-    let (w, h) = (natural.0 * scale, natural.1 * scale);
-    let (sin, cos) = g(Param::Rotation).to_radians().sin_cos();
-    let (px, py) = (g(Param::AnchorX) * 0.5, g(Param::AnchorY) * 0.5);
-    let ax = [cos * w, sin * w, -sin * h, cos * h];
-    // the anchor stays where it is, the picture turns and scales around it
-    let cx = canvas.0 * (0.5 + g(Param::X)) + px * natural.0;
-    let cy = canvas.1 * (0.5 + g(Param::Y)) + py * natural.1;
-    let (u, v) = (0.5 + px, 0.5 + py);
-    let crop = [g(Param::CropL), g(Param::CropT), 1.0 - g(Param::CropR), 1.0 - g(Param::CropB)];
-    Uniform {
-        ax,
-        origin: [cx - u * ax[0] - v * ax[2], cy - u * ax[1] - v * ax[3], canvas.0, canvas.1],
-        crop: [crop[0], crop[1], crop[2].max(crop[0]), crop[3].max(crop[1])],
-        window: [0.0, 0.0, canvas.0, canvas.1],
-        more: [g(Param::Opacity).clamp(0.0, 1.0), 0.0, c.flip_h as u8 as f32, c.flip_v as u8 as f32],
-        texel: [1.0; 4],
-    }
-}
-
-/// biggest scale the clip reaches, rounded up to a power of two so dragging does not restart decoders
-fn detail(c: &Clip) -> f32 {
-    let top = c.params.get(&Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max));
-    2f32.powf(top.max(0.05).log2().ceil())
-}
-
-pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32)) -> Spec {
-    let (fw, fh) = fit(m.w as f32, m.h as f32, (canvas.0 as f32, canvas.1 as f32));
-    let s = (fw * detail(c) / m.w as f32).min(1.0);
-    let even = |x: f32| ((x / 2.0).round() as u32 * 2).max(2);
-    let _ = fh;
-    Spec {
-        path: m.path.clone(),
-        src_in: if m.still { 0.0 } else { c.src_in },
-        speed: if m.still { 1.0 } else { c.speed },
-        fps: p.fps,
-        reverse: (c.reverse && !m.still && !c.freeze).then_some(c.len),
-        hold: m.still || c.freeze,
-        still: m.still,
-        w: even(m.w as f32 * s),
-        h: even(m.h as f32 * s),
-        alpha: m.alpha,
-        hdr: m.hdr,
-        matrix: m.matrix.clone(),
-        vcodec: m.vcodec.clone(),
-        dur: m.dur,
-    }
 }
 
 impl Renderer {
@@ -158,7 +55,8 @@ impl Renderer {
         let group = |entries: &[_]| d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries });
         let (g0, g1, g2) = (group(&[uniform]), group(&[texture(0), texture(1), sampler]), group(&[texture(0)]));
         let pipe = |groups: &[Option<&wgpu::BindGroupLayout>], v: &str, f: &str, format, strip: bool| {
-            let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
+            let layout =
+                d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(f),
                 layout: Some(&layout),
@@ -192,7 +90,19 @@ impl Renderer {
             ..Default::default()
         });
         let target = canvas(d, 16, 16, wgpu::TextureFormat::Rgba8Unorm);
-        Renderer { pool: Pool::default(), text: Text::default(), texts: HashMap::new(), pictures: HashMap::new(), layer, luma, chroma, sampler, target, nv12: None, gpu }
+        Renderer {
+            pool: Pool::default(),
+            text: Text::default(),
+            texts: HashMap::new(),
+            pictures: HashMap::new(),
+            layer,
+            luma,
+            chroma,
+            sampler,
+            target,
+            nv12: None,
+            gpu,
+        }
     }
 
     pub fn fonts(&self) -> Vec<String> {
@@ -310,7 +220,8 @@ impl Renderer {
         for (i, (_, u)) in layers.iter().enumerate() {
             bytes[i * 256..][..size_of::<Uniform>()].copy_from_slice(bytemuck::bytes_of(u));
         }
-        let buffer = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
+        let buffer =
+            d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
         let uniforms = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.layer.get_bind_group_layout(0),
@@ -365,7 +276,11 @@ impl Renderer {
                     view_formats: &[],
                 })
             };
-            let tex = if f.rgba { [make(f.w, f.h, Rgba8Unorm), make(1, 1, Rg8Unorm)] } else { [make(f.w, f.h, R8Unorm), make(f.w / 2, f.h / 2, Rg8Unorm)] };
+            let tex = if f.rgba {
+                [make(f.w, f.h, Rgba8Unorm), make(1, 1, Rg8Unorm)]
+            } else {
+                [make(f.w, f.h, R8Unorm), make(f.w / 2, f.h / 2, Rg8Unorm)]
+            };
             let views = [tex[0].create_view(&Default::default()), tex[1].create_view(&Default::default())];
             let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -399,7 +314,9 @@ impl Renderer {
         let (w, h) = (self.target.width(), self.target.height());
         let mut enc = d.create_command_encoder(&Default::default());
         let planes: Vec<(wgpu::Texture, u32)> = if nv12 {
-            let out = self.nv12.get_or_insert_with(|| [canvas(d, w, h, wgpu::TextureFormat::R8Unorm), canvas(d, w / 2, h / 2, wgpu::TextureFormat::Rg8Unorm)]);
+            let out = self.nv12.get_or_insert_with(|| {
+                [canvas(d, w, h, wgpu::TextureFormat::R8Unorm), canvas(d, w / 2, h / 2, wgpu::TextureFormat::Rg8Unorm)]
+            });
             let src = self.target.create_view(&Default::default());
             for (pipe, out) in [&self.luma, &self.chroma].into_iter().zip(out.iter()) {
                 let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -435,33 +352,10 @@ impl Renderer {
         }
         let at = self.gpu.queue.submit([enc.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
-        buffer.map_async(wgpu::MapMode::Read, .., move |r| drop(tx.send(r.is_ok())));
+        buffer.map_async(wgpu::MapMode::Read, .., move |r| {
+            let _ = tx.send(r.is_ok());
+        });
         Grab { buffer, parts, at, rx }
-    }
-}
-
-pub struct Grab {
-    buffer: wgpu::Buffer,
-    parts: Vec<(usize, usize, usize, usize)>,
-    at: wgpu::SubmissionIndex,
-    rx: std::sync::mpsc::Receiver<bool>,
-}
-
-impl Grab {
-    pub fn read(self, gpu: &Gpu) -> Result<Vec<u8>, String> {
-        let lost = |_| "the graphics driver stopped responding".to_string();
-        gpu.device.poll(wgpu::PollType::Wait { submission_index: Some(self.at), timeout: None }).map_err(|e| lost(e.to_string()))?;
-        if !self.rx.recv().unwrap_or(false) {
-            return Err(lost(String::new()));
-        }
-        let view = self.buffer.get_mapped_range(..).map_err(|e| lost(e.to_string()))?;
-        let mut out = Vec::with_capacity(self.parts.iter().map(|p| p.1 * p.3).sum());
-        for (offset, bytes, row, rows) in self.parts {
-            for y in 0..rows {
-                out.extend_from_slice(&view[offset + y * row..][..bytes]);
-            }
-        }
-        Ok(out)
     }
 }
 

@@ -1,0 +1,64 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum Param {
+    X,
+    Y,
+    Scale,
+    Rotation,
+    AnchorX,
+    AnchorY,
+    Opacity,
+    CropL,
+    CropT,
+    CropR,
+    CropB,
+    Volume,
+    Pan,
+}
+
+pub struct ParamInfo {
+    pub name: &'static str,
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+    pub unit: &'static str,
+    /// stored value * show = value on screen
+    pub show: f32,
+}
+
+impl Param {
+    pub const PICTURE: [Param; 11] = [
+        Param::X,
+        Param::Y,
+        Param::Scale,
+        Param::Rotation,
+        Param::Opacity,
+        Param::AnchorX,
+        Param::AnchorY,
+        Param::CropL,
+        Param::CropT,
+        Param::CropR,
+        Param::CropB,
+    ];
+    pub const SOUND: [Param; 2] = [Param::Volume, Param::Pan];
+
+    pub fn info(self) -> ParamInfo {
+        let (name, min, max, default, unit, show) = match self {
+            Param::X => ("Position X", -2.0, 2.0, 0.0, "%", 100.0),
+            Param::Y => ("Position Y", -2.0, 2.0, 0.0, "%", 100.0),
+            Param::Scale => ("Scale", 0.01, 10.0, 1.0, "%", 100.0),
+            Param::Rotation => ("Rotation", -3600.0, 3600.0, 0.0, "°", 1.0),
+            Param::AnchorX => ("Anchor X", -1.0, 1.0, 0.0, "%", 100.0),
+            Param::AnchorY => ("Anchor Y", -1.0, 1.0, 0.0, "%", 100.0),
+            Param::Opacity => ("Opacity", 0.0, 1.0, 1.0, "%", 100.0),
+            Param::CropL => ("Crop left", 0.0, 0.99, 0.0, "%", 100.0),
+            Param::CropT => ("Crop top", 0.0, 0.99, 0.0, "%", 100.0),
+            Param::CropR => ("Crop right", 0.0, 0.99, 0.0, "%", 100.0),
+            Param::CropB => ("Crop bottom", 0.0, 0.99, 0.0, "%", 100.0),
+            Param::Volume => ("Volume", 0.0, 4.0, 1.0, "%", 100.0),
+            Param::Pan => ("Pan", -1.0, 1.0, 0.0, "%", 100.0),
+        };
+        ParamInfo { name, min, max, default, unit, show }
+    }
+}

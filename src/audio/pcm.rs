@@ -1,0 +1,67 @@
+use crate::media::{cache_dir, ffmpeg, input};
+use crate::model::*;
+use memmap2::Mmap;
+use std::path::Path;
+
+/// A decoded sound: 48 kHz stereo i16, mapped from a cache file so length does not cost memory.
+/// ponytail: i16 clips sources louder than 0 dB, switch the cache to f32 if that is ever heard
+pub struct Pcm {
+    map: Option<Mmap>,
+    /// loudest sample of every 10 ms, 0..255
+    pub peaks: Vec<u8>,
+}
+
+pub const PEAK: i64 = SR / 100;
+
+impl Pcm {
+    pub(super) fn load(path: &Path) -> std::io::Result<Pcm> {
+        let f = std::fs::File::open(path)?;
+        // an empty file can not be mapped
+        let map = if f.metadata()?.len() >= 4 { Some(unsafe { Mmap::map(&f)? }) } else { None };
+        let mut pcm = Pcm { map, peaks: vec![] };
+        pcm.peaks = pcm
+            .samples()
+            .chunks(PEAK as usize)
+            .map(|c| (c.iter().map(|s| s[0].unsigned_abs().max(s[1].unsigned_abs())).max().unwrap() >> 7).min(255) as u8)
+            .collect();
+        Ok(pcm)
+    }
+    pub fn samples(&self) -> &[[i16; 2]] {
+        self.map.as_ref().map_or(&[], |m| bytemuck::cast_slice(&m[..m.len() / 4 * 4]))
+    }
+}
+
+pub(super) fn decode(path: &Path, speed: f64) -> Result<Pcm, String> {
+    use std::hash::{Hash, Hasher};
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let mut h = std::hash::DefaultHasher::new();
+    (path, meta.len(), meta.modified().ok(), speed.to_bits()).hash(&mut h);
+    let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
+    if let Ok(p) = Pcm::load(&file) {
+        return Ok(p);
+    }
+    let part = file.with_extension(format!("{}.part", std::process::id()));
+    let mut af = String::from("aresample=48000:async=1:first_pts=0");
+    let mut s = speed;
+    while s < 0.5 {
+        af += ",atempo=0.5";
+        s *= 2.0;
+    }
+    if s != 1.0 {
+        af += &format!(",atempo={s}");
+    }
+    let out = ffmpeg()
+        .arg("-i")
+        .arg(input(path))
+        .args(["-map", "0:a:0", "-af", &af, "-ac", "2", "-f", "s16le"])
+        .arg(&part)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(|e| format!("could not start ffmpeg: {e}"))?;
+    if !out.status.success() {
+        let _ = std::fs::remove_file(&part);
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
+    Pcm::load(&file).map_err(|e| e.to_string())
+}

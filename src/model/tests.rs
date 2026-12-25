@@ -1,0 +1,131 @@
+use super::*;
+use std::collections::BTreeSet;
+
+fn setup() -> (Project, Vec<Id>) {
+    let mut p = Project::default();
+    p.media.push(Media { id: 100, dur: 10.0, video: true, audio: true, w: 1920, h: 1080, fps: 30.0, ..Default::default() });
+    p.next_id = 101;
+    let ids = (0..3)
+        .map(|i| {
+            let (_, mut c) = p.clip_from(100, i * 90).unwrap();
+            (c.len, c.src_in) = (90, 2.0);
+            let id = c.id;
+            p.tracks[0].clips.push(c);
+            id
+        })
+        .collect();
+    (p, ids)
+}
+fn starts(p: &Project) -> Vec<(i64, i64)> {
+    p.tracks[0].clips.iter().map(|c| (c.start, c.len)).collect()
+}
+fn set(ids: &[Id]) -> BTreeSet<Id> {
+    ids.iter().copied().collect()
+}
+
+#[test]
+fn trims_and_cuts() {
+    let (mut p, id) = setup();
+    p.trim_start(id[1], 100, false);
+    assert_eq!(starts(&p), [(0, 90), (100, 80), (180, 90)]);
+    assert!((p.clip(id[1]).unwrap().src_in - (2.0 + 10.0 / 30.0)).abs() < 1e-9);
+    p.trim_start(id[1], 0, false);
+    assert_eq!(p.clip(id[1]).unwrap().start, 90);
+    p.trim_end(id[1], 9999, false);
+    assert_eq!(p.clip(id[1]).unwrap().end(), 180);
+    p.trim_end(id[2], 9999, false);
+    assert_eq!(p.clip(id[2]).unwrap().len, 240, "stops at the end of the source");
+    p.trim_end(id[0], 60, true);
+    assert_eq!(starts(&p), [(0, 60), (60, 90), (150, 240)]);
+    p.roll(id[0], 70);
+    assert_eq!(starts(&p), [(0, 70), (70, 80), (150, 240)]);
+    p.slide(id[1], -20);
+    assert_eq!(starts(&p), [(0, 50), (50, 80), (130, 260)]);
+    p.slip(id[1], -9999);
+    assert_eq!(p.clip(id[1]).unwrap().src_in, 0.0);
+    p.delete(&set(&[id[1]]), true);
+    assert_eq!(starts(&p), [(0, 50), (50, 260)]);
+}
+
+#[test]
+fn split_keeps_the_picture() {
+    for reverse in [false, true] {
+        let (mut p, id) = setup();
+        let c = p.clip_mut(id[0]).unwrap();
+        (c.reverse, c.speed) = (reverse, 1.5);
+        c.anim(Param::X).keys = vec![Key { t: 0, v: 0.0, ease: Ease::Linear }, Key { t: 90, v: 9.0, ease: Ease::Linear }];
+        let shot = |p: &Project, f: i64| {
+            let c = &p.tracks[0].clips[p.tracks[0].at(f).unwrap()];
+            let k = f - c.start;
+            let k2 = if c.reverse { c.len - 1 - k } else { k };
+            (c.src_in + p.fps.secs(k2) * c.speed, c.get(Param::X, k as f64))
+        };
+        let before: Vec<_> = (0..90).map(|f| shot(&p, f)).collect();
+        assert!(p.split(id[0], 0).is_none());
+        p.split(id[0], 31).unwrap();
+        for f in 0..90 {
+            let (a, b) = (before[f as usize], shot(&p, f));
+            assert!((a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-4, "frame {f} reverse {reverse}: {a:?} {b:?}");
+        }
+    }
+}
+
+#[test]
+fn moving() {
+    let (mut p, id) = setup();
+    p.move_clips(&set(&[id[0]]), 100, 0);
+    assert_eq!(p.clip(id[0]).unwrap().start, 0, "no room nearby, goes back");
+    p.move_clips(&set(&[id[0]]), 200, 0);
+    assert_eq!(p.clip(id[0]).unwrap().start, 270);
+    p.move_clips(&set(&[id[1]]), -500, 1);
+    let v = p.of_kind(TrackKind::Video);
+    assert_eq!((v.len(), p.find(id[1])), (2, Some((v[1], 0))));
+    assert_eq!(p.clip(id[1]).unwrap().start, 0);
+
+    let (mut p, id) = setup();
+    p.magnetic = true;
+    p.move_clips(&set(&[id[0]]), 140, 0);
+    assert_eq!(p.tracks[0].clips.iter().map(|c| c.id).collect::<Vec<_>>(), [id[1], id[0], id[2]]);
+    assert_eq!(starts(&p), [(0, 90), (90, 90), (180, 90)]);
+    p.tracks[0].lock = true;
+    let same = p.clone();
+    p.delete(&set(&id), true);
+    p.trim_end(id[0], 3, true);
+    assert_eq!(p, same, "locked tracks do not change");
+}
+
+#[test]
+fn insert_overwrite_speed_fps() {
+    let (mut p, id) = setup();
+    let c = Clip::new(p.id(), Kind::Text(TextStyle::default()), 45, 30);
+    p.insert(0, c.clone());
+    assert_eq!(starts(&p), [(0, 45), (45, 30), (75, 45), (120, 90), (210, 90)]);
+    let (mut p, _) = (setup().0, ());
+    p.overwrite(0, Clip { start: 80, ..c });
+    assert_eq!(starts(&p), [(0, 80), (80, 30), (110, 70), (180, 90)]);
+    let (mut p, _) = setup();
+    p.set_speed(id[0], 0.5);
+    assert_eq!(starts(&p), [(0, 180), (180, 90), (270, 90)]);
+    p.set_fps(Fps { num: 24000, den: 1001 });
+    assert_eq!(starts(&p), [(0, 144), (144, 72), (216, 72)]);
+    let f = p.fps;
+    assert!((0..100_000).all(|i| f.frame_of_sample(f.sample(i)) == i));
+}
+
+#[test]
+fn files() {
+    let dir = std::env::temp_dir().join(format!("rustcut-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("клип.mp4"), "x").unwrap();
+    let (mut p, _) = setup();
+    p.media[0].path = r"D:\gone\клип.mp4".into();
+    let f = dir.join("a.rustcut");
+    p.save(&f).unwrap();
+    let q = Project::load(&f).unwrap();
+    assert_eq!(q.media[0].path, dir.join("клип.mp4"));
+    assert_eq!(q.tracks, p.tracks);
+    p.tracks[0].clips[0].speed = 0.0;
+    p.save(&f).unwrap();
+    assert!(Project::load(&f).unwrap_err().contains("damaged"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

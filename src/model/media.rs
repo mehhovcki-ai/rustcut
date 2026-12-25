@@ -1,0 +1,22 @@
+use crate::model::*;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Media {
+    pub id: Id,
+    pub path: PathBuf,
+    pub name: String,
+    pub dur: f64,
+    pub w: u32,
+    pub h: u32,
+    pub fps: f64,
+    pub video: bool,
+    pub audio: bool,
+    pub still: bool,
+    pub alpha: bool,
+    pub hdr: bool,
+    /// matrix the file was made with, in ffmpeg's words
+    pub matrix: String,
+    pub vcodec: String,
+}

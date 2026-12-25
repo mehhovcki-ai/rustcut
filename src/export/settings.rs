@@ -1,0 +1,32 @@
+use crate::export::*;
+use crate::model::*;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicI64};
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Settings {
+    pub path: PathBuf,
+    pub format: Format,
+    pub w: u32,
+    pub h: u32,
+    pub fps: Fps,
+    /// empty picks the first that works
+    pub encoder: String,
+    /// 0 worst, 100 best
+    pub quality: u32,
+    /// kbit/s, used instead of quality when set
+    pub bitrate: Option<u32>,
+    /// frames of the project, end not included
+    pub range: Option<(i64, i64)>,
+}
+
+#[derive(Default)]
+pub struct Progress {
+    pub done: AtomicI64,
+    pub total: AtomicI64,
+    pub stop: AtomicBool,
+    pub encoder: Mutex<String>,
+    /// the finished file, or what went wrong
+    pub end: Mutex<Option<Result<PathBuf, String>>>,
+}

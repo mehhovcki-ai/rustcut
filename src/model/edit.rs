@@ -1,0 +1,172 @@
+use super::*;
+
+impl Project {
+    /// frames of source left before the first and after the last frame of a clip
+    pub(super) fn room(&self, c: &Clip) -> (i64, i64) {
+        let Some(m) = self.media_of(c) else { return (FAR, FAR) };
+        if m.still || c.freeze {
+            return (FAR, FAR);
+        }
+        let per = c.speed / self.fps.f64();
+        let low = (c.src_in / per + 0.01).floor() as i64;
+        let high = ((m.dur - c.src_in) / per + 0.01).floor() as i64 - c.len;
+        if c.reverse { (high.max(0), low.max(0)) } else { (low.max(0), high.max(0)) }
+    }
+
+    pub fn trim_start(&mut self, id: Id, to: i64, ripple: bool) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let c = &self.tracks[t].clips[i];
+        let mut d = (to - c.start).clamp(-self.room(c).0, c.len - 1);
+        if !ripple {
+            let wall = if i > 0 { self.tracks[t].clips[i - 1].end() } else { 0 };
+            d = d.max(wall - c.start);
+        }
+        let fps = self.fps;
+        let clips = &mut self.tracks[t].clips;
+        clips[i].shift_head(d, fps);
+        if ripple {
+            clips[i + 1..].iter_mut().for_each(|c| c.start -= d);
+        } else {
+            clips[i].start += d;
+        }
+    }
+
+    pub fn trim_end(&mut self, id: Id, to: i64, ripple: bool) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let c = &self.tracks[t].clips[i];
+        let mut len = (to - c.start).clamp(1, c.len + self.room(c).1);
+        if !ripple && let Some(n) = self.tracks[t].clips.get(i + 1) {
+            len = len.min(n.start - c.start);
+        }
+        let fps = self.fps;
+        let clips = &mut self.tracks[t].clips;
+        let d = len - clips[i].len;
+        clips[i].set_tail(len, fps);
+        if ripple {
+            clips[i + 1..].iter_mut().for_each(|c| c.start += d);
+        }
+    }
+
+    /// move the cut between a clip and the one touching its end
+    pub fn roll(&mut self, id: Id, to: i64) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let clips = &self.tracks[t].clips;
+        let Some(b) = clips.get(i + 1).filter(|b| b.start == clips[i].end()) else { return };
+        let a = &clips[i];
+        let d = (to - a.end()).clamp((1 - a.len).max(-self.room(b).0), (b.len - 1).min(self.room(a).1));
+        let fps = self.fps;
+        let clips = &mut self.tracks[t].clips;
+        let len = clips[i].len + d;
+        clips[i].set_tail(len, fps);
+        clips[i + 1].shift_head(d, fps);
+        clips[i + 1].start += d;
+    }
+
+    /// change which part of the source shows, without moving the clip
+    pub fn slip(&mut self, id: Id, frames: i64) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let c = &self.tracks[t].clips[i];
+        let (head, tail) = self.room(c);
+        if head == FAR {
+            return;
+        }
+        let (low, high) = if c.reverse { (tail, head) } else { (head, tail) };
+        let d = self.fps.secs(frames.clamp(-low, high)) * c.speed;
+        let c = &mut self.tracks[t].clips[i];
+        c.src_in = (c.src_in + d).max(0.0);
+    }
+
+    /// move a clip between two neighbours that give and take the time
+    pub fn slide(&mut self, id: Id, d: i64) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let clips = &self.tracks[t].clips;
+        if i == 0 || i + 1 >= clips.len() || clips[i - 1].end() != clips[i].start || clips[i].end() != clips[i + 1].start {
+            return;
+        }
+        let (a, b) = (&clips[i - 1], &clips[i + 1]);
+        let d = d.clamp((1 - a.len).max(-self.room(b).0), (b.len - 1).min(self.room(a).1));
+        let fps = self.fps;
+        let clips = &mut self.tracks[t].clips;
+        let len = clips[i - 1].len + d;
+        clips[i - 1].set_tail(len, fps);
+        clips[i].start += d;
+        clips[i + 1].shift_head(d, fps);
+        clips[i + 1].start += d;
+    }
+
+    pub fn split(&mut self, id: Id, at: i64) -> Option<Id> {
+        let (t, i) = self.edit(id)?;
+        let c = &self.tracks[t].clips[i];
+        if at <= c.start || at >= c.end() {
+            return None;
+        }
+        let fps = self.fps;
+        let new = self.id();
+        let left = &mut self.tracks[t].clips[i];
+        let mut right = left.clone();
+        let d = at - left.start;
+        right.id = new;
+        right.shift_head(d, fps);
+        right.start = at;
+        right.trans = None;
+        right.fade_in = 0;
+        left.set_tail(d, fps);
+        left.fade_out = 0;
+        self.tracks[t].clips.insert(i + 1, right);
+        Some(new)
+    }
+
+    pub fn set_speed(&mut self, id: Id, speed: f64) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let speed = speed.clamp(0.1, 100.0);
+        let clips = &mut self.tracks[t].clips;
+        let c = &mut clips[i];
+        let r = c.speed / speed;
+        c.speed = speed;
+        c.len = ((c.len as f64 * r).round() as i64).max(1);
+        for a in c.params.values_mut() {
+            a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
+            a.keys.dedup_by_key(|k| k.t);
+        }
+        let end = c.end();
+        let push = clips.get(i + 1).map_or(0, |n| (end - n.start).max(0));
+        clips[i + 1..].iter_mut().for_each(|c| c.start += push);
+    }
+
+    pub fn detach_audio(&mut self, id: Id) {
+        let Some((t, i)) = self.edit(id) else { return };
+        if self.tracks[t].kind != TrackKind::Video || !self.media_of(&self.tracks[t].clips[i]).is_some_and(|m| m.audio) {
+            return;
+        }
+        let (new, group) = (self.id(), self.id());
+        let c = &mut self.tracks[t].clips[i];
+        let group = *c.group.get_or_insert(group);
+        let mut a = c.clone();
+        c.muted = true;
+        a.id = new;
+        a.group = Some(group);
+        a.muted = false;
+        a.trans = None;
+        a.params.retain(|p, _| Param::SOUND.contains(p));
+        self.place(TrackKind::Audio, a);
+    }
+
+    /// hold one frame for `len` frames, pushing the rest of the track right
+    pub fn freeze(&mut self, id: Id, at: i64, len: i64) -> Option<Id> {
+        let (t, i) = self.edit(id)?;
+        let mut c = self.tracks[t].clips[i].clone();
+        if !(c.start..c.end()).contains(&at) || !matches!(c.kind, Kind::Media(_)) || c.freeze {
+            return None;
+        }
+        let k = at - c.start;
+        c.src_in += self.fps.secs(if c.reverse { c.len - 1 - k } else { k }) * c.speed;
+        for p in c.params.values_mut() {
+            *p = Anim { v: p.at(k as f64), keys: vec![] };
+        }
+        (c.freeze, c.start, c.len, c.trans, c.fade_in, c.fade_out) = (true, at, len, None, 0, 0);
+        c.id = self.id();
+        let id = c.id;
+        self.insert(t, c);
+        Some(id)
+    }
+}
