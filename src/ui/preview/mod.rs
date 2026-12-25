@@ -128,6 +128,8 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
             (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
         }
     }
+    crate::ui::record::overlay(ed, &painter, area);
+    crate::ui::music::overlay(ed, &painter, area);
     meter::show(ed, &mut screen.level, ui, all);
 }
 

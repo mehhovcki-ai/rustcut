@@ -85,6 +85,7 @@ impl View {
             if clips.len() > 1 {
                 add(What::Clip(match &c.kind {
                     Kind::Text(t) => t.text.lines().next().unwrap_or("Text").into(),
+                    Kind::Visual(v) => v.name().into(),
                     _ => p.media_of(c).map_or("Clip".into(), |m| m.name.clone()),
                 }));
             }

@@ -19,6 +19,7 @@ mod remix;
 mod repair;
 mod slot;
 mod sound;
+mod sync;
 mod take;
 #[cfg(test)]
 pub mod tests;
@@ -26,6 +27,7 @@ mod text_style;
 mod time;
 mod track;
 mod transition;
+mod visual;
 
 pub use animation::*;
 pub use beat::*;
@@ -44,8 +46,10 @@ pub use put::*;
 pub use repair::*;
 pub use slot::*;
 pub use sound::*;
+pub use sync::*;
 pub use take::*;
 pub use text_style::*;
 pub use time::*;
 pub use track::*;
 pub use transition::*;
+pub use visual::*;

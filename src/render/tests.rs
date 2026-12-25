@@ -80,7 +80,7 @@ fn colours_transforms_and_transitions() {
 }
 
 /// average difference of two pictures, the first `k` times as large as the second
-fn far(a: &[u8], b: &[u8], w: usize, k: usize) -> f32 {
+pub fn far(a: &[u8], b: &[u8], w: usize, k: usize) -> f32 {
     let sum: u64 = (0..b.len())
         .filter(|i| i % 4 != 3)
         .map(|i| {

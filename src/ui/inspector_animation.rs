@@ -49,7 +49,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     let seen = |id: &Id| {
         let Some((t, i)) = p.find(*id) else { return false };
         let c = &p.tracks[t].clips[i];
-        let picture = matches!(c.kind, Kind::Text(_)) || p.media_of(c).is_some_and(|m| m.video);
+        let picture = c.kind.drawn() || p.media_of(c).is_some_and(|m| m.video);
         p.tracks[t].kind == TrackKind::Video && !p.tracks[t].lock && picture
     };
     let ids: BTreeSet<Id> = ed.sel.iter().copied().chain([id]).filter(seen).collect();

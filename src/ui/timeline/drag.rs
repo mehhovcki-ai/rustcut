@@ -598,7 +598,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
             v.snap = Some(line);
         }
         // text belongs on top of the picture, not into the main track
-        let lowest = matches!(c.kind, Kind::Text(_)) as usize;
+        let lowest = c.kind.drawn() as usize;
         let row = row_at(&base, &l.rows(&base), kind, pos.y).max(lowest);
         while p.of_kind(kind).len() <= row {
             p.add_track(kind);

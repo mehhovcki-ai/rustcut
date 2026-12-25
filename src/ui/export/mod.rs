@@ -524,9 +524,11 @@ fn picture(ed: &Editor, shot: &mut Shot, p: &Arc<Project>, head: i64, ui: &mut U
         let px = ((size.x as u32).max(2) * 2, (size.y as u32).max(2) * 2);
         let (tx, rx) = channel();
         let (old, gpu, p, ctx) = (shot.renderer.take(), ed.renderer.gpu.clone(), p.clone(), ui.ctx().clone());
+        let bank = ed.bank.clone();
         shot.of = Some((p.clone(), head));
         std::thread::spawn(move || {
             let mut r = old.unwrap_or_else(|| Renderer::new(gpu.clone()));
+            r.sound = bank;
             r.draw(&p, head, px, true);
             let data = r.grab(false).read(&gpu).ok();
             r.pool.close_unused(Duration::ZERO);

@@ -171,6 +171,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if picture {
         let mut pipe = child.stdin.take().unwrap();
         let mut r = Renderer::new(gpu.clone());
+        r.sound = bank.clone();
         std::thread::scope(|s| {
             // draw, read back and write overlap: three frames are on the way at any time
             let (tx, rx) = sync_channel::<Vec<u8>>(4);

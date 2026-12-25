@@ -61,6 +61,7 @@ impl Bank {
     /// How strong a sound is at a moment, 0 to 1. `t` counts project frames and may lie between two of them.
     /// It rises at once and takes about `smooth` seconds to fall. With `wait` it blocks until the sound is
     /// decoded, without it says `Wait` for as long as that takes.
+    #[allow(dead_code)] // for expressions and beat pulses
     pub fn level(&self, p: &Project, what: Hear, band: Tones, smooth: f32, t: f64, wait: bool) -> Result<f32, Wait> {
         let (from, to) = band.hz();
         let pos = |hz: f32| (hz / Tones::LOWEST).ln() / (Tones::HIGHEST / Tones::LOWEST).ln() * BANDS as f32;

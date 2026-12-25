@@ -17,6 +17,13 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a path as input: `media::input(path)` |
+| how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
+| the sound a clip plays | `bank.sound(media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(media, Heard::plain())` |
+| where a clip is in its sound | `clip.sample_at(frames, fps)` |
+| beats on the timeline | `Project::beats(clip)`, `beat_frames(ids, every)`, both follow trims and speed |
+| Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
+| a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
+| open a panel from a command | `ed.show_panel = Some(Panel::...)` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value with keys, `Row` |

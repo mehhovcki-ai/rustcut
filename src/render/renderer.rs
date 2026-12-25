@@ -1,3 +1,5 @@
+use super::visual::{Visuals, heights};
+use crate::audio::Bank;
 use crate::media::{Frame, Pool};
 use crate::model::*;
 use crate::render::*;
@@ -54,6 +56,9 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     pub target: wgpu::Texture,
     nv12: Option<[wgpu::Texture; 2]>,
+    /// where pictures that move with the sound listen, the one of the player and the export
+    pub sound: Bank,
+    visuals: Visuals,
 }
 
 impl Renderer {
@@ -111,6 +116,8 @@ impl Renderer {
             sampler,
             target,
             nv12: None,
+            sound: Bank::default(),
+            visuals: Visuals::default(),
             gpu,
         }
     }
@@ -139,6 +146,7 @@ impl Renderer {
     pub fn natural(&mut self, p: &Project, c: &Clip) -> (f32, f32) {
         match &c.kind {
             Kind::Media(m) => p.media(*m).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32))),
+            Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
             Kind::Text(_) => {
                 let k = p.h as f32 / 540.0;
                 let Some(s) = c.style((self.now - c.start) as f64) else { return (1.0, 1.0) };
@@ -196,6 +204,13 @@ impl Renderer {
                         let f = self.text_frame(c, s, size, sharp);
                         let n = (f.w as f32 / sharp, f.h as f32 / sharp);
                         (Some(f), n)
+                    }
+                    Kind::Visual(v) => {
+                        let natural = v.size(canvas_px);
+                        let limit = self.gpu.device.limits().max_texture_dimension_2d;
+                        let px = |x: f32| ((x * detail(c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
+                        ready &= self.visual(p, c.id, v, frame, (px(natural.0), px(natural.1)), wait);
+                        (self.pictures.get(&c.id).map(|p| p.frame.clone()), natural)
                     }
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
@@ -452,6 +467,25 @@ impl Renderer {
         })
     }
 
+    /// Draw what moves with the sound as the picture of a clip. The last one stays while the sound is decoded.
+    fn visual(&mut self, p: &Project, id: Id, v: &Visual, frame: i64, size: (u32, u32), wait: bool) -> bool {
+        let heights = heights(&self.sound, p, v, frame, wait);
+        let ready = heights.is_ok();
+        let heights = heights.unwrap_or_else(|_| vec![0.0; v.count as usize]);
+        if !ready && self.pictures.contains_key(&id) {
+            return false;
+        }
+        let old = self.pictures.remove(&id).map(|p| p.tex[0].clone());
+        // a texture that came from a file can not be drawn on
+        let old = old.filter(|t| t.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT));
+        let tex = self.visuals.draw(&self.gpu, v, &heights, p.fps.secs(frame), size, old);
+        let bind = self.bind([&tex.create_view(&Default::default()), &self.chain.white]);
+        // `upload` leaves alone what is there already
+        let frame = Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] });
+        self.pictures.insert(id, Picture { frame, tex: [tex.clone(), tex], bind });
+        ready
+    }
+
     fn upload(&mut self, id: Id, f: Arc<Frame>) {
         if self.pictures.get(&id).is_some_and(|p| Arc::ptr_eq(&p.frame, &f)) {
             return;
@@ -557,7 +591,7 @@ fn one(d: &wgpu::Device, layout: &wgpu::BindGroupLayout, t: &wgpu::Texture) -> w
     })
 }
 
-fn pipe(
+pub(super) fn pipe(
     d: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     groups: &[Option<&wgpu::BindGroupLayout>],

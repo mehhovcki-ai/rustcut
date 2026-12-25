@@ -1,0 +1,564 @@
+//! Commands that listen to the music: beats, lining recordings up by their sound, fitting a song to a length.
+use crate::audio::{Bank, Match, Onsets, Pcm, find_beats, remix, sync, tapped};
+use crate::model::*;
+use crate::ui::editor::Msg;
+use crate::ui::widgets::{clock, math, tip, window};
+use crate::ui::{Action, Editor, keys, theme};
+use eframe::egui::{self, DragValue, Painter, Rect, RichText, Ui, vec2};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub struct State {
+    /// files that are being looked through
+    busy: BTreeSet<Id>,
+    taps: Option<Taps>,
+    lined: Option<Lined>,
+    lining: bool,
+    fit: Option<Fit>,
+}
+
+/// someone is tapping along
+struct Taps {
+    media: Id,
+    sound: u8,
+    /// seconds of the file
+    at: Vec<f64>,
+    last: Instant,
+}
+
+/// recordings that were put next to each other
+struct Lined {
+    before: Arc<Project>,
+    after: Arc<Project>,
+    base: Id,
+    name: String,
+    /// clip, name of its file, and what was found
+    found: Vec<(Id, String, Option<Match>)>,
+}
+
+/// a song that is being fitted to a length
+struct Fit {
+    before: Arc<Project>,
+    /// what this window made of it, None as long as it waits for the beats
+    after: Option<Arc<Project>>,
+    clip: Id,
+    want: f64,
+    exact: bool,
+    /// changes with every wish, late answers to old ones are thrown away
+    turn: u64,
+    busy: bool,
+    result: Option<Result<(f64, usize, f32), String>>,
+}
+
+/// below this nothing is moved
+const SURE: f32 = 0.5;
+
+/// the sound of a whole file, waits until it is decoded
+fn whole(bank: &Bank, m: &Media, sound: u8) -> Option<Arc<Pcm>> {
+    let c = Clip { sound, ..Clip::new(0, Kind::Media(m.id), 0, 1) };
+    bank.sound(m, &c, true)
+}
+
+impl Editor {
+    pub fn music_act(&mut self, a: Action) {
+        let ids = self.selected();
+        match a {
+            Action::FindBeats => match self.songs() {
+                songs if songs.is_empty() => self.say(NO_MUSIC),
+                songs => self.find(songs, |_| {}),
+            },
+            Action::TapBeat => self.tap(),
+            Action::BeatsDouble | Action::BeatsHalf | Action::BeatsShift | Action::BeatsClear => {
+                let songs: BTreeSet<Id> = self.songs().iter().filter_map(|c| self.p.media_of(c)).map(|m| m.id).collect();
+                for m in self.edit().media.iter_mut().filter(|m| songs.contains(&m.id)) {
+                    match a {
+                        Action::BeatsDouble => m.beats.double(),
+                        Action::BeatsHalf => m.beats.halve(),
+                        Action::BeatsShift => m.beats.shift(),
+                        _ => m.beats = Beats::default(),
+                    }
+                }
+            }
+            Action::CutBeats | Action::CutBeats2 | Action::CutBeats4 | Action::PlaceBeats | Action::PlaceBeats2 | Action::PlaceBeats4 => {
+                if self.p.beat_frames(&ids, 1).is_empty() {
+                    // look for them first, then do it
+                    let songs: Vec<Clip> =
+                        self.songs().into_iter().filter(|c| self.p.media_of(c).is_some_and(|m| m.beats.at.is_empty())).collect();
+                    match songs.is_empty() {
+                        true => self.say(NO_MUSIC),
+                        false => self.find(songs, move |ed| {
+                            if !ed.p.beat_frames(&ed.selected(), 1).is_empty() {
+                                ed.music_act(a);
+                            }
+                        }),
+                    }
+                    return;
+                }
+                let n = match a {
+                    Action::CutBeats | Action::PlaceBeats => 1,
+                    Action::CutBeats2 | Action::PlaceBeats2 => 2,
+                    _ => 4,
+                };
+                let cut = matches!(a, Action::CutBeats | Action::CutBeats2 | Action::CutBeats4);
+                let p = self.edit();
+                let count = if cut { p.cut_at_beats(&ids, n) } else { p.place_on_beats(&ids, n) };
+                match (cut, count) {
+                    (_, 0) => self.say("No beat falls on these clips. Put the music under them first"),
+                    (true, n) => self.say(format!("Cut at {n} beats")),
+                    (false, n) => self.say(format!("{n} clips now end on a beat")),
+                }
+            }
+            Action::SyncSound => self.line_up(),
+            Action::FitMusic => self.fit(),
+            _ => {}
+        }
+    }
+
+    /// The clips a command about music means: the selected ones with sound, or what is heard at the playhead,
+    /// sound tracks first.
+    pub fn songs(&self) -> Vec<Clip> {
+        let p = &self.p;
+        let has = |c: &&Clip| p.media_of(c).is_some_and(|m| m.audio) && !c.freeze;
+        let sel = self.selected();
+        let mut own: Vec<Clip> =
+            p.tracks.iter().flat_map(|t| &t.clips).filter(has).filter(|c| sel.contains(&c.id) && !c.muted).cloned().collect();
+        // pictures that wait for their beats are selected, not the music
+        let sound = |c: &Clip| p.media_of(c).is_some_and(|m| !m.video);
+        if own.iter().any(sound) {
+            own.retain(sound);
+        }
+        if own.is_empty() || !own.iter().any(sound) && self.p.tracks.iter().any(|t| t.kind == TrackKind::Audio && !t.clips.is_empty()) {
+            let head = self.head();
+            let tracks = p.tracks.iter().filter(|t| t.kind == TrackKind::Audio && p.hears(t));
+            let near = tracks.flat_map(|t| &t.clips).filter(has).filter(|c| p.sounds(c));
+            // the one at the playhead, or the closest
+            let song = near.min_by_key(|c| (c.start - head).max(head - c.end() + 1).max(0));
+            if let Some(song) = song {
+                return vec![song.clone()];
+            }
+        }
+        if own.is_empty() {
+            // music that is part of a video
+            let here = p.tracks.iter().filter_map(|t| Some(&t.clips[t.at(self.head())?]));
+            own.extend(here.filter(has).find(|c| p.sounds(c)).cloned());
+        }
+        own
+    }
+
+    pub fn beats_busy(&self, media: Id) -> bool {
+        self.music.busy.contains(&media)
+    }
+
+    /// look for the beats of these clips' files, then go on with `then`
+    fn find(&mut self, songs: Vec<Clip>, then: impl FnOnce(&mut Editor) + Send + 'static) {
+        let mut files: Vec<(Media, u8)> = vec![];
+        for c in &songs {
+            if let Some(m) = self.p.media_of(c).filter(|m| !files.iter().any(|f| f.0.id == m.id)) {
+                files.push((m.clone(), c.sound));
+            }
+        }
+        self.music.busy.extend(files.iter().map(|f| f.0.id));
+        let bank = self.bank.clone();
+        let tap = keys::bound(&self.settings.keys, Action::TapBeat).to_string();
+        self.spawn(move || {
+            let found: Vec<_> = files
+                .into_iter()
+                .map(|(m, sound)| {
+                    let beats = whole(&bank, &m, sound).and_then(|s| find_beats(&Onsets::new(s.samples())));
+                    (m, beats)
+                })
+                .collect();
+            Msg::Do(Box::new(move |ed| {
+                for (m, beats) in found {
+                    ed.music.busy.remove(&m.id);
+                    match beats {
+                        Some((b, sure)) if sure >= SURE => {
+                            ed.say(format!("{}: {:.0} beats per minute", m.name, b.bpm().unwrap_or(0.0)));
+                            ed.set_beats(m.id, b);
+                        }
+                        _ => ed.say(format!("{}: no steady beat found. Play it and press {tap} on every beat to set them by hand", m.name)),
+                    }
+                }
+                then(ed);
+            }))
+        });
+    }
+
+    fn set_beats(&mut self, media: Id, mut b: Beats) {
+        b.tidy();
+        if let Some(m) = self.edit().media.iter_mut().find(|m| m.id == media) {
+            m.beats = b;
+        }
+    }
+
+    fn tap(&mut self) {
+        let Some(at) = self.player.sample().filter(|_| self.rate == 1.0) else {
+            self.say("Play the music, then press this key on every beat");
+            return;
+        };
+        let Some(c) = self.songs().into_iter().next() else { return self.say(NO_MUSIC) };
+        // what is heard now was handed out a little earlier
+        let t = (at / SR as f64 - self.player.late()) * self.p.fps.f64() - c.start as f64;
+        let secs = c.sample_at(t, self.p.fps) as f64 / SR as f64 * c.speed;
+        let Kind::Media(media) = c.kind else { return };
+        let taps = self.music.taps.get_or_insert(Taps { media, sound: c.sound, at: vec![], last: Instant::now() });
+        if taps.media != media || taps.last.elapsed() > Duration::from_secs(3) {
+            *taps = Taps { media, sound: c.sound, at: vec![], last: Instant::now() };
+        }
+        taps.last = Instant::now();
+        taps.at.push(secs);
+        self.ctx.request_repaint_after(Duration::from_secs(2));
+    }
+
+    /// once per frame: after the last tap the beats are set
+    pub fn music_tick(&mut self) {
+        let over = |t: &Taps| t.last.elapsed() > Duration::from_millis(1900) || self.rate == 0.0;
+        if !self.music.taps.as_ref().is_some_and(over) {
+            return;
+        }
+        let Some(mut t) = self.music.taps.take() else { return };
+        t.at.sort_by(f64::total_cmp);
+        let Some(m) = self.p.media(t.media).cloned().filter(|_| t.at.len() >= 4) else {
+            return self.say("At least four taps are needed, right on the beat");
+        };
+        let bank = self.bank.clone();
+        self.music.busy.insert(m.id);
+        self.spawn(move || {
+            let b = whole(&bank, &m, t.sound).and_then(|s| tapped(&Onsets::new(s.samples()), &t.at, m.dur));
+            Msg::Do(Box::new(move |ed| {
+                ed.music.busy.remove(&m.id);
+                match b {
+                    Some(b) => {
+                        ed.say(format!("{:.0} beats per minute", b.bpm().unwrap_or(0.0)));
+                        ed.set_beats(m.id, b);
+                    }
+                    None => ed.say("The taps were too uneven, try again"),
+                }
+            }))
+        });
+    }
+
+    // recordings of the same moment
+
+    fn line_up(&mut self) {
+        let p = self.p.clone();
+        let mut clips: Vec<&Clip> = vec![];
+        for id in self.selected() {
+            let Some(c) = p.clip(id).filter(|c| !c.freeze && !c.reverse) else { continue };
+            // a picture and its detached sound are one recording
+            if p.media_of(c).is_some_and(|m| m.audio) && !clips.iter().any(|o| o.kind == c.kind) {
+                clips.push(c);
+            }
+        }
+        if clips.len() < 2 {
+            return self.say("Select a video and the recordings that belong to it first");
+        }
+        if std::mem::replace(&mut self.music.lining, true) {
+            return;
+        }
+        // the first picture stays where it is, the others come to it
+        let place = |c: &&Clip| p.find(c.id).map(|(t, _)| (p.tracks[t].kind != TrackKind::Video, t, c.start));
+        clips.sort_by_key(place);
+        let of = |c: &Clip| (c.id, p.media_of(c).unwrap().clone(), c.sound);
+        let (base, others) = (of(clips[0]), clips[1..].iter().map(|c| of(c)).collect::<Vec<_>>());
+        let (bank, before) = (self.bank.clone(), p.clone());
+        self.say("Comparing the sounds");
+        self.spawn(move || {
+            let a = whole(&bank, &base.1, base.2);
+            let found = others.into_iter().map(|(id, m, sound)| {
+                let b = whole(&bank, &m, sound);
+                let r = a.as_ref().zip(b).and_then(|(a, b)| sync(a.samples(), b.samples()));
+                (id, m.name, r)
+            });
+            let l = Lined { after: before.clone(), before, base: base.0, name: base.1.name, found: found.collect() };
+            Msg::Do(Box::new(move |ed| {
+                ed.music.lining = false;
+                // someone went on working, so start from what is there now
+                ed.music.lined = Some(Lined { before: ed.p.clone(), after: ed.p.clone(), ..l });
+                ed.put_together();
+            }))
+        });
+    }
+
+    /// apply what was found with the options of the window
+    fn put_together(&mut self) {
+        let Some(l) = &mut self.music.lined else { return };
+        let sure = l
+            .found
+            .iter()
+            .filter_map(|(clip, _, m)| m.filter(|m| m.sure >= SURE).map(|m| Aligned { clip: *clip, offset: m.offset, drift: m.drift }));
+        let sure: Vec<Aligned> = sure.collect();
+        if sure.is_empty() {
+            return;
+        }
+        let mut p = (*l.before).clone();
+        let s = &self.settings.tools;
+        p.align(l.base, &sure, Together { mute: s.sync_mute, group: s.sync_group, clock: s.sync_clock });
+        l.after = Arc::new(p);
+        self.p = l.after.clone();
+    }
+
+    // a song with another length
+
+    fn fit(&mut self) {
+        let Some(c) = self.songs().into_iter().find(|c| self.p.find(c.id).is_some_and(|(t, _)| self.p.tracks[t].kind == TrackKind::Audio))
+        else {
+            return self.say("Put the music on a sound track first");
+        };
+        if c.reverse {
+            return self.say("Music that plays backwards can not be fitted");
+        }
+        // most often it should end with the picture
+        let p = &self.p;
+        let video = p.of_kind(TrackKind::Video).iter().filter_map(|&t| p.tracks[t].clips.last()).map(|c| c.end()).max().unwrap_or(0);
+        let own = p.fps.secs(c.len);
+        let want = if video > c.start { p.fps.secs(video - c.start) } else { own };
+        self.sel = [c.id].into();
+        self.music.fit =
+            Some(Fit { before: self.p.clone(), after: None, clip: c.id, want, exact: true, turn: 0, busy: false, result: None });
+        let known = self.p.media_of(&c).is_some_and(|m| !m.beats.at.is_empty());
+        if known {
+            self.refit();
+        } else {
+            self.find(vec![c], |ed| {
+                if let Some(f) = &mut ed.music.fit {
+                    f.before = ed.p.clone();
+                }
+                ed.refit();
+            });
+        }
+    }
+
+    fn refit(&mut self) {
+        let Some(f) = &mut self.music.fit else { return };
+        let Some((c, m)) = f.before.clip(f.clip).and_then(|c| Some((c.clone(), f.before.media_of(c)?.clone()))) else { return };
+        if m.beats.at.is_empty() {
+            f.result = Some(Err("Without beats there is nothing to jump between.".into()));
+            return;
+        }
+        f.turn += 1;
+        f.busy = true;
+        let (turn, want, exact, id, bank, before) = (f.turn, f.want, f.exact, f.clip, self.bank.clone(), f.before.clone());
+        self.spawn(move || {
+            let part = (c.src_in, c.src_in + before.fps.secs(c.len) * c.speed);
+            let r = whole(&bank, &m, c.sound).and_then(|s| remix(s.samples(), &m.beats, part, want * c.speed));
+            let made = r.map(|r| {
+                let mut p = (*before).clone();
+                // more than this would be heard
+                let near = (r.secs() / c.speed / want - 1.0).abs() < 0.02;
+                p.refit(id, &r.pieces, (exact && near).then_some(want));
+                (p, if exact && near { want } else { r.secs() / c.speed }, r.pieces.len() - 1, r.alike)
+            });
+            Msg::Do(Box::new(move |ed| {
+                let Some(f) = ed.music.fit.as_mut().filter(|f| f.turn == turn) else { return };
+                f.busy = false;
+                match made {
+                    Some((p, secs, joints, alike)) => {
+                        f.result = Some(Ok((secs, joints, alike)));
+                        let p = Arc::new(p);
+                        f.after = Some(p.clone());
+                        ed.p = p;
+                    }
+                    None => f.result = Some(Err("This piece is too short to be changed, it needs at least 18 beats.".into())),
+                }
+            }))
+        });
+    }
+}
+
+const NO_MUSIC: &str = "Select the music first, or move the playhead over it";
+
+/// the windows that show what was found
+pub fn show(ed: &mut Editor, ctx: &egui::Context) {
+    lined(ed, ctx);
+    fitted(ed, ctx);
+}
+
+/// over the picture: how many times someone has tapped so far, and how fast
+pub fn overlay(ed: &Editor, paint: &Painter, area: Rect) {
+    let Some(t) = &ed.music.taps else { return };
+    let n = t.at.len();
+    let span = (t.at[n - 1] - t.at[0]).abs();
+    let text = if n > 3 && span > 0.0 {
+        format!("{:.0} beats per minute, stop tapping when it is right", 60.0 * (n - 1) as f64 / span)
+    } else {
+        format!("{n} of at least 4 taps")
+    };
+    let text = paint.layout_no_wrap(text, theme::BODY, theme::TEXT);
+    let back = Rect::from_center_size(area.center_top() + vec2(0.0, 24.0), text.size() + vec2(20.0, 10.0));
+    paint.rect_filled(back, theme::ROUND, theme::BACK.gamma_multiply(0.7));
+    paint.galley(back.min + vec2(10.0, 5.0), text, theme::TEXT);
+}
+
+fn lined(ed: &mut Editor, ctx: &egui::Context) {
+    let Some(l) = &ed.music.lined else { return };
+    // once something else is changed there is no way back to before
+    let mine = Arc::ptr_eq(&ed.p, &l.after) || *ed.p == *l.after;
+    let old = ed.settings.tools.clone();
+    let mut open = true;
+    let l = ed.music.lined.as_ref().unwrap();
+    let s = &mut ed.settings.tools;
+    window(ctx, "Lined up by sound", "lined up", &mut open, 380.0, None, |ui| {
+        ui.weak(format!("{} stays, the others were moved to it", l.name));
+        ui.add_space(6.0);
+        let any = l.found.iter().any(|f| f.2.is_some_and(|m| m.sure >= SURE));
+        for (_, name, m) in &l.found {
+            ui.label(RichText::new(name).font(theme::strong(theme::BODY.size)));
+            match m {
+                Some(m) if m.sure >= SURE => {
+                    let way = if m.offset < 0.0 { "earlier" } else { "later" };
+                    let drift = if m.drift == 0.0 {
+                        String::new()
+                    } else {
+                        format!(". Its clock is off by {:.0} ms per hour", m.drift.abs() * 3.6)
+                    };
+                    ui.weak(format!("Began {:.3} s {way}, {:.0}% sure{drift}", m.offset.abs(), m.sure * 100.0));
+                }
+                _ => {
+                    ui.label(RichText::new("Not moved, its sound could not be found in the other one for certain").color(theme::KEY));
+                }
+            }
+            ui.add_space(4.0);
+        }
+        ui.add_enabled_ui(mine && any, |ui| {
+            ui.checkbox(&mut s.sync_mute, "Only hear the separate recording, not the camera");
+            ui.checkbox(&mut s.sync_group, "Keep them together");
+            let drift = l.found.iter().any(|f| f.2.is_some_and(|m| m.drift != 0.0));
+            ui.add_enabled_ui(drift, |ui| {
+                let hint = "Plays it faster or slower by less than anybody can hear, so it does not run away";
+                ui.checkbox(&mut s.sync_clock, "Correct the clock").on_hover_text(hint);
+            });
+        });
+    });
+    if ed.settings.tools != old {
+        let _ = ed.settings.save();
+        ed.put_together();
+    }
+    if !open {
+        ed.music.lined = None;
+    }
+}
+
+fn fitted(ed: &mut Editor, ctx: &egui::Context) {
+    let Some(f) = &ed.music.fit else { return };
+    // undo, or an edit somewhere else: what was made is theirs now
+    if f.after.as_ref().is_some_and(|a| !Arc::ptr_eq(a, &ed.p) && **a != *ed.p) && !f.busy {
+        ed.music.fit = None;
+        return;
+    }
+    let (mut open, mut want, mut exact) = (true, f.want, f.exact);
+    let own = f.before.clip(f.clip).map_or(0.0, |c| ed.p.fps.secs(c.len));
+    let (busy, result) = (f.busy || f.result.is_none(), f.result.clone());
+    window(ctx, "Fit the music", "fit music", &mut open, 340.0, None, |ui| {
+        ui.weak(format!("It is {} long. The beginning and the end stay, in between it jumps where it sounds alike.", clock(own)));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("New length");
+            let field = DragValue::new(&mut want).range(5.0..=3600.0).speed(0.5).max_decimals(1).suffix(" s").custom_parser(time);
+            ui.add(field.custom_formatter(|v, _| format!("{}.{:.0}", clock(v), (v.fract() * 10.0).floor())).update_while_editing(false));
+            for (name, secs) in [("0:15", 15.0), ("0:30", 30.0), ("1:00", 60.0)] {
+                if ui.button(name).clicked() {
+                    want = secs;
+                }
+            }
+        });
+        ui.checkbox(&mut exact, "Exactly this long")
+            .on_hover_text("Jumps are whole beats. The rest is made up by up to 2% more or less speed");
+        ui.add_space(4.0);
+        answer(ui, busy, &result);
+        ui.add_space(4.0);
+        ui.weak("The cuts are normal cuts, you can move them.");
+    });
+    if ui_closed(ctx, open) {
+        ed.music.fit = None;
+        return;
+    }
+    let f = ed.music.fit.as_mut().unwrap();
+    // while it is dragged the last wish is enough
+    if (f.want, f.exact) != (want, exact) {
+        (f.want, f.exact) = (want, exact);
+        ed.refit();
+    }
+}
+
+fn ui_closed(ctx: &egui::Context, open: bool) -> bool {
+    !open || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+}
+
+fn answer(ui: &mut Ui, busy: bool, result: &Option<Result<(f64, usize, f32), String>>) {
+    match result {
+        _ if busy => drop(ui.weak("Listening to it")),
+        Some(Ok((secs, joints, alike))) => {
+            let how = match alike {
+                a if *a > 0.8 => "nobody will notice them",
+                a if *a > 0.55 => "listen to them once",
+                _ => "one of them can be heard, try another length",
+            };
+            let cuts = match joints {
+                0 => "Nothing had to change".into(),
+                1 => format!(
+                    "One joint, {}",
+                    how.replace("nobody will notice them", "nobody will notice it")
+                        .replace("listen to them once", "listen to it once")
+                        .replace("one of them can be heard", "it can be heard")
+                ),
+                n => format!("{n} joints, {how}"),
+            };
+            ui.label(format!("Now {}.{:.0}. {cuts}.", clock(*secs), (secs.fract() * 10.0).floor()));
+        }
+        Some(Err(e)) => drop(ui.label(RichText::new(e).color(theme::KEY))),
+        None => {}
+    }
+}
+
+/// "1:30" or a number of seconds
+fn time(s: &str) -> Option<f64> {
+    match s.split_once(':') {
+        Some((m, s)) => Some(math(m)? * 60.0 + math(s)?),
+        None => math(s),
+    }
+}
+
+/// the beats of one file in the details panel
+pub fn details(ed: &mut Editor, ui: &mut Ui, m: &Media) {
+    let button = |ed: &mut Editor, ui: &mut Ui, a: Action, name: &str| {
+        let t = tip(ed, a);
+        if ui.button(name).on_hover_text(t).clicked() {
+            ed.act(a);
+        }
+    };
+    ui.horizontal_wrapped(|ui| {
+        if ed.beats_busy(m.id) {
+            ui.spinner();
+            ui.weak("Listening for the beat");
+        } else if let Some(bpm) = m.beats.bpm() {
+            ui.label(RichText::new(format!("{bpm:.1}")).font(theme::strong(theme::TITLE)));
+            ui.weak(if m.beats.bar > 0 { format!("beats per minute, {} in a bar", m.beats.bar) } else { "beats per minute".into() });
+        } else {
+            button(ed, ui, Action::FindBeats, "Find the beat");
+            ui.weak("marks it on the clip, and cuts snap to it");
+        }
+    });
+    if m.beats.at.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        button(ed, ui, Action::BeatsHalf, "Half as many");
+        button(ed, ui, Action::BeatsDouble, "Twice as many");
+        button(ed, ui, Action::BeatsShift, "Half a beat later");
+        button(ed, ui, Action::BeatsClear, "Remove");
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.weak("Cut the video at");
+        button(ed, ui, Action::CutBeats, "every beat");
+        button(ed, ui, Action::CutBeats2, "every 2nd");
+        button(ed, ui, Action::CutBeats4, "every 4th");
+    });
+}
+
+#[test]
+fn lengths_can_be_typed_as_time() {
+    assert_eq!(["1:30", "45", "0:07.5", "60+5"].map(time), [90.0, 45.0, 7.5, 65.0].map(Some));
+}

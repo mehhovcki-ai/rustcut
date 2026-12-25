@@ -84,6 +84,9 @@ impl Project {
                     s.outline = s.outline.clamp(0.0, 40.0);
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
+                if let Kind::Visual(v) = &mut c.kind {
+                    v.tidy();
+                }
                 c.motions().for_each(|m| m.tidy());
                 c.tidy_repairs();
                 c.tidy_takes(&ids);

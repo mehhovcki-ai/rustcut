@@ -36,7 +36,7 @@ impl Project {
 
     /// Forget a take, the file stays. The last one can not go.
     pub fn drop_take(&mut self, id: Id, n: usize) {
-        let Some((t, i)) = self.edit(id).filter(|&(t, i)| (n < self.tracks[t].clips[i].takes.len())) else { return };
+        let Some((t, i)) = self.edit(id).filter(|&(t, i)| n < self.tracks[t].clips[i].takes.len()) else { return };
         let (now, count) = (self.tracks[t].clips[i].take(), self.tracks[t].clips[i].takes.len());
         if count < 2 {
             return;

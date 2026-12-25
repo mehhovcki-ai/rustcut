@@ -26,7 +26,7 @@ pub fn values(p: &Project, id: Id) -> Vec<Param> {
     let Some((t, i)) = p.find(id) else { return vec![] };
     let video = p.tracks[t].kind == TrackKind::Video;
     let (picture, sound) = match &p.tracks[t].clips[i] {
-        Clip { kind: Kind::Text(_), .. } => (true, false),
+        c if c.kind.drawn() => (true, false),
         c => p.media_of(c).map_or((video, !video), |m| (video && m.video, m.audio)),
     };
     let picture = Param::PICTURE.into_iter().filter(|_| picture);

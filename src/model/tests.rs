@@ -746,3 +746,51 @@ fn takes_stay_stacked() {
     p.check().unwrap();
     assert!(p.tracks.iter().flat_map(|t| &t.clips).all(|c| c.takes.iter().all(|t| t.media != 101)));
 }
+
+#[test]
+fn recordings_line_up() {
+    let mut p = Project::default();
+    for (id, video, dur) in [(100, true, 60.0), (101, false, 100.0), (102, true, 30.0)] {
+        p.media.push(Media { id, dur, video, audio: true, w: 640, h: 360, fps: 30.0, ..Default::default() });
+    }
+    p.next_id = 103;
+    let ids: Vec<Id> = [(100, 0), (102, 1800)]
+        .map(|(m, at)| {
+            let (_, c) = p.clip_from(m, at).unwrap();
+            let id = c.id;
+            p.tracks[0].clips.push(c);
+            id
+        })
+        .into();
+    let (_, c) = p.clip_from(101, 500).unwrap();
+    let voice = c.id;
+    p.tracks[1].clips.push(c);
+    // the camera was cut at two seconds
+    p.trim_start(ids[0], 60, true);
+    // the recorder ran 5.01 s before the camera, the second camera came 20.017 s after it
+    let found = [Aligned { clip: voice, offset: -5.01, drift: 0.0 }, Aligned { clip: ids[1], offset: 20.017, drift: 100.0 }];
+    let how = Together { mute: true, group: true, clock: true };
+    p.align(ids[0], &found, how);
+    // the same moment is heard at the same time, everywhere
+    let second = |p: &Project, id: Id, frame: i64| {
+        let c = p.clip(id).unwrap();
+        c.src_in + p.fps.secs(frame - c.start) * c.speed
+    };
+    for frame in [0, 100, 700] {
+        assert!((second(&p, voice, frame) - (second(&p, ids[0], frame) + 5.01)).abs() < 1e-6);
+    }
+    for frame in [560, 1200] {
+        let want = (second(&p, ids[0], frame) - 20.017) * 1.0001;
+        assert!((second(&p, ids[1], frame) - want).abs() < 1e-6);
+    }
+    let c = p.clip(voice).unwrap();
+    assert_eq!((c.start, c.muted, c.group.is_some()), (0, false, true));
+    let video = p.of_kind(TrackKind::Video);
+    assert_eq!((p.find(ids[0]).unwrap().0, p.find(ids[1]).unwrap().0), (video[0], video[1]), "the second camera is above the first");
+    assert!(p.clip(ids[0]).unwrap().muted && p.clip(ids[1]).unwrap().muted);
+    assert_eq!(p.clip(ids[1]).unwrap().speed, 1.0001);
+    // packing the main track changes nothing any more
+    let before = p.clone();
+    p.pack_main();
+    assert_eq!(p, before);
+}

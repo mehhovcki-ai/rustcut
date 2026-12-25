@@ -15,6 +15,9 @@ mod speed;
 mod strip;
 mod text;
 mod transition;
+mod visual;
+
+pub use row::{Num, number};
 
 /// The selected clips as they were at the start of this frame.
 pub struct Sel {
@@ -60,6 +63,9 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
     let mut tabs: Vec<Tab> = vec![];
     if sel.only(text::fits).is_some() {
         tabs.push(("Text", text::show));
+    }
+    if sel.only(visual::fits).is_some() {
+        tabs.push(("Visualiser", visual::show));
     }
     if sel.only(picture::fits).is_some() {
         let footage = sel.clips().any(|c| matches!(c.kind, Kind::Media(_)));
@@ -143,6 +149,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let strip = media.and_then(|m| ed.strips.get(&m.path)?.as_ref()).filter(|_| media.is_some_and(|m| m.video));
     let (fill, sign, kind) = match (&first.kind, media) {
         (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, "Text"),
+        (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
         (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
         (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, "Picture"),
         _ => (theme::VIDEO_CLIP, icons::FILM_STRIP, "Video"),
@@ -164,6 +171,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         [c] => {
             let name = match &c.kind {
                 Kind::Text(s) => s.text.lines().next().unwrap_or("").to_string(),
+                Kind::Visual(v) => v.name().into(),
                 Kind::Media(_) => media.map_or(String::new(), |m| m.name.clone()),
             };
             (name, format!("{kind}, {}", clock(p.fps.secs(c.len))))

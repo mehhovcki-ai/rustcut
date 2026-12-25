@@ -1,7 +1,7 @@
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::tab;
-use crate::ui::{Editor, inspector, keyframes, library, mixer, source, theme, timeline, transport};
+use crate::ui::{Editor, inspector, keyframes, library, loudness, mixer, record, source, spectrum, theme, timeline, transport};
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
 use egui_tiles::{Behavior, Container, Linear, LinearDir, SimplificationOptions, TabState, TileId, Tiles, Tree, UiResponse};
 use serde::{Deserialize, Serialize};
@@ -17,10 +17,13 @@ pub enum Panel {
     Timeline,
     Keyframes,
     Mixer,
+    Record,
+    Loudness,
+    Tones,
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 7] = [
+    pub const ALL: [(Panel, &'static str); 10] = [
         (Panel::Library, "Library"),
         (Panel::Source, "Source"),
         (Panel::Player, "Player"),
@@ -28,6 +31,9 @@ impl Panel {
         (Panel::Timeline, "Timeline"),
         (Panel::Keyframes, "Keyframes"),
         (Panel::Mixer, "Mixer"),
+        (Panel::Record, "Record"),
+        (Panel::Loudness, "Loudness"),
+        (Panel::Tones, "Tones"),
     ];
     pub fn name(self) -> &'static str {
         Panel::ALL.iter().find(|p| p.0 == self).unwrap().1
@@ -80,8 +86,9 @@ impl Page {
                 row(&mut t, v, &[(top, 0.5), (timeline, 0.2), (keys, 0.3)])
             }
             Page::Sound => {
-                let mixer = t.insert_pane(Panel::Mixer);
-                let side = t.insert_tab_tile(vec![player, library, details]);
+                let [mixer, tones, loud, record] = [Panel::Mixer, Panel::Tones, Panel::Loudness, Panel::Record].map(|p| t.insert_pane(p));
+                let mixer = t.insert_tab_tile(vec![mixer, tones, loud]);
+                let side = t.insert_tab_tile(vec![player, record, library, details]);
                 let top = row(&mut t, h, &[(mixer, 0.68), (side, 0.32)]);
                 row(&mut t, v, &[(top, 0.45), (timeline, 0.55)])
             }
@@ -146,6 +153,41 @@ impl Workspace {
         }
     }
 
+    /// put a panel on screen, next to the details when this page does not have it
+    pub fn open(&mut self, panel: Panel) {
+        let tree = self.tree();
+        let id = tree.tiles.find_pane(&panel).unwrap_or_else(|| {
+            let new = tree.tiles.insert_pane(panel);
+            // music and tones are wide, the microphone is narrow
+            let wide = matches!(panel, Panel::Tones | Panel::Loudness);
+            let host = tree.tiles.find_pane(if wide { &Panel::Timeline } else { &Panel::Details });
+            match (host, tree.root) {
+                (Some(host), _) => {
+                    let place = tree.tiles.parent_of(host);
+                    let tabs = tree.tiles.insert_tab_tile(vec![host, new]);
+                    match place.and_then(|p| tree.tiles.get_mut(p)) {
+                        Some(egui_tiles::Tile::Container(Container::Linear(l))) => {
+                            let share = l.shares[host];
+                            l.children.iter_mut().filter(|c| **c == host).for_each(|c| *c = tabs);
+                            l.shares.set_share(tabs, share);
+                        }
+                        Some(egui_tiles::Tile::Container(Container::Tabs(t))) => {
+                            // they are in tabs already, one more
+                            t.children.iter_mut().filter(|c| **c == host).for_each(|c| *c = tabs);
+                        }
+                        Some(egui_tiles::Tile::Container(Container::Grid(_)) | egui_tiles::Tile::Pane(_)) | None => tree.root = Some(tabs),
+                    }
+                }
+                (None, Some(old)) => tree.root = Some(tree.tiles.insert_horizontal_tile(vec![old, new])),
+                (None, None) => tree.root = Some(new),
+            }
+            new
+        });
+        tree.tiles.set_visible(id, true);
+        tree.make_active(|t, _| t == id);
+        self.save();
+    }
+
     /// the View menu: panels on and off, moving them, back to the original layout
     pub fn menu(&mut self, ui: &mut Ui) {
         for (panel, name) in Panel::ALL {
@@ -199,6 +241,9 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::Library => inside(ui, &mut |ui| library::show(ed, ui)),
             Panel::Details => inside(ui, &mut |ui| inspector::show(ed, ui)),
             Panel::Mixer => inside(ui, &mut |ui| mixer::show(ed, ui)),
+            Panel::Record => inside(ui, &mut |ui| record::show(ed, ui)),
+            Panel::Loudness => inside(ui, &mut |ui| loudness::show(ed, ui)),
+            Panel::Tones => inside(ui, &mut |ui| spectrum::show(ed, ui)),
             Panel::Source => source::show(ed, &self.screen.state, ui),
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),

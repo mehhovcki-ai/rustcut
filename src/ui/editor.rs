@@ -39,6 +39,8 @@ pub enum Msg {
     Replaced(Id, Result<Media, String>),
     Thumbs(PathBuf, Option<Thumbs>),
     Picked(Ask, Vec<PathBuf>),
+    /// what a job in the background found, it knows itself what to do with it
+    Do(Box<dyn FnOnce(&mut Editor) + Send>),
     /// something is done, or what went wrong
     Said(Result<String, String>),
 }
@@ -76,6 +78,11 @@ pub struct Editor {
     pub files: crate::ui::files::State,
     pub export: crate::ui::export::State,
     pub settings_view: crate::ui::settings::View,
+    pub music: crate::ui::music::State,
+    pub record: crate::ui::record::State,
+    pub spectrum: crate::ui::spectrum::State,
+    /// a command wants this panel on screen
+    pub show_panel: Option<crate::ui::workspace::Panel>,
     /// loudness of the whole project, measured again after every change while somebody looks at it
     pub loud: crate::ui::mixer::loud::Loud,
 
@@ -119,13 +126,16 @@ pub struct Editor {
     pub updating: bool,
     /// start again after the program has ended
     pub restart: bool,
+    /// results that came during a drag, which starts over from before it all the time
+    later: Vec<Box<dyn FnOnce(&mut Editor) + Send>>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
 
 impl Editor {
-    pub fn new(ctx: egui::Context, renderer: Renderer) -> Editor {
+    pub fn new(ctx: egui::Context, mut renderer: Renderer) -> Editor {
         let bank = Bank::default();
+        renderer.sound = bank.clone();
         let (tx, rx) = channel();
         let p = Arc::new(Project::default());
         Editor {
@@ -152,6 +162,11 @@ impl Editor {
             files: Default::default(),
             export: Default::default(),
             settings_view: Default::default(),
+            music: Default::default(),
+            record: Default::default(),
+            spectrum: Default::default(),
+            show_panel: None,
+            later: vec![],
             loud: Default::default(),
             scale: 4.0,
             scroll: 0.0,
@@ -293,7 +308,8 @@ impl Editor {
     pub fn seek(&mut self, frame: i64) {
         self.at = frame.max(0);
         if self.rate != 0.0 {
-            self.player.play(self.p.clone(), self.at, self.rate as i64);
+            let p = self.heard();
+            self.player.play(p, self.at, self.rate as i64);
         }
         self.ctx.request_repaint();
     }
@@ -301,7 +317,7 @@ impl Editor {
     pub fn play(&mut self, rate: f64) {
         self.source_halt(); // there is one player for both
         self.at = self.head();
-        let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
+        let (from, to) = self.span();
         if rate > 0.0 && self.at >= to {
             self.at = from;
         }
@@ -312,6 +328,14 @@ impl Editor {
         self.seek(self.at);
     }
 
+    /// first and last frame of what plays, a recording goes on after the last clip
+    fn span(&self) -> (i64, i64) {
+        match self.recording() {
+            true => (0, i64::MAX),
+            false => self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration())),
+        }
+    }
+
     /// stop at the end or go around, and give edits to the sound
     fn follow(&mut self) {
         // what the decoders should get ready for
@@ -319,9 +343,10 @@ impl Editor {
         if self.rate == 0.0 {
             return;
         }
-        self.player.update(&self.p);
+        let p = self.heard();
+        self.player.update(&p);
         let head = self.head();
-        let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
+        let (from, to) = self.span();
         let over = if self.rate > 0.0 { head >= to } else { head <= from };
         if over && self.looping && to > from {
             self.seek(if self.rate > 0.0 { from } else { to - 1 });
@@ -440,6 +465,9 @@ impl Editor {
         if self.ctx.input(first) {
             self.commit();
         }
+        if !self.ctx.input(|i| i.pointer.any_down()) {
+            std::mem::take(&mut self.later).into_iter().for_each(|f| f(self));
+        }
         while let Ok(m) = self.rx.try_recv() {
             if matches!(m, Msg::Imported(..)) {
                 self.importing = self.importing.saturating_sub(1);
@@ -460,12 +488,16 @@ impl Editor {
         self.proxies.slow_down(self.rate != 0.0 || self.viewer.rate != 0.0);
         self.renderer.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });
+        self.record_tick();
+        self.music_tick();
         self.follow();
         self.source_tick();
     }
 
     fn receive(&mut self, m: Msg) {
         match m {
+            Msg::Do(f) if self.ctx.input(|i| i.pointer.any_down()) => self.later.push(f),
+            Msg::Do(f) => f(self),
             Msg::Said(Ok(text)) => self.say(text),
             Msg::Said(Err(e)) => self.complain(e),
             Msg::Thumbs(path, t) => {

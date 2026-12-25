@@ -6,6 +6,15 @@ use std::collections::BTreeMap;
 pub enum Kind {
     Media(Id),
     Text(TextStyle),
+    /// moves with a sound
+    Visual(Visual),
+}
+
+impl Kind {
+    /// made by rustcut and not from a file: always there, without sound, and it belongs on top of the picture
+    pub fn drawn(&self) -> bool {
+        !matches!(self, Kind::Media(_))
+    }
 }
 
 /// which channel of the sound is heard, a single one comes out of both speakers

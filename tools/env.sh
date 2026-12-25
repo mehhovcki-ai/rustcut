@@ -22,3 +22,5 @@ cargo() {
     done
 }
 export -f cargo
+# the software renderer starts one thread per core in every program, ffmpeg too, and the machine runs out of them
+export LP_NUM_THREADS=2
