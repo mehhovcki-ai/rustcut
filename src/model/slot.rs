@@ -2,7 +2,7 @@ use crate::model::*;
 
 /// The address of one number of a clip. Everything that can have keyframes has one, so code that works on slots
 /// (keyframes panel, rows of the details panel, copy and paste) works for every value there will ever be.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Slot {
     Clip(Param),
     /// id of the effect on its clip, which value, which part of it: x y of a point, r g b a of a colour
@@ -98,7 +98,7 @@ impl Clip {
             (s, _) => s.info().default,
         }
     }
-    /// everything with keys, for changes in time
+    /// every number, whether it has keys or not
     pub fn anims(&self) -> impl Iterator<Item = &Anim> {
         self.params.values().chain(self.effects.iter().flat_map(|e| e.values.values().flatten()))
     }
@@ -108,17 +108,43 @@ impl Clip {
     pub fn effect(&self, id: Id) -> Option<&VisualEffect> {
         self.effects.iter().find(|e| e.id == id)
     }
-    /// The same text on two clips when the two slots mean the same: "X", or "blur 0 radius 0" for the first blur.
-    pub fn address(&self, s: Slot) -> String {
-        match s {
-            Slot::Clip(p) => format!("{p:?}"),
-            Slot::Effect(id, v, part) => {
-                let i = self.effects.iter().position(|e| e.id == id).unwrap_or(0);
-                let kind = self.effects.get(i).map_or("", |e| &e.kind);
-                let nth = self.effects[..i].iter().filter(|e| e.kind == kind).count();
-                format!("{kind} {nth} {} {part}", v.key)
+    /// The slot that means here what `s` means on `from`: the same value of the first blur for one of the first blur.
+    pub fn like(&self, from: &Clip, s: Slot) -> Option<Slot> {
+        let Slot::Effect(id, v, part) = s else { return Some(s) };
+        if self.id == from.id {
+            return Some(s);
+        }
+        let i = from.effects.iter().position(|e| e.id == id)?;
+        let kind = &from.effects[i].kind;
+        let nth = from.effects[..i].iter().filter(|e| e.kind == *kind).count();
+        self.effects.iter().filter(|e| e.kind == *kind).nth(nth).map(|e| Slot::Effect(e.id, v, part))
+    }
+    /// back to how it is on a new clip
+    pub fn reset(&mut self, s: Slot) {
+        for s in s.parts() {
+            match s {
+                Slot::Clip(p) => {
+                    self.params.remove(&p);
+                    if let Kind::Text(t) = &mut self.kind {
+                        t.set(p, p.info().default);
+                    }
+                }
+                Slot::Effect(id, v, _) => {
+                    self.effects.iter_mut().filter(|e| e.id == id).for_each(|e| _ = e.values.remove(v.key));
+                }
             }
         }
+    }
+    /// A look of a text that has no keys belongs into its style, where everything else expects it.
+    pub fn tidy_text(&mut self) {
+        let Kind::Text(style) = &mut self.kind else { return };
+        self.params.retain(|p, a| {
+            let still = Param::TEXT.contains(p) && a.keys.is_empty();
+            if still {
+                style.set(*p, a.v);
+            }
+            !still
+        });
     }
     /// the text as it looks at frame `t`
     pub fn style(&self, t: f64) -> Option<std::borrow::Cow<'_, TextStyle>> {

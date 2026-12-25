@@ -171,6 +171,7 @@ pub fn slider(ui: &mut Ui, rect: Rect, v: f64, n: &Num) -> Option<f64> {
     }
     let s = egui::Slider::new(&mut x, n.slide.0..=n.slide.1)
         .logarithmic(n.log)
+        .smallest_positive(n.slide.1 / 1000.0)
         .clamping(egui::SliderClamping::Never)
         .show_value(false)
         .max_decimals(n.decimals)
@@ -215,16 +216,27 @@ pub fn seconds((frames, mixed): (i64, bool), fps: Fps) -> (f64, bool) {
     (fps.secs(frames), mixed)
 }
 
-pub fn num(p: Param) -> Num {
-    let i = p.info();
+pub fn num(s: impl Into<Slot>) -> Num {
+    let s = s.into();
+    let i = s.info();
     let show = i.show as f64;
     let (min, max) = (i.min as f64 * show, i.max as f64 * show);
-    let slide = match p {
-        Param::Scale => (10.0, 1000.0),
-        Param::Rotation => (-180.0, 180.0),
+    let slide = match s {
+        Slot::Clip(Param::Scale) => (10.0, 1000.0),
+        Slot::Clip(Param::Rotation) => (-180.0, 180.0),
+        Slot::Clip(Param::TextSize) => (10.0, 500.0),
+        Slot::Clip(Param::Outline) => (0.0, 20.0),
+        Slot::Clip(Param::Shadow) => (0.0, 40.0),
+        Slot::Effect(_, v, _) if v.kind == ValueKind::Angle => (-180.0, 180.0),
+        Slot::Effect(_, v, _) if v.kind == ValueKind::Point => (-50.0, 50.0),
         _ => (min, max),
     };
-    Num { min, max, slide, log: p == Param::Scale, step: 0.5, decimals: 1, unit: if p == Param::Pan { SIDES } else { i.unit } }
+    // what is usually small needs most of the slider for small numbers
+    let small = matches!(s, Slot::Effect(..)) && i.min >= 0.0 && i.default > 0.0 && i.default * 8.0 < i.max;
+    let log = small || matches!(s, Slot::Clip(Param::Scale | Param::TextSize));
+    let fine = matches!(s, Slot::Effect(..)) && max - min <= 100.0;
+    let (step, decimals) = if fine { (((max - min) / 400.0).max(0.01), 2) } else { (0.5, 1) };
+    Num { min, max, slide, log, step, decimals, unit: if s == Slot::Clip(Param::Pan) { SIDES } else { i.unit } }
 }
 
 /// playhead counted from the start of the clip, its closest frame when the playhead is somewhere else
@@ -232,60 +244,139 @@ pub fn inside(c: &Clip, head: i64) -> i64 {
     (head - c.start).clamp(0, c.len - 1)
 }
 
-/// what a parameter is at the playhead, in the numbers shown on screen
-pub fn now(ed: &Editor, sel: &Sel, p: Param) -> (f64, bool) {
+/// Change this value on every selected clip that has it. `s` belongs to the first of them. `f` gets the clip, its own
+/// slot and the frame of the clip the playhead is on.
+pub fn each(ed: &mut Editor, sel: &Sel, s: Slot, f: impl Fn(&mut Clip, Slot, i64)) {
     let head = ed.head();
-    let (v, mixed) = sel.same(|c| c.get(p, inside(c, head) as f64));
-    // f32 noise like 56.000004 has no place in a number field
-    ((v as f64 * p.info().show as f64 * 1e3).round() / 1e3, mixed)
-}
-
-/// give every selected clip this value at the playhead
-pub fn set(ed: &mut Editor, sel: &Sel, p: Param, v: f32) {
-    let head = ed.head();
+    let Some(first) = sel.clips().next().cloned() else { return };
     sel.change(ed, |c| {
         let t = inside(c, head);
-        c.anim(p).set(t, v);
+        if let Some(s) = c.like(&first, s) {
+            f(c, s, t);
+        }
     });
 }
 
-/// is one of these not as a new clip has it
-pub fn changed(sel: &Sel, params: &[Param]) -> bool {
-    sel.clips().any(|c| params.iter().any(|p| c.params.get(p).is_some_and(|a| !a.keys.is_empty() || a.v != p.info().default)))
+/// what a value is at the playhead, as it is stored
+fn raw(ed: &Editor, sel: &Sel, s: Slot) -> (f32, bool) {
+    let head = ed.head();
+    let first = sel.clips().next().expect("a section without clips is not shown");
+    let mut all = sel.clips().filter_map(|c| Some(c.get(c.like(first, s)?, inside(c, head) as f64)));
+    let v = all.next().unwrap_or_default();
+    (v, all.any(|x| x != v))
 }
 
-pub fn reset(ed: &mut Editor, sel: &Sel, params: &[Param]) {
-    sel.change(ed, |c| c.params.retain(|p, _| !params.contains(p)));
+/// what a value is at the playhead, in the numbers shown on screen
+pub fn now(ed: &Editor, sel: &Sel, s: impl Into<Slot>) -> (f64, bool) {
+    let s = s.into();
+    let (v, mixed) = raw(ed, sel, s);
+    // f32 noise like 56.000004 has no place in a number field
+    ((v as f64 * s.info().show as f64 * 1e3).round() / 1e3, mixed)
 }
 
-/// a number of a parameter that shares its line with others
-pub fn cell(ed: &mut Editor, ui: &mut Ui, rect: Rect, sel: &Sel, prefix: &str, p: Param) {
-    if let Some(v) = number(ui, rect, prefix, now(ed, sel, p), &num(p)) {
-        set(ed, sel, p, (v / p.info().show as f64) as f32);
+/// give every selected clip this value at the playhead
+pub fn set(ed: &mut Editor, sel: &Sel, s: impl Into<Slot>, v: f32) {
+    each(ed, sel, s.into(), |c, s, t| {
+        if let Some(a) = c.anim_mut(s) {
+            a.set(t, v);
+        }
+    });
+}
+
+/// a colour at the playhead, `s` is its first part
+pub fn colour(ed: &Editor, sel: &Sel, s: impl Into<Slot>) -> ([u8; 4], bool) {
+    let parts = s.into().parts();
+    let all: [(f32, bool); 4] = std::array::from_fn(|i| raw(ed, sel, parts[i]));
+    (all.map(|v| (v.0 * 255.0).round() as u8), all.iter().any(|v| v.1))
+}
+pub fn set_colour(ed: &mut Editor, sel: &Sel, s: impl Into<Slot>, to: [u8; 4]) {
+    for (s, v) in s.into().parts().into_iter().zip(to) {
+        set(ed, sel, s, v as f32 / 255.0);
     }
 }
 
-/// one parameter with everything it needs: slider, number and keys
-pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, p: Param) {
+/// is one of these not as a new clip has it
+pub fn changed<S: Into<Slot> + Copy>(sel: &Sel, slots: &[S]) -> bool {
+    let Some(first) = sel.clips().next() else { return false };
+    let other = |c: &Clip, s: Slot| c.anim_at(s).is_some_and(|a| !a.keys.is_empty()) || c.get(s, 0.0) != s.info().default;
+    let parts: Vec<Slot> = slots.iter().flat_map(|s| (*s).into().parts()).collect();
+    sel.clips().any(|c| parts.iter().any(|s| c.like(first, *s).is_some_and(|s| other(c, s))))
+}
+
+pub fn reset<S: Into<Slot> + Copy>(ed: &mut Editor, sel: &Sel, slots: &[S]) {
+    for s in slots {
+        each(ed, sel, (*s).into(), |c, s, _| c.reset(s));
+    }
+}
+
+/// a number of a parameter that shares its line with others
+pub fn cell(ed: &mut Editor, ui: &mut Ui, rect: Rect, sel: &Sel, prefix: &str, s: impl Into<Slot>) {
+    let s = s.into();
+    if let Some(v) = number(ui, rect, prefix, now(ed, sel, s), &num(s)) {
+        set(ed, sel, s, (v / s.info().show as f64) as f32);
+    }
+}
+
+/// One value with everything it needs: slider, switch, list or colour, and its keys.
+pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Slot>) {
+    let s = s.into();
     let mut row = Row::new(ui, name);
-    let show = p.info().show as f64;
-    if let Some(v) = row.slider(now(ed, sel, p), &num(p)) {
-        set(ed, sel, p, (v / show) as f32);
+    let show = s.info().show as f64;
+    match s.kind() {
+        ValueKind::Colour => {
+            let c = colour(ed, sel, s).0;
+            let rect = row.control.with_max_x(row.control.left() + 48.0);
+            if let Some(c) = row.color(rect, c) {
+                set_colour(ed, sel, s, c);
+            }
+        }
+        ValueKind::Switch => {
+            let on = now(ed, sel, s).0 >= 0.5;
+            let rect = row.wide().with_max_x(row.control.left() + 72.0);
+            let hit = widgets::choice(&row.ui, rect, &[("Off", "", !on), ("On", "", on)]);
+            if let Some(i) = hit {
+                set(ed, sel, s, i as f32);
+            }
+        }
+        ValueKind::Choice(of) => {
+            let (v, mixed) = now(ed, sel, s);
+            let now = (v.round() as usize).min(of.len() - 1);
+            let mut new = None;
+            let mut area = row.ui.new_child(UiBuilder::new().max_rect(row.wide()).id_salt("choice"));
+            widgets::dropdown("list", row.wide().width() - 8.0, if mixed { "mixed" } else { of[now] }).show_ui(&mut area, |ui| {
+                for (i, name) in of.iter().enumerate() {
+                    if ui.selectable_label(i == now && !mixed, *name).clicked() {
+                        new = Some(i);
+                    }
+                }
+            });
+            if let Some(i) = new {
+                set(ed, sel, s, i as f32);
+            }
+        }
+        _ => {
+            if let Some(v) = row.slider(now(ed, sel, s), &num(s)) {
+                set(ed, sel, s, (v / show) as f32);
+            }
+        }
     }
     let rect = row.keys;
     let all = row.name.rect.union(rect);
     if row.name.on_hover_text("Double click to reset").double_clicked() {
-        reset(ed, sel, &[p]);
+        reset(ed, sel, &[s]);
     }
-    keys(ed, ui, rect, all, sel, &[p]);
+    keys(ed, ui, rect, all, sel, &[s]);
 }
 
 /// Jump to the key before, add or remove one here, jump to the next, shape of the way out of this one. Only the key
 /// itself where there is no room, the rest is in its menu then. Nothing of it shows before the mouse is on `line`,
 /// unless the value has keys.
-pub fn keys(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, params: &[Param]) {
+pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, slots: &[S]) {
     let head = ed.head();
-    let anims = |c: &Clip| -> Vec<Anim> { params.iter().filter_map(|p| c.params.get(p)).cloned().collect() };
+    let Some(first) = sel.clips().next() else { return };
+    let slots: Vec<Slot> = slots.iter().flat_map(|s| (*s).into().parts()).collect();
+    let mine = |c: &Clip| -> Vec<Slot> { slots.iter().filter_map(|s| c.like(first, *s)).collect() };
+    let anims = |c: &Clip| -> Vec<Anim> { mine(c).into_iter().filter_map(|s| c.anim_at(s)).cloned().collect() };
     let mut frames: Vec<i64> = vec![];
     let (mut here, mut all, mut ease) = (0, true, None);
     for c in sel.clips() {
@@ -309,7 +400,7 @@ pub fn keys(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, par
     let roomy = rect.width() >= KEYS;
     let w = if roomy { rect.width() / 4.0 } else { rect.width() };
     let cell = |i: f32| Rect::from_min_size(rect.min + vec2(i * w, 0.0), vec2(w, rect.height()));
-    let area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(params[0].info().name));
+    let area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(slots[0]));
     let open = area.scope_id().with("easing");
     let mut easing = area.data(|d| d.get_temp(open).unwrap_or(false));
 
@@ -333,9 +424,10 @@ pub fn keys(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, par
                 return;
             }
             let t = head - c.start;
-            for &p in params {
-                let v = c.get(p, t as f64);
-                if on { unkey(c.anim(p), t) } else { c.anim(p).key(t, v) }
+            for s in mine(c) {
+                let v = c.get(s, t as f64);
+                let Some(a) = c.anim_mut(s) else { continue };
+                if on { unkey(a, t) } else { a.key(t, v) }
             }
         });
     }
@@ -363,8 +455,11 @@ pub fn keys(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, par
         if ui.add_enabled(animated, egui::Button::new("Remove all keys")).clicked() {
             sel.change(ed, |c| {
                 let t = inside(c, head);
-                for a in c.params.iter_mut().filter(|(p, _)| params.contains(p)).map(|(_, a)| a) {
-                    (a.v, a.keys) = (a.at(t as f64), vec![]);
+                for s in mine(c) {
+                    let v = c.get(s, t as f64);
+                    if let Some(a) = c.anim_mut(s) {
+                        (a.v, a.keys) = (v, vec![]);
+                    }
                 }
             });
         }
@@ -383,8 +478,11 @@ pub fn keys(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, par
     if now != old {
         sel.change(ed, |c| {
             let t = head - c.start;
-            let anims = c.params.iter_mut().filter(|(p, _)| params.contains(p));
-            anims.flat_map(|(_, a)| &mut a.keys).filter(|k| k.t == t).for_each(|k| k.ease = now);
+            for s in mine(c) {
+                if let Some(a) = c.anim_mut(s) {
+                    a.keys.iter_mut().filter(|k| k.t == t).for_each(|k| k.ease = now);
+                }
+            }
         });
     }
 }

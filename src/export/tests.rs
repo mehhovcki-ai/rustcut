@@ -140,6 +140,7 @@ fn exports_never_use_proxies() {
         let px = decode(&out, &["-f", "rawvideo", "-pix_fmt", "rgb24"]);
         assert!(!px.is_empty() && px.iter().all(|v| v.abs_diff(128) < 6), "{name}");
     }
+    drop((r, small)); // Windows does not delete what they have open
     std::fs::remove_file(proxy_file(&p.media[0])).unwrap();
     clear(&d);
 }

@@ -1,5 +1,5 @@
 use super::Sel;
-use super::row::{self, GAP, Num, Row, color, group, line, take};
+use super::row::{self, GAP, Row, changed, color, group, line, reset, take};
 use crate::model::*;
 use crate::ui::library::{pictures, styles, text_texture};
 use crate::ui::widgets::{icon_at, icons, ring, toggle};
@@ -24,54 +24,44 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     ready(ed, ui, &sel);
 
     let new = TextStyle::default();
-    let letters = |s: &TextStyle| (s.font.clone(), s.size, s.bold, s.italic, s.align);
-    if group(ui, "Letters", look(&sel, letters) != (letters(&new), false)) {
-        let new = new.clone();
-        style(ed, &sel, |s| (s.font, s.size, s.bold, s.italic, s.align) = letters(&new));
+    let letters = |s: &TextStyle| (s.font.clone(), s.bold, s.italic, s.align);
+    if group(ui, "Letters", look(&sel, letters) != (letters(&new), false) || changed(&sel, &[Param::TextSize])) {
+        style(ed, &sel, |s| (s.font, s.bold, s.italic, s.align) = letters(&new));
+        reset(ed, &sel, &[Param::TextSize]);
     }
     font(ed, ui, &sel);
-    let size = Num { min: 4.0, max: 2000.0, slide: (10.0, 500.0), log: true, step: 0.5, decimals: 1, unit: "" };
-    if let Some(v) = row::plain(ui, "Size", number(&sel, |s| s.size), &size, 96.0) {
-        style(ed, &sel, |s| s.size = v as f32);
-    }
+    row::show(ed, ui, &sel, "Size", Param::TextSize);
     shape(ed, ui, &sel);
 
-    if group(ui, "Colour", look(&sel, |s| s.color) != (new.color, false)) {
-        style(ed, &sel, |s| s.color = [255; 4]);
+    if group(ui, "Colour", changed(&sel, &[Param::TextR])) {
+        reset(ed, &sel, &[Param::TextR]);
     }
-    if let Some(c) = swatches(ui, look(&sel, |s| s.color)) {
-        style(ed, &sel, |s| s.color = c);
-    }
+    swatches(ed, ui, &sel);
 
-    let around = |s: &TextStyle| (s.outline, s.outline_color, s.shadow, s.back);
-    if group(ui, "Around the letters", look(&sel, around) != (around(&new), false)) {
-        style(ed, &sel, |s| (s.outline, s.outline_color, s.shadow, s.back) = (0.0, [0, 0, 0, 255], 0.0, None));
-    }
-    let thick = |max: f64, slide: f64| Num { min: 0.0, max, slide: (0.0, slide), log: false, step: 0.1, decimals: 1, unit: "" };
-    let mut row = Row::new(ui, "Outline");
-    let new = row.slider(number(&sel, |s| s.outline), &thick(40.0, 20.0));
-    let reset = row.name.clone().on_hover_text("Double click to reset").double_clicked();
-    if let Some(v) = if reset { Some(0.0) } else { new } {
-        style(ed, &sel, |s| s.outline = v as f32);
-    }
-    let dot = |r: Rect| Rect::from_min_size(r.min, vec2(r.width().min(24.0), r.height()));
-    if let Some(c) = row.color(dot(row.keys), look(&sel, |s| s.outline_color).0) {
-        style(ed, &sel, |s| s.outline_color = c);
-    }
-    if let Some(v) = row::plain(ui, "Shadow", number(&sel, |s| s.shadow), &thick(100.0, 40.0), 0.0) {
-        style(ed, &sel, |s| s.shadow = v as f32);
-    }
+    const AROUND: [Param; 4] = [Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR];
     let (back, _) = look(&sel, |s| s.back);
+    if group(ui, "Around the letters", back.is_some() || changed(&sel, &AROUND[..3])) {
+        reset(ed, &sel, &AROUND);
+        style(ed, &sel, |s| s.back = None);
+    }
+    row::show(ed, ui, &sel, "Outline", Param::Outline);
+    if row::now(ed, &sel, Param::Outline).0 > 0.0 || changed(&sel, &[Param::Outline]) {
+        row::show(ed, ui, &sel, "", Param::OutlineR);
+    }
+    row::show(ed, ui, &sel, "Shadow", Param::Shadow);
     let mut row = Row::new(ui, "Box");
     let on = back.is_some();
     let switch = row.wide().with_max_x(row.control.left() + 72.0);
     if toggle(&row.ui, switch, icons::TEXT_T, if on { "On" } else { "Off" }, on).on_hover_text("A box behind the words").clicked() {
         style(ed, &sel, |s| s.back = if on { None } else { Some([0, 0, 0, 160]) });
     }
-    if let Some(back) = back
-        && let Some(c) = row.color(Rect::from_min_size(switch.right_top() + vec2(GAP, 0.0), vec2(24.0, theme::ROW)), back)
-    {
-        style(ed, &sel, |s| s.back = Some(c));
+    if on {
+        let dot = Rect::from_min_size(switch.right_top() + vec2(GAP, 0.0), vec2(24.0, theme::ROW));
+        if let Some(c) = row.color(dot, row::colour(ed, &sel, Param::BackR).0) {
+            row::set_colour(ed, &sel, Param::BackR, c);
+        }
+        let (rect, all) = (row.keys, row.name.rect.union(row.keys));
+        row::keys(ed, ui, rect, all, &sel, &[Param::BackR]);
     }
 }
 
@@ -80,10 +70,6 @@ fn look<T: PartialEq>(sel: &Sel, get: impl Fn(&TextStyle) -> T) -> (T, bool) {
         Kind::Text(s) => get(s),
         _ => unreachable!("only text clips are in here"),
     })
-}
-fn number(sel: &Sel, get: impl Fn(&TextStyle) -> f32) -> (f64, bool) {
-    let (v, mixed) = look(sel, get);
-    ((v as f64 * 100.0).round() / 100.0, mixed)
 }
 fn style(ed: &mut Editor, sel: &Sel, mut f: impl FnMut(&mut TextStyle)) {
     sel.change(ed, |c| {
@@ -141,6 +127,8 @@ fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         });
     });
     if let Some(look) = pick {
+        // its colours count, not the keys of the ones before
+        reset(ed, sel, &Param::TEXT_ROWS);
         style(ed, sel, |s| *s = TextStyle { text: std::mem::take(&mut s.text), font: std::mem::take(&mut s.font), ..look.clone() });
     }
 }
@@ -172,10 +160,12 @@ fn shape(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 }
 
 /// Usual colours, the last ones that were made, and a field to make one.
-fn swatches(ui: &mut Ui, (now, mixed): ([u8; 4], bool)) -> Option<[u8; 4]> {
+fn swatches(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let (now, mixed) = row::colour(ed, sel, Param::TextR);
     let id = egui::Id::unique("recent colours");
     let mut recent: Vec<[u8; 4]> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    let mut rest = line(ui, theme::ROW);
+    let all = line(ui, theme::ROW);
+    let mut rest = all;
     let size = 22.0;
     let mut hit = None;
     for (i, c) in COLORS.iter().chain(&recent).enumerate() {
@@ -206,7 +196,11 @@ fn swatches(ui: &mut Ui, (now, mixed): ([u8; 4], bool)) -> Option<[u8; 4]> {
         recent.truncate(RECENT);
         ui.data_mut(|d| d.insert_temp(id, recent));
     }
-    hit
+    if let Some(c) = hit {
+        row::set_colour(ed, sel, Param::TextR, c);
+    }
+    let room = if rest.width() >= 60.0 { 60.0 } else { 18.0 };
+    row::keys(ed, ui, take(&mut rest, room), all, sel, &[Param::TextR]);
 }
 
 const DEFAULT: &str = "Default";
