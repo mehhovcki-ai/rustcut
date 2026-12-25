@@ -3,7 +3,8 @@ use crate::ui::{Editor, theme};
 use crate::update::State;
 use eframe::egui::{self, RichText};
 
-/// "There is a new version, do you want it?" Once per start. It can be switched off, but a security fix asks anyway.
+/// "There is a new version, do you want it?" Once per version and start, when nothing else is going on.
+/// It can be switched off, but a security fix asks anyway.
 pub fn ask(ed: &mut Editor, ctx: &egui::Context) {
     let state = ed.update.lock().unwrap().clone();
     if let State::Failed(e) = &state
@@ -12,10 +13,18 @@ pub fn ask(ed: &mut Editor, ctx: &egui::Context) {
         ed.complain(e);
     }
     let State::Found(offer) = state else { return };
-    if ed.update_later || (!ed.settings.ask_update && offer.required.is_none()) {
+    let open = egui::Id::unique("asking about an update");
+    let asking = ctx.data(|d| d.get_temp(open).unwrap_or(false));
+    if ed.declined.as_ref() == Some(&offer.version) || (!ed.settings.ask_update && offer.required.is_none()) {
         return;
     }
+    if !asking && !ed.idle() {
+        // not in the middle of something, look again in a moment
+        return ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    }
+    ctx.data_mut(|d| d.insert_temp(open, true));
     let mut yes = false;
+    let version = offer.version.clone();
     let tick = egui::Id::unique("never ask about updates");
     let mut never = ctx.data(|d| d.get_temp(tick).unwrap_or(false));
     let r = modal(ctx, "update", 440.0, |ui| {
@@ -48,7 +57,8 @@ pub fn ask(ed: &mut Editor, ctx: &egui::Context) {
     }
     ctx.data_mut(|d| d.insert_temp(tick, never));
     if yes || r.should_close() {
-        ed.update_later = true;
+        ed.declined = Some(version);
+        ctx.data_mut(|d| d.insert_temp(open, false));
         // only now, the tick alone would make the window vanish
         if never {
             ed.settings.ask_update = false;

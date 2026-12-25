@@ -193,6 +193,15 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
+            let mut accept = None;
+            if let State::Found(o) = &*ed.update.clone().lock().unwrap()
+                && ui.add(files::big("Update")).on_hover_text(format!("rustcut {} is out", o.version)).clicked()
+            {
+                accept = Some(o.clone());
+            }
+            if let Some(o) = accept {
+                ed.accept_update(o);
+            }
             files::title(ed, ui);
         });
     });

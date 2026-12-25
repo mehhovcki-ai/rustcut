@@ -2,7 +2,7 @@ use super::{config_dir, presets};
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
 use crate::ui::widgets::{dropdown, window};
 use crate::ui::{Action, Editor, Settings, export, keys, theme};
-use crate::update::State;
+use crate::update::{Channel, State};
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -176,9 +176,22 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         State::Loading(o) => format!("Downloading version {}", o.version),
         State::Failed(e) => e.clone(),
     };
-    row(ui, words, "Ask about updates", "At the start, when there is a new version. Important security fixes are always announced", |ui| {
+    row(ui, words, "Ask about updates", "When there is a new version. Important security fixes are always announced", |ui| {
         ui.checkbox(&mut ed.settings.ask_update, "");
     });
+    row(ui, words, "Keep looking for updates", "While rustcut is open. Without it, only once at the start", |ui| {
+        let s = &mut ed.settings;
+        ui.add_enabled(s.poll_update, DragValue::new(&mut s.poll_minutes).range(5..=1440).prefix("every ").suffix(" min"));
+        ui.checkbox(&mut s.poll_update, "");
+    });
+    let mut channel = ed.channel();
+    row(ui, words, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
+    if channel != ed.channel() {
+        ed.settings.channel = Some(channel);
+        // what was found may not be on the new one
+        ed.declined = None;
+        ed.look_for_update(false);
+    }
     row(ui, words, "Version", &about, |ui| match state {
         State::Found(o) => {
             if ui.button("Update").clicked() {
@@ -191,7 +204,7 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         State::Ready(_) => {}
         _ => {
             if ui.button("Look for updates").clicked() {
-                ed.look_for_update();
+                ed.look_for_update(false);
             }
         }
     });
