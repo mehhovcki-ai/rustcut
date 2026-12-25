@@ -1,18 +1,56 @@
-<img src="assets/icon/rustcut.svg" width="96" alt="">
+<div align="center">
+
+<img src="assets/icon/rustcut.svg" width="120" alt="Ferris the crab with scissors for arms">
 
 # rustcut
 
-A free video editor for Windows, written in Rust. No watermark, no export limits, no account. It also builds for Linux.
+**A video editor that is free, all of it.**
 
-**Early test versions.** See the [roadmap](ROADMAP.md) for what works and what is planned.
+No watermark, no "Pro" button on the export, no account, no upload. Your files stay on your PC.
 
-## Running it
+[**Download**](https://github.com/mehhovcki-ai/rustcut/releases) · [Roadmap](ROADMAP.md) · [Report a problem](https://github.com/mehhovcki-ai/rustcut/issues)
 
-Windows: unpack the zip and start `rustcut.exe`. Keep `ffmpeg.exe` and `ffprobe.exe` next to it.
+![The rustcut window: effects on the left, the player in the middle, details on the right, the timeline below](docs/rustcut.webp)
 
-Linux: install `ffmpeg` and a Vulkan driver, then start `rustcut`.
+</div>
 
-## Rendering without the window
+> **These are early test versions.** You can cut, animate and export a video with them today. You will also run into bugs. Projects save themselves all the time and the last ten versions of each are kept, but do not bet a deadline on it yet.
+
+## Why
+
+Editors that are easy keep moving the export behind a subscription. Editors that can do everything take weeks to learn. rustcut wants to be easy to start with and deep when you need it, and never ask for money. It is written from scratch in Rust and uses your graphics card for the picture.
+
+## What it does today
+
+- **Cutting:** many tracks, a magnetic main track, trimming that closes gaps, groups, markers, a source viewer for long footage. Drag files in and go.
+- **Moving through footage without waiting:** small copies are made in the background, exports always use the originals.
+- **Animation:** keyframes with curves for nearly everything, and ready-made animations with one click.
+- **Speed:** ramps you bend right on the clip, smooth slow motion, reverse, freeze. The pitch of the sound stays, or falls like on a tape.
+- **Effects:** stack them, reorder them, try them on by pointing at them. Blend modes and transitions.
+- **Sound:** a mixer with groups and effects, noise and hum removal, recording, cutting to the beat, loudness for YouTube and TV.
+- **Text** with styles, outlines and letter by letter animation.
+- **Export** to H.264, HEVC, AV1, GIF, MP3, WAV and FLAC, on the graphics card or the processor.
+- **Make it yours:** move every panel, build your own pages, change every shortcut or take those of Premiere, Resolve, Final Cut, After Effects, Vegas or CapCut.
+
+The newest things here can be a little ahead of the download. Masks, green screen, automatic captions, colour grading and much more are planned, the [roadmap](ROADMAP.md) says honestly what works and what does not.
+
+## Install
+
+**Windows 10 or 11:** get the `windows.zip` from the [releases](https://github.com/mehhovcki-ai/rustcut/releases), unpack it into a folder of its own and start `rustcut.exe`. Keep the other files next to it. Windows may warn about an unknown publisher, because the program is not signed with a paid certificate.
+
+**Linux:** install `ffmpeg` and a Vulkan driver, unpack the `linux.tar.gz` and start `rustcut`.
+
+**Mac:** not yet.
+
+rustcut looks for new versions on GitHub and asks before it installs one. That is the only thing it ever contacts.
+
+## Help
+
+Try it on your own footage and [tell us](https://github.com/mehhovcki-ai/rustcut/issues) what broke, what felt odd, and what you miss. Say which graphics card you have: AMD works, we have not heard from anybody with NVIDIA or Intel yet.
+
+To work on the code, start with [docs/START.md](docs/START.md). `cargo build --release` with a current stable Rust is all it takes, on Linux with the ALSA headers (`libasound2-dev`).
+
+## Without the window
 
 ```
 rustcut render project.rustcut out.mp4 --codec hevc --size 1920x1080 --fps 60
@@ -20,14 +58,10 @@ rustcut encoders
 rustcut help
 ```
 
-## Building
-
-`cargo build --release` with a current stable Rust. On Linux you also need the ALSA headers (`libasound2-dev`). How the code is laid out: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
 ## Licence
 
-rustcut is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, share and change it. When you hand out a changed version, its source code has to be open under the same licence.
+rustcut is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, share and change it. When you hand out a changed version, its source code has to be open under the same licence. The videos you make with it are yours.
 
-The videos you make with it are yours, the licence has nothing to do with them. ffmpeg and the libraries inside keep their own licences, which come with every download.
+ffmpeg does the reading and writing of files, as a separate program. It and the libraries inside keep their own licences, which come with every download.
 
-The crab in the icon is [Ferris](https://rustacean.net) by Karen Rustad Tölva, who gave it to the public domain. The scissors are ours.
+Ferris the crab is by [Karen Rustad Tölva](https://rustacean.net), who gave it to the public domain. The scissors are ours. The film in the picture is [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
