@@ -4,6 +4,7 @@ mod editor;
 mod export;
 mod files;
 mod inspector;
+mod inspector_animation;
 mod keyframes;
 mod keys;
 mod media_bin;

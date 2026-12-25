@@ -1,13 +1,5 @@
+use crate::model::*;
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Ease {
-    Linear,
-    Hold,
-    In,
-    Out,
-    InOut,
-}
 
 /// `t` is in frames from the start of the clip. `ease` shapes the way to the next key.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -17,33 +9,71 @@ pub struct Key {
     pub ease: Ease,
 }
 
+/// what a value does once its last key is over
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum After {
+    #[default]
+    Hold,
+    Loop,
+    /// there and back again
+    PingPong,
+    /// play this many times in total, then hold
+    Times(u32),
+    /// go on at the speed it had at the last key
+    Continue,
+}
+
+impl After {
+    pub const ALL: [(After, &'static str); 5] = [
+        (After::Hold, "Hold"),
+        (After::Loop, "Loop"),
+        (After::PingPong, "Ping-pong"),
+        (After::Times(2), "Repeat"),
+        (After::Continue, "Continue"),
+    ];
+}
+
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Anim {
     pub v: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<Key>,
+    #[serde(default)]
+    pub after: After,
 }
 
 impl Anim {
     pub fn at(&self, t: f64) -> f32 {
-        let next = self.keys.partition_point(|k| k.t as f64 <= t);
-        if self.keys.is_empty() {
-            return self.v;
+        let [first, .., last] = &self.keys[..] else { return self.keys.first().map_or(self.v, |k| k.v) };
+        let (from, len) = (first.t as f64, (last.t - first.t) as f64);
+        let over = t - from;
+        if over < len {
+            return self.between(t);
         }
+        match self.after {
+            After::Hold => last.v,
+            After::Loop => self.between(from + over % len),
+            After::Times(n) if over < len * n as f64 => self.between(from + over % len),
+            After::Times(_) => last.v,
+            After::PingPong => {
+                let x = over % (2.0 * len);
+                self.between(from + if x > len { 2.0 * len - x } else { x })
+            }
+            After::Continue => {
+                let a = self.keys[self.keys.len() - 2];
+                last.v + (last.v - a.v) * a.ease.end_speed() * ((over - len) / (last.t - a.t).max(1) as f64) as f32
+            }
+        }
+    }
+
+    fn between(&self, t: f64) -> f32 {
+        let next = self.keys.partition_point(|k| k.t as f64 <= t);
         if next == 0 {
             return self.keys[0].v;
         }
         let a = self.keys[next - 1];
         let Some(b) = self.keys.get(next) else { return a.v };
-        let x = ((t - a.t as f64) / (b.t - a.t) as f64) as f32;
-        let x = match a.ease {
-            Ease::Linear => x,
-            Ease::Hold => 0.0,
-            Ease::In => x * x * x,
-            Ease::Out => 1.0 - (1.0 - x).powi(3),
-            Ease::InOut => x * x * (3.0 - 2.0 * x),
-        };
-        a.v + (b.v - a.v) * x
+        a.v + (b.v - a.v) * a.ease.at(((t - a.t as f64) / (b.t - a.t) as f64) as f32)
     }
 
     pub fn set(&mut self, t: i64, v: f32) {

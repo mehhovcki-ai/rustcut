@@ -86,7 +86,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             ui.separator();
             for (text, kind) in [("Add video track", TrackKind::Video), ("Add audio track", TrackKind::Audio)] {
                 if ui.button(text).clicked() {
-                    change = Some(Box::new(move |p| drop(p.add_track(kind))));
+                    change = Some(Box::new(move |p| _ = p.add_track(kind)));
                 }
             }
             ui.separator();
