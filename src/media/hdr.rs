@@ -72,3 +72,19 @@ fn roll(v: f64) -> f64 {
     let b = (KEEP * KEEP - 2.0 * KEEP * TOP + TOP) / (TOP - 1.0);
     (b * b + 2.0 * b * KEEP + KEEP * KEEP) / (b - a) * (v + a) / (v + b)
 }
+
+#[test]
+fn a_folder_can_have_any_name() {
+    use crate::media::{ffmpeg, tests::dir};
+    let d = dir("cube").join("Анна's [x], b; 50%"); // more is not possible on Windows
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("t.cube"), "LUT_3D_SIZE 2\n".to_string() + &"1 0 0\n".repeat(8)).unwrap();
+    let filter = format!("lut3d={},format=rgb24", escape(&d.join("t.cube")));
+    let out = ffmpeg()
+        .args(["-f", "lavfi", "-i", "color=blue:s=16x16,format=gbrp", "-vf", &filter, "-frames:v", "1", "-f", "rawvideo", "-"])
+        .stdout(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(out.stdout.get(..3), Some(&[255, 0, 0][..]));
+    std::fs::remove_dir_all(d.parent().unwrap()).unwrap();
+}

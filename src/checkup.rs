@@ -277,7 +277,7 @@ fn reader(file: &Path, codec: &str, kind: Option<&str>) -> Command {
 }
 
 fn down(file: &Path, kind: Option<&str>) -> String {
-    let deep = file.to_string_lossy().contains("10 bit");
+    let deep = file.file_stem().is_some_and(|n| n.to_string_lossy().contains("10 bit"));
     let nv = if deep { "p010le" } else { "nv12" };
     if kind.is_some() { format!("hwdownload,format={nv}") } else { format!("format={nv}") }
 }

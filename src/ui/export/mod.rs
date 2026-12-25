@@ -8,7 +8,7 @@ pub use system::*;
 use crate::export::{self, Format, Progress, encoder_name, estimate};
 use crate::model::{Fps, Project};
 use crate::render::Renderer;
-use crate::ui::files::{Pick, clock, videos};
+use crate::ui::files::{Pick, clock, name_trouble, videos};
 use crate::ui::widgets::{self, big, dropdown, fold, main, slider};
 use crate::ui::{Editor, theme};
 use choice::{BEST, GOOD, SMALL, Size, exact_fps, quality_words};
@@ -233,8 +233,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         Some("The timeline is empty, there is nothing to export yet.")
     } else if st.name.trim().is_empty() {
         Some("Give the video a name.")
-    } else if st.name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
-        Some("A name can not contain / \\ : * ? \" < > |")
+    } else if let Some(e) = name_trouble(st.name.trim()) {
+        Some(e)
     } else if none {
         Some("This PC can not write this format. Choose another one under More.")
     } else if secs <= 0.0 {

@@ -86,14 +86,40 @@ pub fn videos() -> PathBuf {
     if v.is_dir() { v } else { home }
 }
 
+/// What is wrong with a name for a file. Windows is the strictest, and files travel.
+pub fn name_trouble(name: &str) -> Option<&'static str> {
+    // names of devices since 1981, still with any ending
+    let first = name.split('.').next().unwrap_or("").trim().to_uppercase();
+    let port = |p: &str| first.strip_prefix(p).is_some_and(|n| n.len() == 1 && ('1'..='9').contains(&n.chars().next().unwrap()));
+    if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+        Some("A name can not contain / \\ : * ? \" < > |")
+    } else if name.chars().any(|c| c.is_control()) {
+        Some("There is an invisible character in this name.")
+    } else if ["CON", "PRN", "AUX", "NUL"].contains(&first.as_str()) || port("COM") || port("LPT") {
+        Some("Windows does not allow this name, choose another one.")
+    } else {
+        None
+    }
+}
+
+#[test]
+fn names_that_no_file_can_have() {
+    for bad in ["a/b", "what?", "con", "Nul.v2", "COM7", "lpt1 .x", "a\tb"] {
+        assert!(name_trouble(bad).is_some(), "{bad}");
+    }
+    for good in ["My video", "Ферма №1", "console", "com10", "50% off, #1 (it's) [new] & more", "日本語"] {
+        assert!(name_trouble(good).is_none(), "{good}");
+    }
+}
+
 /// The file for a project called `name`, or what is wrong with the name.
 fn named(folder: &Path, name: &str) -> Result<PathBuf, String> {
     let name = name.trim().trim_end_matches(".rustcut").trim_end_matches('.');
     if name.is_empty() {
         return Err("Type a name first.".into());
     }
-    if name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
-        return Err("A name can not contain / \\ : * ? \" < > |".into());
+    if let Some(e) = name_trouble(name) {
+        return Err(e.into());
     }
     Ok(folder.join(format!("{name}.rustcut")))
 }

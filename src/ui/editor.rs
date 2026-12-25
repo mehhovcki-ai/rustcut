@@ -120,6 +120,8 @@ pub struct Editor {
     /// messages at the bottom, with the time they came up
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
+    /// held by the thread of an open file dialog
+    asking: Arc<()>,
     /// thumbnails being made
     strips_open: usize,
     pub update: Update,
@@ -185,6 +187,7 @@ impl Editor {
             show_settings: false,
             toasts: vec![],
             importing: 0,
+            asking: Arc::default(),
             strips_open: 0,
             update: Update::default(),
             declined: None,
@@ -600,7 +603,13 @@ impl Editor {
         let name =
             self.path.as_ref().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or("untitled.rustcut".into());
         let folder = self.projects();
+        // one dialog at a time, a second one would hide behind the window
+        if Arc::strong_count(&self.asking) > 1 {
+            return;
+        }
+        let open = self.asking.clone();
         self.spawn(move || {
+            let _open = open;
             let d = rfd::FileDialog::new();
             let project = |d: rfd::FileDialog| d.add_filter("rustcut project", &["rustcut"]).set_directory(folder);
             let one = |p: Option<PathBuf>| p.into_iter().collect();
