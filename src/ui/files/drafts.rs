@@ -19,10 +19,11 @@ pub struct Slot {
     _lock: File,
 }
 
-fn lock(path: &Path) -> Option<File> {
-    let f = File::options().create(true).append(true).open(path).ok()?;
-    f.try_lock().ok()?;
-    Some(f)
+fn lock(path: &Path) -> std::io::Result<File> {
+    // Windows refuses to lock a file that was opened for appending only
+    let f = File::options().read(true).write(true).create(true).truncate(false).open(path)?;
+    f.try_lock()?;
+    Ok(f)
 }
 
 impl Slot {
@@ -32,7 +33,7 @@ impl Slot {
         // the number of a dead process can come back, never touch what it left
         let free = (0..1000).map(name).find(|p| !p.with_extension("json").exists() && !p.with_extension("lock").exists());
         let file = free.ok_or("too many drafts")?.with_extension("json");
-        let _lock = lock(&file.with_extension("lock")).ok_or(format!("could not write to {}", dir.display()))?;
+        let _lock = lock(&file.with_extension("lock")).map_err(|e| format!("could not write to {}: {e}", dir.display()))?;
         Ok(Slot { file, _lock })
     }
     pub fn write(&self, w: &Work) -> Result<(), String> {
@@ -58,13 +59,13 @@ pub fn lost(dir: &Path) -> Vec<Lost> {
         let file = e.path();
         // locks of projects that nobody has open any more
         let old = || e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() > 86400);
-        if file.extension().is_some_and(|x| x == "lock") && !file.with_extension("json").exists() && old() && lock(&file).is_some() {
+        if file.extension().is_some_and(|x| x == "lock") && !file.with_extension("json").exists() && old() && lock(&file).is_ok() {
             let _ = std::fs::remove_file(&file);
         }
         if file.extension().is_none_or(|x| x != "json") {
             continue;
         }
-        let Some(_lock) = lock(&file.with_extension("lock")) else { continue };
+        let Ok(_lock) = lock(&file.with_extension("lock")) else { continue };
         let slot = Slot { file, _lock };
         let work = std::fs::read(&slot.file).ok().and_then(|b| serde_json::from_slice::<Work>(&b).ok());
         let Some(mut work) = work else { continue };
@@ -88,7 +89,7 @@ fn hash(path: &Path) -> u64 {
 /// Projects save themselves, so two windows must not have the same one open. None when another one does.
 pub fn claim(dir: &Path, project: &Path) -> Option<File> {
     let _ = std::fs::create_dir_all(dir);
-    lock(&dir.join(format!("open-{:016x}.lock", hash(project))))
+    lock(&dir.join(format!("open-{:016x}.lock", hash(project)))).ok()
 }
 
 /// Keep a copy of a project file, and the last ten of them. A folder per project name, and the place of
