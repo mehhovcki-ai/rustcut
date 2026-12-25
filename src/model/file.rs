@@ -40,7 +40,9 @@ impl Project {
                     s.outline = s.outline.clamp(0.0, 40.0);
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
+                c.motions().for_each(|m| m.tidy());
                 for a in c.params.values_mut() {
+                    a.keys.iter_mut().for_each(|k| k.ease.tidy());
                     a.keys.sort_by_key(|k| k.t);
                     a.keys.dedup_by_key(|k| k.t);
                 }

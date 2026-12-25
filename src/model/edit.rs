@@ -110,8 +110,13 @@ impl Project {
         right.start = at;
         right.trans = None;
         right.fade_in = 0;
+        right.anim_in = None;
+        if let Some(m) = right.anim_loop.as_mut().filter(|m| m.seed == 0) {
+            m.seed = id; // or a random loop would jump at the cut
+        }
         left.set_tail(d, fps);
         left.fade_out = 0;
+        left.anim_out = None;
         self.tracks[t].clips.insert(i + 1, right);
         Some(new)
     }
@@ -147,6 +152,7 @@ impl Project {
         a.group = Some(group);
         a.muted = false;
         a.trans = None;
+        (a.anim_in, a.anim_out, a.anim_loop) = (None, None, None);
         a.params.retain(|p, _| Param::SOUND.contains(p));
         self.place(TrackKind::Audio, a);
     }
@@ -161,9 +167,14 @@ impl Project {
         let k = at - c.start;
         c.src_in += self.fps.secs(if c.reverse { c.len - 1 - k } else { k }) * c.speed;
         for p in c.params.values_mut() {
-            *p = Anim { v: p.at(k as f64), keys: vec![] };
+            *p = Anim { v: p.at(k as f64), ..Default::default() };
         }
         (c.freeze, c.start, c.len, c.trans, c.fade_in, c.fade_out) = (true, at, len, None, 0, 0);
+        (c.anim_in, c.anim_out) = (None, None);
+        if let Some(m) = &mut c.anim_loop {
+            m.done += k;
+            m.seed = if m.seed == 0 { c.id } else { m.seed };
+        }
         c.id = self.id();
         let id = c.id;
         self.insert(t, c);
