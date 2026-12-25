@@ -1,3 +1,4 @@
+use crate::model::Param;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -32,4 +33,39 @@ impl Default for TextStyle {
             back: None,
         }
     }
+}
+
+impl TextStyle {
+    /// one of the numbers in `Param::TEXT`, None for any other
+    pub fn get(&self, p: Param) -> Option<f32> {
+        Some(match p {
+            Param::TextSize => self.size,
+            Param::Outline => self.outline,
+            Param::Shadow => self.shadow,
+            p => {
+                let (which, part) = colour_part(p)?;
+                [self.color, self.outline_color, self.back.unwrap_or_default()][which][part] as f32 / 255.0
+            }
+        })
+    }
+    /// a background that is switched off stays off
+    pub fn set(&mut self, p: Param, v: f32) {
+        match p {
+            Param::TextSize => self.size = v,
+            Param::Outline => self.outline = v,
+            Param::Shadow => self.shadow = v,
+            p => {
+                let colours = [Some(&mut self.color), Some(&mut self.outline_color), self.back.as_mut()];
+                if let Some((which, part)) = colour_part(p)
+                    && let Some(c) = colours.into_iter().nth(which).flatten()
+                {
+                    c[part] = (v * 255.0).round() as u8;
+                }
+            }
+        }
+    }
+}
+
+fn colour_part(p: Param) -> Option<(usize, usize)> {
+    Param::COLOURS.iter().enumerate().find_map(|(i, c)| Some((i, c.iter().position(|x| *x == p)?)))
 }

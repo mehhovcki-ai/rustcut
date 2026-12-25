@@ -1,12 +1,14 @@
+use crate::media::reader::Reader;
 use crate::media::*;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// All open decoders, by the clip they belong to, plus recent frames so scrubbing back is instant.
 #[derive(Default)]
 pub struct Pool {
-    streams: HashMap<u64, Stream>,
+    pub(super) streams: HashMap<u64, Stream>,
     /// by source and frame number in the source, so both directions share them
     pub(super) recent: HashMap<(u64, i64), Arc<Frame>>,
     order: VecDeque<(u64, i64)>,
@@ -19,7 +21,21 @@ pub struct Pool {
     pub step: i64,
     /// seconds until a new decoder has its first frame, as seen lately, forwards and backwards
     delay: [Option<f64>; 2],
+    /// small copies to show while the real picture is on its way. An export never gets any.
+    proxies: Option<Proxies>,
+    /// play them at normal speed too
+    only_proxies: bool,
+    reader: Option<Reader>,
+    /// which picture each clip should show while nothing plays, since when, and whether all was still before that
+    rest: HashMap<u64, ((u64, i64), Instant, bool)>,
+    /// the newest of those
+    moved: Option<(Instant, bool)>,
+    /// How many of the pictures of a file come too late at normal speed, 0 to 1, and when that was too many.
+    pub(super) late: HashMap<PathBuf, (f32, Option<Instant>)>,
 }
+
+/// The playhead has to stand still this long before a decoder starts, as long as there is a proxy to show.
+const REST: Duration = Duration::from_millis(80);
 
 /// a decoder numbers its frames in the order they are shown, backwards that is down from here
 const FAR: i64 = 1 << 40;
@@ -60,7 +76,88 @@ impl Pool {
         Stream::open(spec.clone(), first, from, if self.ahead == 0 { 8 } else { self.ahead })
     }
 
+    /// Show proxies from here on, `always` also at normal speed.
+    pub fn use_proxies(&mut self, p: &Proxies, always: bool) {
+        self.proxies = Some(p.clone());
+        self.only_proxies = always;
+    }
+
+    /// Does the proxy do instead of the real picture?
+    pub(super) fn enough(&self, spec: &Spec) -> bool {
+        // the computer may have been busy with something else, so try the real thing again after a while
+        let slow = || self.late.get(&spec.path).and_then(|l| l.1).is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+        match self.step {
+            0 => false,
+            1 => self.only_proxies || slow(),
+            _ => true,
+        }
+    }
+
+    /// The picture for frame `k` or the best there is so far. The bool says whether anything better is still to come.
+    /// `wait` blocks until it is the real one, never a proxy.
     pub fn get(&mut self, clip: u64, spec: &Spec, k: i64, wait: bool) -> (Option<Arc<Frame>>, bool) {
+        let proxy = if wait { None } else { self.proxies.as_ref().and_then(|p| p.find(spec, k)) };
+        let Some((proxy, i)) = proxy else {
+            let (f, right) = self.exact(clip, spec, k, wait);
+            return (f.map(|f| f.1), right);
+        };
+        let w = self.want(spec, k);
+        if self.enough(spec) {
+            if let Some(f) = self.reader.get_or_insert_with(Reader::new).get(clip, &proxy, i) {
+                self.streams.remove(&clip);
+                return (Some(f.0), f.1);
+            }
+            let last = self.streams.get(&clip).and_then(|s| s.cur.clone());
+            return (last.map(|f| f.1), false);
+        }
+        if self.step == 0 {
+            let key = w.key(w.k);
+            let here = self.recent.contains_key(&key) || self.streams.get(&clip).is_some_and(|s| s.serves(&w.spec, w.k));
+            if self.rest.get(&clip).is_none_or(|r| r.0 != key) {
+                // A single jump needs no waiting, only a mouse that keeps moving does. The other clips on
+                // screen jump at the same moment.
+                let still = self.moved.is_none_or(|(t, still)| t.elapsed() > REST * 4 || (still && t.elapsed().as_millis() < 5));
+                self.moved = Some((Instant::now(), still));
+                self.rest.insert(clip, (key, Instant::now(), still));
+            }
+            let (_, since, still) = self.rest[&clip];
+            if !here
+                && !still
+                && since.elapsed() < REST
+                && let Some(f) = self.reader.get_or_insert_with(Reader::new).get(clip, &proxy, i)
+            {
+                return (Some(f.0), false);
+            }
+            // the proxy is up already, so a decoder on its way to an older wish has nothing to show first
+            if !here && self.streams.get(&clip).is_some_and(|s| s.busy() && s.opened < since) {
+                self.streams.remove(&clip);
+            }
+        }
+        let (f, right) = self.exact(clip, spec, k, false);
+        let off = f.as_ref().map_or(i64::MAX, |f| f.0.saturating_sub(w.k));
+        // a decoder gets a second to begin, after that every picture counts
+        if self.step == 1
+            && let Some(s) = self.streams.get(&clip).filter(|s| s.next > s.first || s.opened.elapsed().as_secs() > 0)
+        {
+            let behind = !right && s.cur.as_ref().is_none_or(|c| c.0 < w.k);
+            let l = self.late.entry(spec.path.clone()).or_default();
+            l.0 += (behind as u8 as f32 - l.0) * 0.03;
+            if l.0 > 0.5 {
+                *l = (0.0, Some(Instant::now()));
+            }
+        }
+        // one or two frames behind while playing is better than jumping between sharp and soft
+        if right || (self.step == 1 && off.abs() <= 2) {
+            return (f.map(|f| f.1), right);
+        }
+        match self.reader.get_or_insert_with(Reader::new).get(clip, &proxy, i) {
+            Some(p) => (Some(p.0), false),
+            None => (f.map(|f| f.1), false),
+        }
+    }
+
+    /// The picture from the source itself with its number, or the closest one while it is still being decoded.
+    fn exact(&mut self, clip: u64, spec: &Spec, k: i64, wait: bool) -> (Option<(i64, Arc<Frame>)>, bool) {
         let w = self.want(spec, k);
         let recent = self.recent.get(&w.key(w.k)).cloned();
         let old = self.streams.get(&clip);
@@ -73,7 +170,7 @@ impl Pool {
                     s.used = Instant::now();
                     s.held = Some((w.k, f.clone()));
                 }
-                return (Some(f), true);
+                return (Some((w.k, f)), true);
             }
             // while scrubbing let the running seek show something before starting the next one
             if wait || !old.is_some_and(|s| s.busy()) {
@@ -114,6 +211,7 @@ impl Pool {
         while s.ended && s.next == s.first && s.first > 0 && w.spec.reverse.is_none() && s.first > w.k - 7 * half {
             let back = (s.first - half).max(0);
             s = self.open(&w.spec, back, back);
+            s.tail = true;
             (frame, right) = s.get(w.k, wait, |_, _| {});
         }
         self.streams.insert(clip, s);
@@ -131,17 +229,17 @@ impl Pool {
                 self.bytes -= self.recent.remove(&old).map_or(0, |f| f.data.len());
             }
             if !right && recent.is_some() {
-                return (recent, true);
+                return (recent.map(|f| (w.k, f)), true);
             }
             // while scrubbing, a picture from close by beats an old one from far away
             let off = frame.as_ref().map_or(i64::MAX, |f| (f.0 - w.k).saturating_abs());
             let near = (1..=half * 2).filter(|d| d + 4 < off).flat_map(|d| [w.k - d, w.k + d]);
             if !right && let Some((k, f)) = near.into_iter().find_map(|k| Some((k, self.recent.get(&w.key(k))?.clone()))) {
                 self.streams.get_mut(&clip).unwrap().held = Some((k, f.clone()));
-                return (Some(f), false);
+                return (Some((k, f)), false);
             }
         }
-        (frame.map(|f| f.1), right)
+        (frame, right)
     }
 
     /// how many frames pass until a new decoder is ready
@@ -164,6 +262,9 @@ impl Pool {
 
     /// start a decoder before its clip is on screen
     pub fn prepare(&mut self, clip: u64, spec: &Spec, k: i64) {
+        if self.enough(spec) && self.proxies.as_ref().is_some_and(|p| p.find(spec, k).is_some()) {
+            return;
+        }
         let w = self.want(spec, k);
         self.run_on(clip, &w, w.k, None);
         if let Some(s) = self.streams.get_mut(&clip) {
@@ -173,6 +274,10 @@ impl Pool {
 
     pub fn close_unused(&mut self, after: Duration) {
         self.streams.retain(|_, s| s.used.elapsed() < after);
+        self.rest.retain(|_, r| r.1.elapsed() < after);
+        if let Some(r) = &self.reader {
+            r.forget(after);
+        }
     }
     pub fn keep_only(&mut self, clips: &HashSet<u64>) {
         self.streams.retain(|id, _| clips.contains(id));

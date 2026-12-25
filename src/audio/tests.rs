@@ -536,7 +536,7 @@ fn the_position_follows_the_sound() {
 #[test]
 fn double_speed_and_backwards() {
     use crate::media::tests::make;
-    let d = dir("speed");
+    let d = dir("twenty");
     let f = d.join("t.wav");
     make(&["-f", "lavfi", "-i", "aevalsrc='t*0.5|-t*0.5':s=48000:d=1", "-c:a", "pcm_s16le"], &f);
     let mut p = Project::default();

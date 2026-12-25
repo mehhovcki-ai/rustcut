@@ -15,6 +15,22 @@ pub enum Param {
     CropB,
     Volume,
     Pan,
+    // of a text, what its `TextStyle` says counts until one of these is there
+    TextSize,
+    TextR,
+    TextG,
+    TextB,
+    TextA,
+    Outline,
+    OutlineR,
+    OutlineG,
+    OutlineB,
+    OutlineA,
+    Shadow,
+    BackR,
+    BackG,
+    BackB,
+    BackA,
 }
 
 pub struct ParamInfo {
@@ -42,6 +58,29 @@ impl Param {
         Param::CropB,
     ];
     pub const SOUND: [Param; 2] = [Param::Volume, Param::Pan];
+    /// numbers that are one thing together: red, green, blue, alpha
+    pub const COLOURS: [[Param; 4]; 3] = [
+        [Param::TextR, Param::TextG, Param::TextB, Param::TextA],
+        [Param::OutlineR, Param::OutlineG, Param::OutlineB, Param::OutlineA],
+        [Param::BackR, Param::BackG, Param::BackB, Param::BackA],
+    ];
+    pub const TEXT: [Param; 15] = [
+        Param::TextSize,
+        Param::TextR,
+        Param::TextG,
+        Param::TextB,
+        Param::TextA,
+        Param::Outline,
+        Param::OutlineR,
+        Param::OutlineG,
+        Param::OutlineB,
+        Param::OutlineA,
+        Param::Shadow,
+        Param::BackR,
+        Param::BackG,
+        Param::BackB,
+        Param::BackA,
+    ];
 
     pub fn info(self) -> ParamInfo {
         let (name, min, max, default, unit, show) = match self {
@@ -58,6 +97,13 @@ impl Param {
             Param::CropB => ("Crop bottom", 0.0, 0.99, 0.0, "%", 100.0),
             Param::Volume => ("Volume", 0.0, 4.0, 1.0, "%", 100.0),
             Param::Pan => ("Pan", -1.0, 1.0, 0.0, "%", 100.0),
+            Param::TextSize => ("Size", 4.0, 2000.0, 96.0, "", 1.0),
+            Param::Outline => ("Outline", 0.0, 40.0, 0.0, "", 1.0),
+            Param::Shadow => ("Shadow", 0.0, 100.0, 0.0, "", 1.0),
+            // the names are those of the whole colour, one part is never shown alone
+            Param::TextR | Param::TextG | Param::TextB | Param::TextA => ("Colour", 0.0, 1.0, 1.0, "%", 100.0),
+            Param::OutlineR | Param::OutlineG | Param::OutlineB | Param::OutlineA => ("Outline colour", 0.0, 1.0, 0.0, "%", 100.0),
+            Param::BackR | Param::BackG | Param::BackB | Param::BackA => ("Background", 0.0, 1.0, 0.0, "%", 100.0),
         };
         ParamInfo { name, min, max, default, unit, show }
     }

@@ -56,6 +56,17 @@ pub struct Clip {
     /// everything that was recorded for this moment, empty for other clips
     #[serde(default)]
     pub takes: Vec<Recorded>,
+    /// what happens to the picture before it is placed, in this order
+    #[serde(default)]
+    pub effects: Vec<VisualEffect>,
+    #[serde(default)]
+    pub blend: Blend,
+    /// Frames cut off the front so far and what random things come from, 0 takes the id of the clip.
+    /// Effects that move on their own go on over a cut with these two.
+    #[serde(default)]
+    pub done: i64,
+    #[serde(default)]
+    pub seed: Id,
 }
 
 impl Clip {
@@ -85,6 +96,10 @@ impl Clip {
             anim_loop: None,
             repairs: vec![],
             takes: vec![],
+            effects: vec![],
+            blend: Blend::Normal,
+            done: 0,
+            seed: 0,
         }
     }
     pub fn end(&self) -> i64 {
@@ -94,18 +109,6 @@ impl Clip {
     pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {
         let t = if self.reverse { self.len as f64 - t } else { t };
         ((self.src_in / self.speed + t / fps.f64()) * SR as f64).round() as i64
-    }
-    pub fn get(&self, p: Param, t: f64) -> f32 {
-        let i = p.info();
-        let v = self.params.get(&p).map_or(i.default, |a| a.at(t));
-        match p {
-            Param::X | Param::Y | Param::Scale | Param::Rotation => v,
-            // curves that overshoot must not turn a sound around or crop less than nothing
-            _ => v.clamp(i.min, i.max),
-        }
-    }
-    pub fn anim(&mut self, p: Param) -> &mut Anim {
-        self.params.entry(p).or_insert_with(|| Anim { v: p.info().default, ..Default::default() })
     }
     /// 0..1 from the fades at both ends
     pub fn fade(&self, t: f64) -> f32 {
@@ -131,11 +134,8 @@ impl Clip {
         if !self.reverse && !self.freeze {
             self.src_in = (self.src_in + fps.secs(d) * self.speed).max(0.0);
         }
-        for a in self.params.values_mut() {
-            for k in &mut a.keys {
-                k.t -= d;
-            }
-        }
+        self.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
+        self.done += d;
         if let Some(m) = &mut self.anim_loop {
             m.done += d;
         }
@@ -144,7 +144,7 @@ impl Clip {
     pub(super) fn stretch(&mut self, len: i64) {
         let r = len.max(1) as f64 / self.len as f64;
         self.len = len.max(1);
-        for a in self.params.values_mut() {
+        for a in self.anims_mut() {
             a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
             a.keys.dedup_by_key(|k| k.t);
         }

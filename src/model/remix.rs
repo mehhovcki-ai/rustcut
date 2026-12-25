@@ -20,7 +20,7 @@ impl Project {
             // frames are coarser than beats: start inside of the piece exactly where the frame does
             x.src_in = (p[0] + ((start - c.start) as f64 / fps - at) * speed).max(0.0);
             // keyframes were for another order of things
-            x.params.values_mut().for_each(|a| *a = Anim { v: a.at(0.0), ..Default::default() });
+            x.anims_mut().for_each(|a| *a = Anim { v: a.at(0.0), ..Default::default() });
             if k > 0 {
                 x.id = self.id();
                 x.fade_in = 0;

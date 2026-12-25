@@ -15,7 +15,9 @@ ssh() {
 export RSYNC_RSH="ssh -o BatchMode=yes -o ControlPath=/tmp/rustcut-ssh-$name"
 for try in 1 2 3 4 5; do ssh "$host" true 2>/dev/null && break; sleep $((try * 2)); done
 ssh "$host" "mkdir -p ~/rustcut/trees/$name"
-rsync -a --delete --exclude /target --exclude .git --exclude /dist --exclude /shots --exclude /.claude "$root/" "$host:rustcut/trees/$name/"
+# What changed gets the time it arrives, not the time it was edited. Cargo skips files older than its last build,
+# and an edit made while an earlier build still waits in the queue would be one.
+rsync -a --no-times --checksum --delete --exclude /target --exclude .git --exclude /dist --exclude /shots --exclude /.claude "$root/" "$host:rustcut/trees/$name/"
 code=0
 ssh "$host" "cd ~/rustcut/trees/$name && mkdir -p shots && . tools/env.sh && renice -n 15 \$\$ >/dev/null && $*" || code=$?
 rsync -a "$host:rustcut/trees/$name/shots" "$root/" 2>/dev/null || true

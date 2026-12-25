@@ -40,7 +40,7 @@ impl Gpu {
     pub fn backends() -> Vec<wgpu::Backends> {
         match wgpu::Backends::from_env() {
             Some(b) => vec![b],
-            None => vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::GL],
+            None => vec![wgpu::Backends::DX12, wgpu::Backends::VULKAN, wgpu::Backends::METAL, wgpu::Backends::GL],
         }
     }
 

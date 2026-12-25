@@ -1,9 +1,9 @@
 use crate::audio::{Bank, Player};
-use crate::media::{Thumbs, probe, thumbs};
+use crate::media::{Proxies, Thumbs, probe, thumbs};
 use crate::model::*;
 use crate::render::Renderer;
 use crate::ui::preview::Overlay;
-use crate::ui::settings::Settings;
+use crate::ui::settings::{Settings, UseProxies};
 use crate::ui::source::Viewer;
 use crate::ui::thumbs::Strip;
 use crate::update::{self, Channel, Offer, Update};
@@ -70,6 +70,7 @@ pub struct Editor {
     pub player: Player,
     pub bank: Bank,
     pub renderer: Renderer,
+    pub proxies: Proxies,
     pub strips: HashMap<PathBuf, Option<Strip>>,
     pub settings: Settings,
     pub files: crate::ui::files::State,
@@ -145,6 +146,7 @@ impl Editor {
             player: Player::new(bank.clone()),
             bank,
             renderer,
+            proxies: Proxies::default(),
             strips: HashMap::new(),
             settings: Settings::load(),
             files: Default::default(),
@@ -324,8 +326,9 @@ impl Editor {
         if over && self.looping && to > from {
             self.seek(if self.rate > 0.0 { from } else { to - 1 });
         } else if over {
+            let stop = if self.rate > 0.0 { to } else { from };
             self.play(0.0);
-            self.seek(if self.rate > 0.0 { to } else { from });
+            self.seek(stop);
         }
         self.ctx.request_repaint();
     }
@@ -450,6 +453,12 @@ impl Editor {
                 self.spawn(move || Msg::Thumbs(m.path.clone(), thumbs(&m)));
             }
         }
+        let media = if self.settings.proxies == UseProxies::Never { &[] } else { &self.p.media[..] };
+        if self.proxies.keep(media, self.settings.cache_gb << 30) {
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(500)); // the line in the library grows
+        }
+        self.proxies.slow_down(self.rate != 0.0 || self.viewer.rate != 0.0);
+        self.renderer.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });
         self.follow();
         self.source_tick();
@@ -540,9 +549,10 @@ impl Editor {
     pub fn ask(&mut self, ask: Ask) {
         let name =
             self.path.as_ref().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or("untitled.rustcut".into());
+        let folder = self.projects();
         self.spawn(move || {
             let d = rfd::FileDialog::new();
-            let project = |d: rfd::FileDialog| d.add_filter("rustcut project", &["rustcut"]);
+            let project = |d: rfd::FileDialog| d.add_filter("rustcut project", &["rustcut"]).set_directory(folder);
             let one = |p: Option<PathBuf>| p.into_iter().collect();
             Msg::Picked(
                 ask,
