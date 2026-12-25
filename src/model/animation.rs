@@ -160,7 +160,7 @@ impl MotionKind {
             MotionKind::Fade => ("Fade", 0.5, SOFT, NONE, false),
             MotionKind::Rise => ("Rise", 0.7, OUT(Quint), BELOW, true),
             MotionKind::Slide => ("Slide", 0.7, OUT(Quint), ANY, false),
-            MotionKind::Overshoot => ("Slide, overshoot", 0.7, Ease::Linear, ANY, true),
+            MotionKind::Overshoot => ("Overshoot", 0.7, Ease::Linear, ANY, true),
             MotionKind::Whip => ("Whip", 0.5, OUT(Expo), ANY, true),
             MotionKind::ZoomIn => ("Zoom in", 0.6, OUT(Quint), NONE, true),
             MotionKind::ZoomOut => ("Zoom out", 0.6, OUT(Quint), NONE, true),
@@ -173,11 +173,11 @@ impl MotionKind {
             MotionKind::Stretch => ("Stretch", 0.8, Ease::Linear, AXIS, true),
             MotionKind::Flip => ("Flip", 0.7, OUT(Back), ANY, false),
             MotionKind::Unfold => ("Unfold", 0.8, OUT(Cubic), ANY, false),
-            MotionKind::Wipe => ("Wipe", 0.7, Ease::Curve(Cubic, Dir::InOut), ANY, true),
-            MotionKind::Curtain => ("Curtain", 0.7, Ease::Curve(Cubic, Dir::InOut), AXIS, true),
-            MotionKind::Iris => ("Iris", 0.8, Ease::Curve(Cubic, Dir::InOut), NONE, true),
+            MotionKind::Wipe => ("Wipe", 0.7, SOFT, ANY, true),
+            MotionKind::Curtain => ("Curtain", 0.7, SOFT, AXIS, true),
+            MotionKind::Iris => ("Iris", 0.8, SOFT, NONE, true),
             MotionKind::SwitchOn => ("Switch on", 0.6, OUT(Cubic), NONE, false),
-            MotionKind::Blur => ("Blur", 0.7, OUT(Cubic), NONE, true),
+            MotionKind::Blur => ("Blur", 0.7, SOFT, NONE, true),
             MotionKind::Pixels => ("Pixels", 0.7, Ease::Linear, NONE, true),
             MotionKind::Glitch => ("Glitch", 0.6, Ease::Linear, NONE, true),
             MotionKind::Shake => ("Shake", 0.7, Ease::Linear, NONE, true),
@@ -185,7 +185,7 @@ impl MotionKind {
             MotionKind::Typewriter => ("Typewriter", 1.2, Ease::Linear, NONE, false),
             MotionKind::LettersRise => ("Letters rise", 1.0, OUT(Quint), BELOW, true),
             MotionKind::LettersPop => ("Letters pop", 1.0, OUT(Back), NONE, false),
-            MotionKind::LettersGather => ("Letters gather", 1.2, OUT(Quint), NONE, true),
+            MotionKind::LettersGather => ("Letters fly", 1.2, OUT(Quint), NONE, true),
             MotionKind::Pulse => ("Pulse", 1.0, SOFT, NONE, true),
             MotionKind::Float => ("Float", 3.0, SOFT, NONE, true),
             MotionKind::Wiggle => ("Wiggle", 3.0, Ease::Linear, NONE, true),
@@ -336,10 +336,10 @@ fn back(x: f32, over: f32) -> f32 {
 impl Motion {
     /// `x` goes from 0, gone, to 1, the untouched clip. Leaving plays the same way backwards.
     fn enter(&self, x: f32, secs: f32, seed: u64) -> Pose {
-        let mut p = Pose { side: self.side, ..Pose::REST };
         if x >= 1.0 {
-            return p;
+            return Pose::REST;
         }
+        let mut p = Pose { side: self.side, ..Pose::REST };
         let s = self.strength;
         let e = self.ease.at(x);
         let t = e.clamp(0.0, 1.0);
@@ -377,7 +377,9 @@ impl Motion {
                 let fall = (t / HIT).min(1.0);
                 let far = 1.0 - fall.powf(2.5);
                 let calm = ((1.0 - t) / (1.0 - HIT)).min(1.0).powi(3) * (t >= HIT) as u8 as f32;
-                p.scale = [1.0 + 2.0 * s * far - 0.06 * s * calm; 2];
+                // lands a little too big, so the shaking does not show the edges of a full picture
+                let big = if t < HIT { 1.0 } else { calm };
+                p.scale = [1.0 + 2.0 * s * far + 0.05 * s * big; 2];
                 p.shift = [0, 1].map(|n| 0.022 * s * calm * noise(seed, n, t, &[7.0, 11.0]));
                 p.turn = 1.6 * s * calm * noise(seed, 2, t, &[6.0, 9.0]);
                 p.alpha = ramp(fall, 0.8);
@@ -406,7 +408,7 @@ impl Motion {
                 p.alpha = ramp(x, 0.15);
             }
             MotionKind::Stretch => {
-                let k = (1.0 + 1.6 * s * (t * PI * 4.0).cos() * (1.0 - t).powi(3)).max(0.2);
+                let k = (0.75 * s * (t * PI * 4.0).cos() * (1.0 - t).powi(2)).exp();
                 p.scale = if self.side.flat() { [k, 1.0 / k] } else { [1.0 / k, k] };
                 p.alpha = ramp(x, 0.15);
             }
@@ -415,7 +417,8 @@ impl Motion {
                 p.alpha = ramp(x, 0.12);
             }
             MotionKind::Unfold => {
-                p.tilt = if self.side.flat() { [turn * 88.0 * left, 0.0] } else { [0.0, turn * 88.0 * left] };
+                // the far edge comes from behind, towards the viewer it would leave the canvas
+                p.tilt = if self.side.flat() { [-turn * 88.0 * left, 0.0] } else { [0.0, -turn * 88.0 * left] };
                 p.pivot = Some([0.5 + dx * 0.5, 0.5 + dy * 0.5]);
                 p.alpha = ramp(x, 0.12);
             }
@@ -431,7 +434,7 @@ impl Motion {
             }
             MotionKind::Curtain => {
                 p.soft = 0.06 * s;
-                let half = (e * (1.0 + p.soft) - p.soft / 2.0) / 2.0;
+                let half = e * (0.5 + p.soft) - p.soft / 2.0;
                 let (a, b) = (0.5 - half, 0.5 + half);
                 p.mask = if self.side.flat() { [a, -9.0, b, 9.0] } else { [-9.0, a, 9.0, b] };
             }
@@ -443,12 +446,12 @@ impl Motion {
                 // a bright line first, then it opens, like an old screen
                 let line = self.ease.at(x / 0.45);
                 let open = self.ease.at((x - 0.4) / 0.6);
-                p.scale = [line, 0.012 + 0.988 * open];
+                p.scale = [line, 0.03 + 0.97 * open];
             }
             MotionKind::Blur => {
                 p.blur = [(0.07 * s * left).max(0.0); 2];
                 p.scale = [1.0 + 0.06 * s * left; 2];
-                p.alpha = ramp(x, 0.6);
+                p.alpha = ramp(x, 0.4);
             }
             MotionKind::Pixels => {
                 // halves in steps, squares that shrink slowly only shimmer
@@ -559,7 +562,7 @@ impl Motion {
 
     /// everything jumps at once, and the jumps get smaller with `k`
     fn glitch(&self, p: Pose, k: f32, slot: i64, seed: u64) -> Pose {
-        let s = self.strength * (0.25 + 0.75 * k);
+        let s = self.strength * (0.1 + 0.9 * k);
         let j = |n| jump(seed, slot * 8 + n);
         Pose {
             shift: [0.05 * s * j(0), 0.012 * s * j(1)],
@@ -573,10 +576,10 @@ impl Motion {
 
     /// letter `i` of `n`, on top of what the whole clip does
     fn enter_letter(&self, x: f32, i: usize, n: usize, seed: u64) -> Pose {
-        let mut p = Pose { side: self.side, ..Pose::REST };
         if x >= 1.0 {
-            return p;
+            return Pose::REST;
         }
+        let mut p = Pose { side: self.side, ..Pose::REST };
         let at = i as f32 / n.max(1) as f32;
         if self.kind == MotionKind::Typewriter {
             p.alpha = (self.ease.at(x) * (n as f32 + 0.5) > i as f32 + 0.5) as u8 as f32;
@@ -659,7 +662,7 @@ impl Clip {
                 m.cycle(u, fps.secs(m.len) as f32, self.seed(&m, 0))
             }),
             edge(self.anim_in, x[0], 1),
-            edge(self.anim_out, x[1], 2),
+            edge(self.anim_out, x[1], 1),
         ]
     }
 
@@ -680,7 +683,7 @@ impl Clip {
                 m.cycle_letter(u, i, fps.secs(m.len) as f32, self.seed(&m, 0))
             }),
             edge(self.anim_in, x[0], 1),
-            edge(self.anim_out, x[1], 2),
+            edge(self.anim_out, x[1], 1),
         ]
     }
 }

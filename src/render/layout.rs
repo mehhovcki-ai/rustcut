@@ -28,9 +28,19 @@ impl Uniform {
         self.origin[1] = self.origin[1] * k + by[1] * d;
     }
 
-    fn at(&self, u: f32, v: f32) -> [f32; 2] {
+    /// canvas pixel of a point of the picture
+    pub fn at(&self, u: f32, v: f32) -> [f32; 2] {
         let d = self.depth[0] * u + self.depth[1] * v + self.depth[2];
         [0, 1].map(|i| (self.origin[i] + u * self.ax[i] + v * self.ax[i + 2]) / d)
+    }
+
+    /// how visible the mask and the round opening leave a point, the same as in the shader
+    pub fn open(&self, u: f32, v: f32) -> f32 {
+        let px = [self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3])];
+        let [l, t, r, b] = self.mask;
+        let straight = ((u - l).min(r - u) * px[0]).min((v - t).min(b - v) * px[1]);
+        let ring = self.iris[2] - ((u - self.iris[0]) * px[0]).hypot((v - self.iris[1]) * px[1]);
+        Ease::InOut.at(straight.min(ring) / self.iris[3] + 0.5)
     }
 
     /// corners of the visible part in canvas pixels
@@ -168,7 +178,7 @@ impl Uniform {
     }
 
     /// The same layer showing only letter `n`, moved by its poses. `frame` is the size of the text picture, `font` that of its letters.
-    pub(super) fn letter(&self, n: usize, part: [f32; 4], poses: &[Pose], frame: (f32, f32), font: f32) -> Uniform {
+    pub fn letter(&self, n: usize, part: [f32; 4], poses: &[Pose], frame: (f32, f32), font: f32) -> Uniform {
         let mut u = *self;
         // to pixels of the text picture and back
         let mut all = ONE;

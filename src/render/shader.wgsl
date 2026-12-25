@@ -135,7 +135,7 @@ fn look(at: vec2f, px: vec2f) -> vec4f {
     var uv = v.uv;
     if l.fx.y > 0.0 {
         // strips of different height, some of them jump
-        let row = (uv.y - l.crop.y) / (l.crop.w - l.crop.y) * 9.0;
+        let row = (uv.y - l.crop.y) / (l.crop.w - l.crop.y) * 6.0;
         let seed = u32(l.fx.z) * 64u;
         let strip = u32(clamp(floor(row + random(seed) + 0.8 * sin(row * 2.0 + random(seed + 1u) * 6.28)), 0.0, 20.0)) + seed + 2u;
         if random(strip) > 0.6 {

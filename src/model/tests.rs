@@ -160,3 +160,142 @@ fn linked_clips_follow_the_main_track() {
     p.follow_main(&before);
     assert_eq!(at(&p), [10, 100, 200]);
 }
+
+#[test]
+fn easing() {
+    for e in Ease::all().into_iter().chain([Ease::In, Ease::Out, Ease::Spring { stiffness: 100.0, damping: 20.0, mass: 1.0 }]) {
+        let name = e.name();
+        assert_eq!((e.at(0.0), e.at(1.0)), (0.0, 1.0), "{name}");
+        assert!((0..=1000).all(|i| (-1.0..=2.0).contains(&e.at(i as f32 / 1000.0))), "{name} leaves its range");
+        assert!(e.at(1e-4).abs() < 0.02, "{name} starts with a jump");
+        if !matches!(e, Ease::Hold | Ease::Steps(_)) {
+            assert!((e.at(1.0 - 1e-4) - 1.0).abs() < 0.02, "{name} ends with a jump");
+        }
+        let text = serde_json::to_string(&e).unwrap();
+        assert_eq!(serde_json::from_str::<Ease>(&text).unwrap(), e);
+    }
+    let names: BTreeSet<String> = Ease::all().iter().map(|e| e.name()).collect();
+    assert_eq!(names.len(), Ease::all().len());
+    // css ease-in-out, value from the spec's own formula
+    assert!((Ease::Bezier(0.42, 0.0, 0.58, 1.0).at(0.25) - 0.1292).abs() < 1e-3);
+    // saved by the first version, with the shapes they had then
+    for (name, half) in [("Linear", 0.25), ("Hold", 0.0), ("In", 0.015625), ("Out", 0.578125), ("InOut", 0.15625)] {
+        let a: Anim =
+            serde_json::from_str(&format!(r#"{{"v":0.0,"keys":[{{"t":0,"v":0.0,"ease":"{name}"}},{{"t":4,"v":1.0,"ease":"Linear"}}]}}"#))
+                .unwrap();
+        assert_eq!(a.at(1.0), half, "{name}");
+        assert_eq!((a.at(-5.0), a.at(4.0), a.at(99.0)), (0.0, 1.0, 1.0));
+    }
+}
+
+#[test]
+fn after_the_last_key() {
+    let key = |t, v| Key { t, v, ease: Ease::Linear };
+    let a = |after| Anim { v: 0.0, keys: vec![key(10, 0.0), key(20, 1.0)], after };
+    for (after, want) in [
+        (After::Hold, [0.0, 0.5, 1.0, 1.0, 1.0]),
+        (After::Loop, [0.0, 0.5, 0.0, 0.3, 0.5]),
+        (After::PingPong, [0.0, 0.5, 1.0, 0.7, 0.5]),
+        (After::Times(2), [0.0, 0.5, 0.0, 0.3, 1.0]),
+        (After::Continue, [0.0, 0.5, 1.0, 1.3, 2.5]),
+    ] {
+        for (t, w) in [5.0, 15.0, 20.0, 23.0, 35.0].into_iter().zip(want) {
+            assert!((a(after).at(t) - w).abs() < 1e-3, "{after:?} at {t}: {} instead of {w}", a(after).at(t));
+        }
+    }
+    // keys on top of each other must not break anything
+    let same = Anim { v: 0.0, keys: vec![key(3, 1.0), key(3, 2.0)], after: After::Loop };
+    assert!(same.at(9.0).is_finite());
+}
+
+fn moving_text(kind: MotionKind, len: i64) -> Clip {
+    let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 200);
+    let m = Motion { len, ..Motion::new(kind, Fps { num: 30, den: 1 }) };
+    if MotionKind::LOOP.contains(&kind) {
+        c.anim_loop = Some(m)
+    } else {
+        (c.anim_in, c.anim_out) = (Some(m), Some(m))
+    }
+    c
+}
+
+#[test]
+fn ready_made_animations() {
+    let fps = Fps { num: 30, den: 1 };
+    for kind in MotionKind::IN {
+        let c = moving_text(kind, 40);
+        for t in 0..200 {
+            let (p, q) = (c.poses(t as f64, 0, fps), c.poses((199 - t) as f64, 0, fps));
+            assert_eq!(p[1], q[2], "{kind:?} leaves as it came");
+            let busy = !(40..160).contains(&t);
+            assert!(busy || (p == [Pose::REST; 3] && !c.moves_letters(t as f64, 0)), "{kind:?} is over at {t}");
+        }
+        assert_ne!((c.poses(0.0, 0, fps)[1], c.letter(0.0, 0, fps, 3, 5)[1]), (Pose::REST, Pose::REST), "{kind:?} does something");
+    }
+    for kind in MotionKind::LOOP {
+        let c = moving_text(kind, 40);
+        for t in 0..160 {
+            let at = |t: i64| (c.poses(t as f64, 0, fps), c.letter(t as f64, 0, fps, 2, 5));
+            assert_eq!(at(t), at(t + 40), "{kind:?} starts over");
+        }
+        if !matches!(kind, MotionKind::Neon | MotionKind::Static | MotionKind::Jitter | MotionKind::Turn | MotionKind::Carousel) {
+            let (a, b) = (c.poses(39.999, 0, fps)[0], c.poses(40.0, 0, fps)[0]);
+            let far = |x: [f32; 2], y: [f32; 2]| (x[0] - y[0]).abs().max((x[1] - y[1]).abs());
+            assert!(far(a.shift, b.shift).max(far(a.scale, b.scale)) < 1e-3 && (a.turn - b.turn).abs() < 0.05, "{kind:?} has a seam");
+        }
+    }
+}
+
+#[test]
+fn animations_and_edits() {
+    let (mut p, id) = setup();
+    let fps = p.fps;
+    let m = |k, len| Some(Motion { len, ..Motion::new(k, fps) });
+    let c = p.clip_mut(id[1]).unwrap();
+    (c.anim_in, c.anim_out, c.anim_loop) = (m(MotionKind::Glitch, 20), m(MotionKind::Drop, 20), m(MotionKind::Handheld, 50));
+    let whole = c.clone();
+    let right = p.split(id[1], 135).unwrap();
+    let (a, b) = (p.clip(id[1]).unwrap(), p.clip(right).unwrap());
+    assert_eq!((a.anim_in, a.anim_out, b.anim_in, b.anim_out), (whole.anim_in, None, None, whole.anim_out));
+    for t in 0..90 {
+        let now = if t < 45 { a.poses(t as f64, 0, fps) } else { b.poses((t - 45) as f64, 0, fps) };
+        assert_eq!(now[..2], whole.poses(t as f64, 0, fps)[..2], "the cut shows at {t}");
+    }
+
+    // trimmed shorter than both together: they share what is left, trimmed back they are as before
+    let mut c = Clip { len: 20, ..whole.clone() };
+    assert_ne!(c.poses(9.0, 0, fps)[1], Pose::REST);
+    assert_eq!((c.poses(10.0, 0, fps)[1], c.poses(9.0, 0, fps)[2]), (Pose::REST, Pose::REST));
+    c.len = 90;
+    assert_eq!(c, whole);
+
+    // the next clip comes in over this one, so it has to leave during that time
+    p.clip_mut(id[2]).unwrap().trans = Some(Trans { kind: TransKind::Dissolve, len: 15 });
+    let (t, i) = p.find(right).unwrap();
+    assert_eq!(p.tracks[t].tail(i), 15);
+    let b = p.clip(right).unwrap();
+    assert_eq!(b.poses((b.len + 15 - 21) as f64, 15, fps)[2], Pose::REST);
+    assert!(b.poses((b.len + 14) as f64, 15, fps)[2].travel > 0.95);
+
+    p.set_speed(right, 2.0);
+    assert_eq!(p.clip(right).unwrap().anim_out.unwrap().len, 20, "speed changes the video, not the animation");
+    p.set_fps(Fps { num: 60, den: 1 });
+    assert_eq!(p.clip(right).unwrap().anim_out.unwrap().len, 40);
+
+    // files: broken numbers are pulled back, projects from before animations load
+    let f = std::env::temp_dir().join(format!("rustcut-anim-{}.rustcut", std::process::id()));
+    let c = p.clip_mut(id[1]).unwrap();
+    c.anim_in =
+        Some(Motion { len: -5, strength: 1e30, ease: Ease::Spring { stiffness: -1.0, damping: 1e9, mass: 0.0 }, ..whole.anim_in.unwrap() });
+    p.save(&f).unwrap();
+    let m = Project::load(&f).unwrap().clip(id[1]).unwrap().anim_in.unwrap();
+    assert_eq!((m.len, m.strength), (1, 2.0));
+    assert!(m.ease.at(0.5).is_finite());
+    let mut old: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+    for c in old["tracks"][0]["clips"].as_array_mut().unwrap() {
+        ["anim_in", "anim_out", "anim_loop"].map(|k| c.as_object_mut().unwrap().remove(k).unwrap());
+    }
+    std::fs::write(&f, old.to_string()).unwrap();
+    assert_eq!(Project::load(&f).unwrap().clip(right).unwrap().anim_out, None);
+    std::fs::remove_file(f).unwrap();
+}
