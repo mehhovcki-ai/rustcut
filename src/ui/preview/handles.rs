@@ -199,6 +199,10 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     };
     let (keys, press) = ui.input(|i| (i.modifiers, i.pointer.press_origin()));
 
+    if r.is_pointer_button_down_on() {
+        // a drag leaves the text field alone, and ctrl+z would still go there
+        ui.memory_mut(|m| m.focused().map(|id| m.surrender_focus(id)));
+    }
     if r.drag_started_by(PointerButton::Primary)
         && let Some(at) = press
         && let Some((grab, id)) = grab(ed, at, keys.alt).or_else(|| Some((Grab::Move, top(at)?.id)))
