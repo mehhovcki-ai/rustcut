@@ -2,7 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 fn setup() -> (Project, Vec<Id>) {
-    let mut p = Project::default();
+    let mut p = Project { magnetic: false, ..Default::default() };
     p.media.push(Media { id: 100, dur: 10.0, video: true, audio: true, w: 1920, h: 1080, fps: 30.0, ..Default::default() });
     p.next_id = 101;
     let ids = (0..3)
@@ -149,4 +149,35 @@ fn files() {
     p.save(&f).unwrap();
     assert!(Project::load(&f).unwrap_err().contains("damaged"));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn linked_clips_follow_the_main_track() {
+    let (mut p, id) = setup();
+    p.magnetic = true;
+    let mut text = |p: &mut Project, at| {
+        let c = Clip::new(p.id(), Kind::Text(TextStyle::default()), at, 30);
+        let id = c.id;
+        p.insert(1, c);
+        id
+    };
+    p.tracks.insert(1, Track { clips: vec![], ..p.tracks[0].clone() });
+    let (a, b, c) = (text(&mut p, 10), text(&mut p, 100), text(&mut p, 200));
+    let before = p.clone();
+    let at = |p: &Project| [a, b, c].map(|id| p.clip(id).unwrap().start);
+    // the first clip goes away: what sat on it stays, the rest moves up as far as there is room
+    p.delete(&set(&[id[0]]), false);
+    p.pack_main();
+    p.follow_main(&before);
+    assert_eq!(starts(&p), [(0, 90), (90, 90)]);
+    assert_eq!(at(&p), [10, 40, 110]);
+    // a longer first clip pushes the others right
+    let mut p = before.clone();
+    p.trim_end(id[0], 120, true);
+    p.follow_main(&before);
+    assert_eq!(at(&p), [10, 130, 230]);
+    let mut p = Project { linked: false, ..before.clone() };
+    p.trim_end(id[0], 120, true);
+    p.follow_main(&before);
+    assert_eq!(at(&p), [10, 100, 200]);
 }

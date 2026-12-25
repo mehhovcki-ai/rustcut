@@ -148,4 +148,37 @@ impl Project {
         let points = clips.chain(self.markers.iter().map(|m| m.t)).chain(playhead).chain([0]);
         points.flat_map(|p| edges.iter().map(move |e| (p - e, p))).filter(|(d, _)| d.abs() <= reach).min_by_key(|(d, _)| d.abs())
     }
+
+    /// After the main track changed from how it was in `before`, move everything that sits on one of
+    /// its clips along with it. Clips that were moved by hand in the same step stay where they were put.
+    pub fn follow_main(&mut self, before: &Project) {
+        let Some(&main) = self.of_kind(TrackKind::Video).first() else { return };
+        let Some(old) = before.of_kind(TrackKind::Video).first().map(|&t| &before.tracks[t].clips) else { return };
+        if !self.linked {
+            return;
+        }
+        let mut moves: Vec<(i64, Id)> = vec![];
+        for (t, track) in self.tracks.iter().enumerate().filter(|(t, tr)| *t != main && !tr.lock) {
+            for c in &track.clips {
+                let Some((was_t, i)) = before.find(c.id) else { continue };
+                let was = &before.tracks[was_t].clips[i];
+                if was_t != t || was.start != c.start {
+                    continue;
+                }
+                let Some(host) = old.iter().find(|h| h.start <= c.start && c.start < h.end()) else { continue };
+                let Some(now) = self.tracks[main].clips.iter().find(|n| n.id == host.id) else { continue };
+                if now.start != host.start {
+                    moves.push((now.start - host.start, c.id));
+                }
+            }
+        }
+        // to the right: last one first, to the left: first one first, so they do not block each other
+        moves.sort_by_key(|&(d, id)| {
+            let start = self.clip(id).unwrap().start;
+            if d > 0 { (0, -start) } else { (1, start) }
+        });
+        for (d, id) in moves {
+            self.move_clips(&BTreeSet::from([id]), d, 0);
+        }
+    }
 }
