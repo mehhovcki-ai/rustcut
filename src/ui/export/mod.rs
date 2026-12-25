@@ -1,0 +1,624 @@
+mod choice;
+mod system;
+
+pub use choice::Choice;
+pub use system::*;
+
+use crate::export::{self, Format, Progress, encoder_name, estimate};
+use crate::model::{Fps, Project};
+use crate::render::Renderer;
+use crate::ui::files::{Pick, accent, big, clock, videos};
+use crate::ui::{Editor, theme};
+use choice::{BEST, GOOD, SMALL, Size, exact_fps, quality_words};
+use eframe::egui::{self, Align, Color32, ColorImage, ComboBox, DragValue, Layout, RichText, TextEdit, Ui, vec2};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Encoders that work, by format. None while they are being tried out.
+type Found = Arc<Mutex<HashMap<Format, Option<Vec<&'static str>>>>>;
+
+struct Run {
+    prog: Arc<Progress>,
+    start: Instant,
+    /// when the first pictures were done, the time left is reckoned from there
+    first: Option<(Instant, i64)>,
+}
+
+struct Done {
+    result: Result<PathBuf, String>,
+    took: Duration,
+    bytes: u64,
+}
+
+#[derive(Default)]
+pub struct State {
+    was_open: bool,
+    name: String,
+    /// the project the name was made up for
+    named: Option<PathBuf>,
+    folder: String,
+    found: Found,
+    run: Option<Run>,
+    done: Option<Done>,
+    pick: Pick,
+    /// whether there is a file with this name, looked up now and then
+    exists: Option<(PathBuf, Instant, bool)>,
+    preset: String,
+    /// how many are in the settings file
+    presets: usize,
+    shot: Shot,
+}
+
+/// the picture in the window, drawn apart from the player's
+#[derive(Default)]
+struct Shot {
+    of: Option<(Arc<Project>, i64)>,
+    tex: Option<egui::TextureHandle>,
+    renderer: Option<Renderer>,
+    job: Option<Receiver<(Renderer, Option<ColorImage>)>>,
+}
+
+impl State {
+    pub fn running(&self) -> bool {
+        self.run.is_some()
+    }
+    pub fn stop(&self) {
+        if let Some(r) = &self.run {
+            r.prog.stop.store(true, Ordering::Relaxed);
+        }
+    }
+    /// 0 to 1 while an export runs
+    pub fn progress(&self) -> Option<f32> {
+        let p = &self.run.as_ref()?.prog;
+        Some(p.done.load(Ordering::Relaxed) as f32 / p.total.load(Ordering::Relaxed).max(1) as f32)
+    }
+}
+
+/// The export window, open while `ed.show_export` is set.
+pub fn show(ed: &mut Editor, ctx: &egui::Context) {
+    let mut st = std::mem::take(&mut ed.export);
+    follow(ed, &mut st, ctx);
+    let mut open = ed.show_export;
+    if open {
+        if !st.was_open {
+            opened(ed, &mut st);
+        }
+        let center = ctx.content_rect().center();
+        let title = if st.run.is_some() { "Exporting" } else { "Export" };
+        let win = egui::Window::new(title).id(egui::Id::unique("export")).open(&mut open).collapsible(false).resizable(false);
+        win.pivot(egui::Align2::CENTER_CENTER).default_pos(center).show(ctx, |ui| {
+            ui.set_width(720.0);
+            if st.run.is_some() {
+                running(&st, ui);
+            } else if st.done.is_some() {
+                finished(ed, &mut st, ui);
+            } else {
+                choose(ed, &mut st, ui);
+            }
+        });
+        ed.show_export &= open;
+        // presets at once, the rest when the window closes
+        let presets = ed.settings.export_presets.len();
+        if (st.presets != presets || !open)
+            && let Err(e) = ed.settings.save()
+        {
+            ed.complain(e);
+        }
+        st.presets = presets;
+    }
+    if st.was_open && !ed.show_export {
+        // the result was seen
+        st.done = None;
+    }
+    st.was_open = ed.show_export;
+    ed.export = st;
+}
+
+fn opened(ed: &mut Editor, st: &mut State) {
+    if st.name.is_empty() || st.named != ed.path {
+        st.name = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("My video".into(), |s| s.to_string_lossy().into_owned());
+        st.named = ed.path.clone();
+    }
+    let c = &mut ed.settings.export;
+    if !c.folder.is_dir() {
+        c.folder = videos();
+    }
+    st.folder = c.folder.to_string_lossy().into_owned();
+    st.exists = None;
+    st.presets = ed.settings.export_presets.len();
+}
+
+/// notice the end of an export, also with the window closed
+fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
+    let Some(r) = &mut st.run else { return };
+    ctx.request_repaint_after(Duration::from_millis(150));
+    let done = r.prog.done.load(Ordering::Relaxed);
+    if r.first.is_none() && done > 0 {
+        r.first = Some((Instant::now(), done));
+    }
+    let Some(result) = r.prog.end.lock().unwrap().take() else { return };
+    let took = r.start.elapsed();
+    st.run = None;
+    st.exists = None;
+    match &result {
+        Err(e) if e == export::CANCELLED => return ed.say("Export cancelled, nothing was left behind"),
+        Err(_) if !ed.show_export => ed.complain("The export did not work. Open Export to see why"),
+        Ok(p) if !ed.show_export => ed.say(format!("Exported {}", p.file_name().unwrap_or_default().to_string_lossy())),
+        _ => {}
+    }
+    let bytes = result.as_ref().ok().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+    st.done = Some(Done { result, took, bytes });
+}
+
+fn encoders(st: &State, ctx: &egui::Context, format: Format) -> Option<Vec<&'static str>> {
+    let mut found = st.found.lock().unwrap();
+    if let Some(e) = found.get(&format) {
+        return e.clone();
+    }
+    found.insert(format, None);
+    let (all, ctx) = (st.found.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let e = export::working(format);
+        all.lock().unwrap().insert(format, Some(e));
+        ctx.request_repaint();
+    });
+    None
+}
+
+fn target(st: &State, format: Format) -> PathBuf {
+    let ext = format.ext();
+    let name = st.name.trim();
+    let name = name.strip_suffix(&format!(".{ext}")).unwrap_or(name);
+    PathBuf::from(st.folder.trim()).join(format!("{name}.{ext}"))
+}
+
+fn fps_name(f: Fps) -> String {
+    let s = format!("{:.3}", f.f64());
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
+    let p = ed.p.clone();
+    let head = ed.head();
+    if let Some(path) = st.pick.poll() {
+        if let Some(d) = path.parent() {
+            st.folder = d.to_string_lossy().into_owned();
+        }
+        st.name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    }
+    let known = ed.settings.export.format.video().then(|| encoders(st, ui.ctx(), ed.settings.export.format)).flatten();
+
+    ui.add_space(4.0);
+    ui.horizontal_top(|ui| {
+        picture(ed, &mut st.shot, &p, head, ui);
+        ui.add_space(10.0);
+        ui.vertical(|ui| {
+            egui::Grid::new("export").num_columns(2).spacing(vec2(12.0, 10.0)).show(ui, |ui| simple(ed, st, &p, ui));
+        });
+    });
+    ui.add_space(6.0);
+    let more = egui::CollapsingHeader::new("More").id_salt("export more").default_open(false);
+    more.show(ui, |ui| {
+        // the button below has to stay on screen in a small window
+        let room = (ui.ctx().content_rect().height() - 390.0).max(120.0);
+        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+            let grid = egui::Grid::new("export more").num_columns(2).spacing(vec2(12.0, 8.0));
+            grid.show(ui, |ui| expert(ed, st, &p, known.as_deref(), ui));
+        });
+    });
+    ui.separator();
+
+    let c = ed.settings.export.clone();
+    let path = target(st, c.format);
+    let set = c.settings(&p, head, path.clone());
+    let (from, to) = set.range.unwrap_or((0, p.duration()));
+    let secs = p.fps.secs(to.min(p.duration().max(from + 1)) - from).max(0.0);
+    let frames = (secs * set.fps.f64()).round() as i64;
+    if st.exists.as_ref().is_none_or(|e| e.0 != path || e.1.elapsed() > Duration::from_secs(2)) {
+        st.exists = Some((path.clone(), Instant::now(), path.exists()));
+    }
+    let exists = st.exists.as_ref().is_some_and(|e| e.2);
+    let none = c.format.video() && known.as_ref().is_some_and(|k| k.is_empty());
+    let trouble = if p.duration() == 0 {
+        Some("The timeline is empty, there is nothing to export yet.")
+    } else if st.name.trim().is_empty() {
+        Some("Give the video a name.")
+    } else if st.name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+        Some("A name can not contain / \\ : * ? \" < > |")
+    } else if none {
+        Some("This PC can not write this format. Choose another one under More.")
+    } else if secs <= 0.0 {
+        Some("The marked range is empty.")
+    } else {
+        None
+    };
+    ui.horizontal(|ui| {
+        ui.set_min_height(40.0);
+        ui.vertical(|ui| {
+            ui.set_width(520.0);
+            let what = match c.format {
+                Format::H264 => "MP4 video",
+                Format::Hevc => "MP4 video, HEVC",
+                Format::Av1 => "MP4 video, AV1",
+                Format::Gif => "GIF",
+                Format::Wav => "WAV sound",
+                Format::Mp3 => "MP3 sound",
+                Format::Png => "Picture of this frame",
+            };
+            let long = if c.format == Format::Png { String::new() } else { format!(", {} long", clock(secs)) };
+            let part = if c.marked && set.range.is_some() { ", marked range only" } else { "" };
+            ui.label(format!("{what}{long}{part}, about {}", size_name(estimate(&set, frames))));
+            let note = if let Some(t) = trouble {
+                RichText::new(t).color(theme::BAD)
+            } else if exists {
+                RichText::new(format!("{} is already there and will be replaced.", path.file_name().unwrap_or_default().to_string_lossy()))
+                    .color(theme::KEY)
+            } else if c.format == Format::Gif && secs > 30.0 {
+                RichText::new("Long GIFs get huge and need a lot of memory. Better mark a short range.").color(theme::KEY)
+            } else {
+                RichText::new("The real size depends on what is in the video.").color(theme::DIM)
+            };
+            ui.label(note);
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let text = if exists { "Replace" } else { "Export" };
+            let b = accent(text).min_size(vec2(160.0, 38.0));
+            if ui.add_enabled(trouble.is_none(), b).clicked() {
+                begin(ed, st, &p, set);
+            }
+        });
+    });
+}
+
+fn begin(ed: &mut Editor, st: &mut State, p: &Arc<Project>, set: export::Settings) {
+    ed.settings.export.folder = PathBuf::from(st.folder.trim());
+    if let Err(e) = ed.settings.save() {
+        ed.complain(e);
+    }
+    let prog = Arc::new(Progress::default());
+    st.run = Some(Run { prog: prog.clone(), start: Instant::now(), first: None });
+    let (p, gpu, bank) = (p.clone(), ed.renderer.gpu.clone(), ed.bank.clone());
+    std::thread::spawn(move || export::run(&p, &set, gpu, &bank, &prog));
+}
+
+fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
+    ui.label("Name");
+    ui.add(TextEdit::singleline(&mut st.name).desired_width(320.0));
+    ui.end_row();
+
+    ui.label("Folder");
+    ui.horizontal(|ui| {
+        ui.add(TextEdit::singleline(&mut st.folder).desired_width(245.0));
+        if ui.button("Change").clicked() {
+            let format = ed.settings.export.format;
+            let at = target(st, format);
+            st.pick.start(ui.ctx(), move |d| {
+                let d = d.add_filter(format.ext(), &[format.ext()]).set_directory(at.parent().unwrap_or(&at));
+                d.set_file_name(at.file_name().unwrap_or_default().to_string_lossy()).save_file()
+            });
+        }
+    });
+    ui.end_row();
+
+    let c = &mut ed.settings.export;
+    if matches!(c.format, Format::Wav | Format::Mp3) {
+        return;
+    }
+    let shape = (p.w, p.h);
+    ui.label("Resolution");
+    let name = |s: Size| {
+        let (w, h) = Choice { size: s, ..Default::default() }.size_of(shape);
+        match s {
+            Size::Project => format!("Same as project, {w} x {h}"),
+            Size::Short(2160) => format!("4K, {w} x {h}"),
+            Size::Short(s) => format!("{s}p, {w} x {h}"),
+            Size::Exact(..) => format!("Own size, {w} x {h}"),
+        }
+    };
+    ComboBox::from_id_salt("size").selected_text(name(c.size)).width(320.0).show_ui(ui, |ui| {
+        for s in [Size::Project, Size::Short(720), Size::Short(1080), Size::Short(1440), Size::Short(2160)] {
+            ui.selectable_value(&mut c.size, s, name(s));
+        }
+    });
+    ui.end_row();
+    if c.format == Format::Png {
+        return;
+    }
+
+    ui.label("Frame rate");
+    let name = |f: Option<Fps>| match f {
+        None => format!("Same as project, {}", fps_name(p.fps)),
+        Some(f) => format!("{} pictures per second", fps_name(f)),
+    };
+    ComboBox::from_id_salt("fps").selected_text(name(c.fps)).width(320.0).show_ui(ui, |ui| {
+        ui.selectable_value(&mut c.fps, None, name(None));
+        for f in [24.0, 25.0, 30.0, 50.0, 60.0].map(exact_fps) {
+            ui.selectable_value(&mut c.fps, Some(f), name(Some(f)));
+        }
+    });
+    ui.end_row();
+    if !c.format.video() {
+        return;
+    }
+
+    ui.label("Quality");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (q, name, hint) in [
+            (SMALL, "Smaller file", "For sending in a chat"),
+            (GOOD, "Recommended", "Looks very good everywhere"),
+            (BEST, "Best", "Hard to tell from the original, large file"),
+        ] {
+            let on = !c.by_rate && c.quality == q;
+            let b = egui::Button::selectable(on, name).min_size(vec2(104.0, 28.0));
+            if ui.add(b.fill(if on { ui.visuals().selection.bg_fill } else { theme::RAISED })).on_hover_text(hint).clicked() {
+                (c.quality, c.by_rate) = (q, false);
+            }
+        }
+    });
+    ui.end_row();
+}
+
+fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static str]>, ui: &mut Ui) {
+    let most = ed.renderer.gpu.device.limits().max_texture_dimension_2d;
+    let presets = &mut ed.settings.export_presets;
+    let c = &mut ed.settings.export;
+    ui.label("My presets");
+    ui.horizontal(|ui| {
+        let same = |a: &Choice, b: &Choice| Choice { folder: PathBuf::new(), marked: false, ..a.clone() } == *b;
+        let now = presets.iter().find(|x| same(c, x.1)).map(|x| x.0.clone());
+        ComboBox::from_id_salt("preset").selected_text(now.as_deref().unwrap_or("None")).width(180.0).show_ui(ui, |ui| {
+            if presets.is_empty() {
+                ui.label(RichText::new("Type a name and save one").color(theme::DIM));
+            }
+            for (name, x) in presets.iter() {
+                if ui.selectable_label(now.as_ref() == Some(name), name).clicked() {
+                    *c = Choice { folder: c.folder.clone(), marked: c.marked, ..x.clone() };
+                }
+            }
+        });
+        if let Some(name) = now
+            && ui.button("Delete").clicked()
+        {
+            presets.remove(&name);
+        }
+        ui.add(TextEdit::singleline(&mut st.preset).hint_text("name for a new preset").desired_width(160.0));
+        let name = st.preset.trim().to_string();
+        if ui.add_enabled(!name.is_empty(), egui::Button::new("Save these settings")).clicked() {
+            presets.insert(name, Choice { folder: PathBuf::new(), marked: false, ..c.clone() });
+            st.preset.clear();
+        }
+    });
+    ui.end_row();
+
+    ui.label("Format");
+    let name = Format::ALL.iter().find(|f| f.0 == c.format).unwrap().1;
+    ComboBox::from_id_salt("format").selected_text(name).width(320.0).show_ui(ui, |ui| {
+        for (f, name, _) in Format::ALL {
+            ui.selectable_value(&mut c.format, f, name);
+        }
+    });
+    ui.end_row();
+
+    if c.format != Format::Png {
+        ui.label("Part");
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut c.marked, false, format!("Everything, {}", clock(p.fps.secs(p.duration()))));
+            let range = p.range;
+            let text = range.map_or("Marked range".into(), |(a, b)| {
+                format!("Marked range, {} to {}", clock(p.fps.secs(a)), clock(p.fps.secs(b.min(p.duration()))))
+            });
+            let r = ui.add_enabled(range.is_some(), egui::RadioButton::new(c.marked && range.is_some(), text));
+            if r.on_disabled_hover_text("Mark a start and an end in the timeline first").clicked() {
+                c.marked = true;
+            }
+        });
+        ui.end_row();
+    }
+
+    if !matches!(c.format, Format::Wav | Format::Mp3) {
+        ui.label("Exact size");
+        ui.horizontal(|ui| {
+            let (mut w, mut h) = c.size_of((p.w, p.h));
+            let a = ui.add(DragValue::new(&mut w).range(16..=most).speed(2)).changed();
+            ui.label("x");
+            let b = ui.add(DragValue::new(&mut h).range(16..=most).speed(2)).changed();
+            if a || b {
+                c.size = Size::Exact(w, h);
+            }
+            if matches!(c.size, Size::Exact(..)) && w * p.h != h * p.w {
+                ui.label(RichText::new("another shape than the project").color(theme::DIM));
+            }
+        });
+        ui.end_row();
+    }
+    if c.format.video() || c.format == Format::Gif {
+        ui.label("Exact frame rate");
+        let mut x = c.fps.unwrap_or(p.fps).f64();
+        if ui.add(DragValue::new(&mut x).range(1.0..=480.0).speed(0.1).max_decimals(3)).changed() {
+            c.fps = Some(exact_fps(x));
+        }
+        ui.end_row();
+    }
+    if c.format.video() {
+        ui.label("Set size by");
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut c.by_rate, false, "Quality");
+            ui.radio_value(&mut c.by_rate, true, "Bitrate").on_hover_text("A fixed amount of data per second, when a site asks for it");
+        });
+        ui.end_row();
+        if c.by_rate {
+            ui.label("Bitrate");
+            ui.horizontal(|ui| {
+                let mut m = c.kbit as f64 / 1000.0;
+                if ui.add(DragValue::new(&mut m).range(0.1..=800.0).speed(0.1).suffix(" Mbit/s")).changed() {
+                    c.kbit = (m * 1000.0).round() as u32;
+                }
+                ui.label(RichText::new("YouTube suggests 8 for 1080p and 45 for 4K").color(theme::DIM));
+            });
+        } else {
+            ui.label("Exact quality");
+            ui.horizontal(|ui| {
+                ui.add(egui::Slider::new(&mut c.quality, 0..=100));
+                ui.label(RichText::new(quality_words(c.quality)).color(theme::DIM));
+            });
+        }
+        ui.end_row();
+        ui.label("Encoder");
+        let first = known.and_then(|k| k.first());
+        // one from another format or another PC does not count
+        if known.is_some_and(|k| !k.contains(&c.encoder.as_str())) {
+            c.encoder.clear();
+        }
+        let full = |e: &str| format!("{} ({e})", encoder_name(e));
+        let auto = first.map_or("Automatic".into(), |e| format!("Automatic: {}", full(e)));
+        let text = if c.encoder.is_empty() { auto.clone() } else { full(&c.encoder) };
+        ui.horizontal(|ui| {
+            ComboBox::from_id_salt("encoder").selected_text(text).width(320.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut c.encoder, String::new(), auto);
+                for e in known.unwrap_or_default() {
+                    ui.selectable_value(&mut c.encoder, e.to_string(), full(e));
+                }
+            });
+            if known.is_none() {
+                ui.spinner();
+                ui.label(RichText::new("finding out what this PC can do").color(theme::DIM));
+            }
+        });
+        ui.end_row();
+    }
+    if c.format.video() || c.format == Format::Mp3 {
+        ui.label("Sound quality");
+        ComboBox::from_id_salt("sound").selected_text(format!("{} kbit/s", c.sound_kbit)).width(140.0).show_ui(ui, |ui| {
+            for k in [96, 128, 192, 256, 320] {
+                ui.selectable_value(&mut c.sound_kbit, k, format!("{k} kbit/s"));
+            }
+        });
+        ui.end_row();
+    }
+}
+
+/// the frame at the playhead, as large as fits into 300 x 220
+fn picture(ed: &Editor, shot: &mut Shot, p: &Arc<Project>, head: i64, ui: &mut Ui) {
+    if let Some((r, img)) = shot.job.as_ref().and_then(|j| j.try_recv().ok()) {
+        (shot.renderer, shot.job) = (Some(r), None);
+        shot.tex = img.map(|i| ui.ctx().load_texture("export picture", i, Default::default()));
+    }
+    // many videos start black
+    let head = if head == 0 { (p.fps.f64() as i64).min(p.duration() / 3) } else { head };
+    let head = head.min(p.duration() - 1).max(0);
+    let new = shot.of.as_ref().is_none_or(|(q, h)| !Arc::ptr_eq(q, p) || *h != head);
+    let k = (300.0 / p.w as f32).min(220.0 / p.h as f32);
+    let size = vec2(p.w as f32, p.h as f32) * k;
+    if new && shot.job.is_none() && ed.rate == 0.0 {
+        let px = ((size.x as u32).max(2) * 2, (size.y as u32).max(2) * 2);
+        let (tx, rx) = channel();
+        let (old, gpu, p, ctx) = (shot.renderer.take(), ed.renderer.gpu.clone(), p.clone(), ui.ctx().clone());
+        shot.of = Some((p.clone(), head));
+        std::thread::spawn(move || {
+            let mut r = old.unwrap_or_else(|| Renderer::new(gpu.clone()));
+            r.draw(&p, head, px, true);
+            let data = r.grab(false).read(&gpu).ok();
+            r.pool.close_unused(Duration::ZERO);
+            let img = data.map(|d| ColorImage::from_rgba_unmultiplied([px.0 as usize, px.1 as usize], &d));
+            let _ = tx.send((r, img));
+            ctx.request_repaint();
+        });
+        shot.job = Some(rx);
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(300.0, 220.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 3.0, theme::BACK);
+    if let Some(t) = &shot.tex {
+        let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+        ui.painter().image(t.id(), egui::Rect::from_center_size(rect.center(), size), uv, Color32::WHITE);
+    }
+}
+
+fn running(st: &State, ui: &mut Ui) {
+    let Some(r) = &st.run else { return };
+    let load = |a: &std::sync::atomic::AtomicI64| a.load(Ordering::Relaxed);
+    let (done, total) = (load(&r.prog.done), load(&r.prog.total));
+    let stage = *r.prog.stage.lock().unwrap();
+    let part = st.progress().unwrap_or(0.0);
+    ui.add_space(10.0);
+    ui.label(RichText::new(format!("{:.0}%", (part * 100.0).floor())).size(28.0));
+    ui.add(egui::ProgressBar::new(part).desired_width(720.0).desired_height(8.0).fill(theme::ACCENT));
+    ui.add_space(4.0);
+    let text = if r.prog.stop.load(Ordering::Relaxed) {
+        "Stopping".to_string()
+    } else if !stage.is_empty() {
+        stage.to_string()
+    } else if let Some((since, first)) = r.first.filter(|f| done > f.1 && f.0.elapsed().as_secs_f64() > 1.0) {
+        let speed = (done - first) as f64 / since.elapsed().as_secs_f64();
+        format!("{} left, {speed:.0} pictures per second", clock((total - done) as f64 / speed))
+    } else {
+        "Starting".to_string()
+    };
+    ui.horizontal(|ui| {
+        ui.set_min_height(40.0);
+        ui.vertical(|ui| {
+            ui.set_width(560.0);
+            ui.label(text);
+            let enc = r.prog.encoder.lock().unwrap().clone();
+            let by = if enc.is_empty() { String::new() } else { format!("Encoder: {}. ", encoder_name(&enc)) };
+            ui.label(RichText::new(format!("{by}You can close this window and go on editing.")).color(theme::DIM));
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.add(big("Cancel").min_size(vec2(120.0, 34.0))).clicked() {
+                st.stop();
+            }
+        });
+    });
+}
+
+fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
+    let Some(d) = &st.done else { return };
+    let mut back = false;
+    ui.add_space(8.0);
+    match &d.result {
+        Ok(path) => {
+            ui.label(RichText::new("Your video is ready").size(22.0));
+            ui.label(path.display().to_string());
+            ui.label(RichText::new(format!("{}, finished in {}", size_name(d.bytes), clock(d.took.as_secs_f64()))).color(theme::DIM));
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                if ui.add(accent("Show in folder").min_size(vec2(240.0, 44.0))).clicked() {
+                    show_in_folder(path);
+                }
+                if ui.add(big("Open file").min_size(vec2(140.0, 44.0))).clicked() {
+                    open_with_system(path);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    back = ui.add(big("Export again").min_size(vec2(120.0, 44.0))).clicked();
+                });
+            });
+        }
+        Err(e) => {
+            let (plain, details) = e.split_once("\n\n").unwrap_or((e, ""));
+            ui.label(RichText::new("The export did not work").size(22.0));
+            ui.label(RichText::new(plain).color(theme::BAD));
+            ui.label(RichText::new("Nothing was left behind, and an older file with this name is untouched.").color(theme::DIM));
+            if !details.is_empty() {
+                egui::CollapsingHeader::new("Details for a bug report").show(ui, |ui| {
+                    egui::ScrollArea::both().max_height(160.0).show(ui, |ui| ui.label(RichText::new(details).monospace()));
+                });
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                back = ui.add(accent("Back").min_size(vec2(140.0, 34.0))).clicked();
+                if ui.add(big("Copy the message").min_size(vec2(140.0, 34.0))).clicked() {
+                    ui.ctx().copy_text(e.clone());
+                    ed.toasts.push(("Copied".into(), false, Instant::now()));
+                }
+            });
+        }
+    }
+    if back {
+        st.done = None;
+        st.exists = None;
+    }
+}

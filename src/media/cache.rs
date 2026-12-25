@@ -1,10 +1,5 @@
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
-
-/// files of the cache that are open right now and must stay
-pub(super) static IN_USE: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+use std::time::{Duration, SystemTime};
 
 pub fn cache_dir() -> PathBuf {
     let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA") } else { std::env::var_os("XDG_CACHE_HOME") };
@@ -14,34 +9,62 @@ pub fn cache_dir() -> PathBuf {
     dir
 }
 
-/// drop the oldest cached files once the cache is over `max` bytes
+fn cached(dir: &Path) -> Vec<(SystemTime, u64, PathBuf)> {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    files
+        .filter(|e| e.path().extension().is_some_and(|x| x == "pcm" || x == "proxy" || x == "part"))
+        .filter_map(|e| e.metadata().ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len(), e.path())))
+        .collect()
+}
+
+pub fn cache_size() -> u64 {
+    cached(&cache_dir()).iter().map(|f| f.1).sum()
+}
+
+/// Drop what was not used for longest until the cache is at most `max` bytes. Files that a rustcut window
+/// has open are locked and stay, and so do those still being written.
 pub fn clean_cache(max: u64) {
     clean(&cache_dir(), max);
 }
 
 pub(super) fn clean(dir: &Path, max: u64) {
-    let Ok(dir) = std::fs::read_dir(dir) else { return };
-    let mut files: Vec<_> = dir
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "pcm" || x == "proxy" || x == "part"))
-        .filter_map(|e| e.metadata().ok().map(|m| (m.modified().ok(), m.len(), e.path())))
-        .collect();
+    let mut files = cached(dir);
     files.sort();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
-    for (time, len, path) in files {
-        let age = time.and_then(|t| t.elapsed().ok()).unwrap_or_default();
-        let part = path.extension().is_some_and(|x| x == "part");
-        // what a crash left behind. A young one may belong to another window that is still writing it.
-        let left = part && age > Duration::from_secs(24 * 3600);
-        if (total <= max && !left) || (part && age < Duration::from_secs(600)) {
-            continue;
+    for (when, len, path) in files {
+        if total <= max {
+            break;
         }
-        if IN_USE.lock().unwrap().as_ref().is_some_and(|used| used.contains(&path)) {
-            continue;
-        }
-        // fails for a file that is still mapped on Windows, that one is in use anyway
-        if std::fs::remove_file(path).is_ok() {
+        let writing = path.extension().is_some_and(|x| x == "part") && when.elapsed().unwrap_or_default() < Duration::from_secs(600);
+        let free = || std::fs::File::open(&path).is_ok_and(|f| f.try_lock().is_ok());
+        if !writing && free() && std::fs::remove_file(&path).is_ok() {
             total -= len;
         }
     }
+}
+
+#[test]
+fn cleaning_leaves_what_is_in_use() {
+    let d = crate::media::tests::dir("cache");
+    let old = SystemTime::now() - Duration::from_secs(5000);
+    for (i, name) in ["a.pcm", "b.proxy", "c.pcm", "new.part", "old.part", "note.txt"].iter().enumerate() {
+        std::fs::write(d.join(name), [0; 100]).unwrap();
+        let f = std::fs::File::options().append(true).open(d.join(name)).unwrap();
+        f.set_modified(if *name == "new.part" { SystemTime::now() } else { old + Duration::from_secs(i as u64) }).unwrap();
+    }
+    let left = || {
+        let mut n: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        n.sort();
+        n.join(" ")
+    };
+    let used = std::fs::File::open(d.join("a.pcm")).unwrap();
+    used.try_lock_shared().unwrap();
+    clean(&d, 400); // the oldest is in use, so the next one goes
+    assert_eq!(left(), "a.pcm c.pcm new.part note.txt old.part");
+    clean(&d, 0);
+    assert_eq!(left(), "a.pcm new.part note.txt");
+    used.unlock().unwrap(); // closing it is not enough while another test starts a process and that still holds a copy
+    clean(&d, 0);
+    assert_eq!(left(), "new.part note.txt");
+    std::fs::remove_dir_all(d).unwrap();
 }

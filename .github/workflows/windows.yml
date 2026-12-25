@@ -1,0 +1,32 @@
+# The tests on a real Windows. Wine lets things pass that Windows does not, file locks for example.
+# Started by hand, or by a commit message with [windows] in it: private repositories have limited minutes.
+name: windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  test:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+      - name: ffmpeg
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ffmpeg-small -p ffmpeg-small.zip
+          mkdir -p ffmpeg-small && 7z x -offmpeg-small ffmpeg-small.zip > /dev/null
+          echo "$(cygpath -w "$PWD/ffmpeg-small")" >> "$GITHUB_PATH"
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --no-fail-fast

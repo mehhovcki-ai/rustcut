@@ -18,7 +18,7 @@ pub fn working(format: Format) -> Vec<&'static str> {
                         "-frames:v",
                         "5",
                         "-pix_fmt",
-                        "nv12",
+                        pixels(e),
                         "-c:v",
                         e,
                         "-f",
@@ -31,6 +31,22 @@ pub fn working(format: Format) -> Vec<&'static str> {
             .collect();
         tests.into_iter().filter_map(|t| t.join().ok()?).collect()
     })
+}
+
+/// what an encoder wants to be fed, the ones on graphics cards all take nv12
+pub(super) fn pixels(encoder: &str) -> &'static str {
+    if encoder.starts_with("lib") { "yuv420p" } else { "nv12" }
+}
+
+/// an encoder's name for people
+pub fn encoder_name(encoder: &str) -> &str {
+    match encoder.rsplit('_').next().unwrap_or(encoder) {
+        "nvenc" => "NVIDIA graphics card",
+        "amf" => "AMD graphics card",
+        "qsv" => "Intel graphics",
+        "libx264" | "libx265" | "libsvtav1" => "Processor",
+        other => other,
+    }
 }
 
 pub(super) fn rate_args(encoder: &str, quality: u32, bitrate: Option<u32>) -> Vec<String> {

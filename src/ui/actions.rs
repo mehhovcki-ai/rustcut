@@ -28,6 +28,8 @@ pub enum Action {
     TrimEnd,
     Freeze,
     DetachAudio,
+    SeparateSounds,
+    SeparateSides,
     Group,
     Ungroup,
     AddText,
@@ -89,6 +91,8 @@ impl Action {
             TrimEnd,
             Freeze,
             DetachAudio,
+            SeparateSounds,
+            SeparateSides,
             Group,
             Ungroup,
             AddText,
@@ -150,6 +154,8 @@ impl Action {
             Action::TrimEnd => ("Trim end to playhead", "W"),
             Action::Freeze => ("Freeze frame", "Shift+F"),
             Action::DetachAudio => ("Detach audio", "Ctrl+Shift+S"),
+            Action::SeparateSounds => ("Separate sound tracks", "Ctrl+Shift+T"),
+            Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
             Action::Group => ("Group", "Ctrl+G"),
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
             Action::AddText => ("Add text", "Ctrl+T"),
@@ -217,6 +223,8 @@ impl Editor {
                 self.paste(end.unwrap_or(head));
             }
             Action::SelectAll => self.sel = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).map(|c| c.id).collect(),
+            // the same key closes menus, that is enough for one press
+            Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
             Action::Deselect => {
                 self.sel.clear();
                 self.fullscreen = false;
@@ -245,9 +253,19 @@ impl Editor {
                     }
                 }
             }
-            Action::DetachAudio => {
-                for id in self.selected() {
-                    self.edit().detach_audio(id);
+            Action::DetachAudio | Action::SeparateSounds | Action::SeparateSides => {
+                let ids: Vec<Id> = if self.sel.is_empty() { self.under_head(head) } else { self.selected().into_iter().collect() };
+                for id in ids {
+                    let p = self.edit();
+                    // the picture and its detached sound are both selected, only one of them is heard
+                    if p.clip(id).is_none_or(|c| c.muted) {
+                        continue;
+                    }
+                    match a {
+                        Action::DetachAudio => p.detach_audio(id),
+                        Action::SeparateSounds => p.separate_sounds(id),
+                        _ => p.separate_sides(id),
+                    }
                 }
             }
             Action::Group | Action::Ungroup => {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::audio::Bank;
-use crate::media::tests::{counter, dir, make, proxies, proxy_file};
+use crate::media::tests::{counter, dir, make, proxies, proxy_file, clear};
 use crate::media::{ffmpeg, probe};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};
@@ -34,6 +34,7 @@ fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<Pat
         encoder: "libx264".into(),
         quality: 95,
         bitrate: None,
+        sound_bitrate: 256,
         range: None,
     };
     change(&mut s);
@@ -139,5 +140,141 @@ fn exports_never_use_proxies() {
         assert!(!px.is_empty() && px.iter().all(|v| v.abs_diff(128) < 6), "{name}");
     }
     std::fs::remove_file(proxy_file(&p.media[0])).unwrap();
+    clear(&d);
+}
+
+/// a second of moving colours, and of sound when asked for
+fn clip(d: &Path, name: &str, secs: &str, sound: bool) -> PathBuf {
+    let f = d.join(name);
+    let mut a = vec!["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30"];
+    if sound {
+        a.extend(["-f", "lavfi", "-i", "sine=r=48000"]);
+    }
+    make(&[&a[..], &["-t", secs, "-c:v", "libx264", "-pix_fmt", "yuv420p"]].concat(), &f);
+    f
+}
+fn leftovers(d: &Path) -> Vec<String> {
+    let all = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    all.filter(|n| n.contains(".part")).collect()
+}
+
+#[test]
+fn odd_sizes_rates_and_encoders() {
+    let d = dir("odd");
+    let src = clip(&d, "a.mp4", "1", false);
+    let mut p = Project { w: 641, h: 359, ..Default::default() };
+    put(&mut p, 0, &src, 0, 30, 0);
+    let ntsc = Fps { num: 24000, den: 1001 };
+    for (format, enc, w, h, fps, frames) in [
+        (Format::H264, "libx264", 641, 359, ntsc, 24),
+        (Format::Hevc, "libx265", 333, 187, ntsc, 24),
+        (Format::Av1, "libsvtav1", 1366, 767, ntsc, 24),
+        (Format::H264, "libx264", 3840, 2160, p.fps, 30),
+        (Format::Hevc, "libx265", 16, 1000, p.fps, 30),
+        (Format::Av1, "libsvtav1", 70, 65, p.fps, 30),
+        (Format::Gif, "", 101, 77, p.fps, 30),
+    ] {
+        let out = d.join(format!("{enc}{w}.{}", format.ext()));
+        let r = go(&p, &out, |s| (s.format, s.encoder, s.w, s.h, s.fps, s.quality) = (format, enc.into(), w, h, fps, 50));
+        r.unwrap_or_else(|e| panic!("{enc} {w}x{h}: {e}"));
+        let m = probe(&out).unwrap();
+        assert_eq!((m.w, m.h, m.audio), (w / 2 * 2, h / 2 * 2, false), "{enc}");
+        let n = decode(&out, &["-vf", "scale=2:2,format=gray", "-f", "rawvideo"]).len() / 4;
+        assert_eq!(n, frames, "{enc} {w}x{h}");
+        assert!(format == Format::Gif || (m.fps - fps.f64()).abs() < 0.001, "{enc}: {}", m.fps);
+    }
+    let r = go(&p, &d.join("big.mp4"), |s| s.w = 1 << 20);
+    assert!(r.unwrap_err().contains("not possible"));
     std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn sound_longer_than_the_picture() {
+    let d = dir("longer");
+    let src = clip(&d, "a.mp4", "2", true);
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    put(&mut p, 0, &src, 0, 15, 0);
+    put(&mut p, 1, &src, 0, 60, 0);
+    let out = d.join("o.mp4");
+    // the range reaches past the end
+    go(&p, &out, |s| s.range = Some((0, 500))).unwrap();
+    assert_eq!(decode(&out, &["-vf", "scale=2:2,format=gray", "-f", "rawvideo"]).len() / 4, 60);
+    let samples = decode(&out, &["-f", "s16le", "-ac", "1"]).len() / 2;
+    assert!(samples.abs_diff(96000) < 1200, "{samples}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn trouble_is_named_and_cleaned_up() {
+    let d = dir("trouble");
+    let src = clip(&d, "a.mp4", "2", true);
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    let id = put(&mut p, 0, &src, 0, 60, 0);
+    let e = go(&p, &d.join("nowhere/o.mp4"), |_| {}).unwrap_err();
+    assert!(e.contains("could not write to"), "{e}");
+    // never over the footage itself
+    let before = std::fs::read(&src).unwrap();
+    assert!(go(&p, &src, |_| {}).unwrap_err().contains("replace a.mp4"));
+    assert_eq!(std::fs::read(&src).unwrap(), before);
+    // a folder in the way stands for a file that a player keeps open
+    let taken = d.join("taken.mp4");
+    std::fs::create_dir_all(taken.join("x")).unwrap();
+    assert_eq!(go(&p, &taken, |_| {}).unwrap(), d.join("taken 2.mp4"));
+
+    // cancel in the middle: quick, nothing left, no ffmpeg running
+    p.clip_mut(id).unwrap().len = 100_000;
+    let out = d.join("cancel me.mp4");
+    let s = Settings {
+        path: out.clone(),
+        format: Format::H264,
+        w: 1920,
+        h: 1080,
+        fps: p.fps,
+        encoder: "libx264".into(),
+        quality: 50,
+        bitrate: None,
+        sound_bitrate: 256,
+        range: None,
+    };
+    let (prog, bank) = (Progress::default(), Bank::default());
+    std::thread::scope(|t| {
+        t.spawn(|| run(&p, &s, Gpu::headless().unwrap(), &bank, &prog));
+        while prog.done.load(std::sync::atomic::Ordering::Relaxed) < 5 {
+            assert!(prog.end.lock().unwrap().is_none());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        prog.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    assert_eq!(prog.end.lock().unwrap().take().unwrap(), Err(CANCELLED.into()));
+    assert!(!out.exists());
+    #[cfg(target_os = "linux")]
+    for e in std::fs::read_dir("/proc").unwrap().flatten() {
+        let c = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
+        assert!(!String::from_utf8_lossy(&c).contains("cancel me"), "ffmpeg still runs");
+    }
+
+    std::fs::remove_file(&src).unwrap();
+    assert!(go(&p, &out, |_| {}).unwrap_err().contains("a.mp4 is missing"));
+    assert_eq!(leftovers(&d), Vec::<String>::new());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn estimates_and_explanations() {
+    let s = |format, quality, bitrate| Settings {
+        path: PathBuf::new(),
+        format,
+        w: 1920,
+        h: 1080,
+        fps: Fps { num: 30, den: 1 },
+        encoder: String::new(),
+        quality,
+        bitrate,
+        sound_bitrate: 256,
+        range: None,
+    };
+    assert_eq!(estimate(&s(Format::H264, 0, Some(8000)), 300), 10_320_000);
+    assert!(estimate(&s(Format::H264, 80, None), 300) > 2 * estimate(&s(Format::H264, 40, None), 300));
+    assert!(explain("av_write: No space left on device").starts_with("The disk is full"));
+    assert_eq!(explain("Svt[info]: hello"), "ffmpeg could not write the file.");
 }

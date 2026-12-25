@@ -26,8 +26,9 @@ enum Stage {
 }
 
 struct Frames {
-    /// A handle to read from. Not mapped: the file grows while it is used, and reading a file that
-    /// somebody cut short is an error here and a crash there.
+    /// The one handle for writing and reading, locked so that nobody cleans the file away. On Windows a
+    /// lock keeps out every other handle, also our own. Not mapped: the file grows while it is used, and
+    /// reading a file that somebody cut short is an error here and a crash there.
     file: Option<File>,
     /// where each picture starts, and where the last one ends
     at: Vec<u64>,
@@ -40,8 +41,6 @@ pub struct Proxy {
     /// all of the source at its own usual frame rate
     spec: Spec,
     frames: Mutex<Frames>,
-    /// its files, until it is dropped
-    files: Mutex<Vec<PathBuf>>,
     child: Mutex<Option<Child>>,
     stop: AtomicBool,
 }
@@ -69,7 +68,6 @@ impl Proxy {
         Proxy {
             spec,
             frames: Mutex::new(Frames { file: None, at: vec![], stage: Stage::Waiting }),
-            files: Mutex::default(),
             child: Mutex::default(),
             stop: AtomicBool::new(false),
         }
@@ -84,14 +82,8 @@ impl Proxy {
         Some(format!("{:016x}.proxy", h.finish()))
     }
 
-    pub(super) fn uses(&self, file: &Path) {
-        IN_USE.lock().unwrap().get_or_insert_default().insert(file.to_path_buf());
-        self.files.lock().unwrap().push(file.to_path_buf());
-    }
-
     /// take a finished file from an earlier time
     pub(super) fn load(&self, file: &Path) -> Option<()> {
-        self.uses(file);
         // writing is only for the date
         let mut f = File::options().read(true).write(true).open(file).ok()?;
         let len = f.metadata().ok()?.len();
@@ -109,6 +101,7 @@ impl Proxy {
         }
         // the cache drops what was not used for the longest time
         let _ = f.set_modified(SystemTime::now());
+        let _ = f.try_lock_shared();
         *self.frames.lock().unwrap() = Frames { file: Some(f), at, stage: Stage::Done };
         Some(())
     }
@@ -116,7 +109,6 @@ impl Proxy {
     /// Run ffmpeg over the whole source. The frames can be used as soon as they are written.
     pub(super) fn make(&self, file: &Path, max: u64, playing: &AtomicBool) {
         let part = file.with_extension(format!("{}.part", std::process::id()));
-        self.uses(&part);
         let name = self.name();
         let mut done = false;
         // graphics cards refuse some files halfway, then the processor starts over
@@ -140,8 +132,10 @@ impl Proxy {
 
     /// Err when the disk or its limit is full, false when ffmpeg was not happy
     fn pass(&self, part: &Path, hwaccel: bool, max: u64, playing: &AtomicBool) -> std::io::Result<bool> {
-        let mut out = File::create(part)?;
-        *self.frames.lock().unwrap() = Frames { file: Some(File::open(part)?), at: vec![0], stage: Stage::Making };
+        self.frames.lock().unwrap().file = None; // of the first try
+        let out = File::options().read(true).write(true).create(true).truncate(true).open(part)?;
+        let _ = out.try_lock();
+        *self.frames.lock().unwrap() = Frames { file: Some(out), at: vec![0], stage: Stage::Making };
         let threads = (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).max(1).to_string();
         let mut c = ffmpeg();
         c.args(["-threads", &threads]);
@@ -162,15 +156,15 @@ impl Proxy {
             if !jpeg.ends_with(&[0xFF, 0xD9]) {
                 continue;
             }
-            end += jpeg.len() as u64;
-            if end > max {
+            if end + jpeg.len() as u64 > max {
                 break Err(std::io::ErrorKind::StorageFull.into());
             }
-            if let Err(e) = out.write_all(&jpeg) {
+            if let Err(e) = self.append(end, &jpeg) {
                 break Err(e);
             }
-            jpeg.clear();
+            end += jpeg.len() as u64;
             self.frames.lock().unwrap().at.push(end);
+            jpeg.clear();
             if playing.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(15)); // a full pipe slows ffmpeg down
             }
@@ -183,17 +177,26 @@ impl Proxy {
         r.map(|_| status.success() && end > 0)
     }
 
+    fn append(&self, end: u64, data: &[u8]) -> std::io::Result<()> {
+        let mut f = self.frames.lock().unwrap();
+        let file = f.file.as_mut().ok_or(std::io::ErrorKind::NotFound)?; // given up meanwhile
+        file.seek(SeekFrom::Start(end))?;
+        file.write_all(data)
+    }
+
     fn finish(&self, part: &Path, file: &Path) -> std::io::Result<()> {
         let mut at = self.frames.lock().unwrap().at.clone();
-        at.pop();
-        if at.is_empty() {
-            return Err(std::io::ErrorKind::InvalidData.into());
-        }
+        let end = at.pop().filter(|_| !at.is_empty()).ok_or(std::io::ErrorKind::InvalidData)?;
         at.extend([at.len() as u64, MAGIC]);
-        File::options().append(true).open(part)?.write_all(bytemuck::cast_slice(&at))?;
+        self.append(end, bytemuck::cast_slice(&at))?;
         std::fs::rename(part, file)?;
-        self.uses(file);
-        self.frames.lock().unwrap().stage = Stage::Done;
+        let mut f = self.frames.lock().unwrap();
+        if let Some(file) = &f.file {
+            // from here on another window may read it too
+            let _ = file.unlock();
+            let _ = file.try_lock_shared();
+            f.stage = Stage::Done;
+        }
         Ok(())
     }
 
@@ -242,8 +245,9 @@ impl Proxy {
         if frame.is_none() {
             self.cancel();
             self.fail();
-            if let Some(f) = self.files.lock().unwrap().last() {
-                let _ = std::fs::remove_file(f);
+            // one that is still being made is taken away by `make`
+            if let Some(name) = self.name() {
+                let _ = std::fs::remove_file(cache_dir().join(name));
             }
         }
         frame
@@ -251,16 +255,6 @@ impl Proxy {
 
     fn stage(&self) -> Stage {
         self.frames.lock().unwrap().stage
-    }
-}
-
-impl Drop for Proxy {
-    fn drop(&mut self) {
-        if let Some(used) = IN_USE.lock().unwrap().as_mut() {
-            for f in self.files.lock().unwrap().iter() {
-                used.remove(f);
-            }
-        }
     }
 }
 

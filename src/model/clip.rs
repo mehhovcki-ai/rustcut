@@ -8,6 +8,15 @@ pub enum Kind {
     Text(TextStyle),
 }
 
+/// which channel of the sound is heard, a single one comes out of both speakers
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Channel {
+    #[default]
+    Both,
+    Left,
+    Right,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Clip {
     pub id: Id,
@@ -27,6 +36,11 @@ pub struct Clip {
     pub trans: Option<Trans>,
     pub group: Option<Id>,
     pub params: BTreeMap<Param, Anim>,
+    /// which sound track of the file is heard, counted from 0
+    #[serde(default)]
+    pub sound: u8,
+    #[serde(default)]
+    pub side: Channel,
     #[serde(default)]
     pub anim_in: Option<Motion>,
     #[serde(default)]
@@ -54,6 +68,8 @@ impl Clip {
             trans: None,
             group: None,
             params: BTreeMap::new(),
+            sound: 0,
+            side: Channel::Both,
             anim_in: None,
             anim_out: None,
             anim_loop: None,

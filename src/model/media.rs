@@ -19,9 +19,18 @@ pub struct Media {
     /// matrix the file was made with, in ffmpeg's words
     pub matrix: String,
     pub vcodec: String,
+    /// the sound tracks in the file, a recording can have game, microphone and chat apart
+    #[serde(default)]
+    pub sounds: Vec<Sound>,
     /// good parts the user kept, to find them again
     #[serde(default)]
     pub parts: Vec<Part>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Sound {
+    pub name: String,
+    pub channels: u8,
 }
 
 /// a named piece of a file, in seconds

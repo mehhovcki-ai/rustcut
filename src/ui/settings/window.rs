@@ -1,0 +1,347 @@
+use super::{UseProxies, config_dir, presets};
+use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
+use crate::ui::{Action, Editor, Settings, export, keys, theme};
+use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, atomic::AtomicBool};
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Section {
+    #[default]
+    General,
+    Playback,
+    Storage,
+    Shortcuts,
+}
+
+#[derive(Default)]
+pub struct View {
+    section: Section,
+    was_open: bool,
+    /// as they are in the file
+    saved: Option<Settings>,
+    search: String,
+    recording: Option<Action>,
+    /// this action wants a key that another one has
+    conflict: Option<(Action, String, Action)>,
+    cache: Arc<AtomicU64>,
+    busy: Arc<AtomicBool>,
+}
+
+/// The settings window, open while `ed.show_settings` is set.
+pub fn show(ed: &mut Editor, ctx: &egui::Context) {
+    let mut v = std::mem::take(&mut ed.settings_view);
+    let mut open = ed.show_settings;
+    if open && !v.was_open {
+        v.saved = Some(ed.settings.clone());
+        measure(&v, ctx, None);
+    }
+    if open {
+        let center = ctx.content_rect().center();
+        let win = egui::Window::new("Settings").open(&mut open).collapsible(false).resizable(false);
+        win.pivot(egui::Align2::CENTER_CENTER).default_pos(center).show(ctx, |ui| {
+            ui.set_width(720.0);
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(140.0);
+                    ui.add(TextEdit::singleline(&mut v.search).hint_text("Search").desired_width(132.0));
+                    ui.add_space(6.0);
+                    for (s, name) in [
+                        (Section::General, "General"),
+                        (Section::Playback, "Playback"),
+                        (Section::Storage, "Storage"),
+                        (Section::Shortcuts, "Shortcuts"),
+                    ] {
+                        let b = egui::Button::selectable(v.section == s && v.search.is_empty(), name).min_size(vec2(140.0, 28.0));
+                        if ui.add(b).clicked() {
+                            v.section = s;
+                            v.search.clear();
+                        }
+                    }
+                });
+                ui.separator();
+                ui.vertical(|ui| {
+                    ui.set_min_height(430.0);
+                    ui.set_width(550.0);
+                    let words = v.search.trim().to_lowercase();
+                    if !words.is_empty() {
+                        // everything that fits, wherever it is
+                        general(ed, &words, ui);
+                        playback(ed, &words, ui);
+                        storage(ed, &v, &words, ui);
+                        shortcuts(ed, &mut v, &words, ui);
+                        return;
+                    }
+                    match v.section {
+                        Section::General => general(ed, "", ui),
+                        Section::Playback => playback(ed, "", ui),
+                        Section::Storage => storage(ed, &v, "", ui),
+                        Section::Shortcuts => shortcuts(ed, &mut v, "", ui),
+                    }
+                });
+            });
+        });
+        ed.show_settings = open;
+    }
+    if !open {
+        v.recording = None;
+        v.conflict = None;
+    }
+    keys::RECORDING.store(v.recording.is_some(), Ordering::Relaxed);
+    // at once, but not with every step of a drag
+    let changed = v.saved.as_ref().is_some_and(|s| *s != ed.settings);
+    if changed && (!open || !ctx.input(|i| i.pointer.any_down())) {
+        let less = v.saved.as_ref().is_some_and(|s| s.cache_gb != ed.settings.cache_gb);
+        HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
+        ctx.set_zoom_factor(ed.settings.ui_scale);
+        if let Err(e) = ed.settings.save() {
+            ed.complain(e);
+        }
+        if less {
+            measure(&v, ctx, Some(ed.settings.cache_gb << 30));
+        }
+        v.saved = Some(ed.settings.clone());
+    }
+    v.was_open = open;
+    ed.settings_view = v;
+}
+
+/// count the cache in the background, and clean it down to `max` before
+fn measure(v: &View, ctx: &egui::Context, max: Option<u64>) {
+    let (size, busy, ctx) = (v.cache.clone(), v.busy.clone(), ctx.clone());
+    busy.store(true, Ordering::Relaxed);
+    std::thread::spawn(move || {
+        if let Some(m) = max {
+            clean_cache(m);
+        }
+        size.store(cache_size(), Ordering::Relaxed);
+        busy.store(false, Ordering::Relaxed);
+        ctx.request_repaint();
+    });
+}
+
+/// One setting, left out when it does not fit the search
+fn row(ui: &mut Ui, words: &str, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    if !name.to_lowercase().contains(words) && !about.to_lowercase().contains(words) {
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        ui.vertical(|ui| {
+            ui.set_width(370.0);
+            ui.label(name);
+            ui.label(RichText::new(about).color(theme::DIM));
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), add);
+    });
+    ui.add_space(8.0);
+}
+
+fn pick<T: PartialEq + Copy>(ui: &mut Ui, id: &str, value: &mut T, all: &[(T, &str)]) {
+    let name = all.iter().find(|a| a.0 == *value).map_or("Own value", |a| a.1);
+    egui::ComboBox::from_id_salt(id).selected_text(name).width(150.0).show_ui(ui, |ui| {
+        for (v, name) in all {
+            ui.selectable_value(value, *v, *name);
+        }
+    });
+}
+
+fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
+    let s = &mut ed.settings;
+    row(ui, words, "Size of texts and buttons", "Larger is easier to read, smaller leaves more room for the timeline", |ui| {
+        let all = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+        let names = all.map(|x| format!("{:.0}%", x * 100.0));
+        let all: Vec<(f32, &str)> = all.into_iter().zip(names.iter().map(|n| n.as_str())).collect();
+        pick(ui, "scale", &mut s.ui_scale, &all);
+    });
+    row(
+        ui,
+        words,
+        "Save at least every",
+        "Projects save themselves right after a change. This counts while one goes on, like a long drag",
+        |ui| {
+            ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
+        },
+    );
+    row(ui, words, "Steps to undo", "More steps need more memory", |ui| {
+        ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
+    });
+    row(ui, words, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
+        if ui.button("Show folder").clicked() {
+            let dir = config_dir().join("backups");
+            let _ = std::fs::create_dir_all(&dir);
+            export::open_with_system(&dir);
+        }
+    });
+}
+
+fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
+    let s = &mut ed.settings;
+    row(ui, words, "Preview quality", "Lower plays more smoothly on a slow PC. The exported video is not affected", |ui| {
+        let all = [(360, "360p, fastest"), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "2160p, sharpest")];
+        pick(ui, "preview", &mut s.preview_height, &all);
+    });
+    row(ui, words, "Proxies", "Small copies of your videos, so moving through them is instant. Exports never use them", |ui| {
+        let all = [(UseProxies::Auto, "Automatic"), (UseProxies::Always, "Always play them"), (UseProxies::Never, "Off")];
+        pick(ui, "proxies", &mut s.proxies, &all);
+    });
+    row(
+        ui,
+        words,
+        "Use the graphics card to read videos",
+        "Faster. Switch it off when the picture flickers or shows wrong colours",
+        |ui| {
+            ui.checkbox(&mut s.hwaccel, "");
+        },
+    );
+}
+
+fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
+    if words.is_empty() {
+        let about = "rustcut keeps the sound of your files and small copies of your videos ready. It makes them again when they are needed.";
+        ui.label(RichText::new(about).color(theme::DIM));
+        ui.add_space(8.0);
+    }
+    let busy = v.busy.load(Ordering::Relaxed);
+    let size = export::size_name(v.cache.load(Ordering::Relaxed));
+    row(ui, words, "Space used now", "Files of the open project are never deleted", |ui| {
+        if ui.add_enabled(!busy, egui::Button::new("Clear")).clicked() {
+            measure(v, &ed.ctx, Some(0));
+        }
+        ui.label(if busy { "counting".into() } else { size });
+    });
+    row(ui, words, "Use at most", "What was not used for longest is deleted first", |ui| {
+        ui.add(DragValue::new(&mut ed.settings.cache_gb).range(1..=2000).suffix(" GB"));
+    });
+    row(ui, words, "Folder", &cache_dir().display().to_string(), |ui| {
+        if ui.button("Show folder").clicked() {
+            export::open_with_system(&cache_dir());
+        }
+    });
+}
+
+fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
+    let keys = &mut ed.settings.keys;
+    let fits = |a: Action, keys: &std::collections::BTreeMap<Action, String>| {
+        a.info().0.to_lowercase().contains(words) || keys::pretty(keys::bound(keys, a)).to_lowercase().contains(words)
+    };
+    if words.is_empty() {
+        ui.horizontal(|ui| {
+            ui.label("Same keys as in");
+            let all = presets::all();
+            let now = all.iter().find(|p| p.1 == *keys).map_or("My own", |p| p.0);
+            egui::ComboBox::from_id_salt("preset").selected_text(now).width(130.0).show_ui(ui, |ui| {
+                for (name, map) in &all {
+                    if ui.selectable_label(now == *name, *name).clicked() {
+                        *keys = map.clone();
+                        v.conflict = None;
+                    }
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(12.0);
+                if ui.add_enabled(!keys.is_empty(), egui::Button::new("Reset all")).clicked() {
+                    keys.clear();
+                    v.conflict = None;
+                }
+            });
+        });
+    } else if !Action::ALL.iter().any(|&a| fits(a, keys)) {
+        return;
+    } else {
+        ui.label(RichText::new("Shortcuts").color(theme::DIM));
+    }
+    ui.add_space(4.0);
+
+    if let Some(a) = v.recording {
+        let (typed, click) = ui.input(|i| {
+            let k = i.events.iter().find_map(|e| keys::typed(e, i.modifiers));
+            (k, i.pointer.any_pressed())
+        });
+        match typed {
+            // Escape gets out, except where Escape is the key to set
+            Some((Modifiers::NONE, Key::Escape)) if a != Action::Deselect => v.recording = None,
+            Some((m, k)) => {
+                let k = keys::write(m, k);
+                match presets::user_of(keys, &k, a) {
+                    Some(other) => v.conflict = Some((a, k, other)),
+                    None => presets::bind(keys, a, &k),
+                }
+                v.recording = None;
+            }
+            None if click => v.recording = None,
+            None => {}
+        }
+    }
+
+    egui::ScrollArea::vertical().max_height(390.0).auto_shrink(false).show(ui, |ui| {
+        for &a in Action::ALL {
+            let key = keys::bound(keys, a).to_string();
+            let shown = keys::pretty(&key);
+            if !fits(a, keys) {
+                continue;
+            }
+            let line = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 26.0));
+            let near = ui.rect_contains_pointer(line);
+            ui.horizontal(|ui| {
+                ui.set_min_height(26.0);
+                ui.label(a.info().0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    let own = keys.contains_key(&a);
+                    let hint = format!("Back to {}", keys::pretty(a.info().1));
+                    ui.scope(|ui| {
+                        if !own {
+                            ui.set_invisible();
+                        }
+                        if ui.add(egui::Button::new("Reset").small()).on_hover_text(hint).clicked() {
+                            match presets::user_of(keys, a.info().1, a) {
+                                Some(other) => v.conflict = Some((a, a.info().1.into(), other)),
+                                None => presets::bind(keys, a, a.info().1),
+                            }
+                        }
+                    });
+                    ui.scope(|ui| {
+                        if key.is_empty() || !near {
+                            ui.set_invisible();
+                        }
+                        if ui.add(egui::Button::new("Remove").small()).on_hover_text("Leave this action without a key").clicked() {
+                            keys.insert(a, String::new());
+                            v.conflict = None;
+                        }
+                    });
+                    let text = if v.recording == Some(a) {
+                        let held = keys::held(ui.input(|i| i.modifiers));
+                        RichText::new(if held.is_empty() { "Press a key".into() } else { held }).color(theme::KEY)
+                    } else if key.is_empty() {
+                        RichText::new("no key").color(theme::DIM)
+                    } else {
+                        RichText::new(shown)
+                    };
+                    let b = ui.add(egui::Button::new(text).min_size(vec2(130.0, 24.0))).on_hover_text("Click, then press the new key");
+                    if b.clicked() {
+                        v.recording = Some(a);
+                        v.conflict = None;
+                        // a focused button would react to the space bar
+                        ui.memory_mut(|m| m.surrender_focus(b.id));
+                    }
+                });
+            });
+            if let Some((who, k, other)) = v.conflict.clone().filter(|c| c.0 == a) {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("{} is used by \"{}\".", keys::pretty(&k), other.info().0)).color(theme::KEY));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(12.0);
+                        if ui.button("Leave it").clicked() {
+                            v.conflict = None;
+                        }
+                        if ui.button("Use it here").on_hover_text("The other action is left without a key").clicked() {
+                            presets::bind(keys, who, &k);
+                            v.conflict = None;
+                        }
+                    });
+                });
+            }
+        }
+    });
+}

@@ -48,6 +48,10 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     }
     ui.separator();
     item(ed, ui, Action::DetachAudio, media && kind == TrackKind::Video && !c.muted);
+    let m = ed.p.media_of(&c).filter(|m| m.audio && !c.muted && !c.freeze && c.side == Channel::Both);
+    let (sounds, wide) = m.map_or((0, false), |m| (m.sounds.len(), m.sounds.get(c.sound as usize).is_none_or(|s| s.channels > 1)));
+    item(ed, ui, Action::SeparateSounds, sounds > 1);
+    item(ed, ui, Action::SeparateSides, wide && sounds > 0);
     item(ed, ui, Action::Group, ed.sel.len() > 1);
     item(ed, ui, Action::Ungroup, c.group.is_some());
     ui.separator();

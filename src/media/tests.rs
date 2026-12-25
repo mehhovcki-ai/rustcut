@@ -92,6 +92,18 @@ fn frames_are_exact() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// the number of the picture that comes in the end
+fn until_end(pool: &mut Pool, s: &Spec, k: i64) -> i64 {
+    let start = std::time::Instant::now();
+    loop {
+        if let (Some(f), true) = pool.get(1, s, k, false) {
+            return number(&f);
+        }
+        assert!(start.elapsed().as_secs() < 20, "frame {k} never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
 #[test]
 fn scrubbing_never_mistakes_a_frame() {
     let d = dir("scrub");
@@ -122,6 +134,9 @@ fn scrubbing_never_mistakes_a_frame() {
     // one step back brings the frames before it along, and shows none of them on the way
     assert!(until(&mut pool, 79).iter().all(|n| [80, 79].contains(n)));
     assert_eq!(until(&mut pool, 66), [66]);
+    // behind the end of the file its last frame stays
+    let last = until_end(&mut pool, &s, 160);
+    assert_eq!(last, 99);
     // what was seen is kept, and counted once
     until(&mut pool, 66);
     assert_eq!(pool.bytes, pool.recent.values().map(|f| f.data.len()).sum::<usize>());
@@ -177,6 +192,21 @@ fn wait_for(p: &Proxies, media: &[Media]) {
         assert!(start.elapsed().as_secs() < 60, "the proxies never got ready");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    // the thread that made them lets go a moment later, and Windows locks the files until then
+    while p.0.list.lock().unwrap().values().any(|p| std::sync::Arc::strong_count(p) > 1) {
+        assert!(start.elapsed().as_secs() < 60);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+/// Windows does not delete what a dying ffmpeg still has open
+pub fn clear(d: &Path) {
+    for _ in 0..500 {
+        if std::fs::remove_dir_all(d).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("{} can not be deleted", d.display());
 }
 pub fn proxy_file(m: &Media) -> PathBuf {
     cache_dir().join(Proxy::new(m).name().unwrap())
@@ -251,7 +281,7 @@ fn proxies_show_the_same_frames() {
     let no = [Media { still: true, ..m.clone() }, Media { alpha: true, ..m.clone() }, Media { video: false, ..m.clone() }];
     let none = Proxies::default();
     assert!(!none.keep(&no, u64::MAX) && none.0.list.lock().unwrap().is_empty());
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -325,7 +355,7 @@ fn scrubbing_shows_the_proxy_and_waits_for_the_mouse() {
     assert!(pool.enough(&s) && until(&mut pool, 5).rgba);
 
     std::fs::remove_file(proxy_file(&m)).unwrap();
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -380,7 +410,8 @@ nap();
 
     // the source is cut short or goes away meanwhile, and it is not tried over and over
     let file = proxy_file(&m);
-    for gone in [false, true] {
+    // Windows does not let anybody delete a file that is being read
+    for gone in [false, true].into_iter().filter(|gone| !(*gone && cfg!(windows))) {
         let small = Proxies::default();
         small.slow_down(true);
         while small.progress(&m.path).is_none_or(|p| p < 0.2) {
@@ -396,7 +427,7 @@ nap();
         assert!(small.find(&s, 0).is_none() && !file.exists());
         assert!(!small.keep(media, u64::MAX));
     }
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -431,6 +462,22 @@ fn broken_proxies_are_given_up() {
         assert!(p.load(&bad).is_none() && p.index(0.0).is_none());
     }
 
+    // cleaning the cache leaves one that is open
+    let (d2, open) = (dir("proxyopen"), Proxy::new(&m));
+    let file = d2.join("a.proxy");
+    std::fs::write(&file, &good).unwrap();
+    assert!(open.load(&file).is_some());
+    clean(&d2, 0);
+    assert!(open.picture(50).is_some_and(|f| small_number(&f) == 50) && file.exists());
+    drop(open);
+    // another test that starts a process right now holds a copy of the lock for a moment
+    for _ in 0..400 {
+        clean(&d2, 0);
+        std::thread::sleep(std::time::Duration::from_millis(5 * file.exists() as u64));
+    }
+    assert!(!file.exists());
+    std::fs::remove_dir_all(d2).unwrap();
+
     // the list is fine and a picture is not: that one brings the pictures of ffmpeg back
     let at = u64::from_le_bytes(good[n - 16 - 800 + 40 * 8..][..8].try_into().unwrap()) as usize;
     std::fs::write(proxy_file(&m), with(at, 0)).unwrap();
@@ -444,41 +491,12 @@ fn broken_proxies_are_given_up() {
     }
     assert!(small.find(&s, 3).is_none() && !proxy_file(&m).exists());
 
-    // cut short while it is open
-    let small = proxies(std::slice::from_ref(&m));
-    File::options().write(true).open(proxy_file(&m)).unwrap().set_len(3000).unwrap();
-    let (p, i) = small.find(&s, 90).unwrap();
-    assert!(p.picture(i).is_none() && small.find(&s, 0).is_none());
-    std::fs::remove_dir_all(d).unwrap();
-}
-
-#[test]
-fn the_cache_keeps_what_is_in_use() {
-    let d = dir("cache");
-    let hour = std::time::Duration::from_secs(3600);
-    let put = |name: &str, hours: u32| {
-        let f = File::create(d.join(name)).unwrap();
-        f.set_len(1000).unwrap();
-        f.set_modified(std::time::SystemTime::now() - hour * hours).unwrap();
-    };
-    for (name, hours) in [("a.pcm", 9), ("b.proxy", 8), ("c.proxy", 7), ("d.proxy", 6), ("e.1.part", 30), ("f.2.part", 0), ("g.txt", 99)] {
-        put(name, hours);
+    // cut short while it is open, which the lock keeps from happening on Windows
+    if cfg!(not(windows)) {
+        let small = proxies(std::slice::from_ref(&m));
+        File::options().write(true).open(proxy_file(&m)).unwrap().set_len(3000).unwrap();
+        let (p, i) = small.find(&s, 90).unwrap();
+        assert!(p.picture(i).is_none() && small.find(&s, 0).is_none());
     }
-    let open = Proxy::new(&Media { w: 64, h: 64, fps: 30.0, ..Default::default() });
-    open.uses(&d.join("b.proxy"));
-    let there = || {
-        let mut l: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-        l.sort();
-        l
-    };
-    clean(&d, 1 << 20);
-    assert_eq!(there(), ["a.pcm", "b.proxy", "c.proxy", "d.proxy", "f.2.part", "g.txt"]);
-    clean(&d, 3000);
-    assert_eq!(there(), ["b.proxy", "d.proxy", "f.2.part", "g.txt"]);
-    clean(&d, 0);
-    assert_eq!(there(), ["b.proxy", "f.2.part", "g.txt"]);
-    drop(open);
-    clean(&d, 0);
-    assert_eq!(there(), ["f.2.part", "g.txt"]);
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }

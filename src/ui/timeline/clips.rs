@@ -73,9 +73,9 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             }
         }
         if let Some(m) = sound.filter(|_| body.height() > 4.0) {
-            match ed.bank.get(m, c.speed) {
+            match ed.bank.get(m, c.sound, c.speed) {
                 Some(pcm) => wave(l, paint, c, &pcm, body, ed.p.fps),
-                None if ed.bank.error(m, c.speed).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
+                None if ed.bank.error(m, c.sound, c.speed).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
                 None => {}
             }
         }
@@ -157,6 +157,16 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
         Kind::Text(t) => t.text.lines().next().unwrap_or("").to_string(),
         Kind::Media(_) => ed.p.media_of(c).map_or("?".into(), |m| m.name.clone()),
     };
+    // separated parts of one sound would all have the same name
+    let sound = ed.p.media_of(c).filter(|m| m.sounds.len() > 1).and_then(|m| m.sounds.get(c.sound as usize));
+    if let Some(sound) = sound.filter(|_| !c.muted) {
+        s = format!("{}  {s}", sound.name);
+    }
+    match c.side {
+        Channel::Both => {}
+        Channel::Left => s.insert_str(0, "Left  "),
+        Channel::Right => s.insert_str(0, "Right  "),
+    }
     if gone {
         s.insert_str(0, "Missing: ");
     }

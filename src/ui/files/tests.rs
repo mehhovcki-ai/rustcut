@@ -1,0 +1,92 @@
+use super::drafts::*;
+use super::saver::Saver;
+use crate::media::tests::dir;
+use crate::model::Project;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+fn work(path: Option<&Path>, w: u32) -> Work {
+    Work { path: path.map(Into::into), project: Arc::new(Project { w, ..Default::default() }) }
+}
+/// a process that another test is just starting holds copies of our locks for a moment
+fn soon<T>(f: impl Fn() -> Option<T>) -> T {
+    (0..100).find_map(|_| f().or_else(|| (std::thread::sleep(Duration::from_millis(20)), None).1)).unwrap()
+}
+fn files(d: &Path) -> usize {
+    std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().extension().is_none_or(|x| x != "lock")).count()
+}
+
+#[test]
+fn drafts_belong_to_one_window() {
+    let d = dir("drafts");
+    let (a, b) = (Slot::new(&d).unwrap(), Slot::new(&d).unwrap());
+    a.write(&work(None, 100)).unwrap();
+    b.write(&work(None, 200)).unwrap();
+    assert_eq!(lost(&d).len(), 0, "both windows are still there");
+    drop(a); // what the system does with the lock of a killed process
+    let l = soon(|| Some(lost(&d)).filter(|l| !l.is_empty()));
+    assert_eq!((l.len(), l[0].work.project.w), (1, 100));
+    assert_eq!(lost(&d).len(), 0, "another window offers it already");
+    l.into_iter().for_each(|l| l.slot.remove());
+    drop(b);
+    assert_eq!(soon(|| lost(&d).pop()).work.project.w, 200);
+    let p = d.join("p.rustcut");
+    let one = claim(&d, &p).unwrap();
+    assert!(claim(&d, &p).is_none());
+    drop(one);
+    soon(|| claim(&d, &p));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn projects_save_themselves() {
+    let d = dir("saver");
+    let file = d.join("p.rustcut");
+    let s = Saver::new(d.clone(), || ());
+    let most = Duration::from_secs(20);
+    // no name yet: a draft, gone once the project has a file
+    s.keep(work(None, 100), most);
+    s.flush();
+    assert_eq!(files(&d.join("autosave")), 1);
+    s.keep(work(Some(&file), 101), most);
+    s.flush();
+    assert_eq!((files(&d.join("autosave")), Project::load(&file).unwrap().w), (0, 101));
+    // changes that keep coming do not put the write off for ever
+    for w in 0..15 {
+        s.keep(work(Some(&file), 200 + w), Duration::from_millis(700));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(Project::load(&file).unwrap().w >= 200);
+    // the file can not be written: say so, and keep a draft
+    let gone = d.join("gone/p.rustcut");
+    s.written.try_iter().count();
+    s.keep(work(Some(&gone), 300), most);
+    s.flush();
+    assert!(s.written.try_recv().unwrap().1.is_err());
+    assert_eq!(files(&d.join("autosave")), 1);
+    s.forget();
+    s.flush();
+    assert_eq!(files(&d.join("autosave")), 0);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn ten_backups_per_project() {
+    let d = dir("backups");
+    std::fs::create_dir_all(d.join("other")).unwrap();
+    let (a, b) = (d.join("p.rustcut"), d.join("other/p.rustcut"));
+    std::fs::write(&b, "b").unwrap();
+    backup(&d.join("b"), &b);
+    for i in 0..14 {
+        std::fs::write(&a, format!("{i}")).unwrap();
+        backup(&d.join("b"), &a);
+        backup(&d.join("b"), &a); // nothing new, no second copy
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let mut all: Vec<String> =
+        std::fs::read_dir(d.join("b/p")).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    all.sort();
+    assert_eq!(all, ["10", "11", "12", "13", "4", "5", "6", "7", "8", "9", "b"]);
+    std::fs::remove_dir_all(d).unwrap();
+}

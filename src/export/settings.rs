@@ -17,6 +17,8 @@ pub struct Settings {
     pub quality: u32,
     /// kbit/s, used instead of quality when set
     pub bitrate: Option<u32>,
+    /// kbit/s of the sound next to a picture and in mp3
+    pub sound_bitrate: u32,
     /// frames of the project, end not included
     pub range: Option<(i64, i64)>,
 }
@@ -27,6 +29,8 @@ pub struct Progress {
     pub total: AtomicI64,
     pub stop: AtomicBool,
     pub encoder: Mutex<String>,
+    /// what it is doing while no pictures are written
+    pub stage: Mutex<&'static str>,
     /// the finished file, or what went wrong
     pub end: Mutex<Option<Result<PathBuf, String>>>,
 }

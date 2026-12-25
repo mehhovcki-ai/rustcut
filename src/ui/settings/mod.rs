@@ -1,0 +1,150 @@
+mod presets;
+#[cfg(test)]
+mod tests;
+mod window;
+
+pub use window::{View, show};
+
+use crate::model::replace_file;
+use crate::ui::{Action, export, keys};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// When normal playback shows the small copies. Scrubbing always does, unless there are none.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum UseProxies {
+    /// where the real pictures come too late
+    #[default]
+    Auto,
+    Always,
+    /// do not even make them
+    Never,
+}
+
+/// What the user chose for the whole program. Every field needs a default, so older files keep loading.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// only the shortcuts that differ from the defaults
+    #[serde(deserialize_with = "known_keys")]
+    pub keys: BTreeMap<Action, String>,
+    /// a crash costs at most this much work
+    pub autosave_secs: u64,
+    pub hwaccel: bool,
+    /// lines of the preview picture, lower is faster
+    pub preview_height: u32,
+    pub proxies: UseProxies,
+    pub cache_gb: u64,
+    pub undo_steps: usize,
+    pub ui_scale: f32,
+    pub recent: Vec<PathBuf>,
+    /// what the last export used
+    pub export: export::Choice,
+    pub export_presets: BTreeMap<String, export::Choice>,
+    /// written by a newer rustcut, kept for it
+    #[serde(flatten)]
+    other: Map<String, Value>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            keys: BTreeMap::new(),
+            autosave_secs: 5,
+            hwaccel: true,
+            preview_height: 720,
+            proxies: UseProxies::Auto,
+            cache_gb: 20,
+            undo_steps: 200,
+            ui_scale: 1.0,
+            recent: vec![],
+            export: Default::default(),
+            export_presets: BTreeMap::new(),
+            other: Map::new(),
+        }
+    }
+}
+
+pub fn config_dir() -> PathBuf {
+    let base = if cfg!(windows) { std::env::var_os("APPDATA") } else { std::env::var_os("XDG_CONFIG_HOME") };
+    let base = base.map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
+    let dir = base.unwrap_or_else(std::env::temp_dir).join("rustcut");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+impl Settings {
+    pub fn load() -> Settings {
+        let file = config_dir().join("settings.json");
+        let Ok(bytes) = std::fs::read(&file) else { return Settings::default() };
+        let (s, whole) = read(&String::from_utf8_lossy(&bytes));
+        if !whole {
+            let _ = std::fs::write(config_dir().join("settings.broken.json"), bytes);
+        }
+        s
+    }
+    // ponytail: with two windows open the last one to save wins, merge field by field if that ever bites
+    pub fn save(&self) -> Result<(), String> {
+        let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        replace_file(&config_dir().join("settings.json"), &text).map_err(|e| format!("could not save the settings: {e}"))
+    }
+}
+
+/// Take every field that makes sense and the default for the others. False when something was dropped.
+fn read(text: &str) -> (Settings, bool) {
+    let file = serde_json::from_str::<Map<String, Value>>(text);
+    let mut whole = file.is_ok();
+    let Ok(Value::Object(mut good)) = serde_json::to_value(Settings::default()) else { return Default::default() };
+    for (k, v) in file.unwrap_or_else(|_| lines(text, &good)) {
+        let old = good.insert(k.clone(), v);
+        if serde_json::from_value::<Settings>(Value::Object(good.clone())).is_err() {
+            whole = false;
+            match old {
+                Some(o) => good.insert(k, o),
+                None => good.remove(&k),
+            };
+        }
+    }
+    let mut s: Settings = serde_json::from_value(Value::Object(good)).unwrap_or_default();
+    s.autosave_secs = s.autosave_secs.clamp(1, 600);
+    s.preview_height = s.preview_height.clamp(144, 4320);
+    s.cache_gb = s.cache_gb.clamp(1, 2000);
+    s.undo_steps = s.undo_steps.clamp(10, 10_000);
+    s.ui_scale = s.ui_scale.clamp(0.5, 3.0);
+    (s, whole)
+}
+
+/// The file is cut off or has a typo. We write one value per line, so read it line by line.
+fn lines(text: &str, known: &Map<String, Value>) -> Map<String, Value> {
+    let (mut out, mut keys) = (Map::new(), Map::new());
+    for l in text.lines() {
+        let l = l.trim().trim_matches(',');
+        for (k, v) in serde_json::from_str::<Map<String, Value>>(&format!("{{{l}}}")).unwrap_or_default() {
+            if serde_json::from_value::<Action>(Value::String(k.clone())).is_ok() {
+                keys.insert(k, v);
+            } else if known.contains_key(&k) {
+                out.insert(k, v);
+            }
+        }
+    }
+    if !keys.is_empty() {
+        out.insert("keys".into(), Value::Object(keys));
+    }
+    out
+}
+
+/// one unknown action or key must not cost all the others
+fn known_keys<'d, D: Deserializer<'d>>(d: D) -> Result<BTreeMap<Action, String>, D::Error> {
+    let all = Map::<String, Value>::deserialize(d)?;
+    Ok(all
+        .into_iter()
+        .filter_map(|(a, k)| {
+            let k = k.as_str()?.to_string();
+            let a = serde_json::from_value(Value::String(a)).ok()?;
+            let k = if k.is_empty() { k } else { keys::parse(&k).map(|s| keys::write(s.modifiers, s.logical_key))? };
+            Some((a, k))
+        })
+        .collect())
+}

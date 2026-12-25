@@ -207,6 +207,7 @@ impl Pool {
         while s.ended && s.next == s.first && s.first > 0 && w.spec.reverse.is_none() && s.first > w.k - 7 * half {
             let back = (s.first - half).max(0);
             s = self.open(&w.spec, back, back);
+            s.tail = true;
             (frame, right) = s.get(w.k, wait, |_, _| {});
         }
         self.streams.insert(clip, s);

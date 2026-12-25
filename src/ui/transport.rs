@@ -154,7 +154,9 @@ fn qualities(ed: &mut Editor, ui: &mut Ui) {
     for (q, name) in [(1080, "1080p, sharpest"), (720, "720p"), (540, "540p"), (360, "360p, smoothest")] {
         if ui.selectable_label(ed.settings.preview_height == q, name).clicked() {
             ed.settings.preview_height = q;
-            ed.settings.save();
+            if let Err(e) = ed.settings.save() {
+                ed.complain(e);
+            }
             ui.close();
         }
     }
@@ -167,7 +169,9 @@ fn qualities(ed: &mut Editor, ui: &mut Ui) {
     ] {
         if ui.selectable_label(ed.settings.proxies == when, name).on_hover_text(tip).clicked() {
             ed.settings.proxies = when;
-            ed.settings.save();
+            if let Err(e) = ed.settings.save() {
+                ed.complain(e);
+            }
             ui.close();
         }
     }
@@ -194,6 +198,7 @@ fn snapshot(ed: &mut Editor) {
             encoder: String::new(),
             quality: 100,
             bitrate: None,
+            sound_bitrate: 256,
             range: Some((frame, frame + 1)),
         };
         let prog = export::Progress::default();

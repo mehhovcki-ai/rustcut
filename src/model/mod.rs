@@ -21,6 +21,7 @@ mod transition;
 pub use animation::*;
 pub use clip::*;
 pub use ease::*;
+pub use file::*;
 pub use keyframe::*;
 pub use marker::*;
 pub use media::*;

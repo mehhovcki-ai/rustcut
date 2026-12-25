@@ -1,11 +1,11 @@
 use crate::audio::{Bank, Mixer, matched};
 use crate::export::*;
-use crate::media::ffmpeg;
+use crate::media::{ffmpeg, input};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};
 use std::collections::VecDeque;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::sync_channel;
@@ -19,11 +19,23 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     let job = std::panic::AssertUnwindSafe(|| work(project, set, gpu, bank, prog, &part, &sound));
     let r = std::panic::catch_unwind(job).unwrap_or_else(|_| Err("rustcut hit a bug while exporting".into()));
     let _ = std::fs::remove_file(&sound);
-    let r = r.and_then(|_| std::fs::rename(&part, &set.path).map_err(|e| format!("could not write {}: {e}", set.path.display())));
-    if r.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    *prog.end.lock().unwrap() = Some(r.map(|_| set.path.clone()));
+    let r = match r {
+        Ok(()) => put(&part, &set.path),
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    };
+    *prog.end.lock().unwrap() = Some(r);
+}
+
+/// Give the finished file its name. Windows refuses while a player has the old one open, the new one
+/// then gets a number instead of being thrown away.
+fn put(part: &Path, path: &Path) -> Result<PathBuf, String> {
+    let Err(e) = std::fs::rename(part, path) else { return Ok(path.into()) };
+    let (stem, ext) = (path.file_stem().unwrap_or_default().to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
+    let free = (2..100).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists());
+    free.filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {}", path.display(), plain(&e)))
 }
 
 fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress, part: &Path, sound: &Path) -> Result<(), String> {
@@ -34,9 +46,8 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         p.set_fps(set.fps);
         (from, to) = ((from as f64 * r).round() as i64, (to as f64 * r).round() as i64);
     }
-    if set.format == Format::Png {
-        to = from + 1;
-    }
+    // a range can reach past the end once clips behind it are gone
+    to = if set.format == Format::Png { from + 1 } else { to.min(p.duration()) };
     if to <= from {
         return Err("there is nothing to export".into());
     }
@@ -46,15 +57,27 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         .iter()
         .find(|m| !m.path.exists() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| p.media_of(c).is_some_and(|x| x.id == m.id)))
     {
-        return Err(format!("{} is missing, relink it first", m.name));
+        return Err(format!("{} is missing. File > Find missing files helps to find it again", m.name));
+    }
+    if let Ok(target) = set.path.canonicalize()
+        && let Some(m) = p.media.iter().find(|m| m.path.canonicalize().is_ok_and(|p| p == target))
+    {
+        return Err(format!("this would replace {}, a file the project uses. Choose another name", m.name));
+    }
+    let most = gpu.device.limits().max_texture_dimension_2d;
+    if set.w.max(set.h) > most || set.w.min(set.h) < 16 {
+        return Err(format!("{} x {} is not possible, each side has to be between 16 and {most}", set.w, set.h));
     }
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);
-    let file_error = |e: std::io::Error| format!("could not write to {}: {e}", part.parent().unwrap_or(part).display());
+    let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
+    std::fs::File::create(part).map_err(file_error)?; // find out now, not after an hour of work
 
     let has_sound = p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
+    let picture = !matches!(set.format, Format::Wav | Format::Mp3);
     let wants_sound = !matches!(set.format, Format::Gif | Format::Png);
     if wants_sound && has_sound {
+        *prog.stage.lock().unwrap() = "Preparing the sound";
         bank.wait_all(&p, &prog.stop)?;
         let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(sound).map_err(file_error)?);
         let (mut at, end) = (p.fps.sample(from), p.fps.sample(to));
@@ -66,16 +89,19 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             mixer.mix(&p, bank, at, 1, &mut block[..n]);
             f.write_all(bytemuck::cast_slice(&block[..n])).map_err(file_error)?;
             at += n as i64;
+            if !picture {
+                prog.done.store(p.fps.frame_of_sample(at) - from, Ordering::Relaxed);
+            }
         }
         f.flush().map_err(file_error)?;
     }
     if stopped() {
-        return Err("cancelled".into());
+        return Err(CANCELLED.into());
     }
+    *prog.stage.lock().unwrap() = "";
 
     let rate = SR.to_string();
     let mut c = ffmpeg();
-    let picture = !matches!(set.format, Format::Wav | Format::Mp3);
     let (w, h) = (set.w / 2 * 2, set.h / 2 * 2);
     if picture {
         let fmt = if set.format.video() { "nv12" } else { "rgba" };
@@ -93,19 +119,19 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
             let enc = if set.encoder.is_empty() {
-                working(set.format).first().copied().unwrap_or("libx264").to_string()
+                working(set.format).first().ok_or("no encoder for this format works on this PC, choose another format")?.to_string()
             } else {
                 set.encoder.clone()
             };
             *prog.encoder.lock().unwrap() = enc.clone();
             c.args(["-c:v", &enc]).args(rate_args(&enc, set.quality, set.bitrate));
-            c.args(["-pix_fmt", if enc.starts_with("lib") { "yuv420p" } else { "nv12" }]);
+            c.args(["-pix_fmt", pixels(&enc)]);
             c.args(["-g", &((set.fps.f64() * 2.0).round() as u32).to_string()]);
             c.args(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
             if set.format == Format::Hevc {
                 c.args(["-tag:v", "hvc1"]); // apple players want this
             }
-            c.args(["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]);
+            c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate), "-movflags", "+faststart"]);
         }
         Format::Gif => {
             c.args(["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"]);
@@ -114,14 +140,17 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             c.args(["-frames:v", "1", "-update", "1", "-pix_fmt", "rgb24"]);
         }
         Format::Mp3 => {
-            c.args(["-b:a", "320k"]);
+            c.args(["-b:a", &format!("{}k", set.sound_bitrate.min(320))]);
         }
         Format::Wav => {
             c.args(["-c:a", "pcm_s16le"]);
         }
     }
-    let mut child =
-        c.arg(part).stderr(Stdio::piped()).spawn().map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
+    let mut child = c
+        .arg(input(part))
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
     let mut err = child.stderr.take().unwrap();
     let errors = std::thread::spawn(move || {
         let mut s = vec![];
@@ -190,19 +219,29 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                     }
                 }
             }
+            if stopped() || failed.is_some() {
+                let _ = child.kill(); // or the writer would wait for a slow encoder to take what is left
+            }
             drop(tx);
             let _ = writer.join();
         });
     }
-    if stopped() || failed.is_some() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(failed.unwrap_or("cancelled".into()));
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
+    // encoders hold back many frames, so writing the end takes a while too
+    *prog.stage.lock().unwrap() = "Finishing the file";
+    let status = loop {
+        if stopped() || failed.is_some() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(failed.unwrap_or(CANCELLED.into()));
+        }
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(s) => break s,
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    };
     let errors = errors.join().unwrap_or_default();
     if !status.success() {
-        return Err(if errors.is_empty() { "ffmpeg stopped without a reason".into() } else { errors });
+        return Err(explain(&errors));
     }
     Ok(())
 }

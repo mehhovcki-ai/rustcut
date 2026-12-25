@@ -1,6 +1,6 @@
 use super::*;
 use crate::export::tests::put;
-use crate::media::tests::{dir, make, proxies, proxy_file};
+use crate::media::tests::{dir, make, proxies, proxy_file, clear};
 use crate::model::*;
 
 #[test]
@@ -241,5 +241,5 @@ fn proxies_look_like_the_source() {
         assert!(spots > 300, "{name}: {spots}");
         std::fs::remove_file(proxy_file(&m)).unwrap();
     }
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }

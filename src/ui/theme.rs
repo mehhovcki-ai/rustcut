@@ -30,6 +30,8 @@ pub fn apply(ctx: &egui::Context) {
         v.selection.stroke = Stroke::new(1.0, TEXT);
         v.window_stroke = Stroke::new(1.0, LINE);
         v.window_corner_radius = CornerRadius::same(6);
+        v.window_shadow = egui::Shadow::NONE;
+        v.popup_shadow = egui::Shadow::NONE;
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
         for (w, fill) in
             [(&mut v.widgets.inactive, RAISED), (&mut v.widgets.hovered, LINE), (&mut v.widgets.active, LINE), (&mut v.widgets.open, LINE)]

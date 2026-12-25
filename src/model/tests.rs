@@ -145,9 +145,21 @@ fn files() {
     let q = Project::load(&f).unwrap();
     assert_eq!(q.media[0].path, dir.join("клип.mp4"));
     assert_eq!(q.tracks, p.tracks);
+    // moved together with the folder the media was in
+    std::fs::create_dir_all(dir.join("shots")).unwrap();
+    std::fs::rename(dir.join("клип.mp4"), dir.join("shots/клип.mp4")).unwrap();
+    p.media[0].path = "/old/film/shots/клип.mp4".into();
+    assert_eq!((p.relink(&dir), p.media[0].path.clone()), (1, dir.join("shots/клип.mp4")));
     p.tracks[0].clips[0].speed = 0.0;
     p.save(&f).unwrap();
     assert!(Project::load(&f).unwrap_err().contains("damaged"));
+    std::fs::write(&f, r#"{"version": 2, "shape": "round"}"#).unwrap();
+    assert!(Project::load(&f).unwrap_err().contains("newer"));
+    // a save that fails keeps the old file and leaves nothing behind
+    let taken = dir.join("folder.rustcut");
+    std::fs::create_dir_all(taken.join("full")).unwrap();
+    assert!(p.save(&taken).is_err() && taken.join("full").is_dir());
+    assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with("tmp")));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

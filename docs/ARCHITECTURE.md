@@ -42,6 +42,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
 - **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::input()`, which allows local files and nothing else.
+- **Saving is automatic.** `ui/files/saver.rs` is the only thread that writes projects: into their file once they have one, into `autosave/` before that. A lock file per draft and per open project tells windows apart, the system frees it after a crash. `tools/crash.sh` proves it with kill -9.
 - **New fields in saved structs** need `#[serde(default)]`, so older projects still open.
 - **Finished files replace old ones by rename.** A failed save or export leaves the old file alone.
 
