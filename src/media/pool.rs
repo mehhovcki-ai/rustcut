@@ -18,7 +18,7 @@ pub struct Pool {
     /// fourth. 0 stands still.
     pub step: i64,
     /// seconds until a new decoder has its first frame, as seen lately, forwards and backwards
-    delay: [f64; 2],
+    delay: [Option<f64>; 2],
 }
 
 /// a decoder numbers its frames in the order they are shown, backwards that is down from here
@@ -83,7 +83,7 @@ impl Pool {
                 let near = w.k + 1..=w.k + fps as i64;
                 let back = old.is_some_and(|s| s.spec == w.spec && s.cur.as_ref().is_some_and(|c| near.contains(&c.0)));
                 let mut s = if self.step != 0 && !wait {
-                    let lead = (self.delay[w.spec.reverse.is_some() as usize].min(1.0) * fps) as i64;
+                    let lead = (self.delay[w.spec.reverse.is_some() as usize].unwrap_or(0.3).min(1.0) * fps) as i64;
                     let mut s = self.open(&w.spec, w.k + lead, w.k + lead);
                     s.lead = lead;
                     s
@@ -106,7 +106,8 @@ impl Pool {
         if s.asked && s.next > s.first {
             s.asked = false;
             let d = &mut self.delay[w.spec.reverse.is_some() as usize];
-            *d = (*d + s.opened.elapsed().as_secs_f64()) / 2.0;
+            let took = s.opened.elapsed().as_secs_f64();
+            *d = Some((d.unwrap_or(took) + took) / 2.0);
         }
         let half = (w.spec.fps.f64() / 2.0).ceil() as i64;
         // past the end of the source, look for its last frame

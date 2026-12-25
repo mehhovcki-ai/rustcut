@@ -37,6 +37,8 @@ pub enum Msg {
     Replaced(Id, Result<Media, String>),
     Thumbs(PathBuf, Option<Thumbs>),
     Picked(Ask, Vec<PathBuf>),
+    /// something is done, or what went wrong
+    Said(Result<String, String>),
 }
 
 /// Everything the window works with. Panels read it and change it, they keep no project data of their own.
@@ -53,12 +55,11 @@ pub struct Editor {
 
     pub sel: BTreeSet<Id>,
     pub clipboard: Vec<(usize, Clip)>,
-    /// 0 stands still, 1 plays, -2 goes backwards at double speed
+    /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
     pub rate: f64,
     pub looping: bool,
-    /// where the playhead was when `since` started, only `head()` and `seek()` use it
+    /// the playhead while standing still, ask `head()`
     at: i64,
-    since: Instant,
 
     pub player: Player,
     pub bank: Bank,
@@ -107,7 +108,6 @@ impl Editor {
             rate: 0.0,
             looping: false,
             at: 0,
-            since: Instant::now(),
             player: Player::new(bank.clone()),
             bank,
             renderer,
@@ -226,46 +226,36 @@ impl Editor {
 
     // playback
 
+    /// The playhead. While playing it is where the sound is, at any speed, so the picture keeps to it.
     pub fn head(&self) -> i64 {
-        let f = if self.rate == 0.0 {
-            self.at
-        } else if self.rate == 1.0 {
-            self.player.frame()
-        } else {
-            self.at + (self.since.elapsed().as_secs_f64() * self.rate * self.p.fps.f64()) as i64
-        };
-        f.max(0)
+        if self.rate == 0.0 { self.at } else { self.player.frame().max(0) }
     }
 
     pub fn seek(&mut self, frame: i64) {
         self.at = frame.max(0);
-        self.since = Instant::now();
-        if self.rate == 1.0 {
-            self.player.play(self.p.clone(), self.at);
+        if self.rate != 0.0 {
+            self.player.play_at(self.p.clone(), self.at, self.rate as i64);
         }
         self.ctx.request_repaint();
     }
 
     pub fn play(&mut self, rate: f64) {
         self.at = self.head();
-        self.since = Instant::now();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
         if rate > 0.0 && self.at >= to {
             self.at = from;
         }
         self.rate = rate;
-        if rate == 1.0 {
-            self.player.play(self.p.clone(), self.at)
-        } else {
-            self.player.pause()
+        if rate == 0.0 {
+            self.player.pause();
         }
-        self.ctx.request_repaint();
+        self.seek(self.at);
     }
 
     /// stop at the end or go around, and give edits to the sound
     fn follow(&mut self) {
         // what the decoders should get ready for
-        self.renderer.pool.step = if self.rate < 0.0 { self.rate.min(-1.0) } else { self.rate.ceil() } as i64;
+        self.renderer.pool.step = self.rate as i64;
         if self.rate == 0.0 {
             return;
         }
@@ -353,6 +343,8 @@ impl Editor {
 
     fn receive(&mut self, m: Msg) {
         match m {
+            Msg::Said(Ok(text)) => self.say(text),
+            Msg::Said(Err(e)) => self.complain(e),
             Msg::Thumbs(path, t) => {
                 let strip = t.map(|t| Strip::new(&self.ctx, &t));
                 self.strips.insert(path, strip);

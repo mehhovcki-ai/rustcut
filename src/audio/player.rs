@@ -11,20 +11,55 @@ struct Play {
     /// next sample to mix
     next: i64,
     ring: VecDeque<[f32; 2]>,
+    /// samples of the project per sample heard: 1, 2 for double speed, below zero for backwards
+    speed: i64,
     /// when the sound card last took samples
     taken: Instant,
     /// changes on every seek, so a mix that was under way is thrown out
     turn: u64,
-    /// loudest sample since somebody last asked, before clipping
-    level: [f32; 2],
+    /// loudest samples before clipping: in the stretch of 50 ms that is playing, and in the one before
+    level: [[f32; 2]; 2],
+    heard: usize,
 }
 
 impl Play {
     /// the next sample for the sound card, silence when the mixer is behind
     fn take(&mut self) -> [f32; 2] {
         let v = self.ring.pop_front().filter(|_| self.playing).unwrap_or_default();
-        self.level = [self.level[0].max(v[0].abs()), self.level[1].max(v[1].abs())];
+        if self.heard.is_multiple_of(SR as usize / 20) {
+            self.level = [[0.0; 2], self.level[0]];
+        }
+        self.heard += 1;
+        self.level[0] = [self.level[0][0].max(v[0].abs()), self.level[0][1].max(v[1].abs())];
         v.map(|x| x.clamp(-1.0, 1.0))
+    }
+    fn start(&mut self, frame: i64, speed: i64) {
+        // backwards from the end of the frame, so it is seen as long as the others
+        let fps = self.project.fps;
+        self.next = if speed < 0 { fps.sample(frame + 1) - 2 } else { fps.sample(frame) };
+        self.speed = speed;
+        self.ring.clear();
+        self.turn += 1;
+        self.playing = true;
+        self.taken = Instant::now();
+    }
+}
+
+/// Mix `out` as it sounds from sample `at` on at `speed`. Up to double speed, faster is only noise.
+pub(super) fn mix_at(p: &Project, bank: &Bank, at: i64, speed: i64, wide: &mut Vec<[f32; 2]>, out: &mut [[f32; 2]]) {
+    let n = speed.unsigned_abs() as usize;
+    if n > 2 {
+        out.fill([0.0; 2]);
+        return;
+    }
+    wide.resize(out.len() * n, [0.0; 2]);
+    let from = if speed < 0 { at - wide.len() as i64 + 1 } else { at };
+    mix(p, bank, from, wide);
+    if speed < 0 {
+        wide.reverse();
+    }
+    for (o, v) in out.iter_mut().zip(wide.chunks_exact(n)) {
+        *o = [0, 1].map(|side| v.iter().map(|v| v[side]).sum::<f32>() / n as f32);
     }
 }
 
@@ -40,8 +75,10 @@ impl Player {
             next: 0,
             ring: VecDeque::with_capacity(SR as usize / 4),
             taken: Instant::now(),
+            speed: 1,
             turn: 0,
-            level: [0.0; 2],
+            level: [[0.0; 2]; 2],
+            heard: 0,
         };
         let p = Player(Arc::new(Mutex::new(play)));
         let me = p.clone();
@@ -50,6 +87,7 @@ impl Player {
             let mut device = me.open(&broken);
             let mut tried = Instant::now();
             let mut block = vec![[0f32; 2]; 1024];
+            let mut wide = vec![];
             loop {
                 if broken.swap(false, Ordering::Relaxed) {
                     device = None;
@@ -68,17 +106,17 @@ impl Player {
                         (0..n).for_each(|_| _ = s.take());
                         s.taken += Duration::from_secs_f64(n as f64 / SR as f64);
                     }
-                    (s.playing && s.ring.len() < SR as usize / 8).then(|| (s.project.clone(), s.next, s.turn))
+                    (s.playing && s.ring.len() < SR as usize / 8).then(|| (s.project.clone(), s.next, s.speed, s.turn))
                 };
-                let Some((project, at, turn)) = job else {
+                let Some((project, at, speed, turn)) = job else {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
-                mix(&project, &bank, at, &mut block);
+                mix_at(&project, &bank, at, speed, &mut wide, &mut block);
                 let mut s = me.0.lock().unwrap();
                 if s.turn == turn {
                     s.ring.extend(&block);
-                    s.next += block.len() as i64;
+                    s.next += block.len() as i64 * speed;
                 }
             }
         });
@@ -105,21 +143,20 @@ impl Player {
 
     // the sound card waits for this lock, so an old project is freed only after letting go of it
 
-    pub fn play(&self, mut project: Arc<Project>, frame: i64) {
+    pub fn play(&self, project: Arc<Project>, frame: i64) {
+        self.play_at(project, frame, 1);
+    }
+    pub fn play_at(&self, mut project: Arc<Project>, frame: i64, speed: i64) {
         let mut s = self.0.lock().unwrap();
-        s.next = project.fps.sample(frame);
         std::mem::swap(&mut s.project, &mut project);
-        s.ring.clear();
-        s.turn += 1;
-        s.playing = true;
-        s.taken = Instant::now();
+        s.start(frame, speed);
     }
     pub fn pause(&self) {
         let mut s = self.0.lock().unwrap();
         s.playing = false;
         s.ring.clear();
         s.turn += 1;
-        s.level = [0.0; 2];
+        s.level = [[0.0; 2]; 2];
     }
     /// edits made while playing
     pub fn update(&self, project: &Arc<Project>) {
@@ -132,13 +169,14 @@ impl Player {
     }
     pub fn frame(&self) -> i64 {
         let s = self.0.lock().unwrap();
-        let played = s.next - s.ring.len() as i64;
+        let left = s.ring.len() as i64;
         // the card takes samples in lumps, glide between them
         let since = (s.taken.elapsed().as_secs_f64().min(0.03) * SR as f64) as i64;
-        s.project.fps.frame_of_sample(played + since.min(s.ring.len() as i64))
+        s.project.fps.frame_of_sample(s.next - (left - since.min(left)) * s.speed)
     }
-    /// loudest sample left and right since the last call, above 1 it clips
+    /// loudest sample left and right in the last moment, above 1 it clips
     pub fn level(&self) -> [f32; 2] {
-        std::mem::take(&mut self.0.lock().unwrap().level)
+        let l = self.0.lock().unwrap().level;
+        [l[0][0].max(l[1][0]), l[0][1].max(l[1][1])]
     }
 }
