@@ -8,10 +8,11 @@ pub use system::*;
 use crate::export::{self, Format, Progress, encoder_name, estimate};
 use crate::model::{Fps, Project};
 use crate::render::Renderer;
-use crate::ui::files::{Pick, accent, big, clock, videos};
+use crate::ui::files::{Pick, clock, videos};
+use crate::ui::widgets::{self, big, dropdown, fold, main, slider};
 use crate::ui::{Editor, theme};
 use choice::{BEST, GOOD, SMALL, Size, exact_fps, quality_words};
-use eframe::egui::{self, Align, Color32, ColorImage, ComboBox, DragValue, Layout, RichText, TextEdit, Ui, vec2};
+use eframe::egui::{self, Align, Color32, ColorImage, DragValue, Layout, RichText, TextEdit, Ui, vec2};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -90,11 +91,8 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         if !st.was_open {
             opened(ed, &mut st);
         }
-        let center = ctx.content_rect().center();
         let title = if st.run.is_some() { "Exporting" } else { "Export" };
-        let win = egui::Window::new(title).id(egui::Id::unique("export")).open(&mut open).collapsible(false).resizable(false);
-        win.pivot(egui::Align2::CENTER_CENTER).default_pos(center).show(ctx, |ui| {
-            ui.set_width(720.0);
+        widgets::window(ctx, title, "export", &mut open, 720.0, None, |ui| {
             if st.run.is_some() {
                 running(&st, ui);
             } else if st.done.is_some() {
@@ -205,8 +203,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         });
     });
     ui.add_space(6.0);
-    let more = egui::CollapsingHeader::new("More").id_salt("export more").default_open(false);
-    more.show(ui, |ui| {
+    fold(ui, "More", "export", |ui| {
         // the button below has to stay on screen in a small window
         let room = (ui.ctx().content_rect().height() - 390.0).max(120.0);
         egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
@@ -272,7 +269,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             ui.label(note);
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let b = accent("Export").min_size(vec2(160.0, 38.0));
+            let b = widgets::export("Export").min_size(vec2(160.0, 38.0));
             if ui.add_enabled(trouble.is_none(), b).clicked() {
                 // look again, the file may be there since a moment ago
                 if set.path.exists() {
@@ -296,14 +293,16 @@ fn begin(ed: &mut Editor, st: &mut State, p: &Arc<Project>, set: export::Setting
     std::thread::spawn(move || export::run(&p, &set, gpu, &bank, &prog));
 }
 
+/// from the names to the edge of the window
+const WIDE: f32 = 329.0;
+
 fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
-    ui.label("Name");
-    ui.add(TextEdit::singleline(&mut st.name).desired_width(320.0));
+    ui.weak("Name");
+    ui.add(TextEdit::singleline(&mut st.name).desired_width(WIDE));
     ui.end_row();
 
-    ui.label("Folder");
-    ui.horizontal(|ui| {
-        ui.add(TextEdit::singleline(&mut st.folder).desired_width(245.0));
+    ui.weak("Folder");
+    ui.allocate_ui_with_layout(vec2(WIDE, theme::ROW), Layout::right_to_left(Align::Center), |ui| {
         if ui.button("Change").clicked() {
             let format = ed.settings.export.format;
             let at = target(st, format);
@@ -312,6 +311,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
                 d.set_file_name(at.file_name().unwrap_or_default().to_string_lossy()).save_file()
             });
         }
+        ui.add(TextEdit::singleline(&mut st.folder).desired_width(f32::INFINITY));
     });
     ui.end_row();
 
@@ -320,7 +320,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
         return;
     }
     let shape = (p.w, p.h);
-    ui.label("Resolution");
+    ui.weak("Resolution");
     let name = |s: Size| {
         let (w, h) = Choice { size: s, ..Default::default() }.size_of(shape);
         match s {
@@ -330,7 +330,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
             Size::Exact(..) => format!("Own size, {w} x {h}"),
         }
     };
-    ComboBox::from_id_salt("size").selected_text(name(c.size)).width(320.0).show_ui(ui, |ui| {
+    dropdown("size", WIDE, name(c.size)).show_ui(ui, |ui| {
         for s in [Size::Project, Size::Short(720), Size::Short(1080), Size::Short(1440), Size::Short(2160)] {
             ui.selectable_value(&mut c.size, s, name(s));
         }
@@ -340,12 +340,12 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
         return;
     }
 
-    ui.label("Frame rate");
+    ui.weak("Frame rate");
     let name = |f: Option<Fps>| match f {
         None => format!("Same as project, {}", fps_name(p.fps)),
         Some(f) => format!("{} pictures per second", fps_name(f)),
     };
-    ComboBox::from_id_salt("fps").selected_text(name(c.fps)).width(320.0).show_ui(ui, |ui| {
+    dropdown("fps", WIDE, name(c.fps)).show_ui(ui, |ui| {
         ui.selectable_value(&mut c.fps, None, name(None));
         for f in [24.0, 25.0, 30.0, 50.0, 60.0].map(exact_fps) {
             ui.selectable_value(&mut c.fps, Some(f), name(Some(f)));
@@ -356,21 +356,16 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
         return;
     }
 
-    ui.label("Quality");
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for (q, name, hint) in [
-            (SMALL, "Smaller file", "For sending in a chat"),
-            (GOOD, "Recommended", "Looks very good everywhere"),
-            (BEST, "Best", "Hard to tell from the original, large file"),
-        ] {
-            let on = !c.by_rate && c.quality == q;
-            let b = egui::Button::selectable(on, name).min_size(vec2(104.0, 28.0));
-            if ui.add(b.fill(if on { ui.visuals().selection.bg_fill } else { theme::RAISED })).on_hover_text(hint).clicked() {
-                (c.quality, c.by_rate) = (q, false);
-            }
-        }
-    });
+    ui.weak("Quality");
+    let all = [
+        (SMALL, "Smaller file", "For sending in a chat"),
+        (GOOD, "Recommended", "Looks very good everywhere"),
+        (BEST, "Best", "Hard to tell from the original, large file"),
+    ];
+    let (rect, _) = ui.allocate_exact_size(vec2(WIDE, theme::ROW), egui::Sense::hover());
+    if let Some(i) = widgets::choice(ui, rect, &all.map(|(q, name, hint)| (name, hint, !c.by_rate && c.quality == q))) {
+        (c.quality, c.by_rate) = (all[i].0, false);
+    }
     ui.end_row();
 }
 
@@ -378,13 +373,13 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
     let most = ed.renderer.gpu.device.limits().max_texture_dimension_2d;
     let presets = &mut ed.settings.export_presets;
     let c = &mut ed.settings.export;
-    ui.label("My presets");
+    ui.weak("My presets");
     ui.horizontal(|ui| {
         let same = |a: &Choice, b: &Choice| Choice { folder: PathBuf::new(), marked: false, ..a.clone() } == *b;
         let now = presets.iter().find(|x| same(c, x.1)).map(|x| x.0.clone());
-        ComboBox::from_id_salt("preset").selected_text(now.as_deref().unwrap_or("None")).width(180.0).show_ui(ui, |ui| {
+        dropdown("preset", 180.0, now.as_deref().unwrap_or("None")).show_ui(ui, |ui| {
             if presets.is_empty() {
-                ui.label(RichText::new("Type a name and save one").color(theme::DIM));
+                ui.weak("Type a name and save one");
             }
             for (name, x) in presets.iter() {
                 if ui.selectable_label(now.as_ref() == Some(name), name).clicked() {
@@ -406,9 +401,9 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
     });
     ui.end_row();
 
-    ui.label("Format");
+    ui.weak("Format");
     let name = Format::ALL.iter().find(|f| f.0 == c.format).unwrap().1;
-    ComboBox::from_id_salt("format").selected_text(name).width(320.0).show_ui(ui, |ui| {
+    dropdown("format", 320.0, name).show_ui(ui, |ui| {
         for (f, name, _) in Format::ALL {
             ui.selectable_value(&mut c.format, f, name);
         }
@@ -416,7 +411,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
     ui.end_row();
 
     if c.format != Format::Png {
-        ui.label("Part");
+        ui.weak("Part");
         ui.horizontal(|ui| {
             ui.radio_value(&mut c.marked, false, format!("Everything, {}", clock(p.fps.secs(p.duration()))));
             let range = p.range;
@@ -432,7 +427,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
     }
 
     if !matches!(c.format, Format::Wav | Format::Mp3) {
-        ui.label("Exact size");
+        ui.weak("Exact size");
         ui.horizontal(|ui| {
             let (mut w, mut h) = c.size_of((p.w, p.h));
             let a = ui.add(DragValue::new(&mut w).range(16..=most).speed(2)).changed();
@@ -442,13 +437,13 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
                 c.size = Size::Exact(w, h);
             }
             if matches!(c.size, Size::Exact(..)) && w * p.h != h * p.w {
-                ui.label(RichText::new("another shape than the project").color(theme::DIM));
+                ui.weak("another shape than the project");
             }
         });
         ui.end_row();
     }
     if c.format.video() || c.format == Format::Gif {
-        ui.label("Exact frame rate");
+        ui.weak("Exact frame rate");
         let mut x = c.fps.unwrap_or(p.fps).f64();
         if ui.add(DragValue::new(&mut x).range(1.0..=480.0).speed(0.1).max_decimals(3)).changed() {
             c.fps = Some(exact_fps(x));
@@ -456,30 +451,30 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         ui.end_row();
     }
     if c.format.video() {
-        ui.label("Set size by");
+        ui.weak("Set size by");
         ui.horizontal(|ui| {
             ui.radio_value(&mut c.by_rate, false, "Quality");
             ui.radio_value(&mut c.by_rate, true, "Bitrate").on_hover_text("A fixed amount of data per second, when a site asks for it");
         });
         ui.end_row();
         if c.by_rate {
-            ui.label("Bitrate");
+            ui.weak("Bitrate");
             ui.horizontal(|ui| {
                 let mut m = c.kbit as f64 / 1000.0;
                 if ui.add(DragValue::new(&mut m).range(0.1..=800.0).speed(0.1).suffix(" Mbit/s")).changed() {
                     c.kbit = (m * 1000.0).round() as u32;
                 }
-                ui.label(RichText::new("YouTube suggests 8 for 1080p and 45 for 4K").color(theme::DIM));
+                ui.weak("YouTube suggests 8 for 1080p and 45 for 4K");
             });
         } else {
-            ui.label("Exact quality");
+            ui.weak("Exact quality");
             ui.horizontal(|ui| {
-                ui.add(egui::Slider::new(&mut c.quality, 0..=100));
-                ui.label(RichText::new(quality_words(c.quality)).color(theme::DIM));
+                slider(ui, egui::Slider::new(&mut c.quality, 0..=100));
+                ui.weak(quality_words(c.quality));
             });
         }
         ui.end_row();
-        ui.label("Encoder");
+        ui.weak("Encoder");
         let first = known.and_then(|k| k.first());
         // one from another format or another PC does not count
         if known.is_some_and(|k| !k.contains(&c.encoder.as_str())) {
@@ -489,7 +484,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         let auto = first.map_or("Automatic".into(), |e| format!("Automatic: {}", full(e)));
         let text = if c.encoder.is_empty() { auto.clone() } else { full(&c.encoder) };
         ui.horizontal(|ui| {
-            ComboBox::from_id_salt("encoder").selected_text(text).width(320.0).show_ui(ui, |ui| {
+            dropdown("encoder", 320.0, text).show_ui(ui, |ui| {
                 ui.selectable_value(&mut c.encoder, String::new(), auto);
                 for e in known.unwrap_or_default() {
                     ui.selectable_value(&mut c.encoder, e.to_string(), full(e));
@@ -497,14 +492,14 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
             });
             if known.is_none() {
                 ui.spinner();
-                ui.label(RichText::new("finding out what this PC can do").color(theme::DIM));
+                ui.weak("finding out what this PC can do");
             }
         });
         ui.end_row();
     }
     if c.format.video() || c.format == Format::Mp3 {
-        ui.label("Sound quality");
-        ComboBox::from_id_salt("sound").selected_text(format!("{} kbit/s", c.sound_kbit)).width(140.0).show_ui(ui, |ui| {
+        ui.weak("Sound quality");
+        dropdown("sound", 140.0, format!("{} kbit/s", c.sound_kbit)).show_ui(ui, |ui| {
             for k in [96, 128, 192, 256, 320] {
                 ui.selectable_value(&mut c.sound_kbit, k, format!("{k} kbit/s"));
             }
@@ -542,7 +537,7 @@ fn picture(ed: &Editor, shot: &mut Shot, p: &Arc<Project>, head: i64, ui: &mut U
         shot.job = Some(rx);
     }
     let (rect, _) = ui.allocate_exact_size(vec2(300.0, 220.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 3.0, theme::BACK);
+    ui.painter().rect_filled(rect, theme::ROUND, theme::BACK);
     if let Some(t) = &shot.tex {
         let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
         ui.painter().image(t.id(), egui::Rect::from_center_size(rect.center(), size), uv, Color32::WHITE);
@@ -556,8 +551,8 @@ fn running(st: &State, ui: &mut Ui) {
     let stage = *r.prog.stage.lock().unwrap();
     let part = st.progress().unwrap_or(0.0);
     ui.add_space(10.0);
-    ui.label(RichText::new(format!("{:.0}%", (part * 100.0).floor())).size(28.0));
-    ui.add(egui::ProgressBar::new(part).desired_width(720.0).desired_height(8.0).fill(theme::ACCENT));
+    ui.label(RichText::new(format!("{:.0}%", (part * 100.0).floor())).font(theme::strong(theme::BIG)));
+    ui.add(egui::ProgressBar::new(part).desired_width(720.0).desired_height(8.0).corner_radius(theme::ROUND).fill(theme::ACCENT));
     ui.add_space(4.0);
     let text = if r.prog.stop.load(Ordering::Relaxed) {
         "Stopping".to_string()
@@ -576,10 +571,10 @@ fn running(st: &State, ui: &mut Ui) {
             ui.label(text);
             let enc = r.prog.encoder.lock().unwrap().clone();
             let by = if enc.is_empty() { String::new() } else { format!("Encoder: {}. ", encoder_name(&enc)) };
-            ui.label(RichText::new(format!("{by}You can close this window and go on editing.")).color(theme::DIM));
+            ui.weak(format!("{by}You can close this window and go on editing."));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add(big("Cancel").min_size(vec2(120.0, 34.0))).clicked() {
+            if ui.add(big("Cancel").min_size(vec2(120.0, theme::BAR))).clicked() {
                 st.stop();
             }
         });
@@ -592,36 +587,36 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.add_space(8.0);
     match &d.result {
         Ok(path) => {
-            ui.label(RichText::new("Your video is ready").size(22.0));
+            ui.label(RichText::new("Your video is ready").font(theme::strong(theme::BIG)));
             ui.label(path.display().to_string());
-            ui.label(RichText::new(format!("{}, finished in {}", size_name(d.bytes), clock(d.took.as_secs_f64()))).color(theme::DIM));
+            ui.weak(format!("{}, finished in {}", size_name(d.bytes), clock(d.took.as_secs_f64())));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if ui.add(accent("Show in folder").min_size(vec2(240.0, 44.0))).clicked() {
+                if ui.add(main("Show in folder").min_size(vec2(160.0, theme::BAR))).clicked() {
                     show_in_folder(path);
                 }
-                if ui.add(big("Open file").min_size(vec2(140.0, 44.0))).clicked() {
+                if ui.add(big("Open file")).clicked() {
                     open_with_system(path);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    back = ui.add(big("Export again").min_size(vec2(120.0, 44.0))).clicked();
+                    back = ui.add(big("Export again")).clicked();
                 });
             });
         }
         Err(e) => {
             let (plain, details) = e.split_once("\n\n").unwrap_or((e, ""));
-            ui.label(RichText::new("The export did not work").size(22.0));
+            ui.label(RichText::new("The export did not work").font(theme::strong(theme::BIG)));
             ui.label(RichText::new(plain).color(theme::BAD));
-            ui.label(RichText::new("Nothing was left behind, and an older file with this name is untouched.").color(theme::DIM));
+            ui.weak("Nothing was left behind, and an older file with this name is untouched.");
             if !details.is_empty() {
-                egui::CollapsingHeader::new("Details for a bug report").show(ui, |ui| {
-                    egui::ScrollArea::both().max_height(160.0).show(ui, |ui| ui.label(RichText::new(details).monospace()));
+                fold(ui, "Details for a bug report", "bug", |ui| {
+                    egui::ScrollArea::both().max_height(160.0).show(ui, |ui| ui.label(details));
                 });
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                back = ui.add(accent("Back").min_size(vec2(140.0, 34.0))).clicked();
-                if ui.add(big("Copy the message").min_size(vec2(140.0, 34.0))).clicked() {
+                back = ui.add(main("Back").min_size(vec2(140.0, theme::BAR))).clicked();
+                if ui.add(big("Copy the message").min_size(vec2(140.0, theme::BAR))).clicked() {
                     ui.ctx().copy_text(e.clone());
                     ed.toasts.push(("Copied".into(), false, Instant::now()));
                 }

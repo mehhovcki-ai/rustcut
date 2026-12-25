@@ -1,7 +1,8 @@
 use super::{config_dir, presets};
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
+use crate::ui::widgets::{dropdown, window};
 use crate::ui::{Action, Editor, Settings, export, keys, theme};
-use crate::update::State;
+use crate::update::{Channel, State};
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -38,10 +39,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         measure(&v, ctx, None);
     }
     if open {
-        let center = ctx.content_rect().center();
-        let win = egui::Window::new("Settings").open(&mut open).collapsible(false).resizable(false);
-        win.pivot(egui::Align2::CENTER_CENTER).default_pos(center).show(ctx, |ui| {
-            ui.set_width(720.0);
+        window(ctx, "Settings", "settings", &mut open, 720.0, None, |ui| {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(140.0);
@@ -53,7 +51,8 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         (Section::Storage, "Storage"),
                         (Section::Shortcuts, "Shortcuts"),
                     ] {
-                        let b = egui::Button::selectable(v.section == s && v.search.is_empty(), name).min_size(vec2(140.0, 28.0));
+                        let on = v.section == s && v.search.is_empty();
+                        let b = egui::Button::selectable(on, name).min_size(vec2(140.0, theme::BAR));
                         if ui.add(b).clicked() {
                             v.section = s;
                             v.search.clear();
@@ -127,11 +126,11 @@ fn row(ui: &mut Ui, words: &str, name: &str, about: &str, add: impl FnOnce(&mut 
         return;
     }
     ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
+        ui.set_min_height(theme::BAR);
         ui.vertical(|ui| {
             ui.set_width(370.0);
             ui.label(name);
-            ui.label(RichText::new(about).color(theme::DIM));
+            ui.weak(about);
         });
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
@@ -140,7 +139,7 @@ fn row(ui: &mut Ui, words: &str, name: &str, about: &str, add: impl FnOnce(&mut 
 
 fn pick<T: PartialEq + Copy>(ui: &mut Ui, id: &str, value: &mut T, all: &[(T, &str)]) {
     let name = all.iter().find(|a| a.0 == *value).map_or("Own value", |a| a.1);
-    egui::ComboBox::from_id_salt(id).selected_text(name).width(150.0).show_ui(ui, |ui| {
+    dropdown(id, 150.0, name).show_ui(ui, |ui| {
         for (v, name) in all {
             ui.selectable_value(value, *v, *name);
         }
@@ -177,9 +176,22 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         State::Loading(o) => format!("Downloading version {}", o.version),
         State::Failed(e) => e.clone(),
     };
-    row(ui, words, "Ask about updates", "At the start, when there is a new version. Important security fixes are always announced", |ui| {
+    row(ui, words, "Ask about updates", "When there is a new version. Important security fixes are always announced", |ui| {
         ui.checkbox(&mut ed.settings.ask_update, "");
     });
+    row(ui, words, "Keep looking for updates", "While rustcut is open. Without it, only once at the start", |ui| {
+        let s = &mut ed.settings;
+        ui.add_enabled(s.poll_update, DragValue::new(&mut s.poll_minutes).range(5..=1440).prefix("every ").suffix(" min"));
+        ui.checkbox(&mut s.poll_update, "");
+    });
+    let mut channel = ed.channel();
+    row(ui, words, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
+    if channel != ed.channel() {
+        ed.settings.channel = Some(channel);
+        // what was found may not be on the new one
+        ed.declined = None;
+        ed.look_for_update(false);
+    }
     row(ui, words, "Version", &about, |ui| match state {
         State::Found(o) => {
             if ui.button("Update").clicked() {
@@ -192,7 +204,7 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         State::Ready(_) => {}
         _ => {
             if ui.button("Look for updates").clicked() {
-                ed.look_for_update();
+                ed.look_for_update(false);
             }
         }
     });
@@ -225,7 +237,7 @@ fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
 fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
     if words.is_empty() {
         let about = "rustcut keeps the sound of your files ready to play. It makes it again when it is needed.";
-        ui.label(RichText::new(about).color(theme::DIM));
+        ui.weak(about);
         ui.add_space(8.0);
     }
     let busy = v.busy.load(Ordering::Relaxed);
@@ -256,7 +268,7 @@ fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
             ui.label("Same keys as in");
             let all = presets::all();
             let now = all.iter().find(|p| p.1 == *keys).map_or("My own", |p| p.0);
-            egui::ComboBox::from_id_salt("preset").selected_text(now).width(130.0).show_ui(ui, |ui| {
+            dropdown("preset", 130.0, now).show_ui(ui, |ui| {
                 for (name, map) in &all {
                     if ui.selectable_label(now == *name, *name).clicked() {
                         *keys = map.clone();
@@ -275,7 +287,7 @@ fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
     } else if !Action::ALL.iter().any(|&a| fits(a, keys)) {
         return;
     } else {
-        ui.label(RichText::new("Shortcuts").color(theme::DIM));
+        ui.weak("Shortcuts");
     }
     ui.add_space(4.0);
 
@@ -340,11 +352,12 @@ fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
                         let held = keys::held(ui.input(|i| i.modifiers));
                         RichText::new(if held.is_empty() { "Press a key".into() } else { held }).color(theme::KEY)
                     } else if key.is_empty() {
-                        RichText::new("no key").color(theme::DIM)
+                        RichText::new("no key").weak()
                     } else {
                         RichText::new(shown)
                     };
-                    let b = ui.add(egui::Button::new(text).min_size(vec2(130.0, 24.0))).on_hover_text("Click, then press the new key");
+                    let b =
+                        ui.add(egui::Button::new(text).min_size(vec2(130.0, theme::ROW))).on_hover_text("Click, then press the new key");
                     if b.clicked() {
                         v.recording = Some(a);
                         v.conflict = None;

@@ -36,6 +36,9 @@ pub struct Clip {
     pub trans: Option<Trans>,
     pub group: Option<Id>,
     pub params: BTreeMap<Param, Anim>,
+    /// at another speed the pitch goes along, like on a tape, instead of staying
+    #[serde(default)]
+    pub tape: bool,
     /// which sound track of the file is heard, counted from 0
     #[serde(default)]
     pub sound: u8,
@@ -79,6 +82,7 @@ impl Clip {
             trans: None,
             group: None,
             params: BTreeMap::new(),
+            tape: false,
             sound: 0,
             side: Channel::Both,
             anim_in: None,

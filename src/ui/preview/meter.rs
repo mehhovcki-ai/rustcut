@@ -58,19 +58,19 @@ pub fn show(ed: &Editor, both: &mut [Level; 2], ui: &mut Ui, area: Rect) {
     if !ed.overlay.meter || ed.fullscreen {
         if clipped {
             let spot = Rect::from_min_max(pos2(area.max.x - 76.0, area.min.y + 8.0), pos2(area.max.x - 8.0, area.min.y + 28.0));
-            ui.painter().rect_filled(spot, 3.0, theme::BACK);
+            ui.painter().rect_filled(spot, theme::ROUND, theme::BACK);
             ui.put(spot, egui::Label::new(egui::RichText::new("too loud").color(theme::BAD)).sense(Sense::hover())).on_hover_text(tip);
         }
         return;
     }
     let y = |db: f32| egui::remap_clamp(db, QUIET..=0.0, all.max.y..=all.min.y);
     let p = ui.painter();
-    p.rect_filled(all.expand(2.0), 2.0, theme::BACK);
+    p.rect_filled(all.expand(2.0), 0.0, theme::BACK);
     for (l, x) in both.iter().zip([all.min.x, all.max.x - 6.0]) {
         let bar = |from: f32| Rect::from_min_max(pos2(x, from), pos2(x + 6.0, all.max.y));
         let color = if l.clipped.is_some() { theme::BAD } else { theme::GOOD };
-        p.rect_filled(bar(all.min.y), 1.0, theme::RAISED);
-        p.rect_filled(bar(y(l.db)), 1.0, color);
+        p.rect_filled(bar(all.min.y), 0.0, theme::RAISED);
+        p.rect_filled(bar(y(l.db)), 0.0, color);
         for db in [-48.0, -36.0, -24.0, -12.0] {
             p.hline(x..=x + 6.0, y(db), Stroke::new(1.0, theme::BACK));
         }

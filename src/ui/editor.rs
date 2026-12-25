@@ -6,13 +6,13 @@ use crate::ui::preview::Overlay;
 use crate::ui::settings::Settings;
 use crate::ui::source::Viewer;
 use crate::ui::thumbs::Strip;
-use crate::update::{self, Offer, Update};
+use crate::update::{self, Channel, Offer, Update};
 use eframe::egui;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// a file dialog, and what happens with its answer
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -88,6 +88,9 @@ pub struct Editor {
     pub skim: Option<i64>,
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
+    /// The edges of the selected clip crop it in the player, without holding Alt. Width by height when it has to keep a shape.
+    pub cropping: bool,
+    pub crop_shape: Option<f32>,
     /// the file the Source panel shows
     pub source: Option<Id>,
 
@@ -104,8 +107,11 @@ pub struct Editor {
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
     pub update: Update,
-    /// the question about it was answered, the next start asks again
-    pub update_later: bool,
+    /// "Not now" was the answer for this version, the next start asks again
+    pub declined: Option<String>,
+    looked: Instant,
+    /// time of the last key or click
+    busy: f64,
     /// they said yes, so they want to hear when it goes wrong
     pub updating: bool,
     /// start again after the program has ended
@@ -150,6 +156,8 @@ impl Editor {
             blade: false,
             skim: None,
             focus_text: false,
+            cropping: false,
+            crop_shape: None,
             source: None,
             source_focus: false,
             viewer: Viewer::default(),
@@ -160,8 +168,10 @@ impl Editor {
             toasts: vec![],
             importing: 0,
             update: Update::default(),
-            update_later: false,
+            declined: None,
+            looked: Instant::now(),
             updating: false,
+            busy: 0.0,
             restart: false,
             tx,
             rx,
@@ -339,7 +349,7 @@ impl Editor {
         }
         // a build from the source is newer than any release
         if !cfg!(debug_assertions) || std::env::var_os("RUSTCUT_RELEASES").is_some() {
-            self.look_for_update();
+            self.look_for_update(false);
         }
     }
     pub fn accept_update(&mut self, offer: Offer) {
@@ -347,9 +357,30 @@ impl Editor {
         let ctx = self.ctx.clone();
         update::accept(&self.update, offer, move || ctx.request_repaint());
     }
-    pub fn look_for_update(&self) {
+    pub fn channel(&self) -> Channel {
+        self.settings.channel.unwrap_or(Channel::mine())
+    }
+    pub fn look_for_update(&mut self, quiet: bool) {
+        self.looked = Instant::now();
         let ctx = self.ctx.clone();
-        update::look(&self.update, move || ctx.request_repaint());
+        update::look(&self.update, self.channel(), quiet, move || ctx.request_repaint());
+    }
+    /// look again every few minutes while the program is open
+    fn poll(&mut self) {
+        if !self.settings.poll_update || cfg!(debug_assertions) && std::env::var_os("RUSTCUT_RELEASES").is_none() {
+            return;
+        }
+        let every = Duration::from_secs(self.settings.poll_minutes as u64 * 60);
+        let left = every.saturating_sub(self.looked.elapsed());
+        if left.is_zero() {
+            self.look_for_update(true);
+        }
+        self.ctx.request_repaint_after(left.max(Duration::from_secs(1)));
+    }
+    /// nothing is going on that a question would interrupt
+    pub fn idle(&self) -> bool {
+        let quiet = self.ctx.input(|i| !i.pointer.any_down() && i.time - self.busy > 3.0);
+        quiet && self.rate == 0.0 && self.viewer.rate == 0.0 && !self.fullscreen && !self.export.running() && !self.ctx.text_edit_focused()
     }
 
     // files and background work
@@ -387,6 +418,13 @@ impl Editor {
 
     /// once per frame: background results, playback, undo
     pub fn tick(&mut self) {
+        if self
+            .ctx
+            .input(|i| i.pointer.any_pressed() || i.events.iter().any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))))
+        {
+            self.busy = self.ctx.input(|i| i.time);
+        }
+        self.poll();
         // A drag starts over from `base`, so what was typed into a field before it has to be in there.
         use egui::PointerButton::*;
         let first = |i: &egui::InputState| {

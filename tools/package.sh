@@ -19,6 +19,7 @@ ffmpeg-license.txt. ffmpeg-build.txt is the script that made them: it has the ad
 source and all options, and running it makes the same files again.
 T
 cp target/dist/rustcut $l/
+for d in $w $l; do cat assets/*OFL.txt assets/*LICENSE.txt > $d/fonts-license.txt; done
 for p in "x86_64-pc-windows-gnullvm $w" "x86_64-unknown-linux-gnu $l"; do
     set -- $p
     cp LICENSE "$2/LICENSE.txt"

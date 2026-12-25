@@ -1,10 +1,11 @@
 use minisign_verify::{PublicKey, Signature};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 /// Where releases come from. It has to be readable without an account.
-const RELEASES: &str = "https://api.github.com/repos/mehhovcki-ai/rustcut/releases?per_page=20";
+const RELEASES: &str = "https://api.github.com/repos/mehhovcki-ai/rustcut/releases?per_page=50";
 /// Only files signed with the other half of this key are installed, whoever gets hold of the download page.
 const KEY: &str = "RWTxXQkIoiBMjg4anwdhfPbGZGTEL0f6ySj3wtNTNWkjjlldiAunhvr7";
 const SYSTEM: &str = if cfg!(windows) { "windows" } else { "linux" };
@@ -52,12 +53,45 @@ fn setting(name: &str, real: &str) -> String {
 /// shared with the thread that looks and downloads
 pub type Update = Arc<Mutex<State>>;
 
-type Version = [u32; 3];
+/// How finished a version is. Someone on a channel gets everything from there up: beta also gets staging and
+/// releases. The name stands in the version: 0.2.0-beta.3
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum Channel {
+    Alpha,
+    Beta,
+    Staging,
+    Release,
+}
+
+impl Channel {
+    pub const ALL: [(Channel, &'static str); 4] =
+        [(Channel::Release, "Release"), (Channel::Staging, "Staging"), (Channel::Beta, "Beta"), (Channel::Alpha, "Alpha")];
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Channel::Release => "Finished and tested versions",
+            Channel::Staging => "Nearly finished ones, in their last checks",
+            Channel::Beta => "New things early. They mostly work",
+            Channel::Alpha => "The newest of everything. Things will break, keep copies of your projects",
+        }
+    }
+    /// what this program itself is, the channel of everyone who did not choose one
+    pub fn mine() -> Channel {
+        version(env!("CARGO_PKG_VERSION")).map_or(Channel::Release, |v| v.1)
+    }
+}
+
+/// compares like this: 0.2.0-alpha.9 < 0.2.0-beta.1 < 0.2.0 < 0.2.1-alpha.1
+type Version = ([u32; 3], Channel, u32);
 
 fn version(s: &str) -> Option<Version> {
-    let mut parts = s.strip_prefix('v').unwrap_or(s).split('.').map(|p| p.parse().ok());
+    let s = s.strip_prefix('v').unwrap_or(s);
+    let (numbers, label) = s.split_once('-').unwrap_or((s, "release.0"));
+    let mut parts = numbers.split('.').map(|p| p.parse().ok());
     let v = [parts.next()??, parts.next()??, parts.next()??];
-    parts.next().is_none().then_some(v)
+    let (name, n) = label.split_once('.').unwrap_or((label, "0"));
+    let channel = Channel::ALL.iter().find(|c| c.1.to_lowercase() == name)?.0;
+    parts.next().is_none().then_some((v, channel, n.parse().ok()?))
 }
 
 /// Windows brings curl and tar since 2018, with its own certificates and proxy settings. The full path keeps
@@ -104,16 +138,16 @@ fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
     run(c)
 }
 
-/// the newest release after `now` that has a file for this system
-fn newer(releases: &serde_json::Value, now: Version) -> Option<Offer> {
-    let after = |r: &serde_json::Value| version(r["tag_name"].as_str()?).filter(|v| *v > now && r["draft"] != true);
+/// the newest release after `now` that is on this channel and has a file for this system
+fn newer(releases: &serde_json::Value, now: Version, channel: Channel) -> Option<Offer> {
+    let after = |r: &serde_json::Value| version(r["tag_name"].as_str()?).filter(|v| *v > now && v.1 >= channel && r["draft"] != true);
     let mut all: Vec<_> = releases.as_array()?.iter().filter_map(|r| Some((after(r)?, r))).collect();
     all.sort_by_key(|(v, _)| std::cmp::Reverse(*v));
     let text = |r: &serde_json::Value| r["body"].as_str().unwrap_or("").replace('\r', "");
     let reason = |r| text(r).lines().find_map(|l| Some(l.trim().strip_prefix("Required:")?.trim().to_string()));
     let required = all.iter().find_map(|(_, r)| reason(r));
-    all.iter().find_map(|(v, r)| {
-        let version = format!("{}.{}.{}", v[0], v[1], v[2]);
+    all.iter().find_map(|(_, r)| {
+        let version = r["tag_name"].as_str()?.trim_start_matches('v').to_string();
         let name = format!("rustcut-{version}-{SYSTEM}.{PACKED}");
         let url = |name: String| {
             let a = r["assets"].as_array()?.iter().find(|a| a["name"] == name.as_str())?;
@@ -125,10 +159,10 @@ fn newer(releases: &serde_json::Value, now: Version) -> Option<Offer> {
     })
 }
 
-fn find(releases: &str, now: &str) -> Result<Option<Offer>, String> {
+fn find(releases: &str, now: &str, channel: Channel) -> Result<Option<Offer>, String> {
     let list = fetch(releases, None).map_err(|e| format!("Could not look for updates: {e}"))?;
     let list = serde_json::from_slice(&list).map_err(|e| format!("Could not look for updates: {e}"))?;
-    Ok(newer(&list, version(now).ok_or("no version")?))
+    Ok(newer(&list, version(now).ok_or("no version")?, channel))
 }
 
 /// Download and check a version into the program's folder.
@@ -174,20 +208,33 @@ fn work(update: &Update, job: impl FnOnce() -> State + Send + 'static, done: imp
     });
 }
 
-/// look in the background, `done` is called when `update` has changed
-pub fn look(update: &Update, done: impl FnOnce() + Send + 'static) {
+/// Look in the background, `done` is called when `update` has changed. A quiet look, one of those every few
+/// minutes, leaves everything as it is when it fails or there is nothing new.
+pub fn look(update: &Update, channel: Channel, quiet: bool, done: impl FnOnce() + Send + 'static) {
     let mut s = update.lock().unwrap();
     if matches!(*s, State::Looking | State::Loading(_) | State::Ready(_)) {
         return;
     }
-    *s = State::Looking;
+    if !quiet {
+        *s = State::Looking;
+    }
     drop(s);
-    let job = || match find(&setting("RUSTCUT_RELEASES", RELEASES), env!("CARGO_PKG_VERSION")) {
-        Ok(None) => State::Newest,
-        Ok(Some(o)) => State::Found(o),
-        Err(e) => State::Failed(e),
-    };
-    work(update, job, done);
+    let update = update.clone();
+    std::thread::spawn(move || {
+        let r = find(&setting("RUSTCUT_RELEASES", RELEASES), env!("CARGO_PKG_VERSION"), channel);
+        let mut s = update.lock().unwrap();
+        if quiet && matches!(*s, State::Looking | State::Loading(_) | State::Ready(_)) {
+            return; // something else was started meanwhile
+        }
+        *s = match r {
+            Ok(Some(o)) => State::Found(o),
+            Err(_) if quiet => return,
+            Ok(None) => State::Newest,
+            Err(e) => State::Failed(e),
+        };
+        drop(s);
+        done();
+    });
 }
 
 /// the user said yes
@@ -274,8 +321,8 @@ mod tests {
     #[test]
     fn fetches_checks_and_installs() {
         let (app, list, key) = setup("update", "v9.9.9", |_| {});
-        assert_eq!(find(&list, "9.9.9").unwrap(), None, "nothing to do for the same version");
-        let r = load(&app, &find(&list, "0.1.3").unwrap().unwrap(), &key).unwrap();
+        assert_eq!(find(&list, "9.9.9", Channel::Release).unwrap(), None, "nothing to do for the same version");
+        let r = load(&app, &find(&list, "0.1.3", Channel::Release).unwrap().unwrap(), &key).unwrap();
         assert_eq!((r.version.as_str(), read(app.join(EXE)).as_str()), ("9.9.9", "old program"), "nothing changes before the end");
         // the program is running while it is replaced
         let running = std::fs::File::open(app.join(EXE)).unwrap();
@@ -291,7 +338,7 @@ mod tests {
         // one byte more than was signed, an older release under a new number, and a file signed by someone else
         let more = |p: &Path| std::fs::write(p, [std::fs::read(p).unwrap(), vec![0]].concat()).unwrap();
         let (app, list, key) = setup("forged", "v9.9.9", more);
-        let get = |app: &Path, list: &str, key: &str| load(app, &find(list, "0.1.3").unwrap().unwrap(), key).unwrap_err();
+        let get = |app: &Path, list: &str, key: &str| load(app, &find(list, "0.1.3", Channel::Release).unwrap().unwrap(), key).unwrap_err();
         assert!(get(&app, &list, &key).contains("signature"));
         let (old, relabelled, _) = setup("relabelled", "v10.0.0", |_| {});
         assert!(get(&old, &relabelled, &key).contains("another version"));
@@ -305,7 +352,7 @@ mod tests {
     #[test]
     fn a_failed_swap_puts_everything_back() {
         let (app, list, key) = setup("halfway", "v9.9.9", |_| {});
-        let r = load(&app, &find(&list, "0.1.3").unwrap().unwrap(), &key).unwrap();
+        let r = load(&app, &find(&list, "0.1.3", Channel::Release).unwrap().unwrap(), &key).unwrap();
         // a folder where the old file should go makes one of the moves fail
         std::fs::create_dir_all(app.join(FOLDER).join("old").join(EXE).join("x")).unwrap();
         assert!(install(&r).is_err());
@@ -323,17 +370,36 @@ mod tests {
         };
         let fix = "Fixes\r\nRequired: a broken video could run code\r\n";
         let all = serde_json::json!([release("v0.1.9", "New: wheels"), release("v0.1.10", "New: masks"), release("v0.1.5", fix)]);
-        let o = newer(&all, [0, 1, 4]).unwrap();
+        let o = newer(&all, version("0.1.4").unwrap(), Channel::Release).unwrap();
         assert_eq!((o.version.as_str(), o.notes.as_str()), ("0.1.10", "New: masks"));
         assert_eq!(o.required.as_deref(), Some("a broken video could run code"));
-        assert_eq!(newer(&all, [0, 1, 5]).unwrap().required, None);
-        assert_eq!(newer(&all, [0, 1, 10]), None);
+        assert_eq!(newer(&all, version("0.1.5").unwrap(), Channel::Release).unwrap().required, None);
+        assert_eq!(newer(&all, version("0.1.10").unwrap(), Channel::Release), None);
     }
 
     #[test]
     fn versions_compare_as_numbers() {
-        assert!(version("v0.10.0") > version("0.9.9"));
-        assert_eq!([version("v0.1.0-test2"), version("1.2"), version("1.2.3.4")], [None; 3]);
+        let all = ["0.1.9", "0.1.10-alpha.2", "0.1.10-alpha.11", "0.1.10-beta.1", "0.1.10-staging.1", "0.1.10", "v0.2.0-alpha.1"];
+        let all = all.map(|v| version(v).unwrap());
+        assert!(all.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!([version("v0.1.0-test2"), version("1.2"), version("1.2.3.4"), version("ffmpeg-small")], [None; 4]);
         assert!(version(env!("CARGO_PKG_VERSION")).is_some());
+    }
+
+    #[test]
+    fn a_channel_gets_what_is_at_least_as_finished() {
+        let release = |tag: &str| {
+            let name = format!("rustcut-{}-{SYSTEM}.{PACKED}", &tag[1..]);
+            let assets = [name.clone(), name + ".minisig"].map(|n| serde_json::json!({ "browser_download_url": n, "name": n }));
+            serde_json::json!({ "tag_name": tag, "assets": assets })
+        };
+        let all = serde_json::json!(["v0.2.0-alpha.4", "v0.2.0-beta.1", "v0.1.9-staging.1", "v0.1.8"].map(release));
+        let get = |c| newer(&all, version("0.1.7").unwrap(), c).unwrap().version;
+        assert_eq!(get(Channel::Release), "0.1.8");
+        assert_eq!(get(Channel::Staging), "0.1.9-staging.1");
+        assert_eq!(get(Channel::Beta), "0.2.0-beta.1");
+        assert_eq!(get(Channel::Alpha), "0.2.0-beta.1", "a beta is further than an alpha of the same version");
+        // back from beta to releases: nothing until a release has overtaken it
+        assert_eq!(newer(&all, version("0.2.0-beta.1").unwrap(), Channel::Release), None);
     }
 }

@@ -247,8 +247,8 @@ fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, read
         }
         let Some(m) = p.media_of(c) else { continue };
         any = true;
-        let Some(pcm) = bank.get(m, c.sound, c.speed) else {
-            *ready &= bank.error(m, c.sound, c.speed).is_some();
+        let Some(pcm) = bank.get(m, Heard::by(c)) else {
+            *ready &= bank.error(m, Heard::by(c)).is_some();
             continue;
         };
         let pcm = pcm.samples();
