@@ -197,10 +197,10 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
         (Snap, icons::SNAP, 7, true, Some(snap)),
         (Magnetic, icons::MAGNET, 6, true, Some(magnetic)),
     ];
-    // three separators take the width of one button
-    let room = ((ui.available_width() - WIDE) / WIDE) as i32;
+    // one place is for the menu, or for the three separators when everything fits
+    let room = (ui.available_width() / WIDE) as i32 - 1;
     let count = (left.len() + right.len()) as i32;
-    let room = if room >= count { count } else { room - 1 };
+    let room = room.min(count);
     let button = |ed: &mut Editor, ui: &mut egui::Ui, (a, icon, order, on, lit): (Action, icons::Lines, i32, bool, Option<bool>)| {
         if order >= room {
             return;

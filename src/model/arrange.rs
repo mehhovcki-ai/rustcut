@@ -30,9 +30,8 @@ impl Project {
     /// Moving past the last track makes a new one.
     pub fn move_clips(&mut self, ids: &BTreeSet<Id>, mut dt: i64, kind: TrackKind, dtrack: i32) {
         let main = self.of_kind(TrackKind::Video).first().copied();
-        let hosts: Vec<(i64, i64)> = main.map_or(vec![], |t| {
-            self.tracks[t].clips.iter().filter(|c| ids.contains(&c.id)).map(|c| (c.start, c.end())).collect()
-        });
+        let hosts: Vec<(i64, i64)> =
+            main.map_or(vec![], |t| self.tracks[t].clips.iter().filter(|c| ids.contains(&c.id)).map(|c| (c.start, c.end())).collect());
         let mut moving = vec![];
         for (t, track) in self.tracks.iter_mut().enumerate().filter(|(_, t)| !t.lock) {
             let (out, stay) = std::mem::take(&mut track.clips).into_iter().partition(|c| ids.contains(&c.id));
@@ -61,10 +60,10 @@ impl Project {
         let (slot, mut moving): (Vec<_>, Vec<_>) = moving.into_iter().partition(|(t, _)| self.magnetic && Some(*t) == main);
         if let Some((_, first)) = slot.first() {
             let (id, was) = (first.id, first.start);
-            // others are keyed by their middle, so a clip slots in once it passes half of a neighbour
+            // ordered by their middles, so a clip slots in once most of it is past a neighbour
             let track = &mut self.tracks[main.unwrap()];
             let mut all: Vec<(i64, Clip)> = track.clips.drain(..).map(|c| (c.start + c.len / 2, c)).collect();
-            all.extend(slot.into_iter().map(|(_, c)| (c.start + dt, c)));
+            all.extend(slot.into_iter().map(|(_, c)| (c.start + c.len / 2 + dt, c)));
             all.sort_by_key(|(k, _)| *k);
             track.clips = all.into_iter().map(|(_, c)| c).collect();
             self.pack_main();

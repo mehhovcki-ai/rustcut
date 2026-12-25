@@ -182,7 +182,13 @@ fn thumbs(l: &Lanes, paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, fps: 
             break;
         }
         let k = (i * wide / l.scale) as f64;
-        let k = if c.freeze { 0.0 } else if c.reverse { c.len as f64 - k } else { k };
+        let k = if c.freeze {
+            0.0
+        } else if c.reverse {
+            c.len as f64 - k
+        } else {
+            k
+        };
         let mut uv = strip.uv(c.src_in + k / fps.f64() * c.speed);
         let to = (x + wide).min(rect.right());
         uv.max.x = uv.min.x + uv.width() * (to - x) / wide;

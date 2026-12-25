@@ -344,7 +344,8 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
 
     // scroll along near both ends, but not for a drag that only started there
     let (left, right) = (l.rect.left() + 24.0, l.rect.right() - 24.0);
-    let over = (pos.x - right).max(0.0) * (pos.x > d.from.x) as u8 as f32 - (left - pos.x).clamp(0.0, 60.0) * (pos.x < d.from.x) as u8 as f32;
+    let over =
+        (pos.x - right).max(0.0) * (pos.x > d.from.x) as u8 as f32 - (left - pos.x).clamp(0.0, 60.0) * (pos.x < d.from.x) as u8 as f32;
     if over != 0.0 && !matches!(d.grip, Grip::Height(_) | Grip::Level { .. } | Grip::Window { .. }) {
         ed.scroll = (ed.scroll + (over * 20.0 * dt / ed.scale) as f64).max(0.0);
         ui.request_repaint();
@@ -497,7 +498,11 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
                 ed.scroll = (scroll + d).max(0.0);
             } else {
                 let least = (l.rect.width() / ZOOM.end()) as f64;
-                let (a, b) = if *side < 0 { ((scroll + d).clamp(0.0, scroll + wide - least), scroll + wide) } else { (*scroll, scroll + (wide + d).max(least)) };
+                let (a, b) = if *side < 0 {
+                    ((scroll + d).clamp(0.0, scroll + wide - least), scroll + wide)
+                } else {
+                    (*scroll, scroll + (wide + d).max(least))
+                };
                 ed.scale = (l.rect.width() / (b - a) as f32).clamp(*ZOOM.start(), *ZOOM.end());
                 ed.scroll = a;
                 v.scale = ed.scale;

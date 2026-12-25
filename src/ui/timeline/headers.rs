@@ -18,7 +18,8 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
         let (i, t) = (row.t, &p.tracks[row.t]);
         let r = Rect::from_x_y_ranges(rect.x_range(), row.top..=row.bottom);
         let id = egui::Id::unique(("track", i));
-        let mut ui = ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(5.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
+        let mut ui =
+            ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(5.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
         ui.set_clip_rect(rect);
         ui.painter().hline(rect.x_range(), row.bottom - 0.5, Stroke::new(1.0, theme::LINE));
         let head = ui.interact(r, id, Sense::CLICK);
@@ -43,7 +44,10 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             if wide && switch(&mut ui, [icons::OPEN, icons::LOCKED], t.lock, theme::SNAP, ["Lock track", "Unlock track"]) {
                 change = Some(Box::new(move |p| p.tracks[i].lock ^= true));
             }
-            if wide && t.kind == TrackKind::Video && switch(&mut ui, [icons::SHOWN, icons::HIDDEN], t.hide, theme::BAD, ["Hide track", "Show track"]) {
+            if wide
+                && t.kind == TrackKind::Video
+                && switch(&mut ui, [icons::SHOWN, icons::HIDDEN], t.hide, theme::BAD, ["Hide track", "Show track"])
+            {
                 change = Some(Box::new(move |p| p.tracks[i].hide ^= true));
             }
             if switch(&mut ui, [icons::SOUND, icons::MUTED], t.mute, theme::BAD, ["Mute track", "Unmute track"]) {
@@ -54,7 +58,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
         if head.double_clicked() {
             v.rename = Some((i, t.name.clone()));
         }
-        head.context_menu(|ui| {
+        head.container_context_menu(|ui| {
             if ui.button("Rename").clicked() {
                 v.rename = Some((i, t.name.clone()));
             }

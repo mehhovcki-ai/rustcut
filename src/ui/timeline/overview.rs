@@ -39,7 +39,8 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
             ed.scroll = (frame - (l.rect.width() / l.scale) as f64 / 2.0).max(0.0);
         }
         v.drag = Some(Drag::new(Grip::Window { scroll: ed.scroll, scale: ed.scale, side, strip: bar.rect }, l, pos));
-    } else if bar.clicked() && side == 0 {
+    }
+    if bar.clicked() && side == 0 {
         ed.seek(frame.round() as i64);
     }
 }
