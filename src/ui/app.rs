@@ -195,7 +195,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             }
             let mut accept = None;
             if let State::Found(o) = &*ed.update.clone().lock().unwrap()
-                && ui.add(files::big("Update")).on_hover_text(format!("rustcut {} is out", o.version)).clicked()
+                && ui.add(widgets::big("Update")).on_hover_text(format!("rustcut {} is out", o.version)).clicked()
             {
                 accept = Some(o.clone());
             }
