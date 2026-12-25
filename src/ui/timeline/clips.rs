@@ -10,14 +10,15 @@ use std::time::Duration;
 /// lanes and the clips that are on screen
 pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
     let missing = v.missing.lock().unwrap();
-    for row in l.rows(ed) {
+    for row in l.rows(&ed.p) {
         if row.bottom < l.rect.top() || row.top > l.rect.bottom() {
             continue;
         }
         let track = &ed.p.tracks[row.t];
         let mut paint = ui.painter().with_clip_rect(l.rect);
         let lane = Rect::from_x_y_ranges(l.rect.x_range(), row.top..=row.bottom - 1.0);
-        paint.rect_filled(lane, 0.0, theme::PANEL.gamma_multiply(0.6));
+        let main = ed.p.of_kind(TrackKind::Video).first() == Some(&row.t);
+        paint.rect_filled(lane, 0.0, theme::PANEL.gamma_multiply(if main { 1.0 } else { 0.6 }));
         if track.hide || track.lock || track.mute && track.kind == TrackKind::Audio {
             paint.set_opacity(0.4);
         }
@@ -103,7 +104,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
     if seen.width() > 24.0 {
         let handles = fade_handles(c, l);
         let text = label(ed, c, gone);
-        let left = if handles.is_some() && rect.left() > l.rect.left() - 16.0 { rect.left() + 17.0 } else { seen.left() + 4.0 };
+        let left = if handles.is_some() && rect.left() > l.rect.left() - 16.0 { rect.left() + 20.0 } else { seen.left() + 4.0 };
         let font = FontId::proportional(11.0);
         let shown = handles.filter(|_| selected || v.hover == Some(c.id));
         let right = shown.map_or(seen.right() - 3.0, |x| seen.right().min(x[1] - 5.0));

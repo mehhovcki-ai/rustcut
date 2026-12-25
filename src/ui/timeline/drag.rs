@@ -1,6 +1,6 @@
-use super::{Lanes, Row, View, rows};
+use super::{Lanes, Row, View};
 use crate::model::*;
-use crate::ui::Editor;
+use crate::ui::{Action, Editor};
 use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, pos2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -23,6 +23,7 @@ pub(super) enum Grip {
         ids: Vec<Id>,
         start: bool,
         at: i64,
+        ripple: bool,
         skip: BTreeSet<Id>,
     },
     Slip,
@@ -46,7 +47,7 @@ pub(super) enum Grip {
 #[derive(Clone)]
 pub(super) struct Drag {
     pub grip: Grip,
-    /// where the button went down: on screen, in frames, and below the first track
+    /// where the button went down: on screen, in frames, and below the top of the main track
     from: Pos2,
     frame: f64,
     y: f32,
@@ -54,12 +55,12 @@ pub(super) struct Drag {
 
 impl Drag {
     pub fn new(grip: Grip, l: &Lanes, from: Pos2) -> Drag {
-        Drag { grip, from, frame: l.frame(from.x), y: from.y - l.top }
+        Drag { grip, from, frame: l.frame(from.x), y: from.y - l.main }
     }
 
     pub fn rubber_band(&self, l: &Lanes, ui: &egui::Ui) -> Option<Rect> {
         let to = ui.input(|i| i.pointer.latest_pos())?;
-        let from = pos2(l.rect.left() + ((self.frame - l.scroll) * l.scale as f64) as f32, l.top + self.y);
+        let from = pos2(l.rect.left() + ((self.frame - l.scroll) * l.scale as f64) as f32, l.main + self.y);
         matches!(self.grip, Grip::Around(_)).then(|| Rect::from_two_pos(from, to))
     }
 }
@@ -73,7 +74,7 @@ enum Part {
 
 /// clip and part of it under the mouse, nothing on locked tracks
 fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
-    let row = l.rows(ed).into_iter().find(|r| (r.top..r.bottom).contains(&pos.y))?;
+    let row = l.rows(&ed.p).into_iter().find(|r| (r.top..r.bottom).contains(&pos.y))?;
     let track = &ed.p.tracks[row.t];
     let c = &track.clips[track.at(l.frame(pos.x).floor() as i64).filter(|_| !track.lock)?];
     let (a, b) = (l.x(c.start), l.x(c.end()));
@@ -83,7 +84,7 @@ fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
     {
         return Some((c.id, Part::Fade { start }));
     }
-    let near = 6f32.min((b - a) / 4.0);
+    let near = 8f32.min((b - a) / 4.0);
     let part = match pos.x {
         x if x < a + near => Part::Edge { start: true },
         x if x > b - near => Part::Edge { start: false },
@@ -95,7 +96,7 @@ fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
 /// x of both fade handles, small clips have none
 pub(super) fn fade_handles(c: &Clip, l: &Lanes) -> Option<[f32; 2]> {
     let (a, b) = (l.x(c.start), l.x(c.end()));
-    (b - a >= 64.0).then(|| [l.x(c.start + c.fade_in).clamp(a + 9.0, b - 9.0), l.x(c.end() - c.fade_out).clamp(a + 9.0, b - 9.0)])
+    (b - a >= 64.0).then(|| [l.x(c.start + c.fade_in).clamp(a + 13.0, b - 13.0), l.x(c.end() - c.fade_out).clamp(a + 13.0, b - 13.0)])
 }
 
 /// the clips left of the cut at one edge of `id`, together with their groups
@@ -113,19 +114,33 @@ fn cut_at(p: &Project, id: Id, start: bool) -> Option<(BTreeSet<Id>, i64)> {
 /// selection, cursor and the start of a drag
 pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response) {
     let (m, origin) = ui.input(|i| (i.modifiers, i.pointer.press_origin()));
+    if !v.dropping {
+        v.snap = None;
+    }
     let under = area.hover_pos().filter(|_| v.drag.is_none()).and_then(|pos| hit(ed, l, pos));
     v.hover = under.map(|h| h.0);
     let more = m.command || m.shift;
 
+    v.cut = None;
+    if ed.blade {
+        blade(ed, v, l, ui, area, under.map(|h| h.0));
+        return;
+    }
     if let Some((id, part)) = under {
         let icon = match part {
-            Part::Fade { .. } => CursorIcon::Grab,
+            Part::Fade { .. } => CursorIcon::PointingHand,
             Part::Edge { start } if m.command && !m.alt && cut_at(&ed.p, id, start).is_some() => CursorIcon::ResizeColumn,
             Part::Edge { .. } if !m.alt => CursorIcon::ResizeHorizontal,
             _ if m.alt => CursorIcon::ResizeEast,
-            _ => CursorIcon::Default,
+            _ => CursorIcon::Grab,
         };
         ui.set_cursor_icon(icon);
+    }
+    if area.clicked() && ed.p.duration() == 0 {
+        ed.act(Action::Import);
+    }
+    if area.double_clicked() && v.hover.and_then(|id| ed.p.clip(id)).is_some_and(|c| matches!(c.kind, Kind::Text(_))) {
+        ed.focus_text = true;
     }
     if area.clicked() || area.secondary_clicked() {
         let ids = under.map(|h| ed.p.with_groups(&[h.0].into())).unwrap_or_default();
@@ -167,26 +182,39 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
     v.drag = Some(Drag::new(grip, l, pos));
 }
 
+/// a line over the clip under the mouse, and a click cuts there
+fn blade(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response, id: Option<Id>) {
+    let (Some(id), Some(pos)) = (id, area.hover_pos()) else { return };
+    ui.set_cursor_icon(CursorIcon::Crosshair);
+    let at = l.frame(pos.x).round() as i64;
+    let near = |f: &i64| ed.snap && !ui.input(|i| i.modifiers.shift) && (l.x(*f) - pos.x).abs() <= REACH;
+    let to = ed.p.markers.iter().map(|m| m.t).chain([v.head]).filter(near).min_by_key(|f| (f - at).abs());
+    v.snap = to;
+    let at = to.unwrap_or(at);
+    v.cut = Some((id, at));
+    if area.clicked() {
+        ed.edit().split(id, at);
+    }
+}
+
 /// trim everything selected that has an edge at the same place
 fn edge(ed: &Editor, id: Id, start: bool) -> Grip {
     let side = |c: &Clip| if start { c.start } else { c.end() };
     let at = ed.p.clip(id).map_or(0, side);
     let mut ids = vec![];
     let mut skip = BTreeSet::new();
+    let mut ripple = ed.ripple;
     for (t, track) in ed.p.tracks.iter().enumerate() {
         let Some(c) = track.clips.iter().find(|c| side(c) == at && ed.sel.contains(&c.id)) else { continue };
         ids.push(c.id);
-        skip.insert(c.id);
-        if ripples(ed, t) {
-            skip.extend(track.clips.iter().filter(|o| o.start > c.start).map(|c| c.id));
-        }
+        // the magnetic track closes gaps anyway. Sound that is trimmed with it has to do the same to stay in place.
+        ripple |= ed.p.magnetic && ed.p.of_kind(TrackKind::Video).first() == Some(&t);
+        skip.extend(track.clips.iter().filter(|o| o.start >= c.start).map(|c| c.id));
     }
-    Grip::Edge { ids, start, at, skip }
-}
-
-/// the magnetic track closes gaps anyway, so its trims always push the rest along
-fn ripples(ed: &Editor, t: usize) -> bool {
-    ed.ripple || ed.base.magnetic && ed.base.of_kind(TrackKind::Video).first() == Some(&t)
+    if !ripple {
+        skip = ids.iter().copied().collect();
+    }
+    Grip::Edge { ids, start, at, ripple, skip }
 }
 
 /// position among the tracks of one kind. Outside of all tracks this is one more than there are.
@@ -197,9 +225,6 @@ fn row_at(p: &Project, rows: &[Row], kind: TrackKind, y: f32) -> usize {
 
 /// one step of the drag that is going on
 pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
-    if !v.dropping {
-        v.snap = None;
-    }
     let Some(d) = v.drag.take() else { return };
     let (pos, down, up, m, stop, dt) = ui.input(|i| {
         let p = &i.pointer;
@@ -217,7 +242,8 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
     }
     ui.set_cursor_icon(match d.grip {
         Grip::Playhead | Grip::Around(_) => CursorIcon::Default,
-        Grip::Clips(_) | Grip::Fade { .. } | Grip::Marker(_) => CursorIcon::Grabbing,
+        Grip::Fade { .. } => CursorIcon::PointingHand,
+        Grip::Clips(_) | Grip::Marker(_) => CursorIcon::Grabbing,
         Grip::Edge { .. } | Grip::Range { .. } => CursorIcon::ResizeHorizontal,
         Grip::Slip | Grip::Slide(_) => CursorIcon::ResizeEast,
         Grip::Cut { .. } => CursorIcon::ResizeColumn,
@@ -257,11 +283,11 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             }
         }
         Grip::Around(before) => {
-            let (y, to) = (pos.y - l.top, l.frame(pos.x));
-            let (top, bottom) = (y.min(drag.y) + l.top, y.max(drag.y) + l.top);
+            let (y, to) = (pos.y - l.main, l.frame(pos.x));
+            let (top, bottom) = (y.min(drag.y) + l.main, y.max(drag.y) + l.main);
             let (from, to) = (to.min(drag.frame), to.max(drag.frame));
             let mut sel = before.clone();
-            for r in l.rows(ed).iter().filter(|r| r.top < bottom && r.bottom > top && !ed.p.tracks[r.t].lock) {
+            for r in l.rows(&ed.p).iter().filter(|r| r.top < bottom && r.bottom > top && !ed.p.tracks[r.t].lock) {
                 let clips = &ed.p.tracks[r.t].clips;
                 let first = clips.partition_point(|c| c.end() as f64 <= from);
                 sel.extend(clips[first..].iter().take_while(|c| (c.start as f64) < to).map(|c| c.id));
@@ -277,18 +303,17 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             let last = all().map(|c| c.end()).max().unwrap_or(0);
             let d = snapped(&[held.start, held.end(), first, last], &ed.sel).max(-first);
             let from = base.of_kind(kind).iter().position(|x| *x == t).unwrap_or(0);
-            let to = row_at(&base, &rows(&base, l.top), kind, pos.y);
+            let to = row_at(&base, &l.rows(&base), kind, pos.y);
             let sel = ed.sel.clone();
-            ed.redo_drag(|p| p.move_clips(&sel, d, to as i32 - from as i32));
+            ed.redo_drag(|p| p.move_clips(&sel, d, kind, to as i32 - from as i32));
             // no line when the clips had to go somewhere else
             line = line.filter(|_| ed.p.clip(*id).is_some_and(|c| c.start == held.start + d));
         }
-        Grip::Edge { ids, start, at, skip } => {
+        Grip::Edge { ids, start, at, ripple, skip } => {
             let to = at + snapped(&[*at], skip);
-            let ripple: Vec<bool> = ids.iter().map(|id| base.find(*id).is_some_and(|(t, _)| ripples(ed, t))).collect();
             ed.redo_drag(|p| {
-                for (id, ripple) in ids.iter().zip(ripple) {
-                    if *start { p.trim_start(*id, to, ripple) } else { p.trim_end(*id, to, ripple) }
+                for id in ids {
+                    if *start { p.trim_start(*id, to, *ripple) } else { p.trim_end(*id, to, *ripple) }
                 }
             });
         }
@@ -334,8 +359,11 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             ed.redo_drag(|p| p.range = Some(if *start { (to.clamp(0, b - 1), b) } else { (a, to.max(a + 1)) }));
         }
         Grip::Height(t) => ed.redo_drag(|p| {
+            // tracks over the main one stand on their lower edge and grow upwards
+            let up = p.of_kind(TrackKind::Video).iter().skip(1).any(|x| x == t);
+            let more = (pos.y - drag.from.y) * if up { -1.0 } else { 1.0 };
             if let Some(t) = p.tracks.get_mut(*t) {
-                t.height = (t.height + pos.y - drag.from.y).clamp(28.0, 200.0);
+                t.height = (t.height + more).clamp(28.0, 200.0);
             }
         }),
     }
@@ -366,7 +394,7 @@ pub(super) fn from_bin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, 
             c.start += d;
             v.snap = Some(line);
         }
-        let row = row_at(&base, &rows(&base, l.top), kind, pos.y);
+        let row = row_at(&base, &l.rows(&base), kind, pos.y);
         while p.of_kind(kind).len() <= row {
             p.add_track(kind);
         }

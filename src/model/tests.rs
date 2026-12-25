@@ -73,18 +73,18 @@ fn split_keeps_the_picture() {
 #[test]
 fn moving() {
     let (mut p, id) = setup();
-    p.move_clips(&set(&[id[0]]), 100, 0);
+    p.move_clips(&set(&[id[0]]), 100, TrackKind::Video, 0);
     assert_eq!(p.clip(id[0]).unwrap().start, 0, "no room nearby, goes back");
-    p.move_clips(&set(&[id[0]]), 200, 0);
+    p.move_clips(&set(&[id[0]]), 200, TrackKind::Video, 0);
     assert_eq!(p.clip(id[0]).unwrap().start, 270);
-    p.move_clips(&set(&[id[1]]), -500, 1);
+    p.move_clips(&set(&[id[1]]), -500, TrackKind::Video, 1);
     let v = p.of_kind(TrackKind::Video);
     assert_eq!((v.len(), p.find(id[1])), (2, Some((v[1], 0))));
     assert_eq!(p.clip(id[1]).unwrap().start, 0);
 
     let (mut p, id) = setup();
     p.magnetic = true;
-    p.move_clips(&set(&[id[0]]), 140, 0);
+    p.move_clips(&set(&[id[0]]), 140, TrackKind::Video, 0);
     assert_eq!(p.tracks[0].clips.iter().map(|c| c.id).collect::<Vec<_>>(), [id[1], id[0], id[2]]);
     assert_eq!(starts(&p), [(0, 90), (90, 90), (180, 90)]);
     p.tracks[0].lock = true;
@@ -97,10 +97,10 @@ fn moving() {
 #[test]
 fn a_block_of_clips_keeps_its_shape() {
     let (mut p, id) = setup();
-    p.move_clips(&set(&[id[1]]), -90, 1);
-    p.move_clips(&set(&[id[0], id[1]]), 0, -1);
+    p.move_clips(&set(&[id[1]]), -90, TrackKind::Video, 1);
+    p.move_clips(&set(&[id[0], id[1]]), 0, TrackKind::Video, -1);
     assert_eq!((p.find(id[0]).unwrap().0, p.find(id[1]).unwrap().0), (0, 2), "no track below, both stay");
-    p.move_clips(&set(&[id[0], id[1]]), 0, 1);
+    p.move_clips(&set(&[id[0], id[1]]), 0, TrackKind::Video, 1);
     let v = p.of_kind(TrackKind::Video);
     assert_eq!((v.len(), p.find(id[0]).unwrap().0, p.find(id[1]).unwrap().0), (3, v[1], v[2]));
 }
@@ -180,4 +180,24 @@ fn linked_clips_follow_the_main_track() {
     p.trim_end(id[0], 120, true);
     p.follow_main(&before);
     assert_eq!(at(&p), [10, 100, 200]);
+}
+
+#[test]
+fn detached_sound_stays_with_its_picture() {
+    let (mut p, id) = setup();
+    p.magnetic = true;
+    id.iter().for_each(|&i| p.detach_audio(i));
+    let before = p.clone();
+    // the first clip goes behind the second, both sounds have to trade places
+    let group = p.with_groups(&set(&[id[0]]));
+    p.move_clips(&group, 140, TrackKind::Video, 0);
+    p.follow_main(&before);
+    assert_eq!(p.tracks[0].clips.iter().map(|c| c.id).collect::<Vec<_>>(), [id[1], id[0], id[2]]);
+    for c in &p.tracks[0].clips {
+        let a = p.tracks[1].clips.iter().find(|a| a.group == c.group).unwrap();
+        assert_eq!((a.start, a.len), (c.start, c.len));
+    }
+    // up to a new track: the sound keeps its track
+    p.move_clips(&group, 0, TrackKind::Video, 1);
+    assert_eq!((p.of_kind(TrackKind::Video).len(), p.of_kind(TrackKind::Audio).len()), (2, 1));
 }

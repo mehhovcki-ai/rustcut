@@ -19,7 +19,8 @@ pub(super) fn show(ed: &mut Editor, v: &View, ui: &mut egui::Ui) {
         item(ed, ui, Action::AddText, true);
         item(ed, ui, Action::Marker, true);
         item(ed, ui, Action::SelectAll, true);
-        item(ed, ui, Action::ZoomFit, true);
+        ui.separator();
+        ripple(ed, ui);
         return;
     };
     let kind = ed.p.tracks[t].kind;
@@ -62,6 +63,16 @@ pub(super) fn show(ed: &mut Editor, v: &View, ui: &mut egui::Ui) {
     });
     if ui.add_enabled(c.trans.is_some(), egui::Button::new("Remove transition")).clicked() {
         each(ed, |x| x.trans = None);
+    }
+    ui.separator();
+    ripple(ed, ui);
+}
+
+/// trims push the rest of the track along, also outside of the main track
+fn ripple(ed: &mut Editor, ui: &mut egui::Ui) {
+    let mut on = ed.ripple;
+    if ui.checkbox(&mut on, Action::Ripple.info().0).clicked() {
+        ed.act(Action::Ripple);
     }
 }
 

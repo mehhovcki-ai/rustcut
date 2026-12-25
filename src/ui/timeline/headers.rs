@@ -1,65 +1,54 @@
 use super::drag::{Drag, Grip};
+use super::icons::{self, Lines};
 use super::{Lanes, View};
 use crate::model::*;
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align, Color32, CursorIcon, Layout, Rect, RichText, Sense, Stroke, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Align, Color32, CursorIcon, Layout, Rect, Sense, Stroke, UiBuilder, vec2};
 
 type Change = Box<dyn FnOnce(&mut Project)>;
 
-/// names and switches left of the tracks, and the buttons for new tracks above them
+/// switches left of the tracks. The name is in the tooltip, there is always enough to see on the clips.
 pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, rect: Rect) {
     let mut change: Option<Change> = None;
-    let corner = Rect::from_min_max(pos2(rect.left(), rect.top() - super::RULER), rect.right_top());
-    ui.scope_builder(UiBuilder::new().max_rect(corner.shrink2(vec2(4.0, 2.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
-        for (text, kind) in [("+ Video", TrackKind::Video), ("+ Audio", TrackKind::Audio)] {
-            if ui.small_button(text).on_hover_text("Add a track").clicked() {
-                change = Some(Box::new(move |p| drop(p.add_track(kind))));
-            }
-        }
-    });
-
     let p = ed.p.clone();
-    for row in l.rows(ed) {
+    for row in l.rows(&p) {
         if row.bottom < rect.top() || row.top > rect.bottom() {
             continue;
         }
         let (i, t) = (row.t, &p.tracks[row.t]);
         let r = Rect::from_x_y_ranges(rect.x_range(), row.top..=row.bottom);
         let id = egui::Id::unique(("track", i));
-        let mut ui = ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(8.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
+        let mut ui = ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(6.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
         ui.set_clip_rect(rect);
         ui.painter().hline(rect.x_range(), row.bottom - 0.5, Stroke::new(1.0, theme::LINE));
         let head = ui.interact(r, id, Sense::CLICK);
 
-        ui.spacing_mut().item_spacing.x = 2.0;
-        if switch(&mut ui, "L", t.lock, theme::SNAP, "Lock") {
-            change = Some(Box::new(move |p| p.tracks[i].lock ^= true));
-        }
-        if t.kind == TrackKind::Video && switch(&mut ui, "H", t.hide, theme::BAD, "Hide") {
-            change = Some(Box::new(move |p| p.tracks[i].hide ^= true));
-        }
-        if switch(&mut ui, "M", t.mute, theme::BAD, "Mute") {
-            change = Some(Box::new(move |p| p.tracks[i].mute ^= true));
-        }
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| match &mut v.rename {
-            Some((at, name)) if *at == i => {
-                let field = ui.add(egui::TextEdit::singleline(name).desired_width(ui.available_width() - 4.0));
-                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    v.rename = None;
-                } else if field.lost_focus() {
-                    let name = name.trim().to_string();
-                    if !name.is_empty() {
-                        change = Some(Box::new(move |p| p.tracks[i].name = name));
-                    }
-                    v.rename = None;
-                } else if !field.has_focus() {
-                    field.request_focus();
+        ui.spacing_mut().item_spacing.x = 1.0;
+        if let Some((_, name)) = v.rename.as_mut().filter(|r| r.0 == i) {
+            let field = ui.add(egui::TextEdit::singleline(name).desired_width(ui.available_width() - 8.0));
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                v.rename = None;
+            } else if field.lost_focus() {
+                let name = name.trim().to_string();
+                if !name.is_empty() {
+                    change = Some(Box::new(move |p| p.tracks[i].name = name));
                 }
+                v.rename = None;
+            } else if !field.has_focus() {
+                field.request_focus();
             }
-            _ => {
-                ui.add(egui::Label::new(&t.name).truncate());
+        } else {
+            if switch(&mut ui, [icons::OPEN, icons::LOCKED], t.lock, theme::SNAP, ["Lock track", "Unlock track"]) {
+                change = Some(Box::new(move |p| p.tracks[i].lock ^= true));
             }
-        });
+            if t.kind == TrackKind::Video && switch(&mut ui, [icons::SHOWN, icons::HIDDEN], t.hide, theme::BAD, ["Hide track", "Show track"]) {
+                change = Some(Box::new(move |p| p.tracks[i].hide ^= true));
+            }
+            if switch(&mut ui, [icons::SOUND, icons::MUTED], t.mute, theme::BAD, ["Mute track", "Unmute track"]) {
+                change = Some(Box::new(move |p| p.tracks[i].mute ^= true));
+            }
+        }
+        let head = head.on_hover_text(&t.name);
         if head.double_clicked() {
             v.rename = Some((i, t.name.clone()));
         }
@@ -89,7 +78,10 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             }
         });
 
-        let edge = Rect::from_x_y_ranges(rect.x_range(), row.bottom - 4.0..=row.bottom + 1.0);
+        // tracks over the main one grow upwards
+        let up = p.of_kind(TrackKind::Video).iter().skip(1).any(|x| *x == i);
+        let edge = if up { row.top - 1.0..=row.top + 4.0 } else { row.bottom - 4.0..=row.bottom + 1.0 };
+        let edge = Rect::from_x_y_ranges(rect.x_range(), edge);
         let edge = ui.interact(edge, id.with("height"), Sense::DRAG).on_hover_cursor(CursorIcon::ResizeVertical);
         if let Some(pos) = ui.input(|i| i.pointer.press_origin()).filter(|_| edge.drag_started()) {
             v.drag = Some(Drag::new(Grip::Height(i), l, pos));
@@ -102,8 +94,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
     }
 }
 
-fn switch(ui: &mut egui::Ui, text: &str, on: bool, color: Color32, tip: &str) -> bool {
-    let text = RichText::new(text).size(11.0).color(if on { color } else { theme::DIM });
-    let fill = if on { theme::RAISED } else { theme::PANEL };
-    ui.add(egui::Button::new(text).fill(fill).min_size(vec2(22.0, 20.0)).small()).on_hover_text(tip).clicked()
+fn switch(ui: &mut egui::Ui, icon: [Lines; 2], on: bool, color: Color32, tip: [&str; 2]) -> bool {
+    let tip = tip[on as usize];
+    icons::button(ui, icon[on as usize], vec2(24.0, 24.0), if on { color } else { theme::DIM }, on, tip).on_hover_text(tip).clicked()
 }

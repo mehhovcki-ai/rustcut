@@ -30,8 +30,7 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
     };
     let m = ed.p.markers[i].clone();
     if bar.double_clicked() || bar.secondary_clicked() {
-        v.marker = Some((i, pos2(l.x(m.t), bar.rect.bottom())));
-        ui.memory_mut(|m| m.request_focus(name_field()));
+        v.marker = Some((i, pos2(l.x(m.t), bar.rect.bottom()), true));
     } else if bar.clicked() {
         ed.seek(m.t);
     }
@@ -47,13 +46,9 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
     })
 }
 
-fn name_field() -> egui::Id {
-    egui::Id::unique("marker name")
-}
-
 /// name, note and colour of a marker
 pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
-    let Some((i, at)) = v.marker else { return };
+    let Some((i, at, focus)) = v.marker else { return };
     let Some(old) = ed.p.markers.get(i).cloned() else {
         v.marker = None;
         return;
@@ -66,7 +61,11 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_width(220.0);
-            ui.add(egui::TextEdit::singleline(&mut m.name).id(name_field()).hint_text("Name").desired_width(f32::INFINITY));
+            let name = ui.add(egui::TextEdit::singleline(&mut m.name).hint_text("Name").desired_width(f32::INFINITY));
+            if focus {
+                name.request_focus();
+                v.marker = Some((i, at, !name.has_focus()));
+            }
             ui.add(egui::TextEdit::multiline(&mut m.note).hint_text("Note").desired_rows(3).desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
                 for c in COLORS {
