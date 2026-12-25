@@ -1,7 +1,8 @@
 use super::{Sel, picture, sound, speed, text};
 use crate::model::*;
+use crate::ui::widgets::{icon_at, icons};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Popup, Rect, Sense, Ui, vec2};
+use eframe::egui::{self, Popup, Rect, Ui, pos2, vec2};
 use std::sync::Arc;
 
 /// what can be taken from one clip to others
@@ -46,7 +47,7 @@ impl Part {
                 c.params.extend(from.params.iter().filter(|(p, _)| all.contains(p)).map(|(p, a)| (*p, a.clone())));
             };
             match self {
-                Part::Speed => c.reverse = from.reverse,
+                Part::Speed => (c.reverse, c.tape) = (from.reverse, from.tape),
                 Part::Picture => {
                     params(c, &Param::PICTURE);
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
@@ -78,45 +79,43 @@ impl Part {
 /// the copied clip and what of it can be pasted
 type Copied = (Arc<Clip>, Vec<Part>);
 
-/// three dots that open the menu
-pub fn menu(ed: &mut Editor, ui: &mut Ui, rect: Rect, sel: &Sel) {
-    let r = ui.interact(rect, ui.scope_id().with("attributes"), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Copy, paste and reset"));
-    if r.hovered() {
-        ui.painter().rect_filled(rect, 3.0, theme::RAISED);
-    }
-    for x in [-5.0, 0.0, 5.0] {
-        ui.painter().circle_filled(rect.center() + vec2(x, 0.0), 1.5, if r.hovered() { theme::TEXT } else { theme::DIM });
-    }
-    let r = r.on_hover_text("Copy, paste and reset");
+/// Copy, paste and reset at the right end of `rect`, which gets shorter by that.
+pub fn menu(ed: &mut Editor, ui: &mut Ui, rect: &mut Rect, sel: &Sel) {
     let id = egui::Id::unique("copied attributes");
-    Popup::menu(&r).show(|ui| {
+    let copied: Option<Copied> = ui.data(|d| d.get_temp(id));
+    let mut button = |sign: &str, name: &str| {
+        let area = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), vec2(26.0, theme::ROW));
+        rect.max.x = area.left();
+        icon_at(ui, area, ui.scope_id().with(name), sign, None, name).on_hover_text(name)
+    };
+    if button(icons::ERASER, "Reset everything, except words, cuts and transitions").clicked() {
+        reset(ed.edit(), sel);
+    }
+    let paste = button(icons::CLIPBOARD, "Paste what was copied from another clip");
+    if button(icons::COPY, "Copy all settings, for other clips").clicked() {
+        let first = sel.only(|_, c, _| Some(&c.id) == sel.ids.first()).unwrap();
+        let parts = Part::ALL.map(|p| p.0).into_iter().filter(|p| p.of(&first).is_some()).collect();
+        let clip = Arc::new(first.clips().next().unwrap().clone());
+        ui.data_mut(|d| d.insert_temp::<Copied>(id, (clip, parts)));
+        ed.say("copied, now select other clips and paste");
+    }
+    Popup::menu(&paste).show(|ui| {
         ui.set_min_width(180.0);
-        let copied: Option<Copied> = ui.data(|d| d.get_temp(id));
-        if ui.button("Copy attributes").clicked() {
-            let first = sel.only(|_, c, _| Some(&c.id) == sel.ids.first()).unwrap();
-            let parts = Part::ALL.map(|p| p.0).into_iter().filter(|p| p.of(&first).is_some()).collect();
-            let clip = Arc::new(first.clips().next().unwrap().clone());
-            ui.data_mut(|d| d.insert_temp::<Copied>(id, (clip, parts)));
-            ed.say("copied, now select other clips and paste");
-        }
-        ui.separator();
         let can: Vec<Part> = copied.iter().flat_map(|c| &c.1).copied().filter(|p| p.of(sel).is_some()).collect();
-        let paste = |ed: &mut Editor, parts: &[Part]| {
+        let put = |ed: &mut Editor, parts: &[Part]| {
             let from = copied.as_ref().unwrap().0.clone();
             parts.iter().for_each(|part| part.put(ed.edit(), &from, sel));
         };
+        if copied.is_none() {
+            ui.weak("Copy the settings of a clip first");
+        }
         if ui.add_enabled(!can.is_empty(), egui::Button::new("Paste everything")).clicked() {
-            paste(ed, &can);
+            put(ed, &can);
         }
         for (part, name) in Part::ALL {
             if ui.add_enabled(can.contains(&part), egui::Button::new(name)).clicked() {
-                paste(ed, &[part]);
+                put(ed, &[part]);
             }
-        }
-        ui.separator();
-        if ui.button("Reset all").on_hover_text("Everything back to how a new clip is, except words, cuts and transitions").clicked() {
-            reset(ed.edit(), sel);
         }
     });
 }

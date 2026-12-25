@@ -9,7 +9,7 @@ const BLACK: [u8; 4] = [0, 0, 0, 255];
 const YELLOW: [u8; 4] = [255, 222, 60, 255];
 
 /// name, look, and where it sits on the canvas
-fn styles() -> Vec<(&'static str, TextStyle, f32, f32)> {
+pub fn styles() -> Vec<(&'static str, TextStyle, f32, f32)> {
     let s = |text: &str, size: f32, bold: bool| TextStyle { text: text.into(), size, bold, ..Default::default() };
     vec![
         ("Plain", s("Your text", 90.0, false), 0.0, 0.0),
@@ -27,19 +27,39 @@ fn styles() -> Vec<(&'static str, TextStyle, f32, f32)> {
     ]
 }
 
-/// ready text styles
-pub fn show(ed: &mut Editor, ui: &mut Ui) {
-    let styles = styles();
+/// What the styles look like. One is drawn per frame, so opening them does not stop the window.
+pub fn pictures(ed: &mut Editor, ui: &Ui) -> BTreeMap<usize, TextureHandle> {
     let id = egui::Id::unique("text styles");
-    let mut pictures: BTreeMap<usize, TextureHandle> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    // one per frame, so opening the tab does not stop the window
-    if let Some(i) = (0..styles.len()).find(|i| !pictures.contains_key(i)) {
-        let f = ed.renderer.text_picture(&styles[i].1, 960, 540);
-        let image = egui::ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data);
-        pictures.insert(i, ui.ctx().load_texture("text style", image, Default::default()));
-        ui.data_mut(|d| d.insert_temp(id, pictures.clone()));
+    let mut all: BTreeMap<usize, TextureHandle> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let styles = styles();
+    if let Some(i) = (0..styles.len()).find(|i| !all.contains_key(i)) {
+        all.insert(i, draw(ed, ui, &styles[i].1));
+        ui.data_mut(|d| d.insert_temp(id, all.clone()));
         ui.ctx().request_repaint();
     }
+    all
+}
+
+fn draw(ed: &mut Editor, ui: &Ui, look: &TextStyle) -> TextureHandle {
+    let f = ed.renderer.text_picture(look, 960, 540);
+    let image = egui::ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data);
+    ui.ctx().load_texture("text", image, Default::default())
+}
+
+/// words as a picture, drawn again only when they change. `slot` keeps one picture.
+pub fn text_texture(ed: &mut Editor, ui: &Ui, slot: egui::Id, look: &TextStyle) -> TextureHandle {
+    let old: Option<(TextStyle, TextureHandle)> = ui.data(|d| d.get_temp(slot));
+    if let Some((_, tex)) = old.filter(|o| o.0 == *look) {
+        return tex;
+    }
+    let tex = draw(ed, ui, look);
+    ui.data_mut(|d| d.insert_temp(slot, (look.clone(), tex.clone())));
+    tex
+}
+
+/// ready text styles
+pub fn show(ed: &mut Editor, ui: &mut Ui) {
+    let (styles, pictures) = (styles(), pictures(ed, ui));
     let mut add = None;
     grid(ui, styles.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let (name, look, x, y) = &styles[i];
@@ -52,7 +72,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             paint.image(t.id(), Rect::from_center_size(r.center(), size * k), whole(), Color32::WHITE);
         };
         // dark outlines and shadows would not show on black
-        ui.painter().rect_filled(card.pic, 3.0, theme::LINE);
+        ui.painter().rect_filled(card.pic, theme::ROUND, theme::LINE);
         if card.over {
             behind(ed, ui.painter(), card.pic);
         }
@@ -63,7 +83,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             add = Some(clip.clone());
         }
         card.drag(ui, (TrackKind::Video, clip), name, |paint, r| {
-            paint.rect_filled(r, 3.0, theme::LINE);
+            paint.rect_filled(r, theme::ROUND, theme::LINE);
             draw(paint, r)
         });
     });

@@ -333,17 +333,22 @@ fn music_gets_the_length_it_should() {
     let s = song.sound();
     let (beats, _) = find_beats(&Onsets::new(&s)).unwrap();
     let all = |r: &Remix| r.pieces.iter().map(|p| format!("{:.2}-{:.2}", p[0], p[1])).collect::<Vec<_>>().join(" ");
-    for want in [15.0, 30.0, 48.9, 75.0, 180.0] {
+    // 17 s is 64 beats less, for 14 s the chords can not go on as they were
+    for (want, right) in [(14.0, false), (17.0, true), (33.2, true), (48.9, true), (73.0, true), (177.3, true)] {
         let r = remix(&s, &beats, (0.0, 49.0), want).unwrap();
         println!("{want} s: {:.2} s, alike {:.2}: {}", r.secs(), r.alike, all(&r));
-        assert!((r.secs() - want).abs() < 0.6);
+        assert!((r.secs() - want).abs() < if right { 0.3 } else { 1.05 }, "whole bars come out or go in");
         assert_eq!((r.pieces[0][0], r.pieces[r.pieces.len() - 1][1]), (0.0, 49.0), "beginning and end stay");
-        assert!(r.alike > 0.75, "{}", r.alike);
+        assert!(r.alike > if right { 0.85 } else { 0.5 }, "{}", r.alike);
         for w in r.pieces.windows(2) {
-            let place = |t: f64| (0..song.beats.len()).min_by(|a, b| (song.beats[*a] as f64 - t).abs().total_cmp(&(song.beats[*b] as f64 - t).abs())).unwrap();
+            let place = |t: f64| {
+                (0..song.beats.len())
+                    .min_by(|a, b| (song.beats[*a] as f64 - t).abs().total_cmp(&(song.beats[*b] as f64 - t).abs()))
+                    .unwrap()
+            };
             let (i, j) = (place(w[0][1]), place(w[1][0]));
             assert!((song.beats[i] as f64 - w[0][1]).abs() < 0.025 && (song.beats[j] as f64 - w[1][0]).abs() < 0.03, "joints are on beats");
-            assert_eq!(i % 16, j % 16, "the chords go on");
+            assert_eq!(i % if right { 16 } else { 4 }, j % if right { 16 } else { 4 }, "the chords go on");
             // the waves lie on each other: as far from their beats as the other
             let miss = (w[1][0] - song.beats[j] as f64) - (w[0][1] - song.beats[i] as f64);
             assert!(miss.abs() < 0.002, "{miss}");

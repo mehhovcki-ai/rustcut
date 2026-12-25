@@ -1,10 +1,9 @@
-use super::{Sel, more, param_row, transition};
+use super::row::{self, GAP, cell, changed, group, keys, line, take};
+use super::{Sel, place, strip, transition};
 use crate::model::*;
-use crate::ui::Editor;
+use crate::ui::widgets::fold;
+use crate::ui::{Editor, theme};
 use eframe::egui::Ui;
-use param_row::Row;
-
-const DAILY: [Param; 5] = [Param::X, Param::Y, Param::Scale, Param::Rotation, Param::Opacity];
 
 pub fn fits(t: &Track, c: &Clip, m: Option<&Media>) -> bool {
     t.kind == TrackKind::Video && (matches!(c.kind, Kind::Text(_)) || m.is_some_and(|m| m.video))
@@ -12,27 +11,48 @@ pub fn fits(t: &Track, c: &Clip, m: Option<&Media>) -> bool {
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
-    let row = |ed: &mut Editor, ui: &mut Ui, p: Param| match p {
-        Param::X => param_row::show(ed, ui, &sel, "Position", &[Param::X, Param::Y]),
-        Param::AnchorX => param_row::show(ed, ui, &sel, "Anchor", &[Param::AnchorX, Param::AnchorY]),
-        Param::Y | Param::AnchorY => {}
-        _ => param_row::show(ed, ui, &sel, p.info().name, &[p]),
-    };
-    for p in DAILY {
-        row(ed, ui, p);
+    place::show(ed, ui, &sel);
+    place::turn(ed, ui, &sel);
+    place::crop(ed, ui, &sel);
+
+    let fades = sel.clips().any(|c| c.fade_in > 0 || c.fade_out > 0);
+    if group(ui, "Opacity and fade", fades || changed(&sel, &[Param::Opacity])) {
+        sel.change(ed, |c| {
+            c.params.remove(&Param::Opacity);
+            (c.fade_in, c.fade_out) = (0, 0);
+        });
     }
-    let ((h, h_mixed), (v, v_mixed)) = (sel.same(|c| c.flip_h), sel.same(|c| c.flip_v));
-    let mut flip = Row::new(ui, "Flip");
-    match flip.choice(flip.all(), &[("Horizontal", h && !h_mixed), ("Vertical", v && !v_mixed)]) {
-        Some(0) => sel.change(ed, |c| c.flip_h = !h),
-        Some(_) => sel.change(ed, |c| c.flip_v = !v),
-        None => {}
-    }
+    row::show(ed, ui, &sel, "Opacity", Param::Opacity);
+    strip::picture(ed, ui, &sel);
     transition::show(ed, ui, &sel);
-    more(ui, "Video", |ui| {
-        for p in Param::PICTURE.into_iter().filter(|p| !DAILY.contains(p)) {
-            row(ed, ui, p);
-        }
-        param_row::fades(ed, ui, &sel);
+
+    ui.add_space(8.0);
+    fold(ui, "Exact numbers", "Video", |ui| {
+        let [l, r, t, b] =
+            if ui.available_width() < 300.0 { ["← ", "→ ", "↑ ", "↓ "] } else { ["Left ", "Right ", "Top ", "Bottom "] };
+        pair(ed, ui, &sel, "Crop", [(l, Param::CropL), (r, Param::CropR)], false);
+        pair(ed, ui, &sel, "", [(t, Param::CropT), (b, Param::CropB)], false);
+        pair(ed, ui, &sel, "Turns around", [("X ", Param::AnchorX), ("Y ", Param::AnchorY)], true);
     });
+}
+
+/// two numbers on a line, with a key for both or one for each
+fn pair(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, both: [(&str, Param); 2], one: bool) {
+    let all = line(ui, theme::ROW);
+    let mut rest = all;
+    let wide = all.width() >= 300.0;
+    let label = take(&mut rest, if wide { 84.0 } else { 44.0 });
+    let short = name.split_whitespace().next().unwrap_or("");
+    let font = if wide { theme::BODY } else { theme::SMALL };
+    crate::ui::widgets::elide(ui.painter(), label.left_center(), label.width(), if wide { name } else { short }, font, theme::DIM);
+    let key = 18.0;
+    let w = ((rest.width() - 2.0 * key - 3.0 * GAP) / 2.0).min(96.0);
+    for (i, (prefix, p)) in both.into_iter().enumerate() {
+        cell(ed, ui, take(&mut rest, w), sel, prefix, p);
+        if !one {
+            keys(ed, ui, take(&mut rest, key), all, sel, &[p]);
+        } else if i == 1 {
+            keys(ed, ui, take(&mut rest, key), all, sel, &both.map(|b| b.1));
+        }
+    }
 }

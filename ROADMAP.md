@@ -7,7 +7,7 @@ rustcut is a free video editor for Windows, written in Rust. The goal is one edi
 Last updated on 25 December 2026. The first test versions run on Windows and Linux. You can import, cut, animate, mix and export a real video.
 
 **Being built right now**
-- A new look with its own typeface and icons, and a details panel where you grab things instead of moving sliders
+- Wave 1: an effects engine, speed ramps and slow motion, sound effects, sound tools, and the open ends of 0.1
 - Instant scrubbing: small quick copies of the footage made in the background, never used for exports
 
 **Known weak spots**
@@ -15,6 +15,8 @@ Last updated on 25 December 2026. The first test versions run on Windows and Lin
 - Playing backwards at 8x drops most pictures
 - Looping hitches for a moment when it jumps back
 - Nobody has checked yet how the sound effects sound, only that their numbers are right
+
+**Soon:** all texts of the program move into one place, so translations do not get harder with every new feature.
 
 **After that:** the rest of 0.1 on real graphics cards, then speed ramps (0.2), effects and masks (0.3) and automatic captions (0.4).
 
@@ -29,18 +31,18 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
-| 0.1 | Cut a real video and export it | 31 | 7 | 38 |
+| 0.1 | Cut a real video and export it | 34 | 7 | 45 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 8 | 7 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 32 |
-| 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 24 |
-| 0.5 | Mix, clean up and record sound | 2 | 6 | 17 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 36 |
+| 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
+| 0.5 | Mix, clean up and record sound | 2 | 6 | 20 |
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
-| 0.7 | Huge projects, multicam, professional formats | 2 | 8 | 29 |
-| 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 17 |
-| 0.9 | Settings, keybinds, themes, plugins, templates | 1 | 8 | 35 |
-| 1.0 | **Ready for production:** safe, tested, fast, packaged | 4 | 10 | 22 |
+| 0.7 | Huge projects, multicam, professional formats | 2 | 8 | 31 |
+| 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
+| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 8 | 42 |
+| 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 49 of 259 done, 53 started.
+**Until production:** 53 of 290 done, 53 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -74,15 +76,19 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Markers with names, colours and notes. *So far: names and moving work, colours and notes were not tried.*
 - [x] Audio waveforms and video thumbnails on clips
 - [x] Smooth zoom and scroll
+- [ ] Name, colour and switch off single clips
+- [ ] Select everything before or after the playhead, and close all gaps at once
 
 **Picture and sound basics**
 - [ ] Position, scale, rotation, anchor point, flip, crop and opacity. *So far: all built, flip was not tried.*
 - [x] Drag, resize and rotate directly in the preview, with alignment guides
 - [x] Constant speed change, reverse and freeze frame
+- [x] The pitch stays when the speed changes, or follows it like a tape, with Slowed and Nightcore in one click
 - [x] Simple text with any installed font
 - [x] Dissolve, fade through black, wipe, push and zoom transitions
 - [x] Volume, pan, fades and crossfades
 - [x] Detach audio from video
+- [x] Copy the settings of a clip and paste them onto others
 - [x] Separate the sound tracks of a recording, and its left and right channel
 
 **Export**
@@ -99,6 +105,9 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Find media again after it was moved
 - [x] Any canvas size, with presets for 16:9, 9:16, 1:1, 4:5 and 21:9
 - [x] Keyboard shortcuts you can change
+- [x] Shortcuts work on every keyboard layout, Cyrillic ones too
+- [ ] Start page with recent projects and their pictures
+- [ ] Undo history as a list to jump back in
 
 ## 0.2: animation
 
@@ -152,6 +161,9 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video
 - [ ] Solid colour, gradient, noise and pattern generators
+- [ ] Stickers, emoji, GIFs and Lottie animations
+- [ ] Split screens, picture in picture and gameplay with webcam from ready-made layouts
+- [ ] Progress bar, timer and countdown
 - [ ] Node view for complex compositing
 
 **Masks and keying**
@@ -172,6 +184,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Particles: snow, rain, sparks, smoke and confetti
 - [ ] Echo, trails and time displacement
 - [ ] Blurred background fill in one click
+- [ ] Hide an area by blur, pixels or a colour, moved by hand
 - [ ] Effect order, on/off switch, mix amount and mask for every effect
 - [ ] Save effect stacks, and copy them between clips
 
@@ -195,6 +208,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Right-to-left and complex scripts, colour emoji, fallback for missing letters. *So far: built in, not tried yet.*
 - [ ] Animation per letter, word or line: typewriter, wave, scramble, bounce, counter. *So far: typewriter, rise, pop, fly, wave and jitter.*
 - [ ] Title, lower third, credit roll and chat bubble templates. *So far: 12 ready text styles.*
+- [ ] Favourite fonts, fonts straight from a file, and projects that carry their fonts along
+- [ ] Spelling check for texts and captions
 
 **Speech to text**
 - [ ] Transcribe on your PC with no upload and no limit, using the graphics card when possible †
@@ -218,6 +233,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Delete words in the transcript to cut the video
 - [ ] Rearrange the video by moving sentences
 - [ ] Remove filler words, silence and repeated takes, with a review step
+- [ ] Hide words: a beep in the sound, stars in the captions
 
 **Text to speech**
 - [ ] Local voices in several languages, with speed and pitch
@@ -235,10 +251,13 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Reverb, delay, chorus, flanger, distortion and telephone. *So far: reverb, delay and telephone.*
 - [ ] Pitch, time stretch and voice changer presets
 - [ ] Remove noise, hum, clicks, echo and wind
+- [ ] Repair recordings that were too loud
 - [ ] One-click voice enhancement. *So far: two voice presets in the mixer.*
 
 **Tools**
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring
+- [ ] Teleprompter next to the recording
+- [ ] Hear the sound while scrubbing
 - [x] Lower the music automatically when someone speaks
 - [ ] Find beats, mark them and snap cuts to them
 - [ ] Sync separate recordings by sound
@@ -277,6 +296,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Speed**
 - [ ] Proxies made in the background, swapped for the originals on export. *So far: being built right now.*
 - [ ] Background rendering of sections too heavy to play live
+- [ ] Bake a clip or a section into a file, and unpack it again
 - [x] Editing starts while media is still importing
 - [ ] Cache with a size limit, chosen location and one-click cleanup. *So far: limit and cleanup, not the location.*
 - [ ] Use of several graphics cards
@@ -312,6 +332,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Chapters, metadata, cover image and several audio tracks
 - [ ] Quality check after export: black frames, silence, clipping and flashing
 - [ ] Watch folders and command line rendering. *So far: command line rendering.*
+- [ ] Drag clips and finished videos out into other programs
 
 ## 0.8: smart tools
 
@@ -337,6 +358,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Split a finished video at its scene changes
 - [ ] Find highlights in long recordings and suggest short clips
 - [ ] First rough cut from raw footage, fully editable afterwards
+- [ ] Montage from chosen clips that fits the music by itself
 - [ ] Search footage by describing what is in it
 - [ ] Suggest matching sound effects and cutaway shots from your own library
 
@@ -365,7 +387,16 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Simple mode for beginners and full mode for everyone else
 - [ ] Themes, accent colours, font size, density and custom toolbars
 - [ ] Custom default values for every clip, effect and transition
-- [ ] Interface in many languages, translated by the community
+
+**Languages**
+- [ ] Every text of the program in one place, with a test that finds forgotten ones
+- [ ] Language of the system by default, changed in the settings without a restart
+- [ ] English and Russian first, then German, Spanish, Portuguese, French, Polish, Ukrainian, Turkish, Chinese, Japanese and Korean
+- [ ] Plural forms, numbers, dates and units as each language has them
+- [ ] Room for longer words, fonts for every script, and a mirrored layout for right-to-left languages
+- [ ] Search finds commands and settings in the own language and in English
+- [ ] Translations anyone can correct on a website, checked before they come into a release
+- [ ] Guide, templates and release notes in those languages too
 
 **Plugins**
 - [ ] Plugins for effects, transitions, generators, text styles, importers, exporters, panels and tools
@@ -410,6 +441,7 @@ rustcut counts as production ready when every box above and below is ticked.
 - [ ] 4K edits smoothly on the same PC with proxies
 - [ ] A two hour project with 1,000 clips stays responsive, and memory use stays level. *So far: 1,000 clips take about 1 ms per picture on the timeline, memory over hours was not measured.*
 - [ ] A low-end mode for laptops with 8 GB of memory and no graphics card
+- [x] Next to no power used while nothing happens
 
 **It works on other PCs**
 - [ ] Tested on real NVIDIA, AMD and Intel graphics, on Windows 10 and 11. *So far: runs on one real Windows PC, and all tests pass on Windows at GitHub.*
@@ -419,11 +451,14 @@ rustcut counts as production ready when every box above and below is ticked.
 **Everyone can use it**
 - [ ] Full keyboard control, screen reader support, high contrast, reduced motion and colour-blind safe scopes
 - [ ] First-start tour, help inside the app, user guide and video tutorials
+- [ ] Double click on a project opens it, and videos offer "Open with rustcut"
 
 **It is ready to hand out**
 - [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 22 MB, not signed.*
-- [ ] Updates inside the app, with stable and beta channels and a way back. *So far: asks at the start, checks a signature, installs. There is only one channel and no way back yet.*
+- [ ] Updates inside the app, with stable and beta channels and a way back. *So far: asks, checks a signature and installs, with release, staging, beta and alpha channels. There is no way back yet.*
 - [ ] Crash reports you can read first and choose to send, and no tracking
+- [ ] A page that shows everything rustcut ever sends or fetches, with a switch for each
+- [ ] Clean uninstall that asks what to keep
 - [ ] Licence chosen, with the terms of FFmpeg and every model met. *So far: GPL version 3, and the licences of ffmpeg and all libraries come with every download. There are no models yet.*
 - [ ] Public beta finished, with no known bug that loses work or breaks an export
 

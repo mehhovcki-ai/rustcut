@@ -52,7 +52,7 @@ pub(super) fn bands(s: &[[i16; 2]]) -> Bands {
 }
 
 /// a clip that sounds at a moment: the sound, the sample in it, how loud
-type Heard = (Arc<Pcm>, i64, f32);
+type Source = (Arc<Pcm>, i64, f32);
 
 /// a sound is not decoded or looked through yet
 pub struct Wait;
@@ -127,7 +127,7 @@ impl Bank {
         Ok(out)
     }
 
-    fn heard(&self, p: &Project, what: Hear, t: f64, wait: bool) -> Result<Vec<Heard>, Wait> {
+    fn heard(&self, p: &Project, what: Hear, t: f64, wait: bool) -> Result<Vec<Source>, Wait> {
         let frame = t.floor() as i64;
         let mut out = vec![];
         for track in &p.tracks {
@@ -153,7 +153,7 @@ impl Bank {
                 let Some(m) = p.media_of(c).filter(|m| m.audio && !c.freeze) else { continue };
                 match self.sound(m, c, wait) {
                     Some(pcm) => out.push((pcm, c.sample_at(t - c.start as f64, p.fps), gain)),
-                    None if self.failed(m, c).is_some() => {}
+                    None if self.error(m, Heard::by(c)).is_some() => {}
                     None => return Err(Wait),
                 }
             }

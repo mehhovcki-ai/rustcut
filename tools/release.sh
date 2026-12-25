@@ -16,11 +16,13 @@ grep -q "$(tail -1 "${key%.key}.pub")" src/update.rs || { echo "this key is not 
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first"; exit 1; }
 git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse '@{u}')" ] || { echo "push first"; exit 1; }
 notes=$(cat)
+# 0.2.0-alpha.1, -beta.1 and -staging.1 only go to people on those channels
+early=; [[ $version == *-* ]] && early=--prerelease
 tools/remote.sh tools/package.sh
 rm -rf dist && mkdir dist
 rsync -a -e "ssh -o ControlPath=/tmp/rustcut-ssh-$(basename "$PWD")" --include='*.zip' --include='*.tar.gz' --include=sha256.txt --exclude='*' "$host:rustcut/trees/$(basename "$PWD")/dist/" dist/
 cd dist
 sha256sum -c sha256.txt
 for f in "rustcut-$version-windows.zip" "rustcut-$version-linux.tar.gz"; do minisign -S -W -s "$key" -m "$f" -t "rustcut $version" > /dev/null; done
-GH_TOKEN=$(gh auth token -u mehhovcki-ai) gh release create "v$version" -R "$repo" --target "$(git rev-parse HEAD)" --title "rustcut $version" --notes "$notes" \
+GH_TOKEN=$(gh auth token -u mehhovcki-ai) gh release create "v$version" -R "$repo" --target "$(git rev-parse HEAD)" --title "rustcut $version" --notes "$notes" $early \
     "rustcut-$version-windows.zip" "rustcut-$version-windows.zip.minisig" "rustcut-$version-linux.tar.gz" "rustcut-$version-linux.tar.gz.minisig" sha256.txt

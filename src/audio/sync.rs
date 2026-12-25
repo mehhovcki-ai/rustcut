@@ -187,9 +187,9 @@ fn exact(a: &[[i16; 2]], b: &[[i16; 2]], rough: &[(f64, f32)], at: f64) -> Optio
     if (slope * (hi - lo) as f64).abs() < limit / 5.0 {
         slope = 0.0;
     }
-    // any two places lie on a line, every further one is hard to explain by chance. Where half of them say
+    // any two places lie on a line, every further one is hard to explain by chance. Where most of them say
     // nothing it was too noisy, that alone is no reason for doubt
-    let sure = (n / count as f64 * 2.0).min(1.0 - 0.7f64.powf(n - 2.0)).clamp(0.0, 1.0) as f32;
+    let sure = (n / count as f64 * 4.0).min(1.0 - 0.7f64.powf(n - 2.0)).clamp(0.0, 1.0) as f32;
     // a.time = zero + slope * b.time + b.time, so b has to run at 1 / (1 + slope)
     Some(Match { offset: (my - slope * mx) / SR as f64, drift: (1.0 / (1.0 + slope) - 1.0) * 1e6, sure })
 }

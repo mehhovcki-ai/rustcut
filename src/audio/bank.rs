@@ -6,37 +6,52 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-/// file, its sound track, speed, repairs
-type Key = (PathBuf, u8, u64, u64);
+/// which sound of a file, and how it is played
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Heard {
+    pub(super) sound: u8,
+    pub(super) speed: u64,
+    pub(super) tape: bool,
+    /// `Clip::repairs_key`
+    pub(super) repairs: u64,
+}
+
+impl Heard {
+    /// the first sound track as it is
+    pub fn plain() -> Heard {
+        Heard { sound: 0, speed: 1f64.to_bits(), tape: false, repairs: 0 }
+    }
+    pub fn by(c: &Clip) -> Heard {
+        Heard { sound: c.sound, speed: c.speed.to_bits(), tape: c.tape && c.speed != 1.0, repairs: c.repairs_key() }
+    }
+}
+
+type Key = (PathBuf, Heard);
 type Slots = HashMap<Key, Option<Result<Arc<Pcm>, String>>>;
 
-/// decoded sounds by file, its sound track and speed, made in the background
+/// decoded sounds by file and way of playing it, made in the background
 #[derive(Clone, Default)]
 pub struct Bank(Arc<(Mutex<Slots>, Condvar)>);
 
-fn key(m: &Media, c: &Clip) -> Key {
-    (m.path.clone(), c.sound, c.speed.to_bits(), c.repairs_key())
-}
-
 impl Bank {
-    /// None while it is being decoded or when it failed
-    pub fn get(&self, m: &Media, sound: u8, speed: f64) -> Option<Arc<Pcm>> {
-        self.start(m, sound, speed, None)
+    /// None while it is being decoded or when it failed. Without repairs, for a clip ask `sound`.
+    pub fn get(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
+        self.start(m, Heard { repairs: 0, ..how }, &[])
     }
 
     /// The sound a clip plays, at its speed and with its repairs. With `wait` only a failed one is None.
     pub fn sound(&self, m: &Media, c: &Clip, wait: bool) -> Option<Arc<Pcm>> {
-        let got = self.start(m, c.sound, c.speed, Some(c).filter(|c| !c.repairs.is_empty()));
+        let got = self.start(m, Heard::by(c), &c.repairs);
         if !wait || got.is_some() {
             return got;
         }
-        let key = key(m, c);
+        let key = (m.path.clone(), Heard::by(c));
         let slots = self.0.1.wait_while(self.0.0.lock().unwrap(), |s| matches!(s.get(&key), Some(None))).unwrap();
         slots.get(&key)?.as_ref()?.as_ref().ok().cloned()
     }
 
-    fn start(&self, m: &Media, sound: u8, speed: f64, repairs: Option<&Clip>) -> Option<Arc<Pcm>> {
-        let key = (m.path.clone(), sound, speed.to_bits(), repairs.map_or(0, |c| c.repairs_key()));
+    fn start(&self, m: &Media, how: Heard, repairs: &[Repair]) -> Option<Arc<Pcm>> {
+        let key = (m.path.clone(), how);
         let mut slots = self.0.0.lock().unwrap();
         if let Some(s) = slots.get(&key) {
             return s.as_ref()?.as_ref().ok().cloned();
@@ -44,22 +59,19 @@ impl Bank {
         slots.insert(key.clone(), None);
         drop(slots);
         let bank = self.clone();
-        let mono = m.sounds.get(sound as usize).is_some_and(|s| s.channels == 1);
-        let clip = repairs.cloned();
+        let mono = m.sounds.get(how.sound as usize).is_some_and(|s| s.channels == 1);
+        let repairs = repairs.to_vec();
         std::thread::spawn(move || {
-            let r = match clip {
-                Some(c) => repaired(&key.0, sound, mono, speed, &c),
-                None => decode(&key.0, sound, mono, speed),
-            };
-            bank.0.0.lock().unwrap().insert(key, Some(r.map(Arc::new)));
+            let r = decode(&key.0, how, mono, &repairs).map(Arc::new);
+            bank.0.0.lock().unwrap().insert(key, Some(r));
             bank.0.1.notify_all();
         });
         None
     }
 
     /// the sound if it is there already, without starting to decode it
-    pub fn peek(&self, m: &Media, sound: u8, speed: f64) -> Option<Arc<Pcm>> {
-        self.0.0.lock().unwrap().get(&(m.path.clone(), sound, speed.to_bits(), 0))?.as_ref()?.as_ref().ok().cloned()
+    pub fn peek(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
+        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().ok().cloned()
     }
 
     /// block until every sound the project uses is there
@@ -68,7 +80,7 @@ impl Bank {
             for c in t.clips.iter().filter(|c| p.sounds(c)) {
                 let Some(m) = p.media_of(c).filter(|m| m.audio) else { continue };
                 self.sound(m, c, false);
-                let key = key(m, c);
+                let key = (m.path.clone(), Heard::by(c));
                 let mut slots = self.0.0.lock().unwrap();
                 loop {
                     if stop.load(Ordering::Relaxed) {
@@ -85,12 +97,8 @@ impl Bank {
         Ok(())
     }
 
-    pub fn error(&self, m: &Media, sound: u8, speed: f64) -> Option<String> {
-        self.0.0.lock().unwrap().get(&(m.path.clone(), sound, speed.to_bits(), 0))?.as_ref()?.as_ref().err().cloned()
-    }
-    /// why the sound of a clip can not be played
-    pub fn failed(&self, m: &Media, c: &Clip) -> Option<String> {
-        self.0.0.lock().unwrap().get(&key(m, c))?.as_ref()?.as_ref().err().cloned()
+    pub fn error(&self, m: &Media, how: Heard) -> Option<String> {
+        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().err().cloned()
     }
     pub fn forget(&self, path: &Path) {
         self.0.0.lock().unwrap().retain(|k, _| k.0 != path);

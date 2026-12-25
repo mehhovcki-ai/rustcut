@@ -225,6 +225,7 @@ impl Editor {
             Action::SelectAll => self.sel = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).map(|c| c.id).collect(),
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
+            Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {
                 self.sel.clear();
                 self.fullscreen = false;

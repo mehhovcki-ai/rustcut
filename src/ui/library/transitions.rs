@@ -1,5 +1,5 @@
 use crate::model::*;
-use crate::ui::widgets::{CARD_NAME, Card, grid};
+use crate::ui::widgets::{CARD_NAME, Card, grid, ring};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Color32, Painter, Rect, TextureId, Ui, pos2, vec2};
 
@@ -9,8 +9,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut picked: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
     let all = cuts(&ed.p);
     let (kind, name) = TransKind::ALL[picked];
-    let button = egui::Button::new(format!("{name} on all cuts")).min_size(vec2(ui.available_width() - 4.0, 28.0));
-    let r = ui.add_enabled(!all.is_empty(), button).on_disabled_hover_text(NO_CUT);
+    let size = [ui.available_width() - 4.0, theme::BAR];
+    let r = ui.add_enabled_ui(!all.is_empty(), |ui| ui.add_sized(size, egui::Button::new(format!("{name} on all cuts")))).inner;
+    let r = r.on_disabled_hover_text(NO_CUT);
     if r.on_hover_text("Click a transition below to choose another one").clicked() {
         put(ed, kind, &all.iter().map(|c| c.0).collect::<Vec<_>>());
     }
@@ -30,7 +31,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         }
         draw(&ui.painter().with_clip_rect(card.pic.intersect(ui.clip_rect())), card.pic, kind, x, &sides);
         if i == picked {
-            ui.painter().rect_stroke(card.pic, 3.0, egui::Stroke::new(1.5, theme::TEXT), egui::StrokeKind::Inside);
+            ring(ui.painter(), card.pic, true);
         }
         if card.r.clicked() {
             picked = i;

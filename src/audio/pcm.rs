@@ -1,5 +1,5 @@
 use crate::audio::repair::repair;
-use crate::audio::{Bands, bands};
+use crate::audio::{Bands, Heard, bands};
 use crate::media::{cache_dir, ffmpeg, input};
 use crate::model::*;
 use memmap2::{Mmap, MmapMut};
@@ -15,6 +15,7 @@ pub struct Pcm {
     pub peaks: Vec<u8>,
     bands: OnceLock<Bands>,
     looking: AtomicBool,
+    path: PathBuf,
     /// a shared lock on the cache file tells every rustcut that it is in use
     _file: std::fs::File,
 }
@@ -29,7 +30,7 @@ impl Pcm {
         let _ = f.set_modified(std::time::SystemTime::now()); // the cache drops what was not used for longest
         // an empty file can not be mapped
         let map = if f.metadata()?.len() >= 4 { Some(unsafe { Mmap::map(&f)? }) } else { None };
-        let mut pcm = Pcm { map, peaks: vec![], bands: OnceLock::new(), looking: AtomicBool::new(false), _file: f };
+        let mut pcm = Pcm { map, peaks: vec![], bands: OnceLock::new(), looking: AtomicBool::new(false), path: path.into(), _file: f };
         pcm.peaks = pcm
             .samples()
             .chunks(PEAK as usize)
@@ -53,90 +54,81 @@ impl Pcm {
     }
 }
 
-/// where the decoded sound of a file is kept
-fn place(path: &Path, sound: u8, mono: bool, speed: f64, repairs: u64) -> Result<PathBuf, String> {
+/// The sound of a file, decoded, repaired and at its speed. Every step is a file in the cache.
+pub(super) fn decode(path: &Path, how: Heard, mono: bool, repairs: &[Repair]) -> Result<Pcm, String> {
     use std::hash::{Hash, Hasher};
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut h = std::hash::DefaultHasher::new();
-    (path, meta.len(), meta.modified().ok(), speed.to_bits(), sound, mono).hash(&mut h);
-    if repairs != 0 {
-        repairs.hash(&mut h);
-    }
-    Ok(cache_dir().join(format!("{:016x}.pcm", h.finish())))
-}
-
-/// the sound with everything that was painted on its spectrogram done to it
-pub(super) fn repaired(path: &Path, sound: u8, mono: bool, speed: f64, c: &Clip) -> Result<Pcm, String> {
-    let file = place(path, sound, mono, speed, c.repairs_key())?;
+    (path, meta.len(), meta.modified().ok(), how, mono).hash(&mut h);
+    let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
     if let Ok(p) = Pcm::load(&file) {
         return Ok(p);
     }
+    let speed = f64::from_bits(how.speed);
     let part = file.with_extension(format!("{}.part", std::process::id()));
-    let work = || -> std::io::Result<()> {
-        drop(decode(path, sound, mono, 1.0).map_err(std::io::Error::other)?);
-        let plain = place(path, sound, mono, 1.0, 0).map_err(std::io::Error::other)?;
-        std::fs::write(&part, [])?;
-        std::io::copy(&mut std::fs::File::open(plain)?, &mut std::fs::File::create(&part)?)?;
-        let f = std::fs::File::options().read(true).write(true).open(&part)?;
-        if f.metadata()?.len() < 4 {
-            return Ok(());
+    let made = if how.repairs == 0 {
+        let mut af = String::from("aresample=48000:async=1:first_pts=0");
+        if mono {
+            // ffmpeg would make it 3 dB quieter on its way to two speakers
+            af += ",pan=stereo|c0=c0|c1=c0";
         }
-        let mut map = unsafe { MmapMut::map_mut(&f)? };
-        let whole = map.len() / 4 * 4;
-        c.repairs.iter().for_each(|r| repair(bytemuck::cast_slice_mut(&mut map[..whole]), r));
-        map.flush()
-    };
-    if let Err(e) = work() {
-        let _ = std::fs::remove_file(&part);
-        return Err(plain(&e));
-    }
-    if speed != 1.0 {
-        let slow = file.with_extension(format!("{}s.part", std::process::id()));
-        let r = convert(ffmpeg().args(["-f", "s16le", "-ar", "48000", "-ac", "2", "-i"]).arg(input(&part)), &tempo(speed), &slow);
-        let _ = std::fs::remove_file(&part);
-        r?;
-        std::fs::rename(&slow, &file).map_err(|e| e.to_string())?;
+        af += &tempo(speed, how.tape);
+        convert(ffmpeg().arg("-i").arg(input(path)).args(["-map", &format!("0:a:{}", how.sound)]), &af, &part)
+    } else if speed != 1.0 {
+        // repairs are in seconds of the file, so they come before the speed
+        decode(path, Heard { speed: 1f64.to_bits(), tape: false, ..how }, mono, repairs).and_then(|p| {
+            let raw = p.path.as_path();
+            convert(
+                ffmpeg().args(["-f", "s16le", "-ar", "48000", "-ac", "2", "-i"]).arg(input(raw)),
+                &format!("anull{}", tempo(speed, how.tape)),
+                &part,
+            )
+        })
     } else {
-        std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
+        decode(path, Heard { repairs: 0, ..how }, mono, &[]).and_then(|p| patch(&p.path, &part, repairs).map_err(|e| plain(&e)))
+    };
+    let made = made.and_then(|_| std::fs::rename(&part, &file).map_err(|e| e.to_string()));
+    if let Err(e) = made {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
     }
     Pcm::load(&file).map_err(|e| e.to_string())
 }
 
-pub(super) fn decode(path: &Path, sound: u8, mono: bool, speed: f64) -> Result<Pcm, String> {
-    let file = place(path, sound, mono, speed, 0)?;
-    if let Ok(p) = Pcm::load(&file) {
-        return Ok(p);
+/// a copy with everything that was painted on the spectrogram done to it
+fn patch(from: &Path, to: &Path, repairs: &[Repair]) -> std::io::Result<()> {
+    std::io::copy(&mut std::fs::File::open(from)?, &mut std::fs::File::create(to)?)?;
+    let f = std::fs::File::options().read(true).write(true).open(to)?;
+    if f.metadata()?.len() < 4 {
+        return Ok(());
     }
-    let part = file.with_extension(format!("{}.part", std::process::id()));
-    let mut af = String::from("aresample=48000:async=1:first_pts=0");
-    if mono {
-        // ffmpeg would make it 3 dB quieter on its way to two speakers
-        af += ",pan=stereo|c0=c0|c1=c0";
-    }
-    if speed != 1.0 {
-        af += &format!(",{}", tempo(speed));
-    }
-    convert(ffmpeg().arg("-i").arg(input(path)).args(["-map", &format!("0:a:{sound}")]), &af, &part)?;
-    std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
-    Pcm::load(&file).map_err(|e| e.to_string())
+    let mut map = unsafe { MmapMut::map_mut(&f)? };
+    let whole = map.len() / 4 * 4;
+    repairs.iter().for_each(|r| repair(bytemuck::cast_slice_mut(&mut map[..whole]), r));
+    map.flush()
 }
 
 /// the filters for another speed
-fn tempo(speed: f64) -> String {
-    if (speed - 1.0).abs() < 0.003 {
+fn tempo(speed: f64, tape: bool) -> String {
+    if !tape && speed != 1.0 && (speed - 1.0).abs() < 0.003 {
         // the clock of another device: nobody hears a pitch that is off by 1/20 of a semitone, but they would
         // hear the seams of atempo. Rates are whole numbers, so look for the best pair.
         let error = |out: u32| ((out as f64 * speed).round() / out as f64 - speed).abs();
         let out = (40_000..60_000).min_by(|a, b| error(*a).total_cmp(&error(*b))).unwrap();
-        return format!("asetrate={},aresample={out},asetrate=48000", (out as f64 * speed).round());
+        return format!(",asetrate={},aresample={out},asetrate=48000", (out as f64 * speed).round());
     }
-    let mut s = speed;
-    let mut af = String::new();
+    // the file has no header: with more samples than it says it plays slower and lower, like a tape
+    let mut af = if tape { format!(",aresample={}", (SR as f64 / speed).round()) } else { String::new() };
+    // otherwise the pitch stays, at the price of small seams
+    let mut s = if tape { 1.0 } else { speed };
     while s < 0.5 {
-        af += "atempo=0.5,";
+        af += ",atempo=0.5";
         s *= 2.0;
     }
-    af + &format!("atempo={s}")
+    if s != 1.0 {
+        af += &format!(",atempo={s}");
+    }
+    af
 }
 
 fn convert(c: &mut std::process::Command, af: &str, to: &Path) -> Result<(), String> {
@@ -146,9 +138,5 @@ fn convert(c: &mut std::process::Command, af: &str, to: &Path) -> Result<(), Str
         .stderr(std::process::Stdio::piped())
         .output()
         .map_err(|e| format!("could not start ffmpeg: {e}"))?;
-    if !out.status.success() {
-        let _ = std::fs::remove_file(to);
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-    }
-    Ok(())
+    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }

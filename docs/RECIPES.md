@@ -18,8 +18,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a path as input: `media::input(path)` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
-| tabs, cards, grids, numbers with sums, short texts | `ui/widgets` |
-| rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row`/`param_row` |
+| buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
+| rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value with keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
 | colours, sizes, icons | `ui/theme.rs`, never write a colour in a panel |
 
