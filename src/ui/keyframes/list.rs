@@ -1,7 +1,7 @@
-use super::{DIAMOND, Line, ROW, RULER, View, What, color, keys_of, ops, shape, text};
+use super::{Line, ROW, RULER, View, What, keys_of, ops, text};
 use crate::model::*;
 use crate::render::bake;
-use crate::ui::widgets::{elide, math};
+use crate::ui::widgets::{elide, icons, math};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, DragValue, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
@@ -9,7 +9,7 @@ use eframe::egui::{self, Align2, Color32, DragValue, Rect, Sense, Stroke, Ui, Ui
 fn icon(ui: &Ui, rect: Rect, name: &str, on: bool, tip: &str, paint: impl FnOnce(&egui::Painter, Color32)) -> bool {
     let r = ui.interact(rect, ui.scope_id().with(name), if on { Sense::click() } else { Sense::hover() });
     let c = match () {
-        _ if !on => theme::LINE,
+        _ if !on => theme::ON,
         _ if r.hovered() => theme::TEXT,
         _ => theme::DIM,
     };
@@ -42,7 +42,7 @@ impl View {
             match &line.what {
                 What::Clip(name) => {
                     ui.painter().rect_filled(row, 0.0, theme::RAISED);
-                    elide(ui.painter(), row.left_center() + vec2(8.0, 0.0), row.width() - 14.0, name, 11.5, theme::DIM);
+                    elide(ui.painter(), row.left_center() + vec2(8.0, 0.0), row.width() - 14.0, name, theme::BODY, theme::DIM);
                 }
                 What::More(n) => {
                     let r = ui.interact(row, ui.scope_id(), Sense::click());
@@ -69,7 +69,7 @@ impl View {
         if full > rows.height() {
             let part = |y: f32| rows.top() + y / full * rows.height();
             let bar = Rect::from_x_y_ranges(rows.right() - 3.0..=rows.right() - 1.0, part(self.top)..=part(self.top + rows.height()));
-            ui.painter().rect_filled(bar, 1.0, theme::LINE);
+            ui.painter().rect_filled(bar, 1.0, theme::ON);
         }
     }
 
@@ -89,11 +89,8 @@ impl View {
         // the stopwatch
         let tip = if keyed { "Stop animating, removes all keys" } else { "Animate this value, starts with a key at the playhead" };
         let watch = icon(ui, cell(row.left() + 4.0, 20.0), "watch", !line.locked, tip, |paint, c| {
-            let at = pos2(row.left() + 14.0, mid + 1.0);
             let c = if keyed { theme::KEY } else { c };
-            paint.circle_stroke(at, 5.0, Stroke::new(1.3, c));
-            paint.line_segment([at, at - vec2(0.0, 3.0)], Stroke::new(1.3, c));
-            paint.line_segment([at - vec2(1.5, 7.5), at + vec2(1.5, -7.5)], Stroke::new(1.5, c));
+            icons::paint(paint, pos2(row.left() + 14.0, mid), icons::TIMER, icons::SIZE, c, keyed);
         });
         if watch && let Some(c) = ops::open(ed.edit(), line.clip) {
             let a = c.anim(param);
@@ -113,12 +110,11 @@ impl View {
             right -= 48.0;
             let on = a.keys.iter().any(|k| k.t == t) && head - c.start == t;
             let to = [a.keys.iter().rev().find(|k| k.t + c.start < head), a.keys.iter().find(|k| k.t + c.start > head)];
-            let arrow = |x: f32, dir: f32| shape_at(x, mid, dir);
             if keyed {
-                for (i, name, tip) in [(0, "prev", "Previous key"), (1, "next", "Next key")] {
+                for (i, name, tip, sign) in [(0, "prev", "Previous key", icons::CARET_LEFT), (1, "next", "Next key", icons::CARET_RIGHT)] {
                     let x = right + i as f32 * 32.0;
                     let go = icon(ui, cell(x, 16.0), name, to[i].is_some(), tip, |paint, c| {
-                        paint.add(arrow(x + 8.0, i as f32 * 2.0 - 1.0)(c));
+                        icons::paint(paint, pos2(x + 8.0, mid), sign, 14.0, c, false);
                     });
                     if let (true, Some(k)) = (go, to[i]) {
                         ed.seek(k.t + c.start);
@@ -126,8 +122,7 @@ impl View {
                 }
                 let tip = if on { "Remove the key at the playhead" } else { "Add a key at the playhead" };
                 let key = icon(ui, cell(right + 16.0, 16.0), "key", !line.locked, tip, |paint, c| {
-                    let (fill, line) = if on { (theme::KEY, theme::KEY) } else { (Color32::TRANSPARENT, c) };
-                    paint.add(shape(pos2(right + 24.0, mid), 4.5, &DIAMOND, fill, Stroke::new(1.3, line)));
+                    icons::paint(paint, pos2(right + 24.0, mid), icons::DIAMOND, 14.0, if on { theme::KEY } else { c }, on);
                 });
                 if key && let Some(c) = ops::open(ed.edit(), line.clip) {
                     let a = c.anim(param);
@@ -142,7 +137,6 @@ impl View {
         let mut v = a.at(t as f64) * info.show;
         let old = v;
         let speed = if ui.input(|i| i.modifiers.command) { 5.0 } else { 0.5 };
-        ui.visuals_mut().widgets.inactive.weak_bg_fill = theme::BACK;
         ui.spacing_mut().button_padding = vec2(4.0, 0.0);
         let number = DragValue::new(&mut v)
             .range(info.min * info.show..=info.max * info.show)
@@ -151,7 +145,7 @@ impl View {
             .speed(speed)
             .custom_parser(math)
             .suffix(info.unit);
-        ui.put(Rect::from_x_y_ranges(right - width..=right, row.top() + 2.0..=row.bottom() - 3.0), number);
+        ui.put(Rect::from_x_y_ranges(right - width..=right, row.top() + 1.0..=row.bottom() - 2.0), number);
         if v != old
             && let Some(c) = ops::open(ed.edit(), line.clip)
         {
@@ -166,9 +160,9 @@ impl View {
             let dot = icon(ui, cell(left - 3.0, 14.0), "curve", true, tip, |paint, _| {
                 let r = Rect::from_center_size(pos2(left + 4.0, mid), vec2(8.0, 8.0));
                 if shown {
-                    paint.rect_filled(r, 2.0, color(param));
+                    paint.rect_filled(r, 1.0, theme::curve(param));
                 } else {
-                    paint.rect_stroke(r, 2.0, Stroke::new(1.0, theme::DIM), egui::StrokeKind::Inside);
+                    paint.rect_stroke(r, 1.0, Stroke::new(1.0, theme::DIM), egui::StrokeKind::Inside);
                 }
             });
             if dot && !self.hidden.remove(&param) {
@@ -182,7 +176,7 @@ impl View {
         let c = if keyed || r.hovered() { theme::TEXT } else { theme::DIM };
         // "Pos X" says more than "Posi..."
         let short = info.name.split_once(' ').filter(|_| name.width() < 60.0).map(|(a, b)| format!("{} {b}", &a[..3]));
-        elide(ui.painter(), name.left_center(), name.width(), short.as_deref().unwrap_or(info.name), 11.5, c);
+        elide(ui.painter(), name.left_center(), name.width(), short.as_deref().unwrap_or(info.name), theme::BODY, c);
         if r.clicked() && keyed {
             if !ui.input(|i| i.modifiers.command) {
                 self.sel.clear();
@@ -195,11 +189,6 @@ impl View {
         let r = r.on_hover_text(if keyed { format!("{}: click to select all its keys", info.name) } else { info.name.into() });
         r.context_menu(|ui| self.menu(ed, ui));
     }
-}
-
-/// a triangle that points left (-1) or right (1)
-fn shape_at(x: f32, y: f32, dir: f32) -> impl Fn(Color32) -> egui::Shape {
-    move |c| shape(pos2(x, y), 4.0, &[(-0.7 * dir, -1.0), (0.8 * dir, 0.0), (-0.7 * dir, 1.0)], c, Stroke::NONE)
 }
 
 /// write the ready-made animations of a clip as keyframes

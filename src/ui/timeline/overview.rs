@@ -2,7 +2,7 @@ use super::drag::{Drag, Grip};
 use super::{Lanes, View};
 use crate::model::*;
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, CursorIcon, Rect, Response, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, CursorIcon, Mesh, Rect, Response, Stroke, StrokeKind, pos2, vec2};
 
 /// frames per point of the strip, with a little room after the last clip
 pub(super) fn step(p: &Project, rect: Rect) -> f64 {
@@ -53,17 +53,21 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
 
 pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect) {
     let paint = ui.painter().with_clip_rect(rect);
-    paint.rect_filled(rect, 0.0, theme::BACK);
     if needless(ed, l) {
         return;
     }
+    paint.rect_filled(rect, 0.0, theme::BACK);
     let step = step(&ed.p, rect);
     let x = |f: i64| rect.left() + (f as f64 / step) as f32;
     let rows = l.rows(&ed.p);
-    let high = (rect.height() - 4.0) / rows.len() as f32;
-    for (i, row) in rows.iter().enumerate() {
+    // the main track is what a scene is found by, so it gets the room
+    let main = ed.p.of_kind(TrackKind::Video).first().copied();
+    let part = |t: usize| if Some(t) == main { 4.0 } else { 1.0 };
+    let all: f32 = rows.iter().map(|r| part(r.t)).sum();
+    let mut y = rect.top() + 2.0;
+    for row in &rows {
         let track = &ed.p.tracks[row.t];
-        let y = rect.top() + 2.0 + i as f32 * high;
+        let high = (rect.height() - 4.0) / all * part(row.t);
         let mut drawn = f32::MIN;
         for c in &track.clips {
             let (a, b) = (x(c.start), x(c.end()));
@@ -72,17 +76,32 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 continue;
             }
             drawn = b;
-            let color = match c.kind {
-                Kind::Text(_) => theme::TEXT_CLIP,
-                Kind::Media(_) if track.kind == TrackKind::Audio => theme::AUDIO_CLIP,
-                Kind::Media(_) => theme::VIDEO_CLIP,
-            };
-            let color = if ed.sel.contains(&c.id) { theme::ACCENT } else { color };
             let r = Rect::from_min_size(pos2(a, y), vec2((b - a - 0.5).max(0.5), (high - 0.5).max(1.0)));
-            paint.rect_filled(r, 0.0, color);
+            let strip = ed.p.media_of(c).filter(|_| track.kind == TrackKind::Video).and_then(|m| ed.strips.get(&m.path)?.as_ref());
+            match (&c.kind, strip) {
+                _ if ed.sel.contains(&c.id) && high < 6.0 => paint.rect_filled(r, 0.0, theme::ACCENT),
+                (Kind::Text(_), _) => paint.rect_filled(r, 0.0, theme::TEXT_CLIP),
+                // the film in its own colours, so a scene is found by how it looks
+                (_, Some(s)) => {
+                    let mut mesh = Mesh::default();
+                    for i in 0..(r.width() / 3.0).ceil() as usize {
+                        let part =
+                            Rect::from_x_y_ranges(r.left() + i as f32 * 3.0..=r.right().min(r.left() + (i + 1) as f32 * 3.0), r.y_range());
+                        let k = (part.center().x - r.left()) as f64 * step;
+                        let k = if c.reverse { c.len as f64 - k } else { k };
+                        mesh.add_colored_rect(part, s.color(c.src_in + k / ed.p.fps.f64() * c.speed));
+                    }
+                    paint.add(mesh)
+                }
+                _ => paint.rect_filled(r, 0.0, if track.kind == TrackKind::Audio { theme::AUDIO_CLIP } else { theme::VIDEO_CLIP }),
+            };
+            if ed.sel.contains(&c.id) {
+                paint.rect_stroke(r, 0.0, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+            }
         }
+        y += high;
     }
     let w = window(ed, l, rect);
-    paint.rect(w, 2.0, theme::TEXT.gamma_multiply(0.1), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
+    paint.rect(w, theme::ROUND, theme::TEXT.gamma_multiply(0.06), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
     paint.vline(x(v.head), rect.y_range(), Stroke::new(1.0, theme::ACCENT));
 }

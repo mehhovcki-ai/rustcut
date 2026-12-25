@@ -1,6 +1,6 @@
 use crate::audio::{Loudness, measure};
 use crate::model::*;
-use crate::ui::{Editor, theme};
+use crate::ui::Editor;
 use eframe::egui::{RichText, Ui};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,8 +76,8 @@ impl Loud {
             Some(Err(e)) => hint = e.clone(),
             _ => {}
         }
-        let tone = if busy { theme::DIM } else { theme::TEXT };
-        ui.label(RichText::new(a).size(13.0).color(tone)).on_hover_text(&hint);
-        ui.label(RichText::new(if busy { "measuring".into() } else { b }).size(11.0).color(theme::DIM)).on_hover_text(hint);
+        let a = RichText::new(a);
+        ui.label(if busy { a.weak() } else { a }).on_hover_text(&hint);
+        ui.label(RichText::new(if busy { "measuring".into() } else { b }).small().weak()).on_hover_text(hint);
     }
 }

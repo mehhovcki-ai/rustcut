@@ -597,3 +597,50 @@ fn sound_tracks_and_channels_come_apart() {
     let groups: std::collections::BTreeSet<_> = s.p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.group).collect();
     assert_eq!(groups.len(), 1, "all of them move together");
 }
+
+/// frequency by counting, and how far the sound is from a clean sine of it
+fn tone(v: &[Frame]) -> (f32, f32) {
+    let up: Vec<f32> = v
+        .windows(2)
+        .enumerate()
+        .filter(|(_, w)| w[0][0] < 0.0 && w[1][0] >= 0.0)
+        .map(|(i, w)| i as f32 - w[0][0] / (w[1][0] - w[0][0]))
+        .collect();
+    let freq = SR as f32 * (up.len() - 1) as f32 / (up[up.len() - 1] - up[0]);
+    // the share that does not fit the best sine and cosine of this frequency
+    let (mut s, mut c, mut all) = (0.0, 0.0, 0.0);
+    for (i, x) in v.iter().enumerate() {
+        let a = TAU as f64 * freq as f64 * (i as f64 - up[0] as f64) / SR as f64;
+        (s, c, all) = (s + x[0] as f64 * a.sin(), c + x[0] as f64 * a.cos(), all + (x[0] as f64).powi(2));
+    }
+    (freq, (1.0 - 2.0 * (s * s + c * c) / (all * v.len() as f64)).max(0.0).sqrt() as f32)
+}
+
+#[test]
+fn pitch_stays_or_follows_the_speed() {
+    let mut s = Studio::new("tape");
+    let m = s.media(4.0, |i| 0.5 * (TAU * 1000.0 * i / SR as f32).sin());
+    s.clip(0, m, 0, 60, 30);
+    for speed in [0.8, 0.5, 1.2, 2.0] {
+        for tape in [false, true] {
+            let c = &mut s.p.tracks[0].clips[0];
+            (c.speed, c.tape) = (speed, tape);
+            let (freq, dirt) = tone(&s.mix(SR / 2, SR as usize / 2, 1000));
+            near(freq, if tape { 1000.0 * speed as f32 } else { 1000.0 }, 2.0);
+            if tape {
+                assert!(dirt < 0.01, "no seams at {speed}: {dirt}");
+            }
+        }
+    }
+    // both show the same moment of the file: a beep that starts at 2 s
+    let beep = s.media(4.0, |i| if i >= 2.0 * SR as f32 { 0.5 * (TAU * 500.0 * i / SR as f32).sin() } else { 0.0 });
+    s.p.tracks[0].clips.clear();
+    s.clip(0, beep, 0, 110, 0);
+    for tape in [false, true] {
+        let c = &mut s.p.tracks[0].clips[0];
+        (c.speed, c.tape) = (0.8, tape);
+        let v = s.mix(0, 3 * SR as usize, 1000);
+        let at = v.iter().position(|x| x[0].abs() > 0.1).unwrap() as f32 / SR as f32;
+        near(at, 2.5, 0.03);
+    }
+}

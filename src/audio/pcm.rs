@@ -36,11 +36,11 @@ impl Pcm {
     }
 }
 
-pub(super) fn decode(path: &Path, sound: u8, mono: bool, speed: f64) -> Result<Pcm, String> {
+pub(super) fn decode(path: &Path, sound: u8, mono: bool, speed: f64, tape: bool) -> Result<Pcm, String> {
     use std::hash::{Hash, Hasher};
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut h = std::hash::DefaultHasher::new();
-    (path, meta.len(), meta.modified().ok(), speed.to_bits(), sound, mono).hash(&mut h);
+    (path, meta.len(), meta.modified().ok(), speed.to_bits(), sound, mono, tape).hash(&mut h);
     let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
     if let Ok(p) = Pcm::load(&file) {
         return Ok(p);
@@ -51,7 +51,12 @@ pub(super) fn decode(path: &Path, sound: u8, mono: bool, speed: f64) -> Result<P
         // ffmpeg would make it 3 dB quieter on its way to two speakers
         af += ",pan=stereo|c0=c0|c1=c0";
     }
-    let mut s = speed;
+    // the file has no header: with more samples than it says it plays slower and lower, like a tape
+    if tape {
+        af += &format!(",aresample={}", (SR as f64 / speed).round());
+    }
+    // otherwise the pitch stays, at the price of small seams
+    let mut s = if tape { 1.0 } else { speed };
     while s < 0.5 {
         af += ",atempo=0.5";
         s *= 2.0;

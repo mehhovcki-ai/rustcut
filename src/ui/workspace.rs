@@ -1,7 +1,8 @@
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
+use crate::ui::widgets::tab;
 use crate::ui::{Editor, inspector, keyframes, library, mixer, source, theme, timeline, transport};
-use eframe::egui::{self, Color32, Frame, Margin, Stroke, Ui, WidgetText};
+use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
 use egui_tiles::{Behavior, Container, Linear, LinearDir, SimplificationOptions, TabState, TileId, Tiles, Tree, UiResponse};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -52,7 +53,7 @@ impl Page {
 
     fn layout(self) -> Tree<Panel> {
         let mut t = Tiles::default();
-        let mut row = |t: &mut Tiles<Panel>, dir: LinearDir, parts: &[(TileId, f32)]| {
+        let row = |t: &mut Tiles<Panel>, dir: LinearDir, parts: &[(TileId, f32)]| {
             let mut l = Linear::new(dir, parts.iter().map(|p| p.0).collect());
             parts.iter().for_each(|&(id, share)| l.shares.set_share(id, share));
             t.insert_container(Container::Linear(l))
@@ -134,7 +135,11 @@ impl Workspace {
     /// page buttons in the top bar
     pub fn pages(&mut self, ui: &mut Ui) {
         for (page, name, hint) in Page::ALL {
-            if ui.selectable_label(self.page == page, name).on_hover_text(hint).clicked() {
+            let wide = ui.painter().layout_no_wrap(name.into(), theme::BODY, theme::TEXT).size().x + 24.0;
+            let (rect, r) = ui.allocate_exact_size(vec2(wide, ui.max_rect().height()), Sense::click());
+            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, self.page == page, name));
+            tab(ui.painter(), rect, &r, name, None, self.page == page);
+            if r.on_hover_text(hint).clicked() {
                 self.page = page;
                 self.save();
             }
@@ -198,7 +203,7 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),
             Panel::Player => {
-                egui::Panel::bottom("transport").show(ui, |ui| transport::show(ed, ui));
+                egui::Panel::bottom("transport").show_separator_line(false).show(ui, |ui| transport::show(ed, ui));
                 preview::show(ed, self.screen, ui);
             }
         }
@@ -215,6 +220,9 @@ impl Behavior<Panel> for Panes<'_> {
     }
     fn gap_width(&self, _: &egui::Style) -> f32 {
         3.0
+    }
+    fn tab_bar_height(&self, _: &egui::Style) -> f32 {
+        theme::BAR
     }
     fn min_size(&self) -> f32 {
         120.0

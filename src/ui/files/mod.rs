@@ -8,6 +8,7 @@ pub use title::title;
 
 use crate::model::{Id, Project};
 use crate::ui::settings::config_dir;
+use crate::ui::widgets::{big, main, modal, window};
 use crate::ui::{Ask, Editor, theme};
 use drafts::{Lost, Work, backup, claim, lost};
 use eframe::egui::{self, Align, Layout, RichText, TextEdit, vec2};
@@ -397,25 +398,17 @@ impl Editor {
     }
 }
 
-pub fn big(text: &str) -> egui::Button<'_> {
-    egui::Button::new(text).min_size(vec2(90.0, 28.0))
-}
-pub fn accent(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).color(theme::BACK).strong()).fill(theme::ACCENT).min_size(vec2(90.0, 28.0))
-}
-
 fn stop_export(ed: &mut Editor, ctx: &egui::Context) {
     if !ed.export.running() {
         ed.files.stopping = false;
         return ed.leave_for(Then::Quit);
     }
-    let r = egui::Modal::new(egui::Id::unique("stop export")).show(ctx, |ui| {
-        ui.set_width(340.0);
+    let r = modal(ctx, "stop export", 340.0, |ui| {
         ui.heading("An export is still running");
         ui.label("Closing rustcut stops it, and the unfinished video is thrown away.");
         ui.add_space(8.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add(accent("Keep exporting")).clicked() {
+            if ui.add(main("Keep exporting")).clicked() {
                 ed.files.stopping = false;
                 ed.restart = false;
             }
@@ -435,15 +428,14 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
         n.folder = p.to_string_lossy().into_owned();
     }
     let (mut save, mut discard, mut close) = (false, false, false);
-    let r = egui::Modal::new(egui::Id::unique("name project")).show(ctx, |ui| {
-        ui.set_width(420.0);
+    let r = modal(ctx, "name project", 420.0, |ui| {
         ui.heading(if n.then.is_some() { "Save this project first?" } else { "Save project" });
         if n.then.is_some() && n.trouble.is_empty() {
-            ui.label(RichText::new("It has no name yet, so it would be lost.").color(theme::DIM));
+            ui.weak("It has no name yet, so it would be lost.");
         }
         ui.add_space(6.0);
         egui::Grid::new("name").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-            ui.label("Name");
+            ui.weak("Name");
             let id = ui.make_persistent_id("project name");
             if ui.memory(|m| m.focused().is_none()) {
                 ui.memory_mut(|m| m.request_focus(id));
@@ -451,7 +443,7 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
             let edit = ui.add(TextEdit::singleline(&mut n.name).id(id).desired_width(330.0));
             save |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.end_row();
-            ui.label("Folder");
+            ui.weak("Folder");
             ui.horizontal(|ui| {
                 ui.add(TextEdit::singleline(&mut n.folder).desired_width(250.0));
                 if ui.button("Change").clicked() {
@@ -466,7 +458,7 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
         }
         ui.add_space(8.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            save |= ui.add(accent("Save")).clicked();
+            save |= ui.add(main("Save")).clicked();
             if n.then.is_some() {
                 discard = ui.add(big("Discard")).on_hover_text("Throw this project away").clicked();
             }
@@ -520,10 +512,9 @@ pub fn clock(secs: f64) -> String {
 
 fn drafts(ed: &mut Editor, ctx: &egui::Context) {
     let (mut open, mut delete, mut later) = (None, None, false);
-    let r = egui::Modal::new(egui::Id::unique("drafts")).show(ctx, |ui| {
-        ui.set_width(460.0);
+    let r = modal(ctx, "drafts", 460.0, |ui| {
         ui.heading("Continue where you left off?");
-        ui.label(RichText::new("rustcut did not close properly last time. This was kept:").color(theme::DIM));
+        ui.weak("rustcut did not close properly last time. This was kept:");
         ui.add_space(6.0);
         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
             for (i, l) in ed.files.lost.iter().enumerate() {
@@ -533,10 +524,10 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
                         l.work.path.as_ref().and_then(|p| p.file_stem()).map_or("Project without a name".into(), |s| s.to_string_lossy());
                     ui.vertical(|ui| {
                         ui.label(name);
-                        ui.label(RichText::new(format!("{} long, {}", clock(p.fps.secs(p.duration())), ago(l.age))).color(theme::DIM));
+                        ui.weak(format!("{} long, {}", clock(p.fps.secs(p.duration())), ago(l.age)));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(if i == 0 { accent("Continue") } else { big("Continue") }).clicked() {
+                        if ui.add(if i == 0 { main("Continue") } else { big("Continue") }).clicked() {
                             open = Some(i);
                         }
                         if ui.add(big("Delete")).clicked() {
@@ -579,11 +570,8 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
     }
     let mut open = true;
     let mut find = None;
-    let center = ctx.content_rect().center();
-    let win = egui::Window::new("Some files are missing").open(&mut open).collapsible(false).resizable(false);
-    win.pivot(egui::Align2::CENTER_CENTER).default_pos(center).show(ctx, |ui| {
-        ui.set_width(520.0);
-        ui.label(RichText::new("They were moved, renamed or deleted. Their clips stay black until they are found.").color(theme::DIM));
+    window(ctx, "Some files are missing", "missing files", &mut open, 520.0, None, |ui| {
+        ui.weak("They were moved, renamed or deleted. Their clips stay black until they are found.");
         ui.add_space(6.0);
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for (id, old) in &ed.files.missing {
@@ -592,7 +580,7 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
                         ui.set_width(400.0);
                         ui.label(old.file_name().unwrap_or_default().to_string_lossy());
                         let folder = old.parent().unwrap_or(old).display().to_string();
-                        ui.add(egui::Label::new(RichText::new(folder).color(theme::DIM)).truncate());
+                        ui.add(egui::Label::new(RichText::new(folder).weak()).truncate());
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(big("Find file")).clicked() {

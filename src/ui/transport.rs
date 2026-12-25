@@ -2,8 +2,9 @@ use crate::export;
 use crate::model::{Fps, Project};
 use crate::ui::editor::Msg;
 use crate::ui::settings::UseProxies;
+use crate::ui::widgets::{self, icons};
 use crate::ui::{Action, Editor, keys, theme};
-use eframe::egui::{self, Align, Color32, Layout, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{self, Align, Layout, RichText, Sense, Ui, Vec2, vec2};
 use std::path::PathBuf;
 
 const HEIGHT: f32 = 32.0;
@@ -36,19 +37,22 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     part(row.with_min_x(from + middle), Layout::right_to_left(Align::Center), &mut |ui| looks(ed, ui, room));
 }
 
-/// a button with a drawn sign, the fonts have only some of these
 fn button(ed: &mut Editor, ui: &mut Ui, a: Action, size: Vec2, on: bool) {
-    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-    let key = keys::bound(&ed.settings.keys, a);
-    let tip = if key.is_empty() { a.info().0.to_string() } else { format!("{} ({key})", a.info().0) };
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &tip));
-    let hot = r.hovered() || r.has_focus();
-    if hot || on {
-        ui.painter().rect_filled(rect, 4.0, if hot { theme::LINE } else { theme::RAISED });
-    }
-    let color = if hot || on || a == Action::Play { theme::TEXT } else { theme::DIM };
-    sign(ui.painter(), rect.center(), a, ed.rate != 0.0, color);
-    if r.on_hover_text(tip).clicked() {
+    let icon = match a {
+        Action::Play if ed.rate != 0.0 => icons::PAUSE,
+        Action::Play => icons::PLAY,
+        Action::StepBack => icons::CARET_LINE_LEFT,
+        Action::StepForward => icons::CARET_LINE_RIGHT,
+        _ if on => icons::CORNERS_IN,
+        _ => icons::CORNERS_OUT,
+    };
+    let (id, rect) = ui.allocate_space(size);
+    let r = if a == Action::Play {
+        widgets::play_at(ui, rect, id, icon, a.info().0)
+    } else {
+        widgets::icon_at(ui, rect, id, icon, None, a.info().0)
+    };
+    if r.on_hover_text(widgets::tip(ed, a)).clicked() {
         ed.act(a);
     }
 }
@@ -63,38 +67,13 @@ fn buttons(ed: &mut Editor, ui: &mut Ui, steps: bool) {
     }
 }
 
-fn sign(p: &Painter, c: Pos2, a: Action, playing: bool, color: Color32) {
-    let line = Stroke::new(1.5, color);
-    match a {
-        Action::Play if playing => {
-            for x in [-5.0, 5.0] {
-                p.rect_filled(Rect::from_center_size(c + vec2(x, 0.0), vec2(5.0, 18.0)), 1.0, color);
-            }
-        }
-        Action::Play => {
-            p.add(Shape::convex_polygon(vec![c + vec2(-7.0, -10.0), c + vec2(10.0, 0.0), c + vec2(-7.0, 10.0)], color, Stroke::NONE));
-        }
-        Action::StepBack | Action::StepForward => {
-            let s = if a == Action::StepBack { -1.0 } else { 1.0 };
-            p.line(vec![c + vec2(-4.0 * s, -5.0), c + vec2(1.0 * s, 0.0), c + vec2(-4.0 * s, 5.0)], line);
-            p.vline(c.x + 4.5 * s, c.y - 5.0..=c.y + 5.0, line);
-        }
-        _ => {
-            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let corner = c + vec2(7.0 * x, 6.0 * y);
-                p.line(vec![corner - vec2(4.0 * x, 0.0), corner, corner - vec2(0.0, 4.0 * y)], line);
-            }
-        }
-    }
-}
-
 fn small(s: impl Into<String>) -> RichText {
-    RichText::new(s).color(theme::DIM)
+    RichText::new(s).weak()
 }
 
 /// view menu, quality, shape and fullscreen, from right to left
 fn looks(ed: &mut Editor, ui: &mut Ui, room: Room) {
-    ui.spacing_mut().button_padding = vec2(6.0, 6.0);
+    ui.spacing_mut().button_padding.x = 6.0;
     button(ed, ui, Action::Fullscreen, vec2(28.0, 28.0), ed.fullscreen);
     if room.looks {
         ui.menu_button(small(shape(&ed.p)), |ui| shapes(ed, ui)).response.on_hover_text("Shape of the video");
@@ -232,12 +211,7 @@ fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
     let typing = ui.memory(|m| m.has_focus(id));
     let back = if typing { theme::BACK } else { theme::PANEL };
     let mut text = if typing { ui.data(|d| d.get_temp(id)).unwrap_or(now) } else { now };
-    let field = egui::TextEdit::singleline(&mut text)
-        .id(id)
-        .font(egui::TextStyle::Monospace)
-        .desired_width(92.0)
-        .margin(vec2(4.0, 4.0))
-        .background_color(back);
+    let field = egui::TextEdit::singleline(&mut text).id(id).desired_width(84.0).background_color(back);
     let mut out = field.show(ui);
     if out.response.gained_focus() {
         let all = egui::text::CCursorRange::select_all(&out.galley);
@@ -253,11 +227,10 @@ fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
     }
     ui.data_mut(|d| d.insert_temp(id, text));
     if total {
-        ui.label(RichText::new(format!("/ {}", timecode(ed.p.fps, ed.p.duration()))).monospace().color(theme::DIM))
-            .on_hover_text("Length of the project");
+        ui.label(RichText::new(format!("/ {}", timecode(ed.p.fps, ed.p.duration()))).weak()).on_hover_text("Length of the project");
     }
     if ed.rate != 0.0 && ed.rate != 1.0 {
-        ui.label(RichText::new(format!("{}x", ed.rate)).strong());
+        ui.label(RichText::new(format!("{}x", ed.rate)).font(theme::strong(theme::BODY.size)));
     }
 }
 

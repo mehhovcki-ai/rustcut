@@ -1,5 +1,6 @@
-use super::{DIAMOND, Line, ROW, RULER, View, What, color, ops, shape, text};
+use super::{DIAMOND, Line, ROW, RULER, View, What, ops, shape, text};
 use crate::model::*;
+use crate::ui::widgets::{empty, readout};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, CursorIcon, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use ops::Sel;
@@ -303,11 +304,11 @@ impl View {
             }
         }
         let mut snapped = None;
-        let mut readout = None;
+        let mut note = None;
         if let Some(mut d) = self.drag.take() {
             d.moved |= d.from.distance(mouse) > 3.0;
             if d.moved {
-                (snapped, readout) = self.drag_to(ed, &d, &dots, &ax, mouse, mods, (from, to));
+                (snapped, note) = self.drag_to(ed, &d, &dots, &ax, mouse, mods, (from, to));
                 p = ed.p.clone();
                 dots = self.dots(&p, lines, &ax);
             }
@@ -347,21 +348,17 @@ impl View {
         self.paint(ui, &p, lines, &ax, &dots, ruler, (from, to));
         let paint = ui.painter_at(area.intersect(ui.clip_rect()));
         if let Some(t) = snapped {
-            paint.vline(ax.x(t as f64), body.y_range(), Stroke::new(1.0, theme::SNAP));
+            paint.vline(ax.x(t as f64), body.y_range(), Stroke::new(1.0, theme::KEY));
         }
         let head = ax.x(ed.head() as f64);
         paint.vline(head, area.y_range(), Stroke::new(1.0, theme::ACCENT));
         paint.add(shape(pos2(head, ruler.bottom() - 5.0), 5.0, &[(-1.0, -1.0), (1.0, -1.0), (0.0, 1.0)], theme::ACCENT, Stroke::NONE));
         if let Some(Drag { what: Grab::Box(_), from, moved: true, .. }) = &self.drag {
             let b = Rect::from_two_pos(*from, mouse);
-            paint.rect(b, 0.0, theme::ACCENT.gamma_multiply(0.12), Stroke::new(1.0, theme::ACCENT), StrokeKind::Inside);
+            paint.rect(b, 0.0, theme::TEXT.gamma_multiply(0.08), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
         }
-        if let Some(s) = readout {
-            let g = paint.layout_no_wrap(s, egui::FontId::proportional(11.5), theme::TEXT);
-            let at = mouse + vec2(14.0, -26.0);
-            let at = body.shrink(4.0).clamp(at).min(body.max - g.size() - vec2(8.0, 6.0));
-            paint.rect_filled(Rect::from_min_size(at, g.size()).expand2(vec2(5.0, 3.0)), 3.0, theme::BACK);
-            paint.galley(at, g, theme::TEXT);
+        if let Some(s) = note {
+            readout(&paint, mouse, body, s);
         }
         r.context_menu(|ui| self.menu(ed, ui));
     }
@@ -466,7 +463,7 @@ impl View {
         }
 
         if let Some(b) = self.bounds(dots) {
-            paint.rect_filled(b, 2.0, theme::ACCENT.gamma_multiply(0.07));
+            paint.rect_filled(b, theme::ROUND, theme::ACCENT.gamma_multiply(0.07));
             for x in [b.left(), b.right()] {
                 paint.vline(x, b.y_range(), Stroke::new(2.0, theme::ACCENT.gamma_multiply(0.7)));
             }
@@ -508,7 +505,7 @@ impl View {
             paint.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, theme::LINE.gamma_multiply(0.5)));
             if matches!(l.what, What::Clip(_)) {
                 let c = ax.x(l.start as f64)..=ax.x((l.start + l.len) as f64);
-                paint.rect_filled(Rect::from_x_y_ranges(c, row.y_range()).shrink2(vec2(0.0, 4.0)), 2.0, theme::RAISED);
+                paint.rect_filled(Rect::from_x_y_ranges(c, row.y_range()).shrink2(vec2(0.0, 4.0)), theme::ROUND, theme::RAISED);
             }
             let Some(a) = a else { continue };
             let x = |t: i64| ax.x((l.start + t) as f64);
@@ -543,7 +540,7 @@ impl View {
             }
         }
         if !keyed {
-            hint(ui, body, "Double click on a row to add a key, or press the stopwatch of a value.");
+            empty(ui, body, "", "Double click on a row to add a key, or press the stopwatch of a value.", "");
         }
     }
 
@@ -557,7 +554,7 @@ impl View {
         if units.is_empty() {
             let any = lines.iter().any(|l| l.param().is_some_and(|v| self.hidden.contains(&v)));
             let s = if any { "Every curve is hidden." } else { "Press the stopwatch of a value to give it keys and a curve." };
-            return hint(ui, body, s);
+            return empty(ui, body, "", s, "");
         }
 
         // more curves, bigger steps, so a selection of the whole project stays fast
@@ -572,10 +569,10 @@ impl View {
                     paint.add(Shape::line((0..=n).map(|i| at((l + i as f32 * pixel).min(r))).collect(), stroke));
                 }
             };
-            let dim = Stroke::new(1.2, color(param).gamma_multiply(0.4));
+            let dim = Stroke::new(1.2, theme::curve(param).gamma_multiply(0.4));
             part(0, first, dim);
             part(last, c.len, dim);
-            part(first, last, Stroke::new(1.8, color(param)));
+            part(first, last, Stroke::new(1.8, theme::curve(param)));
         }
 
         // numbers on top of the curves, the plot may be narrow
@@ -608,9 +605,4 @@ fn mark(at: Pos2, ease: Ease, size: f32, fill: Color32, ring: bool) -> Shape {
         Ease::Linear => shape(at, 5.5 * size, &DIAMOND, fill, line),
         _ => egui::epaint::CircleShape { center: at, radius: 4.6 * size, fill, stroke: line }.into(),
     }
-}
-
-fn hint(ui: &Ui, area: Rect, s: &str) {
-    let g = ui.painter().layout(s.into(), egui::FontId::proportional(12.5), theme::DIM, area.width() - 24.0);
-    ui.painter_at(area).galley(area.center() - g.size() / 2.0, g, theme::DIM);
 }
