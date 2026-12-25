@@ -38,11 +38,12 @@ fn repeats(a: Action) -> bool {
     matches!(a, StepBack | StepForward | JumpBack | JumpForward | PrevCut | NextCut | Undo | Redo | ZoomIn | ZoomOut)
 }
 
-/// Actions whose keys were pressed since the last frame. Nothing while the user is typing.
+/// Actions whose keys were pressed since the last frame.
 pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> {
-    if ctx.text_edit_focused() {
-        return vec![];
-    }
+    // while typing only what can not be meant for the text
+    use Action::*;
+    let typing = ctx.text_edit_focused();
+    let allowed = |a: Action| !typing || matches!(a, New | Open | Save | SaveAs | Import | Export | Settings);
     let mut out = vec![];
     ctx.input_mut(|i| {
         // egui turns the clipboard keys into events of their own
@@ -59,13 +60,13 @@ pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> 
             true
         });
         // with the stop key held down, the play keys go one frame at a time
-        let slow = parse(bound(custom, Action::Stop)).is_some_and(|k| i.key_down(k.logical_key));
+        let slow = parse(bound(custom, Stop)).is_some_and(|k| i.key_down(k.logical_key));
         for (m, key, again) in keys {
             let name = write(m, key);
-            let hit = Action::ALL.iter().copied().filter(|a| bound(custom, *a) == name);
+            let hit = Action::ALL.iter().copied().filter(|a| allowed(*a) && bound(custom, *a) == name);
             let hit = hit.map(|a| match a {
-                Action::PlayForward if slow => Action::StepForward,
-                Action::PlayBack if slow => Action::StepBack,
+                PlayForward if slow => StepForward,
+                PlayBack if slow => StepBack,
                 a => a,
             });
             out.extend(hit.filter(|a| !again || repeats(*a)));

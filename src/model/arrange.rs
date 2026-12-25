@@ -181,6 +181,20 @@ impl Project {
         self.tracks[t].sort();
     }
 
+    /// Drop the clip on the first track over the main one that has room there. Text belongs on top of the picture.
+    pub fn place_above(&mut self, clip: Clip) {
+        let video = self.of_kind(TrackKind::Video);
+        let above = video.iter().copied().skip(1).find(|&t| !self.tracks[t].lock && self.tracks[t].free(clip.start, clip.end()));
+        let t = above.unwrap_or_else(|| {
+            if video.is_empty() {
+                self.add_track(TrackKind::Video);
+            }
+            self.add_track(TrackKind::Video)
+        });
+        self.tracks[t].clips.push(clip);
+        self.tracks[t].sort();
+    }
+
     pub fn clip_from(&mut self, media: Id, start: i64) -> Option<(TrackKind, Clip)> {
         let m = self.media(media)?;
         let len = if m.still { 5.0 } else { m.dur };

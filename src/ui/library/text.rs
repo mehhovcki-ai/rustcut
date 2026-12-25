@@ -72,7 +72,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let p = ed.edit();
         c.id = p.id();
         ed.sel = [c.id].into();
-        place_above(ed.edit(), c);
+        ed.edit().place_above(c);
     }
 }
 
@@ -105,19 +105,6 @@ fn clip(look: &TextStyle, x: f32, y: f32, fps: Fps) -> Clip {
     c
 }
 
-/// on the first track over the main one that has room there
-fn place_above(p: &mut Project, c: Clip) {
-    let above = p.of_kind(TrackKind::Video).into_iter().skip(1).find(|&t| !p.tracks[t].lock && p.tracks[t].free(c.start, c.end()));
-    let t = above.unwrap_or_else(|| {
-        if p.of_kind(TrackKind::Video).is_empty() {
-            p.add_track(TrackKind::Video);
-        }
-        p.add_track(TrackKind::Video)
-    });
-    p.tracks[t].clips.push(c);
-    p.tracks[t].sort();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,7 +115,7 @@ mod tests {
         for id in 1..=3 {
             let mut c = clip(&TextStyle::default(), 0.0, 0.3, p.fps);
             (c.id, c.start) = (id, if id == 3 { 500 } else { 0 });
-            place_above(&mut p, c);
+            p.place_above(c);
         }
         let rows: Vec<usize> = p.of_kind(TrackKind::Video).iter().map(|&t| p.tracks[t].clips.len()).collect();
         assert_eq!(rows, [0, 2, 1]);
