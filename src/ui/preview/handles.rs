@@ -284,11 +284,8 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
         let was = c.get(Param::Rotation, t);
         turn = ((was + turn) / 15.0).round() * 15.0 - was;
     }
-    let ids: Vec<Id> = if d.grab == Grab::Move {
-        seen.iter().filter(|s| !s.lock && sel.contains(&s.id)).map(|s| s.id).collect()
-    } else {
-        vec![d.id]
-    };
+    let ids: Vec<Id> =
+        if d.grab == Grab::Move { seen.iter().filter(|s| !s.lock && sel.contains(&s.id)).map(|s| s.id).collect() } else { vec![d.id] };
     ed.redo_drag(|p| {
         for id in ids {
             let Some(c) = p.clip_mut(id) else { continue };
@@ -368,7 +365,12 @@ pub fn overlays(o: super::Overlay, canvas: Rect, painter: &Painter) {
     if o.safe {
         // SMPTE ST 2046-1: action inside 93%, titles inside 90%
         for (size, a) in [(0.93, 0.35), (0.9, 0.7)] {
-            painter.rect_stroke(Rect::from_center_size(canvas.center(), canvas.size() * size), 0.0, line(a), eframe::egui::StrokeKind::Middle);
+            painter.rect_stroke(
+                Rect::from_center_size(canvas.center(), canvas.size() * size),
+                0.0,
+                line(a),
+                eframe::egui::StrokeKind::Middle,
+            );
         }
     }
 }

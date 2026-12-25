@@ -1,19 +1,22 @@
 mod handles;
+mod meter;
 #[cfg(test)]
 mod tests;
 
-use crate::ui::{Editor, theme, transport};
+use crate::ui::{Action, Editor, theme, transport};
 use eframe::egui::{self, Color32, CursorIcon, PointerButton, Rect, Sense, Vec2, ViewportCommand, pos2, vec2};
 use eframe::{egui_wgpu, wgpu};
 use handles::{Drag, View};
 
-/// guides over the preview
+/// what the view menu puts over the picture
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Overlay {
     pub thirds: bool,
     pub safe: bool,
     /// what a phone would show of it
     pub tall: bool,
+    /// the sound level at the right edge
+    pub meter: bool,
 }
 
 /// How the finished picture gets from our renderer into egui, and how the user looks at it.
@@ -25,13 +28,14 @@ pub struct Screen {
     zoom: f32,
     pan: Vec2,
     drag: Option<Drag>,
+    level: [meter::Level; 2],
     /// what the window was last told
     full: bool,
 }
 
 impl Screen {
     pub fn new(state: egui_wgpu::RenderState) -> Screen {
-        Screen { state, id: None, size: (0, 0), zoom: 1.0, pan: Vec2::ZERO, drag: None, full: false }
+        Screen { state, id: None, size: (0, 0), zoom: 1.0, pan: Vec2::ZERO, drag: None, level: Default::default(), full: false }
     }
 
     /// draw frame `head` and return the texture that shows it
@@ -66,16 +70,22 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     painter.rect_filled(area, 0.0, theme::BACK);
     let size = vec2(ed.p.w as f32, ed.p.h as f32);
     let fit = (area.size() / size).min_elem().max(0.001);
+    if ed.p.duration() == 0 && !ed.fullscreen {
+        screen.drag = None;
+        empty(ed, ui, area);
+        return;
+    }
     if ed.fullscreen {
         screen.drag = None;
         let head = ed.head();
         let tex = screen.draw(ed, head);
         picture(&painter, tex, Rect::from_center_size(area.center(), size * fit));
+        meter::show(ed, &mut screen.level, ui, area);
         fullscreen_bar(ed, ui, area);
         return;
     }
 
-    let r = ui.interact(area, ui.id().with("picture"), Sense::click_and_drag());
+    let r = ui.interact(area, ui.scope_id().with("picture"), Sense::click_and_drag());
     let by = ui.input(|i| i.zoom_delta());
     if by != 1.0
         && let Some(at) = r.hover_pos()
@@ -111,6 +121,33 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
             (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
         }
     }
+    meter::show(ed, &mut screen.level, ui, area);
+}
+
+/// Nothing to see yet, so say how to begin. Files dropped anywhere in the window land on the timeline.
+fn empty(ed: &mut Editor, ui: &mut egui::Ui, area: Rect) {
+    let over = ui.input(|i| !i.raw.hovered_files.is_empty());
+    let color = if over { theme::TEXT } else { theme::LINE };
+    let frame = area.shrink(16.0);
+    let corners = [frame.left_top(), frame.right_top(), frame.right_bottom(), frame.left_bottom(), frame.left_top()];
+    ui.painter().extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(1.0, color), 6.0, 5.0));
+    let middle = Rect::from_center_size(area.center(), vec2(area.width() - 48.0, 76.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(middle), |ui| {
+        ui.vertical_centered(|ui| {
+            // what was imported before waits in the bin
+            let text = if ed.p.media.is_empty() {
+                "Drop videos, pictures or music here"
+            } else {
+                "Drag something from the left onto the timeline"
+            };
+            ui.label(egui::RichText::new(text).size(16.0));
+            ui.add_space(8.0);
+            let b = egui::Button::new("Import").min_size(vec2(96.0, 28.0));
+            if ui.add(b).on_hover_text("Choose files on this computer").clicked() {
+                ed.act(Action::Import);
+            }
+        });
+    });
 }
 
 fn picture(painter: &egui::Painter, tex: egui::TextureId, at: Rect) {

@@ -1,168 +1,160 @@
-use crate::model::Fps;
+use crate::model::{Fps, Project};
 use crate::ui::{Action, Editor, keys, theme};
-use eframe::egui::{self, Align, Color32, Layout, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Align, Color32, Layout, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2, vec2};
 
-/// The bar under the preview: timecode, play buttons, sound level, preview quality, guides.
+const HEIGHT: f32 = 32.0;
+
+/// The bar under the preview: time on the left, play in the middle, how it looks on the right.
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     ui.add_space(3.0);
-    ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
     let w = ui.available_width();
-    const MIDDLE: f32 = 9.0 * BUTTON.x + 8.0 * 3.0;
-    if w < 820.0 {
+    if w < 570.0 {
         ui.horizontal_wrapped(|ui| {
             time(ed, ui);
             buttons(ed, ui);
-            for part in [meter, quality, guides] {
-                part(ed, ui);
-            }
+            looks(ed, ui);
         });
     } else {
-        let (row, _) = ui.allocate_exact_size(vec2(w, BUTTON.y), Sense::hover());
-        let side = (w - MIDDLE) / 2.0;
+        let (row, _) = ui.allocate_exact_size(vec2(w, HEIGHT), Sense::hover());
+        let side = (w - 112.0) / 2.0;
         let mut part = |rect, layout, add: &mut dyn FnMut(&mut Ui)| {
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), add);
         };
         let left = Layout::left_to_right(Align::Center);
         part(row.with_max_x(row.min.x + side), left, &mut |ui| time(ed, ui));
         part(row.shrink2(vec2(side, 0.0)), left, &mut |ui| buttons(ed, ui));
-        part(row.with_min_x(row.max.x - side), Layout::right_to_left(Align::Center), &mut |ui| {
-            guides(ed, ui);
-            ui.add_space(6.0);
-            quality(ed, ui);
-            ui.add_space(6.0);
-            meter(ed, ui);
-        });
+        part(row.with_min_x(row.max.x - side), Layout::right_to_left(Align::Center), &mut |ui| looks(ed, ui));
     }
-    ui.add_space(3.0);
 }
 
-const BUTTON: Vec2 = vec2(27.0, 24.0);
-
 /// a button with a drawn sign, the fonts have only some of these
-fn button(ui: &mut Ui, on: bool, tip: &str, draw: impl FnOnce(&Painter, Pos2, Color32)) -> bool {
-    let (rect, r) = ui.allocate_exact_size(BUTTON, Sense::click());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, tip));
-    let back = if r.hovered() || r.has_focus() { theme::LINE } else { theme::RAISED };
-    if on || r.hovered() || r.has_focus() {
-        ui.painter().rect_filled(rect, 3.0, back);
+fn button(ed: &mut Editor, ui: &mut Ui, a: Action, size: Vec2, on: bool) {
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    let key = keys::bound(&ed.settings.keys, a);
+    let tip = if key.is_empty() { a.info().0.to_string() } else { format!("{} ({key})", a.info().0) };
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &tip));
+    let hot = r.hovered() || r.has_focus();
+    if hot || on {
+        ui.painter().rect_filled(rect, 4.0, if hot { theme::LINE } else { theme::RAISED });
     }
-    draw(ui.painter(), rect.center(), if on || r.hovered() { theme::TEXT } else { theme::DIM });
-    r.on_hover_text(tip).clicked()
+    let color = if hot || on || a == Action::Play { theme::TEXT } else { theme::DIM };
+    sign(ui.painter(), rect.center(), a, ed.rate != 0.0, color);
+    if r.on_hover_text(tip).clicked() {
+        ed.act(a);
+    }
 }
 
 fn buttons(ed: &mut Editor, ui: &mut Ui) {
-    use Action::*;
-    for a in [Start, PrevCut, StepBack, Play, StepForward, NextCut, End, Loop, Fullscreen] {
-        let key = keys::bound(&ed.settings.keys, a);
-        let tip = if key.is_empty() { a.info().0.to_string() } else { format!("{} ({key})", a.info().0) };
-        let playing = ed.rate != 0.0;
-        let on = match a {
-            Play => true,
-            Loop => ed.looping,
-            Fullscreen => ed.fullscreen,
-            _ => false,
-        };
-        if button(ui, on, &tip, |p, c, color| sign(p, c, a, playing, color)) {
-            ed.act(a);
-        }
-    }
+    button(ed, ui, Action::StepBack, vec2(28.0, 28.0), false);
+    button(ed, ui, Action::Play, vec2(44.0, HEIGHT), false);
+    button(ed, ui, Action::StepForward, vec2(28.0, 28.0), false);
 }
 
 fn sign(p: &Painter, c: Pos2, a: Action, playing: bool, color: Color32) {
-    use Action::*;
-    // everything is drawn pointing right, `s` = -1 turns it around
-    let s = if matches!(a, Start | PrevCut | StepBack) { -1.0 } else { 1.0 };
-    let tip = |x: f32, r: f32| {
-        let mut points = vec![c + vec2((x - r * 0.8) * s, -r), c + vec2((x + r * 0.8) * s, 0.0), c + vec2((x - r * 0.8) * s, r)];
-        if s < 0.0 {
-            points.reverse(); // egui wants them clockwise
-        }
-        p.add(Shape::convex_polygon(points, color, Stroke::NONE));
-    };
-    let bar = |x: f32, w: f32| {
-        p.rect_filled(Rect::from_center_size(c + vec2(x * s, 0.0), vec2(w, 10.0)), 0.0, color);
-    };
     let line = Stroke::new(1.5, color);
     match a {
-        Play if playing => {
-            bar(-3.0, 3.0);
-            bar(3.0, 3.0);
+        Action::Play if playing => {
+            for x in [-5.0, 5.0] {
+                p.rect_filled(Rect::from_center_size(c + vec2(x, 0.0), vec2(5.0, 18.0)), 1.0, color);
+            }
         }
-        Play => tip(0.5, 6.0),
-        StepBack | StepForward => {
-            p.line(vec![c + vec2(-2.0 * s, -4.5), c + vec2(2.5 * s, 0.0), c + vec2(-2.0 * s, 4.5)], line);
+        Action::Play => {
+            p.add(Shape::convex_polygon(vec![c + vec2(-7.0, -10.0), c + vec2(10.0, 0.0), c + vec2(-7.0, 10.0)], color, Stroke::NONE));
         }
-        PrevCut | NextCut => {
-            tip(-1.5, 5.0);
-            bar(4.5, 2.0);
-        }
-        Start | End => {
-            tip(-5.0, 4.5);
-            tip(1.5, 4.5);
-            bar(6.5, 2.0);
-        }
-        Loop => {
-            let at = |deg: f32, r: f32| c + Vec2::angled(deg.to_radians()) * r;
-            p.line((0..=14).map(|i| at(-20.0 + i as f32 * 20.0, 5.0)).collect(), line);
-            p.add(Shape::convex_polygon(vec![at(-100.0, 8.0), at(-55.0, 6.0), at(-100.0, 2.0)], color, Stroke::NONE));
+        Action::StepBack | Action::StepForward => {
+            let s = if a == Action::StepBack { -1.0 } else { 1.0 };
+            p.line(vec![c + vec2(-4.0 * s, -5.0), c + vec2(1.0 * s, 0.0), c + vec2(-4.0 * s, 5.0)], line);
+            p.vline(c.x + 4.5 * s, c.y - 5.0..=c.y + 5.0, line);
         }
         _ => {
             for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-                let corner = c + vec2(6.0 * x, 5.0 * y);
-                p.line(vec![corner - vec2(3.5 * x, 0.0), corner, corner - vec2(0.0, 3.5 * y)], line);
+                let corner = c + vec2(7.0 * x, 6.0 * y);
+                p.line(vec![corner - vec2(4.0 * x, 0.0), corner, corner - vec2(0.0, 4.0 * y)], line);
             }
         }
     }
 }
 
-fn guides(ed: &mut Editor, ui: &mut Ui) {
-    let o = &mut ed.overlay;
-    let frame = |p: &Painter, c: Pos2, size: Vec2, color| {
-        p.rect_stroke(Rect::from_center_size(c, size), 0.0, Stroke::new(1.0, color), StrokeKind::Middle);
-    };
-    if button(ui, o.tall, "Show what fits a 9:16 phone screen", |p, c, color| {
-        frame(p, c, vec2(16.0, 11.0), color.gamma_multiply(0.6));
-        p.rect_filled(Rect::from_center_size(c, vec2(6.0, 11.0)), 0.0, color);
-    }) {
-        o.tall = !o.tall;
-    }
-    if button(ui, o.safe, "Show the areas that are safe for action and titles", |p, c, color| {
-        frame(p, c, vec2(16.0, 11.0), color);
-        frame(p, c, vec2(10.0, 6.0), color);
-    }) {
-        o.safe = !o.safe;
-    }
-    if button(ui, o.thirds, "Show a grid of thirds", |p, c, color| {
-        frame(p, c, vec2(16.0, 11.0), color);
-        for d in [-1.0, 1.0] {
-            p.vline(c.x + d * 2.7, c.y - 5.5..=c.y + 5.5, Stroke::new(1.0, color));
-            p.hline(c.x - 8.0..=c.x + 8.0, c.y + d * 1.9, Stroke::new(1.0, color));
-        }
-    }) {
-        o.thirds = !o.thirds;
-    }
-}
+/// view menu, quality, shape and fullscreen, from right to left when there is room
+fn looks(ed: &mut Editor, ui: &mut Ui) {
+    ui.spacing_mut().button_padding = vec2(6.0, 6.0);
+    button(ed, ui, Action::Fullscreen, vec2(28.0, 28.0), ed.fullscreen);
+    let small = |s: String| RichText::new(s).color(theme::DIM);
 
-fn quality(ed: &mut Editor, ui: &mut Ui) {
-    let mut h = ed.settings.preview_height;
-    let list = egui::ComboBox::from_id_salt("quality").width(64.0).selected_text(format!("{h}p")).show_ui(ui, |ui| {
-        for q in [1080, 720, 540, 360] {
-            ui.selectable_value(&mut h, q, format!("{q}p"));
+    ui.menu_button(small(shape(&ed.p)), |ui| {
+        for (a, b) in SHAPES {
+            let (w, h) = reshape(ed.p.w, ed.p.h, a, b);
+            if ui.selectable_label((w, h) == (ed.p.w, ed.p.h), format!("{a}:{b}   {w} x {h}")).clicked() {
+                if (w, h) != (ed.p.w, ed.p.h) {
+                    let p = ed.edit();
+                    (p.w, p.h) = (w, h);
+                }
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text("Shape of the video");
+
+    let h = ed.settings.preview_height;
+    ui.menu_button(small(format!("{h}p")), |ui| {
+        ui.label(small("Preview only, the export stays sharp".into()));
+        for (q, name) in [(1080, "1080p, sharpest"), (720, "720p"), (540, "540p"), (360, "360p, smoothest")] {
+            if ui.selectable_label(h == q, name).clicked() {
+                ed.settings.preview_height = q;
+                ed.settings.save();
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text("Preview quality, lower plays smoother");
+
+    let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let (menu, _) = egui::containers::menu::MenuButton::new(small("View".into())).config(stay).ui(ui, |ui| {
+        let o = &mut ed.overlay;
+        ui.checkbox(&mut o.thirds, "Grid of thirds");
+        ui.checkbox(&mut o.safe, "Safe areas").on_hover_text("Keep action inside the outer frame and titles inside the inner one");
+        ui.checkbox(&mut o.tall, "9:16 guide").on_hover_text("What a phone would show of this video");
+        ui.separator();
+        ui.checkbox(&mut o.meter, "Sound level");
+        let mut looping = ed.looping;
+        if ui.checkbox(&mut looping, format!("Loop   {}", keys::bound(&ed.settings.keys, Action::Loop))).changed() {
+            ed.act(Action::Loop);
         }
     });
-    list.response.on_hover_text("Lines of the preview picture, fewer play smoother. The export is not affected.");
-    if h != ed.settings.preview_height {
-        ed.settings.preview_height = h;
-        ed.settings.save();
-    }
+    menu.on_hover_text("Guides, sound level, loop");
+}
+
+const SHAPES: [(u32, u32); 5] = [(16, 9), (9, 16), (1, 1), (4, 5), (21, 9)];
+
+/// another shape with the same short side
+fn reshape(w: u32, h: u32, a: u32, b: u32) -> (u32, u32) {
+    // 7680 is as big as import goes, and even numbers are what encoders take
+    let short = w.min(h).min(7680 * a.min(b) / a.max(b));
+    let even = |x: u32| (x / 2 * 2).max(16);
+    (even(short * a / a.min(b)), even(short * b / a.min(b)))
+}
+
+fn shape(p: &Project) -> String {
+    let (w, h) = (p.w as f32, p.h as f32);
+    let known = SHAPES.iter().find(|(a, b)| ((w * *b as f32) / (h * *a as f32) - 1.0).abs() < 0.01);
+    known.map_or(format!("{} x {}", p.w, p.h), |(a, b)| format!("{a}:{b}"))
 }
 
 fn time(ed: &mut Editor, ui: &mut Ui) {
-    let id = egui::Id::new("timecode");
+    let id = egui::Id::unique("timecode");
     let now = timecode(ed.p.fps, ed.head());
     // what is being typed, the time goes on under it
-    let mut text = if ui.memory(|m| m.has_focus(id)) { ui.data(|d| d.get_temp(id)).unwrap_or(now) } else { now };
-    let field = egui::TextEdit::singleline(&mut text).id(id).font(egui::TextStyle::Monospace).desired_width(84.0);
+    let typing = ui.memory(|m| m.has_focus(id));
+    let back = if typing { theme::BACK } else { theme::PANEL };
+    let mut text = if typing { ui.data(|d| d.get_temp(id)).unwrap_or(now) } else { now };
+    let field = egui::TextEdit::singleline(&mut text)
+        .id(id)
+        .font(egui::TextStyle::Monospace)
+        .desired_width(92.0)
+        .margin(vec2(4.0, 4.0))
+        .background_color(back);
     let mut out = field.show(ui);
     if out.response.gained_focus() {
         let all = egui::text::CCursorRange::select_all(&out.galley);
@@ -177,9 +169,10 @@ fn time(ed: &mut Editor, ui: &mut Ui) {
         }
     }
     ui.data_mut(|d| d.insert_temp(id, text));
-    ui.label(egui::RichText::new(timecode(ed.p.fps, ed.p.duration())).monospace().color(theme::DIM)).on_hover_text("Length of the project");
+    ui.label(RichText::new(format!("/ {}", timecode(ed.p.fps, ed.p.duration()))).monospace().color(theme::DIM))
+        .on_hover_text("Length of the project");
     if ed.rate != 0.0 && ed.rate != 1.0 {
-        ui.label(egui::RichText::new(format!("{}x", ed.rate)).strong());
+        ui.label(RichText::new(format!("{}x", ed.rate)).strong());
     }
 }
 
@@ -206,65 +199,6 @@ pub fn parse(fps: Fps, text: &str) -> Option<i64> {
     (fields.len() <= 4).then(|| fields.iter().rev().zip(units).map(|(f, u)| f * u).sum())
 }
 
-#[derive(Clone, Copy, Default)]
-struct Level {
-    /// dB on screen, falling slowly
-    db: f32,
-    peak: f32,
-    /// when the peak was reached, and when it last clipped
-    since: f64,
-    clipped: Option<f64>,
-}
-
-const QUIET: f32 = -60.0;
-
-impl Level {
-    fn feed(&mut self, level: f32, now: f64, dt: f32) {
-        let db = (20.0 * level.max(1e-6).log10()).max(QUIET);
-        self.db = db.max(self.db - 40.0 * dt).clamp(QUIET, 0.0);
-        if db >= self.peak {
-            (self.peak, self.since) = (db, now);
-        } else if now - self.since > 1.5 {
-            self.peak = (self.peak - 40.0 * dt).max(QUIET);
-        }
-        if level > 1.0 {
-            self.clipped = Some(now);
-        }
-        self.clipped = self.clipped.filter(|t| now - t < 2.0);
-    }
-}
-
-/// left and right, with the loudest moment held for a while, red when it was too loud
-fn meter(ed: &mut Editor, ui: &mut Ui) {
-    let (rect, r) = ui.allocate_exact_size(vec2(100.0, BUTTON.y), Sense::hover());
-    let id = egui::Id::new("level");
-    let quiet = Level { db: QUIET, peak: QUIET, ..Default::default() };
-    let mut both: [Level; 2] = ui.data(|d| d.get_temp(id)).unwrap_or([quiet; 2]);
-    let (now, dt) = ui.input(|i| (i.time, i.stable_dt.min(0.1)));
-    let x = |db: f32| egui::remap_clamp(db, QUIET..=0.0, rect.x_range());
-    for ((l, level), y) in both.iter_mut().zip(ed.player.level()).zip([rect.center().y - 6.0, rect.center().y + 1.0]) {
-        l.feed(level, now, dt);
-        let bar = |to: f32| Rect::from_min_max(pos2(rect.min.x, y), pos2(to, y + 5.0));
-        let color = if l.clipped.is_some() { theme::BAD } else { theme::GOOD };
-        ui.painter().rect_filled(bar(rect.max.x), 1.0, theme::BACK);
-        ui.painter().rect_filled(bar(x(l.db)), 1.0, color);
-        for db in [-48.0, -36.0, -24.0, -12.0] {
-            ui.painter().vline(x(db), y..=y + 5.0, Stroke::new(1.0, theme::PANEL));
-        }
-        if l.peak > QUIET {
-            ui.painter().vline(x(l.peak).min(rect.max.x - 1.0), y..=y + 5.0, Stroke::new(2.0, if l.clipped.is_some() { color } else { theme::TEXT }));
-        }
-        if l.peak > QUIET || l.clipped.is_some() {
-            ui.ctx().request_repaint_after_secs(0.03);
-        }
-    }
-    let peak = both[0].peak.max(both[1].peak);
-    r.on_hover_ui(|ui| {
-        ui.label(if peak > QUIET { format!("Sound level, peak {peak:.1} dB") } else { "Sound level".into() });
-    });
-    ui.data_mut(|d| d.insert_temp(id, both));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,7 +210,9 @@ mod tests {
         for f in [0, 29, 30, 1799, 107_892, 5_000_000] {
             assert_eq!(parse(fps, &timecode(fps, f)), Some(f));
         }
-        for (text, want) in [("1512", Some(15 * 30 + 12)), ("7", Some(7)), ("2:05", Some(65)), (" 1:00:00 ", Some(1800)), ("1;00;00;00", Some(108_000))] {
+        for (text, want) in
+            [("1512", Some(15 * 30 + 12)), ("7", Some(7)), ("2:05", Some(65)), (" 1:00:00 ", Some(1800)), ("1;00;00;00", Some(108_000))]
+        {
             assert_eq!(parse(fps, text), want, "{text}");
         }
         for bad in ["", "a", "1:2:3:4:5", "-5", "1::2", "99999999999999"] {
@@ -286,13 +222,16 @@ mod tests {
     }
 
     #[test]
-    fn level_holds_its_peak_and_shows_clipping() {
-        let mut l = Level { db: QUIET, peak: QUIET, ..Default::default() };
-        l.feed(1.2, 0.0, 0.1);
-        assert!(l.db == 0.0 && l.clipped.is_some());
-        l.feed(0.0, 1.0, 0.1);
-        assert!(l.peak > 0.0 && l.db < 0.0);
-        (0..40).for_each(|i| l.feed(0.0, 2.0 + i as f64 * 0.1, 0.1));
-        assert!(l.peak == QUIET && l.clipped.is_none());
+    fn shapes_keep_the_short_side() {
+        assert_eq!(reshape(1920, 1080, 9, 16), (1080, 1920));
+        assert_eq!(reshape(1080, 1920, 16, 9), (1920, 1080));
+        assert_eq!(reshape(1920, 1080, 4, 5), (1080, 1350));
+        assert_eq!(reshape(1920, 1080, 21, 9), (2520, 1080));
+        assert_eq!(reshape(3840, 2160, 1, 1), (2160, 2160));
+        for (a, b) in SHAPES {
+            let (w, h) = reshape(7680, 4320, a, b);
+            assert!(w <= 7680 && h <= 7680);
+            assert_eq!(shape(&Project { w, h, ..Default::default() }), format!("{a}:{b}"));
+        }
     }
 }

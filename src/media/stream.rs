@@ -25,12 +25,16 @@ pub struct Stream {
     _kill: Kill,
     pub(super) cur: Option<(i64, Arc<Frame>)>,
     /// an older picture, stays up until frame `from` is there
-    pub(super) held: Option<Arc<Frame>>,
+    pub(super) held: Option<(i64, Arc<Frame>)>,
     from: i64,
+    /// While playing, a decoder starts this many frames further on, as time passes until it is ready.
+    pub(super) lead: i64,
     pub(super) next: i64,
     pub(super) first: i64,
     pub(super) ended: bool,
     pub(super) opened: Instant,
+    /// somebody waits for it, so it tells how long opening takes
+    pub(super) asked: bool,
     pub used: Instant,
 }
 
@@ -77,8 +81,8 @@ impl Stream {
                     let second = s.fps.f64().ceil() as i64;
                     let most = second.min(((128 << 20) / bytes.max(1)) as i64).max(1);
                     let mut top = len - 1 - first;
-                    // the first piece is short, somebody is waiting for it
-                    let mut piece = (most / 4).max(1);
+                    // the first piece is shorter, somebody is waiting for it
+                    let mut piece = (most / 2).max(1);
                     let mut owed = 0;
                     while top >= s.floor() && !stopped.load(Ordering::Relaxed) {
                         let low = (top - piece + 1).max(s.floor());
@@ -110,13 +114,28 @@ impl Stream {
         });
         let now = Instant::now();
         let kill = Kill(child, stop);
-        Stream { spec, rx, _kill: kill, cur: None, held: None, from, next: first, first, ended: false, opened: now, used: now }
+        Stream {
+            spec,
+            rx,
+            _kill: kill,
+            cur: None,
+            held: None,
+            from,
+            lead: 0,
+            next: first,
+            first,
+            ended: false,
+            opened: now,
+            asked: false,
+            used: now,
+        }
     }
 
     /// Will this decoder get to frame `k` soon? Reading on is quicker than starting over for a short way.
     pub(super) fn serves(&self, spec: &Spec, k: i64) -> bool {
         let skip = (spec.fps.f64() * 0.8) as i64;
-        k >= self.cur.as_ref().map_or(self.first, |c| c.0) && (k <= self.next + skip || self.ended) && self.spec == *spec
+        let low = self.cur.as_ref().map(|c| c.0).filter(|i| *i > self.first).unwrap_or(self.first - self.lead);
+        k >= low && (k <= self.next + skip || self.ended) && self.spec == *spec
     }
 
     /// still looking for its first frame
@@ -126,7 +145,7 @@ impl Stream {
 
     /// The frame for `k`, or the closest one so far while it is still being decoded.
     /// The bool says whether it is the right one. `wait` blocks until it is.
-    pub(super) fn get(&mut self, k: i64, wait: bool, mut seen: impl FnMut(i64, &Arc<Frame>)) -> (Option<Arc<Frame>>, bool) {
+    pub(super) fn get(&mut self, k: i64, wait: bool, mut seen: impl FnMut(i64, &Arc<Frame>)) -> (Option<(i64, Arc<Frame>)>, bool) {
         self.used = Instant::now();
         while !self.ended && self.cur.as_ref().is_none_or(|(i, _)| *i < k) {
             let got = if wait {
@@ -151,6 +170,6 @@ impl Stream {
             self.held = None;
         }
         let right = at == Some(k) || (self.ended && at.is_none_or(|i| i < k));
-        (self.held.clone().or(self.cur.as_ref().map(|c| c.1.clone())), right)
+        (self.held.clone().or(self.cur.clone()), right)
     }
 }

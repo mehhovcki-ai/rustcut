@@ -80,8 +80,6 @@ pub struct Editor {
     pub fullscreen: bool,
     /// guides over the preview, never part of the picture
     pub overlay: Overlay,
-    /// the inspector should put the cursor into the text of the selected clip
-    pub focus_text: bool,
     pub show_export: bool,
     pub show_settings: bool,
     /// messages at the bottom, with the time they came up
@@ -124,7 +122,6 @@ impl Editor {
             focus_text: false,
             fullscreen: false,
             overlay: Overlay::default(),
-            focus_text: false,
             show_export: false,
             show_settings: false,
             toasts: vec![],
@@ -331,7 +328,8 @@ impl Editor {
         // A drag starts over from `base`, so what was typed into a field before it has to be in there.
         use egui::PointerButton::*;
         let first = |i: &egui::InputState| {
-            i.pointer.any_pressed() && [Primary, Secondary, Middle, Extra1, Extra2].iter().filter(|b| i.pointer.button_down(**b)).count() == 1
+            i.pointer.any_pressed()
+                && [Primary, Secondary, Middle, Extra1, Extra2].iter().filter(|b| i.pointer.button_down(**b)).count() == 1
         };
         if self.ctx.input(first) {
             self.commit();
