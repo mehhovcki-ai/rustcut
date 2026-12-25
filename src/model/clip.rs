@@ -53,6 +53,9 @@ pub struct Clip {
     /// what was painted on the spectrogram
     #[serde(default)]
     pub repairs: Vec<Repair>,
+    /// everything that was recorded for this moment, empty for other clips
+    #[serde(default)]
+    pub takes: Vec<Recorded>,
 }
 
 impl Clip {
@@ -81,6 +84,7 @@ impl Clip {
             anim_out: None,
             anim_loop: None,
             repairs: vec![],
+            takes: vec![],
         }
     }
     pub fn end(&self) -> i64 {

@@ -1,6 +1,6 @@
 //! A strip with fader, pan, meter and effects for every track that sounds, and one for the whole mix.
 mod effects;
-mod loud;
+pub mod loud;
 mod parts;
 
 use crate::audio::pan;
@@ -31,7 +31,6 @@ struct View {
     open: Option<Open>,
     /// the band picked in the equaliser
     band: usize,
-    loud: loud::Loud,
 }
 
 /// can anything on this track ever sound
@@ -44,7 +43,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let view = ui.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<View>>>(Id::unique("mixer")).clone());
     let view = &mut *view.lock().unwrap();
     view.read(ed);
-    view.loud.follow(ed);
+    loud::follow(ed);
 
     let area = ui.available_rect_before_wrap();
     ui.allocate_rect(area, egui::Sense::hover());
@@ -190,7 +189,7 @@ fn master_settings(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
         ui.label("Nothing gets over");
         ui.add(egui::DragValue::new(&mut m.ceiling).range(-20.0..=0.0).speed(0.05).max_decimals(1).suffix(" dB"));
     });
-    view.loud.show(ui, m.match_loudness.then_some(m.target));
+    ed.loud.show(ui, m.match_loudness.then_some(m.target));
     let rect = ui.allocate_exact_size(vec2(w, theme::ROW), egui::Sense::hover()).0;
     let hint = "Match loudness on export: the finished file gets the loudness chosen below";
     if parts::toggle(ui, rect, "Match", m.match_loudness, theme::ON, hint).clicked() {

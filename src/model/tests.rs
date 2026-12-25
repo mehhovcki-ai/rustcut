@@ -576,3 +576,44 @@ fn a_remix_is_made_of_clips() {
     let c = p.clip(new[0]).unwrap();
     assert_eq!((c.len, c.speed), (300, 1.2));
 }
+
+#[test]
+fn takes_stay_stacked() {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    for id in [100, 101, 102] {
+        p.media.push(Media { id, dur: 20.0, audio: true, ..Default::default() });
+    }
+    p.next_id = 103;
+    // two seconds of countdown before frame 30
+    let (a, t) = p.add_take(None, 100, 2.0, (30, 300), false).unwrap();
+    let shown =
+        |p: &Project| -> Vec<_> { p.tracks[t].clips.iter().map(|c| (c.start, c.len, c.src_in, c.kind.clone(), c.takes.len())).collect() };
+    assert_eq!(shown(&p), [(30, 300, 2.0, Kind::Media(100), 1)]);
+    // again, a little longer, with another countdown
+    let (b, _) = p.add_take(Some(t), 101, 3.0, (30, 330), false).unwrap();
+    assert_eq!(b, a);
+    assert_eq!(shown(&p), [(30, 330, 3.0, Kind::Media(101), 2)]);
+    // punch in: only four seconds in the middle are new
+    let (c, _) = p.add_take(Some(t), 102, 1.0, (90, 120), true).unwrap();
+    assert_eq!(shown(&p), [(30, 60, 3.0, Kind::Media(101), 2), (90, 120, 1.0, Kind::Media(102), 3), (210, 150, 9.0, Kind::Media(101), 2),]);
+    // every take shows the same moment
+    p.choose_take(c, 0);
+    assert_eq!(shown(&p)[1], (90, 120, 4.0, Kind::Media(100), 3));
+    p.trim_start(c, 120, false);
+    p.choose_take(c, 2);
+    assert_eq!(shown(&p)[1], (120, 90, 2.0, Kind::Media(102), 3));
+    p.choose_take(c, 99);
+    p.drop_take(c, 2);
+    assert_eq!(shown(&p)[1], (120, 90, 6.0, Kind::Media(101), 2));
+    p.drop_take(c, 0);
+    p.drop_take(c, 0);
+    assert_eq!(p.clip(c).unwrap().takes.len(), 1, "one always stays");
+    // something else in the way: it goes on another track and nothing is lost
+    p.tracks[t].clips[0].takes.clear();
+    let (_, other) = p.add_take(Some(t), 100, 0.0, (40, 30), false).unwrap();
+    assert!(other != t && p.tracks[other].clips.len() == 1);
+    p.media.retain(|m| m.id != 101);
+    p.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.kind != Kind::Media(101)));
+    p.check().unwrap();
+    assert!(p.tracks.iter().flat_map(|t| &t.clips).all(|c| c.takes.iter().all(|t| t.media != 101)));
+}

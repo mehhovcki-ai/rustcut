@@ -357,3 +357,88 @@ fn music_gets_the_length_it_should() {
     assert!(remix(&s, &Beats::default(), (0.0, 49.0), 20.0).is_none());
     assert!(remix(&s, &beats, (0.0, 5.0), 20.0).is_none());
 }
+
+#[test]
+fn loudness_over_time() {
+    // EBU Tech 3341 and 3342: a sine at -23 dB on both sides is -23 LUFS, 20 s at -20 and 20 s at -30 are 10 LU apart
+    let mut g = Gauge::default();
+    let mut feed = |db: f32, secs: i64| {
+        let v: Vec<Frame> = (0..SR * secs).map(|i| [from_db(db) * (TAU * 1000.0 * (i % 48000) as f32 / SR as f32).sin(); 2]).collect();
+        g.push(&v);
+    };
+    feed(-20.0, 20);
+    feed(-30.0, 20);
+    let c = g.course();
+    assert_eq!([c.momentary.len(), c.short.len(), c.peak.len(), c.whole.len()], [400; 4]);
+    near(c.range, 10.0, 0.5);
+    near(c.momentary[100], -20.0, 0.1);
+    near(c.momentary[300], -30.0, 0.1);
+    near(c.short[214], (-20.0 + -30.0) / 2.0, 3.0); // half way down
+    near(c.short[240], -30.0, 0.1);
+    near(c.peak[50], -20.0, 0.1);
+    near(c.whole[150], -20.0, 0.1);
+    near(c.whole[399], c.total.lufs, 0.1);
+    near(c.total.lufs, -22.6, 0.15); // the mean power of both halves
+}
+
+#[test]
+fn a_recording_lands_where_it_was_spoken() {
+    let d = dir("record");
+    // a microphone at 44.1 kHz on the left side only, blocks of 10 ms that come up to 4 ms late
+    let tape = Tape::fake(44100, false);
+    let voice = |i: i64| 0.5 * (TAU * 300.0 * i as f32 / 44100.0).sin();
+    let mut rec = tape.record(&d, "Voice").unwrap();
+    assert_eq!(left_behind(&d), Vec::<PathBuf>::new(), "somebody is still writing it");
+    for k in 0..500i64 {
+        let block: Vec<Frame> = (0..441).map(|i| [voice(k * 441 + i), 0.0]).collect();
+        // one second of countdown, then the project plays from sample 96000 on. The block ends now, the sound
+        // system says 20 ms went by between the speakers and here
+        let now = k * 480 + 480;
+        let at = (now > 48000).then(|| (now - 48000 + 96000) as f64 + (noise(k as f32) as f64 + 1.0) * 96.0);
+        tape.speak(&block, 0.02, at.map(|a| a - 480.0));
+        if k == 250 {
+            // it is a whole file at every moment
+            std::thread::sleep(Duration::from_millis(300));
+            near(crate::media::probe(&rec.path).unwrap().dur as f32, 2.5, 0.05);
+        }
+    }
+    assert!((tape.secs() - 5.0).abs() < 1e-6 && rec.trouble().is_none());
+    let copy = d.join("copy of a crash (recording).wav");
+    std::fs::copy(&rec.path, &copy).unwrap();
+    let r = rec.stop(None).unwrap();
+    assert_eq!((r.path.file_name().unwrap().to_str(), r.side, &r.trouble), (Some("Voice 1.wav"), Channel::Left, &None));
+    // the first sample belongs a second before the start, 20 ms earlier, and blocks are 2 ms late in the middle
+    near(r.start.unwrap() as f32, 96000.0 - 48000.0 - 960.0 + 96.0, 30.0);
+    let m = Media { id: 1, ..crate::media::probe(&r.path).unwrap() };
+    assert_eq!((m.dur, m.sounds[0].channels), (5.0, 2));
+    let pcm = Bank::default();
+    let c = Clip::new(1, Kind::Media(1), 0, 10);
+    near(tone(&pcm.sound(&m, &c, true).unwrap().samples()[48000..96000], 300.0), 0.5, 0.005);
+    // what a crash leaves is found and gets a name
+    assert_eq!(left_behind(&d), [copy.clone()]);
+    assert_eq!(finished(&copy).unwrap(), d.join("copy of a crash.wav"));
+
+    // a measured delay goes before what the system says, and an unplugged microphone keeps what there is
+    let mut rec = tape.record(&d, "Voice").unwrap();
+    for k in 0..100i64 {
+        tape.speak(&[[0.1; 2]; 441], 0.02, Some((k * 480) as f64));
+    }
+    tape.unplug();
+    assert_eq!(rec.trouble().as_deref(), Some("gone"));
+    let r = rec.stop(Some(0.1)).unwrap();
+    assert_eq!((r.start, r.side, r.trouble.as_deref()), (Some(-4800), Channel::Both, Some("gone")));
+    assert_eq!(r.path, d.join("Voice 2.wav"));
+    near(crate::media::probe(&r.path).unwrap().dur as f32, 1.0, 0.001);
+    assert!(tape.record(&d.join("Voice 2.wav/no"), "x").err().unwrap().contains("Could not record"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_signal_is_found_in_a_noisy_room() {
+    let signal: Vec<f32> = (0..20_000).map(|i| (TAU * (0.01 + i as f32 * 1e-6) * i as f32).sin()).collect();
+    let room = |i: usize| 0.05 * noise(i as f32) + if i >= 31_234 { 0.02 * signal.get(i - 31_234).copied().unwrap_or(0.0) } else { 0.0 };
+    let heard: Vec<f32> = (0..90_000).map(room).collect();
+    assert_eq!(super::super::record::find(&signal, &heard), Some(31_234));
+    let nothing: Vec<f32> = (0..90_000).map(|i| 0.05 * noise(i as f32)).collect();
+    assert_eq!(super::super::record::find(&signal, &nothing), None);
+}

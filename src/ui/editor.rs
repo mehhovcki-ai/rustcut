@@ -75,6 +75,8 @@ pub struct Editor {
     pub files: crate::ui::files::State,
     pub export: crate::ui::export::State,
     pub settings_view: crate::ui::settings::View,
+    /// loudness of the whole project, measured again after every change while somebody looks at it
+    pub loud: crate::ui::mixer::loud::Loud,
 
     /// timeline view: pixels per frame, first frame on screen
     pub scale: f32,
@@ -148,6 +150,7 @@ impl Editor {
             files: Default::default(),
             export: Default::default(),
             settings_view: Default::default(),
+            loud: Default::default(),
             scale: 4.0,
             scroll: 0.0,
             zoom_fit: false,

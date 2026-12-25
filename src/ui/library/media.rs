@@ -322,7 +322,8 @@ fn gap(main: &Track, head: i64, sel: &BTreeSet<Id>) -> i64 {
 }
 
 fn uses(p: &Project, media: Id) -> usize {
-    p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media)).count()
+    let takes = |c: &Clip| c.takes.iter().any(|t| t.media == media);
+    p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media) || takes(c)).count()
 }
 
 /// also from locked tracks, a clip without its file would make the project unreadable

@@ -15,6 +15,7 @@ mod put;
 mod remix;
 mod repair;
 mod sound;
+mod take;
 #[cfg(test)]
 pub mod tests;
 mod text_style;
@@ -36,6 +37,7 @@ pub use project::*;
 pub use put::*;
 pub use repair::*;
 pub use sound::*;
+pub use take::*;
 pub use text_style::*;
 pub use time::*;
 pub use track::*;

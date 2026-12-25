@@ -86,6 +86,7 @@ impl Project {
                 }
                 c.motions().for_each(|m| m.tidy());
                 c.tidy_repairs();
+                c.tidy_takes(&ids);
                 for a in c.params.values_mut() {
                     a.keys.iter_mut().for_each(|k| k.ease.tidy());
                     a.keys.sort_by_key(|k| k.t);
