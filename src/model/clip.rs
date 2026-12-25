@@ -47,6 +47,9 @@ pub struct Clip {
     pub anim_out: Option<Motion>,
     #[serde(default)]
     pub anim_loop: Option<Motion>,
+    /// what was painted on the spectrogram
+    #[serde(default)]
+    pub repairs: Vec<Repair>,
 }
 
 impl Clip {
@@ -73,10 +76,16 @@ impl Clip {
             anim_in: None,
             anim_out: None,
             anim_loop: None,
+            repairs: vec![],
         }
     }
     pub fn end(&self) -> i64 {
         self.start + self.len
+    }
+    /// where in its decoded sound `t` frames after its start are, the way the mixer reads it
+    pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {
+        let t = if self.reverse { self.len as f64 - t } else { t };
+        ((self.src_in / self.speed + t / fps.f64()) * SR as f64).round() as i64
     }
     pub fn get(&self, p: Param, t: f64) -> f32 {
         let i = p.info();

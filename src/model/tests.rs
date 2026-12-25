@@ -456,3 +456,26 @@ fn cutting_the_front_keeps_what_sits_on_it() {
         assert_eq!(p.clip(title_id).unwrap().start, if magnetic { 130 } else { 150 });
     }
 }
+
+#[test]
+fn repairs_from_a_stranger() {
+    let (mut p, id) = setup();
+    let c = p.clip_mut(id[0]).unwrap();
+    assert_eq!(c.repairs_key(), 0);
+    let good = Repair { area: Area::Box([1.0, 100.0], [0.5, 900.0]), cure: Cure::Lower(-500.0) };
+    let bad = [
+        Area::Box([f64::NAN, 0.0], [1.0, 1.0]),
+        Area::Lasso(vec![[0.0, 1.0]]),
+        Area::Brush(vec![], [0.1, 0.1]),
+        Area::Brush(vec![[1.0, 100.0]], [1e9, 0.1]),
+    ];
+    c.repairs = bad.into_iter().map(|area| Repair { area, cure: Cure::Fill }).chain([good]).collect();
+    let key = c.repairs_key();
+    p.check().unwrap();
+    let c = p.clip(id[0]).unwrap();
+    assert!(matches!(c.repairs[..], [Repair { cure: Cure::Lower(-60.0), .. }]) && c.repairs_key() != key);
+    assert_eq!((c.repairs[0].area.time(), c.repairs[0].area.at(0.7, 500.0)), ((0.5, 1.0), 1.0));
+    // the halves of a cut clip both keep them, they are in seconds of the file
+    let new = p.split(id[0], 30).unwrap();
+    assert_eq!(p.clip(new).unwrap().repairs, p.clip(id[0]).unwrap().repairs);
+}

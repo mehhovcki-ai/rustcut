@@ -1,6 +1,7 @@
 mod animation;
 mod arrange;
 mod clip;
+mod drive;
 mod ease;
 mod edit;
 mod file;
@@ -10,6 +11,7 @@ mod media;
 mod param;
 mod project;
 mod put;
+mod repair;
 mod sound;
 #[cfg(test)]
 pub mod tests;
@@ -20,6 +22,7 @@ mod transition;
 
 pub use animation::*;
 pub use clip::*;
+pub use drive::*;
 pub use ease::*;
 pub use file::*;
 pub use keyframe::*;
@@ -28,6 +31,7 @@ pub use media::*;
 pub use param::*;
 pub use project::*;
 pub use put::*;
+pub use repair::*;
 pub use sound::*;
 pub use text_style::*;
 pub use time::*;

@@ -84,6 +84,7 @@ impl Project {
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
                 c.motions().for_each(|m| m.tidy());
+                c.tidy_repairs();
                 for a in c.params.values_mut() {
                     a.keys.iter_mut().for_each(|k| k.ease.tidy());
                     a.keys.sort_by_key(|k| k.t);
