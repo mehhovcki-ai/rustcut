@@ -94,7 +94,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Export**
 - [x] H.264, HEVC and AV1 at any resolution and frame rate, 4K60 included †
 - [x] Unlimited exports †
-- [ ] Hardware encoding with NVENC, Quick Sync and AMF. *So far: AMF starts on an AMD card (RX 6600), a whole export with it was not tried. NVENC and Quick Sync are not confirmed yet.*
+- [ ] Hardware encoding with NVENC, Quick Sync and AMF. *So far: whole exports work with AMF on an AMD card (RX 6600). NVENC and Quick Sync are not confirmed yet.*
 - [x] Export a range, a single frame, a GIF or only the sound
 - [x] Quality, bitrate and estimated file size
 - [x] Cancel at any time without damaging an older file of the same name, and a question before one is replaced
