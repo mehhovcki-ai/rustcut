@@ -46,18 +46,14 @@ impl Play {
 }
 
 /// Mix `out` as it sounds from sample `at` on at `speed`. Up to double speed, faster is only noise.
-pub(super) fn mix_at(p: &Project, bank: &Bank, at: i64, speed: i64, wide: &mut Vec<[f32; 2]>, out: &mut [[f32; 2]]) {
+pub(super) fn mix_at(m: &mut Mixer, p: &Project, bank: &Bank, at: i64, speed: i64, wide: &mut Vec<[f32; 2]>, out: &mut [[f32; 2]]) {
     let n = speed.unsigned_abs() as usize;
     if n > 2 {
         out.fill([0.0; 2]);
         return;
     }
     wide.resize(out.len() * n, [0.0; 2]);
-    let from = if speed < 0 { at - wide.len() as i64 + 1 } else { at };
-    mix(p, bank, from, wide);
-    if speed < 0 {
-        wide.reverse();
-    }
+    m.mix(p, bank, at, speed.signum(), wide);
     for (o, v) in out.iter_mut().zip(wide.chunks_exact(n)) {
         *o = [0, 1].map(|side| v.iter().map(|v| v[side]).sum::<f32>() / n as f32);
     }
@@ -65,7 +61,7 @@ pub(super) fn mix_at(p: &Project, bank: &Bank, at: i64, speed: i64, wide: &mut V
 
 /// Plays the project. The position comes from what the sound card has taken, and the picture follows it.
 #[derive(Clone)]
-pub struct Player(Arc<Mutex<Play>>);
+pub struct Player(Arc<Mutex<Play>>, Arc<Meters>);
 
 impl Player {
     pub fn new(bank: Bank) -> Player {
@@ -80,13 +76,14 @@ impl Player {
             level: [[0.0; 2]; 2],
             heard: 0,
         };
-        let p = Player(Arc::new(Mutex::new(play)));
+        let p = Player(Arc::new(Mutex::new(play)), Arc::default());
         let me = p.clone();
         std::thread::spawn(move || {
             let broken = Arc::new(AtomicBool::new(false));
             let mut device = me.open(&broken);
             let mut tried = Instant::now();
             let mut block = vec![[0f32; 2]; 1024];
+            let mut mixer = Mixer::new(Some(me.1.clone()));
             let mut wide = vec![];
             loop {
                 if broken.swap(false, Ordering::Relaxed) {
@@ -112,7 +109,7 @@ impl Player {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
-                mix_at(&project, &bank, at, speed, &mut wide, &mut block);
+                mix_at(&mut mixer, &project, &bank, at, speed, &mut wide, &mut block);
                 let mut s = me.0.lock().unwrap();
                 if s.turn == turn {
                     s.ring.extend(&block);
@@ -171,6 +168,10 @@ impl Player {
         // the card takes samples in lumps, glide between them
         let since = (s.taken.elapsed().as_secs_f64().min(0.03) * SR as f64) as i64;
         s.project.fps.frame_of_sample(s.next - (left - since.min(left)) * s.speed)
+    }
+    /// levels of every track
+    pub fn meters(&self) -> &Meters {
+        &self.1
     }
     /// loudest sample left and right in the last moment, above 1 it clips
     pub fn level(&self) -> [f32; 2] {

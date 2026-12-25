@@ -1,0 +1,109 @@
+//! Loudness after ITU-R BS.1770-4, the way streaming services and TV measure it.
+use crate::audio::*;
+use crate::model::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Loudness {
+    /// integrated loudness, minus infinity for silence
+    pub lufs: f32,
+    /// true peak in dB
+    pub peak: f32,
+}
+
+/// a block of 400 ms starts every 100 ms
+const HOP: usize = SR as usize / 10;
+
+pub struct Gauge {
+    /// a model of the head and of the ear, for 48 kHz
+    filters: [Biquad; 2],
+    sum: f64,
+    n: usize,
+    hops: Vec<f64>,
+    peaks: TruePeak,
+    top: f32,
+}
+
+impl Default for Gauge {
+    fn default() -> Self {
+        Gauge {
+            filters: [
+                Biquad::new([1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]),
+                Biquad::new([1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621]),
+            ],
+            sum: 0.0,
+            n: 0,
+            hops: vec![],
+            peaks: TruePeak::default(),
+            top: 0.0,
+        }
+    }
+}
+
+impl Gauge {
+    pub fn push(&mut self, buf: &[Frame]) {
+        for v in buf {
+            self.top = self.top.max(self.peaks.step(*v));
+            let x = self.filters[0].step(v.map(f64::from));
+            let y = self.filters[1].step(x);
+            self.sum += y[0] * y[0] + y[1] * y[1];
+            self.n += 1;
+            if self.n == HOP {
+                self.hops.push(self.sum / HOP as f64);
+                (self.sum, self.n) = (0.0, 0);
+                self.filters.iter_mut().for_each(Biquad::settle);
+            }
+        }
+    }
+
+    pub fn read(&self) -> Loudness {
+        let lufs = |power: f64| -0.691 + 10.0 * power.log10();
+        let blocks: Vec<f64> = self.hops.windows(4).map(|w| w.iter().sum::<f64>() / 4.0).collect();
+        // quiet parts do not count: first everything below -70, then what is 10 under the rest
+        let mean = |over: f64| {
+            let loud = blocks.iter().filter(|b| lufs(**b) > over);
+            let (sum, n) = loud.fold((0.0, 0), |(s, n), b| (s + b, n + 1));
+            if n == 0 { f64::NEG_INFINITY } else { lufs(sum / n as f64) }
+        };
+        let first = mean(-70.0);
+        let all = if first.is_finite() { mean((first - 10.0).max(-70.0)) } else { first };
+        Loudness { lufs: all as f32, peak: to_db(self.top) }
+    }
+}
+
+/// Loudness of the mix between two samples, None when stopped. All sounds have to be decoded already.
+pub fn measure(p: &Project, bank: &Bank, (from, to): (i64, i64), boost: f32, stop: &AtomicBool) -> Option<Loudness> {
+    let mut mixer = Mixer::new(None);
+    mixer.boost = boost;
+    let mut gauge = Gauge::default();
+    let mut block = vec![[0f32; 2]; HOP];
+    let mut at = from;
+    while at < to {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        let n = (to - at).min(HOP as i64) as usize;
+        mixer.mix(p, bank, at, 1, &mut block[..n]);
+        gauge.push(&block[..n]);
+        at += n as i64;
+    }
+    Some(gauge.read())
+}
+
+/// The gain that brings the project to its target loudness, 1 when it should stay as it is.
+pub fn matched(p: &Project, bank: &Bank, range: (i64, i64), stop: &AtomicBool) -> f32 {
+    let mut boost = 1.0;
+    if !p.master.match_loudness {
+        return boost;
+    }
+    // the limiter takes some of the gain back, so look again and add what is missing
+    for _ in 0..3 {
+        let Some(l) = measure(p, bank, range, boost, stop).filter(|l| l.lufs.is_finite()) else { break };
+        let miss = p.master.target - l.lufs;
+        boost = (boost * from_db(miss)).clamp(0.01, 30.0);
+        if miss.abs() < 0.1 {
+            break;
+        }
+    }
+    boost
+}
