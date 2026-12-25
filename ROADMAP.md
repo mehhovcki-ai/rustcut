@@ -1,6 +1,6 @@
 # rustcut roadmap
 
-rustcut is a free video editor for Windows, written in Rust. Exports have no watermark, no limit and no account.
+rustcut is a free video editor for Windows, written in Rust. The goal is one editor that covers every kind of editing, from a ten second meme to a feature film. Exports have no watermark, no limit and no account.
 
 ## Where we are
 
@@ -8,21 +8,28 @@ Nothing in the lists below is built yet. The repo holds an empty crate with its 
 
 - One GPU renderer for both the preview and the export, using DirectX 12 on Windows.
 - FFmpeg does the decoding and encoding, as a separate program next to the editor.
-- Everything runs on your PC.
+- Everything runs on your PC, including speech to text and the smart tools.
 
 ## Where we are going
 
-| Release | What you can do with it | State |
-|---|---|---|
-| 0.1 | Cut a real video and export it | next |
-| 0.2 | Make it look good: effects, masks, speed ramps, basic colour | planned |
-| 0.3 | Captions and proper sound | planned |
-| **1.0** | **Rely on it for real work: ready for production** | planned |
-| 1.1 | Full colour grading | after 1.0 |
-| 1.2 | Large projects and multicam | after 1.0 |
-| 1.3 | Smart tools such as background removal | after 1.0 |
+Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production checklist.
 
-**What is left until production:** all of 0.1, 0.2 and 0.3, then the 1.0 checklist. 1.0 adds few features. It is mostly testing, stability and packaging. Colour grading, multicam and smart tools do not hold it back.
+| Release | What it adds | Items | State |
+|---|---|---|---|
+| 0.1 | Cut a real video and export it | 37 | next |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 28 | planned |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 32 | planned |
+| 0.4 | Text, speech to text, captions, editing by transcript | 24 | planned |
+| 0.5 | Mix, clean up and record sound | 17 | planned |
+| 0.6 | Full colour grading and HDR | 17 | planned |
+| 0.7 | Huge projects, multicam, professional formats | 29 | planned |
+| 0.8 | Background removal, tracking and other smart tools | 17 | planned |
+| 0.9 | Settings, keybinds, themes, plugins, templates | 35 | planned |
+| 1.0 | **Ready for production:** safe, tested, fast, packaged | 22 | planned |
+
+**Left until production:** 258 items, 0 done.
+
+Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
 A box gets ticked when the feature works in a release, not when its code is started.
 
@@ -30,84 +37,354 @@ A box gets ticked when the feature works in a release, not when its code is star
 
 ## 0.1: cut and export
 
-**Import and playback**
-- [ ] Open MP4, MOV, MKV, WebM, GIF, common audio files and images, by button or drag and drop
-- [ ] Decode and encode on the graphics card (NVIDIA, Intel, AMD), falling back to the processor
-- [ ] Seek to the exact frame, including in variable frame rate screen recordings
-- [ ] Keep picture and sound in sync by following the audio clock
-- [ ] Show phone HDR footage with correct colours on a normal screen
+**Import**
+- [ ] Open MP4, MOV, MKV, WebM, AVI, GIF, common audio files and images, by button or drag and drop
+- [ ] Media bin with thumbnails, sorting and hover preview
+- [ ] Variable frame rate footage, such as phone videos and screen recordings, stays in sync
+- [ ] Rotated, anamorphic, transparent and HDR footage shows correctly
+
+**Playback**
+- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor
+- [ ] Seek to the exact frame
+- [ ] Picture and sound locked to the audio clock
+- [ ] Frame stepping, J/K/L playback, loop a range
+- [ ] Preview quality setting, fullscreen preview, zoom and pan in the preview
 
 **Timeline**
-- [ ] Unlimited video and audio tracks, with mute, hide and lock
-- [ ] Split, trim, move, duplicate, delete
+- [ ] Unlimited video and audio tracks, with mute, hide, lock, rename and resize
+- [ ] Split, trim, move, duplicate, copy, paste, delete
+- [ ] Select many clips at once, group them, link and unlink picture and sound
 - [ ] Ripple delete, ripple trim, roll, slip and slide
+- [ ] Insert, overwrite and replace a clip while keeping its effects
 - [ ] Snap to the playhead, markers and clip edges
 - [ ] Magnetic mode that closes gaps by itself
+- [ ] Markers with names, colours and notes
 - [ ] Audio waveforms and video thumbnails on clips
-- [ ] Smooth zoom and scroll, frame stepping, J/K/L playback
+- [ ] Smooth zoom and scroll
 
-**Picture**
-- [ ] Position, scale, rotation, crop and opacity
-- [ ] Keyframes on every slider, with linear, hold and eased motion
+**Picture and sound basics**
+- [ ] Position, scale, rotation, anchor point, flip, crop and opacity
+- [ ] Drag, resize and rotate directly in the preview, with alignment guides
 - [ ] Constant speed change, reverse and freeze frame
-- [ ] Text with any installed font, outline, shadow and background box
-- [ ] Basic transitions: dissolve, fade through black, wipe, push, zoom
-
-**Sound**
+- [ ] Simple text with any installed font
+- [ ] Dissolve, fade through black, wipe, push and zoom transitions
 - [ ] Volume, pan, fades and crossfades
 - [ ] Detach audio from video
 
 **Export**
 - [ ] H.264, HEVC and AV1 at any resolution and frame rate, 4K60 included †
 - [ ] Unlimited exports †
-- [ ] The preview and the export use the same renderer, so they match
+- [ ] Hardware encoding with NVENC, Quick Sync and AMF
+- [ ] Export a range, a single frame, a GIF or only the sound
+- [ ] Quality, bitrate and estimated file size
 - [ ] Cancel at any time without damaging an older file of the same name
 
 **Projects**
 - [ ] Undo and redo for everything
 - [ ] Autosave and recovery after a crash
 - [ ] Find media again after it was moved
+- [ ] Any canvas size, with presets for 16:9, 9:16, 1:1, 4:5 and 21:9
+- [ ] Keyboard shortcuts you can change
 
-## 0.2: effects and motion
+## 0.2: animation
 
-- [ ] Basic colour: exposure, contrast, saturation, temperature and tint
-- [ ] Blend modes, including overlay and soft light
-- [ ] Blur, directional blur, glow, drop shadow, vignette, RGB split, pixelate, film grain, distortion
-- [ ] Green screen removal with spill cleanup, and removal by brightness
-- [ ] Masks: shapes and pen tool, with feather and invert
-- [ ] Speed ramps with a curve editor
-- [ ] Smooth slow motion that generates in-between frames
-- [ ] Custom easing curves in a keyframe graph
-- [ ] Adjustment layers that affect every track below them
-- [ ] Compound clips: put a group of clips in one clip and still edit inside it
-- [ ] Copy and paste effects between clips
-- [ ] Blurred background fill for vertical and horizontal mixes, in one click
-- [ ] More transitions, and transitions from your own shader files
+**Keyframes**
+- [ ] Keyframes on every number, colour, point and switch in the editor, effects included
+- [ ] Linear, hold, eased and free Bezier interpolation, set per keyframe
+- [ ] Graph editor for value and for speed
+- [ ] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
+- [ ] Record keyframes by moving things while the video plays
+- [ ] Motion paths drawn and edited in the preview, with rotation that follows the path
+
+**Tweens**
+- [ ] Full easing set: sine, quad, cubic, quart, quint, expo, circ, back, elastic and bounce, each as in, out and in-out
+- [ ] Spring motion with stiffness, damping and mass
+- [ ] Stepped motion for a low frame rate look
+- [ ] Save your own curves and reuse them
+- [ ] Stagger: offset one animation across many clips, letters or layers
+
+**Animation flags**
+- [ ] Loop, ping-pong, repeat a set number of times, play in reverse
+- [ ] Hold, reset or continue after the last keyframe
+- [ ] Add to the current value or replace it
+- [ ] Stretch with the clip or keep the original timing
+- [ ] Pin the intro and outro so trimming the middle leaves them alone
+
+**Ready-made animation**
+- [ ] In, out and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
+- [ ] Combine several animations on one clip
+- [ ] Save an animation as a preset and share it as a file
+- [ ] Camera shake, handheld, pan and zoom, and beat pulse
+
+**Linked animation**
+- [ ] Parent layers to other layers or to an invisible controller
+- [ ] Link one property to another
+- [ ] Expressions: small formulas that drive a property
+- [ ] Drive any property from the sound, by volume or by frequency band
+
+**Speed**
+- [ ] Speed ramps with a curve editor and ready-made curves
+- [ ] Time remapping with keyframes
+- [ ] Slow motion that generates in-between frames
+- [ ] Motion blur for animated layers
+
+## 0.3: effects and compositing
+
+**Layers**
+- [ ] All common blend modes
+- [ ] Adjustment layers
+- [ ] Compound clips you can still edit inside, and several timelines in one project
+- [ ] Track mattes: use one layer's shape or brightness to cut another
+- [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
+- [ ] Freehand drawing on the video
+- [ ] Solid colour, gradient, noise and pattern generators
+- [ ] Node view for complex compositing
+
+**Masks and keying**
+- [ ] Shape and pen masks with feather, expand, invert and combine
+- [ ] Animated masks and frame-by-frame rotoscoping
+- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask
+- [ ] Removal by brightness or by any colour
+
+**Effects**
+- [ ] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
+- [ ] Light: glow, bloom, light rays, lens flare and light leaks
+- [ ] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
+- [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise
+- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin
+- [ ] Shadow, stroke, rounded corners, reflection and long shadow
+- [ ] Lens correction, sharpen, noise reduction and flicker removal
 - [ ] Shake reduction
+- [ ] Particles: snow, rain, sparks, smoke and confetti
+- [ ] Echo, trails and time displacement
+- [ ] Blurred background fill in one click
+- [ ] Effect order, on/off switch, mix amount and mask for every effect
+- [ ] Save effect stacks, and copy them between clips
 
-## 0.3: captions and sound
+**Transitions**
+- [ ] Large transition library: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes
+- [ ] Adjustable length, direction, easing and alignment for each one
+- [ ] Apply one transition to every cut at once
+- [ ] Morph cut that hides a jump in an interview
 
-- [ ] Automatic captions that run on your PC, with no upload †
-- [ ] Captions that highlight word by word
-- [ ] Import and export SRT subtitles
-- [ ] Text animations: typewriter, pop, bounce, per letter
-- [ ] Find and remove silent parts
-- [ ] Edit by deleting words from the transcript
-- [ ] Voice recording directly into the timeline
-- [ ] Track mixer with level meters and solo
-- [ ] Noise reduction, equaliser, compressor, limiter, reverb and pitch
+**3D**
+- [ ] Layers in 3D space, with camera, lights, shadows and depth of field
+- [ ] 3D text and imported 3D models
+- [ ] 360° video: view, reframe and export
+
+## 0.4: text and captions
+
+**Text**
+- [ ] Several styles in one text, with kerning, line spacing, paragraph boxes and alignment
+- [ ] Multiple outlines and shadows, gradients, textures, glow and background shapes
+- [ ] Text on a path, curved text, vertical text and variable fonts
+- [ ] Right-to-left and complex scripts, colour emoji, fallback for missing letters
+- [ ] Animation per letter, word or line: typewriter, wave, scramble, bounce, counter
+- [ ] Title, lower third, credit roll and chat bubble templates
+
+**Speech to text**
+- [ ] Transcribe on your PC with no upload and no limit, using the graphics card when possible †
+- [ ] Choice of model size, from fast to most accurate
+- [ ] Automatic language detection and mixed languages
+- [ ] Timing for every word
+- [ ] Custom word list for names and terms
+- [ ] Label who is speaking
+- [ ] Search everything that was said across all media
+
+**Captions**
+- [ ] Automatic captions in one click †
+- [ ] Highlight, pop or colour each word as it is spoken
+- [ ] Caption styles you can save, and one change that restyles them all
+- [ ] Caption list for fast correcting, splitting, merging and shifting
+- [ ] Limits for line length, line count and reading speed
+- [ ] Translate captions, with several languages in one project
+- [ ] Import and export SRT, VTT and ASS, burned in or as a separate track
+
+**Edit by text**
+- [ ] Delete words in the transcript to cut the video
+- [ ] Rearrange the video by moving sentences
+- [ ] Remove filler words, silence and repeated takes, with a review step
+
+**Text to speech**
+- [ ] Local voices in several languages, with speed and pitch
+
+## 0.5: sound
+
+**Mixing**
+- [ ] Mixer with faders, pan, solo, mute, meters, groups and sends
+- [ ] Volume drawing on clips, and automation recorded live
+- [ ] Clip gain, and matching the loudness of selected clips
+- [ ] Mono, stereo, 5.1 and 7.1, with channel routing
+
+**Effects**
+- [ ] Equaliser, compressor, limiter, gate, expander and de-esser
+- [ ] Reverb, delay, chorus, flanger, distortion and telephone
+- [ ] Pitch, time stretch and voice changer presets
+- [ ] Remove noise, hum, clicks, echo and wind
+- [ ] One-click voice enhancement
+
+**Tools**
+- [ ] Record voice into the timeline, with countdown, takes and input monitoring
 - [ ] Lower the music automatically when someone speaks
-- [ ] Match loudness across clips, and to the level a platform expects
-- [ ] Beat markers for cutting to music
+- [ ] Find beats, mark them and snap cuts to them
+- [ ] Sync separate recordings by sound
+- [ ] Loudness meter, and targets for YouTube, TikTok, Spotify and broadcast
+- [ ] Spectrogram view, with repair by painting
+- [ ] Fit music to a chosen length
+- [ ] Audio visualisers: bars, waves and circles
+
+## 0.6: colour
+
+**Correct**
+- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint
+- [ ] White balance picker, automatic balance and matching one clip to another
+- [ ] Wheels for lift, gamma, gain and offset, plus log wheels
+- [ ] RGB curves, and hue, saturation and brightness curves against each other
+
+**Grade**
+- [ ] Adjust only a chosen colour, brightness range or masked area
+- [ ] Skin tone tools
+- [ ] Grading steps you can stack, switch off, mix and reorder
+- [ ] LUTs: import, preview, strength and export
+- [ ] Film looks with grain, halation and bloom
+- [ ] Saved looks, still gallery and split screen comparison
+- [ ] Grade a clip, a group, a track or the whole timeline
+
+**Measure and manage**
+- [ ] Waveform, RGB parade, vectorscope, histogram and false colour, live on the graphics card
+- [ ] Clipping and legal range warnings
+- [ ] Colour management for Rec.709, Rec.2020, P3, sRGB, camera log formats and ACES
+- [ ] 32-bit float processing
+- [ ] HDR grading and export in HDR10 and HLG
+- [ ] Monitor calibration profiles and a clean output on a second screen
+
+## 0.7: large projects and professional work
+
+**Speed**
+- [ ] Proxies made in the background, swapped for the originals on export
+- [ ] Background rendering of sections too heavy to play live
+- [ ] Editing starts while media is still importing
+- [ ] Cache with a size limit, chosen location and one-click cleanup
+- [ ] Use of several graphics cards
+- [ ] Rendering spread over other PCs on your network
+
+**Multicam**
+- [ ] Sync any number of cameras by sound, timecode or markers
+- [ ] Switch angles live with keys or clicks, then correct the cuts
+- [ ] Separate choice of camera and sound source
+- [ ] Automatic switching to whoever is speaking
+
+**Media**
+- [ ] Bins, smart bins, tags, ratings, notes and search
+- [ ] Camera RAW, ProRes, DNxHR, CineForm, EXR and image sequences
+- [ ] Copy from camera cards with checksums
+- [ ] Collect, trim and archive a project with its media
+- [ ] Find unused, missing and duplicate media
+
+**Precision**
+- [ ] Source and program monitors with three-point editing
+- [ ] Timecode, drop frame, reel names and burned-in information
+- [ ] Trim view and typing exact values anywhere
+- [ ] Compare two versions of a timeline
+- [ ] Project templates, version history and notes for reviewers
+- [ ] Shared projects on a network drive, with locks so nobody overwrites work
+
+**Exchange and delivery**
+- [ ] EDL, FCPXML, AAF and OpenTimelineIO
+- [ ] Import of Premiere, Resolve and CapCut projects, as far as their formats allow
+- [ ] Export queue, presets, and several formats from one export
+- [ ] Export without re-encoding where a clip was only cut
+- [ ] ProRes, DNxHR, transparent video, image sequences and separate audio stems
+- [ ] Chapters, metadata, cover image and several audio tracks
+- [ ] Quality check after export: black frames, silence, clipping and flashing
+- [ ] Watch folders and command line rendering
+
+## 0.8: smart tools
+
+These run on your PC. Models are downloaded only when you first use a tool.
+
+**Picture**
+- [ ] Background removal without a green screen †
+- [ ] Select any object with a click and follow it through the shot
+- [ ] Remove an object and fill in what was behind it
+- [ ] Point, planar, face and 3D camera tracking
+- [ ] Attach text, stickers, masks and effects to anything tracked
+- [ ] Blur faces and number plates automatically
+- [ ] Turn horizontal video into vertical while following the subject
+- [ ] Upscale, restore, denoise, deblur and colourise old footage
+- [ ] Depth maps for relighting, fog and background blur
+- [ ] Portrait retouching: skin, light and eye contact
+
+**Sound**
+- [ ] Separate voice, music, drums and bass
+- [ ] Studio voice from a poor microphone
+
+**Editing**
+- [ ] Split a finished video at its scene changes
+- [ ] Find highlights in long recordings and suggest short clips
+- [ ] First rough cut from raw footage, fully editable afterwards
+- [ ] Search footage by describing what is in it
+- [ ] Suggest matching sound effects and cutaway shots from your own library
+
+## 0.9: customisation and plugins
+
+**Settings**
+- [ ] One searchable settings window that covers everything the editor does
+- [ ] General: language, start screen, autosave, undo depth, units, default lengths
+- [ ] Performance: graphics card, decoder, memory, threads, cache, preview quality
+- [ ] Timeline: snapping, ripple rules, track heights, clip labels, scroll and zoom behaviour
+- [ ] Preview, audio device, colour, export, privacy and file location settings
+- [ ] Settings per project that override the global ones
+- [ ] Profiles, reset per setting, and export and import of everything
+
+**Controls**
+- [ ] Every action can be bound to keys, mouse buttons and gestures
+- [ ] Presets for Premiere, Resolve, Final Cut, After Effects, Vegas and CapCut
+- [ ] Key sequences, different keys per panel, conflict warnings and a printable key map
+- [ ] Command palette to search and run any action
+- [ ] Macros: record steps and replay them
+- [ ] MIDI controllers, Stream Deck, jog wheels, grading panels, pen tablets and gamepads
+
+**Interface**
+- [ ] Panels you can dock, float, stack, hide and move to other screens
+- [ ] Saved workspaces for cutting, colour, sound, captions and animation
+- [ ] Simple mode for beginners and full mode for everyone else
+- [ ] Themes, accent colours, font size, density and custom toolbars
+- [ ] Custom default values for every clip, effect and transition
+- [ ] Interface in many languages, translated by the community
+
+**Plugins**
+- [ ] Plugins for effects, transitions, generators, text styles, importers, exporters, panels and tools
+- [ ] Shader effects and transitions as a single file, reloaded while you edit it
+- [ ] Scripting for automation and batch work
+- [ ] Plugins run isolated, ask before touching files or the network, and cannot take the editor down
+- [ ] Stable plugin interface with version checks, documentation, examples and a starter template
+- [ ] Plugin manager: install, update, switch off, and safe mode without plugins
+- [ ] OpenFX video plugins and VST3 audio plugins
+
+**Library**
+- [ ] Local library for templates, stickers, sounds, music, LUTs, fonts and presets
+- [ ] Templates with slots, where you only drop in your own media
+- [ ] Free community packs, with the licence of each item shown
+- [ ] Brand kits: logo, colours, fonts and intro in one place
+
+**Capture and sharing**
+- [ ] Record the screen, a window, a game, the webcam and each sound source separately
+- [ ] Show key presses, highlight the cursor and zoom on clicks
+- [ ] Safe zones for TikTok, Reels and Shorts
+- [ ] Optional upload to YouTube, TikTok and other sites, using your own account
+- [ ] Thumbnail maker
 
 ## 1.0: ready for production
 
-rustcut counts as production ready when every box here and in 0.1 to 0.3 is ticked.
+rustcut counts as production ready when every box above and below is ticked.
 
 **Your work is safe**
 - [ ] Killing the editor at any moment loses at most 30 seconds of work
 - [ ] A full disk, a missing file or a broken video gives a clear message, not a crash
 - [ ] Projects from any earlier release still open
+- [ ] Rolling backups of every project
+- [ ] A project file from a stranger cannot run code or reach the network
 
 **Exports are right**
 - [ ] Automatic tests compare exported frames, colours and sound with known results
@@ -116,66 +393,55 @@ rustcut counts as production ready when every box here and in 0.1 to 0.3 is tick
 
 **It is fast enough**
 - [ ] 1080p60 with three video layers plays without dropped frames on a mid-range PC
-- [ ] Proxy copies made in the background, so 4K edits smoothly on the same PC
+- [ ] 4K edits smoothly on the same PC with proxies
 - [ ] A two hour project with 1,000 clips stays responsive, and memory use stays level
+- [ ] A low-end mode for laptops with 8 GB of memory and no graphics card
 
 **It works on other PCs**
 - [ ] Tested on real NVIDIA, AMD and Intel graphics, on Windows 10 and 11
 - [ ] Keeps working when hardware encoding is missing or the graphics driver restarts
-- [ ] Correct on high-DPI screens and with file names in any language
+- [ ] Correct on high-DPI screens, on mixed screens and with file names in any language
 
-**People can use it**
+**Everyone can use it**
+- [ ] Full keyboard control, screen reader support, high contrast, reduced motion and colour-blind safe scopes
+- [ ] First-start tour, help inside the app, user guide and video tutorials
+
+**It is ready to hand out**
 - [ ] Installer and portable zip, signed so Windows does not warn about them
-- [ ] Update notice inside the app
-- [ ] Shortcut editor with Premiere, Resolve and CapCut layouts
-- [ ] Short user guide
-- [ ] Licence chosen, with FFmpeg's licence terms met
+- [ ] Updates inside the app, with stable and beta channels and a way back
+- [ ] Crash reports you can read first and choose to send, and no tracking
+- [ ] Licence chosen, with the terms of FFmpeg and every model met
 - [ ] Public beta finished, with no known bug that loses work or breaks an export
 
-## 1.1: colour grading
+## After 1.0
 
-- [ ] Colour wheels for shadows, midtones and highlights
-- [ ] Curves: RGB, and hue against hue, saturation and brightness
-- [ ] LUT files (`.cube`)
-- [ ] Scopes: waveform, RGB parade, vectorscope, histogram
-- [ ] Adjust one colour only, such as skin
-- [ ] Match the colours of one clip to another
-- [ ] 10-bit processing and HDR export
+- [ ] Linux and macOS versions
+- [ ] Editing one project together, live
+- [ ] Remote for phones, and sending clips from a phone to the editor
+- [ ] Live production: switching, overlays and streaming
+- [ ] Generated video, images and music from local models
 
-## 1.2: large projects
+## Who it has to work for
 
-- [ ] Background rendering of sections too heavy to play live
-- [ ] Export queue
-- [ ] Export without re-encoding where a clip was only cut
-- [ ] Multicam: sync cameras by sound, switch between them live
-- [ ] Bins, tags and search for media
-- [ ] Collect a project and all its media into one folder
+If one of these people cannot finish their job in rustcut 1.0, something is missing from the lists above.
 
-## 1.3: smart tools
-
-These run on your PC. Models are downloaded only when you first use the tool.
-
-- [ ] Background removal without a green screen †
-- [ ] Separate voice from music and noise
-- [ ] Track an object and attach text, stickers or masks to it
-- [ ] Turn horizontal video into vertical while following the subject
-- [ ] Text to speech
-- [ ] Upscaling for low resolution footage
-
-## Later
-
-- [ ] Templates, plus a local library for stickers, sounds and presets
-- [ ] Layers in 3D space with a camera and depth of field
-- [ ] Plugin support (OpenFX for video, VST3 for audio)
-- [ ] Import and export timelines for other editors
-- [ ] Linux and macOS builds
-- [ ] Interface translations
+| Who | What they lean on most |
+|---|---|
+| Short video creators | Captions, templates, vertical reframing, beat cuts |
+| YouTubers and streamers | Edit by text, silence removal, highlights, screen recording |
+| Edit and montage makers | Speed ramps, tweens, shake, glitch, beat sync |
+| Motion designers | Graph editor, expressions, shapes, 3D, node view |
+| Film and documentary editors | Multicam, bins, three-point editing, exchange formats |
+| Colourists | Scopes, wheels, colour management, HDR |
+| Podcasters and musicians | Mixer, voice cleanup, automatic camera switching, visualisers |
+| Teachers and companies | Screen recording, brand kits, translated captions, simple mode |
+| Developers | Plugins, shaders, scripting, command line |
 
 ## Not planned
 
 - Paid tiers, watermarks, export limits or required accounts
-- Uploading your footage to a server
-- Own video codecs. FFmpeg does this well, and rustcut runs it as a separate program
+- Uploading your footage anywhere unless you ask for it
+- Own video codecs. FFmpeg does this well
 
 ## Suggesting a feature
 
