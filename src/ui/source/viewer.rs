@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// the marked part of a file, in seconds of the source
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -32,7 +32,6 @@ pub struct Viewer {
     pub skim: Option<i64>,
     pub rate: f64,
     at: i64,
-    since: Instant,
     seen: HashMap<PathBuf, Seen>,
     /// the panel was on screen in this frame
     pub shown: bool,
@@ -51,7 +50,6 @@ impl Default for Viewer {
             skim: None,
             rate: 0.0,
             at: 0,
-            since: Instant::now(),
             seen: HashMap::new(),
             shown: false,
             expect: None,
@@ -179,11 +177,10 @@ impl Editor {
         let v = &mut self.viewer;
         if let Some(r) = &mut v.renderer {
             r.pool.close_unused(Duration::from_secs(3));
+            r.pool.step = v.rate as i64;
         }
         if let Some(p) = v.p.clone().filter(|_| v.rate != 0.0) {
-            if v.rate == 1.0 {
-                self.player.update(&p);
-            }
+            self.player.update(&p);
             let head = self.source_raw();
             if (self.viewer.rate > 0.0 && head >= p.duration()) || (self.viewer.rate < 0.0 && head <= 0) {
                 self.play(0.0);
@@ -193,12 +190,7 @@ impl Editor {
     }
 
     fn source_raw(&self) -> i64 {
-        let v = &self.viewer;
-        match &v.p {
-            Some(_) if v.rate == 1.0 => self.player.frame(),
-            Some(p) if v.rate != 0.0 => v.at + (v.since.elapsed().as_secs_f64() * v.rate * p.fps.f64()) as i64,
-            _ => v.at,
-        }
+        if self.viewer.rate == 0.0 { self.viewer.at } else { self.player.frame() }
     }
 
     pub fn source_head(&self) -> i64 {
@@ -215,10 +207,9 @@ impl Editor {
         let Some(p) = self.viewer.p.clone() else { return };
         let v = &mut self.viewer;
         v.at = frame.clamp(0, p.duration() - 1);
-        v.since = Instant::now();
         v.skim = None;
-        if v.rate == 1.0 {
-            self.player.play(p, v.at);
+        if v.rate != 0.0 {
+            self.player.play(p, v.at, v.rate as i64);
         }
         self.ctx.request_repaint();
     }
@@ -233,11 +224,8 @@ impl Editor {
         let now = self.source_now();
         self.play(0.0);
         let Some(p) = self.viewer.p.clone() else { return };
-        self.source_seek(if rate > 0.0 && now >= p.duration() - 1 { 0 } else { now });
         self.viewer.rate = rate;
-        if rate == 1.0 {
-            self.player.play(p, self.viewer.at);
-        }
+        self.source_seek(if rate > 0.0 && now >= p.duration() - 1 { 0 } else { now });
     }
 
     /// playback and range commands while the source has the keyboard, false for everything else
