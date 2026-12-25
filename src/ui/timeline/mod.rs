@@ -244,7 +244,12 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
             if room == count && ui.available_width() > 5.0 * WIDE + 130.0 {
                 let mut scale = ed.scale;
                 ui.spacing_mut().slider_width = 120.0;
-                if ui.add(egui::Slider::new(&mut scale, ZOOM).logarithmic(true).show_value(false)).on_hover_text("Zoom").changed() {
+                let least = smallest(&ed.p, ui.ctx().content_rect().width()).min(scale);
+                if ui
+                    .add(egui::Slider::new(&mut scale, least..=*ZOOM.end()).logarithmic(true).show_value(false))
+                    .on_hover_text("Zoom")
+                    .changed()
+                {
                     ed.zoom(scale / ed.scale);
                 }
             }
@@ -263,6 +268,12 @@ fn tip(ed: &Editor, r: Response, a: Action) -> Response {
     let key = keys::bound(&ed.settings.keys, a);
     let text = if key.is_empty() { a.info().0.to_string() } else { format!("{} ({key})", a.info().0) };
     r.on_hover_text(&text).on_disabled_hover_text(&text)
+}
+
+/// The furthest zoom out that still helps: the project takes half the width, an empty one shows 20 seconds.
+fn smallest(p: &Project, width: f32) -> f32 {
+    let len = (p.duration() as f64).max(p.fps.f64() * 10.0) as f32;
+    (width / (2.0 * len)).clamp(*ZOOM.start(), *ZOOM.end())
 }
 
 /// How far `len` frames can scroll when `wide` of them fit: not at all when everything is in view, else
@@ -288,6 +299,10 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
             ed.scale = ((rect.width() - 40.0).max(50.0) / len as f32).clamp(*ZOOM.start(), *ZOOM.end());
         }
     }
+    if ed.scale < v.scale {
+        // only when zooming out, a cut that makes the project shorter must not move the view
+        ed.scale = ed.scale.max(smallest(&ed.p, rect.width()).min(v.scale));
+    }
     // keys and buttons zoom around the playhead, which is of no use when that is somewhere else
     let (head, wide) = (ed.head() as f64, (rect.width() / ed.scale) as f64);
     if v.scale != 0.0 && v.scale != ed.scale && !(ed.scroll..=ed.scroll + wide).contains(&head) && ed.scroll > 0.0 {
@@ -298,7 +313,7 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
         if let Some(pos) = pos.filter(|_| zoom != 1.0) {
             let x = (pos.x - rect.left()).max(0.0);
             let under = ed.scroll + (x / ed.scale) as f64;
-            ed.scale = (ed.scale * zoom).clamp(*ZOOM.start(), *ZOOM.end());
+            ed.scale = (ed.scale * zoom).clamp(smallest(&ed.p, rect.width()).min(ed.scale), *ZOOM.end());
             ed.scroll = under - (x / ed.scale) as f64;
         }
         if wheel.x != 0.0 {

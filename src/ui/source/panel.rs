@@ -358,7 +358,7 @@ fn picture(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui, area: R
         if let Some(tex) = ed.viewer.draw(with, state, now) {
             paint.image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
-    } else if let Some(pcm) = ed.bank.get(m, 1.0) {
+    } else if let Some(pcm) = ed.bank.get(m, 0, 1.0) {
         bar::wave(&paint, area.shrink2(vec2(0.0, 8.0)), &pcm, part.from, part.to, theme::GOOD);
         let x = (p.fps.secs(now) - part.from) / (part.to - part.from).max(1e-6);
         if (0.0..=1.0).contains(&x) {
@@ -378,7 +378,7 @@ fn picture(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui, area: R
             if let Some(Some(strip)) = ed.strips.get(&m.path) {
                 let pic = Rect::from_center_size(r.center(), vec2(r.height() * strip.aspect, r.height()));
                 paint.image(strip.tex.id(), pic, strip.uv(part.from), Color32::WHITE);
-            } else if let Some(pcm) = ed.bank.get(m, 1.0) {
+            } else if let Some(pcm) = ed.bank.get(m, 0, 1.0) {
                 bar::wave(paint, r, &pcm, part.from, part.to, theme::GOOD);
             }
         });

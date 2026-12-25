@@ -28,6 +28,8 @@ pub enum Action {
     TrimEnd,
     Freeze,
     DetachAudio,
+    SeparateSounds,
+    SeparateSides,
     Group,
     Ungroup,
     AddText,
@@ -89,6 +91,8 @@ impl Action {
             TrimEnd,
             Freeze,
             DetachAudio,
+            SeparateSounds,
+            SeparateSides,
             Group,
             Ungroup,
             AddText,
@@ -150,6 +154,8 @@ impl Action {
             Action::TrimEnd => ("Trim end to playhead", "W"),
             Action::Freeze => ("Freeze frame", "Shift+F"),
             Action::DetachAudio => ("Detach audio", "Ctrl+Shift+S"),
+            Action::SeparateSounds => ("Separate sound tracks", "Ctrl+Shift+T"),
+            Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
             Action::Group => ("Group", "Ctrl+G"),
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
             Action::AddText => ("Add text", "Ctrl+T"),
@@ -245,9 +251,18 @@ impl Editor {
                     }
                 }
             }
-            Action::DetachAudio => {
+            Action::DetachAudio | Action::SeparateSounds | Action::SeparateSides => {
                 for id in self.selected() {
-                    self.edit().detach_audio(id);
+                    let p = self.edit();
+                    // the picture and its detached sound are both selected, only one of them is heard
+                    if p.clip(id).is_none_or(|c| c.muted) {
+                        continue;
+                    }
+                    match a {
+                        Action::DetachAudio => p.detach_audio(id),
+                        Action::SeparateSounds => p.separate_sounds(id),
+                        _ => p.separate_sides(id),
+                    }
                 }
             }
             Action::Group | Action::Ungroup => {

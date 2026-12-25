@@ -552,3 +552,48 @@ fn double_speed_and_backwards() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn sound_tracks_and_channels_come_apart() {
+    let mut s = Studio::new("apart");
+    let f = s.dir.join("rec.mkv");
+    // the first track only has something on the left, the second one is a mono microphone
+    let (game, mic) = ("aevalsrc=0.5*sin(6283.1853*t)|0:d=4:s=48000", "aevalsrc=0.25*sin(6283.1853*t):d=4:s=48000");
+    let args = ["-f", "lavfi", "-i", "color=s=64x36:r=30:d=4", "-f", "lavfi", "-i", game, "-f", "lavfi", "-i", mic];
+    let maps = ["-map", "0", "-map", "1", "-map", "2", "-c:a", "pcm_s16le", "-metadata:s:a:1", "title=Microphone"];
+    crate::media::tests::make(&[&args[..], &maps[..]].concat(), &f);
+    let m = Media { id: s.p.id(), ..crate::media::probe(&f).unwrap() };
+    let names: Vec<_> = m.sounds.iter().map(|s| (s.name.as_str(), s.channels)).collect();
+    assert_eq!(names, [("Track 1", 2), ("Microphone", 1)]);
+    let id = m.id;
+    s.p.media.push(m);
+    s.p.add_track(TrackKind::Video);
+    let picture = s.clip(0, id, 0, 120, 0).id;
+    let full = 0.5 / 2f32.sqrt();
+    let both = |s: &Studio, l: f32, r: f32| {
+        let v = s.level();
+        near(v[0], l, 2e-3);
+        near(v[1], r, 2e-3);
+    };
+    both(&s, full, 0.0);
+
+    s.p.separate_sounds(picture);
+    let parts =
+        |p: &Project| p.tracks.iter().skip(1).map(|t| t.clips.iter().map(|c| (c.sound, c.side)).collect::<Vec<_>>()).collect::<Vec<_>>();
+    assert_eq!(parts(&s.p), [[(0, Channel::Both)], [(1, Channel::Both)]]);
+    assert!(s.p.clip(picture).unwrap().muted);
+    let mic = s.p.tracks[2].clips[0].id;
+    let game = s.p.tracks[1].clips[0].id;
+    s.p.clip_mut(game).unwrap().muted = true;
+    both(&s, full / 2.0, full / 2.0);
+    s.p.clip_mut(game).unwrap().muted = false;
+    s.p.clip_mut(mic).unwrap().muted = true;
+
+    s.p.separate_sides(game);
+    assert_eq!(parts(&s.p), [[(0, Channel::Left)], [(1, Channel::Both)], [(0, Channel::Right)]]);
+    both(&s, full, full); // left on both speakers, right is silent
+    s.p.clip_mut(game).unwrap().muted = true;
+    both(&s, 0.0, 0.0);
+    let groups: std::collections::BTreeSet<_> = s.p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.group).collect();
+    assert_eq!(groups.len(), 1, "all of them move together");
+}

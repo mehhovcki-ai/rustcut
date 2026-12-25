@@ -247,8 +247,8 @@ fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, read
         }
         let Some(m) = p.media_of(c) else { continue };
         any = true;
-        let Some(pcm) = bank.get(m, c.speed) else {
-            *ready &= bank.error(m, c.speed).is_some();
+        let Some(pcm) = bank.get(m, c.sound, c.speed) else {
+            *ready &= bank.error(m, c.sound, c.speed).is_some();
             continue;
         };
         let pcm = pcm.samples();
@@ -283,7 +283,12 @@ fn clips(p: &Project, track: &Track, bank: &Bank, at: i64, out: &mut Chunk, read
             let g1 = gain(e);
             for j in s.max(a)..e.min(b) {
                 let k = first + if c.reverse { end - 1 - j } else { j - from };
-                let Some(v) = usize::try_from(k).ok().and_then(|k| pcm.get(k)) else { continue };
+                let Some(&[l, r]) = usize::try_from(k).ok().and_then(|k| pcm.get(k)) else { continue };
+                let v = match c.side {
+                    Channel::Both => [l, r],
+                    Channel::Left => [l, l],
+                    Channel::Right => [r, r],
+                };
                 let x = (j - s) as f32 / (e - s) as f32;
                 let o = &mut out[(j - at) as usize];
                 o[0] += v[0] as f32 * (g0[0] + (g1[0] - g0[0]) * x);

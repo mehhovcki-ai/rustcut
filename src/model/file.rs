@@ -77,7 +77,7 @@ impl Project {
             for c in &mut t.clips {
                 top = top.max(c.id).max(c.group.unwrap_or(0));
                 bad |= !(0..FAR).contains(&c.start) || !(1..FAR).contains(&c.len) || !ok(c.src_in, 0.0, 1e7) || !ok(c.speed, 0.1, 100.0);
-                bad |= matches!(c.kind, Kind::Media(m) if !ids.contains(&m));
+                bad |= matches!(c.kind, Kind::Media(m) if !ids.contains(&m)) || c.sound >= 64;
                 if let Kind::Text(s) = &mut c.kind {
                     s.size = s.size.clamp(4.0, 2000.0);
                     s.outline = s.outline.clamp(0.0, 40.0);
