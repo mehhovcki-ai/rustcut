@@ -71,11 +71,14 @@ fn rate(ed: &mut Editor, ui: &mut Ui) {
     let old = ed.p.fps;
     let mut pick = old;
     row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-        egui::ComboBox::from_id_salt("fps").width(area.width()).height(320.0).selected_text(format!("{} fps", name(old))).show_ui(ui, |ui| {
-            for f in Fps::usual() {
-                ui.selectable_value(&mut pick, f, format!("{} fps", name(f)));
-            }
-        })
+        egui::ComboBox::from_id_salt("fps").width(area.width()).height(320.0).selected_text(format!("{} fps", name(old))).show_ui(
+            ui,
+            |ui| {
+                for f in Fps::usual() {
+                    ui.selectable_value(&mut pick, f, format!("{} fps", name(f)));
+                }
+            },
+        )
     });
     if pick != old {
         let head = ed.head();

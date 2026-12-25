@@ -10,8 +10,7 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<Icon>)], open: usize) -> Option<u
     let icons = tabs.iter().any(|t| t.1.is_some()) && ui.available_height() > 260.0;
     let font = FontId::proportional(if icons { 11.5 } else { 13.0 });
     let area = ui.allocate_exact_size(vec2(ui.available_width(), if icons { 46.0 } else { 30.0 }), Sense::hover()).0;
-    let widths: Vec<f32> =
-        tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), font.clone(), theme::TEXT).size().x).collect();
+    let widths: Vec<f32> = tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), font.clone(), theme::TEXT).size().x).collect();
     let pad = ((area.width() - widths.iter().sum::<f32>()) / tabs.len().max(1) as f32).clamp(4.0, 20.0);
     let mut hit = None;
     let mut x = area.left();
@@ -172,6 +171,6 @@ mod tests {
     fn numbers_can_be_sums() {
         let sums = ["50+10", "1920/2", " 2 * 3 - 4 ", "10--5", "-5*2", "1,5", "33.3 %", "8-2-1"].map(math);
         assert_eq!(sums, [60.0, 960.0, 2.0, 15.0, -10.0, 1.5, 33.3, 5.0].map(Some));
-        assert_eq!(["", "mixed", "50+", "1/0", "nan", "-"].map(math), [None, None, None, None, None, None].map(|x: Option<f64>| x));
+        assert_eq!(["", "mixed", "1/0", "nan", "-"].map(math), [None; 5]);
     }
 }

@@ -1,9 +1,7 @@
 use crate::model::*;
 use crate::ui::widgets::{clock, elide, ghost, grid, plus, raised};
 use crate::ui::{Action, Ask, Editor, theme};
-use eframe::egui::{
-    self, Align2, Color32, FontId, Modal, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2,
-};
+use eframe::egui::{self, Align2, Color32, FontId, Modal, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -200,7 +198,8 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     let small = FontId::proportional(11.0);
     // the button on the right, then the length, the name gets what is left
     let button = |w: f32| {
-        let corner = if list { pos2(rect.right() - w - 2.0, rect.center().y - 10.0) } else { pos2(pic.right() - w - 4.0, pic.bottom() - 24.0) };
+        let corner =
+            if list { pos2(rect.right() - w - 2.0, rect.center().y - 10.0) } else { pos2(pic.right() - w - 4.0, pic.bottom() - 24.0) };
         Rect::from_min_size(corner, vec2(w, 20.0))
     };
     if list {
@@ -214,7 +213,8 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
             right = paint.text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, clock(time), small.clone(), theme::DIM).left() - 8.0;
         }
         if rect.width() > 230.0 {
-            right = paint.text(pos2(right.min(rect.right() - 44.0), rect.center().y), Align2::RIGHT_CENTER, about, small, color).left() - 8.0;
+            right =
+                paint.text(pos2(right.min(rect.right() - 44.0), rect.center().y), Align2::RIGHT_CENTER, about, small, color).left() - 8.0;
         }
         let left = pic.right() + 7.0;
         elide(&paint, pos2(left, rect.center().y), right - left, &m.name, 12.0, if missing { theme::BAD } else { theme::TEXT });

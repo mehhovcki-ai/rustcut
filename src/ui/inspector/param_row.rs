@@ -54,7 +54,8 @@ impl Row {
         let control = part(rect.left() + label + GAP, value.left() - GAP);
         let label = part(rect.left(), rect.left() + label);
         let id = ui.scope_id().with("name");
-        let name_area = ui.interact(label, id, Sense::click());
+        // clickable, but Tab goes from field to field
+        let name_area = ui.interact(label, id, Sense::CLICK);
         elide(ui.painter(), label.left_center(), label.width(), name, if rect.width() < 260.0 { 11.0 } else { 12.0 }, theme::DIM);
         Row { ui, name: name_area, control, value, keys }
     }
@@ -136,7 +137,9 @@ impl Row {
     pub fn color(&mut self, rect: Rect, c: [u8; 4]) -> Option<[u8; 4]> {
         let mut c = c;
         self.ui.spacing_mut().interact_size = rect.size();
-        let r = self.ui.push_id("color", |ui| ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| ui.color_edit_button_srgba_unmultiplied(&mut c)));
+        let r = self
+            .ui
+            .push_id("color", |ui| ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| ui.color_edit_button_srgba_unmultiplied(&mut c)));
         r.inner.inner.changed().then_some(c)
     }
 
@@ -243,7 +246,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, params: &[Param
             c.anim(p).set(t, v);
         });
     }
-    if row.name.clone().on_hover_text("Double click to reset").double_clicked() && sel.clips().any(|c| params.iter().any(|p| c.params.contains_key(p))) {
+    if row.name.clone().on_hover_text("Double click to reset").double_clicked()
+        && sel.clips().any(|c| params.iter().any(|p| c.params.contains_key(p)))
+    {
         sel.change(ed, |c| c.params.retain(|p, _| !params.contains(p)));
     }
     keys(ed, &mut row, sel, params, head);

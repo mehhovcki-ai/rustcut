@@ -38,7 +38,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let shortest = fps.secs(1);
     let n = Num { min: shortest, max: longest, slide: (shortest, longest.min(3.0)), log: false, step: 0.02, decimals: 2, unit: " s" };
     let len = param_row::seconds(sel.same(|c| c.trans.map_or(0, |t| t.len)), fps);
-    if let Some(s) = param_row::plain(ui, "Takes", len, &n, 0.5) {
+    if let Some(s) = param_row::plain(ui, "Duration", len, &n, 0.5) {
         let len = (s * fps.f64()).round() as i64;
         sel.change(ed, |c| {
             let most = c.len;

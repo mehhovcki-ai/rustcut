@@ -15,8 +15,12 @@ enum Part {
 
 impl Part {
     // speed first, it moves the keyframes that are there
-    const ALL: [(Part, &'static str); 4] =
-        [(Part::Speed, "Paste speed"), (Part::Picture, "Paste position and look"), (Part::Sound, "Paste sound"), (Part::Text, "Paste text style")];
+    const ALL: [(Part, &'static str); 4] = [
+        (Part::Speed, "Paste speed"),
+        (Part::Picture, "Paste position and look"),
+        (Part::Sound, "Paste sound"),
+        (Part::Text, "Paste text style"),
+    ];
 
     fn of(self, sel: &Sel) -> Option<Sel> {
         match self {

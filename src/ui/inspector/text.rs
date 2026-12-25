@@ -33,7 +33,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (align, mixed) = look(&sel, |s| s.align.clamp(-1, 1));
     let mut row = Row::new(ui, "Align");
     let on = |a: i8| a == align && !mixed;
-    if let Some(i) = row.choice(row.wide(), &[("Left", on(-1)), ("Middle", on(0)), ("Right", on(1))]) {
+    if let Some(i) = row.choice(row.all(), &[("Left", on(-1)), ("Middle", on(0)), ("Right", on(1))]) {
         style(ed, &sel, |s| s.align = i as i8 - 1);
     }
 
@@ -108,7 +108,13 @@ const DEFAULT: &str = "Default";
 
 fn font(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (font, mixed) = look(sel, |s| s.font.clone());
-    let shown = if mixed { "mixed" } else if font.is_empty() { DEFAULT } else { &font };
+    let shown = if mixed {
+        "mixed"
+    } else if font.is_empty() {
+        DEFAULT
+    } else {
+        &font
+    };
     let mut row = Row::new(ui, "Font");
     let area = row.all();
     let button = row.opener(area, shown);
