@@ -120,7 +120,7 @@ impl View {
                     return a == Action::Cut;
                 }
                 self.clipboard = ops::copy(&ed.p, &self.clips, &self.sel);
-                ed.clipboard.clear();
+                ed.clipboard = None;
                 ed.ctx.copy_text("rustcut keyframes".into());
                 if a == Action::Cut {
                     self.act(ed, Action::Delete);

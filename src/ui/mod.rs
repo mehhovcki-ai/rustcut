@@ -13,6 +13,8 @@ mod mixer;
 mod preview;
 mod settings;
 mod source;
+#[cfg(test)]
+mod tests;
 mod theme;
 mod thumbs;
 mod timeline;

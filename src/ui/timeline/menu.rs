@@ -8,7 +8,7 @@ use eframe::egui;
 /// right click on a clip, or on the empty timeline
 pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.set_min_width(230.0);
-    let pasteable = !ed.clipboard.is_empty();
+    let pasteable = ed.clipboard.is_some();
     let found = v.menu.and_then(|id| ed.p.find(id));
     let Some((t, i)) = found else {
         item(ed, ui, Action::Paste, pasteable);

@@ -392,34 +392,35 @@ impl Editor {
             return;
         }
         self.keys.clipboard.clear();
-        self.clipboard = self
-            .p
-            .tracks
-            .iter()
-            .enumerate()
-            .flat_map(|(t, tr)| tr.clips.iter().filter(|c| sel.contains(&c.id)).map(move |c| (t, c.clone())))
-            .collect();
+        self.clipboard = Some((self.p.clone(), sel));
         // egui only reports a paste when the system clipboard holds something
         self.ctx.copy_text("rustcut clips".into());
     }
 
-    /// put the copied clips at `at`, on their old tracks when there is room
+    /// Put the copied clips at `at`, on their old tracks when there is room. They can come from another project.
     fn paste(&mut self, at: i64) {
-        let Some(first) = self.clipboard.iter().map(|(_, c)| c.start).min() else { return };
-        let clips = self.clipboard.clone();
-        let p = self.edit();
+        let Some((from, ids)) = self.clipboard.clone() else { return };
+        let mut from = (*from).clone();
+        if from.fps != self.p.fps {
+            from.set_fps(self.p.fps);
+        }
+        let clips = || from.tracks.iter().enumerate().flat_map(|(t, tr)| tr.clips.iter().map(move |c| (t, tr.kind, c)));
+        let clips: Vec<_> = clips().filter(|c| ids.contains(&c.2.id)).collect();
+        let Some(first) = clips.iter().map(|c| c.2.start).min() else { return };
         let mut new = BTreeSet::new();
         let mut groups = std::collections::BTreeMap::new();
-        for (t, mut c) in clips {
-            if matches!(c.kind, Kind::Media(m) if p.media(m).is_none()) {
-                continue;
+        for (t, kind, old) in clips {
+            let mut c = old.clone();
+            if let Kind::Media(_) = c.kind {
+                let Some(m) = from.media_of(old) else { continue };
+                c.kind = Kind::Media(self.adopt(m.clone()));
             }
+            let p = self.edit();
             c.id = p.id();
             c.start += at - first;
             c.group = c.group.map(|g| *groups.entry(g).or_insert_with(|| p.id()));
             new.insert(c.id);
-            let kind = p.tracks.get(t).map_or(TrackKind::Video, |t| t.kind);
-            if p.tracks.get(t).is_some_and(|t| !t.lock && t.free(c.start, c.end())) {
+            if p.tracks.get(t).is_some_and(|t| t.kind == kind && !t.lock && t.free(c.start, c.end())) {
                 p.tracks[t].clips.push(c);
                 p.tracks[t].sort();
             } else {

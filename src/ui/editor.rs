@@ -68,7 +68,8 @@ pub struct Editor {
     pub saved: Arc<Project>,
 
     pub sel: BTreeSet<Id>,
-    pub clipboard: Vec<(usize, Clip)>,
+    /// a project as it was, and which of its clips were copied
+    pub clipboard: Option<(Arc<Project>, BTreeSet<Id>)>,
     /// view, selection and clipboard of the keyframes panel
     pub keys: crate::ui::keyframes::View,
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
@@ -150,7 +151,7 @@ impl Editor {
             redo: vec![],
             path: None,
             sel: BTreeSet::new(),
-            clipboard: vec![],
+            clipboard: None,
             keys: Default::default(),
             rate: 0.0,
             looping: false,
@@ -466,7 +467,7 @@ impl Editor {
     }
 
     /// the number of a file in the project, it is added when it is new
-    fn adopt(&mut self, mut m: Media) -> Id {
+    pub(super) fn adopt(&mut self, mut m: Media) -> Id {
         if let Some(old) = self.p.media.iter().find(|x| x.path == m.path) {
             return old.id;
         }

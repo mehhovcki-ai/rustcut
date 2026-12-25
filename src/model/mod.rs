@@ -8,7 +8,7 @@ mod effect;
 mod effects;
 mod file;
 #[cfg(test)]
-mod fuzz;
+pub mod fuzz;
 mod keyframe;
 mod marker;
 mod media;
