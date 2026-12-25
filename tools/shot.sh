@@ -1,0 +1,27 @@
+#!/bin/bash
+# Run the linux build in a virtual screen and take pictures of it. Runs on the build machine:
+#   tools/remote.sh "tools/shot.sh name [project] <<'X'
+#   xdotool mousemove 700 600 click 1
+#   shot after-click
+#   X"
+# Commands on stdin run once the window is up. Pictures land in shots/.
+set -e
+name=$1 project=$2
+cargo build 2>&1 | grep -E '^error' -A9 && exit 1
+steps=$(mktemp); [ -t 0 ] || cat > "$steps"
+export project name steps XDG_CONFIG_HOME=$(mktemp -d) ALSA_CONFIG_PATH=/dev/null
+cat > "$steps.run" <<'R'
+shot() { import -window root "shots/$1.png"; echo "shots/$1.png"; }
+target/debug/rustcut $project 2> shots/log.txt &
+pid=$!
+for i in $(seq 100); do xdotool search --onlyvisible --name rustcut >/dev/null 2>&1 && break; sleep 0.1; done
+win=$(xdotool search --onlyvisible --name rustcut | tail -1)
+xdotool windowmove $win 0 0 windowsize $win 1600 900
+sleep 0.5; xdotool windowfocus $win
+sleep 1.5
+. "$steps"
+shot "$name"
+kill $pid 2>/dev/null || echo "the app is gone:"
+grep -vE 'XIO|xkb|alsa|ALSA' shots/log.txt | head -20
+R
+timeout 90 xvfb-run -a -s '-screen 0 1600x900x24' bash "$steps.run" < /dev/null

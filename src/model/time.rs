@@ -13,6 +13,13 @@ pub struct Fps {
 }
 
 impl Fps {
+    /// the usual rate closest to a measured one, phones and screen recorders are never exact
+    pub fn nearest(fps: f64) -> Fps {
+        const USUAL: [(u32, u32); 11] =
+            [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1), (120, 1), (144, 1), (240, 1)];
+        let all = USUAL.map(|(num, den)| Fps { num, den });
+        all.into_iter().min_by(|a, b| (a.f64() - fps).abs().total_cmp(&(b.f64() - fps).abs())).unwrap()
+    }
     pub fn f64(self) -> f64 {
         self.num as f64 / self.den as f64
     }

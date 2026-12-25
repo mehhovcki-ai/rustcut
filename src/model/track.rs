@@ -28,11 +28,11 @@ impl Track {
         let p = &self.clips[i.checked_sub(1)?];
         (p.end() == self.clips[i].start).then_some(p)
     }
-    pub(super) fn free(&self, start: i64, end: i64) -> bool {
+    pub fn free(&self, start: i64, end: i64) -> bool {
         let i = self.clips.partition_point(|c| c.end() <= start);
         self.clips.get(i).is_none_or(|c| c.start >= end)
     }
-    pub(super) fn sort(&mut self) {
+    pub fn sort(&mut self) {
         self.clips.sort_by_key(|c| c.start);
     }
 }

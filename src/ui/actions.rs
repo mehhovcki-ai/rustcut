@@ -1,0 +1,348 @@
+use crate::model::*;
+use crate::ui::{Ask, Editor};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// Everything the editor can do by key, menu or button. One list, so all of it can be rebound.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum Action {
+    New,
+    Open,
+    Save,
+    SaveAs,
+    Import,
+    Export,
+    Settings,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    Duplicate,
+    SelectAll,
+    Deselect,
+    Delete,
+    RippleDelete,
+    Split,
+    TrimStart,
+    TrimEnd,
+    Freeze,
+    DetachAudio,
+    Group,
+    Ungroup,
+    AddText,
+    Play,
+    PlayBack,
+    Stop,
+    PlayForward,
+    StepBack,
+    StepForward,
+    JumpBack,
+    JumpForward,
+    Start,
+    End,
+    PrevCut,
+    NextCut,
+    Marker,
+    RangeIn,
+    RangeOut,
+    RangeClear,
+    Loop,
+    ZoomIn,
+    ZoomOut,
+    ZoomFit,
+    Snap,
+    Magnetic,
+    Ripple,
+    Fullscreen,
+}
+
+impl Action {
+    pub const ALL: &'static [Action] = {
+        use Action::*;
+        &[
+            New,
+            Open,
+            Save,
+            SaveAs,
+            Import,
+            Export,
+            Settings,
+            Undo,
+            Redo,
+            Cut,
+            Copy,
+            Paste,
+            Duplicate,
+            SelectAll,
+            Deselect,
+            Delete,
+            RippleDelete,
+            Split,
+            TrimStart,
+            TrimEnd,
+            Freeze,
+            DetachAudio,
+            Group,
+            Ungroup,
+            AddText,
+            Play,
+            PlayBack,
+            Stop,
+            PlayForward,
+            StepBack,
+            StepForward,
+            JumpBack,
+            JumpForward,
+            Start,
+            End,
+            PrevCut,
+            NextCut,
+            Marker,
+            RangeIn,
+            RangeOut,
+            RangeClear,
+            Loop,
+            ZoomIn,
+            ZoomOut,
+            ZoomFit,
+            Snap,
+            Magnetic,
+            Ripple,
+            Fullscreen,
+        ]
+    };
+
+    /// name and default keys
+    pub fn info(self) -> (&'static str, &'static str) {
+        match self {
+            Action::New => ("New project", "Ctrl+N"),
+            Action::Open => ("Open project", "Ctrl+O"),
+            Action::Save => ("Save", "Ctrl+S"),
+            Action::SaveAs => ("Save as", "Ctrl+Shift+S"),
+            Action::Import => ("Import media", "Ctrl+I"),
+            Action::Export => ("Export", "Ctrl+E"),
+            Action::Settings => ("Settings", "Ctrl+Comma"),
+            Action::Undo => ("Undo", "Ctrl+Z"),
+            Action::Redo => ("Redo", "Ctrl+Shift+Z"),
+            Action::Cut => ("Cut", "Ctrl+X"),
+            Action::Copy => ("Copy", "Ctrl+C"),
+            Action::Paste => ("Paste", "Ctrl+V"),
+            Action::Duplicate => ("Duplicate", "Ctrl+D"),
+            Action::SelectAll => ("Select all", "Ctrl+A"),
+            Action::Deselect => ("Select nothing", "Escape"),
+            Action::Delete => ("Delete", "Delete"),
+            Action::RippleDelete => ("Delete and close the gap", "Shift+Delete"),
+            Action::Split => ("Split at playhead", "S"),
+            Action::TrimStart => ("Trim start to playhead", "Q"),
+            Action::TrimEnd => ("Trim end to playhead", "W"),
+            Action::Freeze => ("Freeze frame", "Shift+F"),
+            Action::DetachAudio => ("Detach audio", "Ctrl+Shift+D"),
+            Action::Group => ("Group", "Ctrl+G"),
+            Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
+            Action::AddText => ("Add text", "T"),
+            Action::Play => ("Play or pause", "Space"),
+            Action::PlayBack => ("Play backwards, faster each press", "J"),
+            Action::Stop => ("Stop", "K"),
+            Action::PlayForward => ("Play forwards, faster each press", "L"),
+            Action::StepBack => ("One frame back", "Left"),
+            Action::StepForward => ("One frame forward", "Right"),
+            Action::JumpBack => ("One second back", "Shift+Left"),
+            Action::JumpForward => ("One second forward", "Shift+Right"),
+            Action::Start => ("Go to start", "Home"),
+            Action::End => ("Go to end", "End"),
+            Action::PrevCut => ("Previous cut", "Up"),
+            Action::NextCut => ("Next cut", "Down"),
+            Action::Marker => ("Add marker", "M"),
+            Action::RangeIn => ("Range starts here", "I"),
+            Action::RangeOut => ("Range ends here", "O"),
+            Action::RangeClear => ("Clear range", "Shift+X"),
+            Action::Loop => ("Loop playback", "Ctrl+L"),
+            Action::ZoomIn => ("Zoom in", "Ctrl+Equals"),
+            Action::ZoomOut => ("Zoom out", "Ctrl+Minus"),
+            Action::ZoomFit => ("Fit the timeline", "Shift+Z"),
+            Action::Snap => ("Snapping", "N"),
+            Action::Magnetic => ("Magnetic main track", "Shift+M"),
+            Action::Ripple => ("Ripple trims", "R"),
+            Action::Fullscreen => ("Fullscreen preview", "F"),
+        }
+    }
+}
+
+impl Editor {
+    pub fn act(&mut self, a: Action) {
+        let head = self.head();
+        let second = self.p.fps.f64().round() as i64;
+        match a {
+            Action::New => self.new_project(),
+            Action::Open => self.ask(Ask::Open),
+            Action::Save => self.save(),
+            Action::SaveAs => self.ask(Ask::SaveAs),
+            Action::Import => self.ask(Ask::Import),
+            Action::Export => self.show_export = true,
+            Action::Settings => self.show_settings = true,
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
+            Action::Cut => {
+                self.copy();
+                let sel = self.selected();
+                self.edit().delete(&sel, false);
+            }
+            Action::Copy => self.copy(),
+            Action::Paste => self.paste(head),
+            Action::Duplicate => {
+                self.copy();
+                let end = self.selected().iter().filter_map(|id| self.p.clip(*id)).map(|c| c.end()).max();
+                self.paste(end.unwrap_or(head));
+            }
+            Action::SelectAll => self.sel = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).map(|c| c.id).collect(),
+            Action::Deselect => {
+                self.sel.clear();
+                self.fullscreen = false;
+            }
+            Action::Delete | Action::RippleDelete => {
+                let sel = self.selected();
+                self.edit().delete(&sel, a == Action::RippleDelete);
+                self.sel.clear();
+            }
+            Action::Split => {
+                for id in self.under_head(head) {
+                    self.edit().split(id, head);
+                }
+            }
+            Action::TrimStart | Action::TrimEnd => {
+                for id in self.under_head(head) {
+                    let ripple = self.ripple;
+                    if a == Action::TrimStart { self.edit().trim_start(id, head, ripple) } else { self.edit().trim_end(id, head, ripple) }
+                }
+            }
+            Action::Freeze => {
+                for id in self.under_head(head) {
+                    if let Some(new) = self.edit().freeze(id, head, second * 2) {
+                        self.sel = [new].into();
+                    }
+                }
+            }
+            Action::DetachAudio => {
+                for id in self.selected() {
+                    self.edit().detach_audio(id);
+                }
+            }
+            Action::Group | Action::Ungroup => {
+                let sel = self.selected();
+                let p = self.edit();
+                let g = (a == Action::Group).then(|| p.id());
+                for id in sel {
+                    if let Some(c) = p.clip_mut(id) {
+                        c.group = g;
+                    }
+                }
+            }
+            Action::AddText => {
+                let p = self.edit();
+                let id = p.id();
+                p.place(TrackKind::Video, Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
+                // text belongs on top of the picture
+                self.sel = [id].into();
+            }
+            Action::Play => self.play(if self.rate == 0.0 { 1.0 } else { 0.0 }),
+            Action::Stop => self.play(0.0),
+            Action::PlayForward => self.play(if self.rate >= 1.0 { (self.rate * 2.0).min(8.0) } else { 1.0 }),
+            Action::PlayBack => self.play(if self.rate <= -1.0 { (self.rate * 2.0).max(-8.0) } else { -1.0 }),
+            Action::StepBack => self.seek(head - 1),
+            Action::StepForward => self.seek(head + 1),
+            Action::JumpBack => self.seek(head - second),
+            Action::JumpForward => self.seek(head + second),
+            Action::Start => self.seek(0),
+            Action::End => self.seek(self.p.duration()),
+            Action::PrevCut | Action::NextCut => {
+                let clips = self.p.tracks.iter().flat_map(|t| &t.clips).flat_map(|c| [c.start, c.end()]);
+                let cuts: BTreeSet<i64> = clips.chain(self.p.markers.iter().map(|m| m.t)).chain([0]).collect();
+                let to = if a == Action::PrevCut { cuts.range(..head).next_back() } else { cuts.range(head + 1..).next() };
+                if let Some(&t) = to {
+                    self.seek(t);
+                }
+            }
+            Action::Marker => {
+                let p = self.edit();
+                if let Some(i) = p.markers.iter().position(|m| m.t == head) {
+                    p.markers.remove(i);
+                } else {
+                    p.markers.push(Marker { t: head, name: String::new(), note: String::new(), color: [255, 214, 92] });
+                    p.markers.sort_by_key(|m| m.t);
+                }
+            }
+            Action::RangeIn => {
+                let end = self.p.range.map_or(self.p.duration(), |r| r.1);
+                self.edit().range = Some((head, end.max(head + 1)));
+            }
+            Action::RangeOut => {
+                let start = self.p.range.map_or(0, |r| r.0);
+                self.edit().range = Some((start.min(head), head + 1));
+            }
+            Action::RangeClear => self.edit().range = None,
+            Action::Loop => self.looping = !self.looping,
+            Action::ZoomIn => self.zoom(1.4),
+            Action::ZoomOut => self.zoom(1.0 / 1.4),
+            Action::ZoomFit => self.zoom_fit = true,
+            Action::Snap => self.snap = !self.snap,
+            Action::Magnetic => {
+                let p = self.edit();
+                p.magnetic = !p.magnetic;
+            }
+            Action::Ripple => self.ripple = !self.ripple,
+            Action::Fullscreen => self.fullscreen = !self.fullscreen,
+        }
+    }
+
+    /// the selected clips under the playhead, or every clip there when none is selected
+    fn under_head(&self, head: i64) -> Vec<Id> {
+        let here = |c: &&Clip| c.start <= head && head < c.end();
+        let all: Vec<Id> = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).filter(here).map(|c| c.id).collect();
+        let sel = self.selected();
+        let some: Vec<Id> = all.iter().copied().filter(|id| sel.contains(id)).collect();
+        if some.is_empty() { all } else { some }
+    }
+
+    fn copy(&mut self) {
+        let sel = self.selected();
+        if sel.is_empty() {
+            return;
+        }
+        self.clipboard = self
+            .p
+            .tracks
+            .iter()
+            .enumerate()
+            .flat_map(|(t, tr)| tr.clips.iter().filter(|c| sel.contains(&c.id)).map(move |c| (t, c.clone())))
+            .collect();
+        // egui only reports a paste when the system clipboard holds something
+        self.ctx.copy_text("rustcut clips".into());
+    }
+
+    /// put the copied clips at `at`, on their old tracks when there is room
+    fn paste(&mut self, at: i64) {
+        let Some(first) = self.clipboard.iter().map(|(_, c)| c.start).min() else { return };
+        let clips = self.clipboard.clone();
+        let p = self.edit();
+        let mut new = BTreeSet::new();
+        let mut groups = std::collections::BTreeMap::new();
+        for (t, mut c) in clips {
+            if matches!(c.kind, Kind::Media(m) if p.media(m).is_none()) {
+                continue;
+            }
+            c.id = p.id();
+            c.start += at - first;
+            c.group = c.group.map(|g| *groups.entry(g).or_insert_with(|| p.id()));
+            new.insert(c.id);
+            let kind = p.tracks.get(t).map_or(TrackKind::Video, |t| t.kind);
+            if p.tracks.get(t).is_some_and(|t| !t.lock && t.free(c.start, c.end())) {
+                p.tracks[t].clips.push(c);
+                p.tracks[t].sort();
+            } else {
+                p.place(kind, c);
+            }
+        }
+        self.sel = new;
+    }
+}

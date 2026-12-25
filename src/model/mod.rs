@@ -7,12 +7,12 @@ mod marker;
 mod media;
 mod param;
 mod project;
+#[cfg(test)]
+pub mod tests;
 mod text_style;
 mod time;
 mod track;
 mod transition;
-#[cfg(test)]
-pub mod tests;
 
 pub use clip::*;
 pub use keyframe::*;

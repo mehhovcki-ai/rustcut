@@ -2,9 +2,9 @@ mod gpu;
 mod grab;
 mod layout;
 mod renderer;
-mod text;
 #[cfg(test)]
 pub mod tests;
+mod text;
 
 pub use gpu::*;
 pub use grab::*;

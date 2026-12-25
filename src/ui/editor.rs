@@ -1,0 +1,415 @@
+use crate::audio::{Bank, Player};
+use crate::media::{Thumbs, probe, thumbs};
+use crate::model::*;
+use crate::render::Renderer;
+use crate::ui::settings::Settings;
+use crate::ui::thumbs::Strip;
+use eframe::egui;
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Instant;
+
+/// a file dialog, and what happens with its answer
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ask {
+    Import,
+    Open,
+    SaveAs,
+    /// find a moved file again
+    Relink(Id),
+    /// show another file in this clip and keep its effects
+    Replace(Id),
+}
+
+/// where imported files go on the timeline
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Drop {
+    /// None: any track with room
+    pub track: Option<usize>,
+    pub frame: i64,
+}
+
+pub enum Msg {
+    Imported(Result<Media, String>, Option<Drop>),
+    Replaced(Id, Result<Media, String>),
+    Thumbs(PathBuf, Option<Thumbs>),
+    Picked(Ask, Vec<PathBuf>),
+}
+
+/// Everything the window works with. Panels read it and change it, they keep no project data of their own.
+pub struct Editor {
+    pub ctx: egui::Context,
+    /// the project on screen, change it through `edit()`
+    pub p: Arc<Project>,
+    /// The project before the change that is going on. A drag always starts over from this one.
+    pub base: Arc<Project>,
+    undo: VecDeque<Arc<Project>>,
+    redo: Vec<Arc<Project>>,
+    pub path: Option<PathBuf>,
+    pub saved: Arc<Project>,
+
+    pub sel: BTreeSet<Id>,
+    pub clipboard: Vec<(usize, Clip)>,
+    /// 0 stands still, 1 plays, -2 goes backwards at double speed
+    pub rate: f64,
+    pub looping: bool,
+    /// where the playhead was when `since` started, only `head()` and `seek()` use it
+    at: i64,
+    since: Instant,
+
+    pub player: Player,
+    pub bank: Bank,
+    pub renderer: Renderer,
+    pub strips: HashMap<PathBuf, Option<Strip>>,
+    pub settings: Settings,
+
+    /// timeline view: pixels per frame, first frame on screen
+    pub scale: f32,
+    pub scroll: f64,
+    pub zoom_fit: bool,
+    pub snap: bool,
+    pub ripple: bool,
+
+    pub fullscreen: bool,
+    pub show_export: bool,
+    pub show_settings: bool,
+    /// messages at the bottom, with the time they came up
+    pub toasts: Vec<(String, bool, Instant)>,
+    pub importing: usize,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+}
+
+impl Editor {
+    pub fn new(ctx: egui::Context, renderer: Renderer) -> Editor {
+        let bank = Bank::default();
+        let (tx, rx) = channel();
+        let p = Arc::new(Project::default());
+        Editor {
+            ctx,
+            base: p.clone(),
+            saved: p.clone(),
+            p,
+            undo: VecDeque::new(),
+            redo: vec![],
+            path: None,
+            sel: BTreeSet::new(),
+            clipboard: vec![],
+            rate: 0.0,
+            looping: false,
+            at: 0,
+            since: Instant::now(),
+            player: Player::new(bank.clone()),
+            bank,
+            renderer,
+            strips: HashMap::new(),
+            settings: Settings::load(),
+            scale: 4.0,
+            scroll: 0.0,
+            zoom_fit: false,
+            snap: true,
+            ripple: false,
+            fullscreen: false,
+            show_export: false,
+            show_settings: false,
+            toasts: vec![],
+            importing: 0,
+            tx,
+            rx,
+        }
+    }
+
+    // changing the project
+
+    /// Any change goes through here. Undo needs nothing else: once the mouse is up and no text field is
+    /// active, `settle()` turns all changes since the last time into one undo step.
+    pub fn edit(&mut self) -> &mut Project {
+        Arc::make_mut(&mut self.p)
+    }
+
+    /// Start over from the project as it was before the drag, then apply the drag as a whole.
+    pub fn redo_drag(&mut self, change: impl FnOnce(&mut Project)) {
+        let mut p = (*self.base).clone();
+        change(&mut p);
+        self.p = Arc::new(p);
+    }
+
+    pub fn settle(&mut self) {
+        let busy = self.ctx.input(|i| i.pointer.any_down()) || self.ctx.text_edit_focused();
+        if busy || Arc::ptr_eq(&self.p, &self.base) {
+            return;
+        }
+        if *self.p != *self.base {
+            if self.p.magnetic {
+                self.edit().pack_main();
+            }
+            self.undo.push_back(self.base.clone());
+            self.redo.clear();
+            while self.undo.len() > self.settings.undo_steps.max(1) {
+                self.undo.pop_front();
+            }
+        }
+        self.base = self.p.clone();
+        self.after_swap();
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(p) = self.undo.pop_back() {
+            self.redo.push(std::mem::replace(&mut self.p, p));
+            self.base = self.p.clone();
+            self.after_swap();
+        }
+    }
+    pub fn redo(&mut self) {
+        if let Some(p) = self.redo.pop() {
+            self.undo.push_back(std::mem::replace(&mut self.p, p));
+            self.base = self.p.clone();
+            self.after_swap();
+        }
+    }
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+    fn after_swap(&mut self) {
+        let p = self.p.clone();
+        self.sel.retain(|id| p.find(*id).is_some());
+    }
+
+    /// load another project, with a clean history
+    pub fn replace_project(&mut self, p: Project, path: Option<PathBuf>) {
+        self.play(0.0);
+        self.p = Arc::new(p);
+        self.base = self.p.clone();
+        self.saved = self.p.clone();
+        self.undo.clear();
+        self.redo.clear();
+        self.sel.clear();
+        self.path = path;
+        self.seek(0);
+        self.zoom_fit = true;
+    }
+    pub fn unsaved(&self) -> bool {
+        *self.p != *self.saved
+    }
+
+    /// the selection with everything grouped to it
+    pub fn selected(&self) -> BTreeSet<Id> {
+        self.p.with_groups(&self.sel)
+    }
+
+    // playback
+
+    pub fn head(&self) -> i64 {
+        let f = if self.rate == 0.0 {
+            self.at
+        } else if self.rate == 1.0 {
+            self.player.frame()
+        } else {
+            self.at + (self.since.elapsed().as_secs_f64() * self.rate * self.p.fps.f64()) as i64
+        };
+        f.max(0)
+    }
+
+    pub fn seek(&mut self, frame: i64) {
+        self.at = frame.max(0);
+        self.since = Instant::now();
+        if self.rate == 1.0 {
+            self.player.play(self.p.clone(), self.at);
+        }
+        self.ctx.request_repaint();
+    }
+
+    pub fn play(&mut self, rate: f64) {
+        self.at = self.head();
+        self.since = Instant::now();
+        let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
+        if rate > 0.0 && self.at >= to {
+            self.at = from;
+        }
+        self.rate = rate;
+        if rate == 1.0 {
+            self.player.play(self.p.clone(), self.at)
+        } else {
+            self.player.pause()
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// stop at the end or go around, and give edits to the sound
+    fn follow(&mut self) {
+        if self.rate == 0.0 {
+            return;
+        }
+        self.player.update(&self.p);
+        let head = self.head();
+        let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
+        if self.rate > 0.0 && head >= to {
+            if self.looping && to > from {
+                self.seek(from);
+            } else {
+                self.play(0.0);
+                self.seek(to);
+            }
+        } else if self.rate < 0.0 && head <= 0 {
+            self.play(0.0);
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// zoom the timeline around the playhead
+    pub fn zoom(&mut self, by: f32) {
+        let head = self.head() as f64;
+        let old = self.scale;
+        self.scale = (self.scale * by).clamp(0.002, 60.0);
+        self.scroll = (head - (head - self.scroll) * (old / self.scale) as f64).max(0.0);
+    }
+
+    // files and background work
+
+    pub fn say(&mut self, text: impl Into<String>) {
+        self.toasts.push((text.into(), false, Instant::now()));
+    }
+    pub fn complain(&mut self, text: impl Into<String>) {
+        self.toasts.push((text.into(), true, Instant::now()));
+    }
+
+    /// run something in the background and hand its result to `receive`
+    pub fn spawn(&self, job: impl FnOnce() -> Msg + Send + 'static) {
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn import(&mut self, paths: Vec<PathBuf>, at: Option<Drop>) {
+        for path in paths {
+            if path.extension().is_some_and(|e| e == "rustcut") {
+                self.open(&path);
+                continue;
+            }
+            if let Some(m) = self.p.media.iter().find(|m| m.path == path).cloned() {
+                self.receive(Msg::Imported(Ok(m), at));
+                continue;
+            }
+            self.importing += 1;
+            self.spawn(move || Msg::Imported(probe(&path), at));
+        }
+    }
+
+    /// once per frame: background results, playback, undo
+    pub fn tick(&mut self) {
+        while let Ok(m) = self.rx.try_recv() {
+            if matches!(m, Msg::Imported(..)) {
+                self.importing = self.importing.saturating_sub(1);
+            }
+            self.receive(m);
+        }
+        for m in self.p.clone().media.iter().filter(|m| m.video) {
+            if !self.strips.contains_key(&m.path) {
+                self.strips.insert(m.path.clone(), None);
+                let m = m.clone();
+                self.spawn(move || Msg::Thumbs(m.path.clone(), thumbs(&m)));
+            }
+        }
+        self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });
+        self.follow();
+    }
+
+    fn receive(&mut self, m: Msg) {
+        match m {
+            Msg::Thumbs(path, t) => {
+                let strip = t.map(|t| Strip::new(&self.ctx, &t));
+                self.strips.insert(path, strip);
+            }
+            Msg::Imported(Ok(mut m), at) => {
+                let known = self.p.media.iter().find(|x| x.path == m.path).map(|x| x.id);
+                let p = self.edit();
+                if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.duration() == 0 {
+                    // a new project takes the shape of its first video
+                    (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
+                    p.fps = Fps::nearest(m.fps);
+                }
+                let id = known.unwrap_or_else(|| {
+                    m.id = p.id();
+                    p.media.push(m.clone());
+                    m.id
+                });
+                if let Some(at) = at
+                    && let Some((kind, c)) = p.clip_from(id, at.frame)
+                {
+                    let new = c.id;
+                    match at.track.filter(|&t| p.tracks.get(t).is_some_and(|t| t.kind == kind && !t.lock && t.free(c.start, c.end()))) {
+                        Some(t) => {
+                            p.tracks[t].clips.push(c);
+                            p.tracks[t].sort();
+                        }
+                        None => p.place(kind, c),
+                    }
+                    self.sel = [new].into();
+                }
+            }
+            Msg::Replaced(clip, Ok(mut m)) => {
+                let known = self.p.media.iter().find(|x| x.path == m.path).map(|x| x.id);
+                let p = self.edit();
+                let id = known.unwrap_or_else(|| {
+                    m.id = p.id();
+                    p.media.push(m.clone());
+                    m.id
+                });
+                let fps = p.fps;
+                if let Some(c) = p.clip_mut(clip) {
+                    c.kind = Kind::Media(id);
+                    c.src_in = 0.0;
+                    if !m.still {
+                        c.len = c.len.min((m.dur / c.speed * fps.f64()) as i64).max(1);
+                    }
+                }
+            }
+            Msg::Imported(Err(e), _) | Msg::Replaced(_, Err(e)) => self.complain(e),
+            Msg::Picked(ask, paths) => {
+                let Some(path) = paths.first().cloned() else { return };
+                match ask {
+                    Ask::Import => self.import(paths, None),
+                    Ask::Open => self.open(&path),
+                    Ask::SaveAs => self.save_to(&path),
+                    Ask::Relink(id) => {
+                        if let Some(m) = self.edit().media.iter_mut().find(|m| m.id == id) {
+                            m.path = path.clone();
+                        }
+                        let n = self.edit().relink(path.parent().unwrap_or(Path::new("")));
+                        if n > 0 {
+                            self.say(format!("found {n} more in the same folder"));
+                        }
+                    }
+                    Ask::Replace(id) => self.spawn(move || Msg::Replaced(id, probe(&path))),
+                }
+            }
+        }
+    }
+
+    /// open a file dialog without stopping the window
+    pub fn ask(&mut self, ask: Ask) {
+        let name =
+            self.path.as_ref().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or("untitled.rustcut".into());
+        self.spawn(move || {
+            let d = rfd::FileDialog::new();
+            let project = |d: rfd::FileDialog| d.add_filter("rustcut project", &["rustcut"]);
+            let one = |p: Option<PathBuf>| p.into_iter().collect();
+            Msg::Picked(
+                ask,
+                match ask {
+                    Ask::Import => d.pick_files().unwrap_or_default(),
+                    Ask::Open => one(project(d).pick_file()),
+                    Ask::SaveAs => one(project(d).set_file_name(name).save_file()),
+                    Ask::Relink(_) | Ask::Replace(_) => one(d.pick_file()),
+                },
+            )
+        });
+    }
+}

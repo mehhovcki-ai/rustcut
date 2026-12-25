@@ -8,7 +8,8 @@ description = "Video editor with a GPU renderer and no export paywall"
 bytemuck = { version = "1", features = ["derive"] }
 cosmic-text = "0.19"
 cpal = "0.18"
-eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "x11", "clipboard"] }
+egui = { version = "0.38", features = ["serde"] }
 epaint_default_fonts = "0.38"
 memmap2 = "0.9"
 pollster = "1"

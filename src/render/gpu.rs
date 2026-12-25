@@ -5,6 +5,7 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub name: String,
+    pub backend: wgpu::Backend,
 }
 
 impl Gpu {
@@ -27,7 +28,7 @@ impl Gpu {
             match pollster::block_on(adapter.request_device(&Gpu::wants(&adapter))) {
                 Ok((device, queue)) => {
                     let i = adapter.get_info();
-                    return Ok(Gpu { device, queue, name: format!("{} ({:?})", i.name, i.backend) });
+                    return Ok(Gpu { device, queue, backend: i.backend, name: format!("{} ({:?})", i.name, i.backend) });
                 }
                 Err(e) => why += &format!("\n{backends:?}: {e}"),
             }

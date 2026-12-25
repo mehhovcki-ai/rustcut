@@ -4,10 +4,10 @@ mod pool;
 mod probe;
 mod spec;
 mod stream;
-mod thumbs;
-mod tools;
 #[cfg(test)]
 pub mod tests;
+mod thumbs;
+mod tools;
 
 pub use cache::*;
 pub use frame::*;

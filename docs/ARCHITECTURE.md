@@ -1,0 +1,50 @@
+# How rustcut is put together
+
+One crate. Folders follow the objects a video editor is made of, one file per object.
+
+```
+src/
+  model/     what a project is. No graphics, no files being decoded, no ui
+    project  track  clip  media  marker  transition  text_style
+    keyframe (Key, Anim, Ease)   param (every number that can be keyframed)
+    edit     trim, split, roll, slip, slide, speed, freeze
+    arrange  move, insert, overwrite, delete, snap, magnetic track
+    file     save, load, relink
+  media/     talking to ffmpeg: probe, decode, thumbnails, cache
+    spec     which frames to decode, as an ffmpeg command
+    stream   one running decoder        pool  all of them, plus recent frames
+  render/    wgpu. Turns a project and a frame number into a picture
+    layout   where a clip sits on the canvas     text  letters to pixels
+    renderer draws layers, transitions           grab  reads the picture back
+  audio/     pcm (decoded sound), bank (all of them), mix, player
+  export/    format, encoders, settings, run
+  ui/        editor (shared state), actions (every command), one file per panel
+  cli.rs     rustcut render ...
+```
+
+Lower folders never use higher ones: `model` knows nothing else, `ui` may use everything.
+
+## Rules that keep it working
+
+- **One renderer.** `Renderer::draw` makes both the preview and the export. A look that exists only in the preview is a bug.
+- **Time is in project frames** (`i64`) on the timeline and in seconds only inside a source file. Keyframes count from the start of their clip.
+- **Frame `k` of a clip** shows the source at `src_in + k / fps * speed`, backwards from the end when `reverse` is set. `Spec` turns that into an ffmpeg command.
+- **Changing the project** in the ui happens through `ed.edit()`. Undo is automatic: `ed.settle()` makes one step of everything that changed once the mouse is up and no text field is active. Never push undo steps by hand.
+- **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
+- **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
+- **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
+- **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::input()`, which allows local files and nothing else.
+- **New fields in saved structs** need `#[serde(default)]`, so older projects still open.
+- **Finished files replace old ones by rename.** A failed save or export leaves the old file alone.
+
+## Building and testing
+
+Development builds run on a bigger machine over ssh, the host is `RUSTCUT_HOST`:
+
+```
+tools/remote.sh cargo test
+tools/remote.sh "tools/shot.sh name ~/rustcut/media/demo.rustcut"   # opens the window and takes a picture
+tools/remote.sh "cargo build --release --target x86_64-pc-windows-gnullvm"
+```
+
+Tests need `ffmpeg` on the PATH and any Vulkan driver, a software one is enough.
