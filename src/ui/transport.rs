@@ -153,7 +153,9 @@ fn qualities(ed: &mut Editor, ui: &mut Ui) {
     for (q, name) in [(1080, "1080p, sharpest"), (720, "720p"), (540, "540p"), (360, "360p, smoothest")] {
         if ui.selectable_label(ed.settings.preview_height == q, name).clicked() {
             ed.settings.preview_height = q;
-            ed.settings.save();
+            if let Err(e) = ed.settings.save() {
+                ed.complain(e);
+            }
             ui.close();
         }
     }

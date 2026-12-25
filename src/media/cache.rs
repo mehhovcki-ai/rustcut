@@ -63,7 +63,7 @@ fn cleaning_leaves_what_is_in_use() {
     assert_eq!(left(), "a.pcm c.pcm new.part note.txt old.part");
     clean(&d, 0);
     assert_eq!(left(), "a.pcm new.part note.txt");
-    drop(used);
+    used.unlock().unwrap(); // closing it is not enough while another test starts a process and that still holds a copy
     clean(&d, 0);
     assert_eq!(left(), "new.part note.txt");
     std::fs::remove_dir_all(d).unwrap();

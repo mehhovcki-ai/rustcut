@@ -9,6 +9,10 @@ use std::time::Duration;
 fn work(path: Option<&Path>, w: u32) -> Work {
     Work { path: path.map(Into::into), project: Arc::new(Project { w, ..Default::default() }) }
 }
+/// a process that another test is just starting holds copies of our locks for a moment
+fn soon<T>(f: impl Fn() -> Option<T>) -> T {
+    (0..100).find_map(|_| f().or_else(|| (std::thread::sleep(Duration::from_millis(20)), None).1)).unwrap()
+}
 fn files(d: &Path) -> usize {
     std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().extension().is_none_or(|x| x != "lock")).count()
 }
@@ -21,17 +25,17 @@ fn drafts_belong_to_one_window() {
     b.write(&work(None, 200)).unwrap();
     assert_eq!(lost(&d).len(), 0, "both windows are still there");
     drop(a); // what the system does with the lock of a killed process
-    let l = lost(&d);
+    let l = soon(|| Some(lost(&d)).filter(|l| !l.is_empty()));
     assert_eq!((l.len(), l[0].work.project.w), (1, 100));
     assert_eq!(lost(&d).len(), 0, "another window offers it already");
     l.into_iter().for_each(|l| l.slot.remove());
     drop(b);
-    assert_eq!(lost(&d)[0].work.project.w, 200);
+    assert_eq!(soon(|| lost(&d).pop()).work.project.w, 200);
     let p = d.join("p.rustcut");
     let one = claim(&d, &p).unwrap();
     assert!(claim(&d, &p).is_none());
     drop(one);
-    assert!(claim(&d, &p).is_some());
+    soon(|| claim(&d, &p));
     std::fs::remove_dir_all(d).unwrap();
 }
 
