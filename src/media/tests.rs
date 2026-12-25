@@ -67,9 +67,62 @@ fn frames_are_exact() {
         for k in [0, 1, 40, 49] {
             assert_eq!(number(&pool.get(4, &back, k, true).0.unwrap()), 37 + 49 - k, "backwards at {rate}");
         }
+        // playing backwards and fast, also past both ends
+        pool.step = -1;
+        for k in [62, 61, 60, 59, 30, 29, 0, -5] {
+            assert_eq!(number(&pool.get(6, &cut, k, true).0.unwrap()), 37 + k, "playing backwards at {rate}");
+        }
+        assert_eq!(number(&pool.get(7, &s, 170, true).0.unwrap()), 99);
+        assert_eq!(number(&pool.get(7, &s, 98, true).0.unwrap()), 98);
+        for k in [0, 1, 40, 49] {
+            assert_eq!(number(&pool.get(8, &back, k, true).0.unwrap()), 37 + 49 - k, "backwards twice at {rate}");
+        }
+        for step in [4, -4] {
+            pool.step = step;
+            for k in [48, 53, 90, 22] {
+                assert_eq!(number(&pool.get(9, &s, k, true).0.unwrap()), k / 4 * 4, "every fourth at {rate}");
+            }
+        }
+        pool.step = 0;
         let hold = Spec { hold: true, ..cut };
         assert_eq!(number(&pool.get(5, &hold, 77, true).0.unwrap()), 37);
     }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn scrubbing_never_mistakes_a_frame() {
+    let d = dir("scrub");
+    let f = d.join("s.mp4");
+    let c = counter("30", 100);
+    make(&c.iter().map(|s| s.as_str()).chain(["-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv420p"]).collect::<Vec<_>>(), &f);
+    let s = spec(&probe(&f).unwrap(), Fps { num: 30, den: 1 });
+    let mut pool = Pool::default();
+    pool.keep = 1 << 24;
+    let until = |pool: &mut Pool, k: i64| {
+        let start = std::time::Instant::now();
+        let mut shown = vec![];
+        loop {
+            let (f, right) = pool.get(1, &s, k, false);
+            shown.extend(f.as_deref().map(number));
+            if right {
+                assert_eq!(*shown.last().unwrap(), k);
+                return shown;
+            }
+            assert!(start.elapsed().as_secs() < 20);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+    // the wish changes before the first decoder has said anything
+    pool.get(1, &s, 50, false);
+    until(&mut pool, 20);
+    until(&mut pool, 80);
+    // one step back brings the frames before it along, and shows none of them on the way
+    assert!(until(&mut pool, 79).iter().all(|n| [80, 79].contains(n)));
+    assert_eq!(until(&mut pool, 66), [66]);
+    // what was seen is kept, and counted once
+    until(&mut pool, 66);
+    assert_eq!(pool.bytes, pool.recent.values().map(|f| f.data.len()).sum::<usize>());
     std::fs::remove_dir_all(d).unwrap();
 }
 
