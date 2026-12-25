@@ -1,13 +1,15 @@
 # rustcut
 
-Free video editor for Windows (and Linux), in Rust. Read `docs/ARCHITECTURE.md` before changing code. `ROADMAP.md` says what is planned.
+Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
+
+**New here? Read `docs/START.md` first,** it explains the whole program and lists what to read next. Before you write a helper, look at the table in `docs/RECIPES.md`. Before you question how something is, look at `docs/DECISIONS.md`. `tools/status.sh` shows who works on what. Whoever hands out work reads `docs/LEAD.md`.
 
 - Never compile on this machine, it is a live server with little memory. Use `tools/remote.sh`, it builds on another one.
 - Look at the ui after changing it: `tools/remote.sh "tools/shot.sh name project <<'X' ... X"`, then read `shots/name.png`. The script feeds mouse and keys with xdotool.
 - Logic in `model/`, `media/`, `render/`, `audio/`, `export/` gets a test in that folder's `tests.rs` that fails when it breaks.
 - `docs/UI.md` says how the interface should feel. Follow it for anything on screen.
 - Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation. Comments say why, not what.
-- Take ideas from other editors, never their code: most are GPL.
+- Take ideas from other editors, not their code. rustcut is GPL-3.0-only, a new library has to fit that: tools/licences.py checks it when packaging.
 - `cargo fmt` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
 
 ## Several people at once

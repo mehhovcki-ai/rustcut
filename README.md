@@ -21,3 +21,9 @@ rustcut help
 ## Building
 
 `cargo build --release` with a current stable Rust. On Linux you also need the ALSA headers (`libasound2-dev`). How the code is laid out: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Licence
+
+rustcut is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, share and change it. When you hand out a changed version, its source code has to be open under the same licence.
+
+The videos you make with it are yours, the licence has nothing to do with them. ffmpeg and the libraries inside keep their own licences, which come with every download.
