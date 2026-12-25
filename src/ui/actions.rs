@@ -58,6 +58,9 @@ pub enum Action {
     Blade,
     Select,
     Fullscreen,
+    SourceInsert,
+    SourceOverwrite,
+    SourceEnd,
 }
 
 impl Action {
@@ -116,6 +119,9 @@ impl Action {
             Blade,
             Select,
             Fullscreen,
+            SourceInsert,
+            SourceOverwrite,
+            SourceEnd,
         ]
     };
 
@@ -174,12 +180,18 @@ impl Action {
             Action::Blade => ("Blade: click to cut", "B"),
             Action::Select => ("Select", "A"),
             Action::Fullscreen => ("Fullscreen preview", "Ctrl+F"),
+            Action::SourceInsert => ("Insert the source, later clips make room", "Comma"),
+            Action::SourceOverwrite => ("Overwrite with the source", "Period"),
+            Action::SourceEnd => ("Add the source at the end", "E"),
         }
     }
 }
 
 impl Editor {
     pub fn act(&mut self, a: Action) {
+        if self.source_focus && self.source_act(a) {
+            return;
+        }
         let head = self.head();
         let second = self.p.fps.f64().round() as i64;
         match a {
@@ -308,6 +320,9 @@ impl Editor {
             Action::Blade => self.blade = true,
             Action::Select => self.blade = false,
             Action::Fullscreen => self.fullscreen = !self.fullscreen,
+            Action::SourceInsert => self.source_put(Put::Insert),
+            Action::SourceOverwrite => self.source_put(Put::Overwrite),
+            Action::SourceEnd => self.source_put(Put::End),
         }
     }
 

@@ -3,6 +3,7 @@ use crate::media::{Thumbs, probe, thumbs};
 use crate::model::*;
 use crate::render::Renderer;
 use crate::ui::settings::Settings;
+use crate::ui::source::Viewer;
 use crate::ui::thumbs::Strip;
 use eframe::egui;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -76,6 +77,12 @@ pub struct Editor {
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
 
+    /// the file in the source panel
+    pub source: Option<Id>,
+    /// the source panel was clicked last, so the playback keys and I, O act on it
+    pub source_focus: bool,
+    pub viewer: Viewer,
+
     pub fullscreen: bool,
     pub show_export: bool,
     pub show_settings: bool,
@@ -117,6 +124,9 @@ impl Editor {
             ripple: false,
             blade: false,
             focus_text: false,
+            source: None,
+            source_focus: false,
+            viewer: Viewer::default(),
             fullscreen: false,
             show_export: false,
             show_settings: false,
@@ -200,6 +210,8 @@ impl Editor {
         self.undo.clear();
         self.redo.clear();
         self.sel.clear();
+        self.source = None;
+        self.viewer.expect = None;
         self.path = path;
         self.seek(0);
         self.zoom_fit = true;
@@ -236,6 +248,7 @@ impl Editor {
     }
 
     pub fn play(&mut self, rate: f64) {
+        self.source_halt(); // there is one player for both
         self.at = self.head();
         self.since = Instant::now();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
@@ -330,6 +343,7 @@ impl Editor {
         }
         self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });
         self.follow();
+        self.source_tick();
     }
 
     fn receive(&mut self, m: Msg) {

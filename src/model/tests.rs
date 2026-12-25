@@ -160,3 +160,50 @@ fn linked_clips_follow_the_main_track() {
     p.follow_main(&before);
     assert_eq!(at(&p), [10, 100, 200]);
 }
+
+#[test]
+fn three_point_editing() {
+    let (p, id) = setup();
+    let put = |marks, how, range, head| {
+        let mut p = Project { range, ..p.clone() };
+        let c = p.put(100, marks, Take::Both, how, head).and_then(|c| p.clip(c)).unwrap().clone();
+        assert!(how == Put::End || p.range.is_none(), "a filled range is used up");
+        assert!(p.tracks[0].clips.windows(2).all(|w| w[0].end() <= w[1].start));
+        (c.start, c.len, (c.src_in * 30.0).round() as i64, starts(&p))
+    };
+    let (a, b) = (Some(1.0), Some(3.0));
+    // no range: the marked part at the playhead
+    assert_eq!(put((a, b), Put::Insert, None, 90), (90, 60, 30, vec![(0, 90), (90, 60), (150, 90), (240, 90)]));
+    assert_eq!(put((a, b), Put::Overwrite, None, 90), (90, 60, 30, vec![(0, 90), (90, 60), (150, 30), (180, 90)]));
+    assert_eq!(put((a, b), Put::End, Some((0, 9)), 90), (270, 60, 30, vec![(0, 90), (90, 90), (180, 90), (270, 60)]));
+    // a range on the timeline decides the length: from the in point, or back from the out point
+    let first = |marks, range| {
+        let (start, len, src, _) = put(marks, Put::Overwrite, Some(range), 5);
+        (start, len, src)
+    };
+    assert_eq!(first((a, b), (90, 180)), (90, 90, 30));
+    assert_eq!(first((None, None), (90, 120)), (90, 30, 0));
+    assert_eq!(first((None, b), (90, 120)), (90, 30, 60));
+    // too little source: as much as there is, at the end that was marked
+    assert_eq!(first((None, b), (0, 180)), (90, 90, 0));
+    assert_eq!(first((Some(9.0), None), (90, 180)), (90, 30, 270));
+    // marks from an older version of the file
+    assert_eq!(first((Some(50.0), Some(60.0)), (90, 180)), (90, 1, 299));
+
+    // sound only goes on a sound track, picture only is silent
+    let mut q = p.clone();
+    let s = q.put(100, (a, b), Take::Sound, Put::Insert, 10).unwrap();
+    assert_eq!((q.find(s), starts(&q)), (Some((1, 0)), starts(&p)));
+    let s = q.put(100, (a, b), Take::Picture, Put::End, 10).unwrap();
+    assert!(q.clip(s).unwrap().muted);
+
+    // text on the part of a clip behind the insert moves along
+    let mut q = Project { magnetic: true, ..p.clone() };
+    let t = q.add_track(TrackKind::Video);
+    let text = Clip::new(q.id(), Kind::Text(TextStyle::default()), 60, 10);
+    let text_id = text.id;
+    q.tracks[t].clips.push(text);
+    q.put(100, (a, b), Take::Both, Put::Insert, 30);
+    assert_eq!(starts(&q), [(0, 30), (30, 60), (90, 60), (150, 90), (240, 90)]);
+    assert_eq!((q.clip(text_id).unwrap().start, q.clip(id[0]).unwrap().len), (120, 30));
+}
