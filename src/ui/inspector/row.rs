@@ -1,0 +1,425 @@
+use super::Sel;
+use crate::model::*;
+use crate::ui::widgets::{self, elide, icons, math};
+use crate::ui::{Editor, inspector_animation, theme};
+use eframe::egui::{self, Color32, Painter, Rect, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+
+pub const GAP: f32 = 4.0;
+/// a longer slider only makes the way longer
+const SLIDER: f32 = 160.0;
+/// room for the key, and for the way to the ones next to it
+const KEY: f32 = 18.0;
+const KEYS: f32 = 60.0;
+
+/// One value on one line: name, slider, number, key. The columns are the same everywhere, so all groups line up.
+pub struct Row {
+    pub ui: Ui,
+    pub name: Response,
+    pub control: Rect,
+    pub value: Rect,
+    /// keyframe buttons, or the colour that belongs to the row
+    pub keys: Rect,
+}
+
+/// how a number is shown and how far it goes
+pub struct Num {
+    pub min: f64,
+    pub max: f64,
+    /// ends of the slider, typed numbers go up to `min` and `max`
+    pub slide: (f64, f64),
+    pub log: bool,
+    /// change per pixel when dragging the number itself
+    pub step: f64,
+    pub decimals: usize,
+    pub unit: &'static str,
+}
+
+/// the place of one line of a group
+pub fn line(ui: &mut Ui, high: f32) -> Rect {
+    ui.allocate_exact_size(vec2(ui.available_width().max(200.0), high), Sense::hover()).0
+}
+
+/// takes `w` and a gap off the left of `rect`
+pub fn take(rect: &mut Rect, w: f32) -> Rect {
+    let part = rect.with_max_x(rect.left() + w);
+    rect.min.x += w + GAP;
+    part
+}
+
+/// A heading over what belongs together. "Reset" shows once something there was changed, and a double click on
+/// the heading does it too. True when it should go back.
+pub fn group(ui: &mut Ui, name: &str, changed: bool) -> bool {
+    ui.add_space(12.0);
+    let rect = line(ui, 22.0);
+    let r = ui.interact(rect, ui.scope_id().with(("group", name)), Sense::CLICK);
+    elide(ui.painter(), rect.left_center(), rect.width() - 50.0, name, theme::strong(theme::BODY.size), theme::TEXT);
+    if !changed {
+        return false;
+    }
+    let word = rect.with_min_x(rect.right() - 44.0);
+    let reset = ui.interact(word, r.id.with("reset"), Sense::click());
+    reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Reset {name}")));
+    let color = if reset.hovered() || reset.has_focus() { theme::TEXT } else { theme::DIM };
+    ui.painter().text(word.right_center(), egui::Align2::RIGHT_CENTER, "Reset", theme::SMALL, color);
+    reset.clicked() || r.double_clicked()
+}
+
+/// A number that can be dragged (Shift finer, Ctrl coarser) or typed, also as a sum.
+/// Returns what the user made of it.
+pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n: &Num) -> Option<f64> {
+    // The project may round what is typed, to whole frames for example. The field must not
+    // jump to the rounded number while the user is still typing.
+    let id = ui.scope_id().with(("typed", prefix, rect.left() as i32));
+    let typed: Option<f64> = ui.data(|d| d.get_temp(id));
+    let mut x = typed.unwrap_or(v);
+    let step = n.step * if ui.input(|i| i.modifiers.command) { 10.0 } else { 1.0 };
+    let mut d = egui::DragValue::new(&mut x).range(n.min..=n.max).clamp_existing_to_range(false).speed(step);
+    let sound = n.unit == " dB";
+    // a volume can also be typed in percent
+    d = d.max_decimals(n.decimals).clip_text(true).custom_parser(move |s| match s.trim().strip_suffix('%') {
+        Some(s) if sound => math(s).map(|v| (v / 100.0).max(1e-9).log10() * 20.0),
+        _ => math(s),
+    });
+    if mixed {
+        d = d.custom_formatter(|_, _| "mixed".into());
+    } else {
+        d = d.prefix(prefix).suffix(n.unit);
+        if sound && v <= n.min {
+            d = d.custom_formatter(|_, _| "-inf".into());
+        }
+    }
+    // the number of a field is found by its place, not by how many came before
+    let r = ui
+        .push_id((prefix, rect.left() as i32), |ui| {
+            ui.spacing_mut().interact_size.x = 20.0;
+            ui.spacing_mut().button_padding.x = 4.0;
+            ui.put(rect, d)
+        })
+        .inner;
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, x));
+    } else if typed.is_some() {
+        ui.data_mut(|d| d.remove_temp::<f64>(id));
+    }
+    r.changed().then_some(x)
+}
+
+impl Row {
+    pub fn new(ui: &mut Ui, name: &str) -> Row {
+        let rect = line(ui, theme::ROW);
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name));
+        ui.spacing_mut().interact_size.x = 20.0;
+        ui.spacing_mut().button_padding.x = 5.0;
+        // widths of name, number and keyframe buttons, the slider gets the rest
+        let (label, value, keys) = if rect.width() < 300.0 { (62.0, 54.0, KEY) } else { (72.0, 60.0, KEYS) };
+        let mut rest = rect;
+        let label = take(&mut rest, label);
+        let control = take(&mut rest, (rest.width() - value - keys - 2.0 * GAP).min(SLIDER));
+        let value = take(&mut rest, value);
+        let keys = take(&mut rest, keys);
+        // clickable, but Tab goes from field to field
+        let area = ui.interact(label, ui.scope_id().with("name"), Sense::CLICK);
+        elide(ui.painter(), label.left_center(), label.width(), name, theme::BODY, theme::DIM);
+        Row { ui, name: area, control, value, keys }
+    }
+
+    /// slider and number together
+    pub fn wide(&self) -> Rect {
+        self.control.union(self.value)
+    }
+    /// everything right of the name
+    pub fn all(&self) -> Rect {
+        self.control.union(self.keys)
+    }
+
+    pub fn slider(&mut self, v: (f64, bool), n: &Num) -> Option<f64> {
+        let moved = slider(&mut self.ui, self.control, v.0, n);
+        number(&mut self.ui, self.value, "", v, n).or(moved)
+    }
+
+    pub fn color(&mut self, rect: Rect, c: [u8; 4]) -> Option<[u8; 4]> {
+        color(&mut self.ui, rect, c)
+    }
+
+    /// a field that opens a list
+    pub fn opener(&mut self, rect: Rect, text: &str) -> Response {
+        let r = self.ui.put(rect, egui::Button::new(""));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, text));
+        icons::paint(self.ui.painter(), rect.right_center() - vec2(12.0, 0.0), icons::CARET_DOWN, 12.0, theme::DIM, false);
+        r
+    }
+
+    pub fn text(&mut self, rect: Rect, text: &str) {
+        elide(self.ui.painter(), rect.left_center(), rect.width(), text, theme::BODY, theme::TEXT);
+    }
+
+    /// a small drawn button, `hint` says what it does
+    pub fn icon(&mut self, rect: Rect, hint: &str, draw: impl FnOnce(&Painter, Rect, Color32)) -> Response {
+        icon(&self.ui, rect, hint, draw)
+    }
+}
+
+/// the slider alone, with a mark in the middle when it goes both ways
+pub fn slider(ui: &mut Ui, rect: Rect, v: f64, n: &Num) -> Option<f64> {
+    let mut x = v;
+    let both = n.slide.0 < 0.0 && n.slide.0 == -n.slide.1;
+    if both {
+        ui.painter().vline(rect.center().x, rect.center().y - 6.0..=rect.center().y + 6.0, Stroke::new(1.0, theme::DIM));
+    }
+    let s = egui::Slider::new(&mut x, n.slide.0..=n.slide.1)
+        .logarithmic(n.log)
+        .clamping(egui::SliderClamping::Never)
+        .show_value(false)
+        .max_decimals(n.decimals)
+        .trailing_fill(!both);
+    let moved = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+        ui.spacing_mut().slider_width = rect.width();
+        widgets::slider(ui, s).changed()
+    });
+    // the middle holds on a little
+    let x = if both && x.abs() < n.slide.1 * 0.04 && !ui.input(|i| i.modifiers.shift) { 0.0 } else { x };
+    moved.inner.then_some(x.clamp(n.min, n.max))
+}
+
+pub fn color(ui: &mut Ui, rect: Rect, c: [u8; 4]) -> Option<[u8; 4]> {
+    let mut c = c;
+    let area = UiBuilder::new().max_rect(rect).id_salt(("color", rect.left() as i32));
+    let r = ui.scope_builder(area, |ui| {
+        ui.spacing_mut().interact_size = rect.size();
+        ui.color_edit_button_srgba_unmultiplied(&mut c)
+    });
+    r.inner.changed().then_some(c)
+}
+
+pub fn icon(ui: &Ui, rect: Rect, hint: &str, draw: impl FnOnce(&Painter, Rect, Color32)) -> Response {
+    let r = ui.interact(rect, ui.scope_id().with(hint), Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    draw(ui.painter(), rect, if r.hovered() || r.has_focus() { theme::TEXT } else { theme::DIM });
+    r.on_hover_text(hint)
+}
+
+/// for `icon`
+pub fn sign(icon: &str) -> impl FnOnce(&Painter, Rect, Color32) {
+    move |paint, rect, color| icons::paint(paint, rect.center(), icon, 14.0, color, false)
+}
+
+/// A row for a number without keyframes. A double click on the name gives back `default`.
+pub fn plain(ui: &mut Ui, name: &str, v: (f64, bool), n: &Num, default: f64) -> Option<f64> {
+    let mut row = Row::new(ui, name);
+    let new = row.slider(v, n);
+    let reset = row.name.on_hover_text("Double click to reset").double_clicked();
+    if reset { Some(default) } else { new }.filter(|x| *x != v.0 || v.1)
+}
+
+pub fn seconds((frames, mixed): (i64, bool), fps: Fps) -> (f64, bool) {
+    (fps.secs(frames), mixed)
+}
+
+pub fn num(p: Param) -> Num {
+    let i = p.info();
+    let show = i.show as f64;
+    let (min, max) = (i.min as f64 * show, i.max as f64 * show);
+    let slide = match p {
+        Param::Scale => (10.0, 1000.0),
+        Param::Rotation => (-180.0, 180.0),
+        _ => (min, max),
+    };
+    Num { min, max, slide, log: p == Param::Scale, step: 0.5, decimals: 1, unit: i.unit }
+}
+
+/// playhead counted from the start of the clip, its closest frame when the playhead is somewhere else
+pub fn inside(c: &Clip, head: i64) -> i64 {
+    (head - c.start).clamp(0, c.len - 1)
+}
+
+/// what a parameter is at the playhead, in the numbers shown on screen
+pub fn now(ed: &Editor, sel: &Sel, p: Param) -> (f64, bool) {
+    let head = ed.head();
+    let (v, mixed) = sel.same(|c| c.get(p, inside(c, head) as f64));
+    // f32 noise like 56.000004 has no place in a number field
+    ((v as f64 * p.info().show as f64 * 1e3).round() / 1e3, mixed)
+}
+
+/// give every selected clip this value at the playhead
+pub fn set(ed: &mut Editor, sel: &Sel, p: Param, v: f32) {
+    let head = ed.head();
+    sel.change(ed, |c| {
+        let t = inside(c, head);
+        c.anim(p).set(t, v);
+    });
+}
+
+/// is one of these not as a new clip has it
+pub fn changed(sel: &Sel, params: &[Param]) -> bool {
+    sel.clips().any(|c| params.iter().any(|p| c.params.get(p).is_some_and(|a| !a.keys.is_empty() || a.v != p.info().default)))
+}
+
+pub fn reset(ed: &mut Editor, sel: &Sel, params: &[Param]) {
+    sel.change(ed, |c| c.params.retain(|p, _| !params.contains(p)));
+}
+
+/// a number of a parameter that shares its line with others
+pub fn cell(ed: &mut Editor, ui: &mut Ui, rect: Rect, sel: &Sel, prefix: &str, p: Param) {
+    if let Some(v) = number(ui, rect, prefix, now(ed, sel, p), &num(p)) {
+        set(ed, sel, p, (v / p.info().show as f64) as f32);
+    }
+}
+
+/// one parameter with everything it needs: slider, number and keys
+pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, p: Param) {
+    let mut row = Row::new(ui, name);
+    let show = p.info().show as f64;
+    if let Some(v) = row.slider(now(ed, sel, p), &num(p)) {
+        set(ed, sel, p, (v / show) as f32);
+    }
+    let rect = row.keys;
+    let all = row.name.rect.union(rect);
+    if row.name.on_hover_text("Double click to reset").double_clicked() {
+        reset(ed, sel, &[p]);
+    }
+    keys(ed, ui, rect, all, sel, &[p]);
+}
+
+/// Jump to the key before, add or remove one here, jump to the next, shape of the way out of this one. Only the key
+/// itself where there is no room, the rest is in its menu then. Nothing of it shows before the mouse is on `line`,
+/// unless the value has keys.
+pub fn keys(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, params: &[Param]) {
+    let head = ed.head();
+    let anims = |c: &Clip| -> Vec<Anim> { params.iter().filter_map(|p| c.params.get(p)).cloned().collect() };
+    let mut frames: Vec<i64> = vec![];
+    let (mut here, mut all, mut ease) = (0, true, None);
+    for c in sel.clips() {
+        let a = anims(c);
+        frames.extend(a.iter().flat_map(|a| &a.keys).filter(|k| (0..c.len).contains(&k.t)).map(|k| c.start + k.t));
+        if (c.start..c.end()).contains(&head) {
+            here += 1;
+            let key = |a: &Anim| a.keys.iter().find(|k| k.t == head - c.start).map(|k| k.ease);
+            // X can be animated while Y stands still
+            let mut moving = a.iter().filter(|a| !a.keys.is_empty()).peekable();
+            all &= moving.peek().is_some() && moving.all(|a| key(a).is_some());
+            ease = ease.or(a.iter().find_map(key));
+        }
+    }
+    let on = here > 0 && all;
+    let animated = !frames.is_empty();
+    if !animated && !ui.rect_contains_pointer(line) {
+        return;
+    }
+    let (before, after) = (frames.iter().filter(|t| **t < head).max().copied(), frames.iter().filter(|t| **t > head).min().copied());
+    let roomy = rect.width() >= KEYS;
+    let w = if roomy { rect.width() / 4.0 } else { rect.width() };
+    let cell = |i: f32| Rect::from_min_size(rect.min + vec2(i * w, 0.0), vec2(w, rect.height()));
+    let area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("keys", params[0])));
+    let open = area.scope_id().with("easing");
+    let mut easing = area.data(|d| d.get_temp(open).unwrap_or(false));
+
+    let hint = match () {
+        _ if here == 0 => "Move the playhead onto the clip to add a key",
+        _ if on => "Remove this key",
+        _ => "Add a key: the value changes over time from here",
+    };
+    let diamond = icon(&area, cell(if roomy { 1.0 } else { 0.0 }), hint, |paint, r, color| {
+        let color = match () {
+            _ if animated => theme::KEY,
+            _ if here == 0 => theme::ON,
+            _ => color,
+        };
+        icons::paint(paint, r.center(), icons::DIAMOND, 14.0, color, on);
+    });
+    let under = |c: &Clip| (c.start..c.end()).contains(&head);
+    if diamond.clicked() && here > 0 {
+        sel.change(ed, |c| {
+            if !under(c) {
+                return;
+            }
+            let t = head - c.start;
+            for &p in params {
+                let v = c.get(p, t as f64);
+                if on { unkey(c.anim(p), t) } else { c.anim(p).key(t, v) }
+            }
+        });
+    }
+    let mut go = None;
+    if roomy {
+        if before.is_some() && icon(&area, cell(0.0), "Previous key", sign(icons::CARET_LEFT)).clicked() {
+            go = before;
+        }
+        if after.is_some() && icon(&area, cell(2.0), "Next key", sign(icons::CARET_RIGHT)).clicked() {
+            go = after;
+        }
+        if let Some(ease) = ease.filter(|_| on) {
+            easing ^= icon(&area, cell(3.0), "How it moves to the next key", |paint, r, color| curve(paint, r, ease, color)).clicked();
+        }
+    }
+    diamond.context_menu(|ui| {
+        for (name, to) in [("Previous key", before), ("Next key", after)] {
+            if ui.add_enabled(to.is_some(), egui::Button::new(name)).clicked() {
+                go = to;
+            }
+        }
+        if ui.add_enabled(on, egui::Button::new("How it moves to the next key")).clicked() {
+            easing = !easing;
+        }
+        if ui.add_enabled(animated, egui::Button::new("Remove all keys")).clicked() {
+            sel.change(ed, |c| {
+                let t = inside(c, head);
+                for a in c.params.iter_mut().filter(|(p, _)| params.contains(p)).map(|(_, a)| a) {
+                    (a.v, a.keys) = (a.at(t as f64), vec![]);
+                }
+            });
+        }
+    });
+    if let Some(t) = go {
+        ed.seek(t);
+    }
+    ui.data_mut(|d| d.insert_temp(open, easing));
+    let Some(old) = ease.filter(|_| on && easing) else { return };
+    let mut now = old;
+    ui.horizontal(|ui| {
+        ui.add_space(line.width().min(72.0) + GAP);
+        inspector_animation::ease_button(ui, &mut now);
+    });
+    // not only when it says it is done, so dragging its numbers shows at once
+    if now != old {
+        sel.change(ed, |c| {
+            let t = head - c.start;
+            let anims = c.params.iter_mut().filter(|(p, _)| params.contains(p));
+            anims.flat_map(|(_, a)| &mut a.keys).filter(|k| k.t == t).for_each(|k| k.ease = now);
+        });
+    }
+}
+
+/// a small graph of the ease, drawn from the real thing
+fn curve(paint: &Painter, rect: Rect, ease: Ease, color: Color32) {
+    let r = Rect::from_center_size(rect.center(), vec2(9.0, 9.0));
+    let at = |i: i32| i as f32 / 24.0;
+    let points = (0..=24).map(|i| pos2(r.left() + at(i) * r.width(), r.bottom() - ease.at(at(i)) * r.height())).collect();
+    paint.line(points, Stroke::new(1.3, color));
+}
+
+/// the last key leaves its value behind
+fn unkey(a: &mut Anim, t: i64) {
+    if let Some(i) = a.keys.iter().position(|k| k.t == t) {
+        let k = a.keys.remove(i);
+        if a.keys.is_empty() {
+            a.v = k.v;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removing_the_last_key_keeps_its_value() {
+        let mut a = Anim { v: 1.0, ..Default::default() };
+        a.key(0, 0.2);
+        a.key(10, 0.7);
+        unkey(&mut a, 0);
+        unkey(&mut a, 5);
+        assert_eq!((a.keys.len(), a.at(0.0)), (1, 0.7));
+        unkey(&mut a, 10);
+        assert_eq!((a.keys.len(), a.at(3.0)), (0, 0.7));
+    }
+}

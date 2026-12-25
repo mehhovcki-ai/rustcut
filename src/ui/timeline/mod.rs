@@ -5,6 +5,9 @@ mod menu;
 mod overview;
 mod ruler;
 
+pub use clips::{thumbs, wave};
+pub use drag::Level;
+
 use crate::model::*;
 use crate::ui::transport::timecode;
 use crate::ui::widgets::{self, icon_button, icons, item, tip};
@@ -174,8 +177,8 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
     let left = [
         (Select, icons::CURSOR, 1, true, Some(!blade)),
         (Blade, icons::KNIFE, 2, true, Some(blade)),
-        (Undo, icons::ARROW_COUNTER_CLOCKWISE, 3, undo, None),
-        (Redo, icons::ARROW_CLOCKWISE, 8, redo, None),
+        (Undo, icons::ARROW_U_UP_LEFT, 3, undo, None),
+        (Redo, icons::ARROW_U_UP_RIGHT, 8, redo, None),
         (Split, icons::SQUARE_SPLIT_HORIZONTAL, 0, some, None),
         (TrimStart, icons::ALIGN_LEFT_SIMPLE, 9, some, None),
         (TrimEnd, icons::ALIGN_RIGHT_SIMPLE, 10, some, None),

@@ -49,6 +49,18 @@ pub fn icon_button(ui: &mut Ui, icon: &str, on: Option<bool>, name: &str) -> Res
     icon_at(ui, rect, id, icon, on, name)
 }
 
+/// a button that stays pressed, with a sign and a word
+pub fn toggle(ui: &Ui, rect: Rect, sign: &str, word: &str, on: bool) -> Response {
+    let r = ui.interact(rect, ui.scope_id().with(word), Sense::click());
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, word));
+    under(ui.painter(), rect, &r, on, theme::RAISED);
+    let text = ui.painter().layout_no_wrap(word.into(), theme::BODY, theme::TEXT);
+    let from = rect.center().x - (text.size().x + 22.0) / 2.0;
+    icons::paint(ui.painter(), pos2(from + 8.0, rect.center().y), sign, icons::SIZE, theme::TEXT, on);
+    ui.painter().galley(pos2(from + 22.0, rect.center().y - text.size().y / 2.0), text, theme::TEXT);
+    r
+}
+
 /// a button on top of a picture, with an icon or a word
 pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Response {
     let r = ui.interact(rect, id, Sense::click());

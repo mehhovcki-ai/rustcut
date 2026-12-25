@@ -1,7 +1,8 @@
 use crate::model::*;
-use crate::render::{Renderer, outline};
+use crate::render::{Renderer, Uniform, outline, place};
 use crate::ui::{Editor, theme};
-use eframe::egui::{Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use eframe::egui::epaint::Vertex;
+use eframe::egui::{Color32, CursorIcon, Mesh, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, vec2};
 use std::collections::BTreeSet;
 
 /// Where the canvas is on the screen. Everything here is counted in canvas pixels until it is painted.
@@ -10,6 +11,10 @@ pub struct View {
     pub canvas: Rect,
     /// screen points per canvas pixel
     pub k: f32,
+    /// the frame it shows
+    pub head: i64,
+    /// Clicks choose a clip. Not in the small picture of the details, which is only about the selected ones.
+    pub pick: bool,
 }
 
 impl View {
@@ -44,11 +49,12 @@ impl Seen {
 }
 
 /// all pictures and texts at `head`, bottom to top
-fn seen(r: &mut Renderer, p: &Project, head: i64) -> Vec<Seen> {
+fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
+    let head = v.head;
     let mut out = vec![];
-    for t in p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide) {
+    for t in p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !(t.hide && v.pick)) {
         let Some(c) = t.at(head).map(|i| &t.clips[i]) else { continue };
-        if p.media_of(c).is_none_or(|m| m.video) && c.get(Param::Opacity, (head - c.start) as f64) > 0.01 {
+        if p.media_of(c).is_none_or(|m| m.video) && (!v.pick || c.get(Param::Opacity, (head - c.start) as f64) > 0.01) {
             let natural = r.natural(p, c);
             let quad = outline(p, c, head, natural).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
             out.push(Seen { id: c.id, natural: natural.into(), lock: t.lock, quad });
@@ -183,12 +189,13 @@ fn sole<'a>(ed: &Editor, seen: &'a [Seen]) -> Option<&'a Seen> {
 
 /// Selecting and dragging in the picture. Returns true for a double click beside every clip.
 pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui: &Ui) -> bool {
-    let head = ed.head();
     let p = ed.p.clone();
-    let seen = seen(&mut ed.renderer, &p, head);
-    let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && s.has(v.find(at)));
+    let seen = seen(&mut ed.renderer, &p, v);
+    let mine = ed.selected();
+    let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick || mine.contains(&s.id)) && s.has(v.find(at)));
     let grab = |ed: &Editor, at: Pos2, alt: bool| {
         let s = sole(ed, &seen).filter(|_| ed.rate == 0.0)?;
+        let alt = alt || ed.cropping && v.pick;
         let h = Handles::new(s, v, r.rect).at(at, alt, s.has(v.find(at))).or_else(|| {
             let c = p.clip(s.id).filter(|_| !alt)?;
             let canvas = vec2(p.w as f32, p.h as f32);
@@ -214,7 +221,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             ed.play(0.0);
         }
         let from = v.find(at);
-        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head: ed.head(), snapped: [None; 2] });
+        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head: if v.pick { ed.head() } else { v.head }, snapped: [None; 2] });
     }
     if !r.dragged_by(PointerButton::Primary) {
         *drag = None;
@@ -224,7 +231,8 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     }
 
     let mut beside = false;
-    if r.clicked_by(PointerButton::Primary)
+    if v.pick
+        && r.clicked_by(PointerButton::Primary)
         && let Some(at) = r.interact_pointer_pos()
     {
         match top(at).map(|s| s.id) {
@@ -277,7 +285,7 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let at = if let Grab::Key(t) = d.grab { t } else { d.head - c.start };
     let t = at as f64;
     let sel = ed.selected();
-    let seen = seen(&mut ed.renderer, &base, d.head);
+    let seen = seen(&mut ed.renderer, &base, View { head: d.head, ..v });
     d.snapped = [None; 2];
     match d.grab {
         Grab::Move => {
@@ -315,23 +323,55 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
         let was = c.get(Param::Rotation, t);
         turn = ((was + turn) / 15.0).round() * 15.0 - was;
     }
-    let ids: Vec<Id> =
-        if d.grab == Grab::Move { seen.iter().filter(|s| !s.lock && sel.contains(&s.id)).map(|s| s.id).collect() } else { vec![d.id] };
+    let ids: Vec<Id> = match d.grab {
+        // from the details it is for everything selected, wherever that is on the timeline
+        _ if !v.pick => sel.into_iter().filter(|id| base.find(*id).is_some_and(|(t, _)| base.tracks[t].kind == TrackKind::Video)).collect(),
+        Grab::Move => seen.iter().filter(|s| !s.lock && sel.contains(&s.id)).map(|s| s.id).collect(),
+        _ => vec![d.id],
+    };
+    let mut new = dragged(c, t, d.grab, natural, canvas, d.from, to, turn);
+    if let (Grab::Crop(side), Some(shape)) = (d.grab, ed.crop_shape) {
+        let crop = SIDES.map(|p| new.iter().find(|n| n.0 == p).map_or(c.get(p, t), |n| n.1));
+        new = SIDES.into_iter().zip(shaped(crop, side, shape * natural.y / natural.x)).collect();
+    }
+    let was = c.clone();
     ed.redo_drag(|p| {
         for id in ids {
             let Some(c) = p.clip_mut(id) else { continue };
-            let t = if c.id == d.id { at } else { d.head - c.start };
-            for (param, value) in dragged(c, t as f64, d.grab, natural, canvas, d.from, to, turn) {
-                c.anim(param).set(t, value);
+            let at = if c.id == d.id { at } else { (d.head - c.start).clamp(0, c.len - 1) };
+            for &(param, value) in &new {
+                // the others go as far, or grow by as much
+                let (old, first) = (c.get(param, at as f64), was.get(param, t));
+                let value = if param == Param::Scale { old * value / first.max(1e-4) } else { old + value - first };
+                c.anim(param).set(at, value.clamp(param.info().min, param.info().max));
             }
         }
     });
 }
 
+/// Keeps the shape while one side of a crop is dragged: the sides across from it follow evenly. `ratio` is width by
+/// height of what is left, both counted as parts of the picture.
+pub(super) fn shaped([l, t, r, b]: [f32; 4], side: usize, ratio: f32) -> [f32; 4] {
+    let (w, h) = (1.0 - l - r, 1.0 - t - b);
+    if side % 2 == 0 {
+        // as wide as was asked for, unless that needs more height than there is
+        let (high, middle) = ((w / ratio).min(1.0), t + h / 2.0);
+        let top = (middle - high / 2.0).clamp(0.0, 1.0 - high);
+        let less = w - high * ratio;
+        let (l, r) = if side == 0 { (l + less, r) } else { (l, r + less) };
+        [l, top, r, 1.0 - high - top]
+    } else {
+        let (wide, middle) = ((h * ratio).min(1.0), l + w / 2.0);
+        let left = (middle - wide / 2.0).clamp(0.0, 1.0 - wide);
+        let less = h - wide / ratio;
+        let (t, b) = if side == 1 { (t + less, b) } else { (t, b + less) };
+        [left, t, 1.0 - wide - left, b]
+    }
+}
+
 pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui, painter: &Painter) {
     let p = ed.p.clone();
-    let head = ed.head();
-    let seen = seen(&mut ed.renderer, &p, head);
+    let seen = seen(&mut ed.renderer, &p, v);
     let sel = ed.selected();
     let line = Stroke::new(1.5, theme::ACCENT);
     for s in seen.iter().filter(|s| sel.contains(&s.id)) {
@@ -359,8 +399,11 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     {
         path(c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
     }
-    let cropping = drag.as_ref().map_or(ui.input(|i| i.modifiers.alt), |d| matches!(d.grab, Grab::Crop(_)));
+    let alt = ed.cropping || ui.input(|i| i.modifiers.alt);
+    let cropping = v.pick && drag.as_ref().map_or(alt, |d| matches!(d.grab, Grab::Crop(_)));
     if cropping {
+        let c = p.clip(s.id).unwrap();
+        rest(ed, c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
         for side in 0..4 {
             let (a, b) = h.edge(side);
             let (m, d) = (a.lerp(b, 0.5), (b - a).normalized() * ((b - a).length() / 6.0).min(14.0));
@@ -374,6 +417,40 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     for c in h.corners {
         painter.rect(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, theme::TEXT, edge, StrokeKind::Middle);
     }
+}
+
+/// what the crop takes away, dark, so there is something to pull the edges back to
+fn rest(ed: &Editor, c: &Clip, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
+    let t = (v.head - c.start) as f64;
+    let u = place(c, t, &[], natural.into(), canvas.into());
+    let [l, t0, r, b] = u.crop;
+    for part in [[0.0, 0.0, 1.0, t0], [0.0, b, 1.0, 1.0], [0.0, t0, l, b], [r, t0, 1.0, b]] {
+        picture_part(ed, &ed.p, c, t, &u, part, v, painter, Color32::from_gray(70));
+    }
+}
+
+/// A part of the small pictures of a clip, put where the clip has it on the canvas.
+#[allow(clippy::too_many_arguments)]
+pub fn picture_part(ed: &Editor, p: &Project, c: &Clip, t: f64, u: &Uniform, [l, t0, r, b]: [f32; 4], v: View, painter: &Painter, tint: Color32) {
+    let Some(Some(strip)) = p.media_of(c).map(|m| ed.strips.get(&m.path).and_then(|s| s.as_ref())) else { return };
+    let k = if c.freeze { 0.0 } else if c.reverse { c.len as f64 - t } else { t };
+    quad(u, [l, t0, r, b], strip.tex.id(), strip.uv(c.src_in + k / p.fps.f64() * c.speed), (c.flip_h, c.flip_v), v, painter, tint);
+}
+
+/// a picture bent into the place a layer has on the canvas
+#[allow(clippy::too_many_arguments)]
+pub fn quad(u: &Uniform, [l, t, r, b]: [f32; 4], tex: TextureId, uv: Rect, flip: (bool, bool), v: View, painter: &Painter, tint: Color32) {
+    if r <= l || b <= t {
+        return;
+    }
+    let mut mesh = Mesh::with_texture(tex);
+    for [x, y] in [[l, t], [r, t], [r, b], [l, b]] {
+        let from = vec2(if flip.0 { 1.0 - x } else { x }, if flip.1 { 1.0 - y } else { y });
+        mesh.vertices.push(Vertex { pos: v.show(u.at(x, y).into()), uv: uv.min + from * uv.size(), color: tint });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
 }
 
 /// The way the clip goes: a dot for every frame, so close dots are slow, and a square for every keyframe.

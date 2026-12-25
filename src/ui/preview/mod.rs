@@ -1,4 +1,4 @@
-mod handles;
+pub mod handles;
 mod meter;
 #[cfg(test)]
 mod tests;
@@ -107,7 +107,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     let k = fit * screen.zoom;
     let most = ((size * k + area.size()) / 2.0 - Vec2::splat(40.0)).max(Vec2::ZERO);
     screen.pan = screen.pan.clamp(-most, most);
-    let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k };
+    let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k, head: ed.head(), pick: true };
 
     if handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);

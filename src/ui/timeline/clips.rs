@@ -5,7 +5,7 @@ use crate::model::*;
 use crate::ui::thumbs::Strip;
 use crate::ui::widgets::{elide, icons};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align2, Color32, CornerRadius, Mesh, Painter, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Mesh, Painter, Rangef, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::time::Duration;
 
 /// lanes and the clips that are on screen
@@ -75,12 +75,12 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             pics.max.y -= wave;
             body.min.y = pics.max.y;
             if let Some(Some(strip)) = media.map(|m| ed.strips.get(&m.path).and_then(|s| s.as_ref())) {
-                thumbs(l, paint, c, strip, pics, ed.p.fps);
+                thumbs(paint, c, strip, pics, l.rect.x_range(), l.scale, ed.p.fps);
             }
         }
         if let Some(m) = sound.filter(|_| body.height() > 4.0) {
             match ed.bank.get(m, c.sound, c.speed) {
-                Some(pcm) => wave(l, paint, c, &pcm, body, ed.p.fps),
+                Some(pcm) => wave(paint, c, &pcm, body, l.rect.x_range(), l.scale, ed.p.fps),
                 None if ed.bank.error(m, c.sound, c.speed).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
                 None => {}
             }
@@ -199,17 +199,18 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
     s
 }
 
-fn thumbs(l: &Lanes, paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, fps: Fps) {
+/// the pictures of a clip next to each other in `rect`, where it is `scale` points a frame wide
+pub fn thumbs(paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, seen: Rangef, scale: f32, fps: Fps) {
     let wide = rect.height() * strip.aspect;
     let mut mesh = Mesh::with_texture(strip.tex.id());
-    let mut i = ((l.rect.left() - rect.left()) / wide).floor().max(0.0);
-    let end = rect.right().min(l.rect.right());
+    let mut i = ((seen.min - rect.left()) / wide).floor().max(0.0);
+    let end = rect.right().min(seen.max);
     loop {
         let x = rect.left() + i * wide;
         if x >= end {
             break;
         }
-        let k = (i * wide / l.scale) as f64;
+        let k = (i * wide / scale) as f64;
         let k = if c.freeze {
             0.0
         } else if c.reverse {
@@ -227,17 +228,17 @@ fn thumbs(l: &Lanes, paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, fps: 
 }
 
 /// Loudness from the bottom up, one column per point.
-fn wave(l: &Lanes, paint: &Painter, c: &Clip, pcm: &Pcm, rect: Rect, fps: Fps) {
+pub fn wave(paint: &Painter, c: &Clip, pcm: &Pcm, rect: Rect, seen: Rangef, scale: f32, fps: Fps) {
     // the sound is decoded at the speed of the clip, so one second of it is one second on the timeline
     let per_frame = (SR / PEAK) as f64 / fps.f64();
     let first = c.src_in / c.speed * (SR / PEAK) as f64;
     let color = theme::TEXT.gamma_multiply(0.5);
     let mut mesh = Mesh::default();
-    let (from, to) = (rect.left().max(l.rect.left()), rect.right().min(l.rect.right()));
+    let (from, to) = (rect.left().max(seen.min), rect.right().min(seen.max));
     let mut x = from;
     while x < to {
-        let k = ((x - rect.left()) / l.scale) as f64;
-        let k2 = k + 1.0 / l.scale as f64;
+        let k = ((x - rect.left()) / scale) as f64;
+        let k2 = k + 1.0 / scale as f64;
         let (a, b) = if c.reverse { (c.len as f64 - k2, c.len as f64 - k) } else { (k, k2) };
         let a = (first + a * per_frame).max(0.0) as usize;
         let b = ((first + b * per_frame).max(0.0) as usize).clamp(a + 1, pcm.peaks.len().max(a + 1));

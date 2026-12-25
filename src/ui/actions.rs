@@ -223,6 +223,7 @@ impl Editor {
                 self.paste(end.unwrap_or(head));
             }
             Action::SelectAll => self.sel = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).map(|c| c.id).collect(),
+            Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {
                 self.sel.clear();
                 self.fullscreen = false;
