@@ -56,6 +56,18 @@ pub fn typed(e: &Event, now: Modifiers) -> Option<(Modifiers, Key)> {
         Event::Cut => (Modifiers::COMMAND, Key::X),
         Event::Paste(_) | Event::PasteImage(_) if now.shift => (now, Key::Insert),
         Event::Paste(_) | Event::PasteImage(_) => (Modifiers::COMMAND, Key::V),
+        Event::Key {
+            key:
+                Key::ShiftLeft
+                | Key::ShiftRight
+                | Key::ControlLeft
+                | Key::ControlRight
+                | Key::AltLeft
+                | Key::AltRight
+                | Key::SuperLeft
+                | Key::SuperRight,
+            ..
+        } => return None, // only half a shortcut
         Event::Key { key, pressed: true, modifiers, .. } => {
             let key = match key {
                 Key::Plus => Key::Equals,
@@ -120,6 +132,7 @@ mod tests {
         let name = |e: &Event, m| typed(e, m).map(|(m, k)| write(m, k)).unwrap();
         assert_eq!(name(&key(Key::OpenCurlyBracket, Modifiers::SHIFT), Modifiers::SHIFT), "Shift+OpenBracket");
         assert_eq!(name(&key(Key::Plus, Modifiers::CTRL), Modifiers::CTRL), "Ctrl+Equals");
+        assert!(typed(&key(Key::ControlLeft, Modifiers::CTRL), Modifiers::CTRL).is_none());
         // Shift+Delete arrives as a cut on Windows
         assert_eq!(name(&Event::Cut, Modifiers::SHIFT), "Shift+Delete");
         assert_eq!(name(&Event::Cut, Modifiers::CTRL), "Ctrl+X");

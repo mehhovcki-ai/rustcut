@@ -56,6 +56,11 @@ pub fn lost(dir: &Path) -> Vec<Lost> {
     let mut out = vec![];
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let file = e.path();
+        // locks of projects that nobody has open any more
+        let old = || e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() > 86400);
+        if file.extension().is_some_and(|x| x == "lock") && !file.with_extension("json").exists() && old() && lock(&file).is_some() {
+            let _ = std::fs::remove_file(&file);
+        }
         if file.extension().is_none_or(|x| x != "json") {
             continue;
         }

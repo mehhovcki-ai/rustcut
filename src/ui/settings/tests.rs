@@ -14,7 +14,7 @@ fn broken_files_keep_what_can_be_read() {
         "keys": {"Split": "S", "Fly": "F", "Play": "Ctrl+Foo", "Stop": "", "Loop": 3}, "tomorrow": [1]}"#;
     let (r, whole) = read(odd);
     assert!(!whole);
-    assert_eq!((r.undo_steps, r.ui_scale, r.autosave_secs, r.cache_gb), (200, 1.25, 5, 2000));
+    assert_eq!((r.undo_steps, r.ui_scale, r.autosave_secs, r.cache_gb), (200, 1.25, 1, 2000));
     assert_eq!(r.keys, [(Action::Split, "S".into()), (Action::Stop, String::new())].into());
     assert!(serde_json::to_string(&r).unwrap().contains("tomorrow"), "a newer rustcut wants it back");
 

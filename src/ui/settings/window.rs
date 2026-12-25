@@ -40,19 +40,22 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         let center = ctx.content_rect().center();
         let win = egui::Window::new("Settings").open(&mut open).collapsible(false).resizable(false);
         win.pivot(egui::Align2::CENTER_CENTER).default_pos(center).show(ctx, |ui| {
-            ui.set_width(700.0);
+            ui.set_width(720.0);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(120.0);
+                    ui.set_width(140.0);
+                    ui.add(TextEdit::singleline(&mut v.search).hint_text("Search").desired_width(132.0));
+                    ui.add_space(6.0);
                     for (s, name) in [
                         (Section::General, "General"),
                         (Section::Playback, "Playback"),
                         (Section::Storage, "Storage"),
                         (Section::Shortcuts, "Shortcuts"),
                     ] {
-                        let b = egui::Button::selectable(v.section == s, name).min_size(vec2(120.0, 28.0));
+                        let b = egui::Button::selectable(v.section == s && v.search.is_empty(), name).min_size(vec2(140.0, 28.0));
                         if ui.add(b).clicked() {
                             v.section = s;
+                            v.search.clear();
                         }
                     }
                 });
@@ -60,18 +63,27 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                 ui.vertical(|ui| {
                     ui.set_min_height(430.0);
                     ui.set_width(550.0);
+                    let words = v.search.trim().to_lowercase();
+                    if !words.is_empty() {
+                        // everything that fits, wherever it is
+                        general(ed, &words, ui);
+                        playback(ed, &words, ui);
+                        storage(ed, &v, &words, ui);
+                        shortcuts(ed, &mut v, &words, ui);
+                        return;
+                    }
                     match v.section {
-                        Section::General => general(ed, ui),
-                        Section::Playback => playback(ed, ui),
-                        Section::Storage => storage(ed, &v, ui),
-                        Section::Shortcuts => shortcuts(ed, &mut v, ui),
+                        Section::General => general(ed, "", ui),
+                        Section::Playback => playback(ed, "", ui),
+                        Section::Storage => storage(ed, &v, "", ui),
+                        Section::Shortcuts => shortcuts(ed, &mut v, "", ui),
                     }
                 });
             });
         });
         ed.show_settings = open;
     }
-    if !open || v.section != Section::Shortcuts {
+    if !open {
         v.recording = None;
         v.conflict = None;
     }
@@ -108,13 +120,17 @@ fn measure(v: &View, ctx: &egui::Context, max: Option<u64>) {
     });
 }
 
-fn row(ui: &mut Ui, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+/// One setting, left out when it does not fit the search
+fn row(ui: &mut Ui, words: &str, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    if !name.to_lowercase().contains(words) && !about.to_lowercase().contains(words) {
+        return;
+    }
     ui.horizontal(|ui| {
         ui.set_min_height(28.0);
         ui.vertical(|ui| {
             ui.set_width(370.0);
             ui.label(name);
-            ui.label(RichText::new(about).color(theme::DIM).small());
+            ui.label(RichText::new(about).color(theme::DIM));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
@@ -130,21 +146,21 @@ fn pick<T: PartialEq + Copy>(ui: &mut Ui, id: &str, value: &mut T, all: &[(T, &s
     });
 }
 
-fn general(ed: &mut Editor, ui: &mut Ui) {
+fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     let s = &mut ed.settings;
-    row(ui, "Size of texts and buttons", "Larger is easier to read, smaller leaves more room for the timeline", |ui| {
+    row(ui, words, "Size of texts and buttons", "Larger is easier to read, smaller leaves more room for the timeline", |ui| {
         let all = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
         let names = all.map(|x| format!("{:.0}%", x * 100.0));
         let all: Vec<(f32, &str)> = all.into_iter().zip(names.iter().map(|n| n.as_str())).collect();
         pick(ui, "scale", &mut s.ui_scale, &all);
     });
-    row(ui, "Save at the latest after", "Projects save themselves a moment after each change. During long changes, this often", |ui| {
-        ui.add(DragValue::new(&mut s.autosave_secs).range(5..=600).suffix(" s"));
+    row(ui, words, "Save at least every", "Projects save themselves right after a change. This counts while one goes on, like a long drag", |ui| {
+        ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
     });
-    row(ui, "Steps to undo", "More steps need more memory", |ui| {
+    row(ui, words, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });
-    row(ui, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
+    row(ui, words, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
         if ui.button("Show folder").clicked() {
             let dir = config_dir().join("backups");
             let _ = std::fs::create_dir_all(&dir);
@@ -153,46 +169,52 @@ fn general(ed: &mut Editor, ui: &mut Ui) {
     });
 }
 
-fn playback(ed: &mut Editor, ui: &mut Ui) {
+fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
     let s = &mut ed.settings;
-    row(ui, "Preview quality", "Lower plays more smoothly on a slow PC. The exported video is not affected", |ui| {
+    row(ui, words, "Preview quality", "Lower plays more smoothly on a slow PC. The exported video is not affected", |ui| {
         let all = [(360, "360p, fastest"), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "2160p, sharpest")];
         pick(ui, "preview", &mut s.preview_height, &all);
     });
-    row(ui, "Use the graphics card to read videos", "Faster. Switch it off when the picture flickers or shows wrong colours", |ui| {
+    row(ui, words, "Use the graphics card to read videos", "Faster. Switch it off when the picture flickers or shows wrong colours", |ui| {
         ui.checkbox(&mut s.hwaccel, "");
     });
 }
 
-fn storage(ed: &mut Editor, v: &View, ui: &mut Ui) {
-    ui.label(RichText::new("rustcut keeps the sound of your files ready to play. It makes it again when it is needed.").color(theme::DIM));
-    ui.add_space(8.0);
+fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
+    if words.is_empty() {
+        let about = "rustcut keeps the sound of your files ready to play. It makes it again when it is needed.";
+        ui.label(RichText::new(about).color(theme::DIM));
+        ui.add_space(8.0);
+    }
     let busy = v.busy.load(Ordering::Relaxed);
     let size = export::size_name(v.cache.load(Ordering::Relaxed));
-    row(ui, "Space used now", "Files of the open project are never deleted", |ui| {
+    row(ui, words, "Space used now", "Files of the open project are never deleted", |ui| {
         if ui.add_enabled(!busy, egui::Button::new("Clear")).clicked() {
             measure(v, &ed.ctx, Some(0));
         }
         ui.label(if busy { "counting".into() } else { size });
     });
-    row(ui, "Use at most", "What was not used for longest is deleted first", |ui| {
+    row(ui, words, "Use at most", "What was not used for longest is deleted first", |ui| {
         ui.add(DragValue::new(&mut ed.settings.cache_gb).range(1..=2000).suffix(" GB"));
     });
-    row(ui, "Folder", &cache_dir().display().to_string(), |ui| {
+    row(ui, words, "Folder", &cache_dir().display().to_string(), |ui| {
         if ui.button("Show folder").clicked() {
             export::open_with_system(&cache_dir());
         }
     });
 }
 
-fn shortcuts(ed: &mut Editor, v: &mut View, ui: &mut Ui) {
+fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
     let keys = &mut ed.settings.keys;
-    ui.horizontal(|ui| {
-        ui.add(TextEdit::singleline(&mut v.search).hint_text("Search an action or a key").desired_width(220.0));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    let fits = |a: Action, keys: &std::collections::BTreeMap<Action, String>| {
+        a.info().0.to_lowercase().contains(words) || keys::pretty(keys::bound(keys, a)).to_lowercase().contains(words)
+    };
+    if words.is_empty() {
+        ui.horizontal(|ui| {
+            ui.label("Same keys as in");
             let all = presets::all();
             let now = all.iter().find(|p| p.1 == *keys).map_or("My own", |p| p.0);
-            egui::ComboBox::from_id_salt("preset").selected_text(now).width(110.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("preset").selected_text(now).width(130.0).show_ui(ui, |ui| {
                 for (name, map) in &all {
                     if ui.selectable_label(now == *name, *name).clicked() {
                         *keys = map.clone();
@@ -200,9 +222,19 @@ fn shortcuts(ed: &mut Editor, v: &mut View, ui: &mut Ui) {
                     }
                 }
             });
-            ui.label("Same keys as in");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(12.0);
+                if ui.add_enabled(!keys.is_empty(), egui::Button::new("Reset all")).clicked() {
+                    keys.clear();
+                    v.conflict = None;
+                }
+            });
         });
-    });
+    } else if !Action::ALL.iter().any(|&a| fits(a, keys)) {
+        return;
+    } else {
+        ui.label(RichText::new("Shortcuts").color(theme::DIM));
+    }
     ui.add_space(4.0);
 
     if let Some(a) = v.recording {
@@ -226,17 +258,17 @@ fn shortcuts(ed: &mut Editor, v: &mut View, ui: &mut Ui) {
         }
     }
 
-    let words = v.search.to_lowercase();
-    egui::ScrollArea::vertical().max_height(370.0).auto_shrink(false).show(ui, |ui| {
-        let mut any = false;
+    egui::ScrollArea::vertical().max_height(390.0).auto_shrink(false).show(ui, |ui| {
         for &a in Action::ALL {
             let key = keys::bound(keys, a).to_string();
             let shown = keys::pretty(&key);
-            if !a.info().0.to_lowercase().contains(&words) && !shown.to_lowercase().contains(&words) {
+            if !fits(a, keys) {
                 continue;
             }
-            any = true;
+            let line = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 26.0));
+            let near = ui.rect_contains_pointer(line);
             ui.horizontal(|ui| {
+                ui.set_min_height(26.0);
                 ui.label(a.info().0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(12.0);
@@ -254,7 +286,7 @@ fn shortcuts(ed: &mut Editor, v: &mut View, ui: &mut Ui) {
                         }
                     });
                     ui.scope(|ui| {
-                        if key.is_empty() {
+                        if key.is_empty() || !near {
                             ui.set_invisible();
                         }
                         if ui.add(egui::Button::new("Remove").small()).on_hover_text("Leave this action without a key").clicked() {
@@ -294,15 +326,6 @@ fn shortcuts(ed: &mut Editor, v: &mut View, ui: &mut Ui) {
                     });
                 });
             }
-        }
-        if !any {
-            ui.label(RichText::new("Nothing found").color(theme::DIM));
-        }
-    });
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        if ui.add_enabled(!keys.is_empty(), egui::Button::new("Reset all")).clicked() {
-            keys.clear();
-            v.conflict = None;
         }
     });
 }

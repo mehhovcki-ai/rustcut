@@ -192,7 +192,12 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.add_space(6.0);
     let more = egui::CollapsingHeader::new("More").id_salt("export more").default_open(false);
     more.show(ui, |ui| {
-        egui::Grid::new("export more").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| expert(ed, st, &p, known.as_deref(), ui));
+        // the button below has to stay on screen in a small window
+        let room = (ui.ctx().content_rect().height() - 390.0).max(120.0);
+        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| {
+            let grid = egui::Grid::new("export more").num_columns(2).spacing(vec2(12.0, 8.0));
+            grid.show(ui, |ui| expert(ed, st, &p, known.as_deref(), ui));
+        });
     });
     ui.separator();
 
@@ -271,12 +276,12 @@ fn begin(ed: &mut Editor, st: &mut State, p: &Arc<Project>, set: export::Setting
 
 fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     ui.label("Name");
-    ui.add(TextEdit::singleline(&mut st.name).desired_width(290.0));
+    ui.add(TextEdit::singleline(&mut st.name).desired_width(320.0));
     ui.end_row();
 
     ui.label("Folder");
     ui.horizontal(|ui| {
-        ui.add(TextEdit::singleline(&mut st.folder).desired_width(215.0));
+        ui.add(TextEdit::singleline(&mut st.folder).desired_width(245.0));
         if ui.button("Change").clicked() {
             let format = ed.settings.export.format;
             let at = target(st, format);
@@ -303,7 +308,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
             Size::Exact(..) => format!("Own size, {w} x {h}"),
         }
     };
-    ComboBox::from_id_salt("size").selected_text(name(c.size)).width(290.0).show_ui(ui, |ui| {
+    ComboBox::from_id_salt("size").selected_text(name(c.size)).width(320.0).show_ui(ui, |ui| {
         for s in [Size::Project, Size::Short(720), Size::Short(1080), Size::Short(1440), Size::Short(2160)] {
             ui.selectable_value(&mut c.size, s, name(s));
         }
@@ -318,7 +323,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
         None => format!("Same as project, {}", fps_name(p.fps)),
         Some(f) => format!("{} pictures per second", fps_name(f)),
     };
-    ComboBox::from_id_salt("fps").selected_text(name(c.fps)).width(290.0).show_ui(ui, |ui| {
+    ComboBox::from_id_salt("fps").selected_text(name(c.fps)).width(320.0).show_ui(ui, |ui| {
         ui.selectable_value(&mut c.fps, None, name(None));
         for f in [24.0, 25.0, 30.0, 50.0, 60.0].map(exact_fps) {
             ui.selectable_value(&mut c.fps, Some(f), name(Some(f)));
@@ -338,8 +343,8 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
             (BEST, "Best", "Hard to tell from the original, large file"),
         ] {
             let on = !c.by_rate && c.quality == q;
-            let b = egui::Button::selectable(on, name).min_size(vec2(94.0, 28.0));
-            if ui.add(b.fill(if on { theme::LINE } else { theme::RAISED })).on_hover_text(hint).clicked() {
+            let b = egui::Button::selectable(on, name).min_size(vec2(104.0, 28.0));
+            if ui.add(b.fill(if on { ui.visuals().selection.bg_fill } else { theme::RAISED })).on_hover_text(hint).clicked() {
                 (c.quality, c.by_rate) = (q, false);
             }
         }
@@ -381,7 +386,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
 
     ui.label("Format");
     let name = Format::ALL.iter().find(|f| f.0 == c.format).unwrap().1;
-    ComboBox::from_id_salt("format").selected_text(name).width(290.0).show_ui(ui, |ui| {
+    ComboBox::from_id_salt("format").selected_text(name).width(320.0).show_ui(ui, |ui| {
         for (f, name, _) in Format::ALL {
             ui.selectable_value(&mut c.format, f, name);
         }
@@ -458,13 +463,14 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         if known.is_some_and(|k| !k.contains(&c.encoder.as_str())) {
             c.encoder.clear();
         }
-        let auto = first.map_or("Automatic".into(), |e| format!("Automatic: {}", encoder_name(e)));
-        let text = if c.encoder.is_empty() { auto.clone() } else { encoder_name(&c.encoder).into() };
+        let full = |e: &str| format!("{} ({e})", encoder_name(e));
+        let auto = first.map_or("Automatic".into(), |e| format!("Automatic: {}", full(e)));
+        let text = if c.encoder.is_empty() { auto.clone() } else { full(&c.encoder) };
         ui.horizontal(|ui| {
-            ComboBox::from_id_salt("encoder").selected_text(text).width(290.0).show_ui(ui, |ui| {
+            ComboBox::from_id_salt("encoder").selected_text(text).width(320.0).show_ui(ui, |ui| {
                 ui.selectable_value(&mut c.encoder, String::new(), auto);
                 for e in known.unwrap_or_default() {
-                    ui.selectable_value(&mut c.encoder, e.to_string(), encoder_name(e)).on_hover_text(*e);
+                    ui.selectable_value(&mut c.encoder, e.to_string(), full(e));
                 }
             });
             if known.is_none() {
@@ -491,6 +497,8 @@ fn picture(ed: &Editor, shot: &mut Shot, p: &Arc<Project>, head: i64, ui: &mut U
         (shot.renderer, shot.job) = (Some(r), None);
         shot.tex = img.map(|i| ui.ctx().load_texture("export picture", i, Default::default()));
     }
+    // many videos start black
+    let head = if head == 0 { (p.fps.f64() as i64).min(p.duration() / 3) } else { head };
     let head = head.min(p.duration() - 1).max(0);
     let new = shot.of.as_ref().is_none_or(|(q, h)| !Arc::ptr_eq(q, p) || *h != head);
     let k = (300.0 / p.w as f32).min(220.0 / p.h as f32);

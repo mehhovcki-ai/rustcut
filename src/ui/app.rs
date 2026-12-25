@@ -108,6 +108,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     ui.add_space(3.0);
     ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
         let mut run = None;
         let item = |ed: &Editor, ui: &mut egui::Ui, a: Action, on: bool, run: &mut Option<Action>| {
             let (name, _) = a.info();

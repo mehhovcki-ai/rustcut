@@ -40,7 +40,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             keys: BTreeMap::new(),
-            autosave_secs: 20,
+            autosave_secs: 5,
             hwaccel: true,
             preview_height: 720,
             cache_gb: 20,
@@ -95,7 +95,7 @@ fn read(text: &str) -> (Settings, bool) {
         }
     }
     let mut s: Settings = serde_json::from_value(Value::Object(good)).unwrap_or_default();
-    s.autosave_secs = s.autosave_secs.clamp(5, 600);
+    s.autosave_secs = s.autosave_secs.clamp(1, 600);
     s.preview_height = s.preview_height.clamp(144, 4320);
     s.cache_gb = s.cache_gb.clamp(1, 2000);
     s.undo_steps = s.undo_steps.clamp(10, 10_000);

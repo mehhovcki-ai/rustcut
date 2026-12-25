@@ -44,7 +44,7 @@ pub fn encoder_name(encoder: &str) -> &str {
         "nvenc" => "NVIDIA graphics card",
         "amf" => "AMD graphics card",
         "qsv" => "Intel graphics",
-        "libx264" | "libx265" | "libsvtav1" => "Processor, slower",
+        "libx264" | "libx265" | "libsvtav1" => "Processor",
         other => other,
     }
 }

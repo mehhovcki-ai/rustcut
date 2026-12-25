@@ -513,7 +513,7 @@ pub fn clock(secs: f64) -> String {
 
 fn drafts(ed: &mut Editor, ctx: &egui::Context) {
     let (mut open, mut delete, mut later) = (None, None, false);
-    egui::Modal::new(egui::Id::unique("drafts")).show(ctx, |ui| {
+    let r = egui::Modal::new(egui::Id::unique("drafts")).show(ctx, |ui| {
         ui.set_width(460.0);
         ui.heading("Continue where you left off?");
         ui.label(RichText::new("rustcut did not close properly last time. This was kept:").color(theme::DIM));
@@ -544,6 +544,7 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
             later = ui.add(big("Decide later")).on_hover_text("Ask again the next time rustcut starts").clicked();
         });
     });
+    later |= ctx.input(|i| i.key_pressed(egui::Key::Escape)) && r.is_top_modal;
     if let Some(i) = open {
         let l = ed.files.lost.remove(i);
         ed.files.lost.clear(); // the others are offered again next time
