@@ -233,7 +233,7 @@ pub fn num(s: impl Into<Slot>) -> Num {
     };
     // what is usually small needs most of the slider for small numbers
     let small = matches!(s, Slot::Effect(..)) && i.min >= 0.0 && i.default > 0.0 && i.default * 8.0 < i.max;
-    let log = small || matches!(s, Slot::Clip(Param::Scale | Param::TextSize));
+    let log = small || matches!(s, Slot::Clip(Param::Scale | Param::TextSize)) || matches!(s, Slot::Sound(_, v) if v.scale == Scale::Log);
     let fine = matches!(s, Slot::Effect(..)) && max - min <= 100.0;
     let (step, decimals) = if fine { (((max - min) / 400.0).max(0.01), 2) } else { (0.5, 1) };
     Num { min, max, slide, log, step, decimals, unit: if s == Slot::Clip(Param::Pan) { SIDES } else { i.unit } }

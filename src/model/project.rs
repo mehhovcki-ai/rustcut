@@ -20,6 +20,11 @@ pub struct Project {
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub master: Master,
+    /// strips without clips: groups of tracks, and effects that several share
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buses: Vec<Track>,
+    #[serde(default)]
+    pub speakers: Speakers,
 }
 
 impl Default for Project {
@@ -37,6 +42,8 @@ impl Default for Project {
             media: vec![],
             tracks: vec![],
             master: Master::default(),
+            buses: vec![],
+            speakers: Speakers::default(),
         };
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Audio);
@@ -62,7 +69,9 @@ impl Project {
     }
 
     pub fn duration(&self) -> i64 {
-        self.tracks.iter().filter_map(|t| t.clips.last()).map(|c| c.end()).max().unwrap_or(0)
+        // echoes of a clip ring on after it
+        let end = |c: &Clip| c.end() + if self.sounds(c) { (c.tail() * self.fps.f64()).ceil() as i64 } else { 0 };
+        self.tracks.iter().flat_map(|t| t.clips.iter().rev().take(4)).map(end).max().unwrap_or(0)
     }
 
     pub fn find(&self, id: Id) -> Option<(usize, usize)> {
@@ -116,6 +125,10 @@ impl Project {
                     a.keys.dedup_by_key(|k| k.t);
                 }
             }
+        }
+        for a in self.tracks.iter_mut().chain(&mut self.buses).flat_map(|t| t.anims_mut()) {
+            a.keys.iter_mut().for_each(|k| k.t = f(k.t));
+            a.keys.dedup_by_key(|k| k.t);
         }
         self.markers.iter_mut().for_each(|m| m.t = f(m.t));
         self.range = self.range.map(|(a, b)| (f(a), f(b)));

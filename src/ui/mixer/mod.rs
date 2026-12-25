@@ -1,15 +1,25 @@
 //! A strip with fader, pan, meter and effects for every track that sounds, and one for the whole mix.
 mod effects;
+mod learning;
+mod live;
 mod loud;
 mod parts;
+mod pictures;
+mod settings;
+mod ways;
 
-use crate::audio::pan;
+pub use effects::for_clip;
+pub use settings::window;
+pub use ways::lines;
+
+use crate::audio::{Whose, pan};
 use crate::model::*;
 use crate::ui::widgets::{dropdown, empty, icon_at, icons};
 use crate::ui::workspace::move_mixer;
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Color32, Id, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Color32, Id, Pos2, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use parts::Needle;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 const STRIP: f32 = 96.0;
@@ -18,8 +28,28 @@ const GAP: f32 = 3.0;
 /// which settings window is open
 #[derive(Clone, Copy, PartialEq)]
 enum Open {
-    Effect(usize, usize),
+    Effect(Whose, usize),
     Duck(usize),
+}
+
+/// What outlives the panel: a clip has effects too, and they are set in the same window.
+#[derive(Default)]
+pub struct State {
+    open: Option<Open>,
+    /// where the window comes up
+    at: Pos2,
+    /// the band picked in the equaliser
+    band: usize,
+    /// what the open effect does right now
+    watched: Needle,
+    /// how strips treat moves while playing, by their number
+    modes: HashMap<usize, Record>,
+    pub live: Vec<live::Live>,
+    learning: Option<learning::Learning>,
+    /// effects that found nothing to listen to
+    gave_up: Vec<(Whose, usize)>,
+    /// the project in which nothing was left to learn
+    looked: Option<Arc<Project>>,
 }
 
 /// what is only on screen and belongs to no project
@@ -29,9 +59,6 @@ struct View {
     needles: Vec<Needle>,
     /// the sample the meters were read up to
     seen: i64,
-    open: Option<Open>,
-    /// the band picked in the equaliser
-    band: usize,
     loud: loud::Loud,
 }
 
@@ -51,7 +78,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     ui.allocate_rect(area, egui::Sense::hover());
     let master = area.with_min_x(area.right() - STRIP.max(area.width().min(700.0) * 0.18));
     let tracks = area.with_max_x(master.left() - 8.0);
-    let shown: Vec<usize> = (0..ed.p.tracks.len()).filter(|&t| audible(&ed.p, &ed.p.tracks[t])).collect();
+    let n = ed.p.tracks.len();
+    let shown: Vec<usize> = (0..n + ed.p.buses.len()).filter(|&t| t >= n || audible(&ed.p, &ed.p.tracks[t])).collect();
     let count = shown.len();
     let mut left = ui.new_child(place(tracks).id_salt("tracks"));
     left.style_mut().always_scroll_the_only_direction = true;
@@ -65,21 +93,27 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
                 let rect = ui.allocate_exact_size(vec2(STRIP, tracks.height()), egui::Sense::hover()).0;
                 if ui.is_rect_visible(rect) {
                     let mut ui = ui.new_child(place(rect).id_salt(t));
-                    track(ed, view, &mut ui, t);
+                    strip(ed, view, &mut ui, t);
                 }
+            }
+            if count > 0 {
+                let rect = ui.allocate_exact_size(vec2(30.0, tracks.height()), egui::Sense::hover()).0;
+                ways::more(ed, ui, rect.with_max_y(rect.top() + theme::BAR));
             }
         });
     });
     let mut right = ui.new_child(place(master).id_salt("master"));
     whole(ed, view, &mut right);
     // beside the strips or under the panel, not over what it changes
-    let used = tracks.left() + (STRIP + GAP) * count as f32 + 8.0;
-    effects::window(
-        ed,
-        view,
-        ui.ctx(),
-        if used + 380.0 < master.left() { pos2(used, area.top() + 4.0) } else { pos2(area.left(), area.bottom() + 12.0) },
-    );
+    let used = tracks.left() + (STRIP + GAP) * count as f32 + 38.0;
+    if !matches!(ed.mixer.open, Some(Open::Effect(Whose::Clip(_), _))) {
+        ed.mixer.at = match () {
+            _ if used + 380.0 < master.left() => pos2(used, area.top() + 4.0),
+            // a tall mixer has the player on its left
+            _ if area.height() > 300.0 && area.left() > 410.0 => pos2(area.left() - 402.0, area.top() + 4.0),
+            _ => pos2(area.left(), (area.top() - 470.0).max(50.0)),
+        };
+    }
 }
 
 /// a part of the panel with its contents under each other
@@ -114,35 +148,51 @@ fn split(r: Rect, n: usize) -> impl Iterator<Item = Rect> {
     (0..n).map(move |i| Rect::from_min_size(pos2(r.left() + (w + GAP) * i as f32, r.top()), vec2(w, r.height())))
 }
 
-fn track(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
+/// a track or a bus
+fn strip(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
     let mut rows = Rows::new(ui);
-    let heard = ed.p.hears(&ed.p.tracks[t]);
-    parts::title(ui, rows.top(18.0), &ed.p.tracks[t].name, if heard { theme::TEXT } else { theme::DIM });
-    if let Some(v) = parts::pan(ui, rows.top(theme::ROW), ed.p.tracks[t].pan) {
-        ed.edit().tracks[t].pan = v;
+    let p = ed.p.clone();
+    let Some(tr) = p.strip(t) else { return };
+    let small = rows.0.height() < 340.0;
+    let mut head = rows.top(18.0);
+    if small {
+        // faders are short enough there, so this goes next to the name
+        ways::button(ed, ui, head.with_min_x(head.right() - 24.0).expand2(vec2(0.0, 1.0)), t);
+        head.max.x -= 28.0;
+    }
+    parts::title(ui, head, &tr.name, if p.hears(tr) { theme::TEXT } else { theme::DIM });
+    let mut side = rows.top(theme::ROW);
+    if p.speakers.wide() {
+        ways::room_button(ed, ui, side.with_min_x(side.right() - 24.0), t);
+        side.max.x -= 26.0;
+    }
+    if let Some(v) = parts::pan(ui, side, ed.strip_value(t, Lane::Pan)) {
+        ed.set_strip(t, Lane::Pan, v);
     }
 
-    let rest = rows.0.height() - 2.0 * theme::ROW - 2.0 * GAP;
-    let small = rest < 170.0;
-    let mut keys = split(rows.top(theme::ROW), if small { 3 } else { 2 });
-    let tr = &ed.p.tracks[t];
-    let (mute, solo) = (tr.mute, tr.solo);
-    if parts::toggle(ui, keys.next().unwrap(), "M", mute, theme::MUTED, "Mute").clicked() {
-        ed.edit().tracks[t].mute = !mute;
+    let rest = rows.0.height() - 3.0 * theme::ROW - 3.0 * GAP;
+    let mut keys = split(rows.top(theme::ROW), if small { 4 } else { 3 });
+    if parts::toggle(ui, keys.next().unwrap(), "M", tr.mute, theme::MUTED, "Mute").clicked() {
+        ed.edit().strip_mut(t).unwrap().mute = !tr.mute;
     }
-    let r = parts::toggle(ui, keys.next().unwrap(), "S", solo, theme::KEY, "Solo: hear only this one. Ctrl+click: and none of the others");
-    if r.clicked() {
+    let hint = "Solo: hear only this one. Ctrl+click: and none of the others";
+    if parts::toggle(ui, keys.next().unwrap(), "S", tr.solo, theme::KEY, hint).clicked() {
         let only = ui.input(|i| i.modifiers.command);
-        for (i, tr) in ed.edit().tracks.iter_mut().enumerate() {
-            tr.solo = if i == t { !solo || only } else { tr.solo && !only };
+        let p = ed.edit();
+        for (i, tr) in p.tracks.iter_mut().chain(&mut p.buses).enumerate() {
+            tr.solo = if i == t { !tr.solo || only } else { tr.solo && !only };
         }
     }
+    ways::automation(ed, ui, keys.next().unwrap(), t);
     if let Some(key) = keys.next() {
-        effects::button(ed, view, ui, key, t);
+        effects::button(ed, ui, key, t);
     } else {
-        effects::list(ed, view, ui, rows.top((rest * 0.42).clamp(68.0, 230.0)), t);
+        ways::button(ed, ui, rows.top(theme::ROW), t);
+        effects::list(ed, ui, rows.top((rest * 0.42).clamp(68.0, 230.0)), Whose::Strip(t));
     }
-    fader(ui, rows, view.needles.get_mut(t + 1), ed.p.tracks[t].volume, &ed.p.tracks[t].name).map(|v| ed.edit().tracks[t].volume = v);
+    if let Some(v) = fader(ui, rows, view.needles.get_mut(t + 1), ed.strip_value(t, Lane::Volume), &tr.name) {
+        ed.set_strip(t, Lane::Volume, v);
+    }
 }
 
 /// fader, meter and the number under it, fills what is left of the strip
@@ -229,19 +279,16 @@ impl View {
         let from = if (now - self.seen).abs() < SR { self.seen } else { now };
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         self.seen = now;
-        self.needles.resize_with(ed.p.tracks.len() + 1, Needle::default);
+        self.needles.resize_with(ed.p.strips().count() + 1, Needle::default);
+        let speakers = ed.p.speakers.channels();
         let mut moving = false;
         for (lane, n) in self.needles.iter_mut().enumerate() {
             let r = if ed.rate != 0.0 { ed.player.meters().read(lane, from.min(now), from.max(now)) } else { Default::default() };
-            moving |= n.follow(r, dt);
+            moving |= n.follow(r, speakers, dt);
         }
         if moving {
             ctx.request_repaint();
         }
-        ed.player.meters().watch(match self.open {
-            Some(Open::Effect(t, i)) => Some((t, i)),
-            _ => None,
-        });
     }
 }
 

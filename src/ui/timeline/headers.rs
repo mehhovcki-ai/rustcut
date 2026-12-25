@@ -69,6 +69,10 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
                     }));
                 }
             }
+            ui.menu_button("Line under the track", |ui| {
+                ui.set_min_width(180.0);
+                crate::ui::mixer::lines(ed, ui, i);
+            });
             ui.separator();
             // the next track of the same kind, up on the screen is forwards for video and backwards for audio
             let same = p.of_kind(t.kind);

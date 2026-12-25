@@ -87,6 +87,18 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         }
     }
 
+    if !c.sound_effects.is_empty() && media.is_some() && !c.muted {
+        // its echo rings on, the next clip is drawn over that
+        let end = l.x(c.end() + (c.tail() * ed.p.fps.f64()) as i64);
+        if end > rect.right() + 1.0 {
+            let tail = vec![below.right_center(), pos2(end, below.bottom()), below.right_bottom()];
+            paint.add(Shape::convex_polygon(tail, theme::body(fill).gamma_multiply(0.8), Stroke::NONE));
+        }
+        if rect.width() > 60.0 && below.height() > 16.0 {
+            paint.text(below.right_bottom() - vec2(5.0, 3.0), Align2::RIGHT_BOTTOM, "fx", theme::SMALL, theme::TEXT);
+        }
+    }
+
     let line = c.params.get(&level(kind));
     if (selected || line.is_some())
         && let Some(on) = Level::new(kind, rect, l, c)

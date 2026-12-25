@@ -47,6 +47,17 @@ pub struct Value {
     pub unit: &'static str,
     /// stored value * show = value on screen
     pub show: f32,
+    pub scale: Scale,
+}
+
+/// how a slider or a line on screen is divided
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scale {
+    Even,
+    /// steps grow with the value, for frequencies and times
+    Log,
+    /// a gain, shown in dB like on a mixer
+    Fader,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,7 +101,7 @@ pub static MIX: Value = Value::share("mix", "Mix", 1.0);
 
 impl Value {
     const fn new(key: &'static str, name: &'static str, kind: ValueKind, min: f32, max: f32, default: f32) -> Value {
-        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0 }
+        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even }
     }
     pub const fn number(key: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> Value {
         Value::new(key, name, ValueKind::Number, min, max, default)

@@ -68,11 +68,12 @@ impl Project {
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let mut top = ids.iter().max().copied().unwrap_or(0);
         p.master.limit();
+        top = p.buses.iter().map(|b| b.id).fold(top, Id::max);
+        p.limit_buses();
         for t in &mut p.tracks {
             t.sort();
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
             t.height = t.height.clamp(24.0, 400.0);
-            t.limit_sound();
             top = top.max(t.id);
             for c in &mut t.clips {
                 top = top.max(c.id).max(c.group.unwrap_or(0));
@@ -84,6 +85,7 @@ impl Project {
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
                 c.motions().for_each(|m| m.tidy());
+                c.limit_sound();
                 // a clip needs far fewer, more would only be there to hang the graphics card
                 c.effects.truncate(64);
                 bad |= !(-FAR..FAR).contains(&c.done);
@@ -96,11 +98,7 @@ impl Project {
                     }
                     e.values.values_mut().for_each(|v| v.truncate(16));
                 }
-                for a in c.anims_mut() {
-                    a.keys.iter_mut().for_each(|k| k.ease.tidy());
-                    a.keys.sort_by_key(|k| k.t);
-                    a.keys.dedup_by_key(|k| k.t);
-                }
+                c.anims_mut().for_each(Anim::tidy);
             }
         }
         if bad {

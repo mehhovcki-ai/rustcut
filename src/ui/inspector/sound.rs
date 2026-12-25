@@ -1,9 +1,9 @@
 use super::row::{self, GAP, Num, Row, changed, group, inside, keys, line, number, take};
 use super::{Sel, strip, transition};
+use crate::audio::even_out;
 use crate::model::*;
-use crate::ui::Editor;
-use crate::ui::theme;
-use crate::ui::widgets::{dropdown, icon_at, icons};
+use crate::ui::widgets::{dropdown, fold, icon_at, icons};
+use crate::ui::{Editor, Msg, mixer, theme};
 use eframe::egui::{Align2, Ui, UiBuilder, vec2};
 
 const QUIET: f64 = -60.0;
@@ -25,6 +25,22 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     strip::sound(ed, ui, &sel);
     lengths(ed, ui, &sel);
     volume(ed, ui, &sel);
+
+    enhance(ed, ui, &sel);
+    let first = sel.ids.first().copied().unwrap_or(0);
+    if group(ui, "Sound effects", sel.clips().any(|c| !c.sound_effects.is_empty())) {
+        sel.change(ed, |c| c.sound_effects.clear());
+    }
+    let names = |c: &Clip| c.sound_effects.iter().map(|e| e.fx.name()).collect::<Vec<_>>();
+    if sel.same(names).1 {
+        ui.weak("These clips have different effects, this is the list of the first one.");
+        if ui.button("Give all of them these").clicked() {
+            let list = sel.clips().next().map(|c| c.sound_effects.clone()).unwrap_or_default();
+            sel.change(ed, |c| c.sound_effects = list.clone());
+        }
+    }
+    mixer::for_clip(ed, ui, first);
+    loudness(ed, ui, &sel);
 
     if group(ui, "Left and right", changed(&sel, &[Param::Pan]) || sel.clips().any(|c| c.side != Channel::Both)) {
         sel.change(ed, |c| {
@@ -81,6 +97,60 @@ fn volume(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::Volume]);
 }
 
+/// One switch and one slider for speech, the effect behind it is in the list too.
+fn enhance(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let amount = |c: &Clip| c.sound_effects.iter().find_map(|e| if let Fx::Enhance(x) = e.fx { Some((x.amount, e.off)) } else { None });
+    let (now, mixed) = sel.same(amount);
+    let on = now.is_some_and(|(_, off)| !off) && !mixed;
+    let mut row = Row::new(ui, "Enhance");
+    let mut rect = row.all();
+    let button = take(&mut rect, 126.0);
+    let r = crate::ui::widgets::toggle(&row.ui, button, icons::MAGIC_WAND, "Enhance voice", on);
+    if r.on_hover_text("One click: less noise and hum, clearer, even and loud enough").clicked() {
+        sel.change(ed, |c| match c.sound_effects.iter_mut().find(|e| matches!(e.fx, Fx::Enhance(_))) {
+            Some(e) => e.off = on,
+            None => _ = c.add_sound_effect(Effect::new(Fx::Enhance(Enhance::default()))),
+        });
+    }
+    if let (true, Some((v, _))) = (on, now) {
+        let n = Num { min: 0.0, max: 100.0, slide: (0.0, 100.0), log: false, step: 0.5, decimals: 0, unit: "%" };
+        let field = rect.with_min_x((rect.right() - 48.0).max(rect.left()));
+        let slide = rect.with_max_x(field.left() - GAP);
+        let shown = ((v * 100.0) as f64, false);
+        let slid = if slide.width() > 30.0 { row::slider(&mut row.ui, slide, shown.0, &n) } else { None };
+        if let Some(v) = number(&mut row.ui, field, "", shown, &n).or(slid) {
+            sel.change(ed, |c| {
+                for e in &mut c.sound_effects {
+                    if let Fx::Enhance(x) = &mut e.fx {
+                        x.amount = (v / 100.0) as f32;
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// clip gain, and several clips brought to the same loudness
+fn loudness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let n = Num { min: -GAIN as f64, max: GAIN as f64, slide: (-24.0, 24.0), log: false, step: 0.1, decimals: 1, unit: " dB" };
+    let (now, mixed) = sel.same(|c| c.gain);
+    if let Some(v) = row::plain(ui, "Gain", (now as f64, mixed), &n, 0.0) {
+        sel.change(ed, |c| c.gain = v as f32);
+    }
+    if sel.ids.len() < 2 {
+        return;
+    }
+    let row = Row::new(ui, "Same level");
+    let items = [
+        ("By loudness", "All of them sound equally loud, as the ear hears it", false),
+        ("By peak", "The loudest moment of each gets the same height", false),
+    ];
+    if let Some(i) = crate::ui::widgets::choice(&row.ui, row.all(), &items) {
+        let (p, bank, ids) = (ed.p.clone(), ed.bank.clone(), sel.ids.iter().copied().collect::<Vec<_>>());
+        ed.spawn(move || Msg::Gains(even_out(&p, &bank, &ids, i == 1, &Default::default())));
+    }
+}
+
 /// which part of the file's sound is heard: one of its tracks, one of its channels
 fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let p = ed.p.clone();
@@ -99,6 +169,9 @@ fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             sel.change(ed, |c| c.side = all[i].2);
         }
     }
+    if let Some(n) = sounds.get(now as usize).map(|s| s.channels as usize).filter(|n| !mixed && *n > 2) {
+        fold(ui, "Speakers", "route", |ui| route(ed, ui, sel, n));
+    }
     if sounds.len() > 1 {
         let mut row = Row::new(ui, "Track");
         let area = row.wide();
@@ -116,5 +189,43 @@ fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         if let Some(i) = pick {
             sel.change(ed, |c| c.sound = i);
         }
+    }
+}
+
+/// for every speaker of the project the channel of the file it plays
+fn route(ed: &mut Editor, ui: &mut Ui, sel: &Sel, channels: usize) {
+    let p = ed.p.clone();
+    let names = p.speakers.names();
+    let (mut now, _) = sel.same(|c| c.route.clone());
+    let plain = now.is_empty();
+    now.resize(names.len(), 0);
+    let mut new = None;
+    for (i, name) in names.iter().enumerate() {
+        let mut row = Row::new(ui, name);
+        let area = row.wide();
+        let text = |c: u8| if c == 0 { "Nothing".to_string() } else { format!("Channel {c}") };
+        let shown = if plain { "As in the file".into() } else { text(now[i]) };
+        row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+            dropdown(("route", i), area.width(), shown).show_ui(ui, |ui| {
+                for c in 0..=channels as u8 {
+                    if ui.selectable_label(!plain && now[i] == c, text(c)).clicked() {
+                        // the others keep what they had
+                        let mut all = if plain {
+                            (1..=names.len() as u8).map(|c| if c as usize <= channels { c } else { 0 }).collect()
+                        } else {
+                            now.clone()
+                        };
+                        all[i] = c;
+                        new = Some(all);
+                    }
+                }
+            })
+        });
+    }
+    if !plain && ui.button("As in the file").clicked() {
+        new = Some(vec![]);
+    }
+    if let Some(new) = new {
+        sel.change(ed, |c| c.route = new.clone());
     }
 }

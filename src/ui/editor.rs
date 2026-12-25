@@ -39,6 +39,8 @@ pub enum Msg {
     Replaced(Id, Result<Media, String>),
     Thumbs(PathBuf, Option<Thumbs>),
     Picked(Ask, Vec<PathBuf>),
+    /// clips and the gain that makes them equally loud
+    Gains(Result<Vec<(Id, f32)>, String>),
     /// something is done, or what went wrong
     Said(Result<String, String>),
 }
@@ -100,6 +102,7 @@ pub struct Editor {
     /// the source panel was clicked last, so the playback keys and I, O act on it
     pub source_focus: bool,
     pub viewer: Viewer,
+    pub mixer: crate::ui::mixer::State,
 
     pub fullscreen: bool,
     /// guides over the preview, never part of the picture
@@ -166,6 +169,7 @@ impl Editor {
             lit: None,
             source_focus: false,
             viewer: Viewer::default(),
+            mixer: Default::default(),
             fullscreen: false,
             overlay: Overlay::default(),
             show_export: false,
@@ -189,6 +193,13 @@ impl Editor {
     /// active, `settle()` turns all changes since the last time into one undo step.
     pub fn edit(&mut self) -> &mut Project {
         Arc::make_mut(&mut self.p)
+    }
+
+    /// A change nobody made by hand and nobody wants to undo, like what an effect learned from the sound.
+    pub fn quietly(&mut self, change: impl Fn(&mut Project)) {
+        let same = Arc::ptr_eq(&self.p, &self.base);
+        change(Arc::make_mut(&mut self.p));
+        if same { self.base = self.p.clone() } else { change(Arc::make_mut(&mut self.base)) }
     }
 
     /// Start over from the project as it was before the drag, then apply the drag as a whole.
@@ -300,6 +311,7 @@ impl Editor {
     }
 
     pub fn play(&mut self, rate: f64) {
+        self.stop_recording();
         self.source_halt(); // there is one player for both
         self.at = self.head();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
@@ -320,7 +332,8 @@ impl Editor {
         if self.rate == 0.0 {
             return;
         }
-        self.player.update(&self.p);
+        let p = self.recorded();
+        self.player.update(&p);
         let head = self.head();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
         let over = if self.rate > 0.0 { head >= to } else { head <= from };
@@ -467,6 +480,13 @@ impl Editor {
 
     fn receive(&mut self, m: Msg) {
         match m {
+            Msg::Gains(Ok(all)) => {
+                let p = self.edit();
+                for (id, gain) in all {
+                    p.clip_mut(id).into_iter().for_each(|c| c.gain = gain);
+                }
+            }
+            Msg::Gains(Err(e)) => self.complain(e),
             Msg::Said(Ok(text)) => self.say(text),
             Msg::Said(Err(e)) => self.complain(e),
             Msg::Thumbs(path, t) => {

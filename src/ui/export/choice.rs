@@ -24,6 +24,8 @@ pub struct Choice {
     /// use `kbit` and not `quality`
     pub by_rate: bool,
     pub sound_kbit: u32,
+    /// two speakers from a surround project
+    pub stereo: bool,
     /// empty: the fastest that works
     pub encoder: String,
     pub folder: PathBuf,
@@ -42,6 +44,7 @@ impl Default for Choice {
             kbit: 12_000,
             by_rate: false,
             sound_kbit: 256,
+            stereo: false,
             encoder: String::new(),
             folder: PathBuf::new(),
             marked: false,
@@ -98,6 +101,7 @@ impl Choice {
             quality: self.quality,
             bitrate: self.by_rate.then_some(self.kbit),
             sound_bitrate: self.sound_kbit,
+            stereo: self.stereo,
             range,
         }
     }

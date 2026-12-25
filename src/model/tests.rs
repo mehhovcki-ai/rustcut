@@ -458,6 +458,44 @@ fn cutting_the_front_keeps_what_sits_on_it() {
 }
 
 #[test]
+fn recorded_moves_become_a_clean_line() {
+    let mut p = Project::default();
+    let t = 1;
+    let of = p.tracks[t].lane_value(Lane::Volume).unwrap();
+    // a hand that goes up, waits and comes back, with a tremor smaller than one sees
+    let hand = |f: i64| {
+        let h = if f < 60 {
+            f as f32 / 60.0
+        } else if f < 120 {
+            1.0
+        } else {
+            1.0 - (f - 120) as f32 / 80.0
+        };
+        of.from_height(0.3 + 0.4 * h + 0.004 * ((f * 7919 % 13) as f32 / 6.0 - 1.0))
+    };
+    let points: Vec<(i64, f32)> = (0..=200).map(|f| (f + 100, hand(f))).collect();
+    p.tracks[t].record(Lane::Volume, &points, true);
+    let a = p.tracks[t].lane(Lane::Volume).unwrap();
+    println!("201 points became {}", a.keys.len());
+    assert!(a.keys.len() < 20, "{}", a.keys.len());
+    for (f, v) in &points {
+        let off = of.height(a.at(*f as f64)) - of.height(*v);
+        assert!(off.abs() < 0.011, "{f}: {off}");
+    }
+    // touch goes back to what was there, before and after nothing changed
+    assert_eq!((a.at(50.0), a.at(99.0), a.at(303.0), a.at(900.0)), (1.0, 1.0, 1.0, 1.0));
+    // latch leaves the last value, and a second take replaces the first only where it was
+    p.tracks[t].record(Lane::Volume, &[(150, 0.5), (160, 0.5)], false);
+    let a = p.tracks[t].lane(Lane::Volume).unwrap();
+    assert_eq!((a.at(155.0), a.at(161.0) > 0.4, a.at(50.0)), (0.5, true, 1.0));
+    assert!((of.height(a.at(120.0)) - of.height(hand(20))).abs() < 0.02);
+    // lines stay in place when the frame rate changes
+    let v = p.tracks[t].value(Lane::Volume, 130.0);
+    p.set_fps(Fps { num: 60, den: 1 });
+    assert!((p.tracks[t].value(Lane::Volume, 260.0) - v).abs() < 0.02);
+}
+
+#[test]
 fn effect_tables_hold_together() {
     let mut keys = std::collections::BTreeSet::new();
     let mut groups = vec![];
@@ -584,4 +622,30 @@ fn text_values_are_slots() {
     assert_eq!((now.size, now.color), (75.0, [255, 255, 0, 255]));
     assert_eq!(Slot::Clip(Param::BackR).parts(), Param::COLOURS[2].map(Slot::Clip));
     assert_eq!(Slot::Clip(Param::X).parts().len(), 1);
+}
+
+#[test]
+fn fader_scale_goes_both_ways() {
+    for db in [-72.0, -45.0, -10.0, 0.0, 3.3, 12.0] {
+        assert!((fader_level(fader_place(db)) - db).abs() < 1e-3, "{db}");
+    }
+    assert_eq!((fader_gain(fader_level(-0.5)), fader_gain(fader_level(2.0))), (0.0, LOUDEST));
+}
+
+#[test]
+fn every_sound_effect_is_in_the_menu_and_describes_itself() {
+    for mut fx in Fx::all() {
+        assert_eq!(GROUPS.iter().flat_map(|g| g.1).filter(|n| **n == fx.name()).count(), 1, "{}", fx.name());
+        let keys: std::collections::BTreeSet<_> = fx.knobs().iter().map(|k| k.key).collect();
+        assert_eq!(keys.len(), fx.knobs().len(), "{}", fx.name());
+        assert!(fx.knobs().iter().all(|k| (k.min..=k.max).contains(k.v) && k.default[0] == *k.v), "{}", fx.name());
+        for (name, preset) in fx.presets() {
+            let mut e = Effect::new(preset);
+            e.limit();
+            assert_eq!((e.fx, e.fx.name()), (preset, fx.name()), "{name}");
+        }
+    }
+    for name in PRESETS.iter().flat_map(|g| g.1) {
+        assert!(!preset(name).is_empty(), "{name}");
+    }
 }

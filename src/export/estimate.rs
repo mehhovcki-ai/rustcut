@@ -9,6 +9,7 @@ pub fn estimate(set: &Settings, frames: i64) -> u64 {
     let q = set.quality.min(100) as f64 / 100.0;
     let bits = match set.format {
         Format::Wav => return (192_000.0 * secs) as u64,
+        Format::Flac => return (110_000.0 * secs) as u64,
         Format::Mp3 => return sound as u64,
         Format::Png => return set.w as u64 * set.h as u64 * 3 / 2,
         Format::Gif => return (pixels * 0.35) as u64,

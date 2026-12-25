@@ -84,20 +84,23 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     std::fs::File::create(part).map_err(file_error)?; // find out now, not after an hour of work
 
     let has_sound = p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
-    let picture = !matches!(set.format, Format::Wav | Format::Mp3);
+    let picture = !set.format.sound_only();
     let wants_sound = !matches!(set.format, Format::Gif | Format::Png);
+    // mp3 knows no more than two
+    let speakers = if p.speakers.wide() && (set.stereo || set.format == Format::Mp3) { Speakers::Stereo } else { p.speakers };
+    let channels = speakers.channels();
     if wants_sound && has_sound {
         *prog.stage.lock().unwrap() = "Preparing the sound";
         bank.wait_all(&p, &prog.stop)?;
         let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(sound).map_err(file_error)?);
         let (mut at, end) = (p.fps.sample(from), p.fps.sample(to));
-        let mut block = vec![[0f32; 2]; 48000];
+        let mut block = vec![0f32; 48000 * channels];
         let mut mixer = Mixer::new(None);
         mixer.boost = matched(&p, bank, (at, end), &prog.stop);
         while at < end && !stopped() {
             let n = (end - at).min(48000) as usize;
-            mixer.mix(&p, bank, at, 1, &mut block[..n]);
-            f.write_all(bytemuck::cast_slice(&block[..n])).map_err(file_error)?;
+            mixer.mix_to(&p, bank, at, 1, &mut block[..n * channels], channels);
+            f.write_all(bytemuck::cast_slice(&block[..n * channels])).map_err(file_error)?;
             at += n as i64;
             if !picture {
                 prog.done.store(p.fps.frame_of_sample(at) - from, Ordering::Relaxed);
@@ -122,7 +125,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         c.args(["-i", "pipe:0"]).stdin(Stdio::piped());
     }
     if wants_sound && has_sound {
-        c.args(["-f", "f32le", "-ar", &rate, "-ac", "2", "-i"]).arg(sound);
+        c.args(["-f", "f32le", "-ar", &rate, "-ch_layout", speakers.code(), "-i"]).arg(sound);
     } else if !picture {
         return Err("there is no sound to export".into());
     }
@@ -141,7 +144,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             if set.format == Format::Hevc {
                 c.args(["-tag:v", "hvc1"]); // apple players want this
             }
-            c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate), "-movflags", "+faststart"]);
+            c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate as usize * channels.max(2) / 2), "-movflags", "+faststart"]);
         }
         Format::Gif => {
             c.args(["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"]);
@@ -154,6 +157,9 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         }
         Format::Wav => {
             c.args(["-c:a", "pcm_s16le"]);
+        }
+        Format::Flac => {
+            c.args(["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"]);
         }
     }
     let mut child = c

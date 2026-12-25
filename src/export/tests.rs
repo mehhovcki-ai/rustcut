@@ -36,6 +36,7 @@ fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<Pat
         quality: 95,
         bitrate: None,
         sound_bitrate: 256,
+        stereo: false,
         range: None,
     };
     change(&mut s);
@@ -237,6 +238,7 @@ fn trouble_is_named_and_cleaned_up() {
         quality: 50,
         bitrate: None,
         sound_bitrate: 256,
+        stereo: false,
         range: None,
     };
     let (prog, bank) = (Progress::default(), Bank::default());
@@ -293,6 +295,7 @@ fn estimates_and_explanations() {
         quality,
         bitrate,
         sound_bitrate: 256,
+        stereo: false,
         range: None,
     };
     assert_eq!(estimate(&s(Format::H264, 0, Some(8000)), 300), 10_320_000);
@@ -316,4 +319,56 @@ fn other_files_are_only_replaced_when_allowed() {
     assert!(std::fs::metadata(&out).unwrap().len() > 100);
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing else is left");
     std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn surround_and_echoes_get_into_the_file() {
+    let d = dir("wide");
+    let src = d.join("t.wav");
+    // a tone of its own for every speaker of 7.1, aac keeps only bass for the subwoofer
+    let freq = |i: usize| if i == 4 { 60 } else { i * 300 };
+    let tones = |n: usize| (1..=n).map(|i| format!("0.1*sin(2*PI*{}*t)", freq(i))).collect::<Vec<_>>().join("|");
+    make(&["-f", "lavfi", "-i", &format!("aevalsrc={}:d=2:s=48000:c=7.1", tones(8)), "-c:a", "pcm_s16le"], &src);
+    let power = |v: &[f32], freq: f32| {
+        let (s, c) = v.iter().enumerate().fold((0f32, 0f32), |(s, c), (i, x)| {
+            let a = std::f32::consts::TAU * freq * (i % 48000) as f32 / 48000.0;
+            (s + x * a.sin(), c + x * a.cos())
+        });
+        2.0 * s.hypot(c) / v.len() as f32
+    };
+    let mut p = Project { w: 64, h: 36, ..Default::default() };
+    put(&mut p, 1, &src, 0, 60, 0);
+    for (speakers, n) in [(Speakers::Seven, 8usize), (Speakers::Five, 6), (Speakers::Stereo, 2), (Speakers::Mono, 1)] {
+        p.speakers = speakers;
+        for (format, ext) in [(Format::Wav, "wav"), (Format::Flac, "flac"), (Format::H264, "mp4"), (Format::Mp3, "mp3")] {
+            let out = d.join(format!("{n}.{ext}"));
+            go(&p, &out, |s| s.format = format).unwrap();
+            let n = if format == Format::Mp3 { n.min(2) } else { n };
+            let m = probe(&out).unwrap();
+            assert_eq!(m.sounds[0].channels as usize, n, "{out:?}");
+            let raw = decode(&out, &["-f", "f32le", "-c:a", "pcm_f32le"]);
+            let all: &[f32] = &raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect::<Vec<_>>();
+            for c in 0..n.max(6) {
+                let one: Vec<f32> = all.iter().skip(c + 24000 * n).step_by(n).take(48000).copied().collect();
+                let heard: Vec<usize> = (1..=8).filter(|k| power(&one, freq(*k) as f32) > 0.03).collect();
+                match n {
+                    8 => assert_eq!(heard, [c + 1], "{out:?}"),
+                    // sides and back come out of the same two
+                    6 if c >= 4 => assert_eq!(heard, [c + 1, c + 3], "{out:?}"),
+                    6 => assert_eq!(heard, [c + 1], "{out:?}"),
+                    _ => {}
+                }
+            }
+        }
+    }
+    // folded down on request, and the echo of the last clip is part of the file
+    p.speakers = Speakers::Five;
+    let c = p.tracks[1].clips.last_mut().unwrap();
+    slowed().into_iter().for_each(|e| _ = c.add_sound_effect(e));
+    let out = d.join("two.flac");
+    go(&p, &out, |s| (s.format, s.stereo) = (Format::Flac, true)).unwrap();
+    let m = probe(&out).unwrap();
+    assert_eq!(m.sounds[0].channels, 2);
+    assert!((m.dur - 6.5).abs() < 0.05, "2 s of clip and 4.5 s of echo, not {}", m.dur);
+    clear(&d);
 }

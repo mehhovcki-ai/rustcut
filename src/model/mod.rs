@@ -1,5 +1,6 @@
 mod animation;
 mod arrange;
+mod automation;
 mod blend;
 mod clip;
 mod ease;
@@ -15,6 +16,7 @@ mod project;
 mod put;
 mod slot;
 mod sound;
+mod sound_effect;
 #[cfg(test)]
 pub mod tests;
 mod text_style;
@@ -23,6 +25,7 @@ mod track;
 mod transition;
 
 pub use animation::*;
+pub use automation::*;
 pub use blend::*;
 pub use clip::*;
 pub use ease::*;
@@ -36,6 +39,7 @@ pub use project::*;
 pub use put::*;
 pub use slot::*;
 pub use sound::*;
+pub use sound_effect::*;
 pub use text_style::*;
 pub use time::*;
 pub use track::*;

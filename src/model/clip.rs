@@ -44,6 +44,14 @@ pub struct Clip {
     pub sound: u8,
     #[serde(default)]
     pub side: Channel,
+    /// dB before everything else, to make recordings equally loud
+    #[serde(default)]
+    pub gain: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sound_effects: Vec<Effect>,
+    /// for every speaker the channel of the file it plays, counted from 1, 0 for none. Empty: as the file says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub route: Vec<u8>,
     #[serde(default)]
     pub anim_in: Option<Motion>,
     #[serde(default)]
@@ -85,6 +93,9 @@ impl Clip {
             tape: false,
             sound: 0,
             side: Channel::Both,
+            gain: 0.0,
+            sound_effects: vec![],
+            route: vec![],
             anim_in: None,
             anim_out: None,
             anim_loop: None,

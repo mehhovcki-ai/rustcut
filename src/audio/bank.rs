@@ -12,15 +12,22 @@ pub struct Heard {
     sound: u8,
     speed: u64,
     tape: bool,
+    /// with all channels of the file, not put together for two speakers
+    wide: bool,
 }
 
 impl Heard {
     /// the first sound track as it is
     pub fn plain() -> Heard {
-        Heard { sound: 0, speed: 1f64.to_bits(), tape: false }
+        Heard { sound: 0, speed: 1f64.to_bits(), tape: false, wide: false }
     }
     pub fn by(c: &Clip) -> Heard {
-        Heard { sound: c.sound, speed: c.speed.to_bits(), tape: c.tape && c.speed != 1.0 }
+        Heard { sound: c.sound, speed: c.speed.to_bits(), tape: c.tape && c.speed != 1.0, wide: false }
+    }
+    /// as the mixer needs it for this project
+    pub fn mixed(p: &Project, m: &Media, c: &Clip) -> Heard {
+        let many = m.sounds.get(c.sound as usize).is_some_and(|s| s.channels > 2);
+        Heard { wide: many && c.side == Channel::Both && (p.speakers.wide() || !c.route.is_empty()), ..Heard::by(c) }
     }
 }
 
@@ -42,9 +49,10 @@ impl Bank {
         slots.insert(key.clone(), None);
         drop(slots);
         let bank = self.clone();
-        let mono = m.sounds.get(how.sound as usize).is_some_and(|s| s.channels == 1);
+        let channels = m.sounds.get(how.sound as usize).map_or(2, |s| s.channels);
         std::thread::spawn(move || {
-            let r = decode(&key.0, how.sound, mono, f64::from_bits(how.speed), how.tape).map(Arc::new);
+            let r = decode(&key.0, how.sound, if how.wide || channels == 1 { channels } else { 2 }, f64::from_bits(how.speed), how.tape)
+                .map(Arc::new);
             bank.0.0.lock().unwrap().insert(key, Some(r));
             bank.0.1.notify_all();
         });
@@ -61,8 +69,9 @@ impl Bank {
         for t in p.tracks.iter().filter(|t| p.hears(t)) {
             for c in t.clips.iter().filter(|c| p.sounds(c)) {
                 let Some(m) = p.media_of(c).filter(|m| m.audio) else { continue };
-                self.get(m, Heard::by(c));
-                let key = (m.path.clone(), Heard::by(c));
+                let how = Heard::mixed(p, m, c);
+                self.get(m, how);
+                let key = (m.path.clone(), how);
                 let mut slots = self.0.0.lock().unwrap();
                 loop {
                     if stop.load(Ordering::Relaxed) {

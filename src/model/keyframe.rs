@@ -86,6 +86,14 @@ impl Anim {
         a.v + (b.v - a.v) * a.ease.at(((t - a.t as f64) / (b.t - a.t) as f64) as f32)
     }
 
+    /// a file may hold anything
+    pub(super) fn tidy(&mut self) {
+        self.keys.retain(|k| k.v.is_finite());
+        self.keys.iter_mut().for_each(|k| k.ease.tidy());
+        self.keys.sort_by_key(|k| k.t);
+        self.keys.dedup_by_key(|k| k.t);
+    }
+
     pub fn set(&mut self, t: i64, v: f32) {
         if self.keys.is_empty() {
             self.v = v;

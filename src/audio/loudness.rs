@@ -14,44 +14,56 @@ pub struct Loudness {
 /// a block of 400 ms starts every 100 ms
 const HOP: usize = SR as usize / 10;
 
-pub struct Gauge {
+/// one pair of speakers
+struct Ears {
     /// a model of the head and of the ear, for 48 kHz
     filters: [Biquad; 2],
+    peaks: TruePeak,
+}
+
+#[derive(Default)]
+pub struct Gauge {
+    pairs: Vec<Ears>,
     sum: f64,
     n: usize,
     hops: Vec<f64>,
-    peaks: TruePeak,
     top: f32,
 }
 
-impl Default for Gauge {
-    fn default() -> Self {
-        Gauge {
+impl Ears {
+    fn new() -> Ears {
+        Ears {
             filters: [
                 Biquad::new([1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]),
                 Biquad::new([1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621]),
             ],
-            sum: 0.0,
-            n: 0,
-            hops: vec![],
             peaks: TruePeak::default(),
-            top: 0.0,
         }
     }
 }
 
+/// what comes from the side and from behind counts more, the subwoofer not at all
+const WEIGHTS: [[f64; 2]; PAIRS] = [[1.0, 1.0], [1.0, 0.0], [1.41, 1.41], [1.41, 1.41]];
+
 impl Gauge {
     pub fn push(&mut self, buf: &[Frame]) {
-        for v in buf {
-            self.top = self.top.max(self.peaks.step(*v));
-            let x = self.filters[0].step(v.map(f64::from));
-            let y = self.filters[1].step(x);
-            self.sum += y[0] * y[0] + y[1] * y[1];
+        self.push_wide(bytemuck::cast_slice(buf), 2);
+    }
+    pub fn push_wide(&mut self, buf: &[f32], channels: usize) {
+        self.pairs.resize_with(channels.div_ceil(2), Ears::new);
+        for all in buf.chunks_exact(channels) {
+            for ((e, v), w) in self.pairs.iter_mut().zip(all.chunks(2)).zip(WEIGHTS) {
+                let v = [v[0], v.get(1).copied().unwrap_or(0.0)];
+                self.top = self.top.max(e.peaks.step(v));
+                let x = e.filters[0].step(v.map(f64::from));
+                let y = e.filters[1].step(x);
+                self.sum += y[0] * y[0] * w[0] + y[1] * y[1] * w[1];
+            }
             self.n += 1;
             if self.n == HOP {
                 self.hops.push(self.sum / HOP as f64);
                 (self.sum, self.n) = (0.0, 0);
-                self.filters.iter_mut().for_each(Biquad::settle);
+                self.pairs.iter_mut().flat_map(|e| &mut e.filters).for_each(Biquad::settle);
             }
         }
     }
@@ -76,15 +88,16 @@ pub fn measure(p: &Project, bank: &Bank, (from, to): (i64, i64), boost: f32, sto
     let mut mixer = Mixer::new(None);
     mixer.boost = boost;
     let mut gauge = Gauge::default();
-    let mut block = vec![[0f32; 2]; HOP];
+    let channels = p.speakers.channels();
+    let mut block = vec![0f32; HOP * channels];
     let mut at = from;
     while at < to {
         if stop.load(Ordering::Relaxed) {
             return None;
         }
         let n = (to - at).min(HOP as i64) as usize;
-        mixer.mix(p, bank, at, 1, &mut block[..n]);
-        gauge.push(&block[..n]);
+        mixer.mix_to(p, bank, at, 1, &mut block[..n * channels], channels);
+        gauge.push_wide(&block[..n * channels], channels);
         at += n as i64;
     }
     Some(gauge.read())

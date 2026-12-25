@@ -3,7 +3,7 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, mark, preview, settings, theme, updating};
+use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, preview, settings, theme, updating};
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -108,6 +108,7 @@ impl eframe::App for App {
         }
         files::show(ed, &ctx);
         export::show(ed, &ctx);
+        mixer::window(ed, &ctx);
         settings::show(ed, &ctx);
         updating::ask(ed, &ctx);
 

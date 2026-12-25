@@ -248,6 +248,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
                 Format::Gif => "GIF",
                 Format::Wav => "WAV sound",
                 Format::Mp3 => "MP3 sound",
+                Format::Flac => "FLAC sound",
                 Format::Png => "Picture of this frame",
             };
             let long = if c.format == Format::Png { String::new() } else { format!(", {} long", clock(secs)) };
@@ -316,7 +317,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     ui.end_row();
 
     let c = &mut ed.settings.export;
-    if matches!(c.format, Format::Wav | Format::Mp3) {
+    if c.format.sound_only() {
         return;
     }
     let shape = (p.w, p.h);
@@ -426,7 +427,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         ui.end_row();
     }
 
-    if !matches!(c.format, Format::Wav | Format::Mp3) {
+    if !c.format.sound_only() {
         ui.weak("Exact size");
         ui.horizontal(|ui| {
             let (mut w, mut h) = c.size_of((p.w, p.h));
@@ -494,6 +495,15 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
                 ui.spinner();
                 ui.weak("finding out what this PC can do");
             }
+        });
+        ui.end_row();
+    }
+    if p.speakers.wide() && (c.format.video() || c.format.sound_only()) && c.format != Format::Mp3 {
+        ui.weak("Speakers");
+        let wide = p.speakers.names().len();
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut c.stereo, false, format!("All {wide} of the project"));
+            ui.radio_value(&mut c.stereo, true, "Two").on_hover_text("Everything folded down to left and right, plays everywhere");
         });
         ui.end_row();
     }

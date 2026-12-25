@@ -32,6 +32,19 @@ pub struct Track {
     pub effects: Vec<Effect>,
     #[serde(default)]
     pub duck: Duck,
+    /// the bus it goes into, 0 for the main mix
+    #[serde(default)]
+    pub out: Id,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Feed>,
+    #[serde(default)]
+    pub place: Place,
+    /// volume, pan and place over time, in frames of the project
+    #[serde(default)]
+    pub auto: Auto,
+    /// the line drawn under the track
+    #[serde(default)]
+    pub shown: Option<Lane>,
 }
 
 fn one() -> f32 {
@@ -54,6 +67,11 @@ impl Track {
             solo: false,
             effects: vec![],
             duck: Duck::default(),
+            out: 0,
+            sends: vec![],
+            place: Place::default(),
+            auto: Auto::default(),
+            shown: None,
         }
     }
     pub fn at(&self, frame: i64) -> Option<usize> {
