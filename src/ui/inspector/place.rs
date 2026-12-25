@@ -220,7 +220,9 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
     let natural = ed.renderer.natural(&p, c);
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let u: Uniform = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
-    let tint = Color32::WHITE.gamma_multiply(u.more[0]);
+    // the selected one can be seen also where it is transparent, or there would be nothing to hold
+    let least = if ed.sel.contains(&c.id) { 0.4 } else { 0.0 };
+    let tint = Color32::WHITE.gamma_multiply(u.more[0].max(least));
     match &c.kind {
         Kind::Text(style) => {
             let tex = text_texture(ed, ui, ui.scope_id().with(("words", c.id)), style);
