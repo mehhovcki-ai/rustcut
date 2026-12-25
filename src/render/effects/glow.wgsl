@@ -26,8 +26,9 @@ fn down(uv: vec2f) -> vec4f {
 }
 fn add(uv: vec2f) -> vec4f {
     let c = orig_at(uv);
-    let light = src_at(uv).rgb * v.tint.rgb * v.tint.a * v.amount * 1.6;
-    let rgb = sqrt(max(c.rgb * c.rgb + light, vec3f(0.0)));
+    let light = src_at(uv).rgb * v.tint.rgb * v.tint.a * v.amount * 1.4;
+    // what is bright already gets little, or a sky would turn into a white hole
+    let rgb = sqrt(max(c.rgb * c.rgb + light * (1.0 - 0.85 * c.rgb * c.rgb), vec3f(0.0)));
     // over nothing the light itself is what one sees
     let a = clamp(max(c.a, max(rgb.r, max(rgb.g, rgb.b))), 0.0, 1.0);
     return vec4f(min(rgb, vec3f(a)) + dither(uv) * a, a);

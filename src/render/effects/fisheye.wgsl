@@ -24,8 +24,10 @@ fn bend(uv: vec2f) -> vec4f {
         k *= near / far(near, a);
     }
     let at = centre + to_uv(p * k * reach);
-    if v.fill == 0u && !in_picture(at) {
-        return vec4f(0.0);
+    if v.fill == 1u {
+        return src_at(at);
     }
-    return src_at(at);
+    // a smooth edge where the picture ends
+    let inside = min(at - e.rect.xy, e.rect.zw - at) * e.size / k;
+    return src_at(at) * clamp(min(inside.x, inside.y) + 0.5, 0.0, 1.0);
 }
