@@ -189,7 +189,7 @@ impl Action {
 
 impl Editor {
     pub fn act(&mut self, a: Action) {
-        if self.source_focus && self.source_act(a) {
+        if self.source_focus && self.source_act(a) || self.keys_act(a) {
             return;
         }
         let head = self.head();
@@ -345,6 +345,7 @@ impl Editor {
         if sel.is_empty() {
             return;
         }
+        self.keys.clipboard.clear();
         self.clipboard = self
             .p
             .tracks

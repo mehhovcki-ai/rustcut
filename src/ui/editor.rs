@@ -58,6 +58,8 @@ pub struct Editor {
 
     pub sel: BTreeSet<Id>,
     pub clipboard: Vec<(usize, Clip)>,
+    /// view, selection and clipboard of the keyframes panel
+    pub keys: crate::ui::keyframes::View,
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
     pub rate: f64,
     pub looping: bool,
@@ -117,6 +119,7 @@ impl Editor {
             path: None,
             sel: BTreeSet::new(),
             clipboard: vec![],
+            keys: Default::default(),
             rate: 0.0,
             looping: false,
             at: 0,

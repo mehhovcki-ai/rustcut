@@ -1,0 +1,319 @@
+//! What can be done to keyframes, without any drawing. All of it keeps the keys of a value sorted, one per frame.
+use crate::model::*;
+use std::collections::BTreeSet;
+
+/// keys by clip, value and frame in the clip
+pub type Sel = BTreeSet<(Id, Param, i64)>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copied {
+    /// which of the copied clips it came from
+    nth: usize,
+    param: Param,
+    /// `t` counts from the first copied key
+    key: Key,
+}
+
+/// a clip that may be changed
+pub fn open(p: &mut Project, id: Id) -> Option<&mut Clip> {
+    let (t, i) = p.find(id)?;
+    let track = &mut p.tracks[t];
+    if track.lock { None } else { Some(&mut track.clips[i]) }
+}
+
+/// the values that do something on this clip
+pub fn values(p: &Project, id: Id) -> Vec<Param> {
+    let Some((t, i)) = p.find(id) else { return vec![] };
+    let video = p.tracks[t].kind == TrackKind::Video;
+    let (picture, sound) = match &p.tracks[t].clips[i] {
+        Clip { kind: Kind::Text(_), .. } => (true, false),
+        c => p.media_of(c).map_or((video, !video), |m| (video && m.video, m.audio)),
+    };
+    let picture = Param::PICTURE.into_iter().filter(|_| picture);
+    picture.chain(Param::SOUND.into_iter().filter(|_| sound)).collect()
+}
+
+/// Take the `old` frames out and put `new` in. A new key replaces the one that stood on its frame.
+pub fn replace(a: &mut Anim, old: &BTreeSet<i64>, new: &[Key]) {
+    let taken: BTreeSet<i64> = new.iter().map(|k| k.t).collect();
+    let last = a.keys.last().copied();
+    a.keys.retain(|k| !old.contains(&k.t) && !taken.contains(&k.t));
+    a.keys.extend(new);
+    a.keys.sort_by_key(|k| k.t);
+    a.keys.dedup_by_key(|k| k.t);
+    if let (true, Some(k)) = (a.keys.is_empty(), last) {
+        a.v = k.v;
+    }
+}
+
+/// add a key that goes on the way the one before it did
+pub fn add(a: &mut Anim, t: i64, v: f32) {
+    match a.keys.binary_search_by_key(&t, |k| k.t) {
+        Ok(i) => a.keys[i].v = v,
+        Err(i) => {
+            let ease = i.checked_sub(1).map_or(Ease::InOut, |i| a.keys[i].ease);
+            a.keys.insert(i, Key { t, v, ease });
+        }
+    }
+}
+
+/// Change the selected keys, value by value, and return where they are now. `f` sees frames of the timeline.
+pub fn remap(p: &mut Project, sel: &Sel, copy: bool, mut f: impl FnMut(Param, &mut Vec<Key>)) -> Sel {
+    let all: Vec<_> = sel.iter().copied().collect();
+    let mut out = Sel::new();
+    for group in all.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        let (id, param, _) = group[0];
+        let Some(c) = open(p, id) else {
+            out.extend(group);
+            continue;
+        };
+        let start = c.start;
+        let Some(a) = c.params.get_mut(&param) else { continue };
+        let old: BTreeSet<i64> = group.iter().map(|k| k.2).collect();
+        let mut keys: Vec<Key> = a.keys.iter().filter(|k| old.contains(&k.t)).copied().collect();
+        keys.iter_mut().for_each(|k| k.t += start);
+        f(param, &mut keys);
+        keys.iter_mut().for_each(|k| k.t -= start);
+        out.extend(keys.iter().map(|k| (id, param, k.t)));
+        replace(a, if copy { const { &BTreeSet::new() } } else { &old }, &keys);
+    }
+    out
+}
+
+/// first and last selected frame on the timeline
+pub fn span(p: &Project, sel: &Sel) -> Option<(i64, i64)> {
+    let t = || sel.iter().filter_map(|k| Some(p.clip(k.0)?.start + k.2));
+    Some((t().min()?, t().max()?))
+}
+
+/// `dv` is in the numbers shown on screen, so different values move by the same distance
+pub fn shift(p: &mut Project, sel: &Sel, copy: bool, dt: i64, dv: f32) -> Sel {
+    remap(p, sel, copy, |param, keys| {
+        let i = param.info();
+        for k in keys {
+            k.t += dt;
+            if dv != 0.0 {
+                k.v = (k.v + dv / i.show).clamp(i.min, i.max);
+            }
+        }
+    })
+}
+
+/// Move the left or right edge of the selection to `to`, the other edge stays. Squeezing never merges two keys.
+pub fn stretch(p: &mut Project, sel: &Sel, left: bool, to: i64) -> Sel {
+    let Some((lo, hi)) = span(p, sel).filter(|s| s.0 < s.1) else { return sel.clone() };
+    let all: Vec<_> = sel.iter().map(|k| (k.0, k.1)).collect();
+    let room = all.chunk_by(|a, b| a == b).map(|g| g.len() as i64 - 1).max().unwrap_or(0).max(1);
+    let (still, from, to) = if left { (hi, lo, to.min(hi - room)) } else { (lo, hi, to.max(lo + room)) };
+    let (by, end) = ((to - still) as f64 / (from - still) as f64, still.max(to));
+    remap(p, sel, false, |_, keys| {
+        for i in 0..keys.len() {
+            let t = still + ((keys[i].t - still) as f64 * by).round() as i64;
+            keys[i].t = if i > 0 { t.max(keys[i - 1].t + 1) } else { t };
+        }
+        let mut wall = end + 1;
+        for k in keys.iter_mut().rev() {
+            k.t = k.t.min(wall - 1);
+            wall = k.t;
+        }
+    })
+}
+
+/// play the selected keys backwards
+pub fn reverse(p: &mut Project, sel: &Sel) -> Sel {
+    let Some((lo, hi)) = span(p, sel) else { return sel.clone() };
+    remap(p, sel, false, |_, keys| {
+        // an ease belongs to the way after its key, so it moves to the other end of that way
+        let last = keys.last().map_or(Ease::Linear, |k| k.ease);
+        let ways: Vec<Ease> = keys.iter().rev().skip(1).map(|k| mirror(k.ease)).chain([last]).collect();
+        keys.reverse();
+        for (k, ease) in keys.iter_mut().zip(ways) {
+            (k.t, k.ease) = (lo + hi - k.t, ease);
+        }
+    })
+}
+
+fn mirror(e: Ease) -> Ease {
+    match e {
+        Ease::In => Ease::Out,
+        Ease::Out => Ease::In,
+        Ease::Curve(c, Dir::In) => Ease::Curve(c, Dir::Out),
+        Ease::Curve(c, Dir::Out) => Ease::Curve(c, Dir::In),
+        Ease::Bezier(x1, y1, x2, y2) => Ease::Bezier(1.0 - x2, 1.0 - y2, 1.0 - x1, 1.0 - y1),
+        e => e,
+    }
+}
+
+/// the first selected key of every value lands on `head`
+pub fn align(p: &mut Project, sel: &Sel, head: i64) -> Sel {
+    remap(p, sel, false, |_, keys| {
+        let d = head - keys[0].t;
+        keys.iter_mut().for_each(|k| k.t += d);
+    })
+}
+
+pub fn delete(p: &mut Project, sel: &Sel) {
+    remap(p, sel, false, |_, keys| keys.clear());
+}
+
+pub fn set_ease(p: &mut Project, sel: &Sel, ease: Ease) {
+    remap(p, sel, false, |_, keys| keys.iter_mut().for_each(|k| k.ease = ease));
+}
+
+pub fn copy(p: &Project, clips: &[Id], sel: &Sel) -> Vec<Copied> {
+    let Some((first, _)) = span(p, sel) else { return vec![] };
+    let used: Vec<Id> = clips.iter().copied().filter(|id| sel.iter().any(|k| k.0 == *id)).collect();
+    sel.iter()
+        .filter_map(|&(id, param, t)| {
+            let c = p.clip(id)?;
+            let key = c.params.get(&param)?.keys.iter().find(|k| k.t == t)?;
+            Some(Copied { nth: used.iter().position(|x| *x == id)?, param, key: Key { t: t + c.start - first, ..*key } })
+        })
+        .collect()
+}
+
+/// Keys of one clip go into all of `clips`, keys of several clips into the same number of them.
+pub fn paste(p: &mut Project, clips: &[Id], from: &[Copied], head: i64) -> Sel {
+    let one = from.iter().all(|k| k.nth == 0);
+    let mut out = Sel::new();
+    for (i, &id) in clips.iter().enumerate() {
+        let can = values(p, id);
+        let Some(c) = open(p, id) else { continue };
+        for param in can {
+            let mine = from.iter().filter(|k| k.param == param && k.nth == if one { 0 } else { i });
+            let keys: Vec<Key> = mine.map(|k| Key { t: k.key.t + head - c.start, ..k.key }).collect();
+            if !keys.is_empty() {
+                out.extend(keys.iter().map(|k| (id, param, k.t)));
+                replace(c.anim(param), &BTreeSet::new(), &keys);
+            }
+        }
+    }
+    out
+}
+
+/// the target closest to `t`, not further away than `reach` frames
+pub fn snap(t: f64, targets: impl Iterator<Item = i64>, reach: f64) -> Option<i64> {
+    let far = |x: &i64| (*x as f64 - t).abs();
+    targets.filter(|x| far(x) <= reach).min_by(|a, b| far(a).total_cmp(&far(b)))
+}
+
+/// the Bezier curve closest to an ease, exact for the plain ones
+pub fn as_bezier(e: Ease) -> [f32; 4] {
+    match e {
+        Ease::Bezier(x1, y1, x2, y2) => return [x1, y1, x2, y2],
+        Ease::Hold => return [1.0, 0.0, 1.0, 0.0],
+        _ => {}
+    }
+    // with x1 and x2 at a third and two thirds only y1 and y2 are open: least squares
+    let (mut aa, mut ab, mut bb, mut ar, mut br) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for i in 1..16 {
+        let t = i as f32 / 16.0;
+        let (a, b, r) = (3.0 * (1.0 - t) * (1.0 - t) * t, 3.0 * (1.0 - t) * t * t, e.at(t) - t * t * t);
+        aa += a * a;
+        ab += a * b;
+        bb += b * b;
+        ar += a * r;
+        br += b * r;
+    }
+    let d = aa * bb - ab * ab;
+    [1.0 / 3.0, ((ar * bb - br * ab) / d).clamp(-3.0, 4.0), 2.0 / 3.0, ((br * aa - ar * ab) / d).clamp(-3.0, 4.0)]
+}
+
+/// Where the handle after (`out`) or before key `i` is: frame and value. None without a way to shape there.
+pub fn handle(a: &Anim, i: usize, out: bool) -> Option<(f64, f32)> {
+    let i = if out { i } else { i.checked_sub(1)? };
+    let (k, next) = (a.keys.get(i)?, a.keys.get(i + 1)?);
+    let [x1, y1, x2, y2] = as_bezier(k.ease);
+    let (x, y) = if out { (x1, y1) } else { (x2, y2) };
+    let (dt, dv) = ((next.t - k.t) as f64, next.v - k.v);
+    (dv != 0.0).then(|| (k.t as f64 + x as f64 * dt, k.v + y * dv))
+}
+
+/// value per frame of the line from key `i` to its handle, None when it stands upright
+fn slope(a: &Anim, i: usize, out: bool) -> Option<f32> {
+    let (t, v) = handle(a, i, out)?;
+    let k = a.keys[i];
+    let dt = (t - k.t as f64) as f32;
+    (dt.abs() > 1e-3).then(|| (v - k.v) / dt)
+}
+
+/// Put a handle somewhere else. Two handles in one line stay in one line, unless `alone`.
+pub fn bend(a: &mut Anim, i: usize, out: bool, t: f64, v: f32, alone: bool) {
+    if handle(a, i, out).is_none() {
+        return;
+    }
+    let bezier = |a: &Anim, i: usize| matches!(a.keys[i].ease, Ease::Bezier(..));
+    let line = !alone
+        && i > 0
+        && bezier(a, i)
+        && bezier(a, i - 1)
+        && match (slope(a, i, true), slope(a, i, false)) {
+            (Some(x), Some(y)) => (x - y).abs() <= 0.02 * x.abs().max(y.abs()) + 1e-6,
+            _ => false,
+        };
+    let put = |a: &mut Anim, out: bool, t: Option<f64>, v: &dyn Fn(f32) -> f32| {
+        let i = if out { i } else { i - 1 };
+        let (k, next) = (a.keys[i], a.keys[i + 1]);
+        let (dt, dv) = ((next.t - k.t) as f64, next.v - k.v);
+        let mut b = as_bezier(k.ease);
+        let at = if out { 0 } else { 2 };
+        if let Some(t) = t {
+            b[at] = (((t - k.t as f64) / dt) as f32).clamp(0.0, 1.0);
+        }
+        let frames = b[at] * dt as f32 - if out { 0.0 } else { dt as f32 };
+        b[at + 1] = ((v(frames) - k.v) / dv).clamp(-3.0, 4.0);
+        a.keys[i].ease = Ease::Bezier(b[0], b[1], b[2], b[3]);
+    };
+    put(a, out, Some(t), &|_| v);
+    if let (true, Some(s)) = (line, slope(a, i, out)) {
+        let here = a.keys[i].v;
+        put(a, !out, None, &|frames| here + s * frames);
+    }
+}
+
+/// Frames past the last key where the keys come around again, inside `from..to`.
+pub fn echoes(a: &Anim, from: i64, to: i64) -> Vec<i64> {
+    let [first, .., last] = &a.keys[..] else { return vec![] };
+    let len = last.t - first.t;
+    let rounds = match a.after {
+        After::Loop | After::PingPong => i64::MAX,
+        After::Times(n) => n as i64 - 1,
+        _ => 0,
+    };
+    let start = ((from - last.t) / len).max(0);
+    let end = ((to - last.t).max(0) / len + 1).min(rounds);
+    let mut out = vec![];
+    for n in start..end {
+        let base = last.t + n * len;
+        let back = a.after == After::PingPong && n % 2 == 0;
+        out.extend(a.keys.iter().map(|k| base + if back { last.t - k.t } else { k.t - first.t }));
+    }
+    out.retain(|t| *t > last.t && (from..=to).contains(t));
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// frames between two labels of a ruler, at least `px` pixels apart
+pub fn ruler_step(scale: f32, fps: i64, px: f32) -> i64 {
+    let frames = (1..fps).filter(|f| fps % f == 0);
+    let seconds = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].map(|s| s * fps);
+    frames.chain(seconds).find(|f| *f as f32 * scale >= px).unwrap_or(36000 * fps)
+}
+
+/// 1, 2 or 5 times a power of ten, at least `min`
+pub fn value_step(min: f32) -> f32 {
+    let ten = 10f32.powf(min.max(1e-6).log10().floor());
+    [1.0, 2.0, 5.0, 10.0].map(|k| k * ten).into_iter().find(|s| *s >= min).unwrap_or(ten * 10.0)
+}
+
+/// "2s" on whole seconds, "15f" between them
+pub fn frame_name(t: i64, fps: i64) -> String {
+    let (sign, t) = (if t < 0 { "-" } else { "" }, t.abs());
+    if t % fps == 0 { format!("{sign}{}s", t / fps) } else { format!("{sign}{}f", t % fps) }
+}
+
+/// "2s 15f"
+pub fn time_name(t: i64, fps: i64) -> String {
+    format!("{}{}s {}f", if t < 0 { "-" } else { "" }, t.abs() / fps, t.abs() % fps)
+}
