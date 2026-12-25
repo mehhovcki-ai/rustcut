@@ -223,6 +223,8 @@ impl Editor {
                 self.paste(end.unwrap_or(head));
             }
             Action::SelectAll => self.sel = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).map(|c| c.id).collect(),
+            // the same key closes menus, that is enough for one press
+            Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
             Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {
                 self.sel.clear();
@@ -253,7 +255,8 @@ impl Editor {
                 }
             }
             Action::DetachAudio | Action::SeparateSounds | Action::SeparateSides => {
-                for id in self.selected() {
+                let ids: Vec<Id> = if self.sel.is_empty() { self.under_head(head) } else { self.selected().into_iter().collect() };
+                for id in ids {
                     let p = self.edit();
                     // the picture and its detached sound are both selected, only one of them is heard
                     if p.clip(id).is_none_or(|c| c.muted) {
