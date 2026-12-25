@@ -29,7 +29,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
-| 0.1 | Cut a real video and export it | 31 | 7 | 38 |
+| 0.1 | Cut a real video and export it | 32 | 7 | 39 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 8 | 7 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 32 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 24 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, keybinds, themes, plugins, templates | 1 | 8 | 35 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 4 | 10 | 22 |
 
-**Until production:** 49 of 259 done, 53 started.
+**Until production:** 50 of 260 done, 53 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -79,6 +79,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Position, scale, rotation, anchor point, flip, crop and opacity. *So far: all built, flip was not tried.*
 - [x] Drag, resize and rotate directly in the preview, with alignment guides
 - [x] Constant speed change, reverse and freeze frame
+- [x] The pitch stays when the speed changes, or follows it like a tape, with Slowed and Nightcore in one click
 - [x] Simple text with any installed font
 - [x] Dissolve, fade through black, wipe, push and zoom transitions
 - [x] Volume, pan, fades and crossfades

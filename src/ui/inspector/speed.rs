@@ -25,9 +25,27 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if let Some(i) = row.choice(row.all(), &QUICK.map(|(name, v)| (name, v == speed && !mixed))) {
         new = Some(QUICK[i].1);
     }
+    // what these edits are called, both let the pitch go along
+    const STYLES: [(&str, f64); 2] = [("Slowed", 0.8), ("Nightcore", 1.2)];
+    let (tape, unclear) = sel.same(|c| c.tape);
+    let mut row = Row::new(ui, "Style");
+    if let Some(i) = row.choice(row.all(), &STYLES.map(|(name, v)| (name, tape && v == speed && !mixed && !unclear))) {
+        ed.redo_drag(|p| {
+            for id in &sel.ids {
+                p.set_speed(*id, STYLES[i].1);
+                p.clip_mut(*id).into_iter().for_each(|c| c.tape = true);
+            }
+        });
+    }
     if let Some(v) = new {
         // from the start of the drag, or lengths rounded on the way would add up
         ed.redo_drag(|p| sel.ids.iter().for_each(|id| p.set_speed(*id, v)));
+    }
+    if speed != 1.0 || mixed {
+        let mut row = Row::new(ui, "Pitch");
+        if let Some(i) = row.choice(row.all(), &[("Stays", !tape && !unclear), ("Follows the speed", tape && !unclear)]) {
+            sel.change(ed, |c| c.tape = i == 1);
+        }
     }
     if let Some(on) = Row::new(ui, "Reverse").switch(sel.same(|c| c.reverse)) {
         sel.change(ed, |c| c.reverse = on);
