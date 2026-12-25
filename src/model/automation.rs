@@ -201,7 +201,7 @@ pub enum Record {
 
 impl Record {
     pub const ALL: [(Record, &'static str, &'static str); 4] = [
-        (Record::Off, "Read", "Play the lines, moving a control while playing changes nothing for good"),
+        (Record::Off, "Read", "Play the lines. A control that has one only follows it while playing"),
         (Record::Touch, "Touch", "Record while you hold a control, then go back to the line"),
         (Record::Latch, "Latch", "Record from the first touch until you stop"),
         (Record::Write, "Write", "Record everything from the start of playing until you stop, over what was there"),
