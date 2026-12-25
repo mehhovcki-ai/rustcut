@@ -1,3 +1,120 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod audio;
+mod export;
 mod media;
 mod project;
-fn main() {}
+mod render;
+mod text;
+
+use export::{Format, Progress, Settings};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+
+const HELP: &str = "rustcut                            open the editor
+rustcut project.rustcut            open a project
+rustcut render project.rustcut out.mp4 [options]
+rustcut encoders                   list the encoders that work on this PC
+
+render options:
+  --codec h264|hevc|av1            default h264
+  --encoder NAME                   default: the first one that works
+  --size 1920x1080   --fps 60      default: as in the project
+  --quality 0-100                  default 70
+  --bitrate KBIT                   instead of --quality
+  --software-decode                do not decode on the graphics card
+gif, mp3, wav and png are picked by the file name";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    if matches!(words.first(), Some(&("render" | "encoders" | "help" | "--help" | "-h"))) {
+        #[cfg(windows)]
+        unsafe {
+            unsafe extern "system" {
+                fn AttachConsole(process: u32) -> i32;
+            }
+            AttachConsole(u32::MAX); // a windowed exe has no console of its own
+        }
+        let r = match words[0] {
+            "render" => render(&words[1..]),
+            "encoders" => {
+                for (f, name, _) in Format::ALL.iter().filter(|f| f.0.video()) {
+                    println!("{name}: {}", export::working(*f).join(", "));
+                }
+                Ok(())
+            }
+            _ => {
+                println!("{HELP}");
+                Ok(())
+            }
+        };
+        if let Err(e) = r {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn render(args: &[&str]) -> Result<(), String> {
+    let [project, out, rest @ ..] = args else { return Err(format!("render needs a project and an output file\n\n{HELP}")) };
+    let p = project::Project::load(Path::new(project))?;
+    let path = PathBuf::from(out);
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let format = match ext.as_str() {
+        "mp4" | "mov" | "mkv" => Format::H264,
+        _ => Format::ALL.iter().find(|f| f.2 == ext).ok_or(format!("can not write .{ext} files"))?.0,
+    };
+    let mut set = Settings { path, format, w: p.w, h: p.h, fps: p.fps, encoder: String::new(), quality: 70, bitrate: None, range: p.range };
+    let mut it = rest.iter();
+    while let Some(&k) = it.next() {
+        if k == "--software-decode" {
+            media::HWACCEL.store(false, Ordering::Relaxed);
+            continue;
+        }
+        let v = *it.next().ok_or(format!("{k} needs a value"))?;
+        let bad = || format!("{k} does not take {v}");
+        match k {
+            "--codec" if set.format.video() => {
+                set.format = match v {
+                    "h264" => Format::H264,
+                    "hevc" => Format::Hevc,
+                    "av1" => Format::Av1,
+                    _ => return Err(bad()),
+                }
+            }
+            "--encoder" => set.encoder = v.into(),
+            "--size" => {
+                let (w, h) = v.split_once('x').ok_or_else(bad)?;
+                (set.w, set.h) = (w.parse().map_err(|_| bad())?, h.parse().map_err(|_| bad())?);
+                if !(16..=16384).contains(&set.w) || !(16..=16384).contains(&set.h) {
+                    return Err(bad());
+                }
+            }
+            "--fps" => {
+                let (n, d) = v.split_once('/').unwrap_or((v, "1"));
+                set.fps = project::Fps { num: n.parse().map_err(|_| bad())?, den: d.parse().map_err(|_| bad())? };
+                if set.fps.den == 0 || !(1.0..=480.0).contains(&set.fps.f64()) {
+                    return Err(bad());
+                }
+            }
+            "--quality" => set.quality = v.parse().map_err(|_| bad())?,
+            "--bitrate" => set.bitrate = Some(v.parse().map_err(|_| bad())?),
+            _ => return Err(format!("unknown option {k}\n\n{HELP}")),
+        }
+    }
+    let gpu = render::Gpu::headless()?;
+    println!("graphics: {}", gpu.name);
+    let prog = Progress::default();
+    let start = std::time::Instant::now();
+    std::thread::scope(|s| {
+        s.spawn(|| export::run(&p, &set, gpu, &audio::Bank::default(), &prog));
+        while prog.end.lock().unwrap().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+    let (n, t) = (prog.done.load(Ordering::Relaxed), start.elapsed().as_secs_f64());
+    let file = prog.end.lock().unwrap().take().unwrap()?;
+    println!("{} written: {n} frames in {t:.1} s, {:.0} fps, {}", file.display(), n as f64 / t, prog.encoder.lock().unwrap());
+    Ok(())
+}

@@ -10,6 +10,7 @@ cosmic-text = "0.19"
 cpal = "0.18"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "x11"] }
 memmap2 = "0.9"
+pollster = "1"
 rfd = "0.18"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

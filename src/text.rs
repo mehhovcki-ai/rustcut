@@ -1,0 +1,192 @@
+use crate::media::Frame;
+use crate::project::TextStyle;
+use cosmic_text::{Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight};
+
+pub struct Text {
+    fonts: FontSystem,
+    cache: SwashCache,
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Text { fonts: FontSystem::new(), cache: SwashCache::new() }
+    }
+}
+
+impl Text {
+    pub fn fonts(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.fonts.db().faces().filter_map(|f| Some(f.families.first()?.0.clone())).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// draw the text as it looks on a canvas of `w` by `h`, cut to its own size
+    pub fn draw(&mut self, s: &TextStyle, w: u32, h: u32) -> Frame {
+        let k = h as f32 / 1080.0;
+        let size = (s.size * k).max(1.0);
+        let mut b = Buffer::new(&mut self.fonts, Metrics::new(size, size * 1.2));
+        b.set_size(Some(w as f32 * 0.9), None);
+        let family = if s.font.is_empty() { Family::SansSerif } else { Family::Name(&s.font) };
+        let attrs = Attrs::new()
+            .family(family)
+            .weight(if s.bold { Weight::BOLD } else { Weight::NORMAL })
+            .style(if s.italic { Style::Italic } else { Style::Normal });
+        let align = [Align::Left, Align::Center, Align::Right][(s.align.clamp(-1, 1) + 1) as usize];
+        b.set_text(&s.text, &attrs, Shaping::Advanced, Some(align));
+        b.shape_until_scroll(&mut self.fonts, false);
+
+        let mut dots = vec![];
+        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for run in b.layout_runs() {
+            // keep the full line height, so the text does not jump when letters change
+            y0 = y0.min(run.line_top as i32);
+            y1 = y1.max((run.line_top + run.line_height) as i32);
+        }
+        let [r, g, bl, a] = s.color;
+        b.draw(&mut self.fonts, &mut self.cache, Color::rgba(r, g, bl, 255), |x, y, w, h, c| {
+            if c.a() == 0 {
+                return;
+            }
+            for y in y..y + h as i32 {
+                for x in x..x + w as i32 {
+                    (x0, x1) = (x0.min(x), x1.max(x + 1));
+                    (y0, y1) = (y0.min(y), y1.max(y + 1));
+                    dots.push((x, y, c));
+                }
+            }
+        });
+        if dots.is_empty() {
+            return Frame { w: 2, h: 2, rgba: true, data: vec![0; 16] };
+        }
+
+        let outline = s.outline * k;
+        let shadow = s.shadow * k;
+        let pad = (outline + shadow * 2.0 + if s.back.is_some() { size * 0.3 } else { 0.0 }).ceil() as i32 + 2;
+        let (w, h) = (((x1 - x0 + pad * 2).min(8192)) as usize, ((y1 - y0 + pad * 2).min(8192)) as usize);
+        // premultiplied, 0..1
+        let mut ink = vec![[0f32; 4]; w * h];
+        for (x, y, c) in dots {
+            let (x, y) = ((x - x0 + pad) as usize, (y - y0 + pad) as usize);
+            if x < w && y < h {
+                let a = c.a() as f32 / 255.0;
+                let top = [c.r() as f32 / 255.0 * a, c.g() as f32 / 255.0 * a, c.b() as f32 / 255.0 * a, a];
+                over(&mut ink[y * w + x], top);
+            }
+        }
+        let mut body: Vec<f32> = ink.iter().map(|p| p[3]).collect();
+        if outline > 0.0 {
+            let far = distance(&body, w, h);
+            body = far.iter().map(|d| (outline + 0.5 - d).clamp(0.0, 1.0)).collect();
+        }
+
+        let mut out = vec![[0f32; 4]; w * h];
+        if let Some(c) = s.back {
+            out.fill(premultiply(c, 1.0));
+        }
+        if shadow > 0.0 {
+            let soft = blur(&body, w, h, (shadow / 2.0) as usize);
+            let d = (shadow * 0.7) as usize;
+            for y in d..h {
+                for x in d..w {
+                    over(&mut out[y * w + x], [0.0, 0.0, 0.0, soft[(y - d) * w + x - d] * 0.75]);
+                }
+            }
+        }
+        for (i, p) in out.iter_mut().enumerate() {
+            if outline > 0.0 {
+                over(p, premultiply(s.outline_color, body[i]));
+            }
+            over(p, ink[i].map(|v| v * a as f32 / 255.0));
+        }
+        let data = out
+            .iter()
+            .flat_map(|p| {
+                let a = p[3].max(1e-6);
+                [p[0] / a, p[1] / a, p[2] / a, p[3]].map(|v| (v * 255.0 + 0.5) as u8)
+            })
+            .collect();
+        Frame { w: w as u32, h: h as u32, rgba: true, data }
+    }
+}
+
+fn premultiply(c: [u8; 4], k: f32) -> [f32; 4] {
+    let a = c[3] as f32 / 255.0 * k;
+    [c[0] as f32 / 255.0 * a, c[1] as f32 / 255.0 * a, c[2] as f32 / 255.0 * a, a]
+}
+
+fn over(under: &mut [f32; 4], top: [f32; 4]) {
+    for i in 0..4 {
+        under[i] = top[i] + under[i] * (1.0 - top[3]);
+    }
+}
+
+/// distance of every pixel to the letters (Felzenszwalb and Huttenlocher)
+fn distance(cover: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let far = 1e10f32;
+    let mut d: Vec<f32> = cover.iter().map(|a| if *a <= 0.0 { far } else { (1.0 - a).powi(2) }).collect();
+    let line = |f: &[f32], out: &mut Vec<f32>| {
+        let n = f.len();
+        let (mut v, mut z) = (vec![0usize; n], vec![0f32; n + 1]);
+        let mut k = 0;
+        (z[0], z[1]) = (-far, far);
+        for q in 1..n {
+            loop {
+                let p = v[k];
+                let s = ((f[q] + (q * q) as f32) - (f[p] + (p * p) as f32)) / (2 * (q - p)) as f32;
+                if s <= z[k] && k > 0 {
+                    k -= 1;
+                    continue;
+                }
+                k += 1;
+                (v[k], z[k], z[k + 1]) = (q, s, far);
+                break;
+            }
+        }
+        k = 0;
+        out.clear();
+        for q in 0..n {
+            while z[k + 1] < q as f32 {
+                k += 1;
+            }
+            out.push((q as f32 - v[k] as f32).powi(2) + f[v[k]]);
+        }
+    };
+    let mut out = vec![];
+    for y in 0..h {
+        line(&d[y * w..][..w], &mut out);
+        d[y * w..][..w].copy_from_slice(&out);
+    }
+    for x in 0..w {
+        let col: Vec<f32> = (0..h).map(|y| d[y * w + x]).collect();
+        line(&col, &mut out);
+        for y in 0..h {
+            d[y * w + x] = out[y];
+        }
+    }
+    d.into_iter().map(f32::sqrt).collect()
+}
+
+/// three box blurs look like a gaussian
+fn blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+    let mut a = src.to_vec();
+    if r == 0 {
+        return a;
+    }
+    let mut run = |n: usize, lines: usize, at: &dyn Fn(usize, usize) -> usize| {
+        for l in 0..lines {
+            let line: Vec<f32> = (0..n).map(|i| a[at(l, i)]).collect();
+            let mut sum: f32 = line[..r.min(n)].iter().sum();
+            for i in 0..n {
+                sum += if i + r < n { line[i + r] } else { 0.0 };
+                sum -= if i > r { line[i - r - 1] } else { 0.0 };
+                a[at(l, i)] = sum / (2 * r + 1) as f32;
+            }
+        }
+    };
+    for _ in 0..3 {
+        run(w, h, &|l, i| l * w + i);
+        run(h, w, &|l, i| i * w + l);
+    }
+    a
+}
