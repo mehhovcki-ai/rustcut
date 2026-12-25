@@ -20,7 +20,7 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     let r = std::panic::catch_unwind(job).unwrap_or_else(|_| Err("rustcut hit a bug while exporting".into()));
     let _ = std::fs::remove_file(&sound);
     let r = match r {
-        Ok(()) => put(&part, &set.path),
+        Ok(()) => put(&part, &set.path, set.replace),
         Err(e) => {
             let _ = std::fs::remove_file(&part);
             Err(e)
@@ -29,13 +29,22 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     *prog.end.lock().unwrap() = Some(r);
 }
 
-/// Give the finished file its name. Windows refuses while a player has the old one open, the new one
-/// then gets a number instead of being thrown away.
-fn put(part: &Path, path: &Path) -> Result<PathBuf, String> {
-    let Err(e) = std::fs::rename(part, path) else { return Ok(path.into()) };
-    let (stem, ext) = (path.file_stem().unwrap_or_default().to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
-    let free = (2..100).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists());
-    free.filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {}", path.display(), plain(&e)))
+/// the first name with a number that nobody has
+pub fn free_name(path: &Path) -> Option<PathBuf> {
+    let (stem, ext) = (path.file_stem()?.to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
+    (2..1000).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists())
+}
+
+/// Give the finished file its name. It gets a number when there is a file that may not be replaced, also one
+/// that came during the export, or that Windows does not let go of because a player has it open.
+fn put(part: &Path, path: &Path, replace: bool) -> Result<PathBuf, String> {
+    let taken = !replace && path.exists();
+    let r = if taken { Ok(()) } else { std::fs::rename(part, path) };
+    if !taken && r.is_ok() {
+        return Ok(path.into());
+    }
+    let why = r.err().map_or("there is a file with this name".into(), |e| plain(&e));
+    free_name(path).filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {why}", path.display()))
 }
 
 fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress, part: &Path, sound: &Path) -> Result<(), String> {

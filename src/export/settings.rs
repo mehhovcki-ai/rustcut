@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64};
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
     pub path: PathBuf,
+    /// whether a file with this name may be overwritten, without it the new one gets a number
+    pub replace: bool,
     pub format: Format,
     pub w: u32,
     pub h: u32,
