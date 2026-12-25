@@ -48,6 +48,8 @@ pub struct State {
     /// whether there is a file with this name, looked up now and then
     exists: Option<(PathBuf, Instant, bool)>,
     preset: String,
+    /// how many are in the settings file
+    presets: usize,
     shot: Shot,
 }
 
@@ -99,6 +101,14 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
             }
         });
         ed.show_export &= open;
+        // presets at once, the rest when the window closes
+        let presets = ed.settings.export_presets.len();
+        if (st.presets != presets || !open)
+            && let Err(e) = ed.settings.save()
+        {
+            ed.complain(e);
+        }
+        st.presets = presets;
     }
     if st.was_open && !ed.show_export {
         // the result was seen
@@ -119,6 +129,7 @@ fn opened(ed: &mut Editor, st: &mut State) {
     }
     st.folder = c.folder.to_string_lossy().into_owned();
     st.exists = None;
+    st.presets = ed.settings.export_presets.len();
 }
 
 /// notice the end of an export, also with the window closed
