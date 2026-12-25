@@ -90,3 +90,18 @@ impl Looker {
         out.iter_mut().zip(&self.work).for_each(|(o, v)| *o = v[0].hypot(v[1]) * k);
     }
 }
+
+/// `make` for every number below `count`, on several threads, each with its own `Looker`
+pub fn each<T: Send>(count: usize, size: usize, make: impl Fn(&mut Looker, usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 8);
+    let part = count.div_ceil(threads).max(1);
+    let make = &make;
+    let run = move |from: usize| {
+        let mut l = Looker::new(size);
+        (from..(from + part).min(count)).map(|i| make(&mut l, i)).collect::<Vec<T>>()
+    };
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..count).step_by(part).map(|from| s.spawn(move || run(from))).collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    })
+}

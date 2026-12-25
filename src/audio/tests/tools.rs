@@ -156,3 +156,115 @@ fn a_tiny_speed_change_is_exact() {
         assert!(top.abs_diff(at) <= 1, "click {k} at {top} instead of {at}");
     }
 }
+
+/// A computed song: drums, bass and chords. `beat(t)` counts beats, `bar` of them in a bar, `swing` is where
+/// the off beat sits between two beats.
+struct Song {
+    secs: f32,
+    bar: i64,
+    swing: f32,
+    beats: Vec<f32>,
+}
+
+impl Song {
+    fn new(secs: f32, bar: i64, swing: f32, bpm: impl Fn(f32) -> f32) -> Song {
+        let mut t = 0.37;
+        let mut beats = vec![];
+        while t < secs {
+            beats.push(t);
+            t += 60.0 / bpm(t);
+        }
+        Song { secs, bar, swing, beats }
+    }
+    fn at(&self, i: f32) -> f32 {
+        let t = i / SR as f32;
+        let k = self.beats.partition_point(|b| *b <= t) as i64 - 1;
+        let Some(&start) = usize::try_from(k).ok().and_then(|k| self.beats.get(k)) else { return 0.0 };
+        let next = self.beats.get(k as usize + 1).copied().unwrap_or(start + 0.5);
+        let (since, len) = (t - start, next - start);
+        let hit = |s: f32, fall: f32| if s >= 0.0 { (-s / fall).exp() * (s * 2000.0).min(1.0) } else { 0.0 };
+        let kick = if (k % self.bar) % 2 == 0 {
+            hit(since, 0.09) * (TAU * (50.0 * since + 4.0 * (1.0 - (-since * 30.0).exp()))).sin()
+        } else {
+            0.0
+        };
+        let snare = if (k % self.bar) % 2 == 1 { hit(since, 0.05) * (noise(i) * 0.7 + 0.3 * (TAU * 190.0 * since).sin()) } else { 0.0 };
+        let hat = |s: f32| hit(s, 0.012) * (noise(i) - noise(i - 1.0)) * 0.5;
+        let chord =
+            [[220.0, 277.2, 329.6], [196.0, 246.9, 293.7], [174.6, 220.0, 261.6], [164.8, 207.7, 246.9]][(k / self.bar % 4) as usize];
+        let pad: f32 = chord.iter().map(|f| (TAU * f * t).sin()).sum::<f32>() * 0.04;
+        let bass = 0.15 * (TAU * chord[0] / 4.0 * t).sin() * hit(since, 0.3);
+        0.5 * kick + 0.35 * snare + 0.12 * hat(since) + 0.09 * hat(since - len * self.swing) + pad + bass
+    }
+    fn sound(&self) -> Vec<[i16; 2]> {
+        (0..(self.secs * SR as f32) as usize).map(|i| [(self.at(i as f32) * 24000.0) as i16; 2]).collect()
+    }
+    /// share of beats that were found within 25 ms, and how many were found that are none
+    fn check(&self, b: &Beats) -> (f32, usize, f32) {
+        let gap = |t: f64, all: &[f32]| all.iter().map(|x| (*x as f64 - t).abs()).fold(f64::MAX, f64::min);
+        let found: Vec<f32> = b.at.iter().map(|t| *t as f32).collect();
+        let good = self.beats.iter().filter(|t| gap(**t as f64, &found) < 0.025).count();
+        let wrong = b.at.iter().filter(|t| gap(**t, &self.beats) > 0.05).count();
+        let mut off: Vec<f32> =
+            b.at.iter().filter_map(|t| self.beats.iter().map(|x| *t as f32 - x).min_by(|a, b| a.abs().total_cmp(&b.abs()))).collect();
+        off.sort_by(f32::total_cmp);
+        (good as f32 / self.beats.len() as f32, wrong, off[off.len() / 2])
+    }
+}
+
+#[test]
+fn beats_of_known_songs() {
+    let mut songs: Vec<(String, Song)> = vec![];
+    for bpm in [60, 73, 85, 97, 110, 128, 140, 155, 174, 180] {
+        songs.push((format!("{bpm} bpm"), Song::new(30.0, 4, 0.5, move |_| bpm as f32)));
+    }
+    songs.push(("swing at 120".into(), Song::new(30.0, 4, 0.667, |_| 120.0)));
+    songs.push(("swing at 92".into(), Song::new(30.0, 4, 0.62, |_| 92.0)));
+    songs.push(("waltz at 150".into(), Song::new(30.0, 3, 0.5, |_| 150.0)));
+    songs.push(("from 100 to 140 at once".into(), Song::new(40.0, 4, 0.5, |t| if t < 20.0 { 100.0 } else { 140.0 })));
+    songs.push(("slowly from 110 to 125".into(), Song::new(40.0, 4, 0.5, |t| 110.0 + t * 15.0 / 40.0)));
+    let mut bad = vec![];
+    for (name, song) in &songs {
+        let (b, sure) = find_beats(&Onsets::new(&song.sound())).unwrap();
+        let (good, wrong, off) = song.check(&b);
+        println!(
+            "{name}: {:.0}% within 25 ms, {wrong} wrong, {:.1} bpm, off by {:.1} ms, bar {} from {}, sure {sure:.2}",
+            good * 100.0,
+            b.bpm().unwrap(),
+            off * 1000.0,
+            b.bar,
+            b.first
+        );
+        if good < 0.9 || wrong > 2 || sure < 0.6 || b.bar != 0 && (b.bar as i64 != song.bar || b.first != 0) {
+            bad.push(name);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+    // speech and noise do not beat
+    let talk = |i: f32| noise(i) * 0.2 * (1.0 + (i / 4100.0).sin() * (i / 9700.0 + (i / 31000.0).sin() * 3.0).sin()).max(0.0);
+    let noise: Vec<[i16; 2]> = (0..SR * 20).map(|i| [(talk(i as f32) * 20000.0) as i16; 2]).collect();
+    if let Some((_, sure)) = find_beats(&Onsets::new(&noise)) {
+        assert!(sure < 0.5, "{sure}");
+    }
+    assert!(find_beats(&Onsets::new(&vec![[0; 2]; 480_000])).is_none(), "silence");
+}
+
+#[test]
+fn taps_set_the_beat() {
+    // half the speed of the song, tapped by a person
+    let song = Song::new(30.0, 4, 0.5, |_| 128.0);
+    let o = Onsets::new(&song.sound());
+    let person = |t: f64, i: usize| t + noise(i as f32 + 5.0) as f64 * 0.03;
+    let taps: Vec<f64> = song.beats[10..26].iter().step_by(2).enumerate().map(|(i, t)| person(*t as f64, i)).collect();
+    let b = tapped(&o, &taps, 30.0).unwrap();
+    near(b.bpm().unwrap() as f32, 64.0, 0.5);
+    let (_, wrong, off) = song.check(&b);
+    assert!(wrong == 0 && off.abs() < 0.01, "{wrong} {off}");
+    assert_eq!(b.at.len(), song.beats.len() / 2);
+    // without music there is only what was tapped, one tap left out
+    let taps: Vec<f64> = [0, 1, 2, 4, 5, 6, 7].iter().map(|i| person(5.0 + *i as f64 * 0.6, *i)).collect();
+    let b = tapped(&Onsets::new(&vec![[0; 2]; 48000 * 20]), &taps, 20.0).unwrap();
+    near(b.bpm().unwrap() as f32, 100.0, 1.0);
+    assert_eq!((b.at[0] < 0.6, b.at[b.at.len() - 1] > 19.4), (true, true), "from start to end");
+    assert!(tapped(&o, &[1.0, 2.0], 30.0).is_none());
+}

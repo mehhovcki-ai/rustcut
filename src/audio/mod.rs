@@ -1,4 +1,5 @@
 mod bank;
+mod beats;
 mod drive;
 mod effects;
 mod loudness;
@@ -12,6 +13,7 @@ mod spectrum;
 mod tests;
 
 pub use bank::*;
+pub use beats::*;
 pub use drive::*;
 pub use effects::*;
 pub use loudness::*;

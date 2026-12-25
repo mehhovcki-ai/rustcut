@@ -28,39 +28,27 @@ fn edge(b: usize) -> f32 {
 }
 
 pub(super) fn bands(s: &[[i16; 2]]) -> Bands {
-    let n = s.len().div_ceil(HOP as usize);
-    let mut out = vec![[0u8; BANDS]; n];
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 8);
-    let part = n.div_ceil(threads).max(1);
     let bin = SR as f32 / SIZE as f32;
-    std::thread::scope(|scope| {
-        for (k, out) in out.chunks_mut(part).enumerate() {
-            scope.spawn(move || {
-                let mut l = Looker::new(SIZE);
-                // what lies above the highest band is not needed
-                let mut m = vec![0f32; (Tones::HIGHEST / bin) as usize + 2];
-                for (i, o) in out.iter_mut().enumerate() {
-                    let at = (k * part + i) as i64 * HOP - SIZE as i64 / 2;
-                    l.look(|i| mono(s, at + i as i64), &mut m);
-                    for (b, o) in o.iter_mut().enumerate() {
-                        let (from, to) = (edge(b) / bin, edge(b + 1) / bin);
-                        // a sine leaks into its neighbours, together they have 1.5 times its power
-                        let power = |i: usize| m[i] * m[i] / 1.5;
-                        let sum: f32 = if to - from < 1.0 {
-                            let (i, x) = (from as usize, from.fract());
-                            (power(i) * (1.0 - x) + power(i + 1) * x) * (to - from)
-                        } else {
-                            (from as usize..=to as usize)
-                                .map(|i| power(i) * ((i as f32 + 1.0).min(to) - (i as f32).max(from)).clamp(0.0, 1.0))
-                                .sum()
-                        };
-                        *o = ((sum.max(1e-12).log10() / 9.6 + 1.0) * 255.0).round().clamp(0.0, 255.0) as u8;
-                    }
-                }
-            });
-        }
-    });
-    out
+    let edges: Vec<f32> = (0..=BANDS).map(|b| edge(b) / bin).collect();
+    each(s.len().div_ceil(HOP as usize), SIZE, |l, i| {
+        // what lies above the highest band is not needed
+        let mut m = [0f32; (Tones::HIGHEST as usize * SIZE) / SR as usize + 2];
+        let at = i as i64 * HOP - SIZE as i64 / 2;
+        l.look(|i| mono(s, at + i as i64), &mut m);
+        std::array::from_fn(|b| {
+            // a sine leaks into its neighbours, together they have 1.5 times its power
+            let power = |i: usize| m[i] * m[i] / 1.5;
+            let (from, to) = (edges[b], edges[b + 1]);
+            let sum: f32 = if to - from < 1.0 {
+                let (i, x) = (from as usize, from.fract());
+                (power(i) * (1.0 - x) + power(i + 1) * x) * (to - from)
+            } else {
+                let share = |i: usize| ((i as f32 + 1.0).min(to) - (i as f32).max(from)).clamp(0.0, 1.0);
+                (from as usize..=to as usize).map(|i| power(i) * share(i)).sum()
+            };
+            ((sum.max(1e-12).log10() / 9.6 + 1.0) * 255.0).round().clamp(0.0, 255.0) as u8
+        })
+    })
 }
 
 /// a clip that sounds at a moment: the sound, the sample in it, how loud

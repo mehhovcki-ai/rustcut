@@ -479,3 +479,78 @@ fn repairs_from_a_stranger() {
     let new = p.split(id[0], 30).unwrap();
     assert_eq!(p.clip(new).unwrap().repairs, p.clip(id[0]).unwrap().repairs);
 }
+
+/// music on the sound track with a beat every half second from 0.25 s on, bars of four from the second one on
+fn music(p: &mut Project) -> Id {
+    let beats = Beats { at: (0..60).map(|i| 0.25 + i as f64 * 0.5).collect(), bar: 4, first: 1 };
+    p.media.push(Media { id: 200, dur: 30.0, audio: true, beats, ..Default::default() });
+    p.next_id = p.next_id.max(201);
+    let (_, c) = p.clip_from(200, 0).unwrap();
+    let id = c.id;
+    p.tracks[1].clips.push(c);
+    id
+}
+
+#[test]
+fn beats_follow_the_clip() {
+    let (mut p, _) = setup();
+    let id = music(&mut p);
+    let at = |p: &Project| p.beats(p.clip(id).unwrap()).take(3).collect::<Vec<_>>();
+    assert_eq!(at(&p), [(8, false), (23, true), (38, false)]); // 7.5 and 22.5 frames
+    p.trim_start(id, 30, false);
+    assert_eq!(at(&p), [(38, false), (53, false), (68, false)]);
+    p.clip_mut(id).unwrap().speed = 2.0;
+    // 1.25 s of the file is 0.125 s after the start
+    assert_eq!(at(&p)[0].0, 34);
+    let c = p.clip_mut(id).unwrap();
+    (c.speed, c.reverse, c.src_in, c.start, c.len) = (1.0, true, 0.0, 0, 300);
+    // backwards the last beat before 10 s, 9.75, comes first
+    assert_eq!(p.beats(p.clip(id).unwrap()).map(|b| b.0).min(), Some(8));
+    // edges snap to them
+    assert_eq!(p.snap(&[25], &BTreeSet::new(), None, 4), Some((-2, 23)));
+    assert_eq!(p.snap(&[25], &set(&[id]), None, 4), None);
+
+    let mut b = Beats { at: (0..9).map(|i| i as f64).collect(), bar: 4, first: 1 };
+    let old = b.clone();
+    b.halve();
+    assert_eq!((b.at.as_slice(), b.bar, b.first), (&[1.0, 3.0, 5.0, 7.0][..], 2, 0));
+    b.double();
+    assert_eq!((b.at.len(), b.at[1], b.bar, b.first), (7, 2.0, 4, 0));
+    b.shift();
+    assert_eq!(b.at[0], 1.5);
+    assert_eq!(old.bpm(), Some(60.0));
+    let mut b = Beats { at: vec![3.0, f64::NAN, 1.0, -4.0, 1.01], bar: 3, first: 7 };
+    b.tidy();
+    assert_eq!((b.at, b.bar), (vec![1.0, 3.0], 0));
+}
+
+#[test]
+fn cuts_on_the_beat() {
+    let (mut p, id) = setup();
+    let song = music(&mut p);
+    let mut q = p.clone();
+    // with only the music selected the main track is cut, a bar starts at 0.75 s
+    assert_eq!(q.cut_at_beats(&set(&[song]), 4), 5);
+    assert_eq!(starts(&q).iter().map(|c| c.0).collect::<Vec<_>>(), [0, 23, 83, 90, 143, 180, 203, 263]);
+    assert_eq!(q.tracks[1].clips.len(), 1, "the music stays whole");
+    let mut q = p.clone();
+    assert_eq!(q.cut_at_beats(&set(&[id[1]]), 2), 3);
+    assert_eq!(starts(&q).iter().map(|c| c.0).collect::<Vec<_>>(), [0, 90, 113, 143, 173, 180]);
+
+    // three clips on every fourth beat: the first bar starts at 23, closer than half a bar
+    let mut q = p.clone();
+    assert_eq!(q.place_on_beats(&set(&id), 4), 3);
+    assert_eq!(starts(&q), [(0, 83), (83, 60), (143, 60)]);
+    // one that is too short for the gap ends on an earlier beat
+    let mut q = p.clone();
+    q.clip_mut(id[1]).unwrap().src_in = 8.5; // 45 frames left
+    q.clip_mut(id[1]).unwrap().len = 45;
+    q.place_on_beats(&set(&id), 4);
+    assert_eq!(starts(&q), [(0, 83), (83, 45), (128, 75)]);
+    // a picture and its detached sound stay together
+    p.detach_audio(id[0]);
+    p.place_on_beats(&set(&id), 1);
+    assert_eq!(starts(&p), [(0, 8), (8, 15), (23, 15)]);
+    let sound = p.tracks.iter().skip(1).flat_map(|t| &t.clips).find(|c| c.group.is_some()).unwrap();
+    assert_eq!((sound.start, sound.len), (0, 8));
+}

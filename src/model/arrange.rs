@@ -206,7 +206,8 @@ impl Project {
     /// closest snap target for any of `edges`: (how far to move, where the line goes)
     pub fn snap(&self, edges: &[i64], skip: &BTreeSet<Id>, playhead: Option<i64>, reach: i64) -> Option<(i64, i64)> {
         let clips = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| [c.start, c.end()]);
-        let points = clips.chain(self.markers.iter().map(|m| m.t)).chain(playhead).chain([0]);
+        let beats = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| self.beats(c)).map(|b| b.0);
+        let points = clips.chain(self.markers.iter().map(|m| m.t)).chain(beats).chain(playhead).chain([0]);
         points.flat_map(|p| edges.iter().map(move |e| (p - e, p))).filter(|(d, _)| d.abs() <= reach).min_by_key(|(d, _)| d.abs())
     }
 

@@ -1,5 +1,6 @@
 mod animation;
 mod arrange;
+mod beat;
 mod clip;
 mod drive;
 mod ease;
@@ -21,6 +22,7 @@ mod track;
 mod transition;
 
 pub use animation::*;
+pub use beat::*;
 pub use clip::*;
 pub use drive::*;
 pub use ease::*;
