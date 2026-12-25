@@ -1,9 +1,9 @@
-use super::row::{self, GAP, cell, changed, group, keys, line, take};
+use super::row::{self, GAP, Row, cell, changed, group, keys, line, take};
 use super::{Sel, place, strip, transition};
 use crate::model::*;
-use crate::ui::widgets::fold;
+use crate::ui::widgets::{dropdown, fold};
 use crate::ui::{Editor, theme};
-use eframe::egui::Ui;
+use eframe::egui::{Ui, UiBuilder};
 
 pub fn fits(t: &Track, c: &Clip, m: Option<&Media>) -> bool {
     t.kind == TrackKind::Video && (matches!(c.kind, Kind::Text(_)) || m.is_some_and(|m| m.video))
@@ -16,13 +16,15 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     place::crop(ed, ui, &sel);
 
     let fades = sel.clips().any(|c| c.fade_in > 0 || c.fade_out > 0);
-    if group(ui, "Opacity and fade", fades || changed(&sel, &[Param::Opacity])) {
+    let blends = sel.clips().any(|c| c.blend != Blend::Normal);
+    if group(ui, "Opacity and fade", fades || blends || changed(&sel, &[Param::Opacity])) {
         sel.change(ed, |c| {
             c.params.remove(&Param::Opacity);
-            (c.fade_in, c.fade_out) = (0, 0);
+            (c.fade_in, c.fade_out, c.blend) = (0, 0, Blend::Normal);
         });
     }
     row::show(ed, ui, &sel, "Opacity", Param::Opacity);
+    blend(ed, ui, &sel);
     strip::picture(ed, ui, &sel);
     transition::show(ed, ui, &sel);
 
@@ -36,8 +38,37 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     });
 }
 
+/// How it mixes with what is below. The player shows the one under the mouse.
+fn blend(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let (now, mixed) = sel.same(|c| c.blend);
+    let mut row = Row::new(ui, "Blend");
+    let name = Blend::GROUPS.iter().flat_map(|g| g.iter()).find(|b| b.0 == now).map_or("", |b| b.1);
+    let area = row.wide();
+    let mut new = None;
+    let mut ui = row.ui.new_child(UiBuilder::new().max_rect(area).id_salt("blend"));
+    dropdown("modes", area.width() - 8.0, if mixed { "mixed" } else { name }).height(420.0).show_ui(&mut ui, |ui| {
+        for (i, group) in Blend::GROUPS.iter().enumerate() {
+            if i > 0 {
+                ui.separator();
+            }
+            for (mode, name) in *group {
+                let r = ui.selectable_label(*mode == now && !mixed, *name);
+                if r.hovered() {
+                    ed.try_on(&sel.ids, |c| c.blend = *mode);
+                }
+                if r.clicked() {
+                    new = Some(*mode);
+                }
+            }
+        }
+    });
+    if let Some(mode) = new {
+        sel.change(ed, |c| c.blend = mode);
+    }
+}
+
 /// two numbers on a line, with a key for both or one for each
-fn pair(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, both: [(&str, Param); 2], one: bool) {
+pub(super) fn pair<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, both: [(&str, S); 2], one: bool) {
     let all = line(ui, theme::ROW);
     let mut rest = all;
     let wide = all.width() >= 300.0;

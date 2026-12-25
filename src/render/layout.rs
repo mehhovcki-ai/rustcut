@@ -49,6 +49,18 @@ impl Uniform {
         [0, 1].map(|i| (self.origin[i] + u * self.ax[i] + v * self.ax[i + 2]) / d)
     }
 
+    /// the point of the picture at a canvas pixel, None when it is seen from the side
+    pub fn find(&self, x: f32, y: f32) -> Option<[f32; 2]> {
+        // x * d = o + u * a + v * b for both axes, with d = du * u + dv * v + d0
+        let row = |i: usize, at: f32| {
+            let [a, b] = [self.ax[i] - at * self.depth[0], self.ax[i + 2] - at * self.depth[1]];
+            [a, b, at * self.depth[2] - self.origin[i]]
+        };
+        let ([a, b, e], [c, d, f]) = (row(0, x), row(1, y));
+        let det = a * d - b * c;
+        (det.abs() > 1e-6).then(|| [(e * d - b * f) / det, (a * f - e * c) / det])
+    }
+
     /// how visible the mask and the round opening leave a point, the same as in the shader
     pub fn open(&self, u: f32, v: f32) -> f32 {
         let px = [self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3])];
@@ -102,9 +114,14 @@ fn bend(p: &Pose, at: [f32; 2], size: f32) -> Mat {
 /// corners of a layer on the canvas, as fractions of the canvas, for the handles in the preview
 pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> [[f32; 2]; 4] {
     let (w, h) = (p.w as f32, p.h as f32);
+    placed(p, c, frame, natural).corners().map(|[x, y]| [x / w, y / h])
+}
+
+/// where a clip is at a frame of the project, in canvas pixels
+pub fn placed(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> Uniform {
     let t = (frame - c.start) as f64;
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
-    place(c, t, &c.poses(t, tail, p.fps), natural, (w, h)).corners().map(|[x, y]| [x / w, y / h])
+    place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32))
 }
 
 /// size of a picture at 100% scale: as big as fits on the canvas

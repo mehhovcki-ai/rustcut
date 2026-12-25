@@ -3,7 +3,7 @@ use super::{Lanes, View};
 use crate::audio::{Heard, PEAK, Pcm};
 use crate::model::*;
 use crate::ui::thumbs::Strip;
-use crate::ui::widgets::{elide, icons};
+use crate::ui::widgets::{elide, icons, ring};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Mesh, Painter, Rangef, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::time::Duration;
@@ -150,6 +150,10 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         if let Some([x, _]) = shown.filter(|x| x[0] > left - 6.0) {
             if x - 8.0 - left > 90.0 { right = right.min(x - 8.0) } else { left = x + 9.0 }
         }
+        if right - left > 40.0 && (c.blend != Blend::Normal || !c.effects.is_empty()) {
+            icons::paint(paint, pos2(right - 5.0, name.center().y), icons::SPARKLE, 12.0, ink, true);
+            right -= 16.0;
+        }
         elide(paint, pos2(left, name.center().y), right - left, &label(ed, c, gone), theme::SMALL, ink);
         for x in shown.into_iter().flatten() {
             let r = Rect::from_center_size(pos2(x, name.center().y), vec2(8.0, 8.0));
@@ -165,6 +169,8 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));
         }
         paint.rect_stroke(rect, round, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+    } else if v.target == Some(c.id) {
+        ring(paint, rect, true);
     } else if rect.width() > 3.0 {
         paint.rect_stroke(rect, round, Stroke::new(1.0, theme::BACK), StrokeKind::Inside);
     }

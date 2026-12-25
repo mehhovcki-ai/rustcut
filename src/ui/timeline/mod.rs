@@ -48,6 +48,8 @@ struct View {
     snap: Option<i64>,
     /// clip under the mouse
     hover: Option<Id>,
+    /// clip that gets the effect that is held over it
+    target: Option<Id>,
     /// clip the right click menu was opened on, and the keyframe
     menu: Option<Id>,
     menu_key: Option<i64>,

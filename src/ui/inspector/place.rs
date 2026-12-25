@@ -225,7 +225,7 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
     let tint = Color32::WHITE.gamma_multiply(u.more[0].max(least));
     match &c.kind {
         Kind::Text(style) => {
-            let tex = text_texture(ed, ui, ui.scope_id().with(("words", c.id)), style);
+            let tex = text_texture(ed, ui, ui.scope_id().with(("words", c.id)), c.style(t).as_deref().unwrap_or(style));
             let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
             handles::quad(&u, u.crop, tex.id(), whole, (c.flip_h, c.flip_v), v, paint, tint);
         }

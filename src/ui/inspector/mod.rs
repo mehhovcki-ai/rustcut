@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 mod attributes;
+pub mod effects;
 mod picture;
 mod place;
 mod project;
@@ -65,6 +66,9 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
         let footage = sel.clips().any(|c| matches!(c.kind, Kind::Media(_)));
         tabs.push((if footage { "Video" } else { "Position" }, picture::show));
     }
+    if sel.only(picture::fits).is_some() {
+        tabs.push((effects::TAB, effects::show));
+    }
     if sel.only(sound::fits).is_some() {
         tabs.push(("Audio", sound::show));
     }
@@ -84,6 +88,7 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
 /// What is selected and everything that can be changed about it.
 pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 4.0;
+    ed.points.clear();
     let sel = Sel::new(&ed.p, &ed.sel, |_, _, _| true);
     let mut body: Option<Tab> = None;
     if !ed.sel.is_empty() {

@@ -111,13 +111,17 @@ impl Clip {
     /// The slot that means here what `s` means on `from`: the same value of the first blur for one of the first blur.
     pub fn like(&self, from: &Clip, s: Slot) -> Option<Slot> {
         let Slot::Effect(id, v, part) = s else { return Some(s) };
+        Some(Slot::Effect(self.twin(from, id)?, v, part))
+    }
+    /// the effect that is here what `id` is on `from`: the second glow for its second glow
+    pub fn twin(&self, from: &Clip, id: Id) -> Option<Id> {
         if self.id == from.id {
-            return Some(s);
+            return Some(id);
         }
         let i = from.effects.iter().position(|e| e.id == id)?;
         let kind = &from.effects[i].kind;
         let nth = from.effects[..i].iter().filter(|e| e.kind == *kind).count();
-        self.effects.iter().filter(|e| e.kind == *kind).nth(nth).map(|e| Slot::Effect(e.id, v, part))
+        self.effects.iter().filter(|e| e.kind == *kind).nth(nth).map(|e| e.id)
     }
     /// back to how it is on a new clip
     pub fn reset(&mut self, s: Slot) {

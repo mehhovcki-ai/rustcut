@@ -122,6 +122,9 @@ impl eframe::App for App {
             );
         }
         ed.settle();
+        if ed.tried && ed.trial.is_none() {
+            ctx.request_repaint(); // the player still shows what was tried on
+        }
         ed.renderer.pool.close_unused(std::time::Duration::from_secs(3));
 
         let file = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |s| s.to_string_lossy().into_owned());

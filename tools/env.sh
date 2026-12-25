@@ -3,6 +3,8 @@ t=~/rustcut/tools
 export RUSTUP_HOME=$t/rustup CARGO_HOME=$t/cargo CARGO_BUILD_JOBS=8 CARGO_TERM_COLOR=never
 export PATH=$t/cargo/bin:$t/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64/bin:$PATH
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
+# llvmpipe starts a thread per core in every program, also in every ffmpeg
+export LP_NUM_THREADS=2
 
 # this machine has other jobs: at most three builds at a time, the rest wait in line
 cargo() {
