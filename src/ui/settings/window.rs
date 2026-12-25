@@ -15,6 +15,7 @@ enum Section {
     Playback,
     Storage,
     Shortcuts,
+    Check,
 }
 
 #[derive(Default)]
@@ -29,6 +30,7 @@ pub struct View {
     conflict: Option<(Action, String, Action)>,
     cache: Arc<AtomicU64>,
     busy: Arc<AtomicBool>,
+    check: super::check::Check,
 }
 
 /// The settings window, open while `ed.show_settings` is set.
@@ -52,6 +54,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         (Section::Playback, "Playback"),
                         (Section::Storage, "Storage"),
                         (Section::Shortcuts, "Shortcuts"),
+                        (Section::Check, "Check this PC"),
                     ] {
                         let on = v.section == s && v.search.is_empty();
                         let b = egui::Button::selectable(on, name).min_size(vec2(140.0, theme::BAR));
@@ -81,6 +84,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         Section::Playback => playback(ed, "", ui),
                         Section::Storage => storage(ed, &v, "", ui),
                         Section::Shortcuts => shortcuts(ed, &mut v, "", ui),
+                        Section::Check => v.check.show(ed, ui),
                     }
                 });
             });

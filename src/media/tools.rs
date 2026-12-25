@@ -2,9 +2,6 @@ use crate::media::inside;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::sync::atomic::AtomicBool;
-
-pub static HWACCEL: AtomicBool = AtomicBool::new(true);
 
 /// ffmpeg next to our exe wins over the one on PATH
 pub fn tool(name: &str) -> Command {

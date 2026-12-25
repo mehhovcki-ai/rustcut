@@ -3,8 +3,9 @@ mod meter;
 #[cfg(test)]
 mod tests;
 
+use crate::model::Id;
 use crate::ui::widgets::{self, big, drop_frame, icons};
-use crate::ui::{Action, Editor, theme, transport};
+use crate::ui::{Action, Editor, library, theme, transport};
 use eframe::egui::{self, Color32, CursorIcon, PointerButton, Rect, Sense, Vec2, ViewportCommand, pos2, vec2};
 use eframe::{egui_wgpu, wgpu};
 use handles::{Drag, View};
@@ -133,10 +134,16 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
 
 /// Nothing to see yet, so say how to begin. Files dropped anywhere in the window land on the timeline.
 fn empty(ed: &mut Editor, ui: &mut egui::Ui, area: Rect) {
-    drop_frame(ui, area.shrink(16.0), ui.input(|i| !i.raw.hovered_files.is_empty()));
+    let r = ui.interact(area, ui.scope_id().with("drop"), Sense::hover());
+    let over = r.dnd_hover_payload::<Id>().is_some() || ui.input(|i| !i.raw.hovered_files.is_empty());
+    drop_frame(ui, area.shrink(16.0), over);
+    if let Some(m) = r.dnd_release_payload::<Id>() {
+        library::media::add(ed, *m);
+        return;
+    }
     // what was imported before waits in the bin
     let first = ed.p.media.is_empty();
-    let text = if first { "Drop videos, pictures or music here" } else { "Drag something from the left onto the timeline" };
+    let text = if first { "Drop videos, pictures or music here" } else { "Drag something from the left here" };
     widgets::empty(ui, area.translate(vec2(0.0, -20.0)), icons::FILM_STRIP, text, "The first video sets the size and frame rate");
     let button = Rect::from_center_size(area.center() + vec2(0.0, 44.0), vec2(96.0, theme::BAR));
     if ui.put(button, big("Import")).on_hover_text("Choose files on this computer").clicked() {

@@ -2,6 +2,7 @@ mod cache;
 #[cfg(test)]
 mod formats;
 mod frame;
+mod hardware;
 mod hdr;
 mod inside;
 mod pool;
@@ -17,6 +18,7 @@ mod tools;
 
 pub use cache::*;
 pub use frame::*;
+pub use hardware::*;
 pub use inside::*;
 pub use pool::*;
 pub use probe::*;

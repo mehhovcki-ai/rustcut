@@ -2,7 +2,7 @@ use crate::ui::Editor;
 use crate::ui::widgets::{self, icons, ring};
 use eframe::egui::{self, Ui};
 
-mod media;
+pub mod media;
 mod text;
 mod transitions;
 

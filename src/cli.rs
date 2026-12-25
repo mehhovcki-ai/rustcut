@@ -1,4 +1,5 @@
 use crate::audio::Bank;
+use crate::checkup;
 use crate::export::{self, Format, Progress, Settings};
 use crate::media::HWACCEL;
 use crate::model::{Fps, Project};
@@ -10,6 +11,7 @@ const HELP: &str = "rustcut                            open the editor
 rustcut project.rustcut            open a project
 rustcut render project.rustcut out.mp4 [options]
 rustcut encoders                   list the encoders that work on this PC
+rustcut check                      try all decoders and encoders, playback and export, takes a minute
 
 render options:
   --codec h264|hevc|av1            default h264
@@ -21,7 +23,7 @@ render options:
 gif, mp3, wav and png are picked by the file name";
 
 pub fn wants(args: &[String]) -> bool {
-    matches!(args.first().map(|s| s.as_str()), Some("render" | "encoders" | "help" | "--help" | "-h"))
+    matches!(args.first().map(|s| s.as_str()), Some("render" | "encoders" | "check" | "help" | "--help" | "-h"))
 }
 
 /// returns the exit code
@@ -42,6 +44,12 @@ pub fn run(args: &[String]) -> i32 {
             }
             Ok(())
         }
+        "check" => Gpu::headless().map(|gpu| {
+            let shared = checkup::Shared::default();
+            checkup::run(&gpu, &shared, &Default::default(), &|| ());
+            let r = shared.lock().unwrap();
+            println!("{}\n{}", r.text(), r.summary().unwrap_or_default());
+        }),
         _ => {
             println!("{HELP}");
             Ok(())
@@ -74,6 +82,7 @@ fn render(args: &[&str]) -> Result<(), String> {
         quality: 70,
         bitrate: None,
         sound_bitrate: 256,
+        chapters: false,
         range: p.range,
     };
     let mut it = rest.iter();

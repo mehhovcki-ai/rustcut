@@ -615,6 +615,26 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     let base: Arc<Project> = ed.base.clone();
     let mut new = None;
     v.snap = None;
+    // Alt on a clip shows the file there instead of what it shows now
+    let on = file.as_ref().filter(|_| m.alt && !m.command).and_then(|f| Some((**f, clip_at(&base, l, pos)?)));
+    if let Some((file, id)) = on {
+        let mut said = Err(String::new());
+        ed.redo_drag(|p| said = p.replace(&[id].into(), file, false));
+        let name = base.media(file).map_or("", |m| &m.name);
+        v.note = Some(match said {
+            Ok(short) if short.is_empty() => format!("Show {name} here, effects stay"),
+            Ok(_) => format!("Show {name} here, effects stay, the clip gets shorter"),
+            Err(e) => format!("Not possible: {e}"),
+        });
+        v.dropping = true;
+        if area.dnd_release_payload::<Id>().is_some() {
+            v.dropping = false;
+            v.note = None;
+        }
+        // lights up the clip that is meant
+        ed.sel = [id].into();
+        return;
+    }
     ed.redo_drag(|p| {
         let at = l.frame(pos.x).round() as i64;
         let made = match (&file, &ready) {
@@ -665,6 +685,12 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         v.snap = None;
         ed.sel = new.into_iter().collect();
     }
+}
+
+fn clip_at(p: &Project, l: &Lanes, pos: Pos2) -> Option<Id> {
+    let row = l.rows(p).into_iter().find(|r| (r.top..r.bottom).contains(&pos.y))?;
+    let track = p.tracks.get(row.t)?;
+    Some(track.clips[track.at(l.frame(pos.x).floor() as i64)?].id)
 }
 
 /// The clip that gets a transition dropped at `pos`: the one under the mouse, or the next one when

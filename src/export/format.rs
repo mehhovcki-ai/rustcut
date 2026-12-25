@@ -25,7 +25,7 @@ impl Format {
     pub fn video(self) -> bool {
         matches!(self, Format::H264 | Format::Hevc | Format::Av1)
     }
-    pub(super) fn encoders(self) -> &'static [&'static str] {
+    pub fn encoders(self) -> &'static [&'static str] {
         // hardware first, the last one runs on any processor
         match self {
             Format::H264 => &["h264_nvenc", "h264_amf", "h264_qsv", "libx264"],

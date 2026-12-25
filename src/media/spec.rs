@@ -2,7 +2,6 @@ use crate::media::*;
 use crate::model::*;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::Ordering;
 
 /// Everything that decides what a decoder puts out. Frame `k` is the source at `src_in + k * step`.
 #[derive(Clone, PartialEq, Debug)]
@@ -37,9 +36,9 @@ impl Spec {
     }
 
     /// ffmpeg that writes frames `first..` of the clip, always going forward in the source
-    pub(super) fn command(&self, first: i64, count: Option<usize>) -> Command {
+    pub(super) fn command(&self, first: i64, count: Option<usize>, hwaccel: bool) -> Command {
         let out = if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
-        let mut c = self.filtered(ffmpeg(), first, HWACCEL.load(Ordering::Relaxed), out);
+        let mut c = self.filtered(ffmpeg(), first, hwaccel, out);
         if let Some(n) = count {
             c.args(["-frames:v", &n.to_string()]);
         }
@@ -62,7 +61,7 @@ impl Spec {
             let seek = zero - clock.start - clock.early;
             // on a Mac the first frame after a seek came out one too early, see frames_are_exact
             if hwaccel && !self.alpha && !cfg!(target_os = "macos") {
-                c.args(["-hwaccel", "auto"]);
+                c.args(["-hwaccel", *hardware::KIND.lock().unwrap()]);
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {
                 c.args(["-c:v", if self.vcodec == "vp8" { "libvpx" } else { "libvpx-vp9" }]); // the native decoders drop alpha

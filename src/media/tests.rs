@@ -514,3 +514,20 @@ fn broken_proxies_are_given_up() {
     }
     clear(&d);
 }
+
+#[test]
+fn a_graphics_card_that_fails_is_replaced_by_the_processor() {
+    let d = dir("nocard");
+    let m = counted(&d, "a.mp4", "30", &[]);
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    // nobody has all of these, and asking for one that is not there ends ffmpeg with an error
+    for kind in ["cuda", "qsv"] {
+        *hardware::KIND.lock().unwrap() = kind;
+        let mut pool = Pool::default();
+        for k in [0, 1, 50, 99] {
+            assert_eq!(number(&pool.get(1, &s, k, true).0.unwrap()), k, "{kind}");
+        }
+        *hardware::KIND.lock().unwrap() = "auto";
+    }
+    clear(&d);
+}

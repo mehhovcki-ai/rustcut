@@ -23,5 +23,5 @@ mod workspace;
 
 pub use actions::Action;
 pub use app::start;
-pub use editor::{Ask, Drop, Editor};
+pub use editor::{Ask, Drop, Editor, Swap};
 pub use settings::Settings;

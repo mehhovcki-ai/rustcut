@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::widgets::{self, big, chip, choice, clock, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring};
-use crate::ui::{Action, Ask, Editor, theme};
+use crate::ui::{Action, Ask, Editor, Swap, theme};
 use eframe::egui::{self, Align2, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
@@ -61,6 +61,7 @@ enum Do {
     Remove(Id),
     Light(Id),
     Next(Id),
+    Swap(Id),
 }
 
 /// The imported files.
@@ -78,6 +79,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     };
     match run {
         Some(Do::Add(m)) => add(ed, m),
+        Some(Do::Swap(m)) => ed.ask(Ask::Replace(Swap::File(m))),
         Some(Do::Find(m)) => ed.ask(Ask::Relink(m)),
         Some(Do::Source(m)) => ed.source = Some(m),
         Some(Do::Details(m)) => view.details = Some(m),
@@ -261,11 +263,12 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
             ("Add to timeline", Do::Add(m.id)),
             ("Open in Source", Do::Source(m.id)),
             ("Next use on the timeline", Do::Next(m.id)),
+            ("Replace everywhere", Do::Swap(m.id)),
             ("Find file", Do::Find(m.id)),
             ("Show details", Do::Details(m.id)),
             ("Remove from project", Do::Remove(m.id)),
         ] {
-            let can = !matches!(what, Do::Next(_)) || uses(&ed.p, m.id) > 0;
+            let can = !matches!(what, Do::Next(_) | Do::Swap(_)) || uses(&ed.p, m.id) > 0;
             if ui.add_enabled(can, egui::Button::new(name)).clicked() {
                 run = Some(what);
                 ui.close();
@@ -313,7 +316,7 @@ fn wave(ed: &Editor, paint: &Painter, rect: Rect, m: &Media) {
     }
 }
 
-fn add(ed: &mut Editor, media: Id) {
+pub fn add(ed: &mut Editor, media: Id) {
     let (head, sel) = (ed.head(), ed.sel.clone());
     let p = ed.edit();
     let Some((kind, mut c)) = p.clip_from(media, head) else { return };

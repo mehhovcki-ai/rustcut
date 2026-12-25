@@ -27,6 +27,7 @@ pub struct Choice {
     /// empty: the fastest that works
     pub encoder: String,
     pub folder: PathBuf,
+    pub chapters: bool,
     /// only the marked range, never remembered: next time it would cut off a video by surprise
     #[serde(skip)]
     pub marked: bool,
@@ -44,6 +45,7 @@ impl Default for Choice {
             sound_kbit: 256,
             encoder: String::new(),
             folder: PathBuf::new(),
+            chapters: false, // notes for oneself do not belong into a video by surprise
             marked: false,
         }
     }
@@ -99,6 +101,7 @@ impl Choice {
             bitrate: self.by_rate.then_some(self.kbit),
             sound_bitrate: self.sound_kbit,
             range,
+            chapters: self.chapters,
         }
     }
 }

@@ -1,0 +1,480 @@
+//! Tries what this PC can do for real: every decoder and encoder on the graphics card, a short playback and a
+//! short export. For the page in the settings and `rustcut check`. The report names no person, file or folder.
+use crate::audio::Bank;
+use crate::export::{self, Format, Progress, Settings, encoder_name};
+use crate::media::{ffmpeg, open, probe, within};
+use crate::model::*;
+use crate::render::{Gpu, Renderer};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State {
+    Good,
+    /// for another kind of graphics card, nothing to worry about
+    NotHere,
+    Bad,
+}
+
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub what: String,
+    pub state: State,
+    /// in plain words
+    pub result: String,
+    /// what ffmpeg said, for a bug report
+    pub said: String,
+}
+
+#[derive(Default)]
+pub struct Report {
+    /// version, system, graphics cards
+    pub about: Vec<String>,
+    pub groups: Vec<(&'static str, Vec<Line>)>,
+    /// what is being tried, None at the end
+    pub now: Option<String>,
+}
+
+pub type Shared = Arc<Mutex<Report>>;
+
+const RATE: i64 = 60;
+const FRAMES: i64 = 180;
+
+/// Runs to the end on the calling thread, `shared` can be read all the time.
+pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
+    let dir = std::env::temp_dir().join(format!("rustcut-check-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let begin = |what: &str| {
+        shared.lock().unwrap().now = Some(what.into());
+        news();
+        !stop.load(Ordering::Relaxed)
+    };
+    let group = |name: &'static str| shared.lock().unwrap().groups.push((name, vec![]));
+    let add = |l: Line| shared.lock().unwrap().groups.last_mut().unwrap().1.push(l);
+
+    begin("Looking at this PC");
+    let mut about = vec![format!("rustcut {} on {}", env!("CARGO_PKG_VERSION"), system()), format!("Draws with {}", gpu.name)];
+    about.extend(cards());
+    about.push(format!("{} processor threads", std::thread::available_parallelism().map_or(0, |n| n.get())));
+    about.push(ffmpeg_version());
+    shared.lock().unwrap().about = about;
+
+    group("Reading videos");
+    let mut plain = None;
+    let kinds: Vec<String> = accelerators();
+    for (name, codec, args) in [
+        ("H.264", "h264", "-c:v libx264 -preset ultrafast -pix_fmt yuv420p"),
+        ("HEVC", "hevc", "-c:v libx265 -preset ultrafast -x265-params log-level=none -pix_fmt yuv420p"),
+        ("AV1", "av1", "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p"),
+        ("AV1 with 10 bit", "av1", "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p10le"),
+    ] {
+        if !begin(&format!("Reading {name}")) {
+            break;
+        }
+        let file = dir.join(format!("{name}.mkv"));
+        let mut c = ffmpeg();
+        c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}")]).args(["-frames:v", &FRAMES.to_string()]);
+        if let Err(said) = finish(c.args(args.split(' ')).arg(&file)) {
+            add(Line { what: name.into(), state: State::Bad, result: "The test video could not be made".into(), said });
+            continue;
+        }
+        let slow = decode(&file, codec, None);
+        let want = look(&file, codec, None);
+        add(match &slow {
+            Ok(fps) => Line { what: format!("{name}, processor"), state: State::Good, result: speed(*fps), said: String::new() },
+            Err(e) => Line { what: format!("{name}, processor"), state: State::Bad, result: "Does not work".into(), said: e.clone() },
+        });
+        let mut good = vec![];
+        for kind in &kinds {
+            if !begin(&format!("Reading {name} with {kind}")) {
+                break;
+            }
+            let r = decode(&file, codec, Some(kind)).and_then(|fps| Ok((fps, look(&file, codec, Some(kind))?)));
+            let what = format!("{name}, {}", accelerator_name(kind));
+            add(match (r, &want) {
+                // a wrong picture is worse than none
+                (Ok((_, got)), Ok(want)) if apart(&got, want) > 6.0 => {
+                    let said = format!("{:.1} away from what the processor makes of it", apart(&got, want));
+                    Line { what, state: State::Bad, result: "Shows wrong colours or pictures".into(), said }
+                }
+                (Ok((fps, _)), _) => {
+                    good.push(kind.as_str());
+                    Line { what, state: State::Good, result: speed(fps), said: String::new() }
+                }
+                (Err(e), _) => failed(what, e),
+            });
+        }
+        if codec == "h264" {
+            plain = Some(file.clone());
+            add(chosen(&file, &good));
+        }
+    }
+
+    group("Writing videos");
+    let out = crate::media::tool("ffmpeg").args(["-hide_banner", "-encoders"]).stdout(std::process::Stdio::piped()).output();
+    let list = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    for (format, name) in [(Format::H264, "H.264"), (Format::Hevc, "HEVC"), (Format::Av1, "AV1")] {
+        for enc in format.encoders() {
+            if !begin(&format!("Writing {name} with {}", encoder_name(enc))) {
+                break;
+            }
+            let what = format!("{name}, {}", by(enc));
+            if !list.contains(enc) {
+                add(Line { what, state: State::NotHere, result: "Not in this ffmpeg".into(), said: String::new() });
+                continue;
+            }
+            let mut c = ffmpeg();
+            c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}"), "-frames:v", &FRAMES.to_string()]);
+            c.args(["-pix_fmt", export::pixels(enc), "-c:v", enc]).args(export::rate_args(enc, 70, None)).args(["-f", "null", "-"]);
+            let start = Instant::now();
+            add(match finish(&mut c) {
+                Ok(()) => {
+                    Line { what, state: State::Good, result: speed(FRAMES as f64 / start.elapsed().as_secs_f64()), said: String::new() }
+                }
+                Err(e) => failed(what, e),
+            });
+        }
+    }
+
+    group("Working with it");
+    if let Some(p) = plain.as_deref().and_then(project) {
+        if begin("Playing a video") {
+            add(play(gpu, &p));
+        }
+        if begin("Exporting a video") {
+            add(write(gpu, &p, &dir.join("export.mp4")));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    shared.lock().unwrap().now = None;
+    news();
+}
+
+impl Report {
+    /// the answer in one sentence, once it is there
+    pub fn summary(&self) -> Option<String> {
+        let all = || self.groups.iter().flat_map(|g| &g.1);
+        if self.now.is_some() || self.groups.len() < 3 {
+            return None;
+        }
+        let card =
+            |g: usize| self.groups[g].1.iter().any(|l| l.state == State::Good && l.what.contains(',') && !l.what.ends_with("processor"));
+        let does = match (card(0), card(1)) {
+            (true, true) => "Your graphics card reads and writes videos.",
+            (true, false) => "Your graphics card reads videos, the processor writes them.",
+            (false, true) => "Your graphics card writes videos, the processor reads them.",
+            (false, false) => "The processor does all the work, the graphics card does not help with videos.",
+        };
+        let bad = all().filter(|l| l.state == State::Bad).count();
+        Some(match bad {
+            0 => format!("{does} Nothing is broken."),
+            1 => format!("{does} One thing does not work as it should, rustcut goes around it."),
+            n => format!("{does} {n} things do not work as they should, rustcut goes around them."),
+        })
+    }
+
+    pub fn text(&self) -> String {
+        let mut s = self.about.join("\n") + "\n";
+        for (name, lines) in &self.groups {
+            s += &format!("\n{name}\n");
+            for l in lines {
+                let sign = match l.state {
+                    State::Good => "ok ",
+                    State::NotHere => "-  ",
+                    State::Bad => "BAD",
+                };
+                s += &format!("{sign} {}: {}\n", l.what, l.result);
+                l.said.lines().filter(|_| l.state == State::Bad).for_each(|x| s += &format!("      {x}\n"));
+            }
+        }
+        s
+    }
+}
+
+/// its name inside a sentence
+fn by(encoder: &str) -> String {
+    encoder_name(encoder).replace("Processor", "processor")
+}
+
+/// run it to the end, or say what ffmpeg said
+fn finish(c: &mut Command) -> Result<(), String> {
+    let c = std::mem::replace(c, Command::new(""));
+    let out = within(c, Duration::from_secs(40)).map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(()) } else { Err(tidy(&String::from_utf8_lossy(&out.stderr))) }
+}
+
+fn failed(what: String, said: String) -> Line {
+    // what drivers of other makers, or none at all, look like
+    const NOT_HERE: [&str; 13] = [
+        "Cannot load",
+        "Could not dynamically load",
+        "No device available",
+        "Device creation failed",
+        "Failed to create",
+        "No capable devices",
+        "DLL amfrt64.dll failed",
+        "Error creating a MFX session",
+        "Error initializing an internal MFX session",
+        "Unknown encoder",
+        "Unknown decoder",
+        "not supported",
+        "does not support",
+    ];
+    if said.is_empty() {
+        return Line { what, state: State::Bad, result: "Took too long".into(), said };
+    }
+    let here = !NOT_HERE.iter().any(|n| said.contains(n));
+    let (state, result) = if here { (State::Bad, "Does not work") } else { (State::NotHere, "Not in this PC") };
+    Line { what, state, result: result.into(), said }
+}
+
+fn speed(fps: f64) -> String {
+    format!("Works, {:.1} times as fast as needed for 1080p60", fps / RATE as f64)
+}
+
+fn accelerators() -> Vec<String> {
+    let out = crate::media::tool("ffmpeg").args(["-hide_banner", "-hwaccels"]).stdout(std::process::Stdio::piped()).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let known = ["d3d11va", "d3d12va", "dxva2", "cuda", "qsv", "vaapi", "vulkan", "videotoolbox"];
+    text.lines().map(str::trim).filter(|l| known.contains(l)).map(String::from).collect()
+}
+
+fn accelerator_name(kind: &str) -> &str {
+    match kind {
+        "d3d11va" => "DirectX 11",
+        "d3d12va" => "DirectX 12",
+        "dxva2" => "DirectX 9",
+        "cuda" => "NVIDIA",
+        "qsv" => "Intel",
+        "vaapi" => "VA-API",
+        "vulkan" => "Vulkan",
+        "videotoolbox" => "VideoToolbox",
+        other => other,
+    }
+}
+
+/// Decode with one way only. ffmpeg would quietly take the processor, but then there is nothing to bring back from the card.
+fn reader(file: &Path, codec: &str, kind: Option<&str>) -> Command {
+    let mut c = ffmpeg();
+    if let Some(k) = kind {
+        let on_card = match k {
+            "d3d11va" => "d3d11",
+            "d3d12va" => "d3d12",
+            "dxva2" => "dxva2_vld",
+            "videotoolbox" => "videotoolbox_vld",
+            same => same,
+        };
+        c.args(["-hwaccel", k, "-hwaccel_output_format", on_card]);
+        if k == "qsv" {
+            c.args(["-c:v", &format!("{codec}_qsv")]);
+        }
+    }
+    open(&mut c, file);
+    c
+}
+
+fn down(file: &Path, kind: Option<&str>) -> String {
+    let deep = file.to_string_lossy().contains("10 bit");
+    let nv = if deep { "p010le" } else { "nv12" };
+    if kind.is_some() { format!("hwdownload,format={nv}") } else { format!("format={nv}") }
+}
+
+/// frames a second
+fn decode(file: &Path, codec: &str, kind: Option<&str>) -> Result<f64, String> {
+    let start = Instant::now();
+    finish(reader(file, codec, kind).args(["-vf", &down(file, kind), "-f", "null", "-"]))?;
+    Ok(FRAMES as f64 / start.elapsed().as_secs_f64())
+}
+
+/// a small picture from the middle
+fn look(file: &Path, codec: &str, kind: Option<&str>) -> Result<Vec<u8>, String> {
+    let mut c = reader(file, codec, kind);
+    let filter = format!("{},select=eq(n\\,{}),scale=64:36:flags=area,format=rgb24", down(file, kind), FRAMES / 2);
+    c.args(["-vf", &filter, "-frames:v", "1", "-f", "rawvideo", "pipe:1"]);
+    let out = within(c, Duration::from_secs(40)).map_err(|e| e.to_string())?;
+    if out.stdout.len() == 64 * 36 * 3 { Ok(out.stdout) } else { Err(tidy(&String::from_utf8_lossy(&out.stderr))) }
+}
+
+fn apart(a: &[u8], b: &[u8]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / b.len().max(1) as f64
+}
+
+/// what ffmpeg takes when it may choose, as it may while editing
+fn chosen(file: &Path, good: &[&str]) -> Line {
+    let mut c = crate::media::tool("ffmpeg");
+    c.args(["-hide_banner", "-loglevel", "verbose", "-nostdin", "-hwaccel", "auto"]);
+    open(&mut c, file);
+    c.args(["-frames:v", "5", "-f", "null", "-"]);
+    let said = within(c, Duration::from_secs(40)).map(|o| String::from_utf8_lossy(&o.stderr).into_owned()).unwrap_or_default();
+    let kind = said.split("Using auto hwaccel type ").nth(1).and_then(|s| s.split_whitespace().next()).map(String::from);
+    // it asks the first one that answers, and goes on with the processor when that can not do it
+    let kind = kind.filter(|k| good.contains(&k.as_str()));
+    let result = kind.map_or("The processor".into(), |k| format!("The graphics card, with {}", accelerator_name(&k)));
+    Line { what: "What rustcut uses".into(), state: State::Good, result, said: String::new() }
+}
+
+fn project(file: &Path) -> Option<Project> {
+    let mut p = Project { w: 1920, h: 1080, fps: Fps { num: RATE as u32, den: 1 }, ..Default::default() };
+    let id = p.id();
+    p.media.push(Media { id, ..probe(file).ok()? });
+    let (_, c) = p.clip_from(id, 0)?;
+    p.tracks[0].clips.push(c);
+    // something to draw over it
+    let id = p.id();
+    p.place_above(Clip::new(id, Kind::Text(TextStyle { text: "rustcut".into(), ..Default::default() }), 0, FRAMES));
+    Some(p)
+}
+
+/// as in the player: a picture that comes late is left out
+fn play(gpu: &Gpu, p: &Project) -> Line {
+    let mut r = Renderer::new(gpu.clone());
+    r.pool.keep = 256 << 20;
+    let wait = Instant::now();
+    while !r.draw(p, 0, (1280, 720), false) && wait.elapsed().as_secs() < 10 {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let first = wait.elapsed();
+    r.pool.step = 1;
+    let (start, mut good, mut last) = (Instant::now(), 0, -1);
+    loop {
+        let f = (start.elapsed().as_secs_f64() * RATE as f64) as i64;
+        if f >= p.duration() {
+            break;
+        }
+        if f != last {
+            last = f;
+            good += r.draw(p, f, (1280, 720), false) as i64;
+            // drawing really happens only when somebody asks for the picture
+            let _ = r.grab(false).read(gpu);
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let part = good as f64 / p.duration() as f64;
+    let result = format!("{:.0}% of the pictures in time, the first one after {:.2} s", part * 100.0, first.as_secs_f64());
+    Line { what: "Playing 1080p60".into(), state: if part > 0.5 { State::Good } else { State::Bad }, result, said: String::new() }
+}
+
+fn write(gpu: &Gpu, p: &Project, path: &PathBuf) -> Line {
+    let set = Settings {
+        path: path.clone(),
+        replace: true,
+        format: Format::H264,
+        w: p.w,
+        h: p.h,
+        fps: p.fps,
+        encoder: String::new(),
+        quality: 70,
+        bitrate: None,
+        sound_bitrate: 256,
+        range: None,
+        chapters: false,
+    };
+    let (prog, start, what) = (Progress::default(), Instant::now(), "Exporting 1080p60".to_string());
+    export::run(p, &set, gpu.clone(), &Bank::default(), &prog);
+    let took = start.elapsed().as_secs_f64();
+    let end = prog.end.lock().unwrap().take().unwrap_or(Err("it did not end".into()));
+    match end.and_then(|f| probe(&f)) {
+        Ok(m) if (m.dur - p.fps.secs(p.duration())).abs() < 0.1 => {
+            let enc = by(&prog.encoder.lock().unwrap());
+            let gave_up = prog.note.lock().unwrap().is_some();
+            let result = format!("Works, {} s in {took:.1} s with the {enc}", p.fps.secs(p.duration()));
+            let state = if gave_up { State::Bad } else { State::Good };
+            Line { what, state, result, said: if gave_up { "the first encoder gave up".into() } else { String::new() } }
+        }
+        Ok(m) => Line { what, state: State::Bad, result: "The video has the wrong length".into(), said: format!("{:.2} s", m.dur) },
+        Err(e) => Line { what, state: State::Bad, result: "Does not work".into(), said: tidy(&e) },
+    }
+}
+
+/// name and driver of every graphics card
+fn cards() -> Vec<String> {
+    let mut all = vec![];
+    for b in Gpu::backends() {
+        let mut desc = eframe::wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+        desc.backends = b;
+        for a in pollster::block_on(eframe::wgpu::Instance::new(desc).enumerate_adapters(b)) {
+            let i = a.get_info();
+            let line = format!("{} ({:?}), driver {} {}", i.name, i.backend, i.driver, i.driver_info);
+            if !all.contains(&line) {
+                all.push(line);
+            }
+        }
+    }
+    all
+}
+
+fn system() -> String {
+    let said = |c: &mut Command| {
+        c.stdin(std::process::Stdio::null())
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let mut c = Command::new(if cfg!(windows) { "cmd" } else { "uname" });
+    c.args(if cfg!(windows) { ["/c", "ver"] } else { ["-s", "-r"] });
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no console window
+    said(&mut c).unwrap_or(std::env::consts::OS.into())
+}
+
+fn ffmpeg_version() -> String {
+    let out = crate::media::tool("ffmpeg").arg("-version").stdout(std::process::Stdio::piped()).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    text.lines().next().map_or("no ffmpeg".into(), |l| l.split(" Copyright").next().unwrap_or(l).to_string())
+}
+
+/// What a program said, without names of people, files and folders, and without addresses in memory.
+fn tidy(said: &str) -> String {
+    let user = ["USERNAME", "USER", "COMPUTERNAME", "HOSTNAME"].map(|k| std::env::var(k).unwrap_or_default().to_lowercase()).join(" ");
+    fn word<'a>(w: &'a str, user: &str) -> Option<&'a str> {
+        let path = w.contains('/') || w.contains('\\');
+        let name = user.split_whitespace().any(|u| u.len() > 2 && w.to_lowercase().contains(u));
+        if w.starts_with("0x") || w.starts_with("0000") {
+            None
+        } else if path || name {
+            Some("...")
+        } else {
+            Some(w.trim_start_matches('['))
+        }
+    }
+    let mut lines: Vec<String> = vec![];
+    for l in said.lines().map(|l| l.split_whitespace().filter_map(|w| word(w, &user)).filter(|w| *w != "@").collect::<Vec<_>>().join(" ")) {
+        if !l.is_empty() && !lines.contains(&l) {
+            lines.push(l);
+        }
+    }
+    // the first lines have the reason, the rest is what came of it
+    lines.truncate(4);
+    lines.join("\n")
+}
+
+#[test]
+fn reports_name_nobody() {
+    let said = "[h264 @ 0x55d0c1] Cannot load nvcuda.dll\n[h264 @ 0x55d0c2] Cannot load nvcuda.dll\n\
+        file:C:\\Users\\Анна Смит\\AppData\\Local\\Temp\\a.mkv: Invalid data\n/home/anna/x.mp4: no\n";
+    let t = tidy(said);
+    assert_eq!(t.lines().next(), Some("h264 Cannot load nvcuda.dll"));
+    assert!(!t.contains("Users") && !t.contains("Temp") && !t.contains("anna") && !t.contains("0x"), "{t}");
+    assert_eq!(failed("x".into(), t).state, State::NotHere);
+    assert_eq!(failed("x".into(), "Internal error 7".into()).state, State::Bad);
+}
+
+#[test]
+fn the_check_runs_to_the_end() {
+    let (gpu, shared) = (Gpu::headless().unwrap(), Shared::default());
+    run(&gpu, &shared, &AtomicBool::new(false), &|| ());
+    let r = shared.lock().unwrap();
+    println!("{}\n{}", r.summary().unwrap(), r.text());
+    let good = |what: &str| r.groups.iter().flat_map(|g| &g.1).any(|l| l.what == what && l.state == State::Good);
+    // the processor can always do it
+    for what in ["H.264, processor", "HEVC, processor", "AV1, processor", "Exporting 1080p60"] {
+        assert!(good(what), "{what}");
+    }
+    let me = std::env::temp_dir().to_string_lossy().into_owned();
+    assert!(!r.text().contains(&me));
+}

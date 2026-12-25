@@ -1,3 +1,4 @@
+mod check;
 mod presets;
 #[cfg(test)]
 mod tests;
