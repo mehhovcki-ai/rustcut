@@ -17,6 +17,8 @@ pub struct Pool {
     /// How far each picture is from the one before while playing: 1 forwards, -1 backwards, 4 shows every
     /// fourth. 0 stands still.
     pub step: i64,
+    /// Pictures the next clip goes on by for one on the timeline, None for one. Only to guess how far ahead to start.
+    pub rate: Option<f64>,
     /// seconds until a new decoder has its first frame, as seen lately, forwards and backwards
     delay: [Option<f64>; 2],
 }
@@ -146,7 +148,7 @@ impl Pool {
 
     /// how many frames pass until a new decoder is ready
     fn lead(&self, w: &Want) -> i64 {
-        (self.delay[w.spec.reverse.is_some() as usize].unwrap_or(0.3).min(1.0) * w.spec.fps.f64()) as i64
+        (self.delay[w.spec.reverse.is_some() as usize].unwrap_or(0.3).min(1.0) * w.spec.fps.f64() * self.rate.unwrap_or(1.0)) as i64
     }
 
     /// Have a decoder ready for the first frame from `k` on that is not among the recent ones, and that will

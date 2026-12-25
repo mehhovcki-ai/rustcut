@@ -458,7 +458,7 @@ fn cutting_the_front_keeps_what_sits_on_it() {
 }
 
 /// clips that play in every way there is
-fn paces() -> Vec<(&'static str, Project, Id)> {
+pub fn paces() -> Vec<(&'static str, Project, Id)> {
     let base = || {
         let mut p = Project { magnetic: false, ..Default::default() };
         p.media.push(Media { id: 100, dur: 60.0, video: true, audio: true, w: 1920, h: 1080, fps: 30.0, ..Default::default() });

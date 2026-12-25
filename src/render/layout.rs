@@ -213,6 +213,52 @@ pub(super) fn detail(c: &Clip) -> f32 {
     2f32.powf(top.max(0.05).log2().ceil())
 }
 
+/// What a clip shows at a moment: which decoder, and which of its pictures.
+pub struct Look {
+    pub spec: Spec,
+    pub k: i64,
+    /// pictures the decoder goes on by for one on the timeline
+    pub rate: f64,
+    /// How far the moment is from picture `k` on the way to the one behind it in the source, and the number of that.
+    pub mix: Option<(f32, i64)>,
+}
+
+/// Clips with a steady speed get a decoder that puts out exactly their frames. When the speed changes, or pictures
+/// between the frames are wanted, it puts out every frame of the source and the right one is picked here.
+pub fn look(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Look {
+    let s = spec(p, c, m, canvas);
+    if m.still || c.freeze || !(c.bent() || c.between != Between::Repeat) {
+        return Look { spec: s, k, rate: 1.0, mix: None };
+    }
+    let near = Fps::nearest(m.fps);
+    let fps = if (m.fps / near.f64() - 1.0).abs() < 0.002 {
+        near
+    } else {
+        // Such a rate often is the average of one that changes. Smaller steps lose nothing, but neighbours would be the same picture.
+        let own = m.fps.clamp(1.0, 1000.0);
+        let times = if c.between == Between::Repeat { (120.0 / own).ceil() } else { 1.0 };
+        Fps { num: (own * times * 1000.0).round() as u32, den: 1000 }
+    };
+    let (now, next) = (c.source_at(k as f64, p.fps), c.source_at(k as f64 + 1.0, p.fps));
+    // a frame counts one millisecond early, as in `Spec`
+    let n = ((now + 0.001) * fps.f64()).floor().max(0.0);
+    let back = next < now;
+    let number = |n: i64| if back { FAR - 1 - n } else { n };
+    let rate = (next - now).abs() * fps.f64();
+    let x = (now * fps.f64() - n) as f32;
+    // faster than every second frame nobody sees what is in between, and a held picture should be a real one
+    let mix = c.between != Between::Repeat && rate > 0.0 && rate < 2.0 && (0.02..0.98).contains(&x);
+    Look {
+        spec: Spec { src_in: 0.0, speed: 1.0, fps, reverse: back.then_some(FAR), ..s },
+        k: number(n as i64),
+        rate,
+        mix: mix.then_some((x, number(n as i64 + 1))),
+    }
+}
+
+/// more frames than any file has, backwards they are counted down from here
+const FAR: i64 = 1 << 40;
+
 pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32)) -> Spec {
     let (fw, fh) = fit(m.w as f32, m.h as f32, (canvas.0 as f32, canvas.1 as f32));
     let s = (fw * detail(c) / m.w as f32).min(1.0);

@@ -1,4 +1,6 @@
 mod bake;
+mod between;
+mod blur;
 mod gpu;
 mod grab;
 mod layout;

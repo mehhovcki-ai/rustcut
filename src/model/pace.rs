@@ -193,7 +193,7 @@ impl Clip {
     }
 
     /// the way back: seconds of playing from `src_in` to a source second
-    pub(super) fn run_to(&self, at: f64) -> f64 {
+    pub fn run_to(&self, at: f64) -> f64 {
         match &self.ramp {
             Some(r) => (r.time(at) - r.time(self.src_in)) / self.speed,
             None => (at - self.src_in) / self.speed,

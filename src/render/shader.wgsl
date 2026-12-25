@@ -3,7 +3,7 @@ struct Layer {
     origin: vec4f,  // canvas px of uv 0,0 and canvas size
     crop: vec4f,    // visible part of the picture in uv: l t r b
     window: vec4f,  // visible part of the canvas in px: l t r b
-    more: vec4f,    // opacity, is rgba, flip x, flip y
+    more: vec4f,    // opacity, is rgba (2: but nothing is transparent on purpose), flip x, flip y
     texel: vec4f,   // picture size in texels, taps per axis
     // the rest is for animations
     depth: vec4f,   // distance to the viewer: change per u, per v, at uv 0,0. Then the letter to show, 0 for all
@@ -22,7 +22,7 @@ struct V { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
 
 // transparent pictures spread over their edges, a full video keeps them
 fn spreads() -> bool {
-    return l.more.y > 0.5 && (any(l.blur != vec4f(0.0)) || l.fx.y > 0.0);
+    return abs(l.more.y - 1.0) < 0.5 && (any(l.blur != vec4f(0.0)) || l.fx.y > 0.0);
 }
 
 @vertex fn layer_v(@builtin(vertex_index) i: u32) -> V {
@@ -140,7 +140,7 @@ fn look(at: vec2f, px: vec2f) -> vec4f {
         let strip = u32(clamp(floor(row + random(seed) + 0.8 * sin(row * 2.0 + random(seed + 1u) * 6.28)), 0.0, 20.0)) + seed + 2u;
         if random(strip) > 0.6 {
             uv.x += (random(strip + 32u) - 0.5) * l.fx.y / px.x;
-            if l.more.y < 0.5 {
+            if abs(l.more.y - 1.0) > 0.5 {
                 uv.x = l.crop.x + fract((uv.x - l.crop.x) / (l.crop.z - l.crop.x)) * (l.crop.z - l.crop.x);
             }
         }
