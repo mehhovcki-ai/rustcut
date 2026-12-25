@@ -29,3 +29,13 @@ pub fn input(path: &Path) -> std::ffi::OsString {
     s.push(path);
     s
 }
+
+/// How to open a file, for ffmpeg and ffprobe. A picture called "100%d.png" would be looked for as "1001.png" and so on.
+pub fn open(c: &mut Command, path: &Path) {
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let picture = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "tga"].contains(&ext.as_str());
+    if picture && path.file_name().is_some_and(|n| n.to_string_lossy().contains('%')) {
+        c.args(["-f", "image2", "-pattern_type", "none"]);
+    }
+    c.arg("-i").arg(input(path));
+}

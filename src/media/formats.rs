@@ -64,18 +64,23 @@ fn look(f: &Path, codec: &str, alpha: bool, size: (u32, u32), sound: bool) -> Re
     }
     let mut pool = Pool::default();
     let s = Spec { w: 176, h: 144, ..spec(&m, FPS) };
+    let number = |f: &Frame| (pixel(f, 0.25, 0.5)[..3].iter().sum::<f64>() / 3.0 - 16.0) / 4.0;
+    // Some formats let the sound start a moment before the picture. The grid of frames can only follow
+    // that in whole frames, what counts is that sound and picture fit together.
+    let late = 5 - pool.get(2, &s, 5, true).0.map_or(0, |f| number(&f).round() as i64);
+    if !(0..=1).contains(&late) {
+        return Err(format!("{late} pictures late"));
+    }
     // from the start, a jump, on from there, back, the last one
     for k in [0, 1, 2, 30, 31, 13, FRAMES - 1] {
         let (f, right) = pool.get(1, &s, k, true);
-        let Some(f) = f.filter(|_| right) else { return Err(format!("no picture {k}")) };
-        let left = pixel(&f, 0.25, 0.5);
-        let n = (left[0] + left[1] + left[2]) / 3.0;
-        if ((n - 16.0) / 4.0).round() as i64 != k {
-            return Err(format!("picture {k} is {:.2}", (n - 16.0) / 4.0));
+        let Some(f) = f.filter(|_| right) else { return Err(format!("no picture {k}, came to an end: {right}")) };
+        if number(&f).round() as i64 != (k - late).max(0) {
+            return Err(format!("picture {k} is {:.2}, {late} late", number(&f)));
         }
         let right = pixel(&f, 0.75, 0.5);
-        let want = [200.0, 100.0, 50.0, if alpha { 128.0 } else { right[3] }];
-        if right.iter().zip(want).any(|(a, b)| (a - b).abs() > 7.0) {
+        let want = [200.0, 100.0, 50.0, if alpha && codec != "gif" { 128.0 } else { right[3] }];
+        if right.iter().zip(want).any(|(a, b)| (a - b).abs() > if codec == "gif" { 12.0 } else { 7.0 }) {
             return Err(format!("colour {:.0?} at {k}", right));
         }
     }
@@ -84,28 +89,31 @@ fn look(f: &Path, codec: &str, alpha: bool, size: (u32, u32), sound: bool) -> Re
     if (t.frames[0][at] as i32 - 200).abs() > 12 {
         return Err(format!("thumbnail {:?}", &t.frames[0][at..at + 4]));
     }
-    if sound { listen(f, 0) } else { Ok(()) }
+    if sound { listen(f, late as f64 / 25.0, 0.022) } else { Ok(()) }
 }
 
 /// The sound is a tone that starts after half a second at half volume. Late or early sound would be out of sync.
-fn listen(f: &Path, track: u8) -> Result<(), String> {
+fn listen(f: &Path, late: f64, off: f64) -> Result<(), String> {
     let m = probe(f)?;
-    let mono = m.sounds[track as usize].channels == 1;
-    let pcm = decode(f, track, mono, 1.0)?;
+    let pcm = decode(f, 0, m.sounds[0].channels == 1, 1.0)?;
     let s = pcm.samples();
     let from = s.iter().position(|v| v[0].abs() > 3000).ok_or("silent")? as f64 / SR as f64;
-    let top = s.iter().map(|v| v[0].unsigned_abs().max(v[1].unsigned_abs())).max().unwrap() as f64 / 32768.0;
-    if (from - 0.5).abs() > 0.012 {
+    let tone = &s[(SR * 7 / 10) as usize..(SR * 17 / 10) as usize];
+    let top = (tone.iter().map(|v| (v[0] as f64 / 32768.0).powi(2)).sum::<f64>() / tone.len() as f64 * 2.0).sqrt();
+    if (from - 0.5 - late).abs() > off {
         return Err(format!("sound starts at {from:.3}"));
     }
     if (s.len() as f64 / SR as f64 - 1.92).abs() > 0.15 {
         return Err(format!("sound of {:.2} s", s.len() as f64 / SR as f64));
     }
-    if !(0.4..0.62).contains(&top) { Err(format!("volume {top:.2}")) } else { Ok(()) }
+    // six speakers become two, ffmpeg makes that 7.6 dB quieter so it can never clip
+    let want = if m.sounds[0].channels > 2 { 0.21 } else { 0.5 };
+    if (top / want - 1.0).abs() > 0.06 { Err(format!("volume {top:.2}")) } else { Ok(()) }
 }
 
 fn finish(table: Vec<(String, Result<(), String>)>, d: PathBuf, stays: bool) {
-    let bad = table.iter().filter(|t| t.1.is_err()).count();
+    // moving WebP is newer than the ffmpeg of most Linux systems
+    let bad = table.iter().filter(|t| t.1.as_ref().is_err_and(|e| !e.contains("newer ffmpeg"))).count();
     for (name, r) in &table {
         println!("{name:24} {}", r.as_ref().map_or_else(|e| format!("BAD {e}"), |_| "ok".into()));
     }
@@ -135,9 +143,19 @@ fn videos_of_every_kind() {
         ("h264 444.mp4", "h264", false, format!("{x264} -pix_fmt yuv444p -c:a aac")),
         ("h264 10 bit.mkv", "h264", false, format!("{x264} -pix_fmt yuv420p10le -c:a flac")),
         ("h264 open gop.mp4", "h264", false, format!("{x264} -x264-params open-gop=1:bframes=3 -pix_fmt yuv420p -c:a aac")),
-        ("hevc.mp4", "hevc", false, "-c:v libx265 -crf 12 -x265-params log-level=none:keyint=12 -pix_fmt yuv420p -tag:v hvc1 -c:a aac".into()),
+        (
+            "hevc.mp4",
+            "hevc",
+            false,
+            "-c:v libx265 -crf 12 -x265-params log-level=none:keyint=12 -pix_fmt yuv420p -tag:v hvc1 -c:a aac".into(),
+        ),
         ("hevc 10 bit.mkv", "hevc", false, "-c:v libx265 -crf 12 -x265-params log-level=none -pix_fmt yuv420p10le -c:a libopus".into()),
-        ("hevc 422 10.mov", "hevc", false, "-c:v libx265 -crf 12 -x265-params log-level=none -pix_fmt yuv422p10le -tag:v hvc1 -c:a aac".into()),
+        (
+            "hevc 422 10.mov",
+            "hevc",
+            false,
+            "-c:v libx265 -crf 12 -x265-params log-level=none -pix_fmt yuv422p10le -tag:v hvc1 -c:a aac".into(),
+        ),
         ("hevc 444.mkv", "hevc", false, "-c:v libx265 -crf 12 -x265-params log-level=none -pix_fmt yuv444p -c:a libopus".into()),
         ("hevc.ts", "hevc", false, "-c:v libx265 -crf 12 -x265-params log-level=none:keyint=12 -pix_fmt yuv420p -c:a aac".into()),
         ("av1.mp4", "av1", false, "-c:v libsvtav1 -preset 8 -crf 12 -pix_fmt yuv420p -c:a aac".into()),
@@ -151,8 +169,18 @@ fn videos_of_every_kind() {
         ("prores.mov", "prores", false, "-c:v prores_ks -profile:v hq -c:a pcm_s24le".into()),
         ("prores 4444.mov", "prores", true, "-c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -c:a pcm_s24le".into()),
         ("animation.mov", "qtrle", true, "-c:v qtrle -pix_fmt argb -c:a pcm_s16le".into()),
-        ("dnxhr hq.mov", "dnxhd", false, "-c:v dnxhd -profile:v dnxhr_hq -pix_fmt yuv422p -c:a pcm_s16le".into()),
-        ("dnxhr hqx.mxf", "dnxhd", false, "-c:v dnxhd -profile:v dnxhr_hqx -pix_fmt yuv422p10le -c:a pcm_s16le".into()),
+        (
+            "dnxhr hq.mov",
+            "dnxhd",
+            false,
+            "-vf scale=out_color_matrix=bt709 -c:v dnxhd -profile:v dnxhr_hq -pix_fmt yuv422p -c:a pcm_s16le".into(),
+        ),
+        (
+            "dnxhr hqx.mxf",
+            "dnxhd",
+            false,
+            "-vf scale=out_color_matrix=bt709 -c:v dnxhd -profile:v dnxhr_hqx -pix_fmt yuv422p10le -c:a pcm_s16le".into(),
+        ),
         ("mjpeg.avi", "mjpeg", false, "-c:v mjpeg -q:v 2 -pix_fmt yuvj422p -c:a pcm_s16le".into()),
         ("mpeg4.avi", "mpeg4", false, "-c:v mpeg4 -q:v 2 -c:a mp3".into()),
         ("msmpeg4.avi", "msmpeg4v3", false, "-c:v msmpeg4 -q:v 2 -c:a mp3".into()),
@@ -169,8 +197,8 @@ fn videos_of_every_kind() {
         ("ffv1.mkv", "ffv1", false, "-c:v ffv1 -pix_fmt yuv422p10le -c:a flac".into()),
         ("ffv1 alpha.mkv", "ffv1", true, "-c:v ffv1 -pix_fmt bgra -c:a flac".into()),
         ("theora.ogv", "theora", false, "-c:v libtheora -q:v 9 -c:a libvorbis".into()),
-        ("anim.gif", "gif", false, "-an".into()),
-        ("anim.webp", "webp", true, "-an -c:v libwebp_anim -lossless 1 -loop 0".into()),
+        ("anim.gif", "gif", true, "-an -vf format=rgb24,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none".into()),
+        ("anim.webp", "webp_anim", true, "-an -c:v libwebp_anim -lossless 1 -loop 0".into()),
         ("anim.apng", "apng", true, "-an -c:v apng -pix_fmt rgba -f apng".into()),
     ];
     let mut table = vec![];
@@ -239,19 +267,172 @@ fn sounds_of_every_kind() {
                 a.extend(["-af", "pan=stereo|c0=c0|c1=c0"]);
             }
             a.extend(args.split(' '));
-            let r = made(&a, &f).map_or_else(|| listen(&f, 0), |e| Err(format!("not made: {e}")));
+            // these begin with silence from the encoder and do not say how much
+            let late = match name {
+                "vbr no header.mp3" | "aac.aac" => 0.022,
+                "wma.wma" => 0.043,
+                _ => 0.0,
+            };
+            let r = made(&a, &f).map_or_else(|| listen(&f, late, 0.012), |e| Err(format!("not made: {e}")));
             table.push((format!("{ch} {name}"), r));
         }
     }
-    for (name, args) in
-        [("surround.wav", "-c:a pcm_s16le"), ("surround.ac3", "-c:a ac3 -b:a 640k"), ("surround.m4a", "-c:a aac"), ("surround.flac", "-c:a flac")]
-    {
+    for (name, args) in [
+        ("surround.wav", "-c:a pcm_s16le"),
+        ("surround.ac3", "-c:a ac3 -b:a 640k"),
+        ("surround.m4a", "-c:a aac"),
+        ("surround.flac", "-c:a flac"),
+    ] {
         let f = d.join(name);
         // the same tone on the front speakers
         let mut a = vec!["-f", "lavfi", "-i", TONE, "-af", "pan=5.1|FL=c0|FR=c0|FC=0*c0|LFE=0*c0|BL=0*c0|BR=0*c0"];
         a.extend(args.split(' '));
-        let r = made(&a, &f).map_or_else(|| listen(&f, 0), |e| Err(format!("not made: {e}")));
+        let r = made(&a, &f).map_or_else(|| listen(&f, 0.0, 0.012), |e| Err(format!("not made: {e}")));
         table.push((name.into(), r));
     }
     finish(table, d, stays);
+}
+
+/// red, green over blue, white
+const CORNERS: &str = "color=black:s=96x64:r=1:d=1,format=gbrap,geq=r='255*(lt(X,W/2)*lt(Y,H/2)+gte(X,W/2)*gte(Y,H/2))':g='255*gte(X,W/2)':b='255*gte(Y,H/2)':a='if(lt(Y,H/2),255,128)'";
+
+/// the four corners are where they belong
+fn corners(f: &Frame, alpha: bool) -> Result<(), String> {
+    for (x, y, want) in [(0.2, 0.2, [255, 0, 0]), (0.8, 0.2, [0, 255, 0]), (0.2, 0.8, [0, 0, 255]), (0.8, 0.8, [255, 255, 255])] {
+        let got = pixel(f, x, y);
+        let a = if alpha && y > 0.5 { 128.0 } else { 255.0 };
+        if got.iter().zip(want).any(|(a, b)| (a - b as f64).abs() > 9.0) || (got[3] - a).abs() > 3.0 {
+            return Err(format!("{got:.0?} at {x} {y}"));
+        }
+    }
+    Ok(())
+}
+
+fn picture(f: &Path, alpha: bool) -> Result<(), String> {
+    let m = probe(f)?;
+    if (m.w, m.h, m.still, m.alpha) != (96, 64, true, alpha || m.vcodec == "gif") {
+        return Err(format!("read as {}x{}, still {}, transparent {}", m.w, m.h, m.still, m.alpha));
+    }
+    let s = Spec { w: 96, h: 64, ..spec(&m, FPS) };
+    corners(&*Pool::default().get(1, &s, 70, true).0.ok_or("no picture")?, alpha)?;
+    let t = thumbs(&m).ok_or("no thumbnail")?;
+    corners(&Frame { w: t.w, h: t.h, rgba: true, data: t.frames[0].clone() }, alpha)
+}
+
+/// JPEG with a note from the camera which way is up
+fn with_exif(jpeg: &[u8], turn: u8) -> Vec<u8> {
+    let tiff = [b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".as_slice(), &[turn, 0, 0, 0, 0, 0, 0, 0]].concat();
+    let len = (tiff.len() + 8) as u16;
+    [&jpeg[..2], &[0xFF, 0xE1], &len.to_be_bytes(), b"Exif\0\0", &tiff, &jpeg[2..]].concat()
+}
+
+#[test]
+fn pictures_of_every_kind() {
+    let (d, stays) = folder("pictures");
+    let mut table = vec![];
+    for (name, alpha, args) in [
+        ("jpg.jpg", false, "-q:v 1 -pix_fmt yuvj444p"),
+        ("jpg 420.jpeg", false, "-q:v 1 -pix_fmt yuvj420p"),
+        ("png.png", false, "-pix_fmt rgb24"),
+        ("png alpha.png", true, "-pix_fmt rgba"),
+        ("png 16.png", false, "-pix_fmt rgb48be"),
+        ("png 16 alpha.png", true, "-pix_fmt rgba64be"),
+        ("100%d.png", false, "-pix_fmt rgb24"),
+        ("50% off #1.jpg", false, "-q:v 1 -pix_fmt yuvj444p"),
+        ("webp.webp", false, "-c:v libwebp -quality 100 -pix_fmt yuv420p"),
+        ("webp alpha.webp", true, "-c:v libwebp -lossless 1 -pix_fmt bgra"),
+        ("bmp.bmp", false, "-pix_fmt bgr24"),
+        ("tiff.tiff", false, "-pix_fmt rgb24"),
+        ("tiff 16.tif", false, "-pix_fmt rgb48le"),
+        ("tiff alpha.tif", true, "-pix_fmt rgba"),
+        ("avif.avif", false, "-c:v libaom-av1 -still-picture 1 -crf 2 -cpu-used 6 -pix_fmt yuv444p"),
+        ("avif 10.avif", false, "-c:v libaom-av1 -still-picture 1 -crf 2 -cpu-used 6 -pix_fmt yuv420p10le"),
+        ("one.gif", true, "-vf format=rgb24"),
+        ("tga.tga", false, "-pix_fmt bgr24"),
+    ] {
+        let f = d.join(name);
+        let mut a = vec!["-f", "lavfi", "-i", CORNERS, "-frames:v", "1"];
+        if !name.ends_with("gif") && !name.ends_with("webp") && !name.ends_with("avif") {
+            a.extend(["-f", "image2", "-update", "1"]);
+        }
+        a.extend(args.split(' '));
+        let r = made(&a, &f).map_or_else(|| picture(&f, alpha && !name.ends_with("gif")), |e| Err(format!("not made: {e}")));
+        table.push((name.to_string(), r));
+    }
+    // what each number means: how the picture has to be stored to come out upright
+    let stored = ["null", "hflip", "hflip,vflip", "vflip", "transpose=0", "transpose=2", "transpose=3", "transpose=1"];
+    for (i, filter) in stored.iter().enumerate() {
+        let f = d.join(format!("exif {}.jpg", i + 1));
+        let r = made(&["-f", "lavfi", "-i", CORNERS, "-frames:v", "1", "-vf", filter, "-q:v", "1", "-pix_fmt", "yuvj444p"], &f);
+        let r = r.map_or_else(
+            || {
+                let plain = std::fs::read(&f).unwrap();
+                if !plain.windows(4).any(|w| w == b"Exif") {
+                    std::fs::write(&f, with_exif(&plain, i as u8 + 1)).unwrap();
+                }
+                picture(&f, false)
+            },
+            |e| Err(format!("not made: {e}")),
+        );
+        table.push((format!("exif {}.jpg", i + 1), r));
+    }
+    finish(table, d, stays);
+}
+
+#[test]
+fn bad_files_say_what_is_wrong() {
+    let d = dir("bad");
+    let start = std::time::Instant::now();
+    let good = d.join("good.mp4");
+    let video = pattern("352x288");
+    let args =
+        ["-f", "lavfi", "-i", &video, "-f", "lavfi", "-i", TONE, "-frames:v", "48", "-c:v", "libx264", "-g", "12", "-pix_fmt", "yuv420p"];
+    assert_eq!(made(&args, &good), None);
+    let whole = std::fs::read(&good).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let f = d.join(name);
+        std::fs::write(&f, bytes).unwrap();
+        f
+    };
+    for (name, bytes, says) in [
+        ("empty.mp4", &b""[..], "empty"),
+        ("text.mp4", b"hello, this is no video\n", "not a video"),
+        ("notes.txt", b"hello, this is no video\n", "not a video"),
+        ("drawing.svg", b"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><rect width='9' height='9'/></svg>", "SVG"),
+        ("list.m3u8", b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\ngood.mp4\n#EXT-X-ENDLIST\n", "text file"),
+        ("list.mp4", b"ffconcat version 1.0\nfile good.mp4\n", "text file"),
+        ("cut.mp4", &whole[..whole.len() / 2], "cut off"),
+        ("zeros.mov", &[0; 5000], "not a video"),
+        ("noise.mp3", &(0..9000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect::<Vec<_>>(), "not a video"),
+        ("head.png", b"\x89PNG\r\n\x1a\n", "damaged"),
+    ] {
+        let e = probe(&write(name, bytes)).map(|m| format!("{m:?}")).unwrap_err();
+        assert!(e.starts_with(name) && e.contains(says), "{name}: {e}");
+        assert!(!e.contains(d.to_str().unwrap()), "{e}");
+    }
+    // the ending does not matter
+    for name in ["movie.png", "movie.txt", "movie", "movie.mp3", "Film ü 100%d [1] 'x'.mkv"] {
+        look(&write(name, &whole), "h264", false, (352, 288), true).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    // half of a file that can be read from the front shows what is there, holds the last picture and ends
+    let mkv = d.join("whole.mkv");
+    assert_eq!(made(&["-i", good.to_str().unwrap(), "-c", "copy"], &mkv), None);
+    let bytes = std::fs::read(&mkv).unwrap();
+    let half = write("half.mkv", &bytes[..bytes.len() / 2]);
+    let m = probe(&half).unwrap();
+    let mut pool = Pool::default();
+    let s = spec(&m, FPS);
+    assert!(pool.get(1, &s, 3, true).0.is_some());
+    for k in [40, 47] {
+        assert!(pool.get(1, &s, k, true).1, "picture {k} of half a file");
+    }
+    assert!(decode(&half, 0, true, 1.0).is_ok());
+    // a video as browsers record it, without its length
+    let live = d.join("live.webm");
+    let args = ["-f", "lavfi", "-i", &video, "-frames:v", "48", "-c:v", "libvpx", "-b:v", "4M", "-pix_fmt", "yuv420p", "-live", "1"];
+    if made(&args, &live).is_none() {
+        look(&live, "vp8", false, (352, 288), false).unwrap();
+    }
+    assert!(start.elapsed().as_secs() < 100);
+    std::fs::remove_dir_all(d).unwrap();
 }

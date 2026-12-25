@@ -44,18 +44,25 @@ impl Spec {
             // -noaccurate_seek starts at the key frame before `at` and gives what comes earlier a
             // negative time. fps then holds the last frame shown at or before each output time.
             // That is exact for variable frame rates too, where dropping early frames is not.
+            // Times stay as they are in the file, `zero` is the one that belongs to `at`.
             let at = (self.src_in + self.fps.secs(first) * self.speed).max(0.0);
+            let clock = timing(&self.path);
+            let zero = clock.video + at;
+            let seek = zero - clock.start - clock.early;
             if HWACCEL.load(Ordering::Relaxed) && !self.alpha {
                 c.args(["-hwaccel", "auto"]);
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {
                 c.args(["-c:v", if self.vcodec == "vp8" { "libvpx" } else { "libvpx-vp9" }]); // the native decoders drop alpha
             }
-            c.args(["-noaccurate_seek", "-ss", &format!("{at:.6}")]);
+            c.arg("-copyts");
+            if seek > 0.1 {
+                c.args(["-noaccurate_seek", "-ss", &format!("{seek:.6}")]);
+            }
             let Fps { num, den } = self.fps;
-            vf = format!("settb=AVTB,setpts=(PTS-1000)/{},fps={num}/{den}:start_time=0:round=up,", self.speed);
+            vf = format!("settb=AVTB,setpts=(PTS-{:.0})/{},fps={num}/{den}:start_time=0:round=up,", zero * 1e6 + 1500.0, self.speed);
         }
-        c.arg("-i").arg(input(&self.path));
+        open(&mut c, &self.path);
         if self.hdr {
             vf +=
                 "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,";
@@ -63,7 +70,10 @@ impl Spec {
         let matrix = if self.hdr { "bt709" } else { &self.matrix };
         vf += &format!("scale={}:{}:flags=bicubic:in_color_matrix={matrix}", self.w, self.h);
         vf += if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
-        c.args(["-map", "0:V:0", "-vf", &vf, "-fps_mode", "passthrough"]);
+        if !self.still {
+            c.args(["-map", "0:V:0"]); // a picture from a phone is many streams, ffmpeg knows how they go together
+        }
+        c.args(["-vf", &vf, "-fps_mode", "passthrough"]);
         if let Some(n) = count {
             c.args(["-frames:v", &n.to_string()]);
         }

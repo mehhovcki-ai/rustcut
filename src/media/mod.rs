@@ -1,7 +1,7 @@
 mod cache;
-mod frame;
 #[cfg(test)]
 mod formats;
+mod frame;
 mod pool;
 mod probe;
 mod spec;
@@ -9,6 +9,7 @@ mod stream;
 #[cfg(test)]
 pub mod tests;
 mod thumbs;
+mod timing;
 mod tools;
 
 pub use cache::*;
@@ -18,4 +19,5 @@ pub use probe::*;
 pub use spec::*;
 pub use stream::*;
 pub use thumbs::*;
+pub use timing::*;
 pub use tools::*;

@@ -1,4 +1,4 @@
-use crate::media::{cache_dir, ffmpeg, input};
+use crate::media::{cache_dir, ffmpeg, input, timing};
 use crate::model::*;
 use memmap2::Mmap;
 use std::path::Path;
@@ -36,17 +36,19 @@ impl Pcm {
     }
 }
 
-pub(super) fn decode(path: &Path, sound: u8, mono: bool, speed: f64) -> Result<Pcm, String> {
+pub fn decode(path: &Path, sound: u8, mono: bool, speed: f64) -> Result<Pcm, String> {
     use std::hash::{Hash, Hasher};
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut h = std::hash::DefaultHasher::new();
-    (path, meta.len(), meta.modified().ok(), speed.to_bits(), sound, mono).hash(&mut h);
+    // the first number changes when sounds are decoded in another way
+    (2, path, meta.len(), meta.modified().ok(), speed.to_bits(), sound, mono).hash(&mut h);
     let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
     if let Ok(p) = Pcm::load(&file) {
         return Ok(p);
     }
     let part = file.with_extension(format!("{}.part", std::process::id()));
-    let mut af = String::from("aresample=48000:async=1:first_pts=0");
+    // the clock of the file and not the one of this sound, which may start later than the picture
+    let mut af = format!("asetpts=PTS-({:.6})/TB,aresample=48000:async=1:first_pts=0", timing(path).start);
     if mono {
         // ffmpeg would make it 3 dB quieter on its way to two speakers
         af += ",pan=stereo|c0=c0|c1=c0";
@@ -60,7 +62,7 @@ pub(super) fn decode(path: &Path, sound: u8, mono: bool, speed: f64) -> Result<P
         af += &format!(",atempo={s}");
     }
     let out = ffmpeg()
-        .arg("-i")
+        .args(["-copyts", "-i"])
         .arg(input(path))
         .args(["-map", &format!("0:a:{sound}"), "-af", &af, "-ac", "2", "-f", "s16le"])
         .arg(&part)
