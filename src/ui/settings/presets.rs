@@ -5,7 +5,7 @@ type Keys = BTreeMap<Action, String>;
 
 /// Shortcuts of other editors for what rustcut can do too, as their makers ship them, Cmd read as Ctrl.
 /// Our own defaults are CapCut's. Actions without a counterpart keep our key, unless it is taken.
-pub fn all() -> [(&'static str, Keys); 4] {
+pub fn all() -> [(&'static str, Keys); 6] {
     use Action::*;
     let premiere = [
         (New, "Ctrl+Alt+N"),
@@ -45,7 +45,50 @@ pub fn all() -> [(&'static str, Keys); 4] {
         (RangeClear, "Alt+X"),
         (Fullscreen, "Ctrl+Shift+F"),
     ];
-    [("CapCut", Keys::new()), ("Premiere", with(&premiere)), ("Resolve", with(&resolve)), ("Final Cut", with(&final_cut))]
+    let vegas = [
+        (SaveAs, "Ctrl+Shift+S"),
+        (Split, "S"),
+        (TrimStart, "Alt+OpenBracket"),
+        (TrimEnd, "Alt+CloseBracket"),
+        (Group, "G"),
+        (Ungroup, "U"),
+        (PrevCut, "Ctrl+Alt+Left"),
+        (NextCut, "Ctrl+Alt+Right"),
+        (Start, "Ctrl+Home"),
+        (End, "Ctrl+End"),
+        (Loop, "Q"),
+        (ZoomIn, "Up"),
+        (ZoomOut, "Down"),
+        (Snap, "F8"),
+        (Ripple, "Ctrl+L"),
+    ];
+    let after_effects = [
+        (New, "Ctrl+Alt+N"),
+        (SaveAs, "Ctrl+Shift+S"),
+        (Export, "Ctrl+M"),
+        (Settings, "Ctrl+Alt+Semicolon"),
+        (Split, "Ctrl+Shift+D"),
+        (TrimStart, "Alt+OpenBracket"),
+        (TrimEnd, "Alt+CloseBracket"),
+        (Group, "Ctrl+Shift+C"),
+        (StepBack, "PageUp"),
+        (StepForward, "PageDown"),
+        (JumpBack, "Shift+PageUp"),
+        (JumpForward, "Shift+PageDown"),
+        (RangeIn, "B"),
+        (RangeOut, "N"),
+        (ZoomIn, "Equals"),
+        (ZoomOut, "Minus"),
+        (Select, "V"),
+    ];
+    [
+        ("CapCut", Keys::new()),
+        ("Premiere", with(&premiere)),
+        ("Resolve", with(&resolve)),
+        ("Final Cut", with(&final_cut)),
+        ("Vegas", with(&vegas)),
+        ("After Effects", with(&after_effects)),
+    ]
 }
 
 fn with(list: &[(Action, &str)]) -> Keys {

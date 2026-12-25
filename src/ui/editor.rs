@@ -64,6 +64,9 @@ pub struct Editor {
     pub renderer: Renderer,
     pub strips: HashMap<PathBuf, Option<Strip>>,
     pub settings: Settings,
+    pub files: crate::ui::files::State,
+    pub export: crate::ui::export::State,
+    pub settings_view: crate::ui::settings::View,
 
     /// timeline view: pixels per frame, first frame on screen
     pub scale: f32,
@@ -110,6 +113,9 @@ impl Editor {
             renderer,
             strips: HashMap::new(),
             settings: Settings::load(),
+            files: Default::default(),
+            export: Default::default(),
+            settings_view: Default::default(),
             scale: 4.0,
             scroll: 0.0,
             zoom_fit: false,

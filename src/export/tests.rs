@@ -34,6 +34,7 @@ fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<Pat
         encoder: "libx264".into(),
         quality: 95,
         bitrate: None,
+        sound_bitrate: 256,
         range: None,
     };
     change(&mut s);
@@ -193,6 +194,7 @@ fn trouble_is_named_and_cleaned_up() {
         encoder: "libx264".into(),
         quality: 50,
         bitrate: None,
+        sound_bitrate: 256,
         range: None,
     };
     let (prog, bank) = (Progress::default(), Bank::default());
@@ -229,6 +231,7 @@ fn estimates_and_explanations() {
         encoder: String::new(),
         quality,
         bitrate,
+        sound_bitrate: 256,
         range: None,
     };
     assert_eq!(estimate(&s(Format::H264, 0, Some(8000)), 300), 10_320_000);

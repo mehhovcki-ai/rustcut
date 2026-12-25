@@ -242,7 +242,10 @@ fn shortcuts(ed: &mut Editor, v: &mut View, ui: &mut Ui) {
                     ui.add_space(12.0);
                     let own = keys.contains_key(&a);
                     let hint = format!("Back to {}", keys::pretty(a.info().1));
-                    ui.add_visible_ui(own, |ui| {
+                    ui.scope(|ui| {
+                        if !own {
+                            ui.set_invisible();
+                        }
                         if ui.add(egui::Button::new("Reset").small()).on_hover_text(hint).clicked() {
                             match presets::user_of(keys, a.info().1, a) {
                                 Some(other) => v.conflict = Some((a, a.info().1.into(), other)),
@@ -250,7 +253,10 @@ fn shortcuts(ed: &mut Editor, v: &mut View, ui: &mut Ui) {
                             }
                         }
                     });
-                    ui.add_visible_ui(!key.is_empty(), |ui| {
+                    ui.scope(|ui| {
+                        if key.is_empty() {
+                            ui.set_invisible();
+                        }
                         if ui.add(egui::Button::new("Remove").small()).on_hover_text("Leave this action without a key").clicked() {
                             keys.insert(a, String::new());
                             v.conflict = None;

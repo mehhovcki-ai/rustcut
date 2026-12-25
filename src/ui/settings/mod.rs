@@ -30,6 +30,7 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     /// what the last export used
     pub export: export::Choice,
+    pub export_presets: BTreeMap<String, export::Choice>,
     /// written by a newer rustcut, kept for it
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -47,6 +48,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             recent: vec![],
             export: Default::default(),
+            export_presets: BTreeMap::new(),
             other: Map::new(),
         }
     }

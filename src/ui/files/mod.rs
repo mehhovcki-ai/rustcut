@@ -1,7 +1,10 @@
 mod drafts;
 mod saver;
+mod title;
 #[cfg(test)]
 mod tests;
+
+pub use title::title;
 
 use crate::model::{Id, Project};
 use crate::ui::settings::config_dir;
@@ -50,6 +53,8 @@ pub struct State {
     folder: String,
     leaving: bool,
     stopping: bool,
+    /// the name while it is being typed in the top bar
+    renaming: Option<String>,
 }
 
 /// A folder or file dialog in its own thread, so the window goes on. Nothing is reported after a cancel.
@@ -113,8 +118,14 @@ impl Editor {
         }
     }
 
+    pub fn save_to(&mut self, path: &Path) {
+        if self.put_at(path) {
+            self.say("Saved");
+        }
+    }
+
     /// Give the project a file, it saves itself there from now on. Tells whether that worked.
-    pub fn save_to(&mut self, path: &Path) -> bool {
+    fn put_at(&mut self, path: &Path) -> bool {
         let mut path = path.to_path_buf();
         if path.extension().is_none_or(|e| e != "rustcut") {
             // the dialog did not ask about this name
@@ -168,7 +179,7 @@ impl Editor {
             return self.complain(format!("There is already a project called {}", name.trim()));
         }
         let Some(old) = old else {
-            if self.save_to(&to) {
+            if self.put_at(&to) {
                 self.say(format!("Saved in {}", folder.display()));
             }
             return;
@@ -381,10 +392,10 @@ impl Editor {
     }
 }
 
-pub(super) fn big(text: &str) -> egui::Button<'_> {
+pub fn big(text: &str) -> egui::Button<'_> {
     egui::Button::new(text).min_size(vec2(90.0, 28.0))
 }
-pub(super) fn accent(text: &str) -> egui::Button<'_> {
+pub fn accent(text: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(text).color(theme::BACK).strong()).fill(theme::ACCENT).min_size(vec2(90.0, 28.0))
 }
 
@@ -393,7 +404,7 @@ fn stop_export(ed: &mut Editor, ctx: &egui::Context) {
         ed.files.stopping = false;
         return ed.leave_for(Then::Quit);
     }
-    let r = egui::Modal::new("stop export".into()).show(ctx, |ui| {
+    let r = egui::Modal::new(egui::Id::unique("stop export")).show(ctx, |ui| {
         ui.set_width(340.0);
         ui.heading("An export is still running");
         ui.label("Closing rustcut stops it, and the unfinished video is thrown away.");
@@ -418,7 +429,7 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
         n.folder = p.to_string_lossy().into_owned();
     }
     let (mut save, mut discard, mut close) = (false, false, false);
-    let r = egui::Modal::new("name project".into()).show(ctx, |ui| {
+    let r = egui::Modal::new(egui::Id::unique("name project")).show(ctx, |ui| {
         ui.set_width(420.0);
         ui.heading(if n.then.is_some() { "Save this project first?" } else { "Save project" });
         if n.then.is_some() && n.trouble.is_empty() {
@@ -467,7 +478,7 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
         match path {
             Err(e) => n.trouble = e,
             Ok(p) => {
-                if ed.save_to(&p) {
+                if ed.put_at(&p) {
                     match n.then {
                         Some(t) => ed.go(t),
                         None => ed.say("Saved. From now on this project saves itself"),
@@ -502,7 +513,7 @@ pub fn clock(secs: f64) -> String {
 
 fn drafts(ed: &mut Editor, ctx: &egui::Context) {
     let (mut open, mut delete, mut later) = (None, None, false);
-    egui::Modal::new("drafts".into()).show(ctx, |ui| {
+    egui::Modal::new(egui::Id::unique("drafts")).show(ctx, |ui| {
         ui.set_width(460.0);
         ui.heading("Continue where you left off?");
         ui.label(RichText::new("rustcut did not close properly last time. This was kept:").color(theme::DIM));

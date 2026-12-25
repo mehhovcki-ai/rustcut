@@ -1,0 +1,34 @@
+use std::path::Path;
+use std::process::Command;
+
+/// Open a file or a folder with whatever the system uses for it.
+pub fn open_with_system(path: &Path) {
+    run(Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(path));
+}
+
+/// The folder of a file, with the file selected where the system can do that.
+pub fn show_in_folder(path: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // explorer reads this in its own way, normal quoting breaks it
+        run(Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())));
+    }
+    #[cfg(not(windows))]
+    open_with_system(path.parent().unwrap_or(path));
+}
+
+fn run(c: &mut Command) {
+    if let Ok(mut child) = c.spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+pub fn size_name(bytes: u64) -> String {
+    match bytes as f64 {
+        b if b >= 1e9 => format!("{:.1} GB", b / 1e9),
+        b if b >= 1e7 => format!("{:.0} MB", b / 1e6),
+        b if b >= 1e5 => format!("{:.1} MB", b / 1e6),
+        b => format!("{:.0} KB", (b / 1e3).ceil()),
+    }
+}

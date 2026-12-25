@@ -1,9 +1,8 @@
 use crate::media::HWACCEL;
-use crate::model::Project;
 use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, keys, preview, settings, theme};
+use crate::ui::{Action, Drop, Editor, export, files, keys, preview, settings, theme};
 use eframe::egui::{self, Align2, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
 use std::path::PathBuf;
@@ -43,6 +42,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
         ed.renderer.pool.keep = 512 << 20;
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false); // Ctrl+Plus zooms the timeline
         cc.egui_ctx.set_zoom_factor(ed.settings.ui_scale.clamp(0.5, 3.0));
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));
@@ -79,6 +79,7 @@ impl eframe::App for App {
             egui::Panel::top("bar").show(ui, |ui| bar(ed, &mut self.space, ui));
             self.space.show(ed, &mut self.screen, ui);
         }
+        files::show(ed, &ctx);
         export::show(ed, &ctx);
         settings::show(ed, &ctx);
 
@@ -96,7 +97,7 @@ impl eframe::App for App {
         ed.renderer.pool.close_unused(std::time::Duration::from_secs(3));
 
         let file = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |s| s.to_string_lossy().into_owned());
-        let title = format!("{}{file} - rustcut", if ed.unsaved() { "* " } else { "" });
+        let title = format!("{}{file} - rustcut", if ed.path.is_none() && ed.unsaved() { "* " } else { "" });
         if ctx.input(|i| i.viewport().title.as_deref() != Some(&title)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
@@ -104,12 +105,13 @@ impl eframe::App for App {
 }
 
 fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
     ui.add_space(3.0);
     ui.horizontal(|ui| {
         let mut run = None;
         let item = |ed: &Editor, ui: &mut egui::Ui, a: Action, on: bool, run: &mut Option<Action>| {
             let (name, _) = a.info();
-            if ui.add_enabled(on, egui::Button::new(name).shortcut_text(keys::bound(&ed.settings.keys, a))).clicked() {
+            if ui.add_enabled(on, egui::Button::new(name).shortcut_text(keys::pretty(keys::bound(&ed.settings.keys, a)))).clicked() {
                 *run = Some(a);
                 ui.close();
             }
@@ -126,6 +128,13 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     }
                 }
             });
+            if ed.has_missing() && ui.button("Find missing files").clicked() {
+                ed.find_missing();
+            }
+            ui.separator();
+            if ui.button("Quit").clicked() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         });
         ui.menu_button("Edit", |ui| {
             item(ed, ui, Action::Undo, ed.can_undo(), &mut run);
@@ -142,15 +151,15 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ed.act(a);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let b = egui::Button::new(RichText::new("Export").color(theme::BACK).strong()).fill(theme::ACCENT);
-            if ui.add_enabled(ed.p.duration() > 0, b).clicked() {
+            let text = ed.export.progress().map_or("Export".into(), |p| format!("Exporting {:.0}%", (p * 100.0).floor()));
+            let b = files::accent(&text);
+            if ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), b).clicked() {
                 ed.act(Action::Export);
             }
-            let p: &Project = &ed.p;
-            ui.label(RichText::new(format!("{} x {}, {:.2} fps", p.w, p.h, p.fps.f64())).color(theme::DIM));
             if ed.importing > 0 {
                 ui.spinner();
             }
+            files::title(ed, ui);
         });
     });
     ui.add_space(2.0);

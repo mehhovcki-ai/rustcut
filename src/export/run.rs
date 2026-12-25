@@ -130,7 +130,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             if set.format == Format::Hevc {
                 c.args(["-tag:v", "hvc1"]); // apple players want this
             }
-            c.args(["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]);
+            c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate), "-movflags", "+faststart"]);
         }
         Format::Gif => {
             c.args(["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"]);
@@ -139,7 +139,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             c.args(["-frames:v", "1", "-update", "1", "-pix_fmt", "rgb24"]);
         }
         Format::Mp3 => {
-            c.args(["-b:a", "320k"]);
+            c.args(["-b:a", &format!("{}k", set.sound_bitrate.min(320))]);
         }
         Format::Wav => {
             c.args(["-c:a", "pcm_s16le"]);
