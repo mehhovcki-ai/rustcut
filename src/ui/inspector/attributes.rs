@@ -11,21 +11,23 @@ enum Part {
     Picture,
     Sound,
     Text,
+    Animation,
 }
 
 impl Part {
     // speed first, it moves the keyframes that are there
-    const ALL: [(Part, &'static str); 4] = [
+    const ALL: [(Part, &'static str); 5] = [
         (Part::Speed, "Paste speed"),
         (Part::Picture, "Paste position and look"),
         (Part::Sound, "Paste sound"),
         (Part::Text, "Paste text style"),
+        (Part::Animation, "Paste animation"),
     ];
 
     fn of(self, sel: &Sel) -> Option<Sel> {
         match self {
             Part::Speed => sel.only(|t, c, m| speed::fits(t, c, m) && !c.freeze),
-            Part::Picture => sel.only(picture::fits),
+            Part::Picture | Part::Animation => sel.only(picture::fits),
             Part::Sound => sel.only(sound::fits),
             Part::Text => sel.only(text::fits),
         }
@@ -52,6 +54,12 @@ impl Part {
                 Part::Sound => {
                     params(c, &Param::SOUND);
                     c.muted = from.muted;
+                }
+                Part::Animation => {
+                    // letters only move in text
+                    let text = matches!(c.kind, Kind::Text(_));
+                    let fits = |m: Option<Motion>| m.filter(|m| text || !m.kind.info().letters);
+                    (c.anim_in, c.anim_out, c.anim_loop) = (fits(from.anim_in), fits(from.anim_out), fits(from.anim_loop));
                 }
                 Part::Text => {
                     if let (Kind::Text(new), Kind::Text(old)) = (&from.kind, &mut c.kind) {

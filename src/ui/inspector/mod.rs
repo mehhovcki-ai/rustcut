@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::widgets::{self, clock, elide};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, inspector_animation, theme};
 use eframe::egui::{self, Sense, vec2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -68,6 +68,13 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
     }
     if sel.only(speed::fits).is_some() {
         tabs.push(("Speed", speed::show));
+    }
+    if sel.only(picture::fits).is_some() {
+        tabs.push(("Animation", |ed, ui, sel| {
+            if let Some(id) = sel.only(picture::fits).and_then(|s| s.ids.first().copied()) {
+                inspector_animation::show(ed, ui, id)
+            }
+        }));
     }
     tabs
 }

@@ -1,8 +1,8 @@
 use super::Sel;
 use crate::model::*;
 use crate::ui::widgets::{elide, math};
-use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Popup, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
+use crate::ui::{Editor, inspector_animation, theme};
+use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 
 const HEIGHT: f32 = 22.0;
 const GAP: f32 = 5.0;
@@ -251,11 +251,27 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, params: &[Param
     {
         sel.change(ed, |c| c.params.retain(|p, _| !params.contains(p)));
     }
-    keys(ed, &mut row, sel, params, head);
+    let left = row.control.left();
+    if let Some(old) = keys(ed, &mut row, sel, params, head) {
+        let mut ease = old;
+        ui.horizontal(|ui| {
+            ui.add_space(left - ui.max_rect().left());
+            inspector_animation::ease_button(ui, &mut ease);
+        });
+        // not only when it says it is done, so dragging its numbers shows at once
+        if ease != old {
+            sel.change(ed, |c| {
+                let t = head - c.start;
+                let anims = c.params.iter_mut().filter(|(p, _)| params.contains(p));
+                anims.flat_map(|(_, a)| &mut a.keys).filter(|k| k.t == t).for_each(|k| k.ease = ease);
+            });
+        }
+    }
 }
 
-/// jump to the key before, add or remove one here, jump to the next, shape of the way out of this one
-fn keys(ed: &mut Editor, row: &mut Row, sel: &Sel, params: &[Param], head: i64) {
+/// Jump to the key before, add or remove one here, jump to the next, shape of the way out of this one.
+/// Returns that shape when it should be shown in full.
+fn keys(ed: &mut Editor, row: &mut Row, sel: &Sel, params: &[Param], head: i64) -> Option<Ease> {
     let anims = |c: &Clip| -> Vec<Anim> { params.iter().filter_map(|p| c.params.get(p)).cloned().collect() };
     let mut frames: Vec<i64> = vec![];
     let (mut here, mut all, mut ease) = (0, true, None);
@@ -323,50 +339,15 @@ fn keys(ed: &mut Editor, row: &mut Row, sel: &Sel, params: &[Param], head: i64) 
         });
     }
 
-    let Some(ease) = ease.filter(|_| on) else { return };
+    let ease = ease.filter(|_| on)?;
     let r = row.icon(cells[3], "How it moves to the next key", |paint, r, color| curve(paint, r, ease, color));
-    let mut pick = None;
-    Popup::menu(&r).show(|ui| {
-        for (e, name) in EASES {
-            if ease_line(ui, e, name, e == ease) {
-                pick = Some(e);
-            }
-        }
-        ui.menu_button("More curves", |ui| {
-            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                for e in Ease::all().into_iter().filter(|e| EASES.iter().all(|x| x.0 != *e)) {
-                    if ease_line(ui, e, &e.name(), e == ease) {
-                        pick = Some(e);
-                    }
-                }
-            });
-        });
-    });
-    if let Some(e) = pick {
-        sel.change(ed, |c| {
-            let t = head - c.start;
-            let anims = c.params.iter_mut().filter(|(p, _)| params.contains(p));
-            anims.flat_map(|(_, a)| &mut a.keys).filter(|k| k.t == t).for_each(|k| k.ease = e);
-        });
-    }
-}
-
-/// the ones needed every day, in plain words
-const EASES: [(Ease, &str); 5] =
-    [(Ease::Linear, "Straight"), (Ease::Hold, "Hold"), (Ease::In, "Slow start"), (Ease::Out, "Slow end"), (Ease::InOut, "Smooth")];
-
-fn ease_line(ui: &mut Ui, e: Ease, name: &str, on: bool) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(130.0, 22.0), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-    if r.hovered() || on {
-        ui.painter().rect_filled(rect, 3.0, if r.hovered() { theme::LINE } else { theme::RAISED });
-    }
-    curve(ui.painter(), Rect::from_min_size(rect.min + vec2(4.0, 0.0), vec2(14.0, 22.0)), e, theme::KEY);
-    ui.painter().text(rect.left_center() + vec2(26.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(12.0), theme::TEXT);
+    let id = row.ui.scope_id().with("easing");
+    let mut open = row.ui.data(|d| d.get_temp(id).unwrap_or(false));
     if r.clicked() {
-        ui.close();
+        open = !open;
+        row.ui.data_mut(|d| d.insert_temp(id, open));
     }
-    r.clicked()
+    open.then_some(ease)
 }
 
 /// a small graph of the ease, drawn from the real thing
