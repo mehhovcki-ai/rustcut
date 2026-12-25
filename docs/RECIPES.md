@@ -17,13 +17,23 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | turn a clip around | `clip.turn_around()`, keyframes of the time are mirrored |
 | any value by its address, also one of an effect | `Slot`: `clip.get(slot, t)`, `clip.anim_at(slot)`, `clip.anim_mut(slot)`, all of an effect: `effect.slots()` |
 | the text of a clip at a moment | `clip.style(t)`, never `Kind::Text` alone, its size and colours can have keyframes |
+| the settings of a sound effect, of a strip or a clip | `Whose::effects`, a value of a strip that may have a line: `ed.strip_value`, `ed.set_strip` |
 | background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
+| show a change in the player while the mouse is on it | `ed.try_on(&ids, \|clip\| ...)` in every frame, nothing is changed |
+| what an effect does to a small picture | `renderer.effect_picture` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a path as input: `media::input(path)` |
+| how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
+| the sound a clip plays | `bank.sound(media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(media, Heard::plain())` |
+| where a clip is in its sound | `clip.sample_at(frames, fps)` |
+| beats on the timeline | `Project::beats(clip)`, `beat_frames(ids, every)`, both follow trims and speed |
+| Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
+| a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
+| open a panel from a command | `ed.show_panel = Some(Panel::...)` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
-| rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value with keys, `Row` |
+| rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
 | colours, sizes, icons | `ui/theme.rs`, never write a colour in a panel |
 
@@ -80,9 +90,18 @@ fn steps_of(uv: vec2f) -> vec4f {
 
 The test `effects` checks every entry: does something, the same twice, alike at 360 and 1080 lines, halves at half the mix, gone at 0.
 
+## A new sound effect
+
+1. Its settings as a table with `settings!` in model/sound_effect.rs, a variant in `Fx`, a line in `every!` with name and hint, a place in `GROUPS`, a few `presets`. New settings of an effect that exists go to the end of its table.
+2. A struct with `new(&settings, at)` and `run(&settings, levels, chunk)` in the file of `audio/` it belongs to, and a line in `dsps!` (audio/stage.rs). It gets one pair of speakers at a time. If it holds the sound back, by whole chunks only, say so in `late`.
+3. A test in audio/tests/effects.rs with a number it has to reach. `every_effect_survives_every_setting` tries the ends of all sliders by itself.
+4. A picture in ui/mixer/pictures.rs if one helps. Sliders, keys, saving, limits, presets, clips and tracks come for free.
+
+`cargo test examples -- --ignored` writes sounds to listen to into `shots/`.
+
 ## A new command
 
-Add it to `Action` (ui/actions.rs): the enum, `ALL`, `info()` with name and key, `act()`. It then has a key, can be rebound, and `keys` tests that no two share one. Buttons and menus call `ed.act(...)`, tooltips use `keys::bound`. If a panel needs keys for itself, look how `source_focus` and the keyframes panel take them first.
+Add it to `Action` (ui/actions.rs): the enum, `ALL`, `info()` with name and key, `act()`. It then has a key (empty for rare commands that have a menu entry), can be rebound, and `keys` tests that no two share one. Buttons and menus call `ed.act(...)`, tooltips use `keys::bound`. If a panel needs keys for itself, look how `source_focus` and the keyframes panel take them first.
 
 ## A new panel
 

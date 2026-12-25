@@ -74,6 +74,7 @@ fn render(args: &[&str]) -> Result<(), String> {
         quality: 70,
         bitrate: None,
         sound_bitrate: 256,
+        stereo: false,
         range: p.range,
     };
     let mut it = rest.iter();

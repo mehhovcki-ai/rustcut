@@ -1,5 +1,5 @@
 //! The small controls a strip is made of. Each returns the new value only when the mouse changed it.
-use crate::audio::Reading;
+use crate::audio::{Reading, Wide};
 use crate::model::*;
 use crate::ui::theme;
 use crate::ui::widgets::{elide, icons, math, side, side_name, under};
@@ -7,27 +7,6 @@ use eframe::egui::{
     Align2, Color32, CursorIcon, DragValue, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use std::time::Instant;
-
-/// where a level sits on faders and meters: much room around 0 dB, little for the quiet end
-const SCALE: [(f32, f32); 8] =
-    [(-72.0, 0.0), (-60.0, 0.05), (-40.0, 0.17), (-30.0, 0.29), (-20.0, 0.44), (-10.0, 0.62), (0.0, 0.82), (12.0, 1.0)];
-/// below this a fader is closed
-const FLOOR: f32 = SCALE[0].0;
-
-fn between(x: f32, from: impl Fn((f32, f32)) -> (f32, f32)) -> f32 {
-    let mut out = from(SCALE[0]).1;
-    for w in SCALE.windows(2) {
-        let ((a, u), (b, v)) = (from(w[0]), from(w[1]));
-        out += (v - u) * ((x - a) / (b - a)).clamp(0.0, 1.0);
-    }
-    out
-}
-pub fn place(db: f32) -> f32 {
-    between(db, |s| s)
-}
-fn level(place: f32) -> f32 {
-    between(place, |(db, p)| (p, db))
-}
 
 pub fn title(ui: &Ui, rect: Rect, text: &str, color: Color32) {
     elide(ui.painter(), rect.left_center(), rect.width(), text, theme::BODY, color);
@@ -120,12 +99,8 @@ pub fn decibels(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     small_number(ui, rect, number)
         .on_hover_text("Click to type, drag to change")
         .changed()
-        .then_some(volume(v as f32))
+        .then_some(fader_gain(v as f32))
         .filter(|v| *v != now)
-}
-
-fn volume(db: f32) -> f32 {
-    if db <= FLOOR { 0.0 } else { from_db(db).min(LOUDEST) }
 }
 
 fn color(db: f32) -> Color32 {
@@ -143,7 +118,7 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
     let meter = rect.with_min_x(rect.right() - 13.0);
     let slide = rect.with_max_x(meter.left() - 5.0);
     let run = rect.y_range().shrink(8.0); // half a handle
-    let y = |db: f32| run.max - place(db) * run.span();
+    let y = |db: f32| run.max - fader_place(db) * run.span();
     let groove = slide.right() - 16.0;
     let paint = ui.painter().clone();
 
@@ -166,7 +141,7 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
     let r = ui.interact(slide, ui.scope_id().with("fader"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeVertical);
     let db = to_db(now);
     r.widget_info(|| WidgetInfo::slider(true, db as f64, format!("Volume of {name}")));
-    let mut new = pull(ui, &r, place(db), -r.drag_delta().y / run.span()).map(|p| volume(level(p)));
+    let mut new = pull(ui, &r, fader_place(db), -r.drag_delta().y / run.span()).map(|p| fader_gain(fader_level(p)));
     if r.double_clicked() {
         new = Some(1.0);
     }
@@ -182,8 +157,10 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
     if clip.on_hover_text(if n.clipped { "It got over 0 dB. Click to reset" } else { "Lights up over 0 dB" }).clicked() {
         *n = Needle::default();
     }
-    for c in 0..2 {
-        let bar = Rect::from_min_max(pos2(meter.left() + 7.0 * c as f32, run.min), pos2(meter.left() + 7.0 * c as f32 + 6.0, run.max));
+    let wide = (meter.width() + 1.0) / n.speakers as f32;
+    for c in 0..n.speakers {
+        let left = meter.left() + wide * c as f32;
+        let bar = Rect::from_min_max(pos2(left, run.min), pos2(left + (wide - 1.0).max(1.0), run.max));
         paint.rect_filled(bar, 0.0, theme::RAISED);
         for (from, to) in [(FLOOR, -12.0), (-12.0, -3.0), (-3.0, 12.0)] {
             let top = n.now[c].min(to);
@@ -201,9 +178,10 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
 
 /// one meter, in dB, with the fall of a real one
 pub struct Needle {
-    now: [f32; 2],
-    top: [f32; 2],
-    since: [Instant; 2],
+    now: Wide,
+    top: Wide,
+    since: [Instant; 8],
+    speakers: usize,
     clipped: bool,
     pub limited: f32,
     /// the watched effect: level going in and dB taken off
@@ -214,15 +192,16 @@ pub struct Needle {
 impl Default for Needle {
     fn default() -> Self {
         let low = FLOOR - 1.0;
-        Needle { now: [low; 2], top: [low; 2], since: [Instant::now(); 2], clipped: false, limited: 0.0, level: low, cut: 0.0 }
+        Needle { now: [low; 8], top: [low; 8], since: [Instant::now(); 8], speakers: 2, clipped: false, limited: 0.0, level: low, cut: 0.0 }
     }
 }
 
 impl Needle {
     /// true while it still moves
-    pub fn follow(&mut self, r: Reading, dt: f32) -> bool {
+    pub fn follow(&mut self, r: Reading, speakers: usize, dt: f32) -> bool {
+        self.speakers = speakers.max(2);
         let low = FLOOR - 1.0;
-        for c in 0..2 {
+        for c in 0..self.speakers {
             let db = to_db(r.peak[c]);
             self.clipped |= r.peak[c] > 1.0;
             self.now[c] = db.max(self.now[c] - 24.0 * dt).max(low);
@@ -236,18 +215,5 @@ impl Needle {
         self.level = to_db(r.level).max(self.level - 60.0 * dt).max(low);
         self.cut = r.cut.max(self.cut - 30.0 * dt).max(0.0);
         self.top.iter().any(|t| *t > low) || self.limited > 0.0 || self.level > low || self.cut > 0.0
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scale_goes_both_ways() {
-        for db in [-72.0, -45.0, -10.0, 0.0, 3.3, 12.0] {
-            assert!((level(place(db)) - db).abs() < 1e-3, "{db}");
-        }
-        assert_eq!((volume(level(-0.5)), volume(level(2.0))), (0.0, LOUDEST));
     }
 }

@@ -87,16 +87,24 @@ impl View {
             if clips.len() > 1 {
                 add(What::Clip(match &c.kind {
                     Kind::Text(t) => t.text.lines().next().unwrap_or("Text").into(),
+                    Kind::Visual(v) => v.name().into(),
                     _ => p.media_of(c).map_or("Clip".into(), |m| m.name.clone()),
                 }));
             }
             // the values of the clip itself, then those of one effect after the other
-            let of = |s: &Slot| if let Slot::Effect(id, ..) = s { *id } else { 0 };
+            let of = |s: &Slot| match s {
+                Slot::Clip(_) => (0, 0),
+                Slot::Effect(id, ..) => (1, *id),
+                Slot::Sound(id, _) => (2, *id),
+            };
             for values in values.chunk_by(|a, b| of(a) == of(b)) {
                 let (with, without): (Vec<Slot>, Vec<Slot>) = values.iter().partition(|v| keyed(c, v));
                 more += without.len();
-                let name = c.effect(of(&values[0])).and_then(|e| e.kind()).filter(|_| all || !with.is_empty());
-                name.into_iter().for_each(|k| add(What::Effect(k.name.into())));
+                let name = match of(&values[0]) {
+                    (1, id) => c.effect(id).and_then(|e| e.kind()).map(|k| k.name),
+                    (_, id) => c.sound_effect(id).map(|e| e.fx.name()),
+                };
+                name.filter(|_| all || !with.is_empty()).into_iter().for_each(|name| add(What::Effect(name.into())));
                 with.iter().chain(without.iter().filter(|_| all)).for_each(|v| add(What::Value(*v)));
             }
             if !locked && [c.anim_in, c.anim_out, c.anim_loop].iter().any(|m| m.is_some()) {

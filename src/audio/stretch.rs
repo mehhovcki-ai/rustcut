@@ -1,4 +1,3 @@
-use crate::audio::Frame;
 use crate::model::SR;
 use std::sync::LazyLock;
 
@@ -21,30 +20,52 @@ static FILTER: LazyLock<Vec<f32>> = LazyLock::new(|| {
     (0..=WIDE * FINE + 1).map(|i| if i >= WIDE * FINE { 0.0 } else { at(i as f64 / FINE as f64) as f32 }).collect()
 });
 
-/// The sound at a place between two samples. `rate` is how many samples it moves on for each one that is heard: above
-/// one what would get too high is filtered out. Outside of the sound it is silent.
-pub(super) fn between(pcm: &[[i16; 2]], at: f64, rate: f64) -> Frame {
-    let get = |i: i64| usize::try_from(i).ok().and_then(|i| pcm.get(i)).map_or([0.0; 2], |v| [v[0] as f32, v[1] as f32]);
-    let rate = rate.abs().max(1.0);
-    if rate == 1.0 && at.fract() == 0.0 {
-        return get(at as i64);
+/// A decoded sound with any number of channels. Outside of it there is silence.
+#[derive(Clone, Copy)]
+pub(super) struct Sound<'a> {
+    pub all: &'a [i16],
+    pub channels: usize,
+}
+
+impl<'a> Sound<'a> {
+    /// all channels of one moment
+    pub fn moment(&self, i: i64) -> Option<&'a [i16]> {
+        let i = usize::try_from(i).ok()?.checked_mul(self.channels)?;
+        self.all.get(i..i.checked_add(self.channels)?)
     }
-    // ponytail: at more than eight times the speed only every nth sample is looked at, a little of what is too high stays
-    let step = (rate / 8.0).floor().max(1.0) as usize;
-    let half = WIDE as f64 * rate;
-    if at + half < 0.0 || at - half > pcm.len() as f64 {
-        return [0.0; 2];
+    fn mono(&self, i: i64) -> f32 {
+        self.moment(i).map_or(0.0, |v| v.iter().map(|v| *v as f32).sum())
     }
-    let (mut sum, mut all) = ([0f32; 2], 0f32);
-    for i in ((at - half).ceil() as i64..=(at + half).floor() as i64).step_by(step) {
-        let x = ((i as f64 - at).abs() / rate * FINE as f64) as f32;
-        let n = x as usize;
-        let w = FILTER[n] + (FILTER[n + 1] - FILTER[n]) * (x - n as f32);
-        let v = get(i);
-        sum = [sum[0] + v[0] * w, sum[1] + v[1] * w];
-        all += w;
+
+    /// The sound at a place between two samples, for every channel. `rate` is how many samples it moves on for each one
+    /// that is heard: above one what would get too high is filtered out.
+    pub fn read(&self, at: f64, rate: f64, into: &mut [f32]) {
+        into.fill(0.0);
+        let rate = rate.abs().max(1.0);
+        if rate == 1.0 && at.fract() == 0.0 {
+            if let Some(v) = self.moment(at as i64) {
+                into.iter_mut().zip(v).for_each(|(o, v)| *o = *v as f32);
+            }
+            return;
+        }
+        // ponytail: at more than eight times the speed only every nth sample is looked at, a little of what is too high stays
+        let step = (rate / 8.0).floor().max(1.0) as usize;
+        let half = WIDE as f64 * rate;
+        if at + half < 0.0 || at - half > (self.all.len() / self.channels) as f64 {
+            return;
+        }
+        let mut all = 0f32;
+        for i in ((at - half).ceil() as i64..=(at + half).floor() as i64).step_by(step) {
+            let x = ((i as f64 - at).abs() / rate * FINE as f64) as f32;
+            let n = x as usize;
+            let w = FILTER[n] + (FILTER[n + 1] - FILTER[n]) * (x - n as f32);
+            all += w;
+            if let Some(v) = self.moment(i) {
+                into.iter_mut().zip(v).for_each(|(o, v)| *o += *v as f32 * w);
+            }
+        }
+        into.iter_mut().for_each(|o| *o /= all);
     }
-    [sum[0] / all, sum[1] / all]
 }
 
 /// a piece of the sound as it is, faded in and out around its middle
@@ -73,14 +94,19 @@ pub(super) struct Stretch {
 
 impl Stretch {
     /// Samples `from..` as they are heard. `map` says which sample of the sound belongs to one that is heard, how many
-    /// it moves on there comes from it too. Another `from` than the next one starts anew.
-    pub fn fill(&mut self, pcm: &[[i16; 2]], from: i64, out: &mut [Frame], map: impl Fn(f64) -> f64) {
+    /// it moves on there comes from it too. Another `from` than the next one starts anew. All channels of `out` get the
+    /// same grains, or a sound would wander between the speakers.
+    pub fn fill(&mut self, pcm: Sound, from: i64, out: &mut [f32], map: impl Fn(f64) -> f64) {
+        // halves of a cut clip count from other places, a rounding error between them must not lead to other grains
+        let map = |x: f64| (map(x) * 64.0).round() / 64.0;
         let hop = HOP as i64;
+        let n = pcm.channels;
+        let mut other = vec![0f32; n];
         if self.next != from {
             (self.grains, self.hit) = (None, None);
         }
-        self.next = from + out.len() as i64;
-        for (i, o) in out.iter_mut().enumerate() {
+        self.next = from + (out.len() / n) as i64;
+        for (i, o) in out.chunks_exact_mut(n).enumerate() {
             let x = from + i as i64;
             let n = x.div_euclid(hop);
             if self.grains.is_none() {
@@ -95,21 +121,19 @@ impl Stretch {
             }
             let [a, b] = self.grains.unwrap();
             let t = (x - n * hop) as f64;
-            let read = |g: Grain, t: f64| between(pcm, g.at + g.way * t, 1.0);
+            pcm.read(a.at + a.way * t, 1.0, o);
             // the same place twice, no need to mix anything
-            let (l, r) = (read(a, t), a.at + a.way * hop as f64 == b.at && a.way == b.way);
-            if r {
-                *o = l;
+            if a.at + a.way * hop as f64 == b.at && a.way == b.way {
                 continue;
             }
             let w = 0.5 - 0.5 * (std::f32::consts::PI * t as f32 / hop as f32).cos();
-            let r = read(b, t - hop as f64);
-            *o = [l[0] + (r[0] - l[0]) * w, l[1] + (r[1] - l[1]) * w];
+            pcm.read(b.at + b.way * (t - hop as f64), 1.0, &mut other);
+            o.iter_mut().zip(&other).for_each(|(a, b)| *a += (b - *a) * w);
         }
     }
 
     /// the grain number `n`, after `last`
-    fn follow(&mut self, pcm: &[[i16; 2]], last: Grain, n: i64, map: &impl Fn(f64) -> f64) -> Grain {
+    fn follow(&mut self, pcm: Sound, last: Grain, n: i64, map: &impl Fn(f64) -> f64) -> Grain {
         let hop = HOP as f64;
         let x = n as f64 * hop;
         let want = map(x);
@@ -127,13 +151,16 @@ impl Stretch {
         let ahead = |at: f64| (at - want) * way;
         let heard = self.hit.map_or(f64::MIN, ahead);
         // one that just started goes on undisturbed
-        if (0.0..hop).contains(&(ahead(on) - heard)) && ahead(on).abs() < 3.0 * REACH {
+        if (0.0..hop).contains(&(ahead(on) - heard)) && ahead(on).abs() < 3.0 * REACH * v.max(1.0) {
             return Grain { at: on, way };
         }
         let (mut low, mut high) = (-reach, reach);
         let from = (heard + 480.0).max(-hop);
-        if let Some(hit) = onset(pcm, want + way * from, way, hop + reach - from) {
-            let due = ahead(hit) / v;
+        // as far as this grain and the next have to carry
+        let step = ahead(map(x + hop)).max(1e-3 * hop);
+        let far = step.clamp(hop, 8.0 * hop) + reach;
+        if let Some(hit) = onset(pcm, want + way * from, way, far - from) {
+            let due = ahead(hit) / step * hop;
             if due < hop {
                 // it starts in the second half of this grain: have it there at the right moment
                 self.hit = Some(hit);
@@ -154,8 +181,8 @@ impl Stretch {
     }
 
     /// The place around `want` whose lead in sounds most like what follows `last`, `low` to `high` samples further on.
-    fn alike(&self, pcm: &[[i16; 2]], last: Grain, want: f64, way: f64, (low, high): (f64, f64)) -> f64 {
-        let get = |at: i64| usize::try_from(at).ok().and_then(|i| pcm.get(i)).map_or(0.0, |v| v[0] as f32 + v[1] as f32);
+    fn alike(&self, pcm: Sound, last: Grain, want: f64, way: f64, (low, high): (f64, f64)) -> f64 {
+        let get = |at: i64| pcm.mono(at);
         let w = way as i64;
         let start = last.at.round() as i64;
         let rough = |from: i64, n: usize| -> Vec<f32> {
@@ -188,18 +215,13 @@ impl Stretch {
 }
 
 /// Where the sound suddenly gets loud on the next `len` samples from `at` on.
-fn onset(pcm: &[[i16; 2]], at: f64, way: f64, len: f64) -> Option<f64> {
+fn onset(pcm: Sound, at: f64, way: f64, len: f64) -> Option<f64> {
     const STEP: i64 = SR / 400;
     let power = |i: i64| {
         let from = at as i64 + way as i64 * i * STEP;
         let sum: f32 = (0..STEP)
             .step_by(2)
-            .map(|j| {
-                usize::try_from(from + way as i64 * j)
-                    .ok()
-                    .and_then(|i| pcm.get(i))
-                    .map_or(0.0, |v| (v[0] as f32).powi(2) + (v[1] as f32).powi(2))
-            })
+            .map(|j| pcm.moment(from + way as i64 * j).map_or(0.0, |v| v.iter().map(|v| (*v as f32).powi(2)).sum()))
             .sum();
         sum / STEP as f32
     };

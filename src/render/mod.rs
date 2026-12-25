@@ -9,6 +9,9 @@ mod renderer;
 #[cfg(test)]
 pub mod tests;
 mod text;
+mod visual;
+#[cfg(test)]
+mod visual_tests;
 
 pub use bake::*;
 pub use chain::*;

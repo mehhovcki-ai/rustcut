@@ -26,8 +26,16 @@ src/
     renderer draws layers, transitions           grab  reads the picture back
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
-  audio/     pcm (decoded sound), bank (all of them), mix (Mixer: the sound of player and export), effects,
-             stretch (another speed at the same pitch), meter (levels for the ui), loudness (LUFS), player
+  audio/     pcm (decoded sound), bank (all of them), player, meter (levels for the ui), loudness (LUFS)
+    mix      Mixer: tracks, groups and sends into the sound of player and export
+    clips    the clips of a track: speed, fades, gain, effects of their own
+    stretch  another speed at the same pitch
+    stage    one effect with its memory, and chains of them, late ones included
+    effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
+    spectral noise, echo, voice      clean  hum, clicks, wind    learn  effects that listen first
+    speakers surround and folding down    limiter    spectrum  the Fourier transform
+    record   microphone to file      drive  levels that pictures and values follow
+    beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
   cli.rs     rustcut render ...
@@ -41,9 +49,10 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **One renderer.** `Renderer::draw` makes both the preview and the export. A look that exists only in the preview is a bug.
 - **Time is in project frames** (`i64`) on the timeline and in seconds only inside a source file. Keyframes count from the start of their clip.
 - **Frame `k` of a clip** shows the source at `clip.source_at(k, fps)`, sound and drawings ask `clip.moment(t, fps)` for places between frames, `frame_at` is the way back. Nobody else computes `src_in + k * speed`: a clip can have a speed curve (`Ramp`, it sits on the source, so cuts do not change it) or be played by keyframes (`Param::Time`, seconds from `src_in`).
-- **`layout::look` says which decoder and which of its pictures** that is. At a steady speed `Spec` makes ffmpeg put out exactly the frames of the clip. With a curve, or when pictures between the frames are wanted, the decoder puts out every frame of the source and the right one is picked.
-- **Any speed is played from the one decoded sound.** `Mixer` bends it like a tape or puts it together anew with `Stretch`, so a new speed is heard at once.
+- **`layout::pick` says which decoder and which of its pictures** that is. At a steady speed `Spec` makes ffmpeg put out exactly the frames of the clip. With a curve, or when pictures between the frames are wanted, the decoder puts out every frame of the source and the right one is picked.
+- **Any speed is played from the one decoded sound.** `Clip::pitch` says how: `clips.rs` bends it like a tape or puts it together anew with `Stretch`, for all channels at once and over cuts, so a new speed is heard at once and nothing is decoded twice.
 - **A layer that moves under an open shutter** is drawn up to 64 times next to the picture, added up and laid on it like any other layer. One that stands still is drawn once, exactly as without blur.
+- **Sound is mixed in chunks of 256 samples** counted from where playing began, so the size of a block changes nothing. An effect that has to look ahead says so in `stage::late`, and `Plan` lets everything before it run earlier.
 - **Changing the project** in the ui happens through `ed.edit()`. Undo is automatic: `ed.settle()` makes one step of everything that changed once the mouse is up and no text field is active. Never push undo steps by hand.
 - **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
 - **The playhead is where the sound is.** `Player` counts samples at any speed, with or without a sound card, and `ed.head()` asks it. Pictures that come too late are left out, sound never waits. `pool.step` tells the decoders the direction and speed.

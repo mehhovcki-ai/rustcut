@@ -19,12 +19,18 @@ New ones go on top of their section. If you want to change one, bring a reason t
 - **Our own small ffmpeg for Windows** (tools/ffmpeg.sh): 15 MB instead of 130 MB zipped. It opens everything ffmpeg can open by itself, and has only the encoders and filters we use.
 - **One renderer for preview and export.** What you see is what you get, by construction.
 - **Composite in Rec.709 as people see it,** not in linear light. That is what the consumer editors do, and what users expect from opacity and blends. Colour management (0.6) may add a linear mode.
+- **Effects work on the picture before it is placed.** Scaling a clip scales its blur with it, a zoom does not change the look, and a shadow turns with the clip. Crop and mask come before, blend mode last. That is the order of After Effects.
+- **A full video keeps its edges under a blur,** only transparent things spread. Dark blurred borders are the first complaint about every editor that does it the other way.
 - **Constant project frame rate, exact frames.** Decoders start at the key frame before a moment and hold the last picture shown at that time. That is exact for variable frame rates, plain seeking is not. (media/spec.rs)
 - **Sound is decoded once, completely,** into a cache file that is mapped into memory. Random access, waveforms and mixing become trivial, length costs disk and no memory.
 - **Between two points of a speed curve the speed changes evenly in time, not over the source.** It looks natural and has a closed formula, so length and frames are exact and nothing is added up in steps.
 - **Our own time stretch instead of ffmpeg's atempo.** atempo makes a seam in every grain, testers heard the sound "tear", and it can not follow a curve. Ours goes on undisturbed as long as it can and never plays the start of a drum twice: 0.04 % stray sound on a voice instead of 10 to 36 %, 27 of 27 hits at half speed where atempo makes 46. On chords both are about equal. (audio/stretch.rs)
 - **Made-up frames on the graphics card, not by minterpolate.** Every second frame of real footage left out and made again is off by 4.1 to 5.6 with ours, 4.5 to 7.7 with minterpolate, 8.5 to 10.8 by blending. While it plays the preview blends, an export and a paused picture have the real ones.
 - **Undo by comparing whole projects.** Projects are small and shared by reference, so there is no command pattern and nothing to forget.
+- **A group or shared effect is a track without clips** (`Project::buses`). Fader, effects, lines and the mixer strip are the same code for both.
+- **Sound effects run while playing,** also noise removal and pitch. Only what they learn (noise, hum, loudness of a voice) is worked out once in the background and kept in the project, so the export needs no waiting and sounds the same.
+- **On a clip the volume comes before the first echo and after everything else.** A fade then ends the voice and not its reverb, and a quieter clip is not compressed less. Echoes make the project longer.
+- **Automation of a track stays where it is when clips move.** It belongs to the time, the volume line of a clip belongs to the clip.
 - **DirectX 12, then Vulkan, then OpenGL,** the first that really makes a device.
 - **curl and tar of the system for updates.** No network library in the program, Windows has both since 2018.
 - **Pages keep the player and the library where they are.** A tester was lost for a second when every panel jumped. A page that only adds a panel starts from how Cut looks, only Assemble has a layout of its own. The mixer sits beside the player and moves under the timeline with one click, for many tracks.

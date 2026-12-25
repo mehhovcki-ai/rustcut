@@ -1,28 +1,39 @@
-use crate::audio::stretch::{Stretch, between};
+use crate::audio::Spot; // the model has another one
 use crate::audio::*;
 use crate::model::*;
-use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 /// The mix is made in pieces of this size, whatever size is asked for. Gains and effects then never
 /// depend on how the player or the export cut up the time.
 pub const CHUNK: usize = 256;
-
-/// clip edges with silence next to them fade this many samples, a cut through a wave clicks
-const EDGE: i64 = 128;
+const STEP: i64 = CHUNK as i64;
 
 /// a level that counts as sounding, for ducking
 const HEARD: f32 = 0.008;
 
-/// the sound of one track with everything it remembers
+/// The way from a strip to the main mix or to a bus. Its sound waits here for others that take longer.
+struct Way {
+    /// 0 for the main mix
+    to: Id,
+    gain: Glide,
+    waits: VecDeque<Box<Pairs>>,
+}
+
+/// the sound of one track or bus with everything it remembers
 struct Strip {
-    buf: Box<Chunk>,
+    buf: Box<Pairs>,
+    /// before fader and pan, for sends that want it
+    pre: Box<Pairs>,
+    /// how many pairs of speakers are in use
+    pairs: usize,
     /// None: start with fresh effects
-    chain: Option<Vec<Stage>>,
-    /// clips that keep their pitch at another speed
-    voices: HashMap<Id, Stretch>,
-    /// left and right, from fader and pan
-    gain: [Glide; 2],
+    chain: Option<Chain>,
+    clips: ClipChains,
+    /// left, right and what is in the middle, from fader and pan
+    gain: [Glide; 3],
+    placer: Placer,
+    ways: Vec<Way>,
     /// goes to 0 and back while the effects are exchanged
     fade: Glide,
     /// dB taken off by ducking
@@ -33,22 +44,71 @@ struct Strip {
     quiet: usize,
     peak: f32,
     fresh: bool,
+    /// nothing went through it this time
+    idle: bool,
+    /// what came in, only for a bus
+    input: Box<Pairs>,
+    fed: bool,
 }
 
 impl Default for Strip {
     fn default() -> Self {
         Strip {
-            buf: Box::new([[0.0; 2]; CHUNK]),
+            buf: silence(),
+            pre: silence(),
+            pairs: 1,
             chain: None,
-            voices: HashMap::new(),
-            gain: [Glide(0.0); 2],
+            clips: ClipChains::default(),
+            gain: [Glide(0.0); 3],
+            placer: Placer::default(),
+            ways: vec![],
             fade: Glide(1.0),
             duck: f32::NAN,
             calm: i64::MAX / 2,
             quiet: usize::MAX / 2,
             peak: 0.0,
             fresh: true,
+            idle: true,
+            input: silence(),
+            fed: false,
         }
+    }
+}
+
+/// How many chunks ahead of the mix everything runs, because effects further down give the sound out later.
+#[derive(Default, PartialEq, Clone)]
+struct Plan {
+    /// of what comes out of each strip
+    lead: Vec<usize>,
+    /// of what goes into each bus
+    into: Vec<usize>,
+    order: Vec<usize>,
+    longest: usize,
+    /// to run before anything is heard
+    warm: usize,
+}
+
+impl Plan {
+    fn new(p: &Project) -> Plan {
+        let n = p.tracks.len();
+        let mut plan = Plan { lead: vec![0; n + p.buses.len()], into: vec![0; p.buses.len()], order: p.bus_order(), longest: 0, warm: 0 };
+        for &b in plan.order.iter().rev() {
+            plan.lead[n + b] = plan.needs(p, &p.buses[b]);
+            plan.into[b] = plan.lead[n + b] + chain_late(&p.buses[b].effects);
+        }
+        for (i, t) in p.tracks.iter().enumerate() {
+            plan.lead[i] = plan.needs(p, t);
+            plan.longest = plan.longest.max(plan.lead[i] + chain_late(&t.effects));
+        }
+        plan.warm = p.strips().map(|t| chain_warm(&t.effects)).max().unwrap_or(0);
+        plan.longest = plan.into.iter().fold(plan.longest, |a, b| a.max(*b));
+        plan
+    }
+    fn at(&self, p: &Project, to: Id) -> usize {
+        p.bus(to).map_or(0, |b| self.into[b])
+    }
+    fn needs(&self, p: &Project, t: &Track) -> usize {
+        if p.buses.is_empty() { 0 } else { t.goes().map(|to| self.at(p, to)).max().unwrap_or(0) }
     }
 }
 
@@ -60,9 +120,15 @@ pub struct Mixer {
     at: i64,
     /// 1, or -1 backwards
     way: i64,
-    out: Box<Chunk>,
+    /// for the speakers of the project, then the same for fewer ones if only those are there
+    out: Vec<Chunk>,
     used: usize,
+    /// channels asked for
+    channels: usize,
     strips: Vec<Strip>,
+    plan: Plan,
+    /// the last sample of the sum, to go on from without a step
+    last: [Frame; PAIRS],
     volume: Glide,
     limiter: Limiter,
     /// brings an export to its loudness, with it the limiter is always on
@@ -76,9 +142,12 @@ impl Mixer {
             next: i64::MIN,
             at: 0,
             way: 1,
-            out: Box::new([[0.0; 2]; CHUNK]),
+            out: vec![],
             used: CHUNK,
+            channels: 2,
             strips: vec![],
+            plan: Plan::default(),
+            last: [[0.0; 2]; PAIRS],
             volume: Glide(1.0),
             limiter: Limiter::default(),
             boost: 1.0,
@@ -86,144 +155,360 @@ impl Mixer {
         }
     }
 
-    /// Mix the project from sample `at` into `out`, going forwards (`way` 1) or backwards (-1).
+    /// Mix the project from sample `at` into `out`, going forwards (`way` 1) or backwards (-1), for two speakers.
     /// False when a sound was not decoded yet.
     pub fn mix(&mut self, p: &Project, bank: &Bank, at: i64, way: i64, out: &mut [Frame]) -> bool {
+        self.mix_to(p, bank, at, way, bytemuck::cast_slice_mut(out), 2)
+    }
+
+    /// The same for any number of channels, one moment after the other. Two channels get a surround project folded
+    /// down.
+    pub fn mix_to(&mut self, p: &Project, bank: &Bank, at: i64, way: i64, out: &mut [f32], channels: usize) -> bool {
         let mut ready = true;
-        if at != self.next || way != self.way {
-            *self = Mixer { at, way, boost: self.boost, volume: Glide(p.master.volume), ..Mixer::new(self.meters.take()) };
+        if at != self.next || way != self.way || channels != self.channels {
+            *self = Mixer { at, way, channels, boost: self.boost, volume: Glide(p.master.volume), ..Mixer::new(self.meters.take()) };
             if let Some(m) = &self.meters {
                 m.clear();
             }
+            ready &= self.warm_up(p, bank, Plan::new(p));
             ready &= self.chunk(p, bank);
             self.used = LATE;
         }
-        self.next = at + out.len() as i64 * way;
+        self.next = at + (out.len() / channels) as i64 * way;
         let mut out = out;
         while !out.is_empty() {
             if self.used == CHUNK {
                 ready &= self.chunk(p, bank);
             }
-            let n = out.len().min(CHUNK - self.used);
-            let (now, rest) = out.split_at_mut(n);
-            now.copy_from_slice(&self.out[self.used..self.used + n]);
+            let n = (out.len() / channels).min(CHUNK - self.used);
+            let (now, rest) = out.split_at_mut(n * channels);
+            self.give(p.speakers, self.used, now);
             self.used += n;
             out = rest;
         }
         ready
     }
 
-    fn chunk(&mut self, p: &Project, bank: &Bank) -> bool {
-        let way = self.way;
-        // backwards the clips are taken from the other side, effects always run with the ear
-        let at = if way < 0 { self.at - CHUNK as i64 + 1 } else { self.at };
-        let meters = self.meters.as_deref();
+    /// what is asked for out of the finished chunk
+    fn give(&self, speakers: Speakers, from: usize, out: &mut [f32]) {
+        let first = if speakers.wide() && self.channels < speakers.channels() { speakers.pairs() } else { 0 };
+        let pairs = &self.out[first..];
+        for (i, all) in out.chunks_exact_mut(self.channels).enumerate() {
+            for (c, o) in all.iter_mut().enumerate() {
+                *o = pairs.get(c / 2).map_or(0.0, |p| p[from + i][c % 2]);
+            }
+        }
+    }
+
+    /// run the effects on what came before, until those that look at spectra are full
+    fn warm_up(&mut self, p: &Project, bank: &Bank, plan: Plan) -> bool {
+        self.strips.clear();
+        let n = 2 * plan.longest + plan.warm;
+        self.plan = plan;
         let mut ready = true;
-        self.out.fill([0.0; 2]);
-        self.strips.resize_with(p.tracks.len(), Strip::default);
-        for (i, (t, s)) in p.tracks.iter().zip(&mut self.strips).enumerate() {
-            s.run(p, t, bank, (at, way), &mut ready, |fx, work| {
-                if let Some(m) = meters {
-                    m.work(at, i, fx, work);
-                }
-            });
+        for k in (1..=n as i64).rev() {
+            ready &= self.sum(p, bank, self.at - k * STEP * self.way, false);
         }
-        for (i, t) in p.tracks.iter().enumerate() {
-            let heard = !t.duck.by.is_empty()
-                && p.tracks.iter().zip(&self.strips).any(|(k, s)| k.id != 0 && s.peak > HEARD && t.duck.by.contains(&k.id));
-            let s = &mut self.strips[i];
-            let duck = s.ducked(&t.duck, heard);
-            if s.peak == 0.0 {
-                continue;
-            }
-            let mut top = [0f32; 2];
-            for (j, (v, o)) in s.buf.iter().zip(self.out.iter_mut()).enumerate() {
-                let g = ramp(duck, j);
-                for c in 0..2 {
-                    let x = v[c] * g;
-                    top[c] = top[c].max(x.abs());
-                    o[c] += x;
+        ready
+    }
+
+    fn chunk(&mut self, p: &Project, bank: &Bank) -> bool {
+        let pairs = p.speakers.pairs();
+        let plan = Plan::new(p);
+        let mut ready = true;
+        // an effect that takes longer came or went: everything has to run at another distance
+        let moved = plan != self.plan;
+        if moved {
+            let late = |a: &Plan, b: &Plan| a.lead != b.lead || a.into != b.into || a.longest != b.longest;
+            if late(&plan, &self.plan) && plan.longest + self.plan.longest > 0 {
+                ready &= self.warm_up(p, bank, plan);
+                ready &= self.sum(p, bank, self.at, true);
+                for (b, last) in self.out.iter_mut().zip(self.last) {
+                    let step = [0, 1].map(|c| last[c] - b[0][c]);
+                    for (i, v) in b.iter_mut().enumerate() {
+                        let x = (1.0 - i as f32 / CHUNK as f32).powi(2);
+                        *v = [v[0] + step[0] * x, v[1] + step[1] * x];
+                    }
                 }
+            } else {
+                self.plan = plan;
+                ready &= self.sum(p, bank, self.at, true);
             }
-            if let Some(m) = meters {
-                m.peak(at, i + 1, top);
-            }
+        } else {
+            ready &= self.sum(p, bank, self.at, true);
         }
+        self.last.iter_mut().zip(&self.out).for_each(|(l, b)| *l = b[CHUNK - 1]);
+
+        let at = self.time(self.at);
         let volume = self.volume.to(p.master.volume);
-        for (i, v) in self.out.iter_mut().enumerate() {
-            let g = ramp(volume, i) * self.boost;
-            *v = v.map(|x| x * g);
+        for b in &mut self.out {
+            for (i, v) in b.iter_mut().enumerate() {
+                let g = ramp(volume, i) * self.boost;
+                *v = v.map(|x| x * g);
+            }
+        }
+        if p.speakers == Speakers::Mono {
+            self.out[0].iter_mut().for_each(|v| *v = [(v[0] + v[1]) * 0.5; 2]);
+        }
+        // the limiter looks at both, so neither the file nor what is heard while editing gets too loud
+        if p.speakers.wide() && self.channels < p.speakers.channels() {
+            if self.channels == 6 {
+                let mut five = self.out[..3].to_vec();
+                five[2].iter_mut().zip(&self.out[3]).for_each(|(b, s)| *b = [b[0] + s[0], b[1] + s[1]]);
+                self.out.extend(five);
+            } else {
+                let mut two = fold(&self.out);
+                if self.channels == 1 {
+                    two.iter_mut().for_each(|v| *v = [(v[0] + v[1]) * 0.5; 2]);
+                }
+                self.out.push(two);
+            }
         }
         let low = self.limiter.run(p.master.limiter || self.boost != 1.0, from_db(p.master.ceiling), &mut self.out);
-        if let Some(m) = meters {
-            let top = self.out.iter().fold([0f32; 2], |m, v| [m[0].max(v[0].abs()), m[1].max(v[1].abs())]);
-            m.peak(at, 0, top);
+        if let Some(m) = &self.meters {
+            m.peak(at, 0, &tops(&self.out[..pairs])[..2 * pairs]);
             m.limited(at, -to_db(low));
         }
-        self.at += CHUNK as i64 * way;
+        self.at += STEP * self.way;
         self.used = 0;
         ready
     }
+
+    /// the first sample of a chunk that starts at `at` for the ear: backwards the clips are taken from the other side
+    fn time(&self, at: i64) -> i64 {
+        if self.way < 0 { at - STEP + 1 } else { at }
+    }
+
+    /// all strips together into `out`. Without `heard` nothing is shown on the meters.
+    fn sum(&mut self, p: &Project, bank: &Bank, at: i64, heard: bool) -> bool {
+        let pairs = p.speakers.pairs();
+        let way = self.way;
+        let shown = self.time(at);
+        let meters = self.meters.clone().filter(|_| heard);
+        let meters = meters.as_deref();
+        let mut ready = true;
+        self.out.clear();
+        self.out.resize(pairs, [[0.0; 2]; CHUNK]);
+        let tracks = p.tracks.len();
+        self.strips.resize_with(tracks + p.buses.len(), Strip::default);
+        // frames of the project at what comes out of a strip
+        let frame = |lead: usize| (shown + lead as i64 * STEP * way) as f64 / SR as f64 * p.fps.f64();
+        for (i, (t, s)) in p.tracks.iter().zip(&mut self.strips).enumerate() {
+            let lead = self.plan.lead[i];
+            let ahead = (lead + chain_late(&t.effects)) as i64 * STEP * way;
+            let work = |whose, fx, work| {
+                if let Some(m) = meters {
+                    m.work(shown, whose, fx, work);
+                }
+            };
+            let mut clips = std::mem::take(&mut s.clips);
+            s.run(p, t, frame(lead), &|fx, w| work(Whose::Strip(i), fx, w), |buf, used| {
+                let any = clips.add(p, t, bank, (shown + ahead, way), buf, used, &mut ready, &|id, fx, w| work(Whose::Clip(id), fx, w));
+                if way < 0 {
+                    buf[..*used].iter_mut().for_each(|b| b.reverse());
+                }
+                any
+            });
+            s.clips = clips;
+        }
+        for i in 0..tracks {
+            self.pass(p, i, shown, meters);
+        }
+        for k in 0..self.plan.order.len() {
+            let b = self.plan.order[k];
+            let (t, s) = (&p.buses[b], &mut self.strips[tracks + b]);
+            let (input, fed) = (std::mem::replace(&mut s.input, silence()), std::mem::take(&mut s.fed));
+            let work = |fx, work| {
+                if let Some(m) = meters {
+                    m.work(shown, Whose::Strip(tracks + b), fx, work);
+                }
+            };
+            s.run(p, t, frame(self.plan.lead[tracks + b]), &work, |buf, used| {
+                *used = pairs;
+                buf[..pairs].copy_from_slice(&input[..pairs]);
+                fed
+            });
+            self.pass(p, tracks + b, shown, meters);
+        }
+        ready
+    }
+
+    /// Duck a strip, then hand its sound to where it goes.
+    fn pass(&mut self, p: &Project, i: usize, at: i64, meters: Option<&Meters>) {
+        let t = p.strip(i).unwrap();
+        let heard =
+            !t.duck.by.is_empty() && p.strips().zip(&self.strips).any(|(k, s)| k.id != 0 && s.peak > HEARD && t.duck.by.contains(&k.id));
+        let s = &mut self.strips[i];
+        let duck = s.ducked(&t.duck, heard);
+        if s.peak > 0.0 {
+            let some = if duck == (1.0, 1.0) { 0 } else { s.pairs };
+            for b in &mut s.buf[..some] {
+                for (j, v) in b.iter_mut().enumerate() {
+                    let g = ramp(duck, j);
+                    *v = [v[0] * g, v[1] * g];
+                }
+            }
+            if let Some(m) = meters {
+                m.peak(at, i + 1, &tops(&s.buf[..s.pairs])[..2 * s.pairs]);
+            }
+        }
+        let mut s = std::mem::take(&mut self.strips[i]);
+        s.follow_ways(p, t);
+        for w in &mut s.ways {
+            let send = t.sends.iter().find(|x| x.to == w.to).filter(|_| w.to != t.out);
+            let target = match send {
+                _ if !t.goes().any(|to| to == w.to) || !p.passes(t, w.to) => 0.0,
+                Some(x) => x.level.at(at as f64 / SR as f64 * p.fps.f64()).clamp(0.0, LOUDEST),
+                None => 1.0,
+            };
+            let gain = if s.fresh { (target, target) } else { w.gain.to(target) };
+            w.gain.0 = gain.1;
+            let from = if send.is_some_and(|x| x.pre) { &s.pre } else { &s.buf };
+            let silent = s.idle || (s.peak == 0.0 && !send.is_some_and(|x| x.pre)) || gain == (0.0, 0.0);
+            let waits = self.plan.lead[i] - self.plan.at(p, w.to).min(self.plan.lead[i]);
+            if silent && w.waits.is_empty() {
+                continue;
+            }
+            let mut nobody = false;
+            let (out, fed) = match p.bus(w.to) {
+                Some(b) => {
+                    let s = &mut self.strips[p.tracks.len() + b];
+                    (&mut s.input[..], &mut s.fed)
+                }
+                None => (&mut self.out[..], &mut nobody),
+            };
+            *fed = true;
+            let late = if waits > 0 {
+                let mut now = silence();
+                if !silent {
+                    now[..s.pairs].copy_from_slice(&from[..s.pairs]);
+                }
+                w.waits.push_back(now);
+                if w.waits.len() <= waits {
+                    continue;
+                }
+                w.waits.pop_front()
+            } else {
+                w.waits.clear();
+                None
+            };
+            if waits == 0 && silent {
+                continue;
+            }
+            let from = late.as_ref().unwrap_or(from);
+            for (o, b) in out.iter_mut().zip(&from[..s.pairs]) {
+                if gain == (1.0, 1.0) {
+                    o.iter_mut().zip(b).for_each(|(o, v)| *o = [o[0] + v[0], o[1] + v[1]]);
+                } else {
+                    for (j, (o, v)) in o.iter_mut().zip(b).enumerate() {
+                        let g = ramp(gain, j);
+                        *o = [o[0] + v[0] * g, o[1] + v[1] * g];
+                    }
+                }
+            }
+        }
+        s.fresh = false;
+        self.strips[i] = s;
+    }
+}
+
+/// the loudest sample of every speaker
+fn tops(b: &[Chunk]) -> Wide {
+    let mut top = [0.0; 2 * PAIRS];
+    for (p, b) in b.iter().enumerate() {
+        for v in b {
+            top[2 * p] = v[0].abs().max(top[2 * p]);
+            top[2 * p + 1] = v[1].abs().max(top[2 * p + 1]);
+        }
+    }
+    top
 }
 
 impl Strip {
-    /// clips, effects, fader and pan of one track into `buf`
-    fn run(&mut self, p: &Project, t: &Track, bank: &Bank, (at, way): (i64, i64), ready: &mut bool, work: impl Fn(usize, Work)) {
-        let volume = if p.hears(t) { t.volume } else { 0.0 };
-        let gain = pan(t.pan).map(|g| g * volume);
+    /// Effects, fader and pan of one strip into `buf`. `fill` puts its sound there and says whether there was any.
+    fn run(&mut self, p: &Project, t: &Track, frame: f64, work: &impl Fn(usize, Work), fill: impl FnOnce(&mut Pairs, &mut usize) -> bool) {
+        let heard = p.hears(t);
+        let volume = if heard { t.value(Lane::Volume, frame) } else { 0.0 };
+        let side = t.value(Lane::Pan, frame);
+        let [l, r] = pan(side).map(|g| g * volume);
+        let gain = [l, r, volume];
         if self.fresh {
-            self.fresh = false;
             self.gain = gain.map(Glide);
         }
         self.peak = 0.0;
-        let gain = [self.gain[0].to(gain[0]), self.gain[1].to(gain[1])];
-        if gain == [(0.0, 0.0); 2] {
+        self.idle = true;
+        let gain: [(f32, f32); 3] = std::array::from_fn(|i| self.gain[i].to(gain[i]));
+        let pre = heard && t.sends.iter().any(|s| s.pre);
+        if gain == [(0.0, 0.0); 3] && !pre {
             self.chain = None;
             self.quiet = usize::MAX / 2;
             return;
         }
-        self.buf.fill([0.0; 2]);
-        if clips(p, t, bank, (at, way), &mut self.buf, &mut self.voices, ready) {
+        self.buf[..self.pairs].fill([[0.0; 2]; CHUNK]);
+        self.pairs = 1;
+        if fill(&mut self.buf, &mut self.pairs) {
             self.quiet = 0;
         } else if self.quiet > SR as usize * 5 / 2 {
             return; // the longest echo is over too
         }
-        if way < 0 {
-            self.buf.reverse();
-        }
-        let fresh = || t.effects.iter().map(Stage::new).collect();
-        let chain: &mut Vec<Stage> = self.chain.get_or_insert_with(fresh);
-        let fits = chain.len() == t.effects.len() && chain.iter().zip(&t.effects).all(|(s, e)| s.fits(e));
-        for (i, s) in chain.iter_mut().enumerate() {
-            let e = if fits { t.effects[i] } else { s.now };
-            let w = s.run(&e, &mut self.buf);
-            work(i, w);
-        }
-        let fade = if fits { self.fade.to(1.0) } else { (std::mem::replace(&mut self.fade.0, 0.0), 0.0) };
-        if !fits {
-            *chain = fresh();
-        }
-        if peak(&self.buf[..]) > 1e-5 {
+        self.idle = false;
+        let at = (frame / p.fps.f64() * SR as f64) as i64;
+        let chain = self.chain.get_or_insert_with(|| Chain::new(&t.effects, at));
+        let fade = if chain.fits(&t.effects) {
+            chain.run(&t.effects, frame, &mut self.buf[..self.pairs], 0..t.effects.len(), work);
+            self.fade.to(1.0)
+        } else {
+            chain.run_old(&mut self.buf[..self.pairs]);
+            *chain = Chain::new(&t.effects, at);
+            (std::mem::replace(&mut self.fade.0, 0.0), 0.0)
+        };
+        if self.buf[..self.pairs].iter().any(|b| peak(b) > 1e-5) {
             self.quiet = 0;
         } else {
             self.quiet += CHUNK;
         }
-        if gain != [(1.0, 1.0); 2] || fade != (1.0, 1.0) {
-            for (i, v) in self.buf.iter_mut().enumerate() {
-                let f = ramp(fade, i);
-                *v = [v[0] * ramp(gain[0], i) * f, v[1] * ramp(gain[1], i) * f];
+        if pre {
+            self.pre = self.buf.clone();
+        }
+        if gain != [(1.0, 1.0); 3] || fade != (1.0, 1.0) {
+            for (k, b) in self.buf[..self.pairs].iter_mut().enumerate() {
+                let [l, r] = if k == 1 { [gain[2]; 2] } else { [gain[0], gain[1]] };
+                for (i, v) in b.iter_mut().enumerate() {
+                    let f = ramp(fade, i);
+                    *v = [v[0] * ramp(l, i) * f, v[1] * ramp(r, i) * f];
+                }
             }
         }
-        self.peak = peak(&self.buf[..]);
+        if p.speakers.wide() {
+            // zero what the last chunk left there
+            self.buf[self.pairs..].fill([[0.0; 2]; CHUNK]);
+            self.pairs = p.speakers.pairs();
+            let place = Place { back: t.value(Lane::Back, frame), ..t.place };
+            self.placer.run(Spot::new(place, side, p.speakers), &mut self.buf);
+        }
+        self.peak = self.buf[..self.pairs].iter().fold(0.0, |m, b| m.max(peak(b)));
+    }
+
+    /// Keep one way for the bus and each send. One that is no longer wanted fades out first.
+    fn follow_ways(&mut self, p: &Project, t: &Track) {
+        self.ways.retain(|w| {
+            let wanted = t.goes().any(|to| to == w.to);
+            wanted || (w.gain.0 > 0.0 && (w.to == 0 || p.bus(w.to).is_some()))
+        });
+        for to in t.goes() {
+            if !self.ways.iter().any(|w| w.to == to) {
+                self.ways.push(Way { to, gain: Glide(0.0), waits: VecDeque::new() });
+            }
+        }
     }
 
     /// gain at both ends of this chunk
     fn ducked(&mut self, d: &Duck, heard: bool) -> (f32, f32) {
-        self.calm = if heard { 0 } else { self.calm + CHUNK as i64 };
+        self.calm = if heard { 0 } else { self.calm + STEP };
         // stay down between two words
-        let to = if !d.by.is_empty() && self.calm < SR / 4 { -d.amount } else { 0.0 };
+        let to = if !d.by.is_empty() && self.calm < SR / 4 { -d.how.amount } else { 0.0 };
         let from = if self.duck.is_nan() { to } else { self.duck };
-        let time = if to > from { d.down } else { d.up };
+        let time = if to > from { d.how.down } else { d.how.up };
         // three times the constant is where the ear takes it as done
         self.duck = to + (from - to) * (-(CHUNK as f32) * 3.0 / (time * SR as f32)).exp();
         if (self.duck - to).abs() < 0.01 {
@@ -231,115 +516,4 @@ impl Strip {
         }
         (from_db(-from), from_db(-self.duck))
     }
-}
-
-/// add the clips of a track, true when there was one
-fn clips(
-    p: &Project,
-    track: &Track,
-    bank: &Bank,
-    (at, way): (i64, i64),
-    out: &mut Chunk,
-    voices: &mut HashMap<Id, Stretch>,
-    ready: &mut bool,
-) -> bool {
-    // as it is, bent like a tape, or put together anew
-    let plain = |c: &Clip| c.speed == 1.0 && !c.bent();
-    let stretched = |c: &Clip| !plain(c) && !c.tape;
-    let mut heard = vec![];
-    let to = at + CHUNK as i64;
-    let mut any = false;
-    let first = track.clips.partition_point(|c| p.fps.sample(c.end()) <= at).saturating_sub(1);
-    for (i, c) in track.clips.iter().enumerate().skip(first) {
-        let (from, end) = (p.fps.sample(c.start), p.fps.sample(c.end()));
-        if from >= to {
-            break;
-        }
-        // a transition keeps the clip before it playing underneath
-        let after = track.clips.get(i + 1).filter(|n| n.start == c.end());
-        let next = after.and_then(|n| n.trans.map(|t| t.len.min(n.len)));
-        // the grains of two clips do not fit together, so one goes over into the other
-        let over = next.is_none() && stretched(c) && after.is_some_and(|n| p.sounds(n));
-        let last = p.fps.sample(c.end() + next.unwrap_or(0)) + if over { EDGE } else { 0 };
-        if last <= at || !p.sounds(c) {
-            continue;
-        }
-        let Some(m) = p.media_of(c) else { continue };
-        any = true;
-        let Some(pcm) = bank.get(m, Heard::by(c)) else {
-            *ready &= bank.error(m, Heard::by(c)).is_some();
-            continue;
-        };
-        let pcm = pcm.samples();
-        let first = (c.src_in * SR as f64).round() as i64;
-        let place = |j: f64| c.moment((j - from as f64) / SR as f64 * p.fps.f64(), p.fps) * SR as f64;
-        let before = track.before(i);
-        let lead = if before.is_some() { c.trans.map_or(0, |t| t.len) } else { 0 };
-        let open = lead == 0 && !before.is_some_and(|b| p.sounds(b) && !stretched(b));
-        let shut = next.is_none() && !after.is_some_and(|n| p.sounds(n));
-        let gain = |s: i64| {
-            let t = (s - from) as f64 / SR as f64 * p.fps.f64();
-            let mut g = c.get(Param::Volume, t) * c.fade(t.min(c.len as f64));
-            if t < lead as f64 {
-                g *= (t as f32 / lead as f32 * std::f32::consts::FRAC_PI_2).sin();
-            }
-            if let Some(n) = next.filter(|_| s >= end) {
-                g *= ((t - c.len as f64) as f32 / n as f32 * std::f32::consts::FRAC_PI_2).cos().max(0.0);
-            }
-            if open {
-                g *= ((s - from) as f32 / EDGE as f32).min(1.0);
-            }
-            if shut || over {
-                g *= ((last - s) as f32 / EDGE as f32).clamp(0.0, 1.0);
-            }
-            if c.remapped() {
-                // held on one moment there is nothing to hear
-                g *= (c.rate(t, p.fps).abs() as f32 / 0.08).min(1.0);
-            }
-            pan(c.get(Param::Pan, t)).map(|x| x * g / 32768.0)
-        };
-        let (a, b) = (from.max(at), last.min(to));
-        let mut voice = [[0f32; 2]; CHUNK];
-        if stretched(c) {
-            // in the order it is heard, which is the other way round when it is played backwards
-            let voice = &mut voice[..(b - a) as usize];
-            voices.entry(c.id).or_default().fill(pcm, if way < 0 { 1 - b } else { a }, voice, |x| place(x * way as f64));
-            if way < 0 {
-                voice.reverse();
-            }
-            heard.push(c.id);
-        }
-        // gain once per short step counted from the start of the clip, straight lines between
-        let mut s = from + (a - from) / 64 * 64;
-        let mut g0 = gain(s);
-        while s < b {
-            let e = (s + 64).min(last);
-            let g1 = gain(e);
-            let (p0, rate) =
-                if plain(c) || !c.tape { (0.0, 0.0) } else { (place(s as f64), (place(e as f64) - place(s as f64)) / (e - s) as f64) };
-            for j in s.max(a)..e.min(b) {
-                let [l, r] = if plain(c) {
-                    let k = first + if c.reverse { end - 1 - j } else { j - from };
-                    let Some(v) = usize::try_from(k).ok().and_then(|k| pcm.get(k)) else { continue };
-                    v.map(f32::from)
-                } else if c.tape {
-                    between(pcm, p0 + rate * (j - s) as f64, rate)
-                } else {
-                    voice[(j - a) as usize]
-                };
-                let v = match c.side {
-                    Channel::Both => [l, r],
-                    Channel::Left => [l, l],
-                    Channel::Right => [r, r],
-                };
-                let x = (j - s) as f32 / (e - s) as f32;
-                let o = &mut out[(j - at) as usize];
-                o[0] += v[0] * (g0[0] + (g1[0] - g0[0]) * x);
-                o[1] += v[1] * (g0[1] + (g1[1] - g0[1]) * x);
-            }
-            (s, g0) = (e, g1);
-        }
-    }
-    voices.retain(|id, _| heard.contains(id));
-    any
 }

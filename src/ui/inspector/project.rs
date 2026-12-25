@@ -1,6 +1,6 @@
 use super::row::{self, Num, Row, number};
 use crate::model::*;
-use crate::ui::widgets::{clock, dropdown, elide, fold, icons, under};
+use crate::ui::widgets::{self, clock, dropdown, elide, fold, icons, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2};
 
@@ -15,6 +15,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut new = shapes(ui, old).unwrap_or(old);
     ui.add_space(4.0);
     rate(ed, ui);
+    speakers(ed, ui);
     let mut row = Row::new(ui, "Length");
     row.text(row.all(), &clock(ed.p.fps.secs(ed.p.duration())));
     fold(ui, "More", "Project", |ui| {
@@ -66,6 +67,20 @@ fn size(ui: &mut Ui, (w, h): (u32, u32)) -> Option<(u32, u32)> {
     let wide = number(&mut row.ui, Rect::from_min_size(area.min, half), "W ", (w as f64, false), &n);
     let high = number(&mut row.ui, Rect::from_min_size(area.min + vec2(half.x + 6.0, 0.0), half), "H ", (h as f64, false), &n);
     (wide.is_some() || high.is_some()).then(|| (wide.map_or(w, even), high.map_or(h, even)))
+}
+
+fn speakers(ed: &mut Editor, ui: &mut Ui) {
+    let row = Row::new(ui, "Sound");
+    let now = ed.p.speakers;
+    let hint = |s: Speakers| match s {
+        Speakers::Mono => "One speaker",
+        Speakers::Stereo => "Left and right, right for nearly everything",
+        Speakers::Five => "Five speakers around and a subwoofer. With two speakers you hear it folded down",
+        Speakers::Seven => "Seven speakers around and a subwoofer. With two speakers you hear it folded down",
+    };
+    if let Some(i) = widgets::choice(&row.ui, row.all(), &Speakers::ALL.map(|(s, name)| (name, hint(s), s == now))) {
+        ed.edit().speakers = Speakers::ALL[i].0;
+    }
 }
 
 fn rate(ed: &mut Editor, ui: &mut Ui) {

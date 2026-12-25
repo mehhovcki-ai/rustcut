@@ -1,4 +1,4 @@
-use crate::audio::{Loudness, measure};
+use crate::audio::{Course, measure};
 use crate::model::*;
 use crate::ui::Editor;
 use eframe::egui::{RichText, Ui};
@@ -14,8 +14,15 @@ pub struct Loud {
     of: Option<Arc<Project>>,
     /// a change that was not measured yet
     changed: Option<Instant>,
-    job: Option<(Arc<AtomicBool>, Receiver<Result<Loudness, String>>)>,
-    last: Option<Result<Loudness, String>>,
+    job: Option<(Arc<AtomicBool>, Receiver<Result<Course, String>>)>,
+    last: Option<Result<Course, String>>,
+}
+
+/// once per frame by every panel that shows it
+pub fn follow(ed: &mut Editor) {
+    let mut l = std::mem::take(&mut ed.loud);
+    l.follow(ed);
+    ed.loud = l;
 }
 
 impl Drop for Loud {
@@ -31,7 +38,7 @@ impl Loud {
         }
     }
 
-    pub fn follow(&mut self, ed: &Editor) {
+    fn follow(&mut self, ed: &Editor) {
         const WAIT: Duration = Duration::from_millis(800);
         if self.of.as_ref().is_none_or(|p| !Arc::ptr_eq(p, &ed.p)) {
             if self.of.as_ref().is_none_or(|p| **p != *ed.p) {
@@ -56,10 +63,15 @@ impl Loud {
         let (p, bank, ctx) = (ed.p.clone(), ed.bank.clone(), ed.ctx.clone());
         std::thread::spawn(move || {
             let range = (0, p.fps.sample(p.duration()));
-            let r = bank.wait_all(&p, &stop).map(|_| measure(&p, &bank, range, 1.0, &stop));
+            let r = bank.wait_all(&p, &stop).map(|_| measure(&p, &bank, range, 1.0, &stop).map(|g| g.course()));
             let _ = tx.send(r.and_then(|r| r.ok_or("stopped".into())));
             ctx.request_repaint();
         });
+    }
+
+    /// what was measured last, and whether that is out of date
+    pub fn course(&self) -> (Option<&Result<Course, String>>, bool) {
+        (self.last.as_ref(), self.job.is_some() || self.changed.is_some())
     }
 
     pub fn show(&self, ui: &mut Ui, target: Option<f32>) {
@@ -67,7 +79,7 @@ impl Loud {
         let (mut a, mut b) = (String::from("- LUFS"), String::from("Peak -"));
         let mut hint = String::from("Loudness of the whole project (ITU-R BS.1770) and its true peak");
         match &self.last {
-            Some(Ok(l)) if l.lufs.is_finite() => {
+            Some(Ok(Course { total: l, .. })) if l.lufs.is_finite() => {
                 (a, b) = (format!("{:.1} LUFS", l.lufs), format!("Peak {:.1} dB", l.peak));
                 if let Some(t) = target {
                     hint += &format!(". The export gets {:+.1} dB to reach {t}", t - l.lufs);

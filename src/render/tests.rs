@@ -80,7 +80,7 @@ fn colours_transforms_and_transitions() {
 }
 
 /// average difference of two pictures, the first `k` times as large as the second
-fn far(a: &[u8], b: &[u8], w: usize, k: usize) -> f32 {
+pub fn far(a: &[u8], b: &[u8], w: usize, k: usize) -> f32 {
     let sum: u64 = (0..b.len())
         .filter(|i| i % 4 != 3)
         .map(|i| {
@@ -556,6 +556,94 @@ fn half_mask() -> eframe::wgpu::TextureDescriptor<'static> {
     }
 }
 
+/// Draws every effect as it is when added, to look at: `SHEET=photo.jpg cargo test sheet -- --ignored`, then shots/effects-*.png.
+/// `ONLY="outline width=0.03 side=2"` draws one of them, with these values.
+#[test]
+#[ignore]
+fn sheet_of_effects() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let photo = std::path::PathBuf::from(std::env::var("SHEET").expect("SHEET=a picture or video"));
+    let only = std::env::var("ONLY").ok();
+    let mut p = Project { w: 1920, h: 1080, magnetic: false, ..Default::default() };
+    p.tracks.clear();
+    (0..3).for_each(|_| _ = p.add_track(TrackKind::Video));
+    put(&mut p, 0, &photo, 0, 60, 0);
+    let small = put(&mut p, 1, &photo, 0, 60, 0);
+    let style = TextStyle { text: "Night drive".into(), size: 190.0, ..Default::default() };
+    let text = p.id();
+    p.tracks[2].clips.push(Clip::new(text, Kind::Text(style), 0, 60));
+    let c = p.clip_mut(small).unwrap();
+    c.anim(Param::Scale).v = 0.45;
+    (c.anim(Param::X).v, c.anim(Param::Y).v) = (0.22, -0.2);
+    c.anim(Param::Rotation).v = 6.0;
+    p.clip_mut(text).unwrap().anim(Param::Y).v = 0.25;
+    let ids: Vec<Id> = p.tracks.iter().map(|t| t.clips[0].id).collect();
+
+    // the whole picture alone, then the small one and the text with the effect over a plain one
+    let mut shots: Vec<(String, Project)> = vec![("nothing".into(), p.clone())];
+    for k in EffectKind::all().filter(|k| only.as_ref().is_none_or(|o| o.split(' ').next() == Some(k.key))) {
+        let mut a = p.clone();
+        a.tracks.truncate(1);
+        let mut b = p.clone();
+        a.clip_mut(ids[0]).unwrap().add_effect(k);
+        ids[1..].iter().for_each(|id| _ = b.clip_mut(*id).unwrap().add_effect(k));
+        for c in a.tracks.iter_mut().chain(&mut b.tracks).flat_map(|t| &mut t.clips).filter(|c| !c.effects.is_empty()) {
+            for (key, v) in only.iter().flat_map(|o| o.split(' ')).filter_map(|s| s.split_once('=')) {
+                let slot = c.effects[0].slot(key, 0).unwrap();
+                c.anim_mut(slot).unwrap().v = v.parse().unwrap();
+            }
+        }
+        shots.extend([(k.key.to_string(), a), (format!("{} b", k.key), b)]);
+    }
+    let size = (960, 540);
+    std::fs::create_dir_all("shots").unwrap();
+    for (name, p) in shots {
+        assert!(r.draw(&p, 9, size, true));
+        let raw = std::env::temp_dir().join(format!("rustcut-sheet-{}", std::process::id()));
+        std::fs::write(&raw, r.grab(false).read(&gpu).unwrap()).unwrap();
+        let file = std::path::PathBuf::from(format!("shots/effects-{}.png", name.replace(' ', "-")));
+        make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "960x540", "-i", raw.to_str().unwrap(), "-pix_fmt", "rgb24"], &file);
+        std::fs::remove_file(raw).unwrap();
+    }
+}
+
+#[test]
+fn a_point_on_the_canvas_leads_back_to_the_picture() {
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 60);
+    (c.anim(Param::Scale).v, c.anim(Param::X).v, c.anim(Param::Rotation).v) = (0.6, 0.2, 33.0);
+    let tilt = Pose { tilt: [30.0, 10.0], shift: [0.1, 0.0], ..Pose::REST };
+    let u = place(&c, 0.0, &[tilt], (1600.0, 900.0), (1920.0, 1080.0));
+    for (x, y) in [(0.5, 0.5), (0.1, 0.9), (1.2, -0.1)] {
+        let at = u.at(x, y);
+        let [a, b] = u.find(at[0], at[1]).unwrap();
+        assert!((a - x).abs() < 1e-3 && (b - y).abs() < 1e-3, "{x} {y} came back as {a} {b}");
+    }
+}
+
+#[test]
+fn cards_show_the_effect_and_leave_the_player_alone() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let mut p = Project::default();
+    p.tracks[0].clips.push(Clip::new(5, Kind::Text(TextStyle { size: 400.0, ..Default::default() }), 0, 60));
+    r.draw(&p, 3, (640, 360), true);
+    let before = r.grab(false).read(&gpu).unwrap();
+    let data = (0..64 * 36).flat_map(|i| [(i % 64 * 4) as u8, 90, 40, 255]).collect();
+    let pic = std::sync::Arc::new(crate::media::Frame { w: 64, h: 36, rgba: true, data });
+    assert!(r.effect_picture(&pic, &[], 0.0).data == pic.data);
+    let with = |key: &str| {
+        let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 1);
+        c.add_effect(EffectKind::find(key).unwrap());
+        c.effects_at(0.0)
+    };
+    assert!(far(&r.effect_picture(&pic, &with("mirror"), 0.0).data, &pic.data, 64, 1) > 10.0);
+    // the shadow has a grey ground to fall on
+    let s = r.effect_picture(&pic, &with("shadow"), 0.0).data;
+    assert_eq!(s[..3], [115; 3]);
+    assert!(r.grab(false).read(&gpu).unwrap() == before);
+}
+
 /// The counter video, and how bright each of its frames comes out at 64 x 36.
 fn counted(gpu: &Gpu, f: &std::path::Path) -> Vec<f64> {
     let c = counter("30", 100);
@@ -832,58 +920,6 @@ fn flow_on_footage() {
             }
         }
         println!("measured at {at} s: blend {:.2}, flow {:.2}, {:.0} ms", sum[0], sum[1], sum[2] * 1000.0);
-    }
-}
-
-/// Draws every effect as it is when added, to look at: `SHEET=photo.jpg cargo test sheet -- --ignored`, then shots/effects-*.png.
-/// `ONLY="outline width=0.03 side=2"` draws one of them, with these values.
-#[test]
-#[ignore]
-fn sheet_of_effects() {
-    let gpu = Gpu::headless().unwrap();
-    let mut r = Renderer::new(gpu.clone());
-    let photo = std::path::PathBuf::from(std::env::var("SHEET").expect("SHEET=a picture or video"));
-    let only = std::env::var("ONLY").ok();
-    let mut p = Project { w: 1920, h: 1080, magnetic: false, ..Default::default() };
-    p.tracks.clear();
-    (0..3).for_each(|_| _ = p.add_track(TrackKind::Video));
-    put(&mut p, 0, &photo, 0, 60, 0);
-    let small = put(&mut p, 1, &photo, 0, 60, 0);
-    let style = TextStyle { text: "Night drive".into(), size: 190.0, ..Default::default() };
-    let text = p.id();
-    p.tracks[2].clips.push(Clip::new(text, Kind::Text(style), 0, 60));
-    let c = p.clip_mut(small).unwrap();
-    c.anim(Param::Scale).v = 0.45;
-    (c.anim(Param::X).v, c.anim(Param::Y).v) = (0.22, -0.2);
-    c.anim(Param::Rotation).v = 6.0;
-    p.clip_mut(text).unwrap().anim(Param::Y).v = 0.25;
-    let ids: Vec<Id> = p.tracks.iter().map(|t| t.clips[0].id).collect();
-
-    // the whole picture alone, then the small one and the text with the effect over a plain one
-    let mut shots: Vec<(String, Project)> = vec![("nothing".into(), p.clone())];
-    for k in EffectKind::all().filter(|k| only.as_ref().is_none_or(|o| o.split(' ').next() == Some(k.key))) {
-        let mut a = p.clone();
-        a.tracks.truncate(1);
-        let mut b = p.clone();
-        a.clip_mut(ids[0]).unwrap().add_effect(k);
-        ids[1..].iter().for_each(|id| _ = b.clip_mut(*id).unwrap().add_effect(k));
-        for c in a.tracks.iter_mut().chain(&mut b.tracks).flat_map(|t| &mut t.clips).filter(|c| !c.effects.is_empty()) {
-            for (key, v) in only.iter().flat_map(|o| o.split(' ')).filter_map(|s| s.split_once('=')) {
-                let slot = c.effects[0].slot(key, 0).unwrap();
-                c.anim_mut(slot).unwrap().v = v.parse().unwrap();
-            }
-        }
-        shots.extend([(k.key.to_string(), a), (format!("{} b", k.key), b)]);
-    }
-    let size = (960, 540);
-    std::fs::create_dir_all("shots").unwrap();
-    for (name, p) in shots {
-        assert!(r.draw(&p, 9, size, true));
-        let raw = std::env::temp_dir().join(format!("rustcut-sheet-{}", std::process::id()));
-        std::fs::write(&raw, r.grab(false).read(&gpu).unwrap()).unwrap();
-        let file = std::path::PathBuf::from(format!("shots/effects-{}.png", name.replace(' ', "-")));
-        make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "960x540", "-i", raw.to_str().unwrap(), "-pix_fmt", "rgb24"], &file);
-        std::fs::remove_file(raw).unwrap();
     }
 }
 

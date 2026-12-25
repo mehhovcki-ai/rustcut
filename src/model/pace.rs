@@ -40,6 +40,17 @@ pub enum Between {
     Flow,
 }
 
+/// how the sound of a clip gets to its speed
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pitch {
+    /// normal speed, every sample as it is
+    Plain,
+    /// goes up and down with the speed, like on a tape
+    Along,
+    /// stays, the sound is put together anew
+    Kept,
+}
+
 const READY: [(&str, &[(f64, f64)]); 9] = [
     ("Montage", &[(0.0, 1.0), (0.18, 5.0), (0.36, 0.5), (0.5, 0.5), (0.7, 5.0), (0.85, 0.7), (1.0, 1.0)]),
     ("Hero", &[(0.0, 3.0), (0.3, 3.0), (0.45, 0.5), (0.6, 0.5), (0.75, 3.0), (1.0, 3.0)]),
@@ -230,6 +241,44 @@ impl Clip {
     pub fn rate(&self, t: f64, fps: Fps) -> f64 {
         const H: f64 = 0.01;
         (self.moment(t + H, fps) - self.moment(t - H, fps)) / (2.0 * H) * fps.f64()
+    }
+
+    pub fn pitch(&self) -> Pitch {
+        match () {
+            _ if self.speed == 1.0 && !self.bent() => Pitch::Plain,
+            // The clock of another device is off by less than this. Nobody hears 1/20 of a semitone, and there is
+            // nothing to put together.
+            _ if self.tape || !self.bent() && (self.speed - 1.0).abs() < 0.003 => Pitch::Along,
+            _ => Pitch::Kept,
+        }
+    }
+
+    /// Where in the clip these seconds of the source come up, in frames, with the number of each. `at` is in order.
+    /// With keyframes one can come several times, or never.
+    pub fn when(&self, at: &[f64], fps: Fps) -> Vec<(usize, f64)> {
+        let inside = |a: f64, b: f64| at.partition_point(|s| *s < a)..at.partition_point(|s| *s < b);
+        if self.freeze {
+            return vec![];
+        }
+        if !self.remapped() {
+            // a little more on both sides, whoever asks may round
+            let (a, b) = (self.moment(-1.0, fps), self.moment(self.len as f64 + 1.0, fps));
+            return inside(a.min(b), a.max(b)).filter_map(|i| Some((i, self.frame_at(at[i], fps)?))).collect();
+        }
+        let mut out = vec![];
+        let mut a = self.moment(0.0, fps);
+        for k in 0..self.len {
+            let b = self.moment(k as f64 + 1.0, fps);
+            out.extend(inside(a.min(b), a.max(b)).map(|i| (i, k as f64 + (at[i] - a) / (b - a))));
+            a = b;
+        }
+        out
+    }
+
+    /// show what comes `d` seconds later in the source, a curve stays where it is on the timeline
+    pub fn move_source(&mut self, d: f64) {
+        self.src_in += d;
+        self.ramp.iter_mut().flat_map(|r| &mut r.points).for_each(|p| p.at += d);
     }
 
     /// first and last second of the source the clip uses

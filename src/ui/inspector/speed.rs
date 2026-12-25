@@ -114,6 +114,7 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         new = Some(Box::new(|_| 1.0));
         along = Some(false);
     }
+    let mut soft = None;
     if curve {
         pitch(ed, ui, sel);
     } else {
@@ -133,20 +134,38 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         // always in the same three places, also while there is no pitch to talk about
         let mut rest = line(ui, theme::BAR);
         let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
+        // the reverb and the bass that belong to a style, on the clips that sound
+        let echo = tape && sel.clips().any(|c| style(c).is_some());
         for (name, v, hint) in STYLES {
             let rect = take(&mut rest, w);
             let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-            let on = tape && !unclear && !mixed && v == speed;
+            let on = tape && !unclear && !mixed && v == speed && !echo;
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
             under(ui.painter(), rect, &r, on, theme::RAISED);
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
             if r.on_hover_text(hint).clicked() {
                 new = Some(Box::new(move |_| v));
                 along = Some(true);
+                soft = echo.then_some(false);
             }
         }
         if speed != 1.0 || mixed {
             pitch_toggle(ed, ui, sel, take(&mut rest, w));
+        }
+        let mut row = line(ui, theme::BAR);
+        let name = "Slowed + reverb";
+        let rect = take(&mut row, 2.0 * w + GAP);
+        let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+        let on = echo && !unclear && !mixed && speed == STYLES[0].1;
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+        under(ui.painter(), rect, &r, on, theme::RAISED);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
+        if r.on_hover_text("Slowed, with more bass and a soft reverb that rings on after the end").clicked() {
+            new = Some(Box::new(|_| STYLES[0].1));
+            (along, soft) = (Some(true), Some(true));
+        }
+        if echo {
+            reverb(ed, ui, sel);
         }
         let mut rest = line(ui, theme::ROW);
         let n = Num { min: 0.1, max: 100.0, slide: (0.1, 100.0), log: true, step: 0.01, decimals: 2, unit: "x" };
@@ -187,6 +206,16 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if let Some(on) = along {
         sel.change(ed, |c| c.tape = on);
     }
+    if let Some(on) = soft {
+        let p = sel.p.clone();
+        sel.change(ed, |c| {
+            if let Some((bass, reverb)) = style(c).filter(|_| !on) {
+                c.sound_effects.retain(|e| e.id != bass && e.id != reverb);
+            } else if on && style(c).is_none() && p.sounds(c) {
+                slowed().into_iter().for_each(|e| _ = c.add_sound_effect(e));
+            }
+        });
+    }
 }
 
 /// whether voices keep their pitch
@@ -203,6 +232,41 @@ fn pitch_toggle(ed: &mut Editor, ui: &mut Ui, sel: &Sel, rect: Rect) {
         let to = !tape || unclear;
         sel.change(ed, |c| c.tape = to);
     }
+}
+
+/// the two effects of "slowed + reverb" on a clip: bass, then reverb
+fn style(c: &Clip) -> Option<(Id, Id)> {
+    let i = c.sound_effects.windows(2).position(|w| matches!((w[0].fx, w[1].fx), (Fx::Eq(_), Fx::Reverb(_))))?;
+    Some((c.sound_effects[i].id, c.sound_effects[i + 1].id))
+}
+
+/// how much reverb and bass, everything else about them is in the Audio tab
+fn reverb(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let read = |c: &Clip| {
+        let (bass, reverb) = style(c)?;
+        match (c.sound_effect(bass)?.fx, c.sound_effect(reverb)?.fx) {
+            (Fx::Eq(e), Fx::Reverb(r)) => Some((r.mix * 100.0, e.bands[1].gain)),
+            _ => None,
+        }
+    };
+    let Some(now) = sel.clips().find_map(read) else { return };
+    let share = Num { min: 0.0, max: 100.0, slide: (0.0, 100.0), log: false, step: 0.5, decimals: 0, unit: "%" };
+    let bass = Num { min: 0.0, max: 10.0, slide: (0.0, 10.0), log: false, step: 0.05, decimals: 1, unit: " dB" };
+    let mix = super::row::plain(ui, "Reverb", (now.0 as f64, false), &share, 40.0);
+    let gain = super::row::plain(ui, "Bass", (now.1 as f64, false), &bass, 4.0);
+    if mix.is_none() && gain.is_none() {
+        return;
+    }
+    sel.change(ed, |c| {
+        let Some((a, b)) = style(c) else { return };
+        for e in c.sound_effects.iter_mut().filter(|e| e.id == a || e.id == b) {
+            match &mut e.fx {
+                Fx::Eq(e) => gain.into_iter().for_each(|v| (e.bands[1].gain, e.bands[1].on) = (v as f32, true)),
+                Fx::Reverb(r) => mix.into_iter().for_each(|v| r.mix = (v / 100.0) as f32),
+                _ => {}
+            }
+        }
+    });
 }
 
 /// 0:05.3

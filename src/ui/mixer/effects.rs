@@ -1,55 +1,87 @@
-//! The effects of a track: the list in its strip and the window with their settings.
-use super::{Open, View, audible, dim};
-use crate::audio::eq_db;
-use crate::model::{Shape as Band_, *};
-use crate::ui::widgets::{icon_at, icons, math, slider, under, window as window_frame};
+//! The effects of a strip or a clip as a list: switch, order, add, take away.
+use super::{Open, audible};
+use crate::audio::Whose;
+use crate::model::*;
+use crate::ui::widgets::{icon_at, icons, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
-use eframe::egui::{
-    self, Align2, Button, Color32, Context, Grid, Painter, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Slider,
-    SliderClamping, Stroke, Ui, pos2, remap, vec2,
-};
+use eframe::egui::{self, Align2, Button, Color32, PopupCloseBehavior, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 
 const ROW: f32 = theme::ROW;
-const LOWERED: &str = "Lower under others";
+pub(super) const LOWERED: &str = "Lower under others";
 
-/// what is dragged: track and effect
+/// an effect that is dragged
 #[derive(Clone, Copy)]
-struct Held(usize, usize);
+struct Held(Whose, usize);
 
 /// for strips without room for the list
-pub fn button(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize) {
-    let n = ed.p.tracks[t].effects.len() + !ed.p.tracks[t].duck.by.is_empty() as usize;
+pub fn button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
+    let Some(tr) = ed.p.strip(t) else { return };
+    let n = tr.effects.len() + !tr.duck.by.is_empty() as usize;
     let text = RichText::new(if n == 0 { "Fx".into() } else { format!("Fx {n}") });
     let mut ui = ui.new_child(super::place(rect).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)).id_salt("fx"));
     ui.spacing_mut().button_padding.x = 1.0;
     let config = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     let b = MenuButton::from_button(Button::new(text).min_size(rect.size())).config(config).ui(&mut ui, |ui| {
         let rect = ui.allocate_exact_size(vec2(150.0, (n + 1) as f32 * (ROW + 2.0) + 4.0), Sense::hover()).0;
-        list(ed, view, ui, rect, t);
+        list(ed, ui, rect, Whose::Strip(t));
     });
     b.0.on_hover_text("Effects");
 }
 
-pub fn list(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize) {
+/// The list in the details of a clip, as high as it has to be. True when it was changed.
+pub fn for_clip(ed: &mut Editor, ui: &mut Ui, id: Id) {
+    let n = ed.p.clip(id).map_or(0, |c| c.sound_effects.len());
+    let rect = ui.allocate_exact_size(vec2(ui.available_width(), (n + 1) as f32 * (ROW + 2.0) + 4.0), Sense::hover()).0;
+    if !matches!(ed.mixer.open, Some(Open::Effect(Whose::Clip(_), _))) {
+        // on the left of the details, the player is there
+        ed.mixer.at = pos2((rect.left() - 412.0).max(8.0), 60.0);
+    }
+    list(ed, ui, rect, Whose::Clip(id));
+}
+
+/// All the clips a change to this one is meant for: the selected ones that have the same effects.
+pub(super) fn same(ed: &Editor, whose: Whose) -> Vec<Whose> {
+    let Whose::Clip(id) = whose else { return vec![whose] };
+    let kinds = |id: Id| ed.p.clip(id).map(|c| c.sound_effects.iter().map(|e| e.fx.name()).collect::<Vec<_>>());
+    if !ed.sel.contains(&id) {
+        return vec![whose];
+    }
+    ed.sel.iter().copied().filter(|x| kinds(*x) == kinds(id)).map(Whose::Clip).collect()
+}
+
+/// change the list of a strip, or of all selected clips that have the same one
+pub(super) fn change(ed: &mut Editor, whose: Whose, f: impl Fn(&mut Vec<Effect>)) {
+    for w in same(ed, whose) {
+        let p = ed.edit();
+        if let Some(l) = w.effects_mut(p) {
+            f(l);
+        }
+        if let Whose::Clip(id) = w {
+            p.clip_mut(id).into_iter().for_each(Clip::number_sound_effects);
+        }
+    }
+}
+
+pub fn list(ed: &mut Editor, ui: &mut Ui, rect: Rect, whose: Whose) {
     let mut ui = ui.new_child(super::place(rect).id_salt("effects"));
-    ui.painter().rect_filled(rect, theme::ROUND, theme::PANEL);
+    ui.painter().rect_filled(rect, theme::ROUND, if matches!(whose, Whose::Clip(_)) { theme::BACK } else { theme::PANEL });
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical().auto_shrink(false).show(&mut ui, |ui| {
-        for i in 0..ed.p.tracks[t].effects.len() {
-            let e = ed.p.tracks[t].effects[i];
-            let open = view.open == Some(Open::Effect(t, i));
+        let effects = whose.effects(&ed.p).cloned().unwrap_or_default();
+        for (i, e) in effects.iter().enumerate() {
+            let open = ed.mixer.open == Some(Open::Effect(whose, i));
             let r = row(ui, i, e.fx.name(), !e.off, open);
-            r.main.dnd_set_drag_payload(Held(t, i));
+            r.main.dnd_set_drag_payload(Held(whose, i));
             if r.main.clicked() {
-                view.open = (!open).then_some(Open::Effect(t, i));
+                ed.mixer.open = (!open).then_some(Open::Effect(whose, i));
             }
             if r.power {
-                ed.edit().tracks[t].effects[i].off = !e.off;
+                change(ed, whose, |l| l[i].off = !e.off);
             }
             if r.remove {
-                ed.edit().tracks[t].effects.remove(i);
-                view.open = None;
+                change(ed, whose, |l| drop(l.remove(i)));
+                ed.mixer.open = None;
                 return;
             }
             // the line shows where it will land
@@ -59,40 +91,51 @@ pub fn list(ed: &mut Editor, view: &mut View, ui: &mut Ui, rect: Rect, t: usize)
                 ui.painter().hline(r.main.rect.x_range(), y, Stroke::new(2.0, theme::TEXT));
             }
             if let Some(from) = r.main.dnd_release_payload::<Held>() {
-                put(ed, view, *from, (t, i + low as usize));
+                put(ed, *from, (whose, i + low as usize));
                 return;
             }
         }
-        if !ed.p.tracks[t].duck.by.is_empty() {
-            let r = row(ui, usize::MAX, "Lowered", true, view.open == Some(Open::Duck(t)));
+        if let Whose::Strip(t) = whose
+            && ed.p.strip(t).is_some_and(|t| !t.duck.by.is_empty())
+        {
+            let r = row(ui, usize::MAX, "Lowered", true, ed.mixer.open == Some(Open::Duck(t)));
             if r.main.clicked() {
-                view.open = Some(Open::Duck(t));
+                ed.mixer.open = Some(Open::Duck(t));
             }
             if r.remove || r.power {
-                ed.edit().tracks[t].duck.by.clear();
+                ed.edit().strip_mut(t).unwrap().duck.by.clear();
             }
         }
-        add(ed, view, ui, t);
+        add(ed, ui, whose);
     });
-    // an empty list and the space under it take effects from other tracks
+    // an empty list and the space under it take effects from elsewhere
     let r = ui.interact(rect, ui.scope_id().with("end"), Sense::hover());
     if let Some(from) = r.dnd_release_payload::<Held>() {
-        let end = ed.p.tracks[t].effects.len();
-        put(ed, view, *from, (t, end));
+        let end = whose.effects(&ed.p).map_or(0, |l| l.len());
+        put(ed, *from, (whose, end));
     }
 }
 
-fn put(ed: &mut Editor, view: &mut View, Held(from, i): Held, (to, mut at): (usize, usize)) {
-    if ed.p.tracks.get(from).is_none_or(|t| i >= t.effects.len()) || (from == to && (at == i || at == i + 1)) {
+fn put(ed: &mut Editor, Held(from, i): Held, (to, mut at): (Whose, usize)) {
+    if from.effects(&ed.p).is_none_or(|l| i >= l.len()) || (from == to && (at == i || at == i + 1)) {
         return;
     }
     let p = ed.edit();
-    let e = p.tracks[from].effects.remove(i);
+    let mut e = from.effects_mut(p).unwrap().remove(i);
     if from == to && at > i {
         at -= 1;
     }
-    p.tracks[to].effects.insert(at, e);
-    view.open = view.open.map(|_| Open::Effect(to, at));
+    if from != to {
+        e.id = 0;
+        e.lines.clear(); // they count from another start
+    }
+    if let Some(l) = to.effects_mut(p) {
+        l.insert(at, e);
+    }
+    if let Whose::Clip(id) = to {
+        p.clip_mut(id).into_iter().for_each(Clip::number_sound_effects);
+    }
+    ed.mixer.open = ed.mixer.open.map(|_| Open::Effect(to, at));
 }
 
 struct Row {
@@ -123,35 +166,56 @@ fn row(ui: &mut Ui, i: usize, name: &str, on: bool, open: bool) -> Row {
     Row { main, power: power.clicked(), remove }
 }
 
-fn add(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
+fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
     ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
     // inside the popup of a small strip this opens beside it
     ui.menu_button(RichText::new("+ Effect").weak(), |ui| {
-        for fx in Fx::all() {
-            if ui.button(fx.name()).on_hover_text(fx.hint()).clicked() {
-                let list = &mut ed.edit().tracks[t].effects;
-                list.push(Effect { off: false, fx });
-                view.open = Some(Open::Effect(t, list.len() - 1));
+        ui.set_min_width(170.0);
+        let mut new = None;
+        let mut entry = |ui: &mut Ui, name: &str| {
+            let Some(fx) = Fx::by_name(name) else { return };
+            if ui.button(name).on_hover_text(fx.hint()).clicked() {
+                new = Some(fx);
                 ui.close();
             }
+        };
+        entry(ui, "Enhance voice");
+        ui.separator();
+        for (group, names) in GROUPS {
+            ui.menu_button(group, |ui| {
+                ui.set_min_width(150.0);
+                names.iter().for_each(|n| entry(ui, n));
+            });
         }
-        if ui.button(LOWERED).on_hover_text("Turns this track down while others sound, for music under a voice").clicked() {
-            view.open = Some(Open::Duck(t));
+        if let Some(fx) = new {
+            change(ed, whose, |l| l.push(Effect::new(fx)));
+            ed.mixer.open = Some(Open::Effect(whose, whose.effects(&ed.p).map_or(0, |l| l.len().saturating_sub(1))));
+        }
+        if let Whose::Strip(t) = whose
+            && ui.button(LOWERED).on_hover_text("Turns this down while others sound, for music under a voice").clicked()
+        {
+            ed.mixer.open = Some(Open::Duck(t));
             ui.close();
         }
         ui.separator();
         ui.weak("Ready-made, replaces the list");
-        for name in PRESETS {
-            if ui.button(name).clicked() {
-                let others = if name == "Music under voice" { others(ed, t) } else { vec![] };
-                let p = ed.edit();
-                p.tracks[t].effects = preset(name);
-                if !others.is_empty() {
-                    p.tracks[t].duck.by = others.into_iter().map(|o| p.track_id(o)).collect();
+        for (group, names) in PRESETS {
+            ui.menu_button(group, |ui| {
+                ui.set_min_width(150.0);
+                for name in names {
+                    if ui.button(*name).clicked() {
+                        change(ed, whose, |l| *l = preset(name));
+                        if let (Whose::Strip(t), "Music under voice") = (whose, *name) {
+                            let others = others(ed, t);
+                            let p = ed.edit();
+                            let by: Vec<Id> = others.into_iter().map(|o| p.track_id(o)).collect();
+                            p.strip_mut(t).unwrap().duck.by = by;
+                        }
+                        ed.mixer.open = None;
+                        ui.close();
+                    }
                 }
-                view.open = None;
-                ui.close();
-            }
+            });
         }
     });
 }
@@ -161,223 +225,4 @@ fn others(ed: &Editor, t: usize) -> Vec<usize> {
     let p = &ed.p;
     let fits = |&o: &usize| o != t && !p.tracks[o].clips.is_empty() && audible(p, &p.tracks[o]) && p.tracks[o].duck.by.is_empty();
     (0..p.tracks.len()).filter(fits).collect()
-}
-
-/// settings of the effect that was clicked
-pub fn window(ed: &mut Editor, view: &mut View, ctx: &Context, at: Pos2) {
-    let there = |t: usize| ed.p.tracks.get(t).filter(|t| audible(&ed.p, t));
-    let title = match view.open {
-        Some(Open::Effect(t, i)) => there(t).and_then(|tr| Some(format!("{}: {}", tr.effects.get(i)?.fx.name(), tr.name))),
-        Some(Open::Duck(t)) => there(t).map(|tr| format!("{LOWERED}: {}", tr.name)),
-        None => None,
-    };
-    let (Some(title), Some(what)) = (title, view.open) else {
-        view.open = None;
-        return;
-    };
-    let mut open = true;
-    window_frame(ctx, &title, "mixer settings", &mut open, 360.0, Some(at), |ui| match what {
-        Open::Effect(t, i) => settings(ed, view, ui, t, i),
-        Open::Duck(t) => duck(ed, ui, t),
-    });
-    if !open {
-        view.open = None;
-    }
-}
-
-fn settings(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize, i: usize) {
-    let mut e = ed.p.tracks[t].effects[i];
-    let fresh = Fx::all().into_iter().find(|f| std::mem::discriminant(f) == std::mem::discriminant(&e.fx)).unwrap();
-    ui.horizontal(|ui| {
-        let mut on = !e.off;
-        ui.checkbox(&mut on, "On");
-        e.off = !on;
-        if ui.button("Reset").clicked() {
-            e.fx = fresh;
-        }
-    });
-    ui.weak(e.fx.hint());
-    let (level, cut) = view.needles.get(t + 1).map_or((-100.0, 0.0), |n| (n.level, n.cut));
-    match (&mut e.fx, fresh) {
-        (Fx::Eq(eq), Fx::Eq(mut old)) => {
-            curve(ui, eq, &mut view.band);
-            let b = view.band;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                for (k, name) in Eq::NAMES.iter().enumerate() {
-                    let color = if eq.bands[k].on || k == b { theme::TEXT } else { theme::DIM };
-                    if ui.selectable_label(k == b, RichText::new(*name).color(color)).clicked() {
-                        view.band = k;
-                    }
-                }
-            });
-            ui.checkbox(&mut eq.bands[b].on, "Use this band");
-            knobs(ui, eq.bands[b].knobs(Eq::SHAPES[b]), old.bands[b].knobs(Eq::SHAPES[b]));
-        }
-        (fx, mut fresh) => {
-            match fx {
-                Fx::Compressor(c) => {
-                    let c = *c;
-                    ui.horizontal(|ui| {
-                        transfer(ui, &c, level);
-                        reduction(ui, cut, 160.0);
-                    });
-                }
-                Fx::Gate(_) | Fx::DeEsser(_) => reduction(ui, cut, 0.0),
-                _ => {}
-            }
-            knobs(ui, fx.knobs(), fresh.knobs());
-        }
-    }
-    if e != ed.p.tracks[t].effects[i] {
-        ed.edit().tracks[t].effects[i] = e;
-    }
-}
-
-/// a slider with a number for each, a double click on the name takes it back
-fn knobs(ui: &mut Ui, list: Vec<Knob>, old: Vec<Knob>) {
-    Grid::new("knobs").num_columns(2).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        ui.spacing_mut().slider_width = 190.0;
-        for (k, old) in list.into_iter().zip(old) {
-            let name = ui
-                .add(egui::Label::new(RichText::new(k.name).weak()).sense(Sense::click()))
-                .on_hover_text("Double click: back to the start value");
-            if name.double_clicked() {
-                *k.v = *old.v;
-            }
-            let share = k.unit == "%";
-            let s = Slider::new(k.v, k.min..=k.max).logarithmic(k.log).clamping(SliderClamping::Always).update_while_editing(false);
-            let s = if share {
-                s.custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| math(s).map(|v| v / 100.0))
-            } else {
-                s.suffix(k.unit).custom_parser(math).max_decimals(if k.max > 1000.0 { 0 } else { 1 + (k.max <= 10.0) as usize })
-            };
-            let r = slider(ui, s);
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, k.name));
-            ui.end_row();
-        }
-    });
-}
-
-fn grid(paint: &Painter, lines: impl Iterator<Item = ([Pos2; 2], bool)>) {
-    for (l, strong) in lines {
-        paint.line_segment(l, Stroke::new(1.0, if strong { theme::LINE } else { dim(theme::LINE) }));
-    }
-}
-
-/// the equaliser as a curve with a point for each band
-fn curve(ui: &mut Ui, eq: &mut Eq, band: &mut usize) {
-    let (rect, _) = ui.allocate_exact_size(vec2(360.0, 180.0), Sense::hover());
-    let paint = ui.painter_at(rect);
-    let all = |f: f32| (f / 20.0).ln() / 1000f32.ln(); // 20 Hz to 20 kHz
-    let x = |f: f32| rect.left() + all(f) * rect.width();
-    let y = |db: f32| remap(db, 24.0..=-24.0, rect.y_range());
-    paint.rect_filled(rect, theme::ROUND, theme::BACK);
-    let up = [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
-    grid(&paint, up.into_iter().map(|f| ([pos2(x(f), rect.top()), pos2(x(f), rect.bottom())], f.log10().fract() == 0.0)));
-    let across = [-18.0, -12.0, -6.0, 0.0, 6.0, 12.0, 18.0];
-    grid(&paint, across.into_iter().map(|d| ([pos2(rect.left(), y(d)), pos2(rect.right(), y(d))], d == 0.0)));
-    let small = theme::SMALL;
-    for (f, text) in [(100.0, "100"), (1000.0, "1k"), (10000.0, "10k")] {
-        paint.text(pos2(x(f) + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, text, small.clone(), theme::DIM);
-    }
-    for d in [-12.0, 12.0] {
-        paint.text(pos2(rect.left() + 3.0, y(d)), Align2::LEFT_BOTTOM, format!("{d:+}"), small.clone(), theme::DIM);
-    }
-    let points = (0..=180).map(|i| {
-        let f = 20.0 * 1000f32.powf(i as f32 / 180.0);
-        pos2(x(f), y(eq_db(eq, f)))
-    });
-    paint.add(Shape::line(points.collect(), Stroke::new(2.0, theme::TEXT)));
-
-    for (i, shape) in Eq::SHAPES.into_iter().enumerate() {
-        let b = &mut eq.bands[i];
-        let flat = matches!(shape, Band_::LowCut | Band_::HighCut);
-        let at = pos2(x(b.freq), y(if flat { 0.0 } else { b.gain }));
-        let r = ui.interact(Rect::from_center_size(at, vec2(18.0, 18.0)), ui.scope_id().with(("band", i)), Sense::click_and_drag());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, Eq::NAMES[i]));
-        if r.clicked() || r.drag_started() {
-            *band = i;
-        }
-        if r.double_clicked() {
-            b.on = !b.on;
-        }
-        if let Some(p) = r.interact_pointer_pos().filter(|_| r.dragged() && r.drag_delta() != egui::Vec2::ZERO) {
-            b.on = true;
-            b.freq = (20.0 * 1000f32.powf((p.x - rect.left()) / rect.width())).clamp(20.0, 20000.0);
-            if !flat {
-                b.gain = remap(p.y, rect.y_range(), 24.0..=-24.0).clamp(-24.0, 24.0);
-            }
-        }
-        if r.hovered() {
-            let turn = ui.input(|i| i.smooth_scroll_delta().y);
-            if turn != 0.0 {
-                b.q = (b.q * (turn * 0.005).exp()).clamp(0.1, 10.0);
-            }
-        }
-        let color = if i == *band { theme::accent() } else { theme::TEXT };
-        if b.on {
-            paint.circle_filled(at, 5.0, color);
-        } else {
-            paint.circle(at, 4.5, theme::BACK, Stroke::new(1.0, dim(color)));
-        }
-        r.on_hover_text(format!("{}. Wheel: sharpness. Double click: on or off", Eq::NAMES[i]));
-    }
-}
-
-/// what comes out for what goes in, with the level of this moment on it
-fn transfer(ui: &mut Ui, c: &Compressor, level: f32) {
-    let rect = ui.allocate_exact_size(vec2(160.0, 160.0), Sense::hover()).0;
-    let paint = ui.painter_at(rect);
-    let at = |i: f32, o: f32| pos2(remap(i, -60.0..=0.0, rect.x_range()), remap(o, 0.0..=-60.0, rect.y_range()));
-    paint.rect_filled(rect, theme::ROUND, theme::BACK);
-    let marks = [-48.0, -36.0, -24.0, -12.0];
-    grid(&paint, marks.into_iter().flat_map(|d| [([at(d, -60.0), at(d, 0.0)], false), ([at(-60.0, d), at(0.0, d)], false)]));
-    grid(&paint, std::iter::once(([at(-60.0, -60.0), at(0.0, 0.0)], true)));
-    let out = |i: f32| i - c.cut(i) + c.makeup;
-    paint.add(Shape::line((0..=60).map(|i| at(i as f32 - 60.0, out(i as f32 - 60.0))).collect(), Stroke::new(2.0, theme::TEXT)));
-    if level > -60.0 {
-        paint.circle_filled(at(level, out(level)), 4.5, theme::KEY);
-    }
-    paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, "in", theme::SMALL, theme::DIM);
-    paint.text(rect.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, "out", theme::SMALL, theme::DIM);
-}
-
-/// how much an effect takes off right now, standing when it has a height
-fn reduction(ui: &mut Ui, cut: f32, height: f32) {
-    let stand = height > 0.0;
-    ui.with_layout(if stand { egui::Layout::top_down(egui::Align::Min) } else { *ui.layout() }, |ui| {
-        ui.weak(format!("Takes off {cut:.1} dB"));
-        let size = if stand { vec2(16.0, height - 24.0) } else { vec2(ui.available_width(), 8.0) };
-        let rect = ui.allocate_exact_size(size, Sense::hover()).0;
-        ui.painter().rect_filled(rect, 0.0, theme::BACK);
-        let part = (cut / 24.0).clamp(0.0, 1.0);
-        let bar =
-            if stand { rect.with_max_y(rect.top() + rect.height() * part) } else { rect.with_max_x(rect.left() + rect.width() * part) };
-        ui.painter().rect_filled(bar, 0.0, theme::KEY);
-    });
-}
-
-fn duck(ed: &mut Editor, ui: &mut Ui, t: usize) {
-    let mut d = ed.p.tracks[t].duck.clone();
-    ui.label("Lower this track while these sound:");
-    for o in 0..ed.p.tracks.len() {
-        if o == t || !audible(&ed.p, &ed.p.tracks[o]) {
-            continue;
-        }
-        let id = ed.p.tracks[o].id;
-        let mut on = id != 0 && d.by.contains(&id);
-        if ui.checkbox(&mut on, &ed.p.tracks[o].name).changed() {
-            let id = ed.edit().track_id(o);
-            d.by.retain(|k| *k != id);
-            if on {
-                d.by.push(id);
-            }
-        }
-    }
-    let mut old = Duck::default();
-    knobs(ui, d.knobs(), old.knobs());
-    if d != ed.p.tracks[t].duck {
-        ed.edit().tracks[t].duck = d;
-    }
 }

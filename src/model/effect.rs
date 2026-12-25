@@ -47,6 +47,17 @@ pub struct Value {
     pub unit: &'static str,
     /// stored value * show = value on screen
     pub show: f32,
+    pub scale: Scale,
+}
+
+/// how a slider or a line on screen is divided
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scale {
+    Even,
+    /// steps grow with the value, for frequencies and times
+    Log,
+    /// a gain, shown in dB like on a mixer
+    Fader,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -90,7 +101,7 @@ pub static MIX: Value = Value::share("mix", "Mix", 1.0);
 
 impl Value {
     const fn new(key: &'static str, name: &'static str, kind: ValueKind, min: f32, max: f32, default: f32) -> Value {
-        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0 }
+        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even }
     }
     pub const fn number(key: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> Value {
         Value::new(key, name, ValueKind::Number, min, max, default)
@@ -231,6 +242,23 @@ impl VisualEffect {
             all.push(Anim { v: v.default[i], ..Default::default() });
         }
         all.get_mut(part as usize)
+    }
+}
+
+/// Effects come from projects and presets of strangers. Repairs what can be repaired.
+pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
+    const TOP: Id = 1 << 40;
+    // a clip needs far fewer, more would only be there to hang the graphics card
+    all.truncate(64);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut free = all.iter().map(|e| e.id).filter(|id| *id < TOP).max().unwrap_or(0);
+    for e in all {
+        if e.id == 0 || e.id >= TOP || !seen.insert(e.id) {
+            free += 1;
+            e.id = free;
+        }
+        e.values.values_mut().for_each(|v| v.truncate(16));
+        e.values.values_mut().flatten().for_each(Anim::tidy);
     }
 }
 

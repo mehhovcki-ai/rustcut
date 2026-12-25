@@ -1,4 +1,8 @@
 use super::*;
+mod curves;
+mod effects;
+mod examples;
+mod mixing;
 use crate::media::ffmpeg;
 use crate::media::tests::dir;
 use crate::model::*;
@@ -8,6 +12,8 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
+
+mod tools;
 
 /// a project made of sounds that are computed, in a folder that goes away again
 struct Studio {
@@ -87,7 +93,7 @@ fn noise(i: f32) -> f32 {
     ((x ^ (x >> 15)) % 20001) as f32 / 10000.0 - 1.0
 }
 fn effect(fx: Fx) -> Effect {
-    Effect { off: false, fx }
+    Effect::new(fx)
 }
 
 #[test]
@@ -139,6 +145,11 @@ fn solo_and_mute() {
     all(&s, [true, true, false]);
 }
 
+/// the effects rustcut started with
+fn first_six() -> Vec<Effect> {
+    Fx::all().into_iter().take(6).map(effect).collect()
+}
+
 /// a bit of everything
 fn busy(name: &str) -> Studio {
     let mut s = Studio::new(name);
@@ -148,7 +159,7 @@ fn busy(name: &str) -> Studio {
     s.clip(0, voice, 53, 40, 60).trans = Some(Trans { kind: TransKind::Black, len: 9 });
     s.clip(1, music, 0, 100, 0);
     s.clip(2, music, 20, 30, 11).reverse = true;
-    s.p.tracks[0].effects = Fx::all().map(effect).to_vec();
+    s.p.tracks[0].effects = first_six();
     s.p.tracks[0].effects[5].off = true;
     s.p.tracks[1].effects = preset("Voice warm");
     s.p.tracks[2].effects = preset("Hall");
@@ -194,11 +205,11 @@ fn limiter_keeps_the_ceiling() {
 
 /// dB an effect makes of a tone
 fn through(e: &Effect, freq: f32, level: f32) -> f32 {
-    let mut s = Stage::new(e);
+    let mut s = Stage::new(&e.fx, e.off, 0);
     let mut out = vec![];
     for n in 0..200 {
         let mut b: Chunk = std::array::from_fn(|i| [level * (TAU * freq * (n * CHUNK + i) as f32 / SR as f32).sin(); 2]);
-        s.run(e, &mut b);
+        s.run(&e.fx, e.off, std::slice::from_mut(&mut b));
         if n >= 100 {
             out.extend(b);
         }
@@ -260,20 +271,20 @@ fn dynamics() {
 fn echoes_come_and_go() {
     let run = |fx: Fx| {
         let (e, mut all) = (effect(fx), vec![]);
-        let mut s = Stage::new(&e);
+        let mut s = Stage::new(&e.fx, false, 0);
         for n in 0..1200 {
             let mut b = [[0f32; 2]; CHUNK];
             if n < 20 {
                 b = std::array::from_fn(|i| [0.5 * noise(((n * CHUNK + i) / 8) as f32); 2]);
             }
-            s.run(&e, &mut b);
+            s.run(&e.fx, false, std::slice::from_mut(&mut b));
             all.extend(b);
         }
         all
     };
     let at = |v: &[Frame], ms: usize| to_db(rms(&v[ms * 48..(ms + 100) * 48])[0]);
     // 60 dB in the length it was asked for
-    let r = run(Fx::Reverb(Reverb { decay: 2.0, tone: 16000.0, mix: 1.0, before: 0.0 }));
+    let r = run(Fx::Reverb(Reverb { decay: 2.0, tone: 16000.0, mix: 1.0, before: 0.0, kind: Space::Hall }));
     near(at(&r, 1200) - at(&r, 200), -30.0, 5.0);
     // the first echo and its first repeat
     let d = run(Fx::Delay(Delay { time: 1000.0, feedback: 0.5, tone: 16000.0, mix: 1.0, sides: false }));
@@ -289,7 +300,7 @@ fn ducking_goes_down_and_comes_back() {
     let voice = s.media(1.0, |i| 0.3 * (i * 0.05).sin());
     s.clip(1, voice, 45, 30, 0);
     let id = s.p.track_id(1);
-    s.p.tracks[0].duck = Duck { by: vec![id], amount: -12.0, down: 0.1, up: 0.2 };
+    s.p.tracks[0].duck = Duck { by: vec![id], how: Ducking { amount: -12.0, down: 0.1, up: 0.2 } };
     let out = s.mix(0, 4 * SR as usize, 512);
     let at = |ms: usize| to_db(rms(&out[ms * 48..(ms + 20) * 48])[0] * 2f32.sqrt() / 0.2);
     near(at(1000), 0.0, 0.05);
@@ -411,7 +422,7 @@ fn meters_show_the_moment() {
     s.p.tracks[1].effects = vec![effect(Fx::Compressor(Compressor { threshold: -30.0, ..Default::default() }))];
     s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
     let meters = Arc::new(Meters::default());
-    meters.watch(Some((1, 0)));
+    meters.watch(Some((Whose::Strip(1), 0)));
     let mut mixer = Mixer::new(Some(meters.clone()));
     let mut out = vec![[0f32; 2]; 1024];
     for i in 0..50 {
@@ -443,7 +454,7 @@ fn old_and_odd_projects() {
     let p = Project::load(&file).unwrap();
     assert_eq!((p.master, p.tracks[0].volume, p.tracks[0].solo), (Master::default(), 1.0, false));
 
-    s.p.tracks[0].effects = Fx::all().map(effect).to_vec();
+    s.p.tracks[0].effects = Fx::all().into_iter().map(effect).collect();
     s.p.track_id(0);
     s.p.save(&file).unwrap();
     assert!(Project::load(&file).unwrap() == s.p);
@@ -470,8 +481,8 @@ fn speed_of_twenty_tracks() {
     let m = s.media(11.0, |i| 0.1 * (i * 0.05).sin() + 0.05 * noise(i));
     for t in 0..20 {
         s.clip(t, m, 0, 300, t as i64);
-        let all = Fx::all().map(effect);
-        s.p.tracks[t].effects = (0..3).map(|k| all[(t + k) % 6]).collect();
+        let all = first_six();
+        s.p.tracks[t].effects = (0..3).map(|k| all[(t + k) % 6].clone()).collect();
         s.p.tracks[t].volume = 0.7;
     }
     s.p.master.limiter = true;
@@ -480,6 +491,10 @@ fn speed_of_twenty_tracks() {
     s.mix(0, 10 * SR as usize, 1024);
     let factor = 10.0 / start.elapsed().as_secs_f64();
     println!("20 tracks with 3 effects each: {factor:.0} times faster than real time");
+    s.p.tracks.iter_mut().for_each(|t| t.effects.clear());
+    let start = std::time::Instant::now();
+    s.mix(0, 10 * SR as usize, 1024);
+    println!("without effects {:.0}", 10.0 / start.elapsed().as_secs_f64());
     assert!(factor > 1.0);
 }
 
@@ -487,7 +502,8 @@ fn speed_of_twenty_tracks() {
 fn backwards_is_one_sound_too() {
     let mut s = Studio::new("back");
     s.tone(0, 100.0, 0.5);
-    s.p.tracks[0].effects = vec![effect(Fx::Eq(Eq::default())), effect(Fx::Compressor(Compressor::default())), preset("Voice clear")[0]];
+    s.p.tracks[0].effects =
+        vec![effect(Fx::Eq(Eq::default())), effect(Fx::Compressor(Compressor::default())), preset("Voice clear")[0].clone()];
     s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
     let run = |block: usize| {
         let mut m = Mixer::new(None);
@@ -542,10 +558,10 @@ fn double_speed_and_backwards() {
     let bank = Bank::default();
     bank.wait_all(&p, &Default::default()).unwrap();
     // the sound is a straight line, so a sample tells its own place
-    let (mut wide, mut out) = (vec![], [[0f32; 2]; 100]);
+    let (mut wide, mut out) = (vec![], [Wide::default(); 100]);
     for (speed, last) in [(1, 24099.0), (2, 24198.5), (-1, 23901.0), (-2, 23801.5)] {
-        mix_at(&mut Mixer::new(None), &p, &bank, 24000, speed, &mut wide, &mut out);
-        let place = |v: [f32; 2]| v[0] / 0.5 * 48000.0;
+        mix_at(&mut Mixer::new(None), &p, &bank, 24000, speed, 2, &mut wide, &mut out);
+        let place = |v: Wide| v[0] / 0.5 * 48000.0;
         assert!((place(out[0]) - 24000.0).abs() < 4.0, "{speed}: starts at {}", place(out[0]));
         assert!((place(out[99]) - last).abs() < 4.0, "{speed}: ends at {}", place(out[99]));
         assert!((out[99][0] + out[99][1]).abs() < 1e-3);
@@ -642,6 +658,30 @@ fn pitch_stays_or_follows_the_speed() {
         let v = s.mix(0, 3 * SR as usize, 1000);
         let at = v.iter().position(|x| x[0].abs() > 0.1).unwrap() as f32 / SR as f32;
         near(at, 2.5, 0.03);
+    }
+}
+
+/// what version 0.1.3 made of this project, every 4001st sample
+#[rustfmt::skip]
+const OLD: [Frame; 36] = [[0.0, 0.0], [0.01617752, 0.0038838792], [0.09361095, 0.0996342], [0.0019603698, -0.004470104], [-0.14624217, -0.16918005], [0.0015810253, 0.0033824053], [0.011843123, 0.029201474], [-0.006234434, 0.030805485], [-0.06436776, -0.08474935], [0.4217257, 0.5851197], [0.17641917, 0.23068403], [-0.34416625, -0.7087701], [0.13598531, 0.3076956], [0.48464403, 0.7950139], [-0.25100935, -0.311484], [-0.36774167, -0.52576107], [0.225739, 0.40381813], [0.3212213, 0.60172427], [-0.4062196, -0.6511217], [-0.18275546, -0.34200642], [0.016839216, 0.078553125], [-0.18196236, -0.040956516], [0.033639733, -0.09672801], [-0.17654149, -0.22461523], [0.03408953, -0.10764687], [-0.03859302, -0.30660534], [0.08676613, 0.089885525], [0.16646378, 0.15908895], [0.033300526, 0.012899989], [-0.074619845, -0.07384646], [-0.018262565, 0.076191954], [0.108209416, 0.10880103], [-0.048679225, 0.04958904], [-0.073939994, -0.053458367], [0.0135485, 0.020670423], [0.18655868, 0.21059972]];
+
+#[test]
+fn old_projects_sound_the_same() {
+    let mut s = busy("golden");
+    s.p.tracks[0].effects[5].off = false;
+    s.p.tracks[1].effects.extend(preset("Phone"));
+    s.p.tracks[0].clips[0].side = Channel::Left;
+    let a = s.p.tracks[1].clips[0].anim(Param::Pan);
+    a.key(10, -0.7);
+    a.key(60, 0.9);
+    s.p.tracks[2].volume = 1.7;
+    let out = s.mix(0, 3 * SR as usize, 1024);
+    let hash = out.iter().flatten().fold(0xcbf29ce484222325u64, |h, v| (h ^ v.to_bits() as u64).wrapping_mul(0x100000001b3));
+    // every bit was the same when the mixer was rebuilt. Sines differ a little between systems, so here it is close enough.
+    println!("all samples: {hash:016x}, 0.1.3 had 17498b5e25cbf59d");
+    for (v, old) in out.iter().step_by(4001).zip(OLD) {
+        near(v[0], old[0], 2e-5);
+        near(v[1], old[1], 2e-5);
     }
 }
 

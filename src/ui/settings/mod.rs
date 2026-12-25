@@ -6,7 +6,7 @@ mod window;
 pub use window::{View, show};
 
 use crate::model::replace_file;
-use crate::ui::{Action, export, keys};
+use crate::ui::{Action, export, keys, record};
 use crate::update::Channel;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -22,6 +22,21 @@ pub enum UseProxies {
     Always,
     /// do not even make them
     Never,
+}
+
+/// how the sound tools were used last
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tools {
+    pub sync_mute: bool,
+    pub sync_group: bool,
+    pub sync_clock: bool,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Tools { sync_mute: true, sync_group: true, sync_clock: true }
+    }
 }
 
 /// What the user chose for the whole program. Every field needs a default, so older files keep loading.
@@ -53,6 +68,9 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     /// what the last export used
     pub export: export::Choice,
+    /// what the last recording used
+    pub record: record::Choice,
+    pub tools: Tools,
     pub export_presets: BTreeMap<String, export::Choice>,
     /// speed curves the user saved
     pub curves: BTreeMap<String, crate::model::Bend>,
@@ -80,6 +98,8 @@ impl Default for Settings {
             last_version: String::new(),
             recent: vec![],
             export: Default::default(),
+            record: Default::default(),
+            tools: Default::default(),
             export_presets: BTreeMap::new(),
             curves: BTreeMap::new(),
             other: Map::new(),

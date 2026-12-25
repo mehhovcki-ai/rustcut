@@ -71,9 +71,10 @@ impl Project {
         let room = |secs: f64| ((secs / speed * self.fps.f64() + 0.01).floor() as i64).max(0);
         let d = self.fps.secs(frames.clamp(-room(from), room(dur - to))) * speed;
         let c = &mut self.tracks[t].clips[i];
-        c.src_in = if c.remapped() { c.src_in + d } else { (c.src_in + d).max(0.0) };
-        // the curve stays where it is on the timeline
-        c.ramp.iter_mut().flat_map(|r| &mut r.points).for_each(|p| p.at += d);
+        c.move_source(d);
+        if !c.remapped() {
+            c.src_in = c.src_in.max(0.0);
+        }
     }
 
     /// move a clip between two neighbours that give and take the time

@@ -55,6 +55,18 @@ impl Uniform {
         [0, 1].map(|i| (self.origin[i] + u * self.ax[i] + v * self.ax[i + 2]) / d)
     }
 
+    /// the point of the picture at a canvas pixel, None when it is seen from the side
+    pub fn find(&self, x: f32, y: f32) -> Option<[f32; 2]> {
+        // x * d = o + u * a + v * b for both axes, with d = du * u + dv * v + d0
+        let row = |i: usize, at: f32| {
+            let [a, b] = [self.ax[i] - at * self.depth[0], self.ax[i + 2] - at * self.depth[1]];
+            [a, b, at * self.depth[2] - self.origin[i]]
+        };
+        let ([a, b, e], [c, d, f]) = (row(0, x), row(1, y));
+        let det = a * d - b * c;
+        (det.abs() > 1e-6).then(|| [(e * d - b * f) / det, (a * f - e * c) / det])
+    }
+
     /// how visible the mask and the round opening leave a point, the same as in the shader
     pub fn open(&self, u: f32, v: f32) -> f32 {
         let px = [self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3])];
@@ -108,9 +120,14 @@ fn bend(p: &Pose, at: [f32; 2], size: f32) -> Mat {
 /// corners of a layer on the canvas, as fractions of the canvas, for the handles in the preview
 pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> [[f32; 2]; 4] {
     let (w, h) = (p.w as f32, p.h as f32);
+    placed(p, c, frame, natural).corners().map(|[x, y]| [x / w, y / h])
+}
+
+/// where a clip is at a frame of the project, in canvas pixels
+pub fn placed(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> Uniform {
     let t = (frame - c.start) as f64;
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
-    place(c, t, &c.poses(t, tail, p.fps), natural, (w, h)).corners().map(|[x, y]| [x / w, y / h])
+    place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32))
 }
 
 /// size of a picture at 100% scale: as big as fits on the canvas
@@ -339,7 +356,7 @@ pub(super) fn detail(c: &Clip) -> f32 {
 }
 
 /// What a clip shows at a moment: which decoder, and which of its pictures.
-pub struct Look {
+pub struct Picked {
     pub spec: Spec,
     pub k: i64,
     /// pictures the decoder goes on by for one on the timeline, in the next moment
@@ -350,10 +367,10 @@ pub struct Look {
 
 /// Clips with a steady speed get a decoder that puts out exactly their frames. When the speed changes, or pictures
 /// between the frames are wanted, it puts out every frame of the source and the right one is picked here.
-pub fn look(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Look {
+pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Picked {
     let s = spec(p, c, m, canvas);
     if m.still || c.freeze || !(c.bent() || c.between != Between::Repeat) {
-        return Look { spec: s, k, rate: 1.0, mix: None };
+        return Picked { spec: s, k, rate: 1.0, mix: None };
     }
     let near = Fps::nearest(m.fps);
     let fps = if (m.fps / near.f64() - 1.0).abs() < 0.002 {
@@ -379,7 +396,7 @@ pub fn look(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Loo
     // about as long as it takes to start a decoder
     let soon = p.fps.f64() * 0.3;
     let ahead = (c.source_at(k as f64 + soon, p.fps) - now).abs() * fps.f64() / soon;
-    Look {
+    Picked {
         spec: Spec { src_in: 0.0, speed: 1.0, fps, reverse: back.then_some(FAR), ..s },
         k: number(n as i64),
         rate: ahead,

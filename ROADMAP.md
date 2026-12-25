@@ -32,17 +32,17 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 35 | 6 | 45 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 12 | 7 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 36 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 12 | 8 | 28 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 2 | 4 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
-| 0.5 | Mix, clean up and record sound | 2 | 7 | 20 |
+| 0.5 | Mix, clean up and record sound | 13 | 4 | 20 |
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 8 | 31 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 58 of 291 done, 54 started.
+**Until production:** 70 of 291 done, 54 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -112,7 +112,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.2: animation
 
 **Keyframes**
-- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included. *So far: every number of a clip, not colours or text.*
+- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included. *So far: clips, texts, effects and sound effects, not visualisers.*
 - [x] Linear, hold, eased and free Bezier interpolation, set per keyframe
 - [x] Graph editor for value and for speed
 - [x] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
@@ -143,7 +143,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Parent layers to other layers or to an invisible controller
 - [ ] Link one property to another
 - [ ] Expressions: small formulas that drive a property
-- [ ] Drive any property from the sound, by volume or by frequency band
+- [ ] Drive any property from the sound, by volume or by frequency band. *So far: the levels are there, visualisers use them.*
 
 **Speed**
 - [x] Speed ramps with a curve editor and ready-made curves
@@ -154,7 +154,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.3: effects and compositing
 
 **Layers**
-- [ ] All common blend modes
+- [x] All common blend modes
 - [ ] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
 - [ ] Track mattes: use one layer's shape or brightness to cut another
@@ -185,8 +185,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Echo, trails and time displacement
 - [ ] Blurred background fill in one click
 - [ ] Hide an area by blur, pixels or a colour, moved by hand
-- [ ] Effect order, on/off switch, mix amount and mask for every effect
-- [ ] Save effect stacks, and copy them between clips
+- [ ] Effect order, on/off switch, mix amount and mask for every effect. *So far: all but the mask.*
+- [ ] Save effect stacks, and copy them between clips. *So far: saving and applying works, copying was not tried.*
 
 **Transitions**
 - [ ] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9. *So far: 11 kinds.*
@@ -241,30 +241,30 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.5: sound
 
 **Mixing**
-- [ ] Mixer with faders, pan, solo, mute, meters, groups and sends. *So far: all but groups and sends.*
-- [ ] Volume drawing on clips, and automation recorded live. *So far: drawing works, recording it live does not exist yet.*
-- [ ] Clip gain, and matching the loudness of selected clips
-- [ ] Mono, stereo, 5.1 and 7.1, with channel routing. *So far: mono and stereo, each channel can be used alone.*
+- [x] Mixer with faders, pan, solo, mute, meters, groups and sends
+- [x] Volume drawing on clips, and automation recorded live
+- [x] Clip gain, and matching the loudness of selected clips
+- [x] Mono, stereo, 5.1 and 7.1, with channel routing
 
 **Effects**
-- [ ] Equaliser, compressor, limiter, gate, expander and de-esser. *So far: all but the expander.*
-- [ ] Reverb, delay, chorus, flanger, distortion and telephone. *So far: reverb, delay and telephone.*
-- [ ] Pitch, time stretch and voice changer presets. *So far: any speed with the pitch kept or bent along.*
-- [ ] Remove noise, hum, clicks, echo and wind
+- [x] Equaliser, compressor, limiter, gate, expander and de-esser
+- [x] Reverb, delay, chorus, flanger, phaser, distortion and telephone
+- [ ] Pitch, time stretch and voice changer presets. *So far: pitch and voices, and any speed with the pitch kept or bent along.*
+- [x] Remove noise, hum, clicks, echo and wind
 - [ ] Repair recordings that were too loud
-- [ ] One-click voice enhancement. *So far: two voice presets in the mixer.*
+- [x] One-click voice enhancement
 
 **Tools**
-- [ ] Record voice into the timeline, with countdown, takes and input monitoring
+- [ ] Record voice into the timeline, with countdown, takes and input monitoring. *So far: all built and tested with a computed microphone, nobody has tried a real one.*
 - [ ] Teleprompter next to the recording
 - [ ] Hear the sound while scrubbing
 - [x] Lower the music automatically when someone speaks
-- [ ] Find beats, mark them and snap cuts to them
-- [ ] Sync separate recordings by sound
+- [ ] Find beats, mark them and snap cuts to them. *So far: works on computed songs from 60 to 180 beats per minute, not tried with real music.*
+- [x] Sync separate recordings by sound, also when their clocks run apart
 - [x] Loudness meter, and targets for YouTube, TikTok, Spotify and broadcast
-- [ ] Spectrogram view, with repair by painting
-- [ ] Fit music to a chosen length
-- [ ] Audio visualisers: bars, waves and circles
+- [x] Spectrogram view, with repair by painting
+- [ ] Fit music to a chosen length. *So far: works on computed songs, not tried with real music.*
+- [x] Audio visualisers: bars, waves and circles
 
 ## 0.6: colour
 

@@ -30,7 +30,7 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
     let video = p.tracks[t].kind == TrackKind::Video;
     let c = &p.tracks[t].clips[i];
     let (picture, sound) = match &c.kind {
-        Kind::Text(_) => (true, false),
+        k if k.drawn() => (true, false),
         _ => p.media_of(c).map_or((video, !video), |m| (video && m.video, m.audio)),
     };
     let text = |p: &Param| match &c.kind {
@@ -40,7 +40,9 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
     let own = Param::PICTURE.into_iter().filter(|_| picture).chain(Param::TEXT_ROWS.into_iter().filter(text));
     let effects = c.effects.iter().filter(|_| picture).flat_map(|e| e.slots());
     let time = p.media_of(c).filter(|m| !m.still).map(|_| Param::Time);
-    own.chain(time).chain(Param::SOUND.into_iter().filter(|_| sound)).map(Slot::Clip).chain(effects).collect()
+    let heard = c.sound_effects.iter().filter(|_| sound).flat_map(|e| e.slots());
+    let sound = Param::SOUND.into_iter().filter(|_| sound);
+    own.chain(time).chain(sound).map(Slot::Clip).chain(effects).chain(heard).collect()
 }
 
 /// Take the `old` frames out and put `new` in. A new key replaces the one that stood on its frame.
