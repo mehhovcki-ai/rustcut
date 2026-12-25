@@ -7,9 +7,16 @@ set -e
 host=${RUSTCUT_HOST:-vpnbox}
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 name=$(basename "$root")
-ssh -o BatchMode=yes "$host" "mkdir -p ~/rustcut/trees/$name"
+
+# one shared connection per checkout, the server refuses too many new ones at a time
+ssh() {
+    command ssh -o BatchMode=yes -o ControlMaster=auto -o ControlPersist=120 -o ControlPath="/tmp/rustcut-ssh-$name" -o ConnectionAttempts=5 "$@"
+}
+export RSYNC_RSH="ssh -o BatchMode=yes -o ControlPath=/tmp/rustcut-ssh-$name"
+for try in 1 2 3 4 5; do ssh "$host" true 2>/dev/null && break; sleep $((try * 2)); done
+ssh "$host" "mkdir -p ~/rustcut/trees/$name"
 rsync -a --delete --exclude /target --exclude .git --exclude /dist --exclude /shots --exclude /.claude "$root/" "$host:rustcut/trees/$name/"
 code=0
-ssh -o BatchMode=yes "$host" "cd ~/rustcut/trees/$name && mkdir -p shots && . tools/env.sh && nice $*" || code=$?
+ssh "$host" "cd ~/rustcut/trees/$name && mkdir -p shots && . tools/env.sh && renice -n 15 \$\$ >/dev/null && $*" || code=$?
 rsync -a "$host:rustcut/trees/$name/shots" "$root/" 2>/dev/null || true
 exit $code
