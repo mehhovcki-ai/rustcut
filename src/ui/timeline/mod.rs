@@ -265,6 +265,19 @@ fn tip(ed: &Editor, r: Response, a: Action) -> Response {
     r.on_hover_text(&text).on_disabled_hover_text(&text)
 }
 
+/// How far `len` frames can scroll when `wide` of them fit: not at all when everything is in view, else
+/// until a little room is left after the last clip.
+fn furthest(len: f64, wide: f64) -> f64 {
+    if len <= wide { 0.0 } else { len - wide * 0.85 }
+}
+
+#[test]
+fn scrolling_ends_with_the_project() {
+    assert_eq!(furthest(1700.0, 2300.0), 0.0);
+    assert_eq!(furthest(0.0, 100.0), 0.0);
+    assert_eq!(furthest(1000.0, 100.0), 915.0);
+}
+
 /// wheel, zoom and "fit"
 fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect) {
     let len = ed.p.duration() as f64;
@@ -289,12 +302,11 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
             ed.scroll = under - (x / ed.scale) as f64;
         }
         if wheel.x != 0.0 {
-            let end = len - (rect.width() / ed.scale) as f64 * 0.5;
-            ed.scroll = (ed.scroll - (wheel.x / ed.scale) as f64).min(end);
+            ed.scroll -= (wheel.x / ed.scale) as f64;
         }
         v.y -= wheel.y;
     }
-    ed.scroll = ed.scroll.max(0.0);
+    ed.scroll = ed.scroll.clamp(0.0, furthest(len, (rect.width() / ed.scale) as f64));
     v.scale = ed.scale;
     let rows = Lanes::new(ed, &View::default(), rect).rows(&ed.p);
     let above = rows.first().map_or(0.0, |r| r.top - SPACE - rect.top());
