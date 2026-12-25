@@ -9,7 +9,7 @@ set -e
 name=$1 project=$2
 cargo build 2>&1 | grep -E '^error' -A9 && exit 1
 # projects save themselves, so work on a copy
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d /tmp/rustcut-shot.XXXX); trap 'rm -rf "$tmp"' EXIT
 if [ -n "$project" ]; then mkdir "$tmp/project"; cp "$project" "$tmp/project/"; project=$tmp/project/$(basename "$project"); fi
 steps=$tmp/steps; : > "$steps"; [ -t 0 ] || cat > "$steps"
 export project name steps XDG_CONFIG_HOME=$tmp/config ALSA_CONFIG_PATH=/dev/null

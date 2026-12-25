@@ -18,6 +18,7 @@ pub const TEXT_CLIP: Color32 = Color32::from_rgb(125, 82, 42);
 
 pub fn apply(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
+    ctx.options_mut(|o| o.zoom_with_keyboard = false); // those keys zoom the timeline
     ctx.global_style_mut(|s| {
         let v = &mut s.visuals;
         v.panel_fill = PANEL;

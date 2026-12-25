@@ -20,12 +20,23 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     r
 }
 
+/// why a file could not be written, without system codes
+pub fn plain(e: &std::io::Error) -> String {
+    use std::io::ErrorKind::*;
+    match e.kind() {
+        PermissionDenied | ReadOnlyFilesystem => "this folder can not be written to".into(),
+        StorageFull => "the disk is full".into(),
+        NotFound | NotADirectory => "the folder does not exist".into(),
+        _ => e.to_string(),
+    }
+}
+
 const NEWER: &str = "this project was made with a newer rustcut";
 
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
-        replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {e}", path.display()))
+        replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {}", path.display(), plain(&e)))
     }
 
     pub fn load(path: &Path) -> Result<Project, String> {
@@ -68,7 +79,9 @@ impl Project {
                     s.outline = s.outline.clamp(0.0, 40.0);
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
+                c.motions().for_each(|m| m.tidy());
                 for a in c.params.values_mut() {
+                    a.keys.iter_mut().for_each(|k| k.ease.tidy());
                     a.keys.sort_by_key(|k| k.t);
                     a.keys.dedup_by_key(|k| k.t);
                 }

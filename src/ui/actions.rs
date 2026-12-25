@@ -251,8 +251,7 @@ impl Editor {
             Action::AddText => {
                 let p = self.edit();
                 let id = p.id();
-                p.place(TrackKind::Video, Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
-                // text belongs on top of the picture
+                p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
                 self.sel = [id].into();
             }
             Action::Play => self.play(if self.rate == 0.0 { 1.0 } else { 0.0 }),
@@ -311,13 +310,19 @@ impl Editor {
         }
     }
 
-    /// the selected clips under the playhead, or every clip there when none is selected
+    /// The selected clips under the playhead. With none selected the main clip there and what is grouped
+    /// to it, so music and titles are left alone, and only without one of those everything.
     fn under_head(&self, head: i64) -> Vec<Id> {
         let here = |c: &&Clip| c.start <= head && head < c.end();
-        let all: Vec<Id> = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).filter(here).map(|c| c.id).collect();
-        let sel = self.selected();
-        let some: Vec<Id> = all.iter().copied().filter(|id| sel.contains(id)).collect();
-        if some.is_empty() { all } else { some }
+        let all: BTreeSet<Id> = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).filter(here).map(|c| c.id).collect();
+        let main = self.p.of_kind(TrackKind::Video).first().and_then(|&t| Some(self.p.tracks[t].clips[self.p.tracks[t].at(head)?].id));
+        let main = self.p.with_groups(&main.into_iter().collect());
+        for some in [self.selected(), main] {
+            if !some.is_disjoint(&all) {
+                return all.intersection(&some).copied().collect();
+            }
+        }
+        all.into_iter().collect()
     }
 
     fn copy(&mut self) {

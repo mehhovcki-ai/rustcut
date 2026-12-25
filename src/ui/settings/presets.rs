@@ -108,5 +108,9 @@ pub fn bind(keys: &mut Keys, a: Action, key: &str) {
     while let Some(other) = user_of(keys, key, a) {
         keys.insert(other, String::new());
     }
-    if key == a.info().1 { keys.remove(&a) } else { keys.insert(a, key.into()) };
+    if key == a.info().1 {
+        keys.remove(&a)
+    } else {
+        keys.insert(a, key.into())
+    };
 }

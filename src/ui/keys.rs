@@ -91,18 +91,23 @@ fn repeats(a: Action) -> bool {
     matches!(a, Undo | Redo | StepBack | StepForward | JumpBack | JumpForward | PrevCut | NextCut | ZoomIn | ZoomOut)
 }
 
-/// Actions whose keys were pressed since the last frame. Nothing while the user is typing.
+/// Actions whose keys were pressed since the last frame.
 pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> {
-    if ctx.text_edit_focused() || RECORDING.load(Ordering::Relaxed) || ctx.memory(|m| m.top_modal_layer().is_some()) {
+    if RECORDING.load(Ordering::Relaxed) || ctx.memory(|m| m.top_modal_layer().is_some()) {
         return vec![];
     }
+    // while typing only what can not be meant for the text
+    use Action::*;
+    let typing = ctx.text_edit_focused();
+    let allowed =
+        |a: Action, m: Modifiers| !typing || (m.command || m.ctrl) && matches!(a, New | Open | Save | SaveAs | Import | Export | Settings);
     let mut out = vec![];
     ctx.input(|i| {
         for e in &i.events {
             let Some((m, key)) = typed(e, i.modifiers) else { continue };
             let again = matches!(e, Event::Key { repeat: true, .. });
             let name = write(m, key);
-            out.extend(Action::ALL.iter().copied().filter(|&a| bound(custom, a) == name && (!again || repeats(a))));
+            out.extend(Action::ALL.iter().copied().filter(|&a| allowed(a, m) && bound(custom, a) == name && (!again || repeats(a))));
         }
     });
     out.dedup();

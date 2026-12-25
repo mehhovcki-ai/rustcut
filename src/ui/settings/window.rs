@@ -154,9 +154,15 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         let all: Vec<(f32, &str)> = all.into_iter().zip(names.iter().map(|n| n.as_str())).collect();
         pick(ui, "scale", &mut s.ui_scale, &all);
     });
-    row(ui, words, "Save at least every", "Projects save themselves right after a change. This counts while one goes on, like a long drag", |ui| {
-        ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
-    });
+    row(
+        ui,
+        words,
+        "Save at least every",
+        "Projects save themselves right after a change. This counts while one goes on, like a long drag",
+        |ui| {
+            ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
+        },
+    );
     row(ui, words, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });
@@ -175,9 +181,15 @@ fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
         let all = [(360, "360p, fastest"), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "2160p, sharpest")];
         pick(ui, "preview", &mut s.preview_height, &all);
     });
-    row(ui, words, "Use the graphics card to read videos", "Faster. Switch it off when the picture flickers or shows wrong colours", |ui| {
-        ui.checkbox(&mut s.hwaccel, "");
-    });
+    row(
+        ui,
+        words,
+        "Use the graphics card to read videos",
+        "Faster. Switch it off when the picture flickers or shows wrong colours",
+        |ui| {
+            ui.checkbox(&mut s.hwaccel, "");
+        },
+    );
 }
 
 fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {

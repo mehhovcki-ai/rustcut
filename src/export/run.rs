@@ -35,7 +35,7 @@ fn put(part: &Path, path: &Path) -> Result<PathBuf, String> {
     let Err(e) = std::fs::rename(part, path) else { return Ok(path.into()) };
     let (stem, ext) = (path.file_stem().unwrap_or_default().to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
     let free = (2..100).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists());
-    free.filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {e}", path.display()))
+    free.filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {}", path.display(), plain(&e)))
 }
 
 fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress, part: &Path, sound: &Path) -> Result<(), String> {
@@ -70,7 +70,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     }
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);
-    let file_error = |e: std::io::Error| format!("could not write to {}: {e}", part.parent().unwrap_or(part).display());
+    let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
     std::fs::File::create(part).map_err(file_error)?; // find out now, not after an hour of work
 
     let has_sound =
@@ -145,8 +145,11 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             c.args(["-c:a", "pcm_s16le"]);
         }
     }
-    let mut child =
-        c.arg(input(part)).stderr(Stdio::piped()).spawn().map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
+    let mut child = c
+        .arg(input(part))
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
     let mut err = child.stderr.take().unwrap();
     let errors = std::thread::spawn(move || {
         let mut s = vec![];

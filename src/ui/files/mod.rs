@@ -1,8 +1,8 @@
 mod drafts;
 mod saver;
-mod title;
 #[cfg(test)]
 mod tests;
+mod title;
 
 pub use title::title;
 
@@ -522,7 +522,8 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
             for (i, l) in ed.files.lost.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let p = &l.work.project;
-                    let name = l.work.path.as_ref().and_then(|p| p.file_stem()).map_or("Project without a name".into(), |s| s.to_string_lossy());
+                    let name =
+                        l.work.path.as_ref().and_then(|p| p.file_stem()).map_or("Project without a name".into(), |s| s.to_string_lossy());
                     ui.vertical(|ui| {
                         ui.label(name);
                         ui.label(RichText::new(format!("{} long, {}", clock(p.fps.secs(p.duration())), ago(l.age))).color(theme::DIM));

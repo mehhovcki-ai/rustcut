@@ -7,7 +7,14 @@ pub fn explain(ffmpeg: &str) -> String {
         (&["Permission denied", "Read-only file system", "Access is denied"], "This folder can not be written to. Choose another one."),
         (&["File too large"], "The disk does not take files this big. FAT32 sticks stop at 4 GB."),
         (
-            &["Cannot load", "No capable devices", "Unknown encoder", "Error while opening encoder", "Could not open encoder", "OpenEncodeSession"],
+            &[
+                "Cannot load",
+                "No capable devices",
+                "Unknown encoder",
+                "Error while opening encoder",
+                "Could not open encoder",
+                "OpenEncodeSession",
+            ],
             "This encoder does not work with these settings. Choose the processor as encoder, or a smaller picture.",
         ),
         (&["Invalid data"], "One of the files in the project is damaged."),

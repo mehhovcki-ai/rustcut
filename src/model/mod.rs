@@ -1,5 +1,7 @@
+mod animation;
 mod arrange;
 mod clip;
+mod ease;
 mod edit;
 mod file;
 mod keyframe;
@@ -14,7 +16,9 @@ mod time;
 mod track;
 mod transition;
 
+pub use animation::*;
 pub use clip::*;
+pub use ease::*;
 pub use file::*;
 pub use keyframe::*;
 pub use marker::*;

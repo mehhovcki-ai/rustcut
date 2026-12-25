@@ -25,55 +25,110 @@ impl Project {
         all().filter(|c| ids.contains(&c.id) || c.group.is_some_and(|g| groups.contains(&g))).map(|c| c.id).collect()
     }
 
-    /// Move clips by time and by track. When something is in the way they land on the
-    /// closest free spot. Moving past the last track makes a new one.
-    pub fn move_clips(&mut self, ids: &BTreeSet<Id>, dt: i64, dtrack: i32) {
+    /// Move clips by time, and those of one kind by `dtrack` tracks: sound that is grouped to a picture stays
+    /// on its track when the picture goes up. When something is in the way they land on the closest free spot.
+    /// Moving past the last track makes a new one.
+    pub fn move_clips(&mut self, ids: &BTreeSet<Id>, mut dt: i64, kind: TrackKind, dtrack: i32) {
+        let main = self.of_kind(TrackKind::Video).first().copied();
+        let hosts: Vec<(i64, i64)> =
+            main.map_or(vec![], |t| self.tracks[t].clips.iter().filter(|c| ids.contains(&c.id)).map(|c| (c.start, c.end())).collect());
         let mut moving = vec![];
         for (t, track) in self.tracks.iter_mut().enumerate().filter(|(_, t)| !t.lock) {
             let (out, stay) = std::mem::take(&mut track.clips).into_iter().partition(|c| ids.contains(&c.id));
             track.clips = stay;
             moving.extend(Vec::into_iter(out).map(|c: Clip| (t, c)));
         }
-        if moving.is_empty() {
-            return;
-        }
-        let from: Vec<TrackKind> = moving.iter().map(|(t, _)| self.tracks[*t].kind).collect();
-        for ((t, _), kind) in moving.iter_mut().zip(from) {
-            let row = self.of_kind(kind).iter().position(|x| x == t).unwrap_or(0) as i32;
-            let row = (row + dtrack).max(0) as usize;
-            while self.of_kind(kind).len() <= row {
+        // they move as one block, or clips from two tracks could end up on top of each other
+        let old = self.of_kind(kind);
+        let row = |t: usize| old.iter().position(|&x| x == t).map(|r| r as i32);
+        let used: BTreeSet<i32> = moving.iter().filter_map(|(t, _)| row(*t)).collect();
+        if let (Some(low), Some(high)) = (used.first(), used.last()) {
+            let d = dtrack.max(-low);
+            while (self.of_kind(kind).len() as i32) <= high + d {
                 self.add_track(kind);
             }
-            let to = self.of_kind(kind)[row];
-            if !self.tracks[to].lock {
-                *t = to;
+            let new = self.of_kind(kind);
+            if !used.iter().any(|r| self.tracks[new[(r + d) as usize]].lock) {
+                for (t, _) in &mut moving {
+                    if let Some(r) = row(*t) {
+                        *t = new[(r + d) as usize];
+                    }
+                }
             }
         }
 
-        let main = self.of_kind(TrackKind::Video).first().copied();
-        if self.magnetic && moving.iter().all(|(t, _)| Some(*t) == main) {
-            // others are keyed by their middle, so a clip slots in once it passes half of a neighbour
+        let (slot, mut moving): (Vec<_>, Vec<_>) = moving.into_iter().partition(|(t, _)| self.magnetic && Some(*t) == main);
+        if let Some((_, first)) = slot.first() {
+            let (id, was) = (first.id, first.start);
+            // ordered by their middles, so a clip slots in once most of it is past a neighbour
             let track = &mut self.tracks[main.unwrap()];
             let mut all: Vec<(i64, Clip)> = track.clips.drain(..).map(|c| (c.start + c.len / 2, c)).collect();
-            all.extend(moving.into_iter().map(|(_, c)| (c.start + dt, c)));
+            all.extend(slot.into_iter().map(|(_, c)| (c.start + c.len / 2 + dt, c)));
             all.sort_by_key(|(k, _)| *k);
             track.clips = all.into_iter().map(|(_, c)| c).collect();
             self.pack_main();
-            return;
-        }
-
-        // ponytail: tries every clip edge, fine until thousands of clips move at once
-        let first = moving.iter().map(|(_, c)| c.start).min().unwrap();
-        let fits = |d: i64| first + d >= 0 && moving.iter().all(|(t, c)| self.tracks[*t].free(c.start + d, c.end() + d));
-        let mut tries = vec![dt, -first];
-        for (t, c) in &moving {
-            for o in &self.tracks[*t].clips {
-                tries.push(o.end() - c.start);
-                tries.push(o.start - c.end());
+            // the rest of the block goes as far as the main clip really went
+            dt = self.clip(id).map_or(0, |c| c.start - was);
+            if self.linked {
+                // what sits on a main clip is moved by follow_main, when all main clips are in place
+                let (stay, free) = moving.into_iter().partition(|(_, c)| hosts.iter().any(|h| (h.0..h.1).contains(&c.start)));
+                moving = free;
+                for (t, c) in Vec::into_iter(stay) {
+                    self.tracks[t].clips.push(c);
+                    self.tracks[t].sort();
+                }
             }
         }
-        tries.sort_by_key(|d| (d - dt).abs());
-        let d = tries.into_iter().find(|&d| fits(d)).unwrap_or(0);
+        let cross = !self.magnetic && self.cross(&mut moving, dt);
+        self.settle_down(moving, if cross { 0 } else { dt });
+    }
+
+    /// Lifted clips that lie over a neighbour by less than half turn the overlap into a dissolve: the clip on the
+    /// left ends where the right one starts, and plays on under the transition. False when that is not possible.
+    fn cross(&mut self, moving: &mut [(usize, Clip)], dt: i64) -> bool {
+        let mut todo = vec![];
+        for (t, c) in moving.iter() {
+            let (start, end) = (c.start + dt, c.end() + dt);
+            for o in self.tracks[*t].clips.iter().filter(|o| o.start < end && o.end() > start) {
+                let over = if o.start < start { o.end() - start } else { end - o.start };
+                let inside = o.start >= start && o.end() <= end || o.start <= start && o.end() >= end;
+                if start < 0 || inside || over * 2 >= o.len.min(c.len) {
+                    return false;
+                }
+                todo.push((c.id, o.id, o.start < start, over));
+            }
+        }
+        if todo.is_empty() {
+            return false;
+        }
+        moving.iter_mut().for_each(|(_, c)| c.start += dt);
+        let fps = self.fps;
+        for (id, other, left, over) in todo {
+            let c = &mut moving.iter_mut().find(|(_, c)| c.id == id).unwrap().1;
+            let Some(o) = self.clip_mut(other) else { continue };
+            let (a, b) = if left { (o, c) } else { (c, o) };
+            a.set_tail(b.start - a.start, fps);
+            b.trans = Some(Trans { kind: TransKind::Dissolve, len: over });
+        }
+        true
+    }
+
+    /// put lifted clips back `dt` later, or on the closest spot where all of them fit
+    fn settle_down(&mut self, moving: Vec<(usize, Clip)>, dt: i64) {
+        let Some(first) = moving.iter().map(|(_, c)| c.start).min() else { return };
+        let fits = |d: i64| first + d >= 0 && moving.iter().all(|(t, c)| self.tracks[*t].free(c.start + d, c.end() + d));
+        // ponytail: tries every clip edge, fine until thousands of clips move at once
+        let d = if fits(dt) {
+            dt
+        } else {
+            let mut tries = vec![-first];
+            for (t, c) in &moving {
+                tries.extend(self.tracks[*t].clips.iter().flat_map(|o| [o.end() - c.start, o.start - c.end()]));
+            }
+            tries.sort_by_key(|d| (d - dt).abs());
+            tries.dedup();
+            tries.into_iter().find(|&d| fits(d)).unwrap_or(0)
+        };
         for (t, mut c) in moving {
             c.start += d;
             self.tracks[t].clips.push(c);
@@ -97,7 +152,7 @@ impl Project {
     /// push everything after `clip.start` to the right and drop the clip in
     pub fn insert(&mut self, t: usize, clip: Clip) {
         if let Some(i) = self.tracks[t].at(clip.start) {
-            self.split(self.tracks[t].clips[i].id, clip.start);
+            self.cut(self.tracks[t].clips[i].id, clip.start);
         }
         let track = &mut self.tracks[t];
         track.clips.iter_mut().filter(|c| c.start >= clip.start).for_each(|c| c.start += clip.len);
@@ -109,7 +164,7 @@ impl Project {
     pub fn overwrite(&mut self, t: usize, clip: Clip) {
         for at in [clip.start, clip.end()] {
             if let Some(i) = self.tracks[t].at(at) {
-                self.split(self.tracks[t].clips[i].id, at);
+                self.cut(self.tracks[t].clips[i].id, at);
             }
         }
         let track = &mut self.tracks[t];
@@ -122,6 +177,20 @@ impl Project {
     pub fn place(&mut self, kind: TrackKind, clip: Clip) {
         let free = self.of_kind(kind).into_iter().find(|&t| !self.tracks[t].lock && self.tracks[t].free(clip.start, clip.end()));
         let t = free.unwrap_or_else(|| self.add_track(kind));
+        self.tracks[t].clips.push(clip);
+        self.tracks[t].sort();
+    }
+
+    /// Drop the clip on the first track over the main one that has room there. Text belongs on top of the picture.
+    pub fn place_above(&mut self, clip: Clip) {
+        let video = self.of_kind(TrackKind::Video);
+        let above = video.iter().copied().skip(1).find(|&t| !self.tracks[t].lock && self.tracks[t].free(clip.start, clip.end()));
+        let t = above.unwrap_or_else(|| {
+            if video.is_empty() {
+                self.add_track(TrackKind::Video);
+            }
+            self.add_track(TrackKind::Video)
+        });
         self.tracks[t].clips.push(clip);
         self.tracks[t].sort();
     }
@@ -154,23 +223,31 @@ impl Project {
             for c in &track.clips {
                 let Some((was_t, i)) = before.find(c.id) else { continue };
                 let was = &before.tracks[was_t].clips[i];
-                if was_t != t || was.start != c.start {
-                    continue;
+                let own = c.cut_since(was, self.fps);
+                if was_t != t || (c.start != was.start && c.start != was.start + own) {
+                    continue; // moved by hand
                 }
-                let Some(host) = old.iter().find(|h| h.start <= c.start && c.start < h.end()) else { continue };
+                let Some(host) = old.iter().find(|h| h.start <= was.start && was.start < h.end()) else { continue };
                 let Some(now) = self.tracks[main].clips.iter().find(|n| n.id == host.id) else { continue };
-                if now.start != host.start {
-                    moves.push((now.start - host.start, c.id));
+                // stay on the same moment of the picture, also when the front of the main clip was cut off
+                let to = was.start + own + now.start - host.start - now.cut_since(host, self.fps);
+                let to = to.max(now.start.min(was.start + own));
+                if to != c.start {
+                    moves.push((to - c.start, c.id));
                 }
             }
         }
-        // to the right: last one first, to the left: first one first, so they do not block each other
-        moves.sort_by_key(|&(d, id)| {
-            let start = self.clip(id).unwrap().start;
-            if d > 0 { (0, -start) } else { (1, start) }
-        });
+        // lift all of them first, so two clips can trade places
+        let mut lifted: Vec<(usize, Clip)> = vec![];
         for (d, id) in moves {
-            self.move_clips(&BTreeSet::from([id]), d, 0);
+            let (t, i) = self.find(id).unwrap();
+            let mut c = self.tracks[t].clips.remove(i);
+            c.start += d;
+            lifted.push((t, c));
+        }
+        lifted.sort_by_key(|(_, c)| c.start);
+        for one in lifted {
+            self.settle_down(vec![one], 0);
         }
     }
 }
