@@ -242,7 +242,9 @@ pub fn window(ctx: &Context, title: &str, id: &str, open: &mut bool, width: f32,
             });
         });
         ui.add_space(4.0);
-        add(ui);
+        // on a small screen with large texts it scrolls, the title and the cross stay
+        let room = (ctx.content_rect().height() - 80.0).max(120.0);
+        egui::ScrollArea::vertical().id_salt(id).max_height(room).show(ui, add);
     });
 }
 
