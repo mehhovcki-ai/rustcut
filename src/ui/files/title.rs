@@ -1,5 +1,5 @@
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align2, Key, RichText, TextEdit, Ui, vec2};
+use eframe::egui::{self, Align2, Key, TextEdit, Ui, vec2};
 
 /// The project's name in the middle of the top bar, a click renames it, and whether it is saved.
 pub fn title(ed: &mut Editor, ui: &mut Ui) {
@@ -31,21 +31,20 @@ pub fn title(ed: &mut Editor, ui: &mut Ui) {
     }
     let r = ui.interact(rect, ui.scope_id().with("project name"), egui::Sense::click());
     let mut job = egui::text::LayoutJob::default();
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let format = |color| egui::TextFormat { font_id: font.clone(), color, ..Default::default() };
-    job.append(name.as_deref().unwrap_or("Untitled"), 0.0, format(theme::TEXT));
-    job.append(state, 10.0, format(color));
+    let format = |font_id, color| egui::TextFormat { font_id, color, ..Default::default() };
+    job.append(name.as_deref().unwrap_or("Untitled"), 0.0, format(theme::strong(theme::BODY.size), theme::TEXT));
+    job.append(state, 10.0, format(theme::BODY, color));
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
     let text = ui.painter().layout_job(job);
     if r.hovered() {
-        ui.painter().rect_filled(rect, 3.0, theme::RAISED);
+        ui.painter().rect_filled(rect.shrink2(vec2(0.0, 4.0)), theme::ROUND, theme::RAISED);
     }
     let at = Align2::CENTER_CENTER.align_size_within_rect(text.size(), rect).min;
     ui.painter().galley(at, text, theme::TEXT);
     let r = r.on_hover_cursor(egui::CursorIcon::Text).on_hover_ui(|ui| {
         ui.label(if name.is_some() { "Click to rename" } else { "Click to name this project" });
         if !hint.is_empty() {
-            ui.label(RichText::new(hint).color(theme::DIM));
+            ui.weak(hint);
         }
     });
     if r.clicked() {

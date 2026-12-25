@@ -10,6 +10,7 @@ cosmic-text = "0.19"
 cpal = "0.18"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "x11", "clipboard"] }
 egui = { version = "0.38", features = ["serde"] }
+egui-phosphor = { version = "0.15", default-features = false, features = ["subset"] }
 egui_tiles = "0.19"
 epaint_default_fonts = "0.38"
 memmap2 = "0.9"

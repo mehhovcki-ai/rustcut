@@ -1,7 +1,8 @@
 use super::{Sel, param_row};
 use crate::model::*;
-use crate::ui::{Editor, theme};
-use eframe::egui::{self, RichText, Ui, UiBuilder};
+use crate::ui::Editor;
+use crate::ui::widgets::{dropdown, icons};
+use eframe::egui::{self, Ui, UiBuilder};
 use param_row::{Num, Row};
 
 /// How the clip takes over from the one before it. Shown once it has a transition, they are added on the left.
@@ -18,7 +19,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let area = row.wide();
     let mut pick = None;
     row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-        egui::ComboBox::from_id_salt("kind").width(area.width()).height(320.0).truncate().selected_text(shown).show_ui(ui, |ui| {
+        dropdown("kind", area.width(), shown).show_ui(ui, |ui| {
             let kinds = TransKind::ALL.iter().map(|k| Some(k.0)).take(if sound { 1 } else { TransKind::ALL.len() });
             for k in [None].into_iter().chain(kinds) {
                 if ui.selectable_label(k == trans && !mixed, k.map_or("None", name)).clicked() {
@@ -27,7 +28,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             }
         })
     });
-    if row.icon(remove_area(&row), "Remove the transition", param_row::cross).clicked() {
+    if row.icon(remove_area(&row), "Remove the transition", param_row::sign(icons::X)).clicked() {
         pick = Some(None);
     }
     if let Some(k) = pick.filter(|k| *k != trans || mixed) {
@@ -48,7 +49,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         });
     }
     if !sound && !sel.clips().any(touches) {
-        ui.label(RichText::new("No clip ends where this one starts, so it comes in over the tracks below.").size(11.5).color(theme::DIM));
+        ui.weak("No clip ends where this one starts, so it comes in over the tracks below.");
     }
 }
 

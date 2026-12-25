@@ -111,7 +111,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
             match body {
                 // a field that is being typed in must not carry over to the next selection
                 Some((name, show)) => drop(ui.push_id((name, sel.ids.first()), |ui| show(ed, ui, &sel))),
-                None => drop(ui.label(egui::RichText::new("This track is locked. Unlock it to change the clip.").color(theme::DIM))),
+                None => drop(ui.weak("This track is locked. Unlock it to change the clip.")),
             }
         }
         ui.add_space(12.0);
@@ -131,36 +131,12 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         }
         _ => (format!("{} clips", clips.len()), String::new()),
     };
-    let (mut rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+    let (mut rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover());
     if !sel.ids.is_empty() {
-        let button = rect.with_min_x(rect.right() - 24.0);
+        let button = rect.with_min_x(rect.right() - 26.0);
         rect.max.x = button.left() - 6.0;
         attributes::menu(ed, ui, button, sel);
     }
-    let font = egui::FontId::proportional(12.0);
-    let right = ui.painter().text(rect.right_center(), egui::Align2::RIGHT_CENTER, more, font, theme::DIM);
-    elide(ui.painter(), rect.left_center(), right.left() - rect.left() - 8.0, &name, 14.0, theme::TEXT);
-}
-
-/// Rows that are not needed every day, folded away until someone wants them.
-pub fn more(ui: &mut egui::Ui, tab: &str, rows: impl FnOnce(&mut egui::Ui)) {
-    let id = egui::Id::unique(("inspector more", tab));
-    let mut open = ui.data(|d| d.get_temp(id).unwrap_or(false));
-    ui.add_space(4.0);
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, "More"));
-    if r.clicked() {
-        open = !open;
-        ui.data_mut(|d| d.insert_temp(id, open));
-    }
-    let color = if r.hovered() { theme::TEXT } else { theme::DIM };
-    let paint = ui.painter();
-    paint.hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, theme::LINE));
-    paint.text(rect.left_center() + vec2(14.0, 0.0), egui::Align2::LEFT_CENTER, "More", egui::FontId::proportional(12.0), color);
-    let c = rect.left_center() + vec2(5.0, 0.0);
-    let tip = if open { [vec2(-4.0, -2.0), vec2(0.0, 2.0), vec2(4.0, -2.0)] } else { [vec2(-2.0, -4.0), vec2(2.0, 0.0), vec2(-2.0, 4.0)] };
-    paint.line(tip.map(|d| c + d).to_vec(), egui::Stroke::new(1.3, color));
-    if open {
-        ui.push_id("more", rows);
-    }
+    let right = ui.painter().text(rect.right_center(), egui::Align2::RIGHT_CENTER, more, theme::BODY, theme::DIM);
+    elide(ui.painter(), rect.left_center(), right.left() - rect.left() - 8.0, &name, theme::strong(theme::TITLE), theme::TEXT);
 }

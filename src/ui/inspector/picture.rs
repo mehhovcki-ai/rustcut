@@ -1,6 +1,7 @@
-use super::{Sel, more, param_row, transition};
+use super::{Sel, param_row, transition};
 use crate::model::*;
 use crate::ui::Editor;
+use crate::ui::widgets::fold;
 use eframe::egui::Ui;
 use param_row::Row;
 
@@ -22,14 +23,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         row(ed, ui, p);
     }
     let ((h, h_mixed), (v, v_mixed)) = (sel.same(|c| c.flip_h), sel.same(|c| c.flip_v));
-    let mut flip = Row::new(ui, "Flip");
-    match flip.choice(flip.all(), &[("Horizontal", h && !h_mixed), ("Vertical", v && !v_mixed)]) {
+    let flip = Row::new(ui, "Flip");
+    match flip.choice(flip.all(), &[("Horizontal", "", h && !h_mixed), ("Vertical", "", v && !v_mixed)]) {
         Some(0) => sel.change(ed, |c| c.flip_h = !h),
         Some(_) => sel.change(ed, |c| c.flip_v = !v),
         None => {}
     }
     transition::show(ed, ui, &sel);
-    more(ui, "Video", |ui| {
+    fold(ui, "More", "Video", |ui| {
         for p in Param::PICTURE.into_iter().filter(|p| !DAILY.contains(p)) {
             row(ed, ui, p);
         }

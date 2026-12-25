@@ -1,18 +1,13 @@
 use super::View;
 use super::drag::{level, remove_key};
 use crate::model::*;
-use crate::ui::{Action, Ask, Editor, keys};
+use crate::ui::widgets::item;
+use crate::ui::{Action, Ask, Editor};
 use eframe::egui;
 
 /// right click on a clip, or on the empty timeline
 pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.set_min_width(230.0);
-    let item = |ed: &mut Editor, ui: &mut egui::Ui, a: Action, on: bool| {
-        let b = egui::Button::new(a.info().0).shortcut_text(keys::bound(&ed.settings.keys, a).to_string());
-        if ui.add_enabled(on, b).clicked() {
-            ed.act(a);
-        }
-    };
     let pasteable = !ed.clipboard.is_empty();
     let found = v.menu.and_then(|id| ed.p.find(id));
     let Some((t, i)) = found else {

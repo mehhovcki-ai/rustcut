@@ -8,6 +8,7 @@ mod inspector_animation;
 mod keyframes;
 mod keys;
 mod library;
+mod mark;
 mod mixer;
 mod preview;
 mod settings;

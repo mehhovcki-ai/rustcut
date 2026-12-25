@@ -1,9 +1,10 @@
 use crate::media::HWACCEL;
 use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
+use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, preview, settings, theme};
-use eframe::egui::{self, Align2, RichText, vec2};
+use crate::ui::{Action, Drop, Editor, export, files, keys, mark, preview, settings, theme};
+use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,6 +30,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("rustcut")
+            .with_icon(mark::window_icon())
             .with_inner_size([1440.0, 860.0])
             .with_min_inner_size([900.0, 560.0]),
         renderer: eframe::Renderer::Wgpu,
@@ -42,7 +44,6 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
         ed.renderer.pool.keep = 512 << 20;
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
-        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false); // Ctrl+Plus zooms the timeline
         cc.egui_ctx.set_zoom_factor(ed.settings.ui_scale.clamp(0.5, 3.0));
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));
@@ -76,7 +77,9 @@ impl eframe::App for App {
         if ed.fullscreen {
             egui::CentralPanel::no_frame().show(ui, |ui| preview::show(ed, &mut self.screen, ui));
         } else {
-            egui::Panel::top("bar").show(ui, |ui| bar(ed, &mut self.space, ui));
+            egui::Panel::top("bar").show_separator_line(false).show(ui, |ui| bar(ed, &mut self.space, ui));
+            ui.painter().rect_filled(ui.available_rect_before_wrap(), 0.0, theme::BACK);
+            ui.add_space(3.0);
             self.space.show(ed, &mut self.screen, ui);
         }
         files::show(ed, &ctx);
@@ -89,6 +92,7 @@ impl eframe::App for App {
                 &ctx,
                 |ui| {
                     egui::Frame::popup(ui.style())
+                        .inner_margin(egui::Margin::symmetric(12, 7))
                         .show(ui, |ui| ui.label(RichText::new(text).color(if *bad { theme::BAD } else { theme::TEXT })));
                 },
             );
@@ -106,55 +110,52 @@ impl eframe::App for App {
 
 fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    ui.add_space(3.0);
     ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
-        let mut run = None;
-        let item = |ed: &Editor, ui: &mut egui::Ui, a: Action, on: bool, run: &mut Option<Action>| {
-            let (name, _) = a.info();
-            if ui.add_enabled(on, egui::Button::new(name).shortcut_text(keys::pretty(keys::bound(&ed.settings.keys, a)))).clicked() {
-                *run = Some(a);
-                ui.close();
-            }
-        };
-        ui.menu_button("File", |ui| {
-            for a in [Action::New, Action::Open, Action::Save, Action::SaveAs, Action::Import, Action::Export, Action::Settings] {
-                item(ed, ui, a, true, &mut run);
-            }
-            ui.menu_button("Recent projects", |ui| {
-                for p in ed.settings.recent.clone() {
-                    if ui.button(p.file_stem().unwrap_or_default().to_string_lossy()).on_hover_text(p.display().to_string()).clicked() {
-                        ed.open(&p);
-                        ui.close();
+        ui.set_min_height(38.0);
+        mark::show(ui);
+        ui.scope(|ui| {
+            ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = theme::BAR;
+            ui.menu_button("File", |ui| {
+                ui.set_min_width(220.0);
+                for a in [Action::New, Action::Open, Action::Save, Action::SaveAs, Action::Import, Action::Export, Action::Settings] {
+                    item(ed, ui, a, true);
+                }
+                ui.menu_button("Recent projects", |ui| {
+                    for p in ed.settings.recent.clone() {
+                        if ui.button(p.file_stem().unwrap_or_default().to_string_lossy()).on_hover_text(p.display().to_string()).clicked() {
+                            ed.open(&p);
+                            ui.close();
+                        }
                     }
+                });
+                if ed.has_missing() && ui.button("Find missing files").clicked() {
+                    ed.find_missing();
+                }
+                ui.separator();
+                if ui.button("Quit").clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            if ed.has_missing() && ui.button("Find missing files").clicked() {
-                ed.find_missing();
-            }
-            ui.separator();
-            if ui.button("Quit").clicked() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            ui.menu_button("Edit", |ui| {
+                ui.set_min_width(220.0);
+                let (undo, redo) = (ed.can_undo(), ed.can_redo());
+                item(ed, ui, Action::Undo, undo);
+                item(ed, ui, Action::Redo, redo);
+                use Action::*;
+                for a in [Cut, Copy, Paste, Duplicate, SelectAll, Delete, RippleDelete, Split, Freeze, DetachAudio, Group, Ungroup, AddText]
+                {
+                    item(ed, ui, a, true);
+                }
+            });
+            ui.menu_button("View", |ui| space.menu(ui));
+            ui.add_space(20.0);
+            space.pages(ui);
         });
-        ui.menu_button("Edit", |ui| {
-            item(ed, ui, Action::Undo, ed.can_undo(), &mut run);
-            item(ed, ui, Action::Redo, ed.can_redo(), &mut run);
-            use Action::*;
-            for a in [Cut, Copy, Paste, Duplicate, SelectAll, Delete, RippleDelete, Split, Freeze, DetachAudio, Group, Ungroup, AddText] {
-                item(ed, ui, a, true, &mut run);
-            }
-        });
-        ui.menu_button("View", |ui| space.menu(ui));
-        ui.separator();
-        space.pages(ui);
-        if let Some(a) = run {
-            ed.act(a);
-        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let text = ed.export.progress().map_or("Export".into(), |p| format!("Exporting {:.0}%", (p * 100.0).floor()));
-            let b = files::accent(&text);
-            if ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), b).clicked() {
+            if ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), widgets::export(&text)).clicked() {
                 ed.act(Action::Export);
             }
             if ed.importing > 0 {
@@ -163,5 +164,4 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             files::title(ed, ui);
         });
     });
-    ui.add_space(2.0);
 }

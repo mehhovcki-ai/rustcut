@@ -335,10 +335,12 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let sel = ed.selected();
     let line = Stroke::new(1.5, theme::ACCENT);
     for s in seen.iter().filter(|s| sel.contains(&s.id)) {
-        painter.add(Shape::closed_line(s.quad.map(|q| v.show(q)).to_vec(), line));
+        for line in [theme::edge(line.width), line] {
+            painter.add(Shape::closed_line(s.quad.map(|q| v.show(q)).to_vec(), line));
+        }
     }
     if let Some(d) = drag {
-        let line = Stroke::new(1.0, theme::SNAP);
+        let line = Stroke::new(1.0, theme::KEY);
         if let Some(x) = d.snapped[0] {
             painter.vline(v.show(vec2(x, 0.0)).x, v.canvas.y_range(), line);
         }

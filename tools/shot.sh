@@ -6,9 +6,10 @@
 #   X"
 # Commands on stdin run once the window is up. Pictures land in shots/.
 # SIZE=1100x650 is the size of the window, SCALE=1.5 the size of the ui.
+# BUILT=1 skips the build.
 set -e
 name=$1 project=$2
-cargo build 2>&1 | grep -E '^error' -A9 && exit 1
+[ -n "$BUILT" ] || { cargo build 2>&1 | grep -E '^error' -A9 && exit 1; }
 # projects save themselves, so work on a copy
 tmp=$(mktemp -d /tmp/rustcut-shot.XXXX); trap 'rm -rf "$tmp"' EXIT
 if [ -n "$project" ]; then mkdir "$tmp/project"; cp "$project" "$tmp/project/"; project=$tmp/project/$(basename "$project"); fi

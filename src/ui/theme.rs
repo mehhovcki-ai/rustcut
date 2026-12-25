@@ -1,49 +1,196 @@
-use eframe::egui::{self, Color32, CornerRadius, Stroke};
+//! Every colour, text size and radius of the interface. `docs/UI.md` says what each is for.
+use crate::model::Param;
+use crate::ui::widgets::icons;
+use eframe::egui::{self, Color32, CornerRadius, FontData, FontFamily, FontId, Stroke, TextStyle, vec2};
 
-pub const BACK: Color32 = Color32::from_rgb(18, 19, 20);
-pub const PANEL: Color32 = Color32::from_rgb(28, 29, 31);
-pub const RAISED: Color32 = Color32::from_rgb(42, 44, 47);
-pub const LINE: Color32 = Color32::from_rgb(54, 56, 60);
-pub const TEXT: Color32 = Color32::from_rgb(222, 222, 218);
-pub const DIM: Color32 = Color32::from_rgb(152, 153, 150);
-/// playhead, selection and the export button, nothing else
-pub const ACCENT: Color32 = Color32::from_rgb(244, 121, 52);
-pub const SNAP: Color32 = Color32::from_rgb(255, 214, 92);
+// Greys without any tint: a tint around a picture changes how its colours are seen.
+/// around the picture, under the clips, inside fields
+pub const BACK: Color32 = Color32::from_gray(16);
+pub const PANEL: Color32 = Color32::from_gray(27);
+/// anything that can be clicked
+pub const RAISED: Color32 = Color32::from_gray(41);
+pub const LINE: Color32 = Color32::from_gray(50);
+/// under the mouse
+pub const HOVER: Color32 = Color32::from_gray(57);
+/// pressed, or switched on
+pub const ON: Color32 = Color32::from_gray(74);
+/// names and hints, not on `ON`
+pub const DIM: Color32 = Color32::from_gray(166);
+pub const TEXT: Color32 = Color32::from_gray(232);
+
+/// the playhead, what is selected, and the export button. Nothing else.
+pub const ACCENT: Color32 = Color32::from_rgb(255, 128, 56);
+/// keyframes, warnings, and where a drag snaps to
 pub const KEY: Color32 = Color32::from_rgb(255, 214, 92);
-pub const BAD: Color32 = Color32::from_rgb(232, 84, 72);
+pub const BAD: Color32 = Color32::from_rgb(240, 84, 92);
+/// under text, for a track that is muted
+pub const MUTED: Color32 = Color32::from_rgb(136, 28, 32);
 pub const GOOD: Color32 = Color32::from_rgb(110, 190, 110);
-pub const VIDEO_CLIP: Color32 = Color32::from_rgb(47, 84, 107);
-pub const AUDIO_CLIP: Color32 = Color32::from_rgb(45, 99, 74);
-pub const TEXT_CLIP: Color32 = Color32::from_rgb(125, 82, 42);
+
+/// the strip with the name on a clip, the rest of the clip is `body` of it
+pub const VIDEO_CLIP: Color32 = Color32::from_rgb(36, 72, 98);
+pub const AUDIO_CLIP: Color32 = Color32::from_rgb(30, 80, 58);
+pub const TEXT_CLIP: Color32 = Color32::from_rgb(96, 56, 92);
+
+/// marker colours to pick from, they are saved in the project
+pub const MARKERS: [[u8; 3]; 6] = [[255, 214, 92], [240, 84, 92], [110, 190, 110], [90, 160, 220], [180, 120, 210], [232, 232, 232]];
+
+/// one quiet colour per value for its curve, in the order of `Param::PICTURE` and `Param::SOUND`
+const CURVES: [Color32; 13] = [
+    Color32::from_rgb(208, 112, 104),
+    Color32::from_rgb(124, 176, 112),
+    Color32::from_rgb(110, 158, 208),
+    Color32::from_rgb(178, 138, 204),
+    Color32::from_rgb(208, 208, 200),
+    Color32::from_rgb(200, 146, 140),
+    Color32::from_rgb(156, 190, 146),
+    Color32::from_rgb(86, 170, 170),
+    Color32::from_rgb(140, 196, 196),
+    Color32::from_rgb(124, 132, 196),
+    Color32::from_rgb(164, 170, 214),
+    Color32::from_rgb(196, 170, 104),
+    Color32::from_rgb(196, 120, 164),
+];
+
+/// the only corner there is, for buttons, cards, clips and windows. Panels are square.
+pub const ROUND: f32 = 3.0;
+/// height of everything in a row of a panel
+pub const ROW: f32 = 24.0;
+/// height of buttons in toolbars and windows
+pub const BAR: f32 = 28.0;
+
+pub const SMALL: FontId = FontId::proportional(11.0);
+pub const BODY: FontId = FontId::proportional(13.0);
+pub const TITLE: f32 = 15.0;
+pub const BIG: f32 = 24.0;
+
+/// the second weight: titles and what a window is about
+pub fn strong(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("strong".into()))
+}
+
+pub fn curve(p: Param) -> Color32 {
+    let i = Param::PICTURE.into_iter().chain(Param::SOUND).position(|x| x == p);
+    CURVES[i.unwrap_or(0) % CURVES.len()]
+}
+
+/// a clip under its name
+pub const fn body(clip: Color32) -> Color32 {
+    Color32::from_rgb((clip.r() as u16 * 5 / 8) as u8, (clip.g() as u16 * 5 / 8) as u8, (clip.b() as u16 * 5 / 8) as u8)
+}
+
+/// A line that shows on any picture: orange alone is lost on skin, a dark edge brings it back.
+pub fn edge(width: f32) -> Stroke {
+    Stroke::new(width + 2.0, BACK.gamma_multiply(0.55))
+}
+
+fn fonts() -> egui::FontDefinitions {
+    let mut f = egui::FontDefinitions::default();
+    // the fonts of egui stay behind ours, for other scripts
+    let rest = f.families[&FontFamily::Proportional].clone();
+    let ours: [(&str, &[u8]); 2] =
+        [("text", include_bytes!("../../assets/FiraSans-Regular.ttf")), ("strong", include_bytes!("../../assets/FiraSans-Medium.ttf"))];
+    for (name, data) in ours {
+        f.font_data.insert(name.into(), FontData::from_static(data).into());
+        f.families.insert(FontFamily::Name(name.into()), std::iter::once(name.to_string()).chain(rest.clone()).collect());
+    }
+    // all its figures are equally wide, see tools/fonts.sh, so numbers need no other font
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        f.families.insert(family, f.families[&FontFamily::Name("text".into())].clone());
+    }
+    icons::add(&mut f);
+    f
+}
 
 pub fn apply(ctx: &egui::Context) {
+    ctx.set_fonts(fonts());
     ctx.set_theme(egui::Theme::Dark);
     ctx.options_mut(|o| o.zoom_with_keyboard = false); // those keys zoom the timeline
     ctx.global_style_mut(|s| {
+        let round = CornerRadius::same(ROUND as u8);
         let v = &mut s.visuals;
-        v.panel_fill = PANEL;
-        v.window_fill = PANEL;
-        v.extreme_bg_color = BACK;
-        v.faint_bg_color = RAISED;
-        v.override_text_color = Some(TEXT);
-        v.selection.bg_fill = ACCENT.gamma_multiply(0.45);
-        v.selection.stroke = Stroke::new(1.0, TEXT);
+        (v.panel_fill, v.window_fill, v.extreme_bg_color, v.faint_bg_color) = (PANEL, PANEL, BACK, RAISED);
+        (v.weak_text_color, v.warn_fg_color, v.error_fg_color, v.hyperlink_color) = (Some(DIM), KEY, BAD, TEXT);
+        (v.selection.bg_fill, v.selection.stroke) = (ON, Stroke::new(1.0, TEXT));
         v.window_stroke = Stroke::new(1.0, LINE);
-        v.window_corner_radius = CornerRadius::same(6);
-        v.window_shadow = egui::Shadow::NONE;
-        v.popup_shadow = egui::Shadow::NONE;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
-        for (w, fill) in
-            [(&mut v.widgets.inactive, RAISED), (&mut v.widgets.hovered, LINE), (&mut v.widgets.active, LINE), (&mut v.widgets.open, LINE)]
-        {
-            w.bg_fill = fill;
-            w.weak_bg_fill = fill;
-            w.bg_stroke = Stroke::NONE;
-            w.corner_radius = CornerRadius::same(3);
-            w.expansion = 0.0;
+        (v.window_corner_radius, v.menu_corner_radius) = (round, round);
+        (v.window_shadow, v.popup_shadow) = (egui::Shadow::NONE, egui::Shadow::NONE);
+        v.window_highlight_topmost = false;
+        v.indent_has_left_vline = false;
+        let w = &mut v.widgets;
+        w.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+        w.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
+        for (w, fill, ring) in [
+            (&mut w.inactive, RAISED, Stroke::NONE),
+            (&mut w.hovered, HOVER, Stroke::NONE),
+            (&mut w.active, ON, Stroke::new(1.0, DIM)), // also what the keyboard is on
+            (&mut w.open, HOVER, Stroke::NONE),
+        ] {
+            (w.bg_fill, w.weak_bg_fill, w.bg_stroke, w.fg_stroke) = (fill, fill, ring, Stroke::new(1.5, TEXT));
+            (w.corner_radius, w.expansion) = (round, 0.0);
         }
-        s.spacing.item_spacing = egui::vec2(6.0, 5.0);
-        s.spacing.button_padding = egui::vec2(8.0, 3.0);
+        // the box of a checkbox has to be found on a panel
+        (w.inactive.bg_fill, w.hovered.bg_fill) = (ON, ON);
+        s.text_styles = [
+            (TextStyle::Small, SMALL),
+            (TextStyle::Body, BODY),
+            (TextStyle::Button, BODY),
+            (TextStyle::Monospace, BODY),
+            (TextStyle::Heading, strong(TITLE)),
+        ]
+        .into();
+        s.spacing.item_spacing = vec2(6.0, 4.0);
+        s.spacing.button_padding = vec2(8.0, 3.0);
+        s.spacing.interact_size.y = ROW;
+        s.spacing.window_margin = egui::Margin::same(12);
+        s.spacing.menu_margin = egui::Margin::same(4);
+        s.spacing.menu_spacing = 2.0;
+        s.spacing.slider_rail_height = 3.0;
+        s.spacing.combo_height = 320.0;
+        s.spacing.tooltip_width = 320.0;
         s.interaction.selectable_labels = false;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn light(c: Color32) -> f32 {
+        let l = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * l(c.r()) + 0.7152 * l(c.g()) + 0.0722 * l(c.b())
+    }
+    /// contrast as WCAG counts it, 1 to 21
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (a, b) = (light(a) + 0.05, light(b) + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn everything_can_be_read() {
+        let clips = [VIDEO_CLIP, AUDIO_CLIP, TEXT_CLIP];
+        for on in [BACK, PANEL, RAISED, HOVER, ON, MUTED].into_iter().chain(clips).chain(clips.map(body)) {
+            assert!(contrast(TEXT, on) >= 7.0, "text on {on:?}: {}", contrast(TEXT, on));
+        }
+        for on in [BACK, PANEL, RAISED, HOVER] {
+            assert!(contrast(DIM, on) >= 4.5, "dim text on {on:?}: {}", contrast(DIM, on));
+        }
+        // dark words on the export button, a selected clip and a solo switch
+        for on in [ACCENT, KEY] {
+            assert!(contrast(BACK, on) >= 7.0, "on {on:?}: {}", contrast(BACK, on));
+        }
+        for text in [BAD, KEY, GOOD] {
+            assert!(contrast(text, PANEL) >= 4.5 && contrast(text, BACK) >= 4.5, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn greys_have_no_tint_and_go_up() {
+        let all = [BACK, PANEL, RAISED, LINE, HOVER, ON, DIM, TEXT];
+        assert!(all.iter().all(|c| c.r() == c.g() && c.g() == c.b()));
+        assert!(all.windows(2).all(|c| c[0].r() + 5 < c[1].r()));
+    }
 }

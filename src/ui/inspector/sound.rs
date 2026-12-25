@@ -1,6 +1,7 @@
-use super::{Sel, more, param_row, transition};
+use super::{Sel, param_row, transition};
 use crate::model::*;
 use crate::ui::Editor;
+use crate::ui::widgets::fold;
 use eframe::egui::Ui;
 use param_row::{Num, Row};
 
@@ -21,7 +22,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if let Some(sound) = sel.only(|t, _, _| t.kind == TrackKind::Audio) {
         transition::show(ed, ui, &sound);
     }
-    more(ui, "Audio", |ui| {
+    fold(ui, "More", "Audio", |ui| {
         level(ed, ui, &sel);
         param_row::show(ed, ui, &sel, "Pan", &[Param::Pan]);
     });

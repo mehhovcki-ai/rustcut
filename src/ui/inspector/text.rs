@@ -24,16 +24,16 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         style(ed, &sel, |s| s.color = c);
     }
     let ((bold, b_mixed), (italic, i_mixed)) = (look(&sel, |s| s.bold), look(&sel, |s| s.italic));
-    let mut row = Row::new(ui, "Style");
-    match row.choice(row.wide(), &[("Bold", bold && !b_mixed), ("Italic", italic && !i_mixed)]) {
+    let row = Row::new(ui, "Style");
+    match row.choice(row.wide(), &[("Bold", "", bold && !b_mixed), ("Italic", "", italic && !i_mixed)]) {
         Some(0) => style(ed, &sel, |s| s.bold = !bold),
         Some(_) => style(ed, &sel, |s| s.italic = !italic),
         None => {}
     }
     let (align, mixed) = look(&sel, |s| s.align.clamp(-1, 1));
-    let mut row = Row::new(ui, "Align");
+    let row = Row::new(ui, "Align");
     let on = |a: i8| a == align && !mixed;
-    if let Some(i) = row.choice(row.all(), &[("Left", on(-1)), ("Middle", on(0)), ("Right", on(1))]) {
+    if let Some(i) = row.choice(row.all(), &[("Left", "", on(-1)), ("Middle", "", on(0)), ("Right", "", on(1))]) {
         style(ed, &sel, |s| s.align = i as i8 - 1);
     }
 
@@ -89,7 +89,6 @@ fn words(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         .desired_width(f32::INFINITY)
         .desired_rows(3)
         .margin(egui::vec2(6.0, 4.0))
-        .font(egui::FontId::proportional(13.0))
         .hint_text(if mixed { "Different texts, typing replaces all" } else { "Text" })
         .show(ui);
     if out.response.changed() {
@@ -139,13 +138,13 @@ fn font(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         let low = word.to_lowercase();
         let hits: Vec<&String> = all.iter().filter(|f| f.to_lowercase().contains(&low)).collect();
         if hits.is_empty() {
-            ui.label(egui::RichText::new("No font with that name").color(theme::DIM));
+            ui.weak("No font with that name");
         }
-        egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show_rows(ui, 20.0, hits.len(), |ui, rows| {
+        egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show_rows(ui, theme::ROW, hits.len(), |ui, rows| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             for f in &hits[rows] {
                 let name = if f.is_empty() { DEFAULT } else { f.as_str() };
-                let line = egui::Button::selectable(**f == font && !mixed, name).min_size(egui::vec2(ui.available_width(), 20.0));
+                let line = egui::Button::selectable(**f == font && !mixed, name).min_size(egui::vec2(ui.available_width(), theme::ROW));
                 if ui.add(line).clicked() && (**f != font || mixed) {
                     style(ed, sel, |s| s.font = f.to_string());
                     ui.close();

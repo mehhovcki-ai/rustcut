@@ -3,8 +3,9 @@ use super::{Lanes, View};
 use crate::audio::{PEAK, Pcm};
 use crate::model::*;
 use crate::ui::thumbs::Strip;
+use crate::ui::widgets::{elide, icons};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Mesh, Painter, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Mesh, Painter, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::time::Duration;
 
 /// lanes and the clips that are on screen
@@ -47,19 +48,24 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
 #[allow(clippy::too_many_arguments)]
 fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: TrackKind, rect: Rect, gone: bool) {
     let fill = match c.kind {
-        _ if gone => theme::BAD.gamma_multiply(0.45),
+        _ if gone => theme::MUTED,
         Kind::Text(_) => theme::TEXT_CLIP,
         Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
         Kind::Media(_) => theme::VIDEO_CLIP,
     };
-    let round = if rect.width() > 8.0 { 2.0 } else { 0.0 };
-    paint.rect_filled(rect, round, fill);
     let selected = ed.sel.contains(&c.id);
+    let round = if rect.width() > 8.0 { theme::ROUND } else { 0.0 };
+    // the name stands on a strip of its own, the picture under it stays free
+    let name = rect.with_max_y((rect.top() + BAR).min(rect.bottom()));
+    let below = rect.with_min_y(name.bottom());
+    paint.rect_filled(rect, round, theme::body(fill));
+    let top = CornerRadius { sw: 0, se: 0, ..CornerRadius::from(round) };
+    paint.rect_filled(name, top, if selected { theme::ACCENT } else { fill });
     let seen = rect.intersect(l.rect);
     let media = ed.p.media_of(c).filter(|_| !gone);
 
     if rect.width() > 6.0 && rect.height() > BAR + 8.0 {
-        let mut body = Rect::from_min_max(pos2(rect.left(), rect.top() + BAR), rect.max);
+        let mut body = below;
         // while it is stretched every step has another speed, and each would be decoded
         let busy = matches!(v.drag.as_ref().map(|d| &d.grip), Some(Grip::Edge { stretch: true, ids, .. }) if ids.contains(&c.id));
         let sound = media.filter(|m| m.audio && !c.muted && !c.freeze && !busy);
@@ -102,40 +108,52 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
 
     // the clip before keeps playing under a transition
     if let Some(t) = c.trans {
-        let r = Rect::from_min_max(rect.min, pos2(l.x(c.start + t.len.min(c.len)), rect.bottom()));
-        paint.rect_filled(r, round, theme::BACK.gamma_multiply(0.55));
+        let r = below.with_max_x(l.x(c.start + t.len.min(c.len)));
+        paint.rect_filled(r, 0.0, theme::BACK.gamma_multiply(0.55));
         paint.line_segment([r.left_bottom(), r.right_top()], Stroke::new(1.0, theme::DIM));
         paint.vline(r.right(), r.y_range(), Stroke::new(1.0, theme::DIM));
         if r.width() > 50.0 {
             let name = TransKind::ALL.iter().find(|k| k.0 == t.kind).map_or("", |k| k.1);
             let at = r.left_bottom() + vec2(5.0, -3.0);
-            paint.with_clip_rect(r.intersect(l.rect)).text(at, Align2::LEFT_BOTTOM, name, FontId::proportional(10.0), theme::TEXT);
+            paint.with_clip_rect(r.intersect(l.rect)).text(at, Align2::LEFT_BOTTOM, name, theme::SMALL, theme::TEXT);
         }
     }
 
     let shade = theme::BACK.gamma_multiply(0.5);
     for (len, from, to) in [(c.fade_in, rect.left(), l.x(c.start + c.fade_in)), (c.fade_out, rect.right(), l.x(c.end() - c.fade_out))] {
         if len > 0 {
-            let (low, high) = (pos2(from, rect.bottom()), pos2(to, rect.top()));
-            paint.add(Shape::convex_polygon(vec![low, pos2(from, rect.top()), high], shade, Stroke::NONE));
+            let (low, high) = (pos2(from, below.bottom()), pos2(to, below.top()));
+            paint.add(Shape::convex_polygon(vec![low, pos2(from, below.top()), high], shade, Stroke::NONE));
             paint.line_segment([low, high], Stroke::new(1.0, theme::TEXT.gamma_multiply(0.6)));
         }
     }
 
     if seen.width() > 24.0 {
+        let ink = if selected { theme::BACK } else { theme::TEXT };
         let handles = fade_handles(c, l);
-        let text = label(ed, c, gone);
-        let left = if handles.is_some() && rect.left() > l.rect.left() - 16.0 { rect.left() + 20.0 } else { seen.left() + 4.0 };
-        let font = FontId::proportional(11.0);
         let shown = handles.filter(|_| selected || v.hover == Some(c.id));
-        let right = shown.map_or(seen.right() - 3.0, |x| seen.right().min(x[1] - 5.0));
-        let inside = Rect::from_min_max(pos2(seen.left(), rect.top()), pos2(right, rect.top() + BAR + 1.0));
-        paint.with_clip_rect(inside.intersect(l.rect)).text(pos2(left, rect.top() + 1.0), Align2::LEFT_TOP, text, font, theme::TEXT);
-        if let Some(xs) = shown {
-            for x in xs {
-                let r = Rect::from_center_size(pos2(x, rect.top() + 7.0), vec2(8.0, 8.0));
-                paint.rect(r, 2.0, theme::TEXT, Stroke::new(1.0, theme::BACK), StrokeKind::Outside);
-            }
+        // the kind of clip has its place where the handle of the fade comes up
+        let room = handles.is_some() && rect.left() > l.rect.left() - 16.0;
+        if room && shown.is_none() {
+            let icon = match (&c.kind, kind) {
+                _ if gone => icons::PROHIBIT,
+                (Kind::Text(_), _) => icons::TEXT_T,
+                (_, TrackKind::Audio) => icons::WAVEFORM,
+                _ if media.is_some_and(|m| m.still) => icons::IMAGE,
+                _ => icons::FILM_STRIP,
+            };
+            icons::paint(paint, pos2(rect.left() + 11.0, name.center().y), icon, 12.0, ink, false);
+        }
+        let mut left = if room { rect.left() + 21.0 } else { seen.left() + 5.0 };
+        let mut right = shown.map_or(seen.right() - 4.0, |x| seen.right().min(x[1] - 8.0));
+        // the handle of a long fade stands in the middle, the name goes to where there is room
+        if let Some([x, _]) = shown.filter(|x| x[0] > left - 6.0) {
+            if x - 8.0 - left > 90.0 { right = right.min(x - 8.0) } else { left = x + 9.0 }
+        }
+        elide(paint, pos2(left, name.center().y), right - left, &label(ed, c, gone), theme::SMALL, ink);
+        for x in shown.into_iter().flatten() {
+            let r = Rect::from_center_size(pos2(x, name.center().y), vec2(8.0, 8.0));
+            paint.rect(r, 1.0, theme::TEXT, Stroke::new(1.0, theme::BACK), StrokeKind::Outside);
         }
     }
 
@@ -145,7 +163,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let d = [vec2(0.0, -4.0), vec2(4.0, 0.0), vec2(0.0, 4.0), vec2(-4.0, 0.0)].map(|d| at + d);
             paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));
         }
-        paint.rect_stroke(rect, round, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+        paint.rect_stroke(rect, round, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
     } else if rect.width() > 3.0 {
         paint.rect_stroke(rect, round, Stroke::new(1.0, theme::BACK), StrokeKind::Inside);
     }

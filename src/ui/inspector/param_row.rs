@@ -1,15 +1,14 @@
 use super::Sel;
 use crate::model::*;
-use crate::ui::widgets::{elide, math};
+use crate::ui::widgets::{self, elide, icons, math};
 use crate::ui::{Editor, inspector_animation, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Color32, Painter, Rect, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
-const HEIGHT: f32 = 22.0;
 const GAP: f32 = 5.0;
 
 /// widths of name, number and keyframe buttons, the slider gets the rest
 fn columns(wide: f32) -> (f32, f32, f32) {
-    if wide < 260.0 { (62.0, 48.0, 44.0) } else { (72.0, 54.0, 56.0) }
+    if wide < 260.0 { (60.0, 50.0, 52.0) } else { (80.0, 58.0, 60.0) }
 }
 
 /// One line of the inspector. The columns are the same everywhere, so all sections line up.
@@ -38,18 +37,12 @@ pub struct Num {
 impl Row {
     pub fn new(ui: &mut Ui, name: &str) -> Row {
         // narrower than this the slider would get a negative width, cut the row off instead
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(200.0), HEIGHT), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(200.0), theme::ROW), Sense::hover());
         let mut ui = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(name));
-        ui.spacing_mut().interact_size = vec2(20.0, HEIGHT - 2.0);
-        ui.spacing_mut().button_padding = vec2(4.0, 1.0);
-        ui.spacing_mut().slider_rail_height = 3.0;
-        ui.spacing_mut().icon_width = 10.0;
-        ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.0, theme::DIM);
-        for font in [egui::TextStyle::Body, egui::TextStyle::Button] {
-            ui.style_mut().text_styles.insert(font, FontId::proportional(12.0));
-        }
+        ui.spacing_mut().interact_size.x = 20.0;
+        ui.spacing_mut().button_padding.x = 5.0;
         let (label, value, keys) = columns(rect.width());
-        let part = |from: f32, to: f32| Rect::from_min_max(pos2(from, rect.top() + 1.0), pos2(to, rect.bottom() - 1.0));
+        let part = |from: f32, to: f32| Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom()));
         let keys = part(rect.right() - keys, rect.right());
         let value = part(keys.left() - GAP - value, keys.left() - GAP);
         let control = part(rect.left() + label + GAP, value.left() - GAP);
@@ -57,7 +50,14 @@ impl Row {
         let id = ui.scope_id().with("name");
         // clickable, but Tab goes from field to field
         let name_area = ui.interact(label, id, Sense::CLICK);
-        elide(ui.painter(), label.left_center(), label.width(), name, if rect.width() < 260.0 { 11.0 } else { 12.0 }, theme::DIM);
+        elide(
+            ui.painter(),
+            label.left_center(),
+            label.width(),
+            name,
+            if rect.width() < 260.0 { theme::SMALL } else { theme::BODY },
+            theme::DIM,
+        );
         Row { ui, name: name_area, control, value, keys }
     }
 
@@ -107,32 +107,19 @@ impl Row {
             .clamping(egui::SliderClamping::Never)
             .show_value(false)
             .max_decimals(n.decimals);
-        let moved = self.ui.put(self.control, s).changed();
+        let s = s.trailing_fill(n.slide.0 >= 0.0);
+        let area = UiBuilder::new().max_rect(self.control);
+        let moved = self.ui.scope_builder(area, |ui| widgets::slider(ui, s)).inner.changed();
         let typed = self.number(self.value, "", v, n);
         typed.or(moved.then_some(x)).map(|x| x.clamp(n.min, n.max))
     }
 
-    /// buttons next to each other, those that are on stand out
-    pub fn choice(&mut self, rect: Rect, items: &[(&str, bool)]) -> Option<usize> {
-        let w = (rect.width() + 2.0) / items.len() as f32;
-        let mut hit = None;
-        for (i, (name, on)) in items.iter().enumerate() {
-            let cell = Rect::from_min_size(rect.min + vec2(w * i as f32, 0.0), vec2(w - 2.0, rect.height()));
-            let r = self.ui.interact(cell, self.ui.scope_id().with(name), Sense::click());
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *on, *name));
-            let fill = if *on { theme::LINE } else { theme::BACK };
-            let color = if *on || r.hovered() { theme::TEXT } else { theme::DIM };
-            self.ui.painter().rect_filled(cell, 3.0, fill);
-            self.ui.painter().with_clip_rect(cell).text(cell.center(), Align2::CENTER_CENTER, name, FontId::proportional(11.5), color);
-            if r.clicked() {
-                hit = Some(i);
-            }
-        }
-        hit
+    pub fn choice(&self, rect: Rect, items: &[(&str, &str, bool)]) -> Option<usize> {
+        widgets::choice(&self.ui, rect, items)
     }
 
     pub fn switch(&mut self, (on, mixed): (bool, bool)) -> Option<bool> {
-        self.choice(self.wide(), &[("Off", !on && !mixed), ("On", on && !mixed)]).map(|i| i == 1)
+        self.choice(self.wide(), &[("Off", "", !on && !mixed), ("On", "", on && !mixed)]).map(|i| i == 1)
     }
 
     pub fn color(&mut self, rect: Rect, c: [u8; 4]) -> Option<[u8; 4]> {
@@ -146,17 +133,15 @@ impl Row {
 
     /// a field that opens a list
     pub fn opener(&mut self, rect: Rect, text: &str) -> Response {
-        let r = self.ui.put(rect, egui::Button::new("").fill(theme::RAISED));
+        let r = self.ui.put(rect, egui::Button::new(""));
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, text));
-        elide(self.ui.painter(), rect.left_center() + vec2(5.0, 0.0), rect.width() - 24.0, text, 12.0, theme::TEXT);
-        let c = rect.right_center() - vec2(9.0, 0.0);
-        let tip = [vec2(-4.0, -2.0), vec2(4.0, -2.0), vec2(0.0, 2.5)].map(|d| c + d).to_vec();
-        self.ui.painter().add(Shape::convex_polygon(tip, theme::DIM, Stroke::NONE));
+        elide(self.ui.painter(), rect.left_center() + vec2(5.0, 0.0), rect.width() - 24.0, text, theme::BODY, theme::TEXT);
+        icons::paint(self.ui.painter(), rect.right_center() - vec2(12.0, 0.0), icons::CARET_DOWN, 12.0, theme::DIM, false);
         r
     }
 
     pub fn text(&mut self, rect: Rect, text: &str) {
-        elide(self.ui.painter(), rect.left_center(), rect.width(), text, 12.0, theme::TEXT);
+        elide(self.ui.painter(), rect.left_center(), rect.width(), text, theme::BODY, theme::TEXT);
     }
 
     /// a small drawn button, `hint` says what it does
@@ -168,10 +153,9 @@ impl Row {
     }
 }
 
-pub fn cross(paint: &Painter, rect: Rect, color: Color32) {
-    let r = Rect::from_center_size(rect.center(), vec2(7.0, 7.0));
-    paint.line_segment([r.left_top(), r.right_bottom()], Stroke::new(1.3, color));
-    paint.line_segment([r.right_top(), r.left_bottom()], Stroke::new(1.3, color));
+/// for `Row::icon`
+pub fn sign(icon: &str) -> impl FnOnce(&Painter, Rect, Color32) {
+    move |paint, rect, color| icons::paint(paint, rect.center(), icon, 14.0, color, false)
 }
 
 /// A row for a number without keyframes. A double click on the name gives back `default`.
@@ -293,19 +277,13 @@ fn keys(ed: &mut Editor, row: &mut Row, sel: &Sel, params: &[Param], head: i64) 
     let w = row.keys.width() / 4.0;
     let cell = |i: f32| Rect::from_min_size(row.keys.min + vec2(i * w, 0.0), vec2(w, row.keys.height()));
     let cells = [cell(0.0), cell(1.0), cell(2.0), cell(3.0)];
-    let arrow = |dir: f32| {
-        move |paint: &Painter, r: Rect, color| {
-            let c = r.center();
-            paint.line(vec![c + vec2(-2.0 * dir, -4.0), c + vec2(2.0 * dir, 0.0), c + vec2(-2.0 * dir, 4.0)], Stroke::new(1.3, color));
-        }
-    };
     if let Some(&t) = frames.iter().filter(|t| **t < head).max()
-        && row.icon(cells[0], "Previous key", arrow(-1.0)).clicked()
+        && row.icon(cells[0], "Previous key", sign(icons::CARET_LEFT)).clicked()
     {
         ed.seek(t);
     }
     if let Some(&t) = frames.iter().filter(|t| **t > head).min()
-        && row.icon(cells[2], "Next key", arrow(1.0)).clicked()
+        && row.icon(cells[2], "Next key", sign(icons::CARET_RIGHT)).clicked()
     {
         ed.seek(t);
     }
@@ -319,12 +297,12 @@ fn keys(ed: &mut Editor, row: &mut Row, sel: &Sel, params: &[Param], head: i64) 
     };
     let animated = !frames.is_empty();
     let diamond = row.icon(cells[1], hint, |paint, r, color| {
-        let c = r.center();
-        let points = [vec2(0.0, -5.0), vec2(5.0, 0.0), vec2(0.0, 5.0), vec2(-5.0, 0.0)].map(|d| c + d).to_vec();
-        let color = if on || animated { theme::KEY } else { color };
-        let fill = if on { theme::KEY } else { Color32::TRANSPARENT };
-        let color = if here == 0 && !animated { theme::LINE } else { color };
-        paint.add(Shape::convex_polygon(points, fill, Stroke::new(1.2, color)));
+        let color = match () {
+            _ if on || animated => theme::KEY,
+            _ if here == 0 => theme::ON,
+            _ => color,
+        };
+        icons::paint(paint, r.center(), icons::DIAMOND, 14.0, color, on);
     });
     let under = |c: &Clip| (c.start..c.end()).contains(&head);
     if diamond.clicked() && here > 0 {

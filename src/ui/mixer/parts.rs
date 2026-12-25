@@ -2,8 +2,10 @@
 use crate::audio::Reading;
 use crate::model::*;
 use crate::ui::theme;
-use crate::ui::widgets::{elide, math};
-use eframe::egui::{Align2, Color32, CursorIcon, DragValue, FontId, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use crate::ui::widgets::{elide, icons, math, under};
+use eframe::egui::{
+    Align2, Color32, CursorIcon, DragValue, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+};
 use std::time::Instant;
 
 /// where a level sits on faders and meters: much room around 0 dB, little for the quiet end
@@ -28,7 +30,7 @@ fn level(place: f32) -> f32 {
 }
 
 pub fn title(ui: &Ui, rect: Rect, text: &str, color: Color32) {
-    elide(ui.painter(), rect.left_center(), rect.width(), text, 11.5, color);
+    elide(ui.painter(), rect.left_center(), rect.width(), text, theme::BODY, color);
     ui.interact(rect, ui.scope_id().with("title"), Sense::hover()).on_hover_text(text);
 }
 
@@ -37,14 +39,22 @@ pub fn toggle(ui: &Ui, rect: Rect, text: &str, on: bool, color: Color32, hint: &
     let name = hint.split(':').next().unwrap_or(text);
     let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name));
-    let (back, fore) = match (on, r.hovered()) {
-        (true, _) => (color, if color == super::CALM { theme::TEXT } else { theme::BACK }),
-        (false, true) => (theme::LINE, theme::TEXT),
-        _ => (theme::RAISED, theme::TEXT),
-    };
-    ui.painter().rect_filled(rect, 3.0, back);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(11.5), fore);
+    under(ui.painter(), rect, &r, false, if on { color } else { theme::RAISED });
+    if on {
+        ui.painter().rect_filled(rect, theme::ROUND, color);
+    }
+    let ink = if on && color == theme::KEY { theme::BACK } else { theme::TEXT };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::BODY, ink);
+    if color == theme::ON {
+        // the greys of on and off are not far apart
+        power(ui.painter(), rect.left_center() + vec2(12.0, 0.0), on);
+    }
     r.on_hover_text(hint)
+}
+
+/// green while something works on the sound
+pub fn power(paint: &Painter, at: Pos2, on: bool) {
+    icons::paint(paint, at, icons::POWER, 12.0, if on { theme::GOOD } else { theme::DIM }, false);
 }
 
 /// Follow the mouse from where the handle was taken, so it never jumps to the mouse. Shift is finer.
@@ -64,9 +74,8 @@ fn pull(ui: &Ui, r: &Response, now: f32, step: f32) -> Option<f32> {
 
 fn small_number(ui: &mut Ui, rect: Rect, number: DragValue) -> Response {
     ui.scope(|ui| {
-        ui.spacing_mut().button_padding = vec2(2.0, 1.0);
+        ui.spacing_mut().button_padding.x = 2.0;
         ui.spacing_mut().interact_size = rect.size();
-        ui.style_mut().override_font_id = Some(FontId::proportional(11.0));
         ui.put(rect, number.update_while_editing(false))
     })
     .inner
@@ -84,7 +93,7 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     paint.vline(x(0.0), slide.center().y - 5.0..=slide.center().y + 5.0, Stroke::new(1.0, theme::DIM));
     paint.hline(x(0.0).min(x(now))..=x(0.0).max(x(now)), slide.center().y, Stroke::new(3.0, theme::DIM));
     let handle = Rect::from_center_size(pos2(x(now), slide.center().y), vec2(6.0, 14.0));
-    paint.rect_filled(handle, 2.0, if r.hovered() || r.dragged() { Color32::WHITE } else { theme::TEXT });
+    paint.rect_filled(handle, 2.0, theme::TEXT);
 
     let mut new = pull(ui, &r, now, r.drag_delta().x / (slide.width() / 2.0 - 3.0)).map(|v| {
         // the middle holds on a little, unless Shift asks for exact work
@@ -156,13 +165,13 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
     let mut taken: Vec<f32> = vec![];
     for db in [0.0f32, 12.0, -10.0, -20.0, -30.0, -40.0, -60.0, 6.0, -5.0, -50.0] {
         let at = y(db);
-        if taken.iter().any(|t| (t - at).abs() < 11.0) {
+        if taken.iter().any(|t| (t - at).abs() < 13.0) {
             continue;
         }
         taken.push(at);
         let tone = if db == 0.0 { theme::TEXT } else { theme::DIM };
         let text = if db > 0.0 { format!("+{db}") } else { format!("{db}") };
-        paint.text(pos2(groove - 18.0, at), Align2::RIGHT_CENTER, text, FontId::proportional(9.5), tone);
+        paint.text(pos2(groove - 18.0, at), Align2::RIGHT_CENTER, text, theme::SMALL, tone);
         paint.hline(groove - 15.0..=groove - 11.0, at, Stroke::new(1.0, tone));
     }
     paint.rect_filled(Rect::from_x_y_ranges(groove - 1.5..=groove + 1.5, run), 1.5, theme::RAISED);
@@ -176,7 +185,7 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
         new = Some(1.0);
     }
     let handle = Rect::from_center_size(pos2(groove, y(db)), vec2(24.0, 14.0));
-    paint.rect_filled(handle, 2.0, if r.hovered() || r.dragged() { Color32::WHITE } else { theme::TEXT });
+    paint.rect_filled(handle, 2.0, theme::TEXT);
     paint.hline(handle.x_range().shrink(3.0), handle.center().y, Stroke::new(1.5, theme::BACK));
     r.on_hover_text("Drag, with Shift finer. Double click: 0 dB");
 

@@ -21,8 +21,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let n = Num { min: 0.1, max: 100.0, slide: (0.1, 100.0), log: true, step: 0.01, decimals: 2, unit: "x" };
     let mut new = param_row::plain(ui, "Speed", (speed, mixed), &n, 1.0);
     const QUICK: [(&str, f64); 6] = [("0.25", 0.25), ("0.5", 0.5), ("1", 1.0), ("2", 2.0), ("4", 4.0), ("10", 10.0)];
-    let mut row = Row::new(ui, "");
-    if let Some(i) = row.choice(row.all(), &QUICK.map(|(name, v)| (name, v == speed && !mixed))) {
+    let row = Row::new(ui, "");
+    if let Some(i) = row.choice(row.all(), &QUICK.map(|(name, v)| (name, "", v == speed && !mixed))) {
         new = Some(QUICK[i].1);
     }
     if let Some(v) = new {

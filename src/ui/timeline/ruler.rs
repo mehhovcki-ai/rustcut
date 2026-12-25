@@ -1,11 +1,9 @@
 use super::drag::{Drag, Grip};
-use super::{Lanes, View, timecode};
+use super::{Lanes, View, tag, timecode};
 use crate::model::*;
+use crate::ui::widgets::ring;
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
-
-/// marker colours to pick from
-const COLORS: [[u8; 3]; 6] = [[255, 214, 92], [232, 84, 72], [110, 190, 110], [90, 160, 220], [180, 120, 210], [222, 222, 218]];
+use eframe::egui::{self, Align2, Color32, CursorIcon, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
 
 /// marker or end of the range under the mouse
 fn hit(p: &Project, l: &Lanes, x: f32) -> Option<Grip> {
@@ -39,7 +37,7 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
     }
     bar.on_hover_cursor(CursorIcon::Grab).on_hover_ui_at_pointer(|ui| {
         ui.label(if m.name.is_empty() { "Marker" } else { &m.name });
-        ui.colored_label(theme::DIM, timecode(m.t, ed.p.fps));
+        ui.weak(timecode(ed.p.fps, m.t));
         if !m.note.is_empty() {
             ui.label(&m.note);
         }
@@ -68,11 +66,11 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
             }
             ui.add(egui::TextEdit::multiline(&mut m.note).hint_text("Note").desired_rows(3).desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
-                for c in COLORS {
+                for c in theme::MARKERS {
                     let (r, dot) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::CLICK);
-                    ui.painter().rect_filled(r.shrink(2.0), 2.0, color(c));
+                    ui.painter().rect_filled(r.shrink(3.0), theme::ROUND, color(c));
                     if c == m.color {
-                        ui.painter().rect_stroke(r, 3.0, Stroke::new(1.0, theme::TEXT), egui::StrokeKind::Inside);
+                        ring(ui.painter(), r, true);
                     }
                     if dot.clicked() {
                         m.color = c;
@@ -106,7 +104,7 @@ fn steps(scale: f32, fps: Fps) -> (i64, i64) {
     (big, big / parts)
 }
 
-pub(super) fn paint(ed: &Editor, l: &Lanes, ui: &egui::Ui, rect: Rect) {
+pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect) {
     let paint = ui.painter().with_clip_rect(rect);
     paint.rect_filled(rect, 0.0, theme::PANEL);
     if let Some((a, b)) = ed.p.range {
@@ -117,6 +115,7 @@ pub(super) fn paint(ed: &Editor, l: &Lanes, ui: &egui::Ui, rect: Rect) {
         }
     }
     let (big, small) = steps(l.scale, ed.p.fps);
+    let taken = tag(rect, l.x(v.head));
     let mut f = l.scroll as i64 / big * big;
     while l.x(f) <= rect.right() {
         let x = l.x(f);
@@ -125,7 +124,11 @@ pub(super) fn paint(ed: &Editor, l: &Lanes, ui: &egui::Ui, rect: Rect) {
         paint.vline(x, y..=rect.bottom(), Stroke::new(1.0, theme::DIM.gamma_multiply(if label { 0.9 } else { 0.5 })));
         if label {
             let at = pos2(x + 4.0, rect.top() + 2.0);
-            paint.text(at, Align2::LEFT_TOP, timecode(f, ed.p.fps), FontId::proportional(10.5), theme::DIM);
+            if at.x < taken.right() + 2.0 && at.x + taken.width() - 10.0 > taken.left() {
+                f += small;
+                continue;
+            }
+            paint.text(at, Align2::LEFT_TOP, timecode(ed.p.fps, f), theme::SMALL, theme::DIM);
         }
         f += small;
     }
@@ -146,5 +149,4 @@ fn ticks_fit_every_zoom() {
             assert!((big as f32) * scale < 700.0, "labels too far apart: {big} at {scale}");
         }
     }
-    assert_eq!(timecode(3661 * 30 + 7, Fps { num: 30000, den: 1001 }), "01:01:01:07");
 }

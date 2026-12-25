@@ -1,7 +1,8 @@
 use super::{Sel, picture, sound, speed, text};
 use crate::model::*;
-use crate::ui::{Editor, theme};
-use eframe::egui::{self, Popup, Rect, Sense, Ui, vec2};
+use crate::ui::Editor;
+use crate::ui::widgets::{icon_at, icons};
+use eframe::egui::{self, Popup, Rect, Ui};
 use std::sync::Arc;
 
 /// what can be taken from one clip to others
@@ -80,15 +81,8 @@ type Copied = (Arc<Clip>, Vec<Part>);
 
 /// three dots that open the menu
 pub fn menu(ed: &mut Editor, ui: &mut Ui, rect: Rect, sel: &Sel) {
-    let r = ui.interact(rect, ui.scope_id().with("attributes"), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Copy, paste and reset"));
-    if r.hovered() {
-        ui.painter().rect_filled(rect, 3.0, theme::RAISED);
-    }
-    for x in [-5.0, 0.0, 5.0] {
-        ui.painter().circle_filled(rect.center() + vec2(x, 0.0), 1.5, if r.hovered() { theme::TEXT } else { theme::DIM });
-    }
-    let r = r.on_hover_text("Copy, paste and reset");
+    const NAME: &str = "Copy, paste and reset";
+    let r = icon_at(ui, rect, ui.scope_id().with("attributes"), icons::DOTS_THREE, None, NAME).on_hover_text(NAME);
     let id = egui::Id::unique("copied attributes");
     Popup::menu(&r).show(|ui| {
         ui.set_min_width(180.0);

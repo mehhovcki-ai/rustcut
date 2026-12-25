@@ -6,35 +6,14 @@ mod tests;
 mod tools;
 
 use crate::model::*;
+use crate::ui::widgets::{empty, icons};
 use crate::ui::{Action, Editor, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use ops::Sel;
 use std::collections::BTreeSet;
 
 const ROW: f32 = 24.0;
 const RULER: f32 = 22.0;
-
-/// One quiet colour per value, in the order of `Param::PICTURE` and `Param::SOUND`.
-const COLORS: [Color32; 13] = [
-    Color32::from_rgb(208, 112, 104),
-    Color32::from_rgb(124, 176, 112),
-    Color32::from_rgb(110, 158, 208),
-    Color32::from_rgb(178, 138, 204),
-    Color32::from_rgb(208, 208, 200),
-    Color32::from_rgb(200, 146, 140),
-    Color32::from_rgb(156, 190, 146),
-    Color32::from_rgb(86, 170, 170),
-    Color32::from_rgb(140, 196, 196),
-    Color32::from_rgb(124, 132, 196),
-    Color32::from_rgb(164, 170, 214),
-    Color32::from_rgb(196, 170, 104),
-    Color32::from_rgb(196, 120, 164),
-];
-
-fn color(p: Param) -> Color32 {
-    let i = Param::PICTURE.into_iter().chain(Param::SOUND).position(|x| x == p);
-    COLORS[i.unwrap_or(0) % COLORS.len()]
-}
 
 /// What the panel remembers between frames.
 #[derive(Default)]
@@ -180,9 +159,7 @@ impl View {
         }
         if self.clips.is_empty() {
             self.sel.clear();
-            let font = FontId::proportional(13.0);
-            let text = ui.painter().layout("Select a clip to see and change its keyframes.".into(), font, theme::DIM, area.width() - 24.0);
-            ui.painter().galley(area.center() - text.size() / 2.0, text, theme::DIM);
+            empty(ui, area, icons::DIAMOND, "Select a clip to see and change its keyframes.", "");
             return;
         }
 
@@ -223,7 +200,7 @@ fn keys_of(p: &Project, (id, param): (Id, Param)) -> impl Iterator<Item = (Id, P
 }
 
 fn text(ui: &Ui, clip: Rect, pos: egui::Pos2, align: Align2, s: impl ToString, c: Color32) -> Rect {
-    ui.painter_at(clip.intersect(ui.clip_rect())).text(pos, align, s, FontId::proportional(11.5), c)
+    ui.painter_at(clip.intersect(ui.clip_rect())).text(pos, align, s, theme::BODY, c)
 }
 
 impl Editor {
