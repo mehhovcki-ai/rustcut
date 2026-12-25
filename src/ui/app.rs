@@ -16,6 +16,8 @@ struct App {
     screen: Screen,
     space: Workspace,
     title: String,
+    /// files from another program were over the window
+    outside: bool,
     /// looked up at the start, later the running file has moved away
     exe: std::io::Result<PathBuf>,
 }
@@ -56,14 +58,61 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         ed.updated();
         if let Some(path) = open {
             // a project, or a video dropped on the program
-            ed.import(vec![path], Some(Drop { track: None, frame: 0 }));
+            ed.import(vec![path], Some(Drop { row: None, frame: 0 }));
         }
-        Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load(), title: String::new(), exe: std::env::current_exe() }))
+        Ok(Box::new(App {
+            ed,
+            screen: Screen::new(state),
+            space: Workspace::load(),
+            title: String::new(),
+            outside: false,
+            exe: std::env::current_exe(),
+        }))
     };
     eframe::run_native("rustcut", options, Box::new(make)).map_err(|e| format!("could not open the window: {e}"))
 }
 
+/// Where the mouse is in the window and which keys are down, for the time in which nobody says so: while files are dragged in from another program.
+/// ponytail: only Windows tells it to whoever asks, elsewhere such files go to the library. winit 0.31 will report it everywhere
+fn mouse(ctx: &egui::Context, raw: &egui::RawInput) -> Option<(egui::Pos2, egui::Modifiers)> {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetCursorPos(at: *mut [i32; 2]) -> i32;
+            fn GetAsyncKeyState(key: i32) -> i16;
+        }
+        let mut at = [0; 2];
+        let known = unsafe { GetCursorPos(&mut at) } != 0;
+        let window = raw.viewports.get(&raw.viewport_id)?.inner_rect?.min;
+        let down = |key| unsafe { GetAsyncKeyState(key) } < 0;
+        let keys = egui::Modifiers { alt: down(0x12), shift: down(0x10), ..ctx.input(|i| i.modifiers) };
+        known.then(|| (egui::pos2(at[0] as f32, at[1] as f32) / ctx.pixels_per_point() - window.to_vec2(), keys))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (ctx, raw);
+        None
+    }
+}
+
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if raw.hovered_files.is_empty() && raw.dropped_files.is_empty() {
+            if std::mem::take(&mut self.outside) {
+                // nobody tells when a key is let go while the other program has the keyboard
+                raw.events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            }
+            return;
+        }
+        if let Some((at, keys)) = mouse(ctx, raw) {
+            raw.events.push(egui::Event::ModifiersChanged(keys));
+            self.outside = true;
+            raw.events.push(egui::Event::PointerMoved(at));
+            ctx.request_repaint(); // no other event will come while it moves
+        }
+    }
+
     fn on_exit(&mut self) {
         self.space.save();
         self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one, before an update replaces it
@@ -91,12 +140,7 @@ impl eframe::App for App {
         for a in keys::pressed(&ctx, &ed.settings.keys) {
             ed.act(a);
         }
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        if !dropped.is_empty() {
-            // into an empty project they go straight on the timeline
-            let at = (ed.p.duration() == 0).then_some(Drop { track: None, frame: 0 });
-            ed.import(dropped, at);
-        }
+        ed.dropped = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
 
         if ed.fullscreen {
             egui::CentralPanel::no_frame().show(ui, |ui| preview::show(ed, &mut self.screen, ui));
@@ -108,6 +152,13 @@ impl eframe::App for App {
                 self.space.open(p);
             }
             self.space.show(ed, &mut self.screen, ui);
+        }
+        // the timeline took those that were let go over it
+        let dropped = std::mem::take(&mut ed.dropped);
+        if !dropped.is_empty() {
+            // into an empty project they go straight on the timeline
+            let at = (ed.p.duration() == 0).then_some(Drop { row: None, frame: 0 });
+            ed.import(dropped, at);
         }
         files::show(ed, &ctx);
         export::show(ed, &ctx);

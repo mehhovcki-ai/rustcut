@@ -106,6 +106,39 @@ fn a_block_of_clips_keeps_its_shape() {
 }
 
 #[test]
+fn new_clips_land_where_they_are_dropped() {
+    let (p, id) = setup();
+    let at = |p: &Project, c: Id| p.find(c).map(|(t, i)| (t, p.tracks[t].clips[i].start)).unwrap();
+    let new = |p: &mut Project, start| Clip::new(p.id(), Kind::Media(100), start, 30);
+    // between two clips of the main track, whichever cut is closer, and the later ones make room
+    let mut q = p.clone();
+    q.magnetic = true;
+    let (c, end) = (new(&mut q, 80), q.duration());
+    let n = c.id;
+    assert_eq!(q.drop_in(TrackKind::Video, c, 0, 80, Landing::Fit), Some(90));
+    assert_eq!((at(&q, n), at(&q, id[1]).1, q.duration()), ((0, 90), 120, end + 30));
+    // on a track that is not there yet
+    let c = new(&mut q, 50);
+    let n = c.id;
+    assert_eq!(q.drop_in(TrackKind::Video, c, 1, 50, Landing::Fit), Some(50));
+    let up = at(&q, n).0;
+    assert_eq!((q.of_kind(TrackKind::Video)[1], at(&q, n).1), (up, 50));
+    // no room there, and a locked one: another track
+    for lock in [false, true] {
+        q.tracks[up].lock = lock;
+        let c = new(&mut q, 60);
+        let n = c.id;
+        assert_eq!(q.drop_in(TrackKind::Video, c, 1, 60, Landing::Fit), None);
+        assert!(at(&q, n).0 != up && at(&q, n).1 == 60);
+    }
+    // on top of the others when asked
+    q.tracks[up].lock = false;
+    let c = new(&mut q, 60);
+    assert_eq!(q.drop_in(TrackKind::Video, c, 1, 60, Landing::Overwrite), Some(60));
+    assert_eq!(q.tracks[up].clips.iter().map(|c| (c.start, c.len)).collect::<Vec<_>>(), [(50, 10), (60, 30)]);
+}
+
+#[test]
 fn split_takes_the_group_along() {
     let (mut p, id) = setup();
     p.detach_audio(id[0]);

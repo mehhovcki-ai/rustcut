@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(34);
+    let what = d.below(42);
     let few = d.small();
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
     let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
@@ -95,9 +95,12 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         14..=16 => p.move_clips(&p.with_groups(&some), if d.yes() { few } else { at - near }, kind, d.below(5) as i32 - 2),
         17 | 18 => {
             if let Some((kind, c)) = p.clip_from(m, at.max(0)) {
-                match (d.below(3), free.filter(|&t| p.tracks[t].kind == kind)) {
+                match (d.below(4), free.filter(|&t| p.tracks[t].kind == kind)) {
                     (0, Some(t)) => p.insert(t, c),
                     (1, Some(t)) => p.overwrite(t, c),
+                    (2, _) => {
+                        _ = p.drop_in(kind, c, d.below(4), at.max(0), [Landing::Fit, Landing::Insert, Landing::Overwrite][d.below(3)])
+                    }
                     _ => p.place(kind, c),
                 }
             }
@@ -130,6 +133,20 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             let m = Marker { t: at.max(0), len: d.below(50) as i64, ..Default::default() };
             if let Some(c) = p.clip_mut(id) { c.marks.push(m) } else { p.markers.push(m) }
         }
+        31 => _ = p.cut_at_beats(&some, 1 + d.below(8)),
+        32 => _ = p.place_on_beats(&some, 1 + d.below(8)),
+        // pieces are found in the file, so they are always inside it
+        33 if p.clip(id).and_then(|c| p.media_of(c)).is_some_and(|m| !m.video && m.dur > 3.0) => {
+            _ = p.refit(id, &[[0.0, 0.2], [1.0, 3.0]], d.yes().then_some(2.0))
+        }
+        34 | 35 => {
+            let sounds: Vec<Id> = p.media.iter().filter(|m| m.audio && !m.video).map(|m| m.id).collect();
+            let t = p.of_kind(TrackKind::Audio);
+            let from = d.below(300) as f64 / 100.0;
+            _ = p.add_take(d.pick(&t), sounds[0], from, (at.max(0), 1 + d.below(300) as i64), d.yes());
+        }
+        36 => p.choose_take(id, d.below(4)),
+        37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
                 match d.below(6) {
@@ -172,7 +189,8 @@ pub fn sound(p: &Project) -> Result<(), String> {
             // A cut can land between two frames of the source, and changing the frame rate rounds lengths.
             // The last picture stays for that moment.
             let last = c.src_in + p.fps.secs(c.len - 1) * c.speed;
-            if !m.still && !c.freeze && c.len > 1 && last > m.dur + p.fps.secs(3) * c.speed + 0.001 {
+            // Takes of one moment have different lengths, a short one is silent at the end.
+            if !m.still && !c.freeze && c.takes.is_empty() && c.len > 1 && last > m.dur + p.fps.secs(3) * c.speed + 0.001 {
                 return Err(format!("{here}: shows {:.3} to {last:.3} of {:.3} s at {}x", c.src_in, m.dur, c.speed));
             }
         }

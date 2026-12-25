@@ -58,7 +58,8 @@ pub fn rate_args(encoder: &str, quality: u32, bitrate: Option<u32>) -> Vec<Strin
     match family {
         "nvenc" => add(&["-preset", "p5", "-tune", "hq", "-spatial-aq", "1"]),
         "qsv" => add(&["-preset", "medium"]),
-        "amf" => add(&["-quality", "quality"]),
+        // the slowest one took as long as the processor on an RX 6600: the same unit of the card also reads the source
+        "amf" => add(&["-quality", "balanced"]),
         "libsvtav1" => add(&["-preset", "8"]),
         "libx265" => add(&["-preset", "fast", "-x265-params", "log-level=error"]),
         _ => add(&["-preset", "fast"]),

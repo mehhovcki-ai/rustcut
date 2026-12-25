@@ -35,6 +35,7 @@ mod transition;
 mod visual;
 
 pub use animation::*;
+pub use arrange::Landing;
 pub use automation::*;
 pub use beat::*;
 pub use blend::*;

@@ -111,7 +111,4 @@ impl Bank {
     pub fn error(&self, m: &Media, how: Heard) -> Option<String> {
         self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().err().cloned()
     }
-    pub fn forget(&self, path: &Path) {
-        self.0.0.lock().unwrap().retain(|k, _| k.0 != path);
-    }
 }

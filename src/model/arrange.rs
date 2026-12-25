@@ -1,6 +1,16 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// what a dropped clip does to those that are there already
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Landing {
+    /// only where there is room
+    Fit,
+    /// they make room
+    Insert,
+    Overwrite,
+}
+
 impl Project {
     pub fn delete(&mut self, ids: &BTreeSet<Id>, ripple: bool) {
         for t in self.tracks.iter_mut().filter(|t| !t.lock) {
@@ -182,6 +192,40 @@ impl Project {
         let t = free.unwrap_or_else(|| self.add_track(kind));
         self.tracks[t].clips.push(clip);
         self.tracks[t].sort();
+    }
+
+    /// Put a new clip on the `row`-th track of its kind, 0 is the main one, as letting go of the mouse there does.
+    /// Returns where it begins, None when there was no room and it went to another track.
+    pub fn drop_in(&mut self, kind: TrackKind, mut c: Clip, row: usize, at: i64, how: Landing) -> Option<i64> {
+        while self.of_kind(kind).len() <= row {
+            self.add_track(kind);
+        }
+        let t = self.of_kind(kind)[row];
+        let track = &mut self.tracks[t];
+        if track.lock {
+            self.place(kind, c);
+            return None;
+        }
+        if self.magnetic && kind == TrackKind::Video && row == 0 {
+            c.start = track.gap_at(at);
+            let start = c.start;
+            self.insert(t, c);
+            return Some(start);
+        }
+        let start = c.start;
+        match how {
+            Landing::Insert => self.insert(t, c),
+            Landing::Overwrite => self.overwrite(t, c),
+            Landing::Fit if track.free(c.start, c.end()) => {
+                track.clips.push(c);
+                track.sort();
+            }
+            Landing::Fit => {
+                self.place(kind, c);
+                return None;
+            }
+        }
+        Some(start)
     }
 
     /// Drop the clip on the first track over the main one that has room there. Text belongs on top of the picture.

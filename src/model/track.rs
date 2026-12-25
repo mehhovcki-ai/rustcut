@@ -87,6 +87,11 @@ impl Track {
         let i = self.clips.partition_point(|c| c.end() <= start);
         self.clips.get(i).is_none_or(|c| c.start >= end)
     }
+    /// the cut between two clips that is closest to `at`, or the end
+    pub fn gap_at(&self, at: i64) -> i64 {
+        let end = self.clips.last().map_or(0, |c| c.end());
+        self.clips.iter().find(|c| c.start + c.len / 2 > at).map_or(end, |c| c.start)
+    }
     pub fn sort(&mut self) {
         self.clips.sort_by_key(|c| c.start);
     }

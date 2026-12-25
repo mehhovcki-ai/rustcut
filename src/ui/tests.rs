@@ -4,7 +4,7 @@ use crate::media::tests::{clear, dir, make};
 use crate::model::fuzz::{Dice, sound, start, step};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};
-use crate::ui::{Action, Editor};
+use crate::ui::{Action, Drop, Editor, Swap};
 use std::sync::Arc;
 
 #[test]
@@ -124,6 +124,60 @@ fn random_commands_can_be_undone() {
         seed += 1;
     }
     println!("{} projects", seed - 1);
+    drop(ed);
+    clear(&d);
+}
+
+#[test]
+fn a_folder_lines_up_and_files_are_replaced() {
+    let d = dir("lineup");
+    std::fs::create_dir_all(d.join("in/deep")).unwrap();
+    let video = |name: &str, secs: &str| {
+        make(&["-f", "lavfi", "-i", &format!("color=red:s=64x36:r=30:d={secs}"), "-pix_fmt", "yuv420p"], &d.join(name));
+    };
+    video("in/1 long.mp4", "3");
+    video("in/2.mp4", "0.5");
+    video("in/deep/3.mp4", "1");
+    video("other.mp4", "1");
+    for name in ["in/a.wav", "in/b.wav"] {
+        make(&["-f", "lavfi", "-i", "sine=440:d=2"], &d.join(name));
+    }
+    std::fs::write(d.join("in/broken.mp4"), "x").unwrap();
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.replace_project(Project::default(), None);
+    let wait = |ed: &mut Editor, done: &dyn Fn(&Editor) -> bool| {
+        let start = std::time::Instant::now();
+        while !done(ed) {
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            ed.tick();
+            ed.settle();
+        }
+    };
+    ed.import(vec![d.join("in")], Some(Drop { row: None, frame: 0 }));
+    wait(&mut ed, &|ed| ed.importing == 0);
+    let shown = |ed: &Editor, t: usize| {
+        let name = |c: &Clip| ed.p.media_of(c).unwrap().name.clone();
+        ed.p.tracks[t].clips.iter().map(|c| (name(c), c.start, c.len)).collect::<Vec<_>>()
+    };
+    let want = |all: &[(&str, i64, i64)]| all.iter().map(|(n, s, l)| (n.to_string(), *s, *l)).collect::<Vec<_>>();
+    assert_eq!(shown(&ed, 0), want(&[("1 long.mp4", 0, 90), ("2.mp4", 90, 15), ("3.mp4", 105, 30)]));
+    assert_eq!(shown(&ed, 1), want(&[("a.wav", 0, 60), ("b.wav", 60, 60)]));
+    assert_eq!((ed.p.tracks.len(), ed.sel.len()), (2, 5));
+    assert!(ed.toasts.iter().any(|t| t.0.starts_with("broken.mp4")));
+
+    // let go between two clips of the main track, they make room
+    ed.import(vec![d.join("other.mp4")], Some(Drop { row: Some((TrackKind::Video, 0)), frame: 88 }));
+    wait(&mut ed, &|ed| ed.importing == 0);
+    assert_eq!(shown(&ed, 0)[1..3], want(&[("other.mp4", 90, 30), ("2.mp4", 120, 15)]));
+
+    let id = ed.p.tracks[0].clips[0].id;
+    ed.replace_with(Swap::Clip(id), d.join("other.mp4"));
+    wait(&mut ed, &|ed| ed.p.media_of(ed.p.clip(id).unwrap()).unwrap().name == "other.mp4");
+    // shorter, and the magnet closes the gap
+    assert_eq!(shown(&ed, 0)[..2], want(&[("other.mp4", 0, 30), ("other.mp4", 30, 30)]));
+    ed.undo();
+    assert_eq!(shown(&ed, 0)[0], want(&[("1 long.mp4", 0, 90)])[0]);
     drop(ed);
     clear(&d);
 }

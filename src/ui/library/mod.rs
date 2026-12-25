@@ -31,7 +31,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
     ui.add_space(6.0);
     ui.push_id(open, |ui| TABS[open].2(ed, ui));
-    if ui.input(|i| !i.raw.hovered_files.is_empty()) {
+    if !ed.over_tracks && ui.input(|i| !i.raw.hovered_files.is_empty()) {
         ring(ui.painter(), all, true);
     }
 }

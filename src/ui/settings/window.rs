@@ -134,15 +134,15 @@ fn row(ui: &mut Ui, words: &str, name: &str, about: &str, add: impl FnOnce(&mut 
     if !name.to_lowercase().contains(words) && !about.to_lowercase().contains(words) {
         return;
     }
-    ui.horizontal(|ui| {
-        ui.set_min_height(theme::BAR);
+    // what there is to set comes first, the words get the room that is left
+    let words = |ui: &mut Ui| {
         ui.vertical(|ui| {
-            ui.set_width(370.0);
+            ui.set_max_width(ui.available_width().min(370.0));
             ui.label(name);
             ui.weak(about);
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), add);
-    });
+        })
+    };
+    egui::Sides::new().height(theme::BAR).spacing(16.0).shrink_left().wrap_mode(egui::TextWrapMode::Wrap).show(ui, words, add);
     ui.add_space(8.0);
 }
 

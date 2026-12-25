@@ -36,13 +36,13 @@ pub enum Swap {
 /// where imported files go on the timeline
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Drop {
-    /// None: behind the last clip of the first track, so several files line up
-    pub track: Option<usize>,
+    /// Which kind of track and the how manieth of them, for a file of another kind it is the first. None: any with room
+    pub row: Option<(TrackKind, usize)>,
     pub frame: i64,
 }
 
 pub enum Msg {
-    Imported(Result<Media, String>, Option<Drop>),
+    Imported(Vec<Result<Media, String>>, Option<Drop>),
     Replaced(Swap, Result<Media, String>),
     AllImported,
     /// a file that was lost is here
@@ -128,6 +128,10 @@ pub struct Editor {
     pub source: Option<Id>,
     /// the file clicked in the library, its clips are outlined on the timeline
     pub lit: Option<Id>,
+    /// files from another program that were let go over the window, until somebody takes them
+    pub dropped: Vec<PathBuf>,
+    /// such files are over the timeline
+    pub over_tracks: bool,
 
     /// the source panel was clicked last, so the playback keys and I, O act on it
     pub source_focus: bool,
@@ -214,6 +218,8 @@ impl Editor {
             crop_shape: None,
             source: None,
             lit: None,
+            dropped: vec![],
+            over_tracks: false,
             source_focus: false,
             viewer: Viewer::default(),
             mixer: Default::default(),
@@ -507,17 +513,28 @@ impl Editor {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let look = |p: &PathBuf| known.iter().find(|m| m.path == *p).cloned().map_or_else(|| probe(p), Ok);
+            let mut all = vec![];
             for some in unfold(paths).chunks(4) {
                 let found: Vec<_> = std::thread::scope(|s| {
                     let jobs: Vec<_> = some.iter().map(|p| s.spawn(|| look(p))).collect();
                     jobs.into_iter().map(|j| j.join().unwrap_or(Err("rustcut hit a bug with this file".into()))).collect()
                 });
-                found.into_iter().for_each(|m| _ = tx.send(Msg::Imported(m, at)));
-                ctx.request_repaint();
+                all.extend(found);
+                // the library fills up bit by bit, on the timeline they arrive together
+                if at.is_none() {
+                    let _ = tx.send(Msg::Imported(std::mem::take(&mut all), None));
+                    ctx.request_repaint();
+                }
             }
+            let _ = tx.send(Msg::Imported(all, at));
             let _ = tx.send(Msg::AllImported);
             ctx.request_repaint();
         });
+    }
+
+    /// Look at a file and show it in place of the one that is there.
+    pub fn replace_with(&self, what: Swap, path: PathBuf) {
+        self.spawn(move || Msg::Replaced(what, probe(&path)));
     }
 
     /// Show another file in place of the one that is there.
@@ -619,38 +636,44 @@ impl Editor {
                 let strip = t.map(|t| Strip::new(&self.ctx, &t));
                 self.strips.insert(path, strip);
             }
-            Msg::Imported(Ok(m), at) => {
-                if m.sounds.len() > 1 {
-                    let n = m.sounds.len();
-                    self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
-                }
-                let p = self.edit();
-                if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.duration() == 0 {
-                    // a new project takes the shape of its first video
-                    (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
-                    p.fps = Fps::nearest(m.fps);
-                }
-                let id = self.adopt(m);
-                let p = self.edit();
-                if let Some(at) = at
-                    && let Some((kind, c)) = p.clip_from(id, at.frame)
-                {
-                    let new = c.id;
-                    let free =
-                        |p: &Project, t: usize| p.tracks.get(t).is_some_and(|t| t.kind == kind && !t.lock && t.free(c.start, c.end()));
-                    match at.track {
-                        Some(t) if free(p, t) => {
-                            p.tracks[t].clips.push(c);
-                            p.tracks[t].sort();
+            Msg::Imported(all, at) => {
+                // sounds line up below while pictures do on their track
+                let mut next = at.map_or([0; 2], |d| [d.frame; 2]);
+                let mut sel = BTreeSet::new();
+                for m in all {
+                    let m = match m {
+                        Ok(m) => m,
+                        Err(e) => {
+                            self.complain(e);
+                            continue;
                         }
-                        Some(_) => p.place(kind, c),
-                        None => {
-                            let first = p.of_kind(kind).into_iter().find(|&t| !p.tracks[t].lock);
-                            let start = first.and_then(|t| p.tracks[t].clips.last()).map_or(c.start, |l| l.end().max(c.start));
-                            p.place(kind, Clip { start, ..c });
-                        }
+                    };
+                    if m.sounds.len() > 1 {
+                        let n = m.sounds.len();
+                        self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
-                    self.sel = [new].into();
+                    let p = self.edit();
+                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.duration() == 0 {
+                        // a new project takes the shape of its first video
+                        (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
+                        p.fps = Fps::nearest(m.fps);
+                    }
+                    let at_kind = (!m.video) as usize;
+                    let id = self.adopt(m);
+                    let p = self.edit();
+                    let Some(d) = at else { continue };
+                    let frame = &mut next[at_kind];
+                    let Some((kind, c)) = p.clip_from(id, *frame) else { continue };
+                    let new = c.id;
+                    match d.row {
+                        Some((k, row)) => _ = p.drop_in(kind, c, if k == kind { row } else { 0 }, *frame, Landing::Fit),
+                        None => p.place(kind, c),
+                    }
+                    *frame = p.clip(new).map_or(*frame, |c| c.end());
+                    sel.insert(new);
+                }
+                if !sel.is_empty() {
+                    self.sel = sel;
                 }
             }
             Msg::Replaced(what, Ok(m)) => {
@@ -668,7 +691,7 @@ impl Editor {
                     self.say(format!("found {n} more in the same folder"));
                 }
             }
-            Msg::Imported(Err(e), _) | Msg::Replaced(_, Err(e)) | Msg::Found(_, Err(e)) => self.complain(e),
+            Msg::Replaced(_, Err(e)) | Msg::Found(_, Err(e)) => self.complain(e),
             Msg::Picked(ask, paths) => {
                 let Some(path) = paths.first().cloned() else { return };
                 match ask {
@@ -677,7 +700,7 @@ impl Editor {
                     Ask::SaveAs => self.save_to(&path),
                     // it can be another version, so look at it again
                     Ask::Relink(id) => self.spawn(move || Msg::Found(id, probe(&path))),
-                    Ask::Replace(what) => self.spawn(move || Msg::Replaced(what, probe(&path))),
+                    Ask::Replace(what) => self.replace_with(what, path),
                 }
             }
         }
