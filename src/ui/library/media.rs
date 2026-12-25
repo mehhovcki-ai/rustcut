@@ -58,6 +58,7 @@ impl View {
 enum Do {
     Add(Id),
     Find(Id),
+    Source(Id),
     Details(Id),
     Remove(Id),
 }
@@ -78,6 +79,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     match run {
         Some(Do::Add(m)) => add(ed, m),
         Some(Do::Find(m)) => ed.ask(Ask::Relink(m)),
+        Some(Do::Source(m)) => ed.source = Some(m),
         Some(Do::Details(m)) => view.details = Some(m),
         Some(Do::Remove(m)) if uses(&ed.p, m) > 0 => view.remove = Some(m),
         Some(Do::Remove(m)) => remove(ed.edit(), m),
@@ -249,6 +251,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     r.context_menu(|ui| {
         for (name, what) in [
             ("Add to timeline", Do::Add(m.id)),
+            ("Open in Source", Do::Source(m.id)),
             ("Find file", Do::Find(m.id)),
             ("Show details", Do::Details(m.id)),
             ("Remove from project", Do::Remove(m.id)),

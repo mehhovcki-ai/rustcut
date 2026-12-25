@@ -1,14 +1,16 @@
 use super::Sel;
 use crate::model::*;
-use crate::ui::widgets::elide;
+use crate::ui::widgets::{elide, math};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Popup, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 
 const HEIGHT: f32 = 22.0;
-const LABEL: f32 = 70.0;
-const VALUE: f32 = 54.0;
-const KEYS: f32 = 56.0;
-const GAP: f32 = 6.0;
+const GAP: f32 = 5.0;
+
+/// widths of name, number and keyframe buttons, the slider gets the rest
+fn columns(wide: f32) -> (f32, f32, f32) {
+    if wide < 260.0 { (62.0, 48.0, 44.0) } else { (72.0, 54.0, 56.0) }
+}
 
 /// One line of the inspector. The columns are the same everywhere, so all sections line up.
 pub struct Row {
@@ -45,14 +47,15 @@ impl Row {
         for font in [egui::TextStyle::Body, egui::TextStyle::Button] {
             ui.style_mut().text_styles.insert(font, FontId::proportional(12.0));
         }
+        let (label, value, keys) = columns(rect.width());
         let part = |from: f32, to: f32| Rect::from_min_max(pos2(from, rect.top() + 1.0), pos2(to, rect.bottom() - 1.0));
-        let keys = part(rect.right() - KEYS, rect.right());
-        let value = part(keys.left() - GAP - VALUE, keys.left() - GAP);
-        let control = part(rect.left() + LABEL + GAP, value.left() - GAP);
-        let label = part(rect.left(), rect.left() + LABEL);
+        let keys = part(rect.right() - keys, rect.right());
+        let value = part(keys.left() - GAP - value, keys.left() - GAP);
+        let control = part(rect.left() + label + GAP, value.left() - GAP);
+        let label = part(rect.left(), rect.left() + label);
         let id = ui.scope_id().with("name");
         let name_area = ui.interact(label, id, Sense::click());
-        elide(ui.painter(), label.left_center(), LABEL, name, 12.0, theme::DIM);
+        elide(ui.painter(), label.left_center(), label.width(), name, if rect.width() < 260.0 { 11.0 } else { 12.0 }, theme::DIM);
         Row { ui, name: name_area, control, value, keys }
     }
 
@@ -65,11 +68,17 @@ impl Row {
         self.control.union(self.keys)
     }
 
-    /// a number that can be dragged or typed, returns what the user made of it
+    /// A number that can be dragged (Shift finer, Ctrl coarser) or typed, also as a sum.
+    /// Returns what the user made of it.
     pub fn number(&mut self, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n: &Num) -> Option<f64> {
-        let mut x = v;
-        let mut d = egui::DragValue::new(&mut x).range(n.min..=n.max).clamp_existing_to_range(false).speed(n.step);
-        d = d.max_decimals(n.decimals).clip_text(true);
+        // The project may round what is typed, to whole frames for example. The field must not
+        // jump to the rounded number while the user is still typing.
+        let id = self.ui.scope_id().with(("typed", rect.left() as i32));
+        let typed: Option<f64> = self.ui.data(|d| d.get_temp(id));
+        let mut x = typed.unwrap_or(v);
+        let step = n.step * if self.ui.input(|i| i.modifiers.command) { 10.0 } else { 1.0 };
+        let mut d = egui::DragValue::new(&mut x).range(n.min..=n.max).clamp_existing_to_range(false).speed(step);
+        d = d.max_decimals(n.decimals).clip_text(true).custom_parser(math);
         if mixed {
             d = d.custom_formatter(|_, _| "mixed".into());
         } else {
@@ -80,6 +89,11 @@ impl Row {
         }
         // the number of a field is found by its place in the row, not by how many came before
         let r = self.ui.push_id(rect.left() as i32, |ui| ui.put(rect, d)).inner;
+        if r.has_focus() {
+            self.ui.data_mut(|d| d.insert_temp(id, x));
+        } else if typed.is_some() {
+            self.ui.data_mut(|d| d.remove_temp::<f64>(id));
+        }
         r.changed().then_some(x)
     }
 
@@ -219,7 +233,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, params: &[Param
         for (i, &p) in params.iter().enumerate() {
             let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - GAP, area.height()));
             let axis = p.info().name.rsplit(' ').next().unwrap_or("");
-            new = row.number(rect, &format!("{axis}  "), value(p), &num(p)).map(|v| (p, v)).or(new);
+            new = row.number(rect, &format!("{axis} "), value(p), &num(p)).map(|v| (p, v)).or(new);
         }
     }
     if let Some((p, v)) = new {
@@ -254,7 +268,8 @@ fn keys(ed: &mut Editor, row: &mut Row, sel: &Sel, params: &[Param], head: i64) 
     }
     let on = here > 0 && all;
 
-    let cell = |i: f32| Rect::from_min_size(row.keys.min + vec2(i * KEYS / 4.0, 0.0), vec2(KEYS / 4.0, row.keys.height()));
+    let w = row.keys.width() / 4.0;
+    let cell = |i: f32| Rect::from_min_size(row.keys.min + vec2(i * w, 0.0), vec2(w, row.keys.height()));
     let cells = [cell(0.0), cell(1.0), cell(2.0), cell(3.0)];
     let arrow = |dir: f32| {
         move |paint: &Painter, r: Rect, color| {

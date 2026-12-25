@@ -23,7 +23,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     let ((h, h_mixed), (v, v_mixed)) = (sel.same(|c| c.flip_h), sel.same(|c| c.flip_v));
     let mut flip = Row::new(ui, "Flip");
-    match flip.choice(flip.wide(), &[("Horizontal", h && !h_mixed), ("Vertical", v && !v_mixed)]) {
+    match flip.choice(flip.all(), &[("Horizontal", h && !h_mixed), ("Vertical", v && !v_mixed)]) {
         Some(0) => sel.change(ed, |c| c.flip_h = !h),
         Some(_) => sel.change(ed, |c| c.flip_v = !v),
         None => {}

@@ -5,34 +5,36 @@ use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Response,
 
 pub type Icon = fn(&Painter, Rect, Color32);
 
-/// Tabs over a panel, returns the one that was clicked.
+/// Tabs over a panel, returns the one that was clicked. A low panel does without the icons.
 pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<Icon>)], open: usize) -> Option<usize> {
-    let icons = tabs.iter().any(|t| t.1.is_some());
+    let icons = tabs.iter().any(|t| t.1.is_some()) && ui.available_height() > 260.0;
     let font = FontId::proportional(if icons { 11.5 } else { 13.0 });
     let area = ui.allocate_exact_size(vec2(ui.available_width(), if icons { 46.0 } else { 30.0 }), Sense::hover()).0;
+    let widths: Vec<f32> =
+        tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), font.clone(), theme::TEXT).size().x).collect();
+    let pad = ((area.width() - widths.iter().sum::<f32>()) / tabs.len().max(1) as f32).clamp(4.0, 20.0);
     let mut hit = None;
     let mut x = area.left();
     for (i, (name, icon)) in tabs.iter().enumerate() {
-        let r = ui.push_id(name, |ui| {
-            let w = ui.painter().layout_no_wrap(name.to_string(), font.clone(), theme::TEXT).size().x + 20.0;
-            ui.interact(Rect::from_min_size(pos2(x, area.top()), vec2(w.max(48.0), area.height())), ui.scope_id(), Sense::click())
-        });
-        let (r, on) = (r.inner, i == open);
+        let rect = Rect::from_min_size(pos2(x, area.top()), vec2(widths[i] + pad, area.height()));
+        let r = ui.interact(rect, ui.scope_id().with(("tab", name)), Sense::click());
+        let on = i == open;
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, *name));
         let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
         let paint = ui.painter();
-        if let Some(icon) = icon {
-            icon(paint, Rect::from_center_size(r.rect.center() - vec2(0.0, 9.0), vec2(18.0, 14.0)), color);
+        let mut middle = rect.center();
+        if let Some(icon) = icon.filter(|_| icons) {
+            icon(paint, Rect::from_center_size(middle - vec2(0.0, 9.0), vec2(18.0, 14.0)), color);
+            middle.y += 11.0;
         }
-        let down = if icon.is_some() { 11.0 } else { 0.0 };
-        paint.text(r.rect.center() + vec2(0.0, down), Align2::CENTER_CENTER, name, font.clone(), color);
+        paint.text(middle, Align2::CENTER_CENTER, name, font.clone(), color);
         if on {
-            paint.hline(r.rect.x_range().shrink(8.0), area.bottom() - 1.0, Stroke::new(2.0, theme::TEXT));
+            paint.hline(rect.x_range().shrink(pad / 2.0), area.bottom() - 1.0, Stroke::new(2.0, theme::TEXT));
         }
         if r.clicked() {
             hit = Some(i);
         }
-        x = r.rect.right();
+        x = rect.right();
     }
     ui.painter().hline(area.x_range(), area.bottom(), Stroke::new(1.0, theme::LINE));
     hit
@@ -122,6 +124,26 @@ pub fn raised(ui: &Ui, paint: &Painter, rect: Rect, id: egui::Id, text: &str) ->
     r
 }
 
+/// a number, or a sum like 1920/2 or 50+10
+pub fn math(s: &str) -> Option<f64> {
+    let s = s.trim().trim_end_matches(|c: char| !c.is_ascii_digit() && c != '.').trim();
+    // the last sign that stands between two numbers splits it, plus and minus before times and divide
+    for signs in [['+', '-'], ['*', '/']] {
+        let at = s.char_indices().skip(1).filter(|(i, c)| signs.contains(c) && !s[..*i].trim_end().ends_with(['+', '-', '*', '/'])).last();
+        if let Some((i, sign)) = at {
+            let (a, b) = (math(&s[..i])?, math(&s[i + 1..])?);
+            let v = match sign {
+                '+' => a + b,
+                '-' => a - b,
+                '*' => a * b,
+                _ => a / b,
+            };
+            return Some(v).filter(|v| v.is_finite());
+        }
+    }
+    s.replace(',', ".").parse().ok().filter(|v: &f64| v.is_finite())
+}
+
 /// 1:02:03, without the hours when there are none
 pub fn clock(secs: f64) -> String {
     let s = secs as i64;
@@ -144,5 +166,12 @@ mod tests {
     #[test]
     fn clock_shows_hours_only_when_needed() {
         assert_eq!([clock(5.9), clock(65.0), clock(3723.0)], ["0:05", "1:05", "1:02:03"]);
+    }
+
+    #[test]
+    fn numbers_can_be_sums() {
+        let sums = ["50+10", "1920/2", " 2 * 3 - 4 ", "10--5", "-5*2", "1,5", "33.3 %", "8-2-1"].map(math);
+        assert_eq!(sums, [60.0, 960.0, 2.0, 15.0, -10.0, 1.5, 33.3, 5.0].map(Some));
+        assert_eq!(["", "mixed", "50+", "1/0", "nan", "-"].map(math), [None, None, None, None, None, None].map(|x: Option<f64>| x));
     }
 }

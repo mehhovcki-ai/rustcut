@@ -48,9 +48,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             let Some(t) = pictures.get(&i) else { return };
             let size = t.resolution_vec2();
             // small texts stay smaller than titles, wide ones have to fit
-            let k = (r.width() / 560.0).min((r.width() - 12.0) / size.x).min((r.height() - 8.0) / size.y);
+            let k = (r.width() / 430.0).min((r.width() - 12.0) / size.x).min((r.height() - 8.0) / size.y);
             paint.image(t.id(), Rect::from_center_size(r.center(), size * k), whole(), Color32::WHITE);
         };
+        // dark outlines and shadows would not show on black
+        ui.painter().rect_filled(card.pic, 3.0, theme::LINE);
         if card.over {
             behind(ed, ui.painter(), card.pic);
         }
@@ -61,7 +63,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             add = Some(clip.clone());
         }
         card.drag(ui, clip, name, |paint, r| {
-            paint.rect_filled(r, 3.0, theme::BACK);
+            paint.rect_filled(r, 3.0, theme::LINE);
             draw(paint, r)
         });
     });

@@ -59,8 +59,8 @@ fn size(ui: &mut Ui, (w, h): (u32, u32)) -> Option<(u32, u32)> {
     let half = vec2((area.width() - 6.0) / 2.0, area.height());
     // encoders want even numbers
     let even = |v: f64| v as u32 / 2 * 2;
-    let wide = row.number(Rect::from_min_size(area.min, half), "W  ", (w as f64, false), &n);
-    let high = row.number(Rect::from_min_size(area.min + vec2(half.x + 6.0, 0.0), half), "H  ", (h as f64, false), &n);
+    let wide = row.number(Rect::from_min_size(area.min, half), "W ", (w as f64, false), &n);
+    let high = row.number(Rect::from_min_size(area.min + vec2(half.x + 6.0, 0.0), half), "H ", (h as f64, false), &n);
     (wide.is_some() || high.is_some()).then(|| (wide.map_or(w, even), high.map_or(h, even)))
 }
 

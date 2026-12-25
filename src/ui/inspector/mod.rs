@@ -5,6 +5,7 @@ use eframe::egui::{self, Sense, vec2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+mod attributes;
 mod param_row;
 mod picture;
 mod project;
@@ -94,10 +95,12 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     }
     ui.add_space(4.0);
     egui::ScrollArea::vertical().id_salt(body.map_or("", |b| b.0)).auto_shrink(false).show(ui, |ui| {
+        // a very wide panel does not need sliders of a metre
+        ui.set_max_width(ui.available_width().min(480.0));
         if ed.sel.is_empty() {
             project::show(ed, ui);
         } else {
-            title(ed, ui);
+            title(ed, ui, &sel);
             match body {
                 // a field that is being typed in must not carry over to the next selection
                 Some((name, show)) => drop(ui.push_id((name, sel.ids.first()), |ui| show(ed, ui, &sel))),
@@ -109,7 +112,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     ed.focus_text = false;
 }
 
-fn title(ed: &Editor, ui: &mut egui::Ui) {
+fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let clips: Vec<&Clip> = ed.p.tracks.iter().flat_map(|t| &t.clips).filter(|c| ed.sel.contains(&c.id)).collect();
     let (name, more) = match clips[..] {
         [c] => {
@@ -121,7 +124,12 @@ fn title(ed: &Editor, ui: &mut egui::Ui) {
         }
         _ => (format!("{} clips", clips.len()), String::new()),
     };
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+    let (mut rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+    if !sel.ids.is_empty() {
+        let button = rect.with_min_x(rect.right() - 24.0);
+        rect.max.x = button.left() - 6.0;
+        attributes::menu(ed, ui, button, sel);
+    }
     let font = egui::FontId::proportional(12.0);
     let right = ui.painter().text(rect.right_center(), egui::Align2::RIGHT_CENTER, more, font, theme::DIM);
     elide(ui.painter(), rect.left_center(), right.left() - rect.left() - 8.0, &name, 14.0, theme::TEXT);

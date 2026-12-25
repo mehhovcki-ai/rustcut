@@ -77,6 +77,8 @@ pub struct Editor {
     pub blade: bool,
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
+    /// the file the Source panel shows
+    pub source: Option<Id>,
 
     pub fullscreen: bool,
     pub show_export: bool,
@@ -120,6 +122,7 @@ impl Editor {
             ripple: false,
             blade: false,
             focus_text: false,
+            source: None,
             fullscreen: false,
             show_export: false,
             show_settings: false,
