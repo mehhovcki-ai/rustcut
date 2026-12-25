@@ -17,6 +17,8 @@ pub struct Renderer {
     pub pool: Pool,
     text: Text,
     texts: HashMap<Id, (TextStyle, u32, u32, Arc<Frame>)>,
+    /// texts that move letter by letter right now, with the boxes of the letters and the font size
+    letters: HashMap<Id, (TextStyle, u32, u32, Arc<Frame>, Vec<[f32; 4]>, f32)>,
     pictures: HashMap<Id, Picture>,
     layer: wgpu::RenderPipeline,
     luma: wgpu::RenderPipeline,
@@ -94,6 +96,7 @@ impl Renderer {
             pool: Pool::default(),
             text: Text::default(),
             texts: HashMap::new(),
+            letters: HashMap::new(),
             pictures: HashMap::new(),
             layer,
             luma,
@@ -158,8 +161,9 @@ impl Renderer {
             let before = trans.and_then(|_| track.before(i));
             let x = trans.map_or(1.0, |t| ((frame - c.start) as f32 + 0.5) / t.len as f32);
 
-            for (c, leaving) in before.map(|b| (b, true)).into_iter().chain([(c, false)]) {
+            for (c, i, leaving) in before.map(|b| (b, i - 1, true)).into_iter().chain([(c, i, false)]) {
                 let t = (frame - c.start) as f64;
+                let tail = track.tail(i);
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
                         let sharp = detail(c).clamp(0.5, 4.0);
@@ -175,7 +179,7 @@ impl Renderer {
                     }
                 };
                 let Some(pic) = pic else { continue };
-                let mut u = place(c, t, natural, canvas_px);
+                let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, canvas_px);
                 u.more[0] *= if leaving && t >= c.len as f64 { 1.0 } else { c.fade(t + 0.5) };
                 u.more[1] = pic.rgba as u8 as f32;
                 let across = (u.ax[0].hypot(u.ax[1]), u.ax[2].hypot(u.ax[3]));
@@ -187,8 +191,7 @@ impl Renderer {
                     let ease = x * x * (3.0 - 2.0 * x);
                     let mut push = |dx: f32, dy: f32| {
                         let k = if leaving { ease } else { ease - 1.0 };
-                        u.origin[0] += dx * k * w;
-                        u.origin[1] += dy * k * h;
+                        u.shift(1.0, [dx * k * w, dy * k * h]);
                     };
                     match tr.kind {
                         TransKind::PushLeft => push(-1.0, 0.0),
@@ -198,9 +201,7 @@ impl Renderer {
                         TransKind::Black => u.more[0] *= if leaving { 1.0 - 2.0 * x } else { 2.0 * x - 1.0 }.max(0.0),
                         TransKind::Zoom => {
                             let k = if leaving { 1.0 + ease } else { 0.5 + ease * 0.5 };
-                            u.ax = u.ax.map(|a| a * k);
-                            u.origin[0] = w / 2.0 + (u.origin[0] - w / 2.0) * k;
-                            u.origin[1] = h / 2.0 + (u.origin[1] - h / 2.0) * k;
+                            u.shift(k, [w / 2.0 * (1.0 - k), h / 2.0 * (1.0 - k)]);
                             u.more[0] *= if leaving { 1.0 } else { ease };
                         }
                         _ if leaving => {}
@@ -210,6 +211,35 @@ impl Renderer {
                         TransKind::WipeUp => u.window[1] = h * (1.0 - x),
                         TransKind::WipeDown => u.window[3] = h * x,
                     }
+                }
+                if let Kind::Text(s) = &c.kind
+                    && c.moves_letters(t, tail)
+                {
+                    if let Some(back) = s.back {
+                        let a = back[3] as f32 / 255.0;
+                        let fill = [0, 1, 2].map(|i| back[i] as f32 / 255.0 * a);
+                        // it has to be there before the letters are
+                        let x = ((t as f32 + 0.5) / (p.fps.f64() as f32 * 0.2))
+                            .min((c.len as f32 + tail as f32 - t as f32 - 0.5) / (p.fps.f64() as f32 * 0.2));
+                        let mut b = u;
+                        b.more[0] *= x.clamp(0.0, 1.0);
+                        b.fill = [fill[0], fill[1], fill[2], a];
+                        layers.push((c.id, b));
+                    }
+                    let sharp = detail(c).clamp(0.5, 4.0);
+                    let (w, h) = ((size.0 as f32 * sharp) as u32, (size.1 as f32 * sharp) as u32);
+                    if self.letters.get(&c.id).is_none_or(|l| (&l.0, l.1, l.2) != (s, w, h)) {
+                        let l = self.text.letters(s, w, h);
+                        self.letters.insert(c.id, (s.clone(), w, h, Arc::new(l.frame), l.boxes, l.size));
+                    }
+                    let l = &self.letters[&c.id];
+                    let pic = l.3.clone();
+                    for (i, part) in l.4.iter().enumerate().filter(|(_, b)| b[0] < b[2]) {
+                        let poses = c.letter(t, tail, p.fps, i, l.4.len());
+                        layers.push((c.id, u.letter(i, *part, &poses, (pic.w as f32, pic.h as f32), l.5)));
+                    }
+                    self.upload(c.id, pic);
+                    continue;
                 }
                 self.upload(c.id, pic);
                 layers.push((c.id, u));
@@ -244,8 +274,7 @@ impl Renderer {
             let view = self.target.create_view(&Default::default());
             let mut pass = begin(&mut enc, &view);
             pass.set_pipeline(&self.layer);
-            for (i, (id, u)) in layers.iter().enumerate().filter(|(_, l)| l.1.more[0] > 0.0) {
-                let _ = u;
+            for (i, (id, _)) in layers.iter().enumerate().filter(|(_, l)| l.1.more[0] > 0.0) {
                 pass.set_bind_group(0, &uniforms, &[i as u32 * 256]);
                 pass.set_bind_group(1, &self.pictures[id].bind, &[]);
                 pass.draw(0..4, 0..1);
@@ -255,6 +284,7 @@ impl Renderer {
 
         // textures and text of clips that left the screen
         self.pictures.retain(|id, _| layers.iter().any(|l| l.0 == *id));
+        self.letters.retain(|id, _| layers.iter().any(|l| l.0 == *id));
         if self.texts.len() > 200 {
             self.texts.retain(|id, _| layers.iter().any(|l| l.0 == *id));
         }
@@ -265,7 +295,7 @@ impl Renderer {
         if self.pictures.get(&id).is_some_and(|p| Arc::ptr_eq(&p.frame, &f)) {
             return;
         }
-        let same = self.pictures.get(&id).is_some_and(|p| (p.frame.w, p.frame.h, p.frame.rgba) == (f.w, f.h, f.rgba));
+        let same = self.pictures.get(&id).is_some_and(|p| (p.frame.w, p.frame.h, p.frame.data.len()) == (f.w, f.h, f.data.len()));
         let d = &self.gpu.device;
         if !same {
             use wgpu::TextureFormat::*;
@@ -282,7 +312,9 @@ impl Renderer {
                 })
             };
             let tex = if f.rgba {
-                [make(f.w, f.h, Rgba8Unorm), make(1, 1, Rg8Unorm)]
+                // a text split into letters brings a map of them
+                let map = f.data.len() as u32 > f.w * f.h * 4;
+                [make(f.w, f.h, Rgba8Unorm), if map { make(f.w, f.h, Rg8Unorm) } else { make(1, 1, Rg8Unorm) }]
             } else {
                 [make(f.w, f.h, R8Unorm), make(f.w / 2, f.h / 2, Rg8Unorm)]
             };
@@ -305,7 +337,11 @@ impl Renderer {
             self.gpu.queue.write_texture(tex.as_image_copy(), data, layout, tex.size());
         };
         if f.rgba {
-            write(&p.tex[0], &f.data, f.w * 4);
+            let (rgba, map) = f.data.split_at((f.w * f.h * 4) as usize);
+            write(&p.tex[0], rgba, f.w * 4);
+            if !map.is_empty() {
+                write(&p.tex[1], map, f.w * 2);
+            }
         } else {
             let y = (f.w * f.h) as usize;
             write(&p.tex[0], &f.data[..y], f.w);

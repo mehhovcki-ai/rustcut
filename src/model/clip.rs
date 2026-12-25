@@ -27,6 +27,12 @@ pub struct Clip {
     pub trans: Option<Trans>,
     pub group: Option<Id>,
     pub params: BTreeMap<Param, Anim>,
+    #[serde(default)]
+    pub anim_in: Option<Motion>,
+    #[serde(default)]
+    pub anim_out: Option<Motion>,
+    #[serde(default)]
+    pub anim_loop: Option<Motion>,
 }
 
 impl Clip {
@@ -48,6 +54,9 @@ impl Clip {
             trans: None,
             group: None,
             params: BTreeMap::new(),
+            anim_in: None,
+            anim_out: None,
+            anim_loop: None,
         }
     }
     pub fn end(&self) -> i64 {
@@ -86,6 +95,9 @@ impl Clip {
             for k in &mut a.keys {
                 k.t -= d;
             }
+        }
+        if let Some(m) = &mut self.anim_loop {
+            m.done += d;
         }
     }
     pub(super) fn set_tail(&mut self, len: i64, fps: Fps) {

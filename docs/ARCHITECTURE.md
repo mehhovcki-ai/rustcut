@@ -6,7 +6,8 @@ One crate. Folders follow the objects a video editor is made of, one file per ob
 src/
   model/     what a project is. No graphics, no files being decoded, no ui
     project  track  clip  media  marker  transition  text_style
-    keyframe (Key, Anim, Ease)   param (every number that can be keyframed)
+    keyframe (Key, Anim)   ease (curves)   param (every number that can be keyframed)
+    animation  ready-made in, out and loop animations: a Pose for every frame
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
     file     save, load, relink
@@ -15,6 +16,7 @@ src/
     stream   one running decoder        pool  all of them, plus recent frames
   render/    wgpu. Turns a project and a frame number into a picture
     layout   where a clip sits on the canvas     text  letters to pixels
+    bake     a ready-made animation written as keyframes
     renderer draws layers, transitions           grab  reads the picture back
   audio/     pcm (decoded sound), bank (all of them), mix, player
   export/    format, encoders, settings, run
