@@ -44,21 +44,31 @@ pub struct Anim {
 
 impl Anim {
     pub fn at(&self, t: f64) -> f32 {
+        self.walk(t, false)
+    }
+
+    /// the same for values with nothing in between: they jump when the next key is reached
+    pub fn step(&self, t: f64) -> f32 {
+        self.walk(t, true)
+    }
+
+    fn walk(&self, t: f64, step: bool) -> f32 {
         let [first, .., last] = &self.keys[..] else { return self.keys.first().map_or(self.v, |k| k.v) };
         let (from, len) = (first.t as f64, (last.t - first.t) as f64);
         let over = t - from;
         if over < len {
-            return self.between(t);
+            return self.between(t, step);
         }
         match self.after {
             After::Hold => last.v,
-            After::Loop => self.between(from + over % len),
-            After::Times(n) if over < len * n as f64 => self.between(from + over % len),
+            After::Loop => self.between(from + over % len, step),
+            After::Times(n) if over < len * n as f64 => self.between(from + over % len, step),
             After::Times(_) => last.v,
             After::PingPong => {
                 let x = over % (2.0 * len);
-                self.between(from + if x > len { 2.0 * len - x } else { x })
+                self.between(from + if x > len { 2.0 * len - x } else { x }, step)
             }
+            After::Continue if step => last.v,
             After::Continue => {
                 let a = self.keys[self.keys.len() - 2];
                 last.v + (last.v - a.v) * a.ease.end_speed() * ((over - len) / (last.t - a.t).max(1) as f64) as f32
@@ -66,13 +76,13 @@ impl Anim {
         }
     }
 
-    fn between(&self, t: f64) -> f32 {
+    fn between(&self, t: f64, step: bool) -> f32 {
         let next = self.keys.partition_point(|k| k.t as f64 <= t);
         if next == 0 {
             return self.keys[0].v;
         }
         let a = self.keys[next - 1];
-        let Some(b) = self.keys.get(next) else { return a.v };
+        let Some(b) = self.keys.get(next).filter(|_| !step) else { return a.v };
         a.v + (b.v - a.v) * a.ease.at(((t - a.t as f64) / (b.t - a.t) as f64) as f32)
     }
 

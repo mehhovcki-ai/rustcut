@@ -84,7 +84,19 @@ impl Project {
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
                 c.motions().for_each(|m| m.tidy());
-                for a in c.params.values_mut() {
+                // a clip needs far fewer, more would only be there to hang the graphics card
+                c.effects.truncate(64);
+                bad |= !(-FAR..FAR).contains(&c.done);
+                let mut seen = BTreeSet::new();
+                let mut free = c.effects.iter().map(|e| e.id).filter(|id| *id < FAR as Id).max().unwrap_or(0);
+                for e in &mut c.effects {
+                    if e.id == 0 || e.id >= FAR as Id || !seen.insert(e.id) {
+                        free += 1;
+                        e.id = free;
+                    }
+                    e.values.values_mut().for_each(|v| v.truncate(16));
+                }
+                for a in c.anims_mut() {
                     a.keys.iter_mut().for_each(|k| k.ease.tidy());
                     a.keys.sort_by_key(|k| k.t);
                     a.keys.dedup_by_key(|k| k.t);
