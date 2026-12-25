@@ -387,6 +387,11 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
 }
 
 impl Editor {
+    /// the program ends, another one may open this project now
+    pub fn let_go(&mut self) {
+        self.files.claimed = None;
+    }
+
     fn leave_or_ask(&mut self) {
         if self.export.running() { self.files.stopping = true } else { self.leave_for(Then::Quit) }
     }
@@ -412,6 +417,7 @@ fn stop_export(ed: &mut Editor, ctx: &egui::Context) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add(accent("Keep exporting")).clicked() {
                 ed.files.stopping = false;
+                ed.restart = false;
             }
             if ui.add(big("Stop and close")).clicked() {
                 ed.export.stop();
@@ -491,6 +497,7 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
     } else if discard {
         return ed.go(n.then.unwrap());
     } else if close || r.should_close() {
+        ed.restart = false;
         return;
     }
     ed.files.naming = Some(n);

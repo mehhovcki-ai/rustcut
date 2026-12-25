@@ -167,7 +167,7 @@ fn files() {
 fn linked_clips_follow_the_main_track() {
     let (mut p, id) = setup();
     p.magnetic = true;
-    let mut text = |p: &mut Project, at| {
+    let text = |p: &mut Project, at| {
         let c = Clip::new(p.id(), Kind::Text(TextStyle::default()), at, 30);
         let id = c.id;
         p.insert(1, c);

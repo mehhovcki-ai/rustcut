@@ -2,7 +2,8 @@ use crate::media::HWACCEL;
 use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, preview, settings, theme};
+use crate::ui::{Action, Drop, Editor, export, files, keys, preview, settings, theme, updating};
+use crate::update::State;
 use eframe::egui::{self, Align2, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
 use std::path::PathBuf;
@@ -13,6 +14,8 @@ struct App {
     ed: Editor,
     screen: Screen,
     space: Workspace,
+    /// looked up at the start, later the running file has moved away
+    exe: std::io::Result<PathBuf>,
 }
 
 /// Open the window. Returns when it is closed.
@@ -46,11 +49,13 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         cc.egui_ctx.set_zoom_factor(ed.settings.ui_scale.clamp(0.5, 3.0));
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));
+        crate::update::clean();
+        ed.updated();
         if let Some(path) = open {
             // a project, or a video dropped on the program
             ed.import(vec![path], Some(Drop { track: None, frame: 0 }));
         }
-        Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load() }))
+        Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load(), exe: std::env::current_exe() }))
     };
     eframe::run_native("rustcut", options, Box::new(make)).map_err(|e| format!("could not open the window: {e}"))
 }
@@ -58,7 +63,22 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
 impl eframe::App for App {
     fn on_exit(&mut self) {
         self.space.save();
-        self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one
+        self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one, before an update replaces it
+        let ready = match &*self.ed.update.lock().unwrap() {
+            State::Ready(r) => Some(r.clone()),
+            _ => None,
+        };
+        if let Some(r) = ready {
+            // the window is gone, a problem shows up as the same version again
+            self.ed.let_go();
+            let done = crate::update::install(&r).is_ok();
+            if self.ed.restart
+                && done
+                && let Ok(exe) = &self.exe
+            {
+                let _ = std::process::Command::new(exe).args(&self.ed.path).spawn();
+            }
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
@@ -84,6 +104,7 @@ impl eframe::App for App {
         files::show(ed, &ctx);
         export::show(ed, &ctx);
         settings::show(ed, &ctx);
+        updating::ask(ed, &ctx);
 
         for (i, (text, bad, _)) in ed.toasts.iter().enumerate() {
             let id = egui::Id::new(("toast", i));
@@ -177,6 +198,13 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             }
             if ed.importing > 0 {
                 ui.spinner();
+            }
+            if let State::Ready(r) = &*ed.update.clone().lock().unwrap() {
+                let about = format!("rustcut {} is downloaded and goes in by itself when you close rustcut. Click to do it now", r.version);
+                if ui.add(files::big("Restart to update")).on_hover_text(about).clicked() {
+                    ed.restart = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
             files::title(ed, ui);
         });

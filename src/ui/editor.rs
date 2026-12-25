@@ -6,6 +6,7 @@ use crate::ui::preview::Overlay;
 use crate::ui::settings::{Settings, UseProxies};
 use crate::ui::source::Viewer;
 use crate::ui::thumbs::Strip;
+use crate::update::{self, Offer, Update};
 use eframe::egui;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -103,6 +104,13 @@ pub struct Editor {
     /// messages at the bottom, with the time they came up
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
+    pub update: Update,
+    /// the question about it was answered, the next start asks again
+    pub update_later: bool,
+    /// they said yes, so they want to hear when it goes wrong
+    pub updating: bool,
+    /// start again after the program has ended
+    pub restart: bool,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -153,6 +161,10 @@ impl Editor {
             show_settings: false,
             toasts: vec![],
             importing: 0,
+            update: Update::default(),
+            update_later: false,
+            updating: false,
+            restart: false,
             tx,
             rx,
         }
@@ -313,6 +325,33 @@ impl Editor {
         let old = self.scale;
         self.scale = (self.scale * by).clamp(0.002, 60.0);
         self.scroll = (head - (head - self.scroll) * (old / self.scale) as f64).max(0.0);
+    }
+
+    // updates
+
+    /// at the start: say what is new, and look for the next one
+    pub fn updated(&mut self) {
+        let now = env!("CARGO_PKG_VERSION");
+        if self.settings.last_version != now {
+            if !self.settings.last_version.is_empty() {
+                self.say(format!("rustcut was updated to {now}"));
+            }
+            self.settings.last_version = now.into();
+            let _ = self.settings.save();
+        }
+        // a build from the source is newer than any release
+        if !cfg!(debug_assertions) || std::env::var_os("RUSTCUT_RELEASES").is_some() {
+            self.look_for_update();
+        }
+    }
+    pub fn accept_update(&mut self, offer: Offer) {
+        self.updating = true;
+        let ctx = self.ctx.clone();
+        update::accept(&self.update, offer, move || ctx.request_repaint());
+    }
+    pub fn look_for_update(&self) {
+        let ctx = self.ctx.clone();
+        update::look(&self.update, move || ctx.request_repaint());
     }
 
     // files and background work

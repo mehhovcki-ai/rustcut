@@ -7,6 +7,7 @@ mod media;
 mod model;
 mod render;
 mod ui;
+mod update;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

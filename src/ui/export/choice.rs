@@ -88,6 +88,7 @@ impl Choice {
         let (w, h) = self.size_of((p.w, p.h));
         let range = if self.format == Format::Png { Some((head, head + 1)) } else { p.range.filter(|_| self.marked) };
         Settings {
+            replace: false,
             path,
             format: self.format,
             w,

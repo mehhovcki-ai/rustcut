@@ -353,6 +353,29 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
     v.drag = Some(d);
 }
 
+/// Where the playhead goes when it is dragged to `t`: onto a cut, a marker or a keyframe of a selected clip
+/// when one is within `reach` frames.
+fn stick(p: &Project, sel: &BTreeSet<Id>, t: i64, reach: i64) -> i64 {
+    let keys = sel.iter().filter_map(|id| p.clip(*id)).flat_map(|c| {
+        let inside = |k: &Key| (0..=c.len).contains(&k.t);
+        c.params.values().flat_map(|a| &a.keys).filter(move |k| inside(k)).map(|k| c.start + k.t)
+    });
+    let cut = p.snap(&[t], &BTreeSet::new(), None, reach).map(|(_, to)| to);
+    keys.chain(cut).filter(|to| (to - t).abs() <= reach).min_by_key(|to| (to - t).abs()).unwrap_or(t)
+}
+
+#[test]
+fn the_playhead_sticks_to_keys_and_cuts() {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 100, 200);
+    c.anim(Param::X).keys = [-20, 50, 90].map(|t| Key { t, v: 0.0, ease: Ease::Linear }).into();
+    p.tracks[0].clips.push(c);
+    let sel = BTreeSet::from([1]);
+    assert_eq!([145, 156, 97, 304, 81].map(|t| stick(&p, &sel, t, 6)), [150, 150, 100, 300, 81]);
+    assert_eq!(stick(&p, &sel, 143, 6), 143, "too far away");
+    assert_eq!(stick(&p, &BTreeSet::new(), 148, 6), 148, "keys of other clips are not shown");
+}
+
 fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Modifiers) {
     let moved = (l.frame(pos.x) - drag.frame).round() as i64;
     let base = ed.base.clone();
@@ -372,6 +395,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
     match &drag.grip {
         Grip::Playhead => {
             let to = l.frame(pos.x.clamp(l.rect.left(), l.rect.right())).round() as i64;
+            let to = if ed.snap && !m.shift { stick(&ed.p, &ed.sel, to, (REACH / l.scale) as i64) } else { to };
             if to != ed.head() {
                 ed.seek(to);
             }

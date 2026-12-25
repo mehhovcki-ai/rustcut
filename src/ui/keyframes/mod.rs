@@ -55,6 +55,8 @@ pub struct View {
     scale: f32,
     scroll: f64,
     zoomed: bool,
+    /// where the playhead was the last time
+    seen: i64,
     top: f32,
     /// share of the width the list takes
     list: Option<f32>,
