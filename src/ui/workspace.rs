@@ -179,6 +179,14 @@ impl Behavior<Panel> for Panes<'_> {
     fn pane_ui(&mut self, ui: &mut Ui, _: TileId, panel: &mut Panel) -> UiResponse {
         let ed = &mut *self.ed;
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::PANEL);
+        // keys act on the source or on the timeline, whichever was clicked last
+        if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(ui.max_rect()) {
+            match panel {
+                Panel::Source => ed.source_focus = true,
+                Panel::Timeline | Panel::Player => ed.source_focus = false,
+                _ => {}
+            }
+        }
         let inside = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
             Frame::new().inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| add(ui));
         };
@@ -186,7 +194,7 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::Library => inside(ui, &mut |ui| library::show(ed, ui)),
             Panel::Details => inside(ui, &mut |ui| inspector::show(ed, ui)),
             Panel::Mixer => inside(ui, &mut |ui| mixer::show(ed, ui)),
-            Panel::Source => source::show(ed, ui),
+            Panel::Source => source::show(ed, &self.screen.state, ui),
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),
             Panel::Player => {

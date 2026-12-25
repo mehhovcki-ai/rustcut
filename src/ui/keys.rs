@@ -32,6 +32,12 @@ pub fn bound(custom: &BTreeMap<Action, String>, a: Action) -> &str {
     custom.get(&a).map_or(a.info().1, |s| s.as_str())
 }
 
+/// Holding the key does these again and again. The others would flicker, or race up to 8x.
+fn repeats(a: Action) -> bool {
+    use Action::*;
+    matches!(a, StepBack | StepForward | JumpBack | JumpForward | PrevCut | NextCut | Undo | Redo | ZoomIn | ZoomOut)
+}
+
 /// Actions whose keys were pressed since the last frame.
 pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> {
     // while typing only what can not be meant for the text
@@ -41,24 +47,33 @@ pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> 
     let mut out = vec![];
     ctx.input_mut(|i| {
         // egui turns the clipboard keys into events of their own
-        let mut keys: Vec<(Modifiers, Key)> = vec![];
+        let mut keys: Vec<(Modifiers, Key, bool)> = vec![];
         i.events.retain(|e| {
             let k = match e {
-                Event::Copy => (Modifiers::COMMAND, Key::C),
-                Event::Cut => (Modifiers::COMMAND, Key::X),
-                Event::Paste(_) => (Modifiers::COMMAND, Key::V),
-                Event::Key { key, pressed: true, modifiers, .. } => (*modifiers, *key),
+                Event::Copy => (Modifiers::COMMAND, Key::C, false),
+                Event::Cut => (Modifiers::COMMAND, Key::X, false),
+                Event::Paste(_) => (Modifiers::COMMAND, Key::V, false),
+                Event::Key { key, pressed: true, modifiers, repeat, .. } => (*modifiers, *key, *repeat),
                 _ => return true,
             };
             keys.push(k);
             true
         });
-        for (m, key) in keys {
+        // with the stop key held down, the play keys go one frame at a time
+        let slow = parse(bound(custom, Stop)).is_some_and(|k| i.key_down(k.logical_key));
+        for (m, key, again) in keys {
             let name = write(m, key);
-            out.extend(Action::ALL.iter().copied().filter(|a| allowed(*a) && bound(custom, *a) == name));
+            let hit = Action::ALL.iter().copied().filter(|a| allowed(*a) && bound(custom, *a) == name);
+            let hit = hit.map(|a| match a {
+                PlayForward if slow => StepForward,
+                PlayBack if slow => StepBack,
+                a => a,
+            });
+            out.extend(hit.filter(|a| !again || repeats(*a)));
         }
     });
-    out.dedup();
+    // a clipboard key can arrive twice, as a key and as an event. Other repeats are real presses
+    out.dedup_by(|a, b| a == b && matches!(a, Copy | Cut | Paste));
     out
 }
 

@@ -5,7 +5,9 @@ use crate::model::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 /// a project made of sounds that are computed, in a folder that goes away again
 struct Studio {
@@ -59,7 +61,7 @@ impl Studio {
         let mut out = vec![[0f32; 2]; n];
         let mut m = Mixer::new(None);
         for (i, b) in out.chunks_mut(block).enumerate() {
-            assert!(m.mix(&self.p, &self.bank, from + (i * block) as i64, b));
+            assert!(m.mix(&self.p, &self.bank, from + (i * block) as i64, 1, b));
         }
         out
     }
@@ -340,7 +342,7 @@ fn no_clicks() {
             32 => s.p.master.volume = 0.0,
             _ => {}
         }
-        mixer.mix(&s.p, &s.bank, i as i64 * 4096, b);
+        mixer.mix(&s.p, &s.bank, i as i64 * 4096, 1, b);
     }
     assert!(jump(&out[200..]) < 0.01, "{}", jump(&out[200..]));
 }
@@ -389,7 +391,7 @@ fn loudness_agrees_with_ffmpeg() {
         let mut m = Mixer::new(None);
         m.boost = matched(&s.p, &s.bank, (0, n as i64), &AtomicBool::new(false));
         let mut out = vec![[0f32; 2]; n];
-        m.mix(&s.p, &s.bank, 0, &mut out);
+        m.mix(&s.p, &s.bank, 0, 1, &mut out);
         let (lufs, _) = ebur128(&s.dir, &out);
         println!("target {target}: {lufs}, gain {:.1} dB", to_db(m.boost));
         near(lufs, target, 0.5);
@@ -406,12 +408,12 @@ fn meters_show_the_moment() {
     s.clip(1, m, 30, 30, 0);
     s.p.tracks[1].effects = vec![effect(Fx::Compressor(Compressor { threshold: -30.0, ..Default::default() }))];
     s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
-    let meters = std::sync::Arc::new(Meters::default());
+    let meters = Arc::new(Meters::default());
     meters.watch(Some((1, 0)));
     let mut mixer = Mixer::new(Some(meters.clone()));
     let mut out = vec![[0f32; 2]; 1024];
     for i in 0..50 {
-        mixer.mix(&s.p, &s.bank, i * 1024, &mut out);
+        mixer.mix(&s.p, &s.bank, i * 1024, 1, &mut out);
     }
     let at = |lane, ms: i64| meters.read(lane, ms * 48, ms * 48);
     near(at(1, 500).peak[0], 0.5, 0.01);
@@ -419,7 +421,7 @@ fn meters_show_the_moment() {
     assert!(at(2, 1040).peak[1] > 0.05 && at(2, 1040).cut > 5.0);
     near(at(2, 1040).level, 0.25, 0.01);
     assert!(at(0, 1040).peak[0] > 0.5);
-    mixer.mix(&s.p, &s.bank, 0, &mut out); // a seek forgets what was there
+    mixer.mix(&s.p, &s.bank, 0, 1, &mut out); // a seek forgets what was there
     near(at(1, 500).peak[0], 0.0, 0.0);
 }
 
@@ -477,4 +479,74 @@ fn speed_of_twenty_tracks() {
     let factor = 10.0 / start.elapsed().as_secs_f64();
     println!("20 tracks with 3 effects each: {factor:.0} times faster than real time");
     assert!(factor > 1.0);
+}
+
+#[test]
+fn backwards_is_one_sound_too() {
+    let mut s = Studio::new("back");
+    s.tone(0, 100.0, 0.5);
+    s.p.tracks[0].effects = vec![effect(Fx::Eq(Eq::default())), effect(Fx::Compressor(Compressor::default())), preset("Voice clear")[0]];
+    s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
+    let run = |block: usize| {
+        let mut m = Mixer::new(None);
+        let mut out = vec![[0f32; 2]; 48000];
+        for (i, b) in out.chunks_mut(block).enumerate() {
+            m.mix(&s.p, &s.bank, 96000 - (i * block) as i64, -1, b);
+        }
+        out
+    };
+    let out = run(1024);
+    // effects start over nowhere, so there is no step between two blocks
+    assert!(jump(&out[1024..]) < 0.01, "{}", jump(&out[1024..]));
+    assert!(peak(&out) > 0.1 && out == run(777));
+}
+
+/// runs with and without a sound card
+#[test]
+fn the_position_follows_the_sound() {
+    let player = Player::new(Bank::default());
+    let p = Arc::new(Project { fps: Fps { num: 60, den: 1 }, ..Default::default() });
+    let wait = || std::thread::sleep(Duration::from_millis(500));
+    player.play(p.clone(), 100, 1);
+    assert_eq!(player.frame(), 100);
+    wait();
+    let f = player.frame();
+    assert!((110..=145).contains(&f), "{f} after half a second from 100");
+    // a seek counts at once, and nothing mixed before it is played
+    player.play(p.clone(), 1000, 1);
+    assert!((1000..1003).contains(&player.frame()));
+    wait();
+    let f = player.frame();
+    assert!((1010..=1045).contains(&f), "{f} after half a second from 1000");
+    player.play(p.clone(), 1000, -2);
+    assert_eq!(player.frame(), 1000);
+    wait();
+    let f = player.frame();
+    assert!((910..=980).contains(&f), "{f} after half a second back from 1000 at double speed");
+    player.pause();
+    let f = player.frame();
+    wait();
+    assert_eq!(player.frame(), f);
+}
+
+#[test]
+fn double_speed_and_backwards() {
+    use crate::media::tests::make;
+    let d = dir("speed");
+    let f = d.join("t.wav");
+    make(&["-f", "lavfi", "-i", "aevalsrc='t*0.5|-t*0.5':s=48000:d=1", "-c:a", "pcm_s16le"], &f);
+    let mut p = Project::default();
+    crate::export::tests::put(&mut p, 1, &f, 0, 30, 0);
+    let bank = Bank::default();
+    bank.wait_all(&p, &Default::default()).unwrap();
+    // the sound is a straight line, so a sample tells its own place
+    let (mut wide, mut out) = (vec![], [[0f32; 2]; 100]);
+    for (speed, last) in [(1, 24099.0), (2, 24198.5), (-1, 23901.0), (-2, 23801.5)] {
+        mix_at(&mut Mixer::new(None), &p, &bank, 24000, speed, &mut wide, &mut out);
+        let place = |v: [f32; 2]| v[0] / 0.5 * 48000.0;
+        assert!((place(out[0]) - 24000.0).abs() < 4.0, "{speed}: starts at {}", place(out[0]));
+        assert!((place(out[99]) - last).abs() < 4.0, "{speed}: ends at {}", place(out[99]));
+        assert!((out[99][0] + out[99][1]).abs() < 1e-3);
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }

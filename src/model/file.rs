@@ -25,6 +25,7 @@ impl Project {
         let ok = |x: f64, lo: f64, hi: f64| x.is_finite() && x >= lo && x <= hi;
         let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
         bad |= p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
+        p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let mut top = ids.iter().max().copied().unwrap_or(0);
         p.master.limit();

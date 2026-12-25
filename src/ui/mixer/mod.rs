@@ -218,13 +218,13 @@ impl View {
     fn read(&mut self, ed: &Editor) {
         let ctx = &ed.ctx;
         let now = ed.p.fps.sample(ed.head());
-        let from = if (0..SR).contains(&(now - self.seen)) { self.seen } else { now };
+        let from = if (now - self.seen).abs() < SR { self.seen } else { now };
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         self.seen = now;
         self.needles.resize_with(ed.p.tracks.len() + 1, Needle::default);
         let mut moving = false;
         for (lane, n) in self.needles.iter_mut().enumerate() {
-            let r = if ed.rate == 1.0 { ed.player.meters().read(lane, from, now) } else { Default::default() };
+            let r = if ed.rate != 0.0 { ed.player.meters().read(lane, from.min(now), from.max(now)) } else { Default::default() };
             moving |= n.follow(r, dt);
         }
         if moving {

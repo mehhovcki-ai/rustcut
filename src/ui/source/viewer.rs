@@ -1,0 +1,294 @@
+use crate::model::*;
+use crate::render::Renderer;
+use crate::ui::{Action, Editor};
+use eframe::{egui, egui_wgpu, wgpu};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// the marked part of a file, in seconds of the source
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct SourcePart {
+    pub media: Id,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// what is remembered for each file while the program runs
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    from: Option<f64>,
+    to: Option<f64>,
+    at: i64,
+}
+
+/// The file in the source panel: a project of its own with one clip, played like the real one.
+pub struct Viewer {
+    pub p: Option<Arc<Project>>,
+    pub take: Take,
+    /// frame under the mouse on the scrub bar, shown instead of the playhead
+    pub skim: Option<i64>,
+    pub rate: f64,
+    at: i64,
+    since: Instant,
+    seen: HashMap<PathBuf, Seen>,
+    /// the panel was on screen in this frame
+    pub shown: bool,
+    /// the next file imported after this many opens here
+    pub expect: Option<usize>,
+    renderer: Option<Renderer>,
+    making: Option<JoinHandle<Renderer>>,
+    tex: Option<(egui::TextureId, (u32, u32))>,
+}
+
+impl Default for Viewer {
+    fn default() -> Self {
+        Viewer {
+            p: None,
+            take: Take::Both,
+            skim: None,
+            rate: 0.0,
+            at: 0,
+            since: Instant::now(),
+            seen: HashMap::new(),
+            shown: false,
+            expect: None,
+            renderer: None,
+            making: None,
+            tex: None,
+        }
+    }
+}
+
+impl Viewer {
+    pub fn media(&self) -> Option<&Media> {
+        self.p.as_ref()?.media.first()
+    }
+
+    /// in and out point in seconds, None where nothing was marked
+    pub fn marks(&self) -> (Option<f64>, Option<f64>) {
+        let s = self.media().and_then(|m| self.seen.get(&m.path)).copied().unwrap_or_default();
+        (s.from, s.to)
+    }
+
+    /// a mark that would leave nothing between the two takes the other one away
+    pub fn mark(&mut self, from: Option<f64>, to: Option<f64>, keep_from: bool) {
+        let Some(path) = self.media().map(|m| m.path.clone()) else { return };
+        let s = self.seen.entry(path).or_default();
+        (s.from, s.to) = (from, to);
+        if let (Some(a), Some(b)) = (from, to)
+            && a >= b
+        {
+            if keep_from { s.to = None } else { s.from = None }
+        }
+    }
+
+    /// Our own copy of `preview::Screen::draw`, for another renderer and project.
+    pub fn draw(
+        &mut self,
+        ed: (&egui::Context, &crate::render::Gpu, u32),
+        state: &egui_wgpu::RenderState,
+        frame: i64,
+    ) -> Option<egui::TextureId> {
+        let (ctx, gpu, lines) = ed;
+        let p = self.p.clone()?;
+        if self.renderer.is_none() {
+            // reading the fonts of the system takes a moment, so not on this thread
+            let gpu = gpu.clone();
+            let job = self.making.get_or_insert_with(|| std::thread::spawn(move || Renderer::new(gpu)));
+            if !job.is_finished() {
+                ctx.request_repaint_after(Duration::from_millis(15));
+                return None;
+            }
+            let mut r = self.making.take()?.join().ok()?;
+            r.pool.keep = 256 << 20;
+            self.renderer = Some(r);
+        }
+        let r = self.renderer.as_mut()?;
+        let h = lines.clamp(144, 4320).min(p.h);
+        let size = ((p.w * h / p.h).max(2) / 2 * 2, h / 2 * 2);
+        if !r.draw(&p, frame, size, false) {
+            ctx.request_repaint_after(Duration::from_millis(8)); // a decoder is still busy
+        }
+        if self.tex.is_none_or(|t| t.1 != size) {
+            let view = r.target.create_view(&Default::default());
+            let mut out = state.renderer.write();
+            if let Some((old, _)) = self.tex.take() {
+                out.free_texture(&old);
+            }
+            self.tex = Some((out.register_native_texture(&state.device, &view, wgpu::FilterMode::Linear), size));
+        }
+        self.tex.map(|t| t.0)
+    }
+}
+
+/// a project that shows all of one file
+fn whole(m: &Media, fps: Fps) -> Project {
+    let mut p = Project { fps, next_id: m.id, ..Default::default() }; // every file gets its own decoder
+    if m.video {
+        (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
+    }
+    p.media.push(m.clone());
+    if let Some((kind, c)) = p.clip_from(m.id, 0) {
+        p.place(kind, c);
+    }
+    p
+}
+
+impl Editor {
+    /// once per frame, also while the panel is hidden
+    pub fn source_tick(&mut self) {
+        let shown = std::mem::take(&mut self.viewer.shown);
+        if !shown {
+            self.source_focus = false;
+            if self.viewer.rate != 0.0 {
+                self.play(0.0);
+            }
+        }
+        if self.source.is_some() {
+            self.viewer.expect = None;
+        }
+        if let Some(m) = self.viewer.expect.and_then(|n| self.p.media.get(n)) {
+            self.source = Some(m.id);
+            self.viewer.expect = None;
+        }
+        let p = self.p.clone();
+        let m = self.source.and_then(|id| p.media(id));
+        let fps = m.map(|m| if m.video && !m.still { Fps::nearest(m.fps) } else { p.fps });
+        if self.viewer.media() != m || self.viewer.p.as_ref().map(|p| p.fps) != fps {
+            let old = self.viewer.media().map(|m| m.path.clone());
+            let other = old.as_ref() != m.map(|m| &m.path);
+            if other {
+                if self.viewer.rate != 0.0 {
+                    self.play(0.0);
+                }
+                let v = &mut self.viewer;
+                if let Some(old) = old {
+                    v.seen.entry(old).or_default().at = v.at;
+                }
+                v.at = m.and_then(|m| v.seen.get(&m.path)).map_or(0, |s| s.at);
+                v.skim = None;
+                self.source_focus = shown && m.is_some();
+            }
+            self.viewer.p = m.zip(fps).map(|(m, fps)| Arc::new(whole(m, fps)));
+            self.ctx.request_repaint();
+        }
+
+        let v = &mut self.viewer;
+        if let Some(r) = &mut v.renderer {
+            r.pool.close_unused(Duration::from_secs(3));
+        }
+        if let Some(p) = v.p.clone().filter(|_| v.rate != 0.0) {
+            if v.rate == 1.0 {
+                self.player.update(&p);
+            }
+            let head = self.source_raw();
+            if (self.viewer.rate > 0.0 && head >= p.duration()) || (self.viewer.rate < 0.0 && head <= 0) {
+                self.play(0.0);
+            }
+            self.ctx.request_repaint();
+        }
+    }
+
+    fn source_raw(&self) -> i64 {
+        let v = &self.viewer;
+        match &v.p {
+            Some(_) if v.rate == 1.0 => self.player.frame(),
+            Some(p) if v.rate != 0.0 => v.at + (v.since.elapsed().as_secs_f64() * v.rate * p.fps.f64()) as i64,
+            _ => v.at,
+        }
+    }
+
+    pub fn source_head(&self) -> i64 {
+        let last = self.viewer.p.as_ref().map_or(0, |p| p.duration() - 1);
+        self.source_raw().clamp(0, last.max(0))
+    }
+
+    /// the frame on screen: under the mouse, or at the playhead
+    pub fn source_now(&self) -> i64 {
+        self.viewer.skim.unwrap_or_else(|| self.source_head())
+    }
+
+    pub fn source_seek(&mut self, frame: i64) {
+        let Some(p) = self.viewer.p.clone() else { return };
+        let v = &mut self.viewer;
+        v.at = frame.clamp(0, p.duration() - 1);
+        v.since = Instant::now();
+        v.skim = None;
+        if v.rate == 1.0 {
+            self.player.play(p, v.at);
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// The timeline is about to use the player. Everything that stops the source goes through `play()`.
+    pub(in crate::ui) fn source_halt(&mut self) {
+        self.viewer.at = self.source_head();
+        self.viewer.rate = 0.0;
+    }
+
+    pub fn source_play(&mut self, rate: f64) {
+        let now = self.source_now();
+        self.play(0.0);
+        let Some(p) = self.viewer.p.clone() else { return };
+        self.source_seek(if rate > 0.0 && now >= p.duration() - 1 { 0 } else { now });
+        self.viewer.rate = rate;
+        if rate == 1.0 {
+            self.player.play(p, self.viewer.at);
+        }
+    }
+
+    /// playback and range commands while the source has the keyboard, false for everything else
+    pub(in crate::ui) fn source_act(&mut self, a: Action) -> bool {
+        let Some(p) = self.viewer.p.clone() else { return false };
+        let (now, rate, second) = (self.source_now(), self.viewer.rate, p.fps.f64().round() as i64);
+        let (from, to) = self.viewer.marks();
+        match a {
+            Action::Play => self.source_play(if rate == 0.0 { 1.0 } else { 0.0 }),
+            Action::Stop => self.source_play(0.0),
+            Action::PlayForward => self.source_play(if rate >= 1.0 { (rate * 2.0).min(8.0) } else { 1.0 }),
+            Action::PlayBack => self.source_play(if rate <= -1.0 { (rate * 2.0).max(-8.0) } else { -1.0 }),
+            Action::StepBack => self.source_seek(now - 1),
+            Action::StepForward => self.source_seek(now + 1),
+            Action::JumpBack => self.source_seek(now - second),
+            Action::JumpForward => self.source_seek(now + second),
+            Action::Start => self.source_seek(0),
+            Action::End => self.source_seek(p.duration()),
+            Action::RangeIn => self.viewer.mark(Some(p.fps.secs(now)), to, true),
+            Action::RangeOut => self.viewer.mark(from, Some(p.fps.secs(now + 1)), false),
+            Action::RangeClear => self.viewer.mark(None, None, true),
+            _ => return false,
+        }
+        true
+    }
+
+    /// the marked part, or the whole file when nothing is marked
+    pub fn source_part(&self) -> Option<SourcePart> {
+        let p = self.viewer.p.as_ref()?;
+        let (from, to) = self.viewer.marks();
+        Some(SourcePart { media: p.media[0].id, from: from.unwrap_or(0.0), to: to.unwrap_or(p.fps.secs(p.duration())) })
+    }
+
+    pub fn source_put(&mut self, how: Put) {
+        let Some(media) = self.viewer.media().map(|m| m.id) else {
+            self.say("open a file in the Source panel first");
+            return;
+        };
+        let (marks, take, head) = (self.viewer.marks(), self.viewer.take, self.head());
+        let Some(id) = self.edit().put(media, marks, take, how, head) else { return };
+        let end = self.p.clip(id).map_or(head, |c| c.end());
+        self.sel = [id].into();
+        self.play(0.0);
+        self.seek(end);
+    }
+
+    pub fn source_keep(&mut self) {
+        let Some(part) = self.source_part() else { return };
+        if let Some(m) = self.edit().media.iter_mut().find(|m| m.id == part.media) {
+            let name = (1..).map(|n| format!("Part {n}")).find(|n| m.parts.iter().all(|p| p.name != *n)).unwrap();
+            m.parts.push(Part { name, from: part.from, to: part.to });
+        }
+    }
+}

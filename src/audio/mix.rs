@@ -53,6 +53,8 @@ pub struct Mixer {
     next: i64,
     /// where the next chunk starts, ahead of `next` by what the limiter holds back
     at: i64,
+    /// 1, or -1 backwards
+    way: i64,
     out: Box<Chunk>,
     used: usize,
     strips: Vec<Strip>,
@@ -68,6 +70,7 @@ impl Mixer {
         Mixer {
             next: i64::MIN,
             at: 0,
+            way: 1,
             out: Box::new([[0.0; 2]; CHUNK]),
             used: CHUNK,
             strips: vec![],
@@ -78,18 +81,19 @@ impl Mixer {
         }
     }
 
-    /// Mix the project from sample `at` into `out`. False when a sound was not decoded yet.
-    pub fn mix(&mut self, p: &Project, bank: &Bank, at: i64, out: &mut [Frame]) -> bool {
+    /// Mix the project from sample `at` into `out`, going forwards (`way` 1) or backwards (-1).
+    /// False when a sound was not decoded yet.
+    pub fn mix(&mut self, p: &Project, bank: &Bank, at: i64, way: i64, out: &mut [Frame]) -> bool {
         let mut ready = true;
-        if at != self.next {
-            *self = Mixer { at, boost: self.boost, volume: Glide(p.master.volume), ..Mixer::new(self.meters.take()) };
+        if at != self.next || way != self.way {
+            *self = Mixer { at, way, boost: self.boost, volume: Glide(p.master.volume), ..Mixer::new(self.meters.take()) };
             if let Some(m) = &self.meters {
                 m.clear();
             }
             ready &= self.chunk(p, bank);
             self.used = LATE;
         }
-        self.next = at + out.len() as i64;
+        self.next = at + out.len() as i64 * way;
         let mut out = out;
         while !out.is_empty() {
             if self.used == CHUNK {
@@ -105,13 +109,15 @@ impl Mixer {
     }
 
     fn chunk(&mut self, p: &Project, bank: &Bank) -> bool {
-        let at = self.at;
+        let way = self.way;
+        // backwards the clips are taken from the other side, effects always run with the ear
+        let at = if way < 0 { self.at - CHUNK as i64 + 1 } else { self.at };
         let meters = self.meters.as_deref();
         let mut ready = true;
         self.out.fill([0.0; 2]);
         self.strips.resize_with(p.tracks.len(), Strip::default);
         for (i, (t, s)) in p.tracks.iter().zip(&mut self.strips).enumerate() {
-            s.run(p, t, bank, at, &mut ready, |fx, work| {
+            s.run(p, t, bank, (at, way), &mut ready, |fx, work| {
                 if let Some(m) = meters {
                     m.work(at, i, fx, work);
                 }
@@ -149,7 +155,7 @@ impl Mixer {
             m.peak(at, 0, top);
             m.limited(at, -to_db(low));
         }
-        self.at += CHUNK as i64;
+        self.at += CHUNK as i64 * way;
         self.used = 0;
         ready
     }
@@ -157,7 +163,7 @@ impl Mixer {
 
 impl Strip {
     /// clips, effects, fader and pan of one track into `buf`
-    fn run(&mut self, p: &Project, t: &Track, bank: &Bank, at: i64, ready: &mut bool, work: impl Fn(usize, Work)) {
+    fn run(&mut self, p: &Project, t: &Track, bank: &Bank, (at, way): (i64, i64), ready: &mut bool, work: impl Fn(usize, Work)) {
         let volume = if p.hears(t) { t.volume } else { 0.0 };
         let gain = pan(t.pan).map(|g| g * volume);
         if self.fresh {
@@ -176,6 +182,9 @@ impl Strip {
             self.quiet = 0;
         } else if self.quiet > SR as usize * 5 / 2 {
             return; // the longest echo is over too
+        }
+        if way < 0 {
+            self.buf.reverse();
         }
         let fresh = || t.effects.iter().map(Stage::new).collect();
         let chain: &mut Vec<Stage> = self.chain.get_or_insert_with(fresh);

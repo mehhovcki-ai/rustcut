@@ -19,4 +19,15 @@ pub struct Media {
     /// matrix the file was made with, in ffmpeg's words
     pub matrix: String,
     pub vcodec: String,
+    /// good parts the user kept, to find them again
+    #[serde(default)]
+    pub parts: Vec<Part>,
+}
+
+/// a named piece of a file, in seconds
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Part {
+    pub name: String,
+    pub from: f64,
+    pub to: f64,
 }

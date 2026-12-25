@@ -58,7 +58,7 @@ impl Meters {
 
     /// only the mixing thread calls this, so there is one writer
     fn slot(&self, at: i64) -> &Slot {
-        let span = at / SPAN;
+        let span = at.max(0) / SPAN;
         let s = &self.slots[span as usize % SLOTS];
         if s.span.load(Relaxed) != span {
             s.span.store(-1, Relaxed);

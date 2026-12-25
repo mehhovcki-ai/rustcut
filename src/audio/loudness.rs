@@ -83,7 +83,7 @@ pub fn measure(p: &Project, bank: &Bank, (from, to): (i64, i64), boost: f32, sto
             return None;
         }
         let n = (to - at).min(HOP as i64) as usize;
-        mixer.mix(p, bank, at, &mut block[..n]);
+        mixer.mix(p, bank, at, 1, &mut block[..n]);
         gauge.push(&block[..n]);
         at += n as i64;
     }

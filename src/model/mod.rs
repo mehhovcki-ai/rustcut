@@ -9,6 +9,7 @@ mod marker;
 mod media;
 mod param;
 mod project;
+mod put;
 mod sound;
 #[cfg(test)]
 pub mod tests;
@@ -25,6 +26,7 @@ pub use marker::*;
 pub use media::*;
 pub use param::*;
 pub use project::*;
+pub use put::*;
 pub use sound::*;
 pub use text_style::*;
 pub use time::*;

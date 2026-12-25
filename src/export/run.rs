@@ -64,7 +64,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         mixer.boost = matched(&p, bank, (at, end), &prog.stop);
         while at < end && !stopped() {
             let n = (end - at).min(48000) as usize;
-            mixer.mix(&p, bank, at, &mut block[..n]);
+            mixer.mix(&p, bank, at, 1, &mut block[..n]);
             f.write_all(bytemuck::cast_slice(&block[..n])).map_err(file_error)?;
             at += n as i64;
         }

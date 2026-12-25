@@ -539,9 +539,9 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         }
         return;
     }
-    // a file, or a clip that only needs an id and a place
+    // a file, or a clip that only needs an id and a place on a track of that kind
     let file = area.dnd_hover_payload::<Id>();
-    let ready = area.dnd_hover_payload::<Clip>();
+    let ready = area.dnd_hover_payload::<(TrackKind, Clip)>();
     let Some(pos) = pos.filter(|_| file.is_some() || ready.is_some()) else {
         if std::mem::take(&mut v.dropping) {
             ed.p = ed.base.clone();
@@ -558,7 +558,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         let at = l.frame(pos.x).round() as i64;
         let made = match (&file, &ready) {
             (Some(m), _) => p.clip_from(**m, at.max(0)),
-            (_, Some(c)) => Some((TrackKind::Video, Clip { id: p.id(), start: at.max(0), ..(**c).clone() })),
+            (_, Some(c)) => Some((c.0, Clip { id: p.id(), start: at.max(0), ..c.1.clone() })),
             _ => None,
         };
         let Some((kind, mut c)) = made else { return };
@@ -597,7 +597,8 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     });
     v.dropping = true;
     // asking for the wrong type would throw the payload away
-    let released = if file.is_some() { area.dnd_release_payload::<Id>().is_some() } else { area.dnd_release_payload::<Clip>().is_some() };
+    let released =
+        if file.is_some() { area.dnd_release_payload::<Id>().is_some() } else { area.dnd_release_payload::<(TrackKind, Clip)>().is_some() };
     if released {
         v.dropping = false;
         v.snap = None;
