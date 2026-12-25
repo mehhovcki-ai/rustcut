@@ -2283,6 +2283,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "zune-jpeg",
 ]
 
 [[package]]

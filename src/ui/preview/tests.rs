@@ -49,6 +49,7 @@ fn measure_playback() {
     let s = spec(&p, c, p.media_of(c).unwrap(), SIZE);
     let mut slow = Pool::default();
     let all: Vec<Vec<f32>> = (0..c.len).map(|k| tiny(&slow.get(1, &s, k, true).0.unwrap())).collect();
+    drop(slow);
     let near = |f: &Frame, k: i64| {
         let t = tiny(f);
         let off = |a: &Vec<f32>| a.iter().zip(&t).map(|(a, b)| (a - b).abs()).sum::<f32>();
@@ -129,7 +130,13 @@ fn measure_playback() {
                 }
                 std::thread::sleep(Duration::from_secs_f64(1.0 / fps).saturating_sub(tick.elapsed()));
             }
-            println!("play {name}: {} of {:.0} refreshes made, {} late, longest wait {} ms", draws, secs * fps, draws - good, gap.as_millis());
+            println!(
+                "play {name}: {} of {:.0} refreshes made, {} late, longest wait {} ms",
+                draws,
+                secs * fps,
+                draws - good,
+                gap.as_millis()
+            );
         }
 
         // from a jump to any picture of the right place, and to the real one

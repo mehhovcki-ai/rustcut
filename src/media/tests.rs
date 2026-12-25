@@ -346,6 +346,7 @@ fn scrubbing_shows_the_proxy_and_waits_for_the_mouse() {
         assert!(right && f.is_some_and(|f| !f.rgba && number(&f) == 48));
     }
 
+    drop(pool);
     // a decoder that is always late gives way to the proxy
     let mut pool = Pool::default();
     pool.step = 1;
@@ -354,6 +355,7 @@ fn scrubbing_shows_the_proxy_and_waits_for_the_mouse() {
     pool.late.insert(s.path.clone(), (0.0, Some(std::time::Instant::now())));
     assert!(pool.enough(&s) && until(&mut pool, 5).rgba);
 
+    drop((pool, small));
     std::fs::remove_file(proxy_file(&m)).unwrap();
     clear(&d);
 }
@@ -380,6 +382,7 @@ fn proxies_while_they_are_made() {
     }
     assert!(early > 5 && small.progress(&m.path).is_none());
     assert_eq!(small.find(&s, 99).unwrap().1, 99);
+    drop(small);
     std::fs::remove_file(proxy_file(&m)).unwrap();
 
     let left = || {
@@ -392,7 +395,7 @@ fn proxies_while_they_are_made() {
     small.slow_down(true);
     while small.progress(&m.path).is_none_or(|p| p < 0.2) {
         small.keep(media, u64::MAX);
-nap();
+        nap();
     }
     assert!(!small.keep(&[], u64::MAX) && small.find(&s, 0).is_none());
     for _ in 0..1000 {
@@ -416,7 +419,7 @@ nap();
         small.slow_down(true);
         while small.progress(&m.path).is_none_or(|p| p < 0.2) {
             small.keep(media, u64::MAX);
-nap();
+            nap();
         }
         if gone {
             std::fs::remove_file(&m.path).unwrap();
@@ -490,6 +493,7 @@ fn broken_proxies_are_given_up() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(small.find(&s, 3).is_none() && !proxy_file(&m).exists());
+    drop(pool);
 
     // cut short while it is open, which the lock keeps from happening on Windows
     if cfg!(not(windows)) {

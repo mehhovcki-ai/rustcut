@@ -1,6 +1,6 @@
 use super::*;
 use crate::export::tests::put;
-use crate::media::tests::{dir, make, proxies, proxy_file, clear};
+use crate::media::tests::{clear, dir, make, proxies, proxy_file};
 use crate::model::*;
 
 #[test]
@@ -203,7 +203,9 @@ fn proxies_look_like_the_source() {
     let sd = "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p";
     let full = "scale=out_color_matrix=bt709:out_range=pc,format=yuvj420p,setparams=colorspace=bt709:range=pc";
     let hdr = "scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:range=tv";
-    for (name, size, vf) in [("hd.mp4", "1280x720", hd), ("sd.mp4", "640x360", sd), ("full.mp4", "1280x720", full), ("hdr.mp4", "1280x720", hdr)] {
+    for (name, size, vf) in
+        [("hd.mp4", "1280x720", hd), ("sd.mp4", "640x360", sd), ("full.mp4", "1280x720", full), ("hdr.mp4", "1280x720", hdr)]
+    {
         make(&["-f", "lavfi", "-i", &bars(size), "-vf", vf].into_iter().chain(x264).collect::<Vec<_>>(), &d.join(name));
     }
     let hd = d.join("hd.mp4").to_string_lossy().into_owned();

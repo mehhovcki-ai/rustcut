@@ -135,9 +135,13 @@ impl Pool {
         }
         let (f, right) = self.exact(clip, spec, k, false);
         let off = f.as_ref().map_or(i64::MAX, |f| f.0.saturating_sub(w.k));
-        if self.step == 1 && self.streams.get(&clip).is_some_and(|s| s.next > s.first) {
+        // a decoder gets a second to begin, after that every picture counts
+        if self.step == 1
+            && let Some(s) = self.streams.get(&clip).filter(|s| s.next > s.first || s.opened.elapsed().as_secs() > 0)
+        {
+            let behind = !right && s.cur.as_ref().is_none_or(|c| c.0 < w.k);
             let l = self.late.entry(spec.path.clone()).or_default();
-            l.0 += ((!right && off < 0) as u8 as f32 - l.0) * 0.03;
+            l.0 += (behind as u8 as f32 - l.0) * 0.03;
             if l.0 > 0.5 {
                 *l = (0.0, Some(Instant::now()));
             }

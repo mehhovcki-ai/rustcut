@@ -1,6 +1,6 @@
 use super::*;
 use crate::audio::Bank;
-use crate::media::tests::{counter, dir, make, proxies, proxy_file, clear};
+use crate::media::tests::{clear, counter, dir, make, proxies, proxy_file};
 use crate::media::{ffmpeg, probe};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};

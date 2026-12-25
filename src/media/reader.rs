@@ -15,6 +15,8 @@ struct Shown {
 struct Desk {
     want: Vec<(u64, Arc<Proxy>, usize)>,
     have: HashMap<u64, Shown>,
+    /// the clip it is decoding for right now
+    busy: Option<u64>,
     over: bool,
 }
 
@@ -33,9 +35,11 @@ impl Reader {
                     return;
                 }
                 let (clip, proxy, i) = d.want.remove(0);
+                d.busy = Some(clip);
                 drop(d);
                 let frame = proxy.picture(i);
                 d = me.0.lock().unwrap();
+                d.busy = None;
                 if let Some(f) = frame {
                     d.have.insert(clip, Shown { proxy, i, frame: Arc::new(f), used: Instant::now() });
                 }
@@ -55,7 +59,11 @@ impl Reader {
             d.want.push((clip, proxy.clone(), i));
             self.0.1.notify_all();
             // Mostly it is there after one or two milliseconds. That is a whole refresh earlier than looking again.
-            d = self.0.1.wait_timeout_while(d, Duration::from_millis(4), |d| !there(d)).unwrap().0;
+            // With nothing at all to show a clip would flash black, so that is worth a longer wait.
+            let old = d.have.get(&clip).is_some_and(|s| Arc::ptr_eq(&s.proxy, proxy));
+            let most = Duration::from_millis(if old { 4 } else { 40 });
+            let more = |d: &mut Desk| !there(d) && (d.want.iter().any(|w| w.0 == clip) || d.busy == Some(clip));
+            d = self.0.1.wait_timeout_while(d, most, more).unwrap().0;
         }
         let right = there(&d);
         let s = d.have.get_mut(&clip).filter(|s| Arc::ptr_eq(&s.proxy, proxy))?;

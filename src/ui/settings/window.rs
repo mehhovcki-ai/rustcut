@@ -198,7 +198,8 @@ fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
 
 fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
     if words.is_empty() {
-        let about = "rustcut keeps the sound of your files and small copies of your videos ready. It makes them again when they are needed.";
+        let about =
+            "rustcut keeps the sound of your files and small copies of your videos ready. It makes them again when they are needed.";
         ui.label(RichText::new(about).color(theme::DIM));
         ui.add_space(8.0);
     }
