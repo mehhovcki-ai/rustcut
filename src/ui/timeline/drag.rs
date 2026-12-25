@@ -2,8 +2,8 @@ use super::{Lanes, Row, View, ZOOM, overview};
 use crate::model::*;
 use crate::ui::inspector::effects::TAB;
 use crate::ui::library::effects::Dragged;
-use crate::ui::{Action, Editor};
-use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, pos2};
+use crate::ui::{Action, Editor, theme};
+use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, Stroke, pos2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -552,11 +552,51 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
     (v.snap, v.note) = (line, note);
 }
 
+/// Files dragged in from another program. How long they are is not known yet, so a line shows where they begin.
+fn from_outside(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response) -> bool {
+    let (pos, path) = ui.input(|i| {
+        let hovered = i.raw.hovered_files.first().and_then(|f| f.path.clone());
+        (i.pointer.latest_pos().filter(|p| area.rect.contains(*p)), ed.dropped.first().cloned().or(hovered))
+    });
+    let Some((pos, path)) = pos.zip(path) else {
+        ed.over_tracks = false;
+        return false;
+    };
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let sound = ["mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma", "aiff", "aif"].contains(&ext.as_str());
+    let kind = if sound { TrackKind::Audio } else { TrackKind::Video };
+    let rows = l.rows(&ed.p);
+    let row = row_at(&ed.p, &rows, kind, pos.y);
+    let mut at = (l.frame(pos.x).round() as i64).max(0);
+    let track = ed.p.of_kind(kind).get(row).copied();
+    if let Some(t) = track.filter(|_| ed.p.magnetic && kind == TrackKind::Video && row == 0) {
+        at = ed.p.tracks[t].gap_at(at);
+    } else if ed.snap && !ui.input(|i| i.modifiers.shift) {
+        at += ed.p.snap(&[at], &BTreeSet::new(), Some(v.head), (REACH / l.scale) as i64).map_or(0, |s| s.0);
+    }
+    if ed.dropped.is_empty() {
+        (ed.over_tracks, v.dropping, v.snap) = (true, true, Some(at));
+        if let Some(r) = rows.iter().find(|r| Some(r.t) == track) {
+            let paint = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("dropping")));
+            let rect = Rect::from_x_y_ranges(l.rect.x_range(), r.top..=r.bottom).intersect(l.rect);
+            paint.rect_stroke(rect, theme::ROUND, Stroke::new(2.0, theme::TEXT), egui::StrokeKind::Inside);
+        }
+    } else {
+        (ed.over_tracks, v.dropping, v.snap) = (false, false, None);
+        let files = std::mem::take(&mut ed.dropped);
+        ed.import(files, Some(crate::ui::Drop { row: Some((kind, row)), frame: at }));
+    }
+    true
+}
+
 /// A file or a transition from the library over the tracks. The change is really made while it hovers, so
 /// what is seen is what letting go gives, and leaving takes it back.
 pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response) {
     let pos = ui.input(|i| i.pointer.latest_pos());
     v.target = None;
+    if from_outside(ed, v, l, ui, area) {
+        return;
+    }
     if let Some((kind, pos)) = area.dnd_hover_payload::<TransKind>().zip(pos) {
         let id = transition_target(&ed.base, l, pos);
         ed.redo_drag(|p| {
@@ -623,29 +663,17 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         // text belongs on top of the picture, not into the main track
         let lowest = c.kind.drawn() as usize;
         let row = row_at(&base, &l.rows(&base), kind, pos.y).max(lowest);
-        while p.of_kind(kind).len() <= row {
-            p.add_track(kind);
-        }
-        let t = p.of_kind(kind)[row];
-        let track = &mut p.tracks[t];
-        if track.lock {
-            p.place(kind, c);
-        } else if p.magnetic && kind == TrackKind::Video && row == 0 {
-            // between two clips, whichever gap is closer
-            let end = track.clips.last().map_or(0, |c| c.end());
-            c.start = track.clips.iter().find(|o| o.start + o.len / 2 > at).map_or(end, |o| o.start);
-            v.snap = Some(c.start);
-            p.insert(t, c);
-        } else if m.command {
-            p.insert(t, c);
+        let how = if m.command {
+            Landing::Insert
         } else if m.alt {
-            p.overwrite(t, c);
-        } else if track.free(c.start, c.end()) {
-            track.clips.push(c);
-            track.sort();
+            Landing::Overwrite
         } else {
-            v.snap = None;
-            p.place(kind, c);
+            Landing::Fit
+        };
+        let gap = p.magnetic && kind == TrackKind::Video && row == 0;
+        let start = p.drop_in(kind, c, row, at, how);
+        if gap || start.is_none() {
+            v.snap = start;
         }
     });
     v.dropping = true;

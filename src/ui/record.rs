@@ -358,7 +358,7 @@ fn crashed(ed: &mut Editor, ui: &mut Ui) {
             ed.record.left.remove(0);
             match finished(&path) {
                 Ok(p) => {
-                    let at = Drop { track: None, frame: ed.head() };
+                    let at = Drop { row: None, frame: ed.head() };
                     ed.import(vec![p], Some(at));
                 }
                 Err(e) => ed.complain(e),
