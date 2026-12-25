@@ -47,7 +47,8 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));
         if let Some(path) = open {
-            ed.open(&path);
+            // a project, or a video dropped on the program
+            ed.import(vec![path], Some(Drop { track: None, frame: 0 }));
         }
         Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load() }))
     };
