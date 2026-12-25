@@ -1,6 +1,7 @@
 use crate::export;
 use crate::model::{Fps, Project};
 use crate::ui::editor::Msg;
+use crate::ui::settings::UseProxies;
 use crate::ui::widgets::{self, icons};
 use crate::ui::{Action, Editor, keys, theme};
 use eframe::egui::{self, Align, Layout, RichText, Sense, Ui, Vec2, vec2};
@@ -77,7 +78,7 @@ fn looks(ed: &mut Editor, ui: &mut Ui, room: Room) {
     if room.looks {
         ui.menu_button(small(shape(&ed.p)), |ui| shapes(ed, ui)).response.on_hover_text("Shape of the video");
         let quality = ui.menu_button(small(format!("{}p", ed.settings.preview_height)), |ui| qualities(ed, ui));
-        quality.response.on_hover_text("Preview quality, lower plays smoother");
+        quality.response.on_hover_text("Preview quality and proxies, lower plays smoother");
     }
     if room.view {
         let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -132,6 +133,21 @@ fn qualities(ed: &mut Editor, ui: &mut Ui) {
     for (q, name) in [(1080, "1080p, sharpest"), (720, "720p"), (540, "540p"), (360, "360p, smoothest")] {
         if ui.selectable_label(ed.settings.preview_height == q, name).clicked() {
             ed.settings.preview_height = q;
+            if let Err(e) = ed.settings.save() {
+                ed.complain(e);
+            }
+            ui.close();
+        }
+    }
+    ui.separator();
+    ui.label(small("Proxies, small copies for quick scrubbing"));
+    for (when, name, tip) in [
+        (UseProxies::Auto, "Automatic", "Playback uses them where the video itself is too slow"),
+        (UseProxies::Always, "Always play them", "Softer picture, for slow computers and big files"),
+        (UseProxies::Never, "Off", "Makes none and saves the space, scrubbing gets slower"),
+    ] {
+        if ui.selectable_label(ed.settings.proxies == when, name).on_hover_text(tip).clicked() {
+            ed.settings.proxies = when;
             if let Err(e) = ed.settings.save() {
                 ed.complain(e);
             }

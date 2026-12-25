@@ -21,10 +21,15 @@ pollster = "1"
 rfd = "0.18"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+zune-jpeg = "0.5"
 
 [profile.dev]
 debug = "line-tables-only"
 opt-level = 1
+
+# pictures of proxies are decoded while the mouse moves
+[profile.dev.package.zune-jpeg]
+opt-level = 3
 
 [profile.release]
 debug = false

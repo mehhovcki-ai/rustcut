@@ -12,7 +12,7 @@ pub fn cache_dir() -> PathBuf {
 fn cached(dir: &Path) -> Vec<(SystemTime, u64, PathBuf)> {
     let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
     files
-        .filter(|e| e.path().extension().is_some_and(|x| x == "pcm" || x == "part"))
+        .filter(|e| e.path().extension().is_some_and(|x| x == "pcm" || x == "proxy" || x == "part"))
         .filter_map(|e| e.metadata().ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len(), e.path())))
         .collect()
 }
@@ -27,7 +27,7 @@ pub fn clean_cache(max: u64) {
     clean(&cache_dir(), max);
 }
 
-fn clean(dir: &Path, max: u64) {
+pub(super) fn clean(dir: &Path, max: u64) {
     let mut files = cached(dir);
     files.sort();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
@@ -47,7 +47,7 @@ fn clean(dir: &Path, max: u64) {
 fn cleaning_leaves_what_is_in_use() {
     let d = crate::media::tests::dir("cache");
     let old = SystemTime::now() - Duration::from_secs(5000);
-    for (i, name) in ["a.pcm", "b.pcm", "c.pcm", "new.part", "old.part", "note.txt"].iter().enumerate() {
+    for (i, name) in ["a.pcm", "b.proxy", "c.pcm", "new.part", "old.part", "note.txt"].iter().enumerate() {
         std::fs::write(d.join(name), [0; 100]).unwrap();
         let f = std::fs::File::options().append(true).open(d.join(name)).unwrap();
         f.set_modified(if *name == "new.part" { SystemTime::now() } else { old + Duration::from_secs(i as u64) }).unwrap();

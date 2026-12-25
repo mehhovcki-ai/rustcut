@@ -294,7 +294,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.7: large projects and professional work
 
 **Speed**
-- [ ] Proxies made in the background, swapped for the originals on export. *So far: being built right now.*
+- [ ] Proxies made in the background, swapped for the originals on export. *So far: works on Linux, scrubbing shows a picture in about 10 ms. Not tried on real Windows and with camera footage.*
 - [ ] Background rendering of sections too heavy to play live
 - [ ] Bake a clip or a section into a file, and unpack it again
 - [x] Editing starts while media is still importing

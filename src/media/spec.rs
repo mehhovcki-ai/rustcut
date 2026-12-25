@@ -38,7 +38,18 @@ impl Spec {
 
     /// ffmpeg that writes frames `first..` of the clip, always going forward in the source
     pub(super) fn command(&self, first: i64, count: Option<usize>) -> Command {
-        let mut c = ffmpeg();
+        let out = if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
+        let mut c = self.filtered(ffmpeg(), first, HWACCEL.load(Ordering::Relaxed), out);
+        if let Some(n) = count {
+            c.args(["-frames:v", &n.to_string()]);
+        }
+        c.args(["-f", "rawvideo", "pipe:1"]).stdout(Stdio::piped());
+        c
+    }
+
+    /// Adds to `c` how to read the source, which of its frames are shown when, their size and colours.
+    /// `out` ends the scale filter and says what the pictures come out as.
+    pub(super) fn filtered(&self, mut c: Command, first: i64, hwaccel: bool, out: &str) -> Command {
         let mut vf = String::new();
         if !self.still {
             // -noaccurate_seek starts at the key frame before `at` and gives what comes earlier a
@@ -46,7 +57,7 @@ impl Spec {
             // That is exact for variable frame rates too, where dropping early frames is not.
             let at = (self.src_in + self.fps.secs(first) * self.speed).max(0.0);
             // on a Mac the first frame after a seek came out one too early, see frames_are_exact
-            if HWACCEL.load(Ordering::Relaxed) && !self.alpha && !cfg!(target_os = "macos") {
+            if hwaccel && !self.alpha && !cfg!(target_os = "macos") {
                 c.args(["-hwaccel", "auto"]);
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {
@@ -58,17 +69,14 @@ impl Spec {
         }
         c.arg("-i").arg(input(&self.path));
         if self.hdr {
+            // tone mapping is slow, so make the picture small before it
+            vf += &format!("scale={}:{}:flags=bicubic,", self.w, self.h);
             vf +=
                 "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,";
         }
         let matrix = if self.hdr { "bt709" } else { &self.matrix };
-        vf += &format!("scale={}:{}:flags=bicubic:in_color_matrix={matrix}", self.w, self.h);
-        vf += if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
+        vf += &format!("scale={}:{}:flags=bicubic:in_color_matrix={matrix}{out}", self.w, self.h);
         c.args(["-map", "0:V:0", "-vf", &vf, "-fps_mode", "passthrough"]);
-        if let Some(n) = count {
-            c.args(["-frames:v", &n.to_string()]);
-        }
-        c.args(["-f", "rawvideo", "pipe:1"]).stdout(Stdio::piped());
         c
     }
 }

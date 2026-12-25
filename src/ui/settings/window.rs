@@ -1,4 +1,4 @@
-use super::{config_dir, presets};
+use super::{UseProxies, config_dir, presets};
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
 use crate::ui::widgets::{dropdown, window};
 use crate::ui::{Action, Editor, Settings, export, keys, theme};
@@ -223,6 +223,10 @@ fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
         let all = [(360, "360p, fastest"), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "2160p, sharpest")];
         pick(ui, "preview", &mut s.preview_height, &all);
     });
+    row(ui, words, "Proxies", "Small copies of your videos, so moving through them is instant. Exports never use them", |ui| {
+        let all = [(UseProxies::Auto, "Automatic"), (UseProxies::Always, "Always play them"), (UseProxies::Never, "Off")];
+        pick(ui, "proxies", &mut s.proxies, &all);
+    });
     row(
         ui,
         words,
@@ -236,7 +240,8 @@ fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
 
 fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
     if words.is_empty() {
-        let about = "rustcut keeps the sound of your files ready to play. It makes it again when it is needed.";
+        let about =
+            "rustcut keeps the sound of your files and small copies of your videos ready. It makes them again when they are needed.";
         ui.weak(about);
         ui.add_space(8.0);
     }
