@@ -59,7 +59,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Rotated, anamorphic, transparent and HDR footage shows correctly. *So far: transparent pictures tested, the rest is built but not tried with real footage.*
 
 **Playback**
-- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: built, not confirmed on real cards yet.*
+- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: works on AMD (RX 6600). NVIDIA and Intel are not confirmed yet.*
 - [x] Seek to the exact frame
 - [x] Picture and sound locked to the audio clock
 - [x] Frame stepping, J/K/L playback, loop a range
