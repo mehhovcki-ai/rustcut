@@ -94,7 +94,21 @@ impl Project {
         clips[i + 1].start += d;
     }
 
+    /// Cut a clip in two, with everything grouped to it. The right halves become a group of their own.
     pub fn split(&mut self, id: Id, at: i64) -> Option<Id> {
+        let new = self.cut(id, at)?;
+        if self.clip(id)?.group.is_some() {
+            let others = self.with_groups(&[id].into());
+            let rest: Vec<Id> = others.into_iter().filter(|x| *x != id && *x != new).filter_map(|x| self.cut(x, at)).collect();
+            let group = self.id();
+            for x in rest.into_iter().chain([new]) {
+                self.clip_mut(x)?.group = Some(group);
+            }
+        }
+        Some(new)
+    }
+
+    pub(super) fn cut(&mut self, id: Id, at: i64) -> Option<Id> {
         let (t, i) = self.edit(id)?;
         let c = &self.tracks[t].clips[i];
         if at <= c.start || at >= c.end() {
@@ -110,8 +124,13 @@ impl Project {
         right.start = at;
         right.trans = None;
         right.fade_in = 0;
+        right.anim_in = None;
+        if let Some(m) = right.anim_loop.as_mut().filter(|m| m.seed == 0) {
+            m.seed = id; // or a random loop would jump at the cut
+        }
         left.set_tail(d, fps);
         left.fade_out = 0;
+        left.anim_out = None;
         self.tracks[t].clips.insert(i + 1, right);
         Some(new)
     }
@@ -120,17 +139,43 @@ impl Project {
         let Some((t, i)) = self.edit(id) else { return };
         let speed = speed.clamp(0.1, 100.0);
         let clips = &mut self.tracks[t].clips;
-        let c = &mut clips[i];
-        let r = c.speed / speed;
-        c.speed = speed;
-        c.len = ((c.len as f64 * r).round() as i64).max(1);
-        for a in c.params.values_mut() {
-            a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
-            a.keys.dedup_by_key(|k| k.t);
-        }
-        let end = c.end();
+        let len = (clips[i].len as f64 * clips[i].speed / speed).round() as i64;
+        clips[i].stretch(len);
+        clips[i].speed = speed;
+        let end = clips[i].end();
         let push = clips.get(i + 1).map_or(0, |n| (end - n.start).max(0));
         clips[i + 1..].iter_mut().for_each(|c| c.start += push);
+    }
+
+    /// move an edge and play the same part of the source faster or slower, so it still fills the clip
+    pub fn stretch(&mut self, id: Id, start: bool, to: i64, ripple: bool) {
+        let Some((t, i)) = self.edit(id) else { return };
+        let clips = &self.tracks[t].clips;
+        let c = &clips[i];
+        // text, pictures and frozen frames have no speed, only their keyframes move
+        let timed = !c.freeze && self.media_of(c).is_some_and(|m| !m.still);
+        let (low, high) = if timed { (c.len as f64 * c.speed / 100.0, c.len as f64 * c.speed / 0.1) } else { (1.0, FAR as f64) };
+        let mut len = if start { c.end() - to } else { to - c.start }.clamp((low.ceil() as i64).max(1), (high as i64).max(1));
+        if !ripple {
+            let room = if start {
+                c.end() - i.checked_sub(1).map_or(0, |p| clips[p].end())
+            } else {
+                clips.get(i + 1).map_or(FAR, |n| n.start - c.start)
+            };
+            len = len.min(room);
+        }
+        let clips = &mut self.tracks[t].clips;
+        let c = &mut clips[i];
+        let old = c.len;
+        if timed {
+            c.speed *= old as f64 / len as f64;
+        }
+        c.stretch(len);
+        if ripple {
+            clips[i + 1..].iter_mut().for_each(|c| c.start += len - old);
+        } else if start {
+            c.start += old - len;
+        }
     }
 
     pub fn detach_audio(&mut self, id: Id) {
@@ -147,6 +192,7 @@ impl Project {
         a.group = Some(group);
         a.muted = false;
         a.trans = None;
+        (a.anim_in, a.anim_out, a.anim_loop) = (None, None, None);
         a.params.retain(|p, _| Param::SOUND.contains(p));
         self.place(TrackKind::Audio, a);
     }
@@ -164,6 +210,11 @@ impl Project {
             *p = Anim { v: p.at(k as f64), ..Default::default() };
         }
         (c.freeze, c.start, c.len, c.trans, c.fade_in, c.fade_out) = (true, at, len, None, 0, 0);
+        (c.anim_in, c.anim_out) = (None, None);
+        if let Some(m) = &mut c.anim_loop {
+            m.done += k;
+            m.seed = if m.seed == 0 { c.id } else { m.seed };
+        }
         c.id = self.id();
         let id = c.id;
         self.insert(t, c);

@@ -1,0 +1,117 @@
+use super::drag::{Drag, Grip};
+use super::icons::{self, Lines};
+use super::{Lanes, View};
+use crate::model::*;
+use crate::ui::{Editor, theme};
+use eframe::egui::{self, Align, Color32, CursorIcon, Layout, Rect, Sense, Stroke, UiBuilder, vec2};
+
+type Change = Box<dyn FnOnce(&mut Project)>;
+
+/// switches left of the tracks. The name is in the tooltip, there is always enough to see on the clips.
+pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, rect: Rect) {
+    let mut change: Option<Change> = None;
+    let p = ed.p.clone();
+    for row in l.rows(&p) {
+        if row.bottom < rect.top() || row.top > rect.bottom() {
+            continue;
+        }
+        let (i, t) = (row.t, &p.tracks[row.t]);
+        let r = Rect::from_x_y_ranges(rect.x_range(), row.top..=row.bottom);
+        let id = egui::Id::unique(("track", i));
+        let mut ui =
+            ui.new_child(UiBuilder::new().id_salt(id).max_rect(r.shrink2(vec2(5.0, 2.0))).layout(Layout::right_to_left(Align::Center)));
+        ui.set_clip_rect(rect);
+        ui.painter().hline(rect.x_range(), row.bottom - 0.5, Stroke::new(1.0, theme::LINE));
+        let head = ui.interact(r, id, Sense::CLICK);
+
+        ui.spacing_mut().item_spacing.x = 1.0;
+        if let Some((_, name)) = v.rename.as_mut().filter(|r| r.0 == i) {
+            let field = ui.add(egui::TextEdit::singleline(name).desired_width(ui.available_width() - 8.0));
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                v.rename = None;
+            } else if field.lost_focus() {
+                let name = name.trim().to_string();
+                if !name.is_empty() {
+                    change = Some(Box::new(move |p| p.tracks[i].name = name));
+                }
+                v.rename = None;
+            } else if !field.has_focus() {
+                field.request_focus();
+            }
+        } else {
+            // a narrow panel keeps the most used one, the others are in the menu
+            let wide = rect.width() > 60.0;
+            if wide && switch(&mut ui, [icons::OPEN, icons::LOCKED], t.lock, theme::SNAP, ["Lock track", "Unlock track"]) {
+                change = Some(Box::new(move |p| p.tracks[i].lock ^= true));
+            }
+            if wide
+                && t.kind == TrackKind::Video
+                && switch(&mut ui, [icons::SHOWN, icons::HIDDEN], t.hide, theme::BAD, ["Hide track", "Show track"])
+            {
+                change = Some(Box::new(move |p| p.tracks[i].hide ^= true));
+            }
+            if switch(&mut ui, [icons::SOUND, icons::MUTED], t.mute, theme::BAD, ["Mute track", "Unmute track"]) {
+                change = Some(Box::new(move |p| p.tracks[i].mute ^= true));
+            }
+        }
+        let head = head.on_hover_text(&t.name);
+        if head.double_clicked() {
+            v.rename = Some((i, t.name.clone()));
+        }
+        head.container_context_menu(|ui| {
+            if ui.button("Rename").clicked() {
+                v.rename = Some((i, t.name.clone()));
+            }
+            for (name, on) in [("Mute", t.mute), ("Hide", t.hide), ("Lock", t.lock)] {
+                let mut now = on;
+                if (name != "Hide" || t.kind == TrackKind::Video) && ui.checkbox(&mut now, name).clicked() {
+                    change = Some(Box::new(move |p| match name {
+                        "Mute" => p.tracks[i].mute = now,
+                        "Hide" => p.tracks[i].hide = now,
+                        _ => p.tracks[i].lock = now,
+                    }));
+                }
+            }
+            ui.separator();
+            // the next track of the same kind, up on the screen is forwards for video and backwards for audio
+            let same = p.of_kind(t.kind);
+            let at = same.iter().position(|x| *x == i).unwrap_or(0);
+            let (before, after) = (at.checked_sub(1).map(|x| same[x]), same.get(at + 1).copied());
+            let (up, down) = if t.kind == TrackKind::Video { (after, before) } else { (before, after) };
+            for (text, to) in [("Move up", up), ("Move down", down)] {
+                if ui.add_enabled(to.is_some(), egui::Button::new(text)).clicked() {
+                    change = to.map(|to| Box::new(move |p: &mut Project| p.tracks.swap(i, to)) as Change);
+                }
+            }
+            ui.separator();
+            for (text, kind) in [("Add video track", TrackKind::Video), ("Add audio track", TrackKind::Audio)] {
+                if ui.button(text).clicked() {
+                    change = Some(Box::new(move |p| _ = p.add_track(kind)));
+                }
+            }
+            ui.separator();
+            if ui.add_enabled(!t.lock, egui::Button::new("Delete track")).clicked() {
+                change = Some(Box::new(move |p| drop(p.tracks.remove(i))));
+            }
+        });
+
+        // tracks over the main one grow upwards
+        let up = p.of_kind(TrackKind::Video).iter().skip(1).any(|x| *x == i);
+        let edge = if up { row.top - 1.0..=row.top + 4.0 } else { row.bottom - 4.0..=row.bottom + 1.0 };
+        let edge = Rect::from_x_y_ranges(rect.x_range(), edge);
+        let edge = ui.interact(edge, id.with("height"), Sense::DRAG).on_hover_cursor(CursorIcon::ResizeVertical);
+        if let Some(pos) = ui.input(|i| i.pointer.press_origin()).filter(|_| edge.drag_started()) {
+            v.drag = Some(Drag::new(Grip::Height(i), l, pos));
+        }
+    }
+    drop(p);
+    if let Some(change) = change {
+        change(ed.edit());
+        ui.request_repaint();
+    }
+}
+
+fn switch(ui: &mut egui::Ui, icon: [Lines; 2], on: bool, color: Color32, tip: [&str; 2]) -> bool {
+    let tip = tip[on as usize];
+    icons::button(ui, icon[on as usize], vec2(24.0, 24.0), if on { color } else { theme::DIM }, on, tip).on_hover_text(tip).clicked()
+}

@@ -27,6 +27,12 @@ pub struct Clip {
     pub trans: Option<Trans>,
     pub group: Option<Id>,
     pub params: BTreeMap<Param, Anim>,
+    #[serde(default)]
+    pub anim_in: Option<Motion>,
+    #[serde(default)]
+    pub anim_out: Option<Motion>,
+    #[serde(default)]
+    pub anim_loop: Option<Motion>,
 }
 
 impl Clip {
@@ -48,6 +54,9 @@ impl Clip {
             trans: None,
             group: None,
             params: BTreeMap::new(),
+            anim_in: None,
+            anim_out: None,
+            anim_loop: None,
         }
     }
     pub fn end(&self) -> i64 {
@@ -76,6 +85,13 @@ impl Clip {
         }
         f.clamp(0.0, 1.0) as f32
     }
+    /// frames taken off the front compared to `was`, 0 for a slip or when the source can not tell
+    pub(super) fn cut_since(&self, was: &Clip, fps: Fps) -> i64 {
+        if self.len == was.len || self.reverse || self.freeze || self.speed != was.speed {
+            return 0;
+        }
+        ((self.src_in - was.src_in) / self.speed * fps.f64()).round() as i64
+    }
     /// cut `d` frames off the front, or add them when negative
     pub(super) fn shift_head(&mut self, d: i64, fps: Fps) {
         self.len -= d;
@@ -86,6 +102,18 @@ impl Clip {
             for k in &mut a.keys {
                 k.t -= d;
             }
+        }
+        if let Some(m) = &mut self.anim_loop {
+            m.done += d;
+        }
+    }
+    /// new length with all keyframes at the same place in the picture
+    pub(super) fn stretch(&mut self, len: i64) {
+        let r = len.max(1) as f64 / self.len as f64;
+        self.len = len.max(1);
+        for a in self.params.values_mut() {
+            a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
+            a.keys.dedup_by_key(|k| k.t);
         }
     }
     pub(super) fn set_tail(&mut self, len: i64, fps: Fps) {

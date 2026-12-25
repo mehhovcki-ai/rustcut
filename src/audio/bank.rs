@@ -31,6 +31,11 @@ impl Bank {
         None
     }
 
+    /// the sound if it is there already, without starting to decode it
+    pub fn peek(&self, m: &Media, speed: f64) -> Option<Arc<Pcm>> {
+        self.0.0.lock().unwrap().get(&(m.path.clone(), speed.to_bits()))?.as_ref()?.as_ref().ok().cloned()
+    }
+
     /// block until every sound the project uses is there
     pub fn wait_all(&self, p: &Project, stop: &AtomicBool) -> Result<(), String> {
         for t in p.tracks.iter().filter(|t| p.hears(t)) {

@@ -107,6 +107,9 @@ impl Project {
                 if let Some(tr) = &mut c.trans {
                     tr.len = f(tr.len).max(1);
                 }
+                for m in c.motions() {
+                    (m.len, m.done) = (f(m.len).max(1), f(m.done));
+                }
                 for a in c.params.values_mut() {
                     a.keys.iter_mut().for_each(|k| k.t = f(k.t));
                     a.keys.dedup_by_key(|k| k.t);

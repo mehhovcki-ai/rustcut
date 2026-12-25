@@ -1,0 +1,93 @@
+use super::View;
+use super::drag::{level, remove_key};
+use crate::model::*;
+use crate::ui::{Action, Ask, Editor, keys};
+use eframe::egui;
+
+/// right click on a clip, or on the empty timeline
+pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
+    ui.set_min_width(230.0);
+    let item = |ed: &mut Editor, ui: &mut egui::Ui, a: Action, on: bool| {
+        let b = egui::Button::new(a.info().0).shortcut_text(keys::bound(&ed.settings.keys, a).to_string());
+        if ui.add_enabled(on, b).clicked() {
+            ed.act(a);
+        }
+    };
+    let pasteable = !ed.clipboard.is_empty();
+    let found = v.menu.and_then(|id| ed.p.find(id));
+    let Some((t, i)) = found else {
+        item(ed, ui, Action::Paste, pasteable);
+        item(ed, ui, Action::AddText, true);
+        item(ed, ui, Action::Marker, true);
+        item(ed, ui, Action::SelectAll, true);
+        ui.separator();
+        switches(ed, v, ui);
+        return;
+    };
+    let kind = ed.p.tracks[t].kind;
+    let c = ed.p.tracks[t].clips[i].clone();
+    let media = matches!(c.kind, Kind::Media(_));
+
+    if let Some(t) = v.menu_key {
+        if ui.button("Delete keyframe").clicked() {
+            remove_key(ed, c.id, level(kind), t);
+            v.menu_key = None;
+        }
+        ui.separator();
+    }
+
+    item(ed, ui, Action::Split, true);
+    item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
+    ui.separator();
+    for a in [Action::Cut, Action::Copy] {
+        item(ed, ui, a, true);
+    }
+    item(ed, ui, Action::Paste, pasteable);
+    for a in [Action::Duplicate, Action::Delete, Action::RippleDelete] {
+        item(ed, ui, a, true);
+    }
+    ui.separator();
+    item(ed, ui, Action::DetachAudio, media && kind == TrackKind::Video && !c.muted);
+    item(ed, ui, Action::Group, ed.sel.len() > 1);
+    item(ed, ui, Action::Ungroup, c.group.is_some());
+    ui.separator();
+    if ui.add_enabled(media, egui::Button::new(if c.muted { "Unmute" } else { "Mute" })).clicked() {
+        each(ed, |x| x.muted = !c.muted);
+    }
+    if ui.add_enabled(media, egui::Button::new(if c.reverse { "Play forwards" } else { "Reverse" })).clicked() {
+        each(ed, |x| x.reverse = !c.reverse);
+    }
+    if ui.add_enabled(media, egui::Button::new("Replace file")).clicked() {
+        ed.ask(Ask::Replace(c.id));
+    }
+    ui.menu_button("Transition", |ui| {
+        // sound only knows one, a crossfade
+        let all = if kind == TrackKind::Video { &TransKind::ALL[..] } else { &[(TransKind::Dissolve, "Crossfade")] };
+        for (kind, name) in all {
+            if ui.selectable_label(c.trans.is_some_and(|t| t.kind == *kind), *name).clicked() {
+                let second = ed.p.fps.f64().round() as i64;
+                each(ed, |x| x.trans = Some(Trans { kind: *kind, len: x.trans.map_or(second, |t| t.len).clamp(1, x.len) }));
+            }
+        }
+    });
+    if ui.add_enabled(c.trans.is_some(), egui::Button::new("Remove transition")).clicked() {
+        each(ed, |x| x.trans = None);
+    }
+    ui.separator();
+    switches(ed, v, ui);
+}
+
+fn switches(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
+    ui.checkbox(&mut v.skim, "Preview under the mouse");
+    // trims push the rest of the track along, also outside of the main track
+    let mut on = ed.ripple;
+    if ui.checkbox(&mut on, Action::Ripple.info().0).clicked() {
+        ed.act(Action::Ripple);
+    }
+}
+
+fn each(ed: &mut Editor, change: impl Fn(&mut Clip)) {
+    let sel = ed.selected();
+    let tracks = ed.edit().tracks.iter_mut().filter(|t| !t.lock);
+    tracks.flat_map(|t| &mut t.clips).filter(|c| sel.contains(&c.id)).for_each(change);
+}
