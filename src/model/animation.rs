@@ -13,8 +13,6 @@ pub enum Side {
 }
 
 impl Side {
-    pub const ALL: [Side; 4] = [Side::Left, Side::Right, Side::Up, Side::Down];
-
     pub fn vec(self) -> [f32; 2] {
         match self {
             Side::Left => [-1.0, 0.0],

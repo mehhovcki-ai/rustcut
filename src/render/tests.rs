@@ -149,3 +149,46 @@ fn animations() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn animations_as_keys() {
+    let natural = (1200.0, 700.0);
+    let mut baked = 0;
+    for kind in MotionKind::IN.into_iter().chain(MotionKind::LOOP) {
+        let round = MotionKind::LOOP.contains(&kind);
+        for slot in if round { 0..1 } else { 1..3 } {
+            let mut p = Project::default();
+            let mut c = Clip::new(5, Kind::Text(TextStyle::default()), 0, 90);
+            let m = Some(Motion { done: 7, ..Motion::new(kind, p.fps) });
+            match slot {
+                0 => c.anim_loop = m,
+                1 => c.anim_in = m,
+                _ => c.anim_out = m,
+            }
+            c.anim(Param::Rotation).v = 20.0;
+            c.anim(Param::AnchorX).v = 0.4;
+            c.anim(Param::X).keys = vec![Key { t: 0, v: 0.0, ease: Ease::Linear }, Key { t: 80, v: 0.1, ease: Ease::Linear }];
+            p.tracks[0].clips.push(c.clone());
+            let Some(k) = bake(&p, &c, slot, natural) else { continue };
+            baked += 1;
+            assert_eq!([k.anim_loop, k.anim_in, k.anim_out], [None; 3]);
+            let half = if slot == 0 { 0.0 } else { 0.5 };
+            for t in 0..90 {
+                let a = place(&c, t as f64, &c.poses(t as f64 - half, 0, p.fps), natural, (1920.0, 1080.0));
+                let b = place(&k, t as f64, &[], natural, (1920.0, 1080.0));
+                for (a, b) in a.corners().iter().zip(b.corners()) {
+                    assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 9.0, "{kind:?} {slot} frame {t}: {a:?} {b:?}");
+                }
+                assert!((a.more[0] - b.more[0]).abs() < 0.03, "{kind:?} {slot} opacity at {t}");
+            }
+        }
+    }
+    assert_eq!(baked, 11 * 2 + 9);
+    // the simple ones stay simple
+    let p = Project::default();
+    let mut c = Clip::new(5, Kind::Text(TextStyle::default()), 0, 90);
+    (c.anim_in, c.anim_out) = (Some(Motion::new(MotionKind::Slide, p.fps)), Some(Motion::new(MotionKind::Slide, p.fps)));
+    let k = bake(&p, &c, 1, natural).unwrap();
+    assert_eq!(k.params[&Param::X].keys.len(), 2);
+    assert_eq!(bake(&p, &k, 2, natural).unwrap().params[&Param::X].keys.len(), 4);
+}

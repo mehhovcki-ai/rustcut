@@ -1,3 +1,4 @@
+mod bake;
 mod gpu;
 mod grab;
 mod layout;
@@ -6,6 +7,7 @@ mod renderer;
 pub mod tests;
 mod text;
 
+pub use bake::*;
 pub use gpu::*;
 pub use grab::*;
 pub use layout::*;

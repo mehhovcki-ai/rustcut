@@ -1,5 +1,5 @@
 use crate::model::*;
-use crate::render::{Uniform, place};
+use crate::render::{Uniform, bake, place};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::collections::BTreeSet;
@@ -90,13 +90,14 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     let mut picked = None;
     ui.add_space(2.0);
     // the grid scrolls on its own, so the length below it stays in sight
-    egui::ScrollArea::vertical().id_salt(("animation grid", tab as u8)).max_height(318.0).show(ui, |ui| {
-        const COLUMNS: usize = 4;
+    let tall = (ui.clip_rect().height() * 0.5).clamp(80.0, 330.0);
+    egui::ScrollArea::vertical().id_salt(("animation grid", tab as u8)).max_height(tall).show(ui, |ui| {
+        let columns = ((ui.available_width() / 76.0) as usize).clamp(3, 12);
         let gap = 6.0;
         // the scroll bar gets its own space
-        let w = (ui.available_width() - 8.0 - gap * (COLUMNS - 1) as f32) / COLUMNS as f32;
+        let w = (ui.available_width() - 8.0 - gap * (columns - 1) as f32) / columns as f32;
         ui.spacing_mut().item_spacing = vec2(gap, gap);
-        for row in tiles.collect::<Vec<_>>().chunks(COLUMNS) {
+        for row in tiles.collect::<Vec<_>>().chunks(columns) {
             ui.horizontal(|ui| {
                 for kind in row {
                     let on = now.map(|m| m.kind) == *kind;
@@ -109,6 +110,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     });
 
     let mut play = false;
+    let mut keys = false;
     if let Some(kind) = picked {
         let new = kind.filter(|k| now.map(|m| m.kind) != Some(*k)).map(|k| Motion::new(k, p.fps));
         change(ed, both, &|m| *m = new);
@@ -179,9 +181,11 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                     }
                 }
             }
+            let tip = "Writes it as keyframes on position, size, rotation and opacity, to change it in the Keyframes panel";
+            keys = ui.button("Turn into keyframes").on_hover_text(tip).clicked();
         });
+        // only what was touched, other selected clips keep the rest of their settings
         if m != before {
-            // only what was touched, other selected clips keep the rest of their settings
             change(ed, both, &|x| {
                 if let Some(x) = x {
                     x.len = if m.len != before.len { m.len } else { x.len };
@@ -190,6 +194,34 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                     x.strength = if m.strength != before.strength { m.strength } else { x.strength };
                 }
             });
+        }
+    }
+
+    if keys {
+        let slots: &[usize] = match tab {
+            _ if both => &[1, 2],
+            Tab::Loop => &[0],
+            Tab::In => &[1],
+            Tab::Out => &[2],
+        };
+        let mut done = 0;
+        for id in &ids {
+            for slot in slots {
+                let p = ed.p.clone();
+                let Some(c) = p.clip(*id) else { continue };
+                let natural = ed.renderer.natural(&p, c);
+                if let Some(new) = bake(&p, c, *slot, natural)
+                    && let Some(c) = ed.edit().clip_mut(*id)
+                {
+                    *c = new;
+                    done += 1;
+                }
+            }
+        }
+        if done == 0 {
+            ed.complain("this one does more than keyframes can, such as a mask, blur or perspective");
+        } else {
+            ed.say("the animation is now keyframes, change them in the Keyframes panel");
         }
     }
 
