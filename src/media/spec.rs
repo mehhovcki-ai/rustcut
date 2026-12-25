@@ -31,6 +31,11 @@ impl Spec {
         if self.alpha { n * 4 } else { n * 3 / 2 }
     }
 
+    /// the first frame number that is still inside the source, below zero when the clip starts later in it
+    pub(super) fn floor(&self) -> i64 {
+        -(self.src_in * self.fps.f64() / self.speed + 0.01).floor() as i64
+    }
+
     /// ffmpeg that writes frames `first..` of the clip, always going forward in the source
     pub(super) fn command(&self, first: i64, count: Option<usize>) -> Command {
         let mut c = ffmpeg();

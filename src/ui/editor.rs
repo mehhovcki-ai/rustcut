@@ -2,6 +2,7 @@ use crate::audio::{Bank, Player};
 use crate::media::{Thumbs, probe, thumbs};
 use crate::model::*;
 use crate::render::Renderer;
+use crate::ui::preview::Overlay;
 use crate::ui::settings::Settings;
 use crate::ui::thumbs::Strip;
 use eframe::egui;
@@ -73,6 +74,10 @@ pub struct Editor {
     pub ripple: bool,
 
     pub fullscreen: bool,
+    /// guides over the preview, never part of the picture
+    pub overlay: Overlay,
+    /// the inspector should put the cursor into the text of the selected clip
+    pub focus_text: bool,
     pub show_export: bool,
     pub show_settings: bool,
     /// messages at the bottom, with the time they came up
@@ -112,6 +117,8 @@ impl Editor {
             snap: true,
             ripple: false,
             fullscreen: false,
+            overlay: Overlay::default(),
+            focus_text: false,
             show_export: false,
             show_settings: false,
             toasts: vec![],
@@ -138,7 +145,14 @@ impl Editor {
 
     pub fn settle(&mut self) {
         let busy = self.ctx.input(|i| i.pointer.any_down()) || self.ctx.text_edit_focused();
-        if busy || Arc::ptr_eq(&self.p, &self.base) {
+        if !busy {
+            self.commit();
+        }
+    }
+
+    /// everything that changed so far becomes an undo step
+    fn commit(&mut self) {
+        if Arc::ptr_eq(&self.p, &self.base) {
             return;
         }
         if *self.p != *self.base {
@@ -242,21 +256,20 @@ impl Editor {
 
     /// stop at the end or go around, and give edits to the sound
     fn follow(&mut self) {
+        // what the decoders should get ready for
+        self.renderer.pool.step = if self.rate < 0.0 { self.rate.min(-1.0) } else { self.rate.ceil() } as i64;
         if self.rate == 0.0 {
             return;
         }
         self.player.update(&self.p);
         let head = self.head();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
-        if self.rate > 0.0 && head >= to {
-            if self.looping && to > from {
-                self.seek(from);
-            } else {
-                self.play(0.0);
-                self.seek(to);
-            }
-        } else if self.rate < 0.0 && head <= 0 {
+        let over = if self.rate > 0.0 { head >= to } else { head <= from };
+        if over && self.looping && to > from {
+            self.seek(if self.rate > 0.0 { from } else { to - 1 });
+        } else if over {
             self.play(0.0);
+            self.seek(if self.rate > 0.0 { to } else { from });
         }
         self.ctx.request_repaint();
     }
@@ -304,6 +317,14 @@ impl Editor {
 
     /// once per frame: background results, playback, undo
     pub fn tick(&mut self) {
+        // A drag starts over from `base`, so what was typed into a field before it has to be in there.
+        use egui::PointerButton::*;
+        let first = |i: &egui::InputState| {
+            i.pointer.any_pressed() && [Primary, Secondary, Middle, Extra1, Extra2].iter().filter(|b| i.pointer.button_down(**b)).count() == 1
+        };
+        if self.ctx.input(first) {
+            self.commit();
+        }
         while let Ok(m) = self.rx.try_recv() {
             if matches!(m, Msg::Imported(..)) {
                 self.importing = self.importing.saturating_sub(1);

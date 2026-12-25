@@ -16,7 +16,8 @@ pub struct Renderer {
     pub gpu: Gpu,
     pub pool: Pool,
     text: Text,
-    texts: HashMap<Id, (TextStyle, u32, u32, Arc<Frame>)>,
+    /// by clip and canvas size, the preview and `natural` ask for different ones
+    texts: HashMap<(Id, u32, u32), (TextStyle, Arc<Frame>)>,
     pictures: HashMap<Id, Picture>,
     layer: wgpu::RenderPipeline,
     luma: wgpu::RenderPipeline,
@@ -112,11 +113,11 @@ impl Renderer {
     fn text_frame(&mut self, c: &Clip, s: &TextStyle, size: (u32, u32), sharp: f32) -> Arc<Frame> {
         let h = (size.1 as f32 * sharp) as u32;
         let w = (size.0 as f32 * sharp) as u32;
-        if let Some(t) = self.texts.get(&c.id).filter(|t| t.0 == *s && t.1 == w && t.2 == h) {
-            return t.3.clone();
+        if let Some(t) = self.texts.get(&(c.id, w, h)).filter(|t| t.0 == *s) {
+            return t.1.clone();
         }
         let f = Arc::new(self.text.draw(s, w, h));
-        self.texts.insert(c.id, (s.clone(), w, h, f.clone()));
+        self.texts.insert((c.id, w, h), (s.clone(), f.clone()));
         f
     }
 
@@ -141,11 +142,24 @@ impl Renderer {
 
         for track in &video {
             // open the next clip early, so the cut to it does not wait for a decoder
-            if let Some(n) = track.clips.iter().find(|c| c.start > frame && c.start - frame < p.fps.f64() as i64)
+            let step = self.pool.step;
+            let next = if step < 0 {
+                // backwards a clip shows up first where the transition out of it ends
+                track.clips.iter().enumerate().rev().find_map(|(i, c)| {
+                    let after = track.clips.get(i + 1).filter(|n| n.start == c.end()).and_then(|n| n.trans);
+                    let end = c.end() + after.map_or(0, |t| t.len);
+                    (end <= frame).then_some((c, frame - end, end - 1 - c.start))
+                })
+            } else {
+                track.clips.iter().find(|c| c.start > frame).map(|c| (c, c.start - frame, 0))
+            };
+            if (wait || step != 0)
+                && let Some((n, away, k)) = next
+                && away < p.fps.f64() as i64 * step.abs().max(1)
                 && let Some(m) = p.media_of(n).filter(|m| m.video)
             {
                 let s = spec(p, n, m, size);
-                self.pool.prepare(n.id, &s, 0);
+                self.pool.prepare(n.id, &s, k);
             }
             let Some(i) = track.at(frame) else { continue };
             let c = &track.clips[i];
@@ -251,7 +265,7 @@ impl Renderer {
         // textures and text of clips that left the screen
         self.pictures.retain(|id, _| layers.iter().any(|l| l.0 == *id));
         if self.texts.len() > 200 {
-            self.texts.retain(|id, _| layers.iter().any(|l| l.0 == *id));
+            self.texts.retain(|t, _| layers.iter().any(|l| l.0 == t.0));
         }
         ready
     }

@@ -6,15 +6,14 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Kills its ffmpeg when dropped, which also ends the thread reading from it.
+/// Kills its ffmpeg when dropped. The thread reading from it notices and cleans up, so dropping never waits.
 struct Kill(Arc<Mutex<Option<Child>>>, Arc<AtomicBool>);
 
 impl Drop for Kill {
     fn drop(&mut self) {
         self.1.store(true, Ordering::Relaxed);
-        if let Some(mut c) = self.0.lock().unwrap().take() {
+        if let Some(c) = self.0.lock().unwrap().as_mut() {
             let _ = c.kill();
-            let _ = c.wait();
         }
     }
 }
@@ -25,6 +24,9 @@ pub struct Stream {
     rx: Receiver<Arc<Frame>>,
     _kill: Kill,
     pub(super) cur: Option<(i64, Arc<Frame>)>,
+    /// an older picture, stays up until frame `from` is there
+    pub(super) held: Option<Arc<Frame>>,
+    from: i64,
     pub(super) next: i64,
     pub(super) first: i64,
     pub(super) ended: bool,
@@ -33,7 +35,8 @@ pub struct Stream {
 }
 
 impl Stream {
-    pub fn open(spec: Spec, first: i64, ahead: usize) -> Stream {
+    /// decode from frame `first` on, and show nothing new before `from`
+    pub fn open(spec: Spec, first: i64, from: i64, ahead: usize) -> Stream {
         let (tx, rx) = sync_channel(ahead);
         let child = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
@@ -67,32 +70,58 @@ impl Stream {
             };
             match s.reverse {
                 Some(len) if !s.hold => {
-                    // decode a piece forward, hand it out backwards, step to the piece before it
-                    let most = (256 << 20) / bytes.max(1);
-                    let piece = (s.fps.f64().ceil() as usize).min(most).max(1) as i64;
+                    // Decode a piece forward, hand it out backwards, step to the piece before it. Another
+                    // thread hands out, so the next piece is ready when this one is used up.
+                    let (pieces, done) = sync_channel::<Vec<Arc<Frame>>>(0);
+                    std::thread::spawn(move || done.into_iter().flat_map(|p| p.into_iter().rev()).all(|f| tx.send(f).is_ok()));
+                    let second = s.fps.f64().ceil() as i64;
+                    let most = second.min(((128 << 20) / bytes.max(1)) as i64).max(1);
                     let mut top = len - 1 - first;
-                    let floor = -(s.src_in * s.fps.f64() / s.speed + 0.01).floor() as i64;
-                    while top >= floor && !stopped.load(Ordering::Relaxed) {
-                        let low = (top - piece + 1).max(floor);
+                    // the first piece is short, somebody is waiting for it
+                    let mut piece = (most / 4).max(1);
+                    let mut owed = 0;
+                    while top >= s.floor() && !stopped.load(Ordering::Relaxed) {
+                        let low = (top - piece + 1).max(s.floor());
+                        let want = (top - low + 1) as usize;
                         let mut frames = vec![];
-                        pass(low, Some((top - low + 1) as usize), &mut |f| {
+                        pass(low, Some(want), &mut |f| {
                             frames.push(f);
                             true
                         });
-                        let Some(last) = frames.last().cloned() else { return };
-                        // the source can end a little early
-                        frames.resize((top - low + 1) as usize, last);
-                        if frames.into_iter().rev().any(|f| tx.send(f).is_err()) {
+                        top = low - 1;
+                        piece = (piece * 2).min(most);
+                        let Some(last) = frames.last().cloned() else {
+                            // past the end of the source, its last frame stands in for these
+                            owed += want;
+                            if owed as i64 > 4 * second {
+                                return;
+                            }
+                            continue;
+                        };
+                        frames.resize(want + owed, last);
+                        owed = 0;
+                        if pieces.send(frames).is_err() {
                             return;
                         }
-                        top = low - 1;
                     }
                 }
                 _ => pass(first, s.hold.then_some(1), &mut |f| tx.send(f).is_ok()),
             }
         });
         let now = Instant::now();
-        Stream { spec, rx, _kill: Kill(child, stop), cur: None, next: first, first, ended: false, opened: now, used: now }
+        let kill = Kill(child, stop);
+        Stream { spec, rx, _kill: kill, cur: None, held: None, from, next: first, first, ended: false, opened: now, used: now }
+    }
+
+    /// Will this decoder get to frame `k` soon? Reading on is quicker than starting over for a short way.
+    pub(super) fn serves(&self, spec: &Spec, k: i64) -> bool {
+        let skip = (spec.fps.f64() * 0.8) as i64;
+        k >= self.cur.as_ref().map_or(self.first, |c| c.0) && (k <= self.next + skip || self.ended) && self.spec == *spec
+    }
+
+    /// still looking for its first frame
+    pub(super) fn busy(&self) -> bool {
+        self.next == self.first && !self.ended && self.opened.elapsed() < Duration::from_secs(2)
     }
 
     /// The frame for `k`, or the closest one so far while it is still being decoded.
@@ -115,7 +144,13 @@ impl Stream {
                 Err(false) => break,
             }
         }
-        let right = self.ended || self.cur.as_ref().is_some_and(|(i, _)| *i >= k);
-        (self.cur.as_ref().map(|c| c.1.clone()), right)
+        self.from = self.from.min(k);
+        let at = self.cur.as_ref().map(|c| c.0);
+        if self.ended || at.is_some_and(|i| i >= self.from) {
+            self.from = i64::MIN;
+            self.held = None;
+        }
+        let right = at == Some(k) || (self.ended && at.is_none_or(|i| i < k));
+        (self.held.clone().or(self.cur.as_ref().map(|c| c.1.clone())), right)
     }
 }

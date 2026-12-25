@@ -1,0 +1,133 @@
+mod handles;
+#[cfg(test)]
+mod tests;
+
+use crate::ui::{Editor, theme, transport};
+use eframe::egui::{self, Color32, CursorIcon, PointerButton, Rect, Sense, Vec2, ViewportCommand, pos2, vec2};
+use eframe::{egui_wgpu, wgpu};
+use handles::{Drag, View};
+
+/// guides over the preview
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Overlay {
+    pub thirds: bool,
+    pub safe: bool,
+    /// what a phone would show of it
+    pub tall: bool,
+}
+
+/// How the finished picture gets from our renderer into egui, and how the user looks at it.
+pub struct Screen {
+    pub state: egui_wgpu::RenderState,
+    id: Option<egui::TextureId>,
+    size: (u32, u32),
+    /// 1 fits the space there is
+    zoom: f32,
+    pan: Vec2,
+    drag: Option<Drag>,
+    /// what the window was last told
+    full: bool,
+}
+
+impl Screen {
+    pub fn new(state: egui_wgpu::RenderState) -> Screen {
+        Screen { state, id: None, size: (0, 0), zoom: 1.0, pan: Vec2::ZERO, drag: None, full: false }
+    }
+
+    /// draw frame `head` and return the texture that shows it
+    pub fn draw(&mut self, ed: &mut Editor, head: i64) -> egui::TextureId {
+        let h = ed.settings.preview_height.clamp(144, 4320).min(ed.p.h);
+        let size = ((ed.p.w * h / ed.p.h).max(2) / 2 * 2, h / 2 * 2);
+        let p = ed.p.clone();
+        if !ed.renderer.draw(&p, head, size, false) {
+            ed.ctx.request_repaint_after(std::time::Duration::from_millis(8)); // a decoder is still busy
+        }
+        if self.id.is_none() || self.size != size {
+            let view = ed.renderer.target.create_view(&Default::default());
+            let mut r = self.state.renderer.write();
+            if let Some(old) = self.id.take() {
+                r.free_texture(&old);
+            }
+            self.id = Some(r.register_native_texture(&self.state.device, &view, wgpu::FilterMode::Linear));
+            self.size = size;
+        }
+        self.id.unwrap()
+    }
+}
+
+/// The picture at the playhead, and handles to move the selected clip.
+pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
+    if ed.fullscreen != screen.full {
+        screen.full = ed.fullscreen;
+        ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(ed.fullscreen));
+    }
+    let area = ui.available_rect_before_wrap();
+    let painter = ui.painter_at(area);
+    painter.rect_filled(area, 0.0, theme::BACK);
+    let size = vec2(ed.p.w as f32, ed.p.h as f32);
+    let fit = (area.size() / size).min_elem().max(0.001);
+    if ed.fullscreen {
+        screen.drag = None;
+        let head = ed.head();
+        let tex = screen.draw(ed, head);
+        picture(&painter, tex, Rect::from_center_size(area.center(), size * fit));
+        fullscreen_bar(ed, ui, area);
+        return;
+    }
+
+    let r = ui.interact(area, ui.id().with("picture"), Sense::click_and_drag());
+    let by = ui.input(|i| i.zoom_delta());
+    if by != 1.0
+        && let Some(at) = r.hover_pos()
+    {
+        // 5% to 1600%, and the spot under the mouse stays where it is
+        let now = fit * screen.zoom * ui.ctx().pixels_per_point();
+        let by = (now * by).clamp(now.min(0.05), now.max(16.0)) / now;
+        screen.zoom *= by;
+        screen.pan = (at - area.center()) * (1.0 - by) + screen.pan * by;
+    }
+    if r.dragged_by(PointerButton::Middle) {
+        screen.pan += r.drag_delta();
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    }
+    let k = fit * screen.zoom;
+    let most = ((size * k + area.size()) / 2.0 - Vec2::splat(40.0)).max(Vec2::ZERO);
+    screen.pan = screen.pan.clamp(-most, most);
+    let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k };
+
+    if handles::edit(ed, &mut screen.drag, &r, view, ui) {
+        (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
+    }
+    let head = ed.head();
+    let tex = screen.draw(ed, head);
+    picture(&painter, tex, view.canvas);
+    handles::overlays(ed.overlay, view.canvas, &painter);
+    handles::paint(ed, &screen.drag, view, area, ui, &painter);
+
+    if screen.zoom != 1.0 || screen.pan != Vec2::ZERO {
+        let text = format!("{:.0}%", k * ui.ctx().pixels_per_point() * 100.0);
+        let spot = Rect::from_min_size(area.min + vec2(8.0, 8.0), vec2(56.0, 22.0));
+        if ui.put(spot, egui::Button::new(text)).on_hover_text("Fit the picture again").clicked() {
+            (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
+        }
+    }
+}
+
+fn picture(painter: &egui::Painter, tex: egui::TextureId, at: Rect) {
+    painter.image(tex, at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+}
+
+/// the transport comes up while the mouse moves
+fn fullscreen_bar(ed: &mut Editor, ui: &mut egui::Ui, area: Rect) {
+    const STAY: f32 = 2.0;
+    let bar = Rect::from_min_max(pos2(area.min.x, area.max.y - 40.0), area.max);
+    let (idle, at) = ui.input(|i| (i.pointer.time_since_last_movement(), i.pointer.latest_pos()));
+    let used = at.is_some_and(|p| bar.contains(p)) || egui::Popup::is_any_open(ui.ctx()) || ui.ctx().text_edit_focused();
+    if idle > STAY && !used {
+        ui.ctx().set_cursor_icon(CursorIcon::None);
+        return;
+    }
+    ui.ctx().request_repaint_after_secs(STAY - idle.min(STAY) + 0.05);
+    ui.painter().rect_filled(bar, 0.0, theme::PANEL);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 2.0))), |ui| transport::show(ed, ui));
+}
