@@ -10,6 +10,7 @@ src/
     animation  ready-made in, out and loop animations: a Pose for every frame
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
+    put      a marked part of a file onto the timeline, three-point editing
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache
     spec     which frames to decode, as an ffmpeg command
@@ -33,6 +34,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Frame `k` of a clip** shows the source at `src_in + k / fps * speed`, backwards from the end when `reverse` is set. `Spec` turns that into an ffmpeg command.
 - **Changing the project** in the ui happens through `ed.edit()`. Undo is automatic: `ed.settle()` makes one step of everything that changed once the mouse is up and no text field is active. Never push undo steps by hand.
 - **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
+- **The playhead is where the sound is.** `Player` counts samples at any speed, with or without a sound card, and `ed.head()` asks it. Pictures that come too late are left out, sound never waits. `pool.step` tells the decoders the direction and speed.
 - **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
 - **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::input()`, which allows local files and nothing else.

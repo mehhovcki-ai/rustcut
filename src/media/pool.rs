@@ -1,6 +1,5 @@
 use crate::media::*;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,63 +7,122 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Pool {
     streams: HashMap<u64, Stream>,
-    recent: HashMap<(u64, i64), Arc<Frame>>,
+    /// by source and frame number in the source, so both directions share them
+    pub(super) recent: HashMap<(u64, i64), Arc<Frame>>,
     order: VecDeque<(u64, i64)>,
-    bytes: usize,
+    pub(super) bytes: usize,
     /// bytes of recent frames to keep, 0 for exports
     pub keep: usize,
     pub ahead: usize,
+    /// How far each picture is from the one before while playing: 1 forwards, -1 backwards, 4 shows every
+    /// fourth. 0 stands still.
+    pub step: i64,
+    /// seconds until a new decoder has its first frame, as seen lately, forwards and backwards
+    delay: [Option<f64>; 2],
+}
+
+/// a decoder numbers its frames in the order they are shown, backwards that is down from here
+const FAR: i64 = 1 << 40;
+
+/// Which decoder a frame comes from and its number there.
+struct Want {
+    spec: Spec,
+    k: i64,
+    source: u64,
+}
+
+impl Want {
+    fn key(&self, k: i64) -> (u64, i64) {
+        (self.source, if self.spec.reverse.is_some() { FAR - 1 - k } else { k })
+    }
 }
 
 impl Pool {
-    pub fn get(&mut self, clip: u64, spec: &Spec, k: i64, wait: bool) -> (Option<Arc<Frame>>, bool) {
-        let k = if spec.hold { 0 } else { k };
-        let hash = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::hash::DefaultHasher::new();
-            format!("{spec:?}").hash(&mut h);
-            h.finish()
-        };
-        let recent = self.recent.get(&(hash, k)).cloned();
-        let ahead = if self.ahead == 0 { 8 } else { self.ahead };
+    fn want(&self, spec: &Spec, k: i64) -> Want {
+        use std::hash::{Hash, Hasher};
+        let mut s = Spec { reverse: None, ..spec.clone() };
+        let (mut back, mut k) = (false, if spec.hold { 0 } else { spec.reverse.map_or(k, |len| len - 1 - k).max(spec.floor()) });
+        if !spec.hold {
+            let every = self.step.abs().max(1);
+            s.speed *= every as f64;
+            k = k.div_euclid(every);
+            back = spec.reverse.is_some() != (self.step < 0);
+        }
+        let mut h = std::hash::DefaultHasher::new();
+        format!("{s:?}").hash(&mut h);
+        if back {
+            (s.reverse, k) = (Some(FAR), FAR - 1 - k);
+        }
+        Want { spec: s, k, source: h.finish() }
+    }
 
-        // jumping a little forward is quicker by reading on than by starting over
-        let skip = (spec.fps.f64() * 0.8) as i64;
+    fn open(&self, spec: &Spec, first: i64, from: i64) -> Stream {
+        Stream::open(spec.clone(), first, from, if self.ahead == 0 { 8 } else { self.ahead })
+    }
+
+    pub fn get(&mut self, clip: u64, spec: &Spec, k: i64, wait: bool) -> (Option<Arc<Frame>>, bool) {
+        let w = self.want(spec, k);
+        let recent = self.recent.get(&w.key(w.k)).cloned();
         let old = self.streams.get(&clip);
-        let usable =
-            old.is_some_and(|s| s.spec == *spec && k >= s.cur.as_ref().map_or(s.first, |c| c.0) && (k <= s.next + skip || s.ended));
-        if !usable {
+        if !old.is_some_and(|s| s.serves(&w.spec, w.k)) {
             if let Some(f) = recent {
+                if self.step != 0 {
+                    self.run_on(clip, &w, w.k + 1, Some(w.k).filter(|_| !wait));
+                }
+                if let Some(s) = self.streams.get_mut(&clip) {
+                    s.used = Instant::now();
+                    s.held = Some((w.k, f.clone()));
+                }
                 return (Some(f), true);
             }
             // while scrubbing let the running seek show something before starting the next one
-            let busy = old.is_some_and(|s| s.cur.is_none() && !s.ended && s.opened.elapsed() < Duration::from_secs(2));
-            if wait || !busy {
-                let last = self.streams.remove(&clip).filter(|s| s.spec.w == spec.w && s.spec.alpha == spec.alpha).and_then(|s| s.cur);
-                let mut s = Stream::open(spec.clone(), k, ahead);
-                if !wait {
-                    s.cur = last.map(|(_, f)| (i64::MIN, f)); // keep the old picture up until the new one is there
+            if wait || !old.is_some_and(|s| s.busy()) {
+                // Going back a little usually goes on. The frames before this one cost hardly more, as
+                // decoding starts at the key frame anyway.
+                let fps = w.spec.fps.f64();
+                let near = w.k + 1..=w.k + fps as i64;
+                let back = old.is_some_and(|s| s.spec == w.spec && s.cur.as_ref().is_some_and(|c| near.contains(&c.0)));
+                let mut s = if self.step != 0 && !wait {
+                    let lead = self.lead(&w);
+                    let mut s = self.open(&w.spec, w.k + lead, w.k + lead);
+                    s.lead = lead;
+                    s
+                } else if back && !wait && self.keep > 0 {
+                    self.open(&w.spec, (w.k - fps as i64 / 2).max(0).min(w.k), w.k)
+                } else {
+                    self.open(&w.spec, w.k, w.k)
+                };
+                s.asked = true;
+                if let Some(old) = self.streams.remove(&clip).filter(|s| !wait && s.spec.w == w.spec.w && s.spec.alpha == w.spec.alpha) {
+                    s.held = old.held.or(old.cur);
                 }
                 self.streams.insert(clip, s);
             }
         }
 
         let mut seen = vec![];
-        let s = self.streams.get_mut(&clip).unwrap();
-        let (mut frame, mut right) = s.get(k, wait, |i, f| seen.push((i, f.clone())));
-        if s.ended && s.next == s.first && !spec.hold && k > 0 {
-            // past the end of the source, hold its last frame
-            let back = s.first - (spec.fps.f64() / 2.0).ceil() as i64;
-            if back > k - 4 * spec.fps.f64() as i64 && s.first > 0 {
-                *s = Stream::open(spec.clone(), back.max(0), ahead);
-                (frame, right) = s.get(k, wait, |_, _| {});
-            }
+        let mut s = self.streams.remove(&clip).unwrap();
+        let (mut frame, mut right) = s.get(w.k, wait, |i, f| seen.push((i, f.clone())));
+        if s.asked && s.next > s.first {
+            s.asked = false;
+            let d = &mut self.delay[w.spec.reverse.is_some() as usize];
+            let took = s.opened.elapsed().as_secs_f64();
+            *d = Some((d.unwrap_or(took) + took) / 2.0);
         }
+        let half = (w.spec.fps.f64() / 2.0).ceil() as i64;
+        // past the end of the source, look for its last frame
+        while s.ended && s.next == s.first && s.first > 0 && w.spec.reverse.is_none() && s.first > w.k - 7 * half {
+            let back = (s.first - half).max(0);
+            s = self.open(&w.spec, back, back);
+            (frame, right) = s.get(w.k, wait, |_, _| {});
+        }
+        self.streams.insert(clip, s);
         if self.keep > 0 {
             for (i, f) in seen {
                 self.bytes += f.data.len();
-                if self.recent.insert((hash, i), f).is_none() {
-                    self.order.push_back((hash, i));
+                match self.recent.insert(w.key(i), f) {
+                    Some(old) => self.bytes -= old.data.len(),
+                    None => self.order.push_back(w.key(i)),
                 }
             }
             while self.bytes > self.keep
@@ -75,17 +133,42 @@ impl Pool {
             if !right && recent.is_some() {
                 return (recent, true);
             }
+            // while scrubbing, a picture from close by beats an old one from far away
+            let off = frame.as_ref().map_or(i64::MAX, |f| (f.0 - w.k).saturating_abs());
+            let near = (1..=half * 2).filter(|d| d + 4 < off).flat_map(|d| [w.k - d, w.k + d]);
+            if !right && let Some((k, f)) = near.into_iter().find_map(|k| Some((k, self.recent.get(&w.key(k))?.clone()))) {
+                self.streams.get_mut(&clip).unwrap().held = Some((k, f.clone()));
+                return (Some(f), false);
+            }
         }
-        (frame, right)
+        (frame.map(|f| f.1), right)
+    }
+
+    /// how many frames pass until a new decoder is ready
+    fn lead(&self, w: &Want) -> i64 {
+        (self.delay[w.spec.reverse.is_some() as usize].unwrap_or(0.3).min(1.0) * w.spec.fps.f64()) as i64
+    }
+
+    /// Have a decoder ready for the first frame from `k` on that is not among the recent ones, and that will
+    /// not be over before the decoder is there: `k` is `now` or later.
+    fn run_on(&mut self, clip: u64, w: &Want, k: i64, now: Option<i64>) {
+        let second = w.spec.fps.f64() as i64;
+        let Some(k) = (k..=k + second).find(|k| !self.recent.contains_key(&w.key(*k))) else { return };
+        if !self.streams.get(&clip).is_some_and(|s| s.serves(&w.spec, k) || s.busy()) && !(w.spec.hold && k > 0) {
+            let first = now.map_or(k, |now| k.max(now + self.lead(w)));
+            let mut s = self.open(&w.spec, first, first);
+            s.lead = first - k;
+            self.streams.insert(clip, s);
+        }
     }
 
     /// start a decoder before its clip is on screen
     pub fn prepare(&mut self, clip: u64, spec: &Spec, k: i64) {
-        let ahead = if self.ahead == 0 { 8 } else { self.ahead };
-        if self.streams.get(&clip).is_none_or(|s| s.spec != *spec || (s.first != k && s.cur.is_some())) {
-            self.streams.insert(clip, Stream::open(spec.clone(), k, ahead));
+        let w = self.want(spec, k);
+        self.run_on(clip, &w, w.k, None);
+        if let Some(s) = self.streams.get_mut(&clip) {
+            s.used = Instant::now();
         }
-        self.streams.get_mut(&clip).unwrap().used = Instant::now();
     }
 
     pub fn close_unused(&mut self, after: Duration) {

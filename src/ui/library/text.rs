@@ -62,7 +62,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.plus(ui, "Add at the playhead") {
             add = Some(clip.clone());
         }
-        card.drag(ui, clip, name, |paint, r| {
+        card.drag(ui, (TrackKind::Video, clip), name, |paint, r| {
             paint.rect_filled(r, 3.0, theme::LINE);
             draw(paint, r)
         });

@@ -2,7 +2,9 @@ use crate::audio::{Bank, Player};
 use crate::media::{Thumbs, probe, thumbs};
 use crate::model::*;
 use crate::render::Renderer;
+use crate::ui::preview::Overlay;
 use crate::ui::settings::Settings;
+use crate::ui::source::Viewer;
 use crate::ui::thumbs::Strip;
 use eframe::egui;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -36,6 +38,8 @@ pub enum Msg {
     Replaced(Id, Result<Media, String>),
     Thumbs(PathBuf, Option<Thumbs>),
     Picked(Ask, Vec<PathBuf>),
+    /// something is done, or what went wrong
+    Said(Result<String, String>),
 }
 
 /// Everything the window works with. Panels read it and change it, they keep no project data of their own.
@@ -54,12 +58,11 @@ pub struct Editor {
 
     pub sel: BTreeSet<Id>,
     pub clipboard: Vec<(usize, Clip)>,
-    /// 0 stands still, 1 plays, -2 goes backwards at double speed
+    /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
     pub rate: f64,
     pub looping: bool,
-    /// where the playhead was when `since` started, only `head()` and `seek()` use it
+    /// the playhead while standing still, ask `head()`
     at: i64,
-    since: Instant,
 
     pub player: Player,
     pub bank: Bank,
@@ -85,7 +88,13 @@ pub struct Editor {
     /// the file the Source panel shows
     pub source: Option<Id>,
 
+    /// the source panel was clicked last, so the playback keys and I, O act on it
+    pub source_focus: bool,
+    pub viewer: Viewer,
+
     pub fullscreen: bool,
+    /// guides over the preview, never part of the picture
+    pub overlay: Overlay,
     pub show_export: bool,
     pub show_settings: bool,
     /// messages at the bottom, with the time they came up
@@ -114,7 +123,6 @@ impl Editor {
             rate: 0.0,
             looping: false,
             at: 0,
-            since: Instant::now(),
             player: Player::new(bank.clone()),
             bank,
             renderer,
@@ -132,7 +140,10 @@ impl Editor {
             skim: None,
             focus_text: false,
             source: None,
+            source_focus: false,
+            viewer: Viewer::default(),
             fullscreen: false,
+            overlay: Overlay::default(),
             show_export: false,
             show_settings: false,
             toasts: vec![],
@@ -225,6 +236,8 @@ impl Editor {
         self.undo.clear();
         self.redo.clear();
         self.sel.clear();
+        self.source = None;
+        self.viewer.expect = None;
         self.path = path;
         self.seek(0);
         self.zoom_fit = true;
@@ -240,59 +253,49 @@ impl Editor {
 
     // playback
 
+    /// The playhead. While playing it is where the sound is, at any speed, so the picture keeps to it.
     pub fn head(&self) -> i64 {
-        let f = if self.rate == 0.0 {
-            self.at
-        } else if self.rate == 1.0 {
-            self.player.frame()
-        } else {
-            self.at + (self.since.elapsed().as_secs_f64() * self.rate * self.p.fps.f64()) as i64
-        };
-        f.max(0)
+        if self.rate == 0.0 { self.at } else { self.player.frame().max(0) }
     }
 
     pub fn seek(&mut self, frame: i64) {
         self.at = frame.max(0);
-        self.since = Instant::now();
-        if self.rate == 1.0 {
-            self.player.play(self.p.clone(), self.at);
+        if self.rate != 0.0 {
+            self.player.play(self.p.clone(), self.at, self.rate as i64);
         }
         self.ctx.request_repaint();
     }
 
     pub fn play(&mut self, rate: f64) {
+        self.source_halt(); // there is one player for both
         self.at = self.head();
-        self.since = Instant::now();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
         if rate > 0.0 && self.at >= to {
             self.at = from;
         }
         self.rate = rate;
-        if rate == 1.0 {
-            self.player.play(self.p.clone(), self.at)
-        } else {
-            self.player.pause()
+        if rate == 0.0 {
+            self.player.pause();
         }
-        self.ctx.request_repaint();
+        self.seek(self.at);
     }
 
     /// stop at the end or go around, and give edits to the sound
     fn follow(&mut self) {
+        // what the decoders should get ready for
+        self.renderer.pool.step = self.rate as i64;
         if self.rate == 0.0 {
             return;
         }
         self.player.update(&self.p);
         let head = self.head();
         let (from, to) = self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration()));
-        if self.rate > 0.0 && head >= to {
-            if self.looping && to > from {
-                self.seek(from);
-            } else {
-                self.play(0.0);
-                self.seek(to);
-            }
-        } else if self.rate < 0.0 && head <= 0 {
+        let over = if self.rate > 0.0 { head >= to } else { head <= from };
+        if over && self.looping && to > from {
+            self.seek(if self.rate > 0.0 { from } else { to - 1 });
+        } else if over {
             self.play(0.0);
+            self.seek(if self.rate > 0.0 { to } else { from });
         }
         self.ctx.request_repaint();
     }
@@ -340,8 +343,13 @@ impl Editor {
 
     /// once per frame: background results, playback, undo
     pub fn tick(&mut self) {
-        // a drag starts over from `base`, so text typed right before it has to be in there
-        if self.ctx.input(|i| i.pointer.any_pressed()) {
+        // A drag starts over from `base`, so what was typed into a field before it has to be in there.
+        use egui::PointerButton::*;
+        let first = |i: &egui::InputState| {
+            i.pointer.any_pressed()
+                && [Primary, Secondary, Middle, Extra1, Extra2].iter().filter(|b| i.pointer.button_down(**b)).count() == 1
+        };
+        if self.ctx.input(first) {
             self.commit();
         }
         while let Ok(m) = self.rx.try_recv() {
@@ -359,10 +367,13 @@ impl Editor {
         }
         self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });
         self.follow();
+        self.source_tick();
     }
 
     fn receive(&mut self, m: Msg) {
         match m {
+            Msg::Said(Ok(text)) => self.say(text),
+            Msg::Said(Err(e)) => self.complain(e),
             Msg::Thumbs(path, t) => {
                 let strip = t.map(|t| Strip::new(&self.ctx, &t));
                 self.strips.insert(path, strip);

@@ -85,10 +85,10 @@ pub fn typed(e: &Event, now: Modifiers) -> Option<(Modifiers, Key)> {
     })
 }
 
-/// holding the key down does it again and again
+/// Holding the key does these again and again. The others would flicker, or race up to 8x.
 fn repeats(a: Action) -> bool {
     use Action::*;
-    matches!(a, Undo | Redo | StepBack | StepForward | JumpBack | JumpForward | PrevCut | NextCut | ZoomIn | ZoomOut)
+    matches!(a, StepBack | StepForward | JumpBack | JumpForward | PrevCut | NextCut | Undo | Redo | ZoomIn | ZoomOut)
 }
 
 /// Actions whose keys were pressed since the last frame.
@@ -103,14 +103,23 @@ pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> 
         |a: Action, m: Modifiers| !typing || (m.command || m.ctrl) && matches!(a, New | Open | Save | SaveAs | Import | Export | Settings);
     let mut out = vec![];
     ctx.input(|i| {
+        // with the stop key held down, the play keys go one frame at a time
+        let slow = parse(bound(custom, Stop)).is_some_and(|k| i.key_down(k.logical_key));
         for e in &i.events {
             let Some((m, key)) = typed(e, i.modifiers) else { continue };
             let again = matches!(e, Event::Key { repeat: true, .. });
             let name = write(m, key);
-            out.extend(Action::ALL.iter().copied().filter(|&a| allowed(a, m) && bound(custom, a) == name && (!again || repeats(a))));
+            let hit = Action::ALL.iter().copied().filter(|&a| allowed(a, m) && bound(custom, a) == name);
+            let hit = hit.map(|a| match a {
+                PlayForward if slow => StepForward,
+                PlayBack if slow => StepBack,
+                a => a,
+            });
+            out.extend(hit.filter(|a| !again || repeats(*a)));
         }
     });
-    out.dedup();
+    // a clipboard key can arrive twice, as a key and as an event. Other repeats are real presses
+    out.dedup_by(|a, b| a == b && matches!(a, Copy | Cut | Paste));
     out
 }
 
