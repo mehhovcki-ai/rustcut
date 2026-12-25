@@ -423,7 +423,7 @@ rustcut counts as production ready when every box above and below is ticked.
 
 **It is ready to hand out**
 - [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 22 MB, not signed.*
-- [ ] Updates inside the app, with stable and beta channels and a way back. *So far: asks at the start, checks a signature, installs. There is only one channel and no way back yet.*
+- [ ] Updates inside the app, with stable and beta channels and a way back. *So far: asks, checks a signature and installs, with release, staging, beta and alpha channels. There is no way back yet.*
 - [ ] Crash reports you can read first and choose to send, and no tracking
 - [ ] Licence chosen, with the terms of FFmpeg and every model met. *So far: GPL version 3, and the licences of ffmpeg and all libraries come with every download. There are no models yet.*
 - [ ] Public beta finished, with no known bug that loses work or breaks an export
