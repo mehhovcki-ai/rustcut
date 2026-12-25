@@ -6,7 +6,7 @@ description = "Video editor with a GPU renderer and no export paywall"
 
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
-cosmic-text = "*"
+cosmic-text = "0.19"
 cpal = "0.18"
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "x11"] }
 memmap2 = "0.9"

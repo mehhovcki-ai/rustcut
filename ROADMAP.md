@@ -89,7 +89,7 @@ A box gets ticked when the feature works in a release, not when its code is star
 ## 0.2: animation
 
 **Keyframes**
-- [ ] Keyframes on every number, colour, point and switch in the editor, effects included
+- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included
 - [ ] Linear, hold, eased and free Bezier interpolation, set per keyframe
 - [ ] Graph editor for value and for speed
 - [ ] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
@@ -103,7 +103,7 @@ A box gets ticked when the feature works in a release, not when its code is star
 - [ ] Save your own curves and reuse them
 - [ ] Stagger: offset one animation across many clips, letters or layers
 
-**Animation flags**
+**Keyframe behaviour**
 - [ ] Loop, ping-pong, repeat a set number of times, play in reverse
 - [ ] Hold, reset or continue after the last keyframe
 - [ ] Add to the current value or replace it
@@ -111,7 +111,7 @@ A box gets ticked when the feature works in a release, not when its code is star
 - [ ] Pin the intro and outro so trimming the middle leaves them alone
 
 **Ready-made animation**
-- [ ] In, out and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
+- [ ] In, out, in and out, and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
 - [ ] Combine several animations on one clip
 - [ ] Save an animation as a preset and share it as a file
 - [ ] Camera shake, handheld, pan and zoom, and beat pulse
