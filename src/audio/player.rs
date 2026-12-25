@@ -20,7 +20,7 @@ struct Play {
 
 /// Plays the project. The position comes from what the sound card has taken, and the picture follows it.
 #[derive(Clone)]
-pub struct Player(Arc<Mutex<Play>>);
+pub struct Player(Arc<Mutex<Play>>, Arc<Meters>);
 
 impl Player {
     pub fn new(bank: Bank) -> Player {
@@ -33,13 +33,14 @@ impl Player {
             turn: 0,
             level: [0.0; 2],
         };
-        let p = Player(Arc::new(Mutex::new(play)));
+        let p = Player(Arc::new(Mutex::new(play)), Arc::default());
         let me = p.clone();
         std::thread::spawn(move || {
             let broken = Arc::new(AtomicBool::new(false));
             let mut device = me.open(&broken);
             let mut tried = Instant::now();
             let mut block = vec![[0f32; 2]; 1024];
+            let mut mixer = Mixer::new(Some(me.1.clone()));
             loop {
                 if broken.swap(false, Ordering::Relaxed) {
                     device = None;
@@ -64,7 +65,7 @@ impl Player {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
-                mix(&project, &bank, at, &mut block);
+                mixer.mix(&project, &bank, at, &mut block);
                 let mut s = me.0.lock().unwrap();
                 if s.turn == turn {
                     s.ring.extend(block.iter().map(|v| v.map(|x| x.clamp(-1.0, 1.0))));
@@ -126,6 +127,10 @@ impl Player {
         // the card takes samples in lumps, glide between them
         let since = (s.taken.elapsed().as_secs_f64().min(0.03) * SR as f64) as i64;
         s.project.fps.frame_of_sample(played + since.min(s.ring.len() as i64))
+    }
+    /// levels of every track
+    pub fn meters(&self) -> &Meters {
+        &self.1
     }
     pub fn level(&self) -> [f32; 2] {
         self.0.lock().unwrap().level

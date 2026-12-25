@@ -27,10 +27,13 @@ impl Project {
         bad |= p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let mut top = ids.iter().max().copied().unwrap_or(0);
+        p.master.limit();
         for t in &mut p.tracks {
             t.sort();
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
             t.height = t.height.clamp(24.0, 400.0);
+            t.limit_sound();
+            top = top.max(t.id);
             for c in &mut t.clips {
                 top = top.max(c.id).max(c.group.unwrap_or(0));
                 bad |= !(0..FAR).contains(&c.start) || !(1..FAR).contains(&c.len) || !ok(c.src_in, 0.0, 1e7) || !ok(c.speed, 0.1, 100.0);

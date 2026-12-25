@@ -33,8 +33,8 @@ impl Bank {
 
     /// block until every sound the project uses is there
     pub fn wait_all(&self, p: &Project, stop: &AtomicBool) -> Result<(), String> {
-        for t in p.tracks.iter().filter(|t| !t.mute) {
-            for c in t.clips.iter().filter(|c| !c.muted && !c.freeze) {
+        for t in p.tracks.iter().filter(|t| p.hears(t)) {
+            for c in t.clips.iter().filter(|c| p.sounds(c)) {
                 let Some(m) = p.media_of(c).filter(|m| m.audio) else { continue };
                 self.get(m, c.speed);
                 let key = (m.path.clone(), c.speed.to_bits());

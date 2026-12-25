@@ -18,6 +18,8 @@ pub struct Project {
     pub media: Vec<Media>,
     /// video tracks go bottom to top
     pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub master: Master,
 }
 
 impl Default for Project {
@@ -34,6 +36,7 @@ impl Default for Project {
             markers: vec![],
             media: vec![],
             tracks: vec![],
+            master: Master::default(),
         };
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Audio);
@@ -50,7 +53,7 @@ impl Project {
     pub fn add_track(&mut self, kind: TrackKind) -> usize {
         let n = self.of_kind(kind).len() + 1;
         let name = if kind == TrackKind::Video { format!("Video {n}") } else { format!("Audio {n}") };
-        self.tracks.push(Track { kind, name, mute: false, hide: false, lock: false, height: 56.0, clips: vec![] });
+        self.tracks.push(Track::new(kind, name));
         self.tracks.len() - 1
     }
 

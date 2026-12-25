@@ -1,0 +1,82 @@
+use crate::audio::{Loudness, measure};
+use crate::model::*;
+use crate::ui::{Editor, theme};
+use eframe::egui::{RichText, Ui};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+/// Measures the loudness of the whole project again after every change, in the background.
+#[derive(Default)]
+pub struct Loud {
+    of: Option<Arc<Project>>,
+    /// a change that was not measured yet
+    changed: Option<Instant>,
+    job: Option<(Arc<AtomicBool>, Receiver<Result<Loudness, String>>)>,
+    last: Option<Result<Loudness, String>>,
+}
+
+impl Drop for Loud {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl Loud {
+    fn stop(&mut self) {
+        if let Some((stop, _)) = self.job.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn follow(&mut self, ed: &Editor) {
+        const WAIT: Duration = Duration::from_millis(800);
+        if self.of.as_ref().is_none_or(|p| !Arc::ptr_eq(p, &ed.p)) {
+            if self.of.as_ref().is_none_or(|p| **p != *ed.p) {
+                self.stop();
+                self.changed = Some(Instant::now());
+                ed.ctx.request_repaint_after(WAIT);
+            }
+            self.of = Some(ed.p.clone());
+        }
+        if let Some((_, rx)) = &self.job
+            && let Ok(r) = rx.try_recv()
+        {
+            (self.last, self.job) = (Some(r), None);
+        }
+        if self.changed.is_none_or(|c| c.elapsed() < WAIT) || ed.ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        self.changed = None;
+        let (tx, rx) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        self.job = Some((stop.clone(), rx));
+        let (p, bank, ctx) = (ed.p.clone(), ed.bank.clone(), ed.ctx.clone());
+        std::thread::spawn(move || {
+            let range = (0, p.fps.sample(p.duration()));
+            let r = bank.wait_all(&p, &stop).map(|_| measure(&p, &bank, range, 1.0, &stop));
+            let _ = tx.send(r.and_then(|r| r.ok_or("stopped".into())));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn show(&self, ui: &mut Ui, target: Option<f32>) {
+        let busy = self.job.is_some() || self.changed.is_some();
+        let (mut a, mut b) = (String::from("- LUFS"), String::from("Peak -"));
+        let mut hint = String::from("Loudness of the whole project (ITU-R BS.1770) and its true peak");
+        match &self.last {
+            Some(Ok(l)) if l.lufs.is_finite() => {
+                (a, b) = (format!("{:.1} LUFS", l.lufs), format!("Peak {:.1} dB", l.peak));
+                if let Some(t) = target {
+                    hint += &format!(". The export gets {:+.1} dB to reach {t}", t - l.lufs);
+                }
+            }
+            Some(Err(e)) => hint = e.clone(),
+            _ => {}
+        }
+        let tone = if busy { theme::DIM } else { theme::TEXT };
+        ui.label(RichText::new(a).size(13.0).color(tone)).on_hover_text(&hint);
+        ui.label(RichText::new(if busy { "measuring".into() } else { b }).size(11.0).color(theme::DIM)).on_hover_text(hint);
+    }
+}
