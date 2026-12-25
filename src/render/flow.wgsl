@@ -175,24 +175,34 @@ fn bright(second: bool, uv: vec2f) -> f32 {
     return select(c.r, dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722)) * c.a, job.rgba > 0.5);
 }
 
-struct Guess { v: vec2f, off: f32, a: f32, b: f32, score: f32 }
+// All guesses about what is here and how likely each is. Mixing the likely ones leaves no hard edges between them.
+var<private> sum: vec4f;
+var<private> all: f32;
 
 // could what is here come from moving by v?
-fn guess(uv: vec2f, v: vec2f) -> Guess {
+fn guess(uv: vec2f, v: vec2f, rest: bool) {
     let pa = uv - v * job.x;
     let pb = uv + v * (1.0 - job.x);
     var off = 0.0;
-    for (var i = 0; i < 5; i++) {
-        let o = array(vec2f(0.0), vec2f(2.0, 0.0), vec2f(-2.0, 0.0), vec2f(0.0, 2.0), vec2f(0.0, -2.0))[i] / job.size;
-        off += abs(bright(false, pa + o) - bright(true, pb + o)) / 5.0;
+    for (var i = 0; i < 9; i++) {
+        let o = vec2f(f32(i % 3 - 1), f32(i / 3 - 1)) * 2.0 / job.size;
+        off += abs(bright(false, pa + o) - bright(true, pb + o)) / 9.0;
     }
     // does each picture say the same about that place
     let tiny = vec2f(textureDimensions(there));
-    let da = length((textureSampleLevel(there, smp, pa, 0.0).xy - v) * tiny) + 100.0 * beyond(pa);
-    let db = length((textureSampleLevel(back, smp, pb, 0.0).xy + v) * tiny) + 100.0 * beyond(pb);
+    var da = length((textureSampleLevel(there, smp, pa, 0.0).xy - v) * tiny) + 100.0 * beyond(pa);
+    var db = length((textureSampleLevel(back, smp, pb, 0.0).xy + v) * tiny) + 100.0 * beyond(pb);
+    if rest {
+        // what stands still next to something that moves is easily taken along, so here the look alone decides
+        da = min(da, 1.0);
+        db = min(db, 1.0);
+    }
     // something that is only in one of them can not look the same in both
-    let score = min(off, 0.15) + 0.03 * min(min(da, db), 4.0) + 0.01 * min(max(da, db), 4.0);
-    return Guess(v, off, da, db, score);
+    let score = min(off, 0.15) + 0.02 * min(min(da, db), 4.0) + 0.007 * min(max(da, db), 4.0);
+    let likely = exp(-score * 60.0);
+    let w = vec2f(1.0 - job.x, job.x) * (exp(-vec2f(da * da, db * db) / 2.0) + 0.02);
+    sum += likely * (seen(false, pa) * w.x + seen(true, pb) * w.y) / (w.x + w.y);
+    all += likely;
 }
 
 @fragment fn mix_f(@builtin(position) p: vec4f) -> @location(0) vec4f {
@@ -200,8 +210,11 @@ fn guess(uv: vec2f, v: vec2f) -> Guess {
     let x = job.x;
     var c = mix(seen(false, uv), seen(true, uv), x);
     if job.flow > 0.5 {
+        // where nothing fits the plain mix is the least wrong
+        sum = c * exp(-0.12 * 60.0);
+        all = exp(-0.12 * 60.0);
         // no movement at all is the first guess, then what both pictures say about this place and those around it
-        var best = guess(uv, vec2f(0.0));
+        guess(uv, vec2f(0.0), true);
         let step = 1.5 / vec2f(textureDimensions(there));
         for (var i = 0; i < 5; i++) {
             let to = select(vec2f(f32(i & 1) * 2.0 - 1.0, f32(i >> 1u) * 2.0 - 1.0), vec2f(0.0), i == 4) * step;
@@ -211,17 +224,10 @@ fn guess(uv: vec2f, v: vec2f) -> Guess {
                 u = textureSampleLevel(there, smp, uv + to - u * x, 0.0).xy;
                 w = -textureSampleLevel(back, smp, uv + to + w * (1.0 - x), 0.0).xy;
             }
-            let g = guess(uv, u);
-            if g.score < best.score { best = g; }
-            let h = guess(uv, w);
-            if h.score < best.score { best = h; }
+            guess(uv, u, false);
+            guess(uv, w, false);
         }
-        let trust = exp(-vec2f(best.a, best.b) * vec2f(best.a, best.b) / 2.0);
-        let w = vec2f(1.0 - x, x) * (trust + 0.02);
-        let moved = (seen(false, uv - best.v * x) * w.x + seen(true, uv + best.v * (1.0 - x)) * w.y) / (w.x + w.y);
-        // where nothing fits the plain mix is the least wrong
-        let lost = smoothstep(0.1, 0.25, best.off) * (1.0 - max(trust.x, trust.y));
-        c = mix(moved, c, lost);
+        c = sum / all;
     }
     return vec4f(c.rgb / max(c.a, 1e-4), c.a);
 }

@@ -79,7 +79,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
             let r = Rect::from_min_size(pos2(a, y), vec2((b - a - 0.5).max(0.5), (high - 0.5).max(1.0)));
             let strip = ed.p.media_of(c).filter(|_| track.kind == TrackKind::Video).and_then(|m| ed.strips.get(&m.path)?.as_ref());
             match (&c.kind, strip) {
-                _ if ed.sel.contains(&c.id) && high < 6.0 => paint.rect_filled(r, 0.0, theme::ACCENT),
+                _ if ed.sel.contains(&c.id) && high < 6.0 => paint.rect_filled(r, 0.0, theme::accent()),
                 (Kind::Text(_), _) => paint.rect_filled(r, 0.0, theme::TEXT_CLIP),
                 // the film in its own colours, so a scene is found by how it looks
                 (_, Some(s)) => {
@@ -95,13 +95,16 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 }
                 _ => paint.rect_filled(r, 0.0, if track.kind == TrackKind::Audio { theme::AUDIO_CLIP } else { theme::VIDEO_CLIP }),
             };
+            if ed.lit.is_some_and(|m| c.kind == Kind::Media(m)) {
+                paint.rect_stroke(r, 0.0, Stroke::new(1.0, theme::TEXT), StrokeKind::Inside);
+            }
             if ed.sel.contains(&c.id) {
-                paint.rect_stroke(r, 0.0, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
+                paint.rect_stroke(r, 0.0, Stroke::new(1.5, theme::accent()), StrokeKind::Inside);
             }
         }
         y += high;
     }
     let w = window(ed, l, rect);
     paint.rect(w, theme::ROUND, theme::TEXT.gamma_multiply(0.06), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
-    paint.vline(x(v.head), rect.y_range(), Stroke::new(1.0, theme::ACCENT));
+    paint.vline(x(v.head), rect.y_range(), Stroke::new(1.0, theme::accent()));
 }

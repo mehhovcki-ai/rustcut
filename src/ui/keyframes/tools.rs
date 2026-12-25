@@ -34,8 +34,8 @@ fn common(ui: &mut Ui, ease: Ease, tip: &str, on: bool) -> Response {
 
 impl View {
     fn sel_eases<'a>(&'a self, p: &'a Project) -> impl Iterator<Item = Ease> + 'a {
-        self.sel.iter().filter_map(|&(id, param, t)| {
-            let keys = &p.clip(id)?.params.get(&param)?.keys;
+        self.sel.iter().filter_map(|&(id, slot, t)| {
+            let keys = &p.clip(id)?.anim_at(slot)?.keys;
             keys.binary_search_by_key(&t, |k| k.t).ok().map(|i| keys[i].ease)
         })
     }
@@ -160,7 +160,7 @@ impl View {
         }
         ui.separator();
         if let Some(v) = target {
-            let name = v.1.info().name;
+            let name = v.1.name();
             if item(ui, true, &format!("Select all keys of {name}")) {
                 self.sel = keys_of(&ed.p, v).collect();
             }
@@ -171,16 +171,16 @@ impl View {
         if item(ui, self.zoomed, "Show the whole clip") {
             self.zoomed = false;
         }
-        let Some((id, param)) = target else { return };
+        let Some((id, slot)) = target else { return };
         if self.curves {
-            if item(ui, true, &format!("Show only the curve of {}", param.info().name)) {
-                self.hidden = Param::PICTURE.into_iter().chain(Param::SOUND).filter(|p| *p != param).collect();
+            if item(ui, true, &format!("Show only the curve of {}", slot.name())) {
+                self.hidden = self.lines(&ed.p).iter().filter_map(|l| l.slot()).filter(|s| *s != slot).collect();
             }
             if item(ui, !self.hidden.is_empty(), "Show all curves") {
                 self.hidden.clear();
             }
         }
-        let Some(now) = ed.p.clip(id).and_then(|c| c.params.get(&param)).filter(|a| a.keys.len() > 1).map(|a| a.after) else { return };
+        let Some(now) = ed.p.clip(id).and_then(|c| c.anim_at(slot)).filter(|a| a.keys.len() > 1).map(|a| a.after) else { return };
         ui.separator();
         SubMenuButton::new("After the last key").config(stays()).ui(ui, |ui| {
             let mut after = now;
@@ -196,7 +196,7 @@ impl View {
             if after != now
                 && let Some(c) = ops::open(ed.edit(), id)
             {
-                c.anim(param).after = after;
+                slot.parts().into_iter().for_each(|s| _ = c.anim_mut(s).map(|a| a.after = after));
             }
         });
     }

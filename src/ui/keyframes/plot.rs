@@ -5,7 +5,7 @@ use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, CursorIcon, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use ops::Sel;
 
-type Key3 = (Id, Param, i64);
+type Key3 = (Id, Slot, i64);
 
 /// a drag that is going on in the plot
 pub struct Drag {
@@ -67,23 +67,23 @@ impl Axes {
 
 impl View {
     /// the number a curve shows at a frame of its clip
-    fn number(&self, c: &Clip, param: Param, t: f64, fps: f64) -> f32 {
-        let show = param.info().show;
+    fn number(&self, c: &Clip, slot: Slot, t: f64, fps: f64) -> f32 {
+        let show = slot.info().show;
         if !self.speed {
-            return c.get(param, t) * show;
+            return c.get(slot, t) * show;
         }
         // look a little ahead, but never across a key, where a value may jump
         const H: f64 = 1.0 / 128.0;
         let t = (t * 64.0).floor() / 64.0;
-        ((c.get(param, t + H) - c.get(param, t)) as f64 / H * fps) as f32 * show
+        ((c.get(slot, t + H) - c.get(slot, t)) as f64 / H * fps) as f32 * show
     }
 
     /// the values that have a curve
-    fn curves<'a>(&'a self, p: &'a Project, lines: &'a [Line]) -> impl Iterator<Item = (&'a Clip, Param, &'a Anim)> {
+    fn curves<'a>(&'a self, p: &'a Project, lines: &'a [Line]) -> impl Iterator<Item = (&'a Clip, Slot, &'a Anim)> {
         lines.iter().filter_map(|l| {
-            let param = l.param().filter(|v| !self.hidden.contains(v))?;
+            let slot = l.slot().filter(|v| !self.hidden.contains(v) && v.kind() != ValueKind::Colour)?;
             let c = p.clip(l.clip)?;
-            Some((c, param, c.params.get(&param).filter(|a| !a.keys.is_empty())?))
+            Some((c, slot, c.anim_at(slot).filter(|a| !a.keys.is_empty())?))
         })
     }
 
@@ -91,10 +91,10 @@ impl View {
         let fps = p.fps.f64();
         let n = (6000 / self.curves(p, lines).count().max(1)).clamp(12, 400);
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-        for (c, param, a) in self.curves(p, lines) {
+        for (c, slot, a) in self.curves(p, lines) {
             let samples = (0..=n).map(|i| c.len as f64 * i as f64 / n as f64);
             for t in samples.chain(a.keys.iter().map(|k| k.t as f64)) {
-                let v = self.number(c, param, t, fps);
+                let v = self.number(c, slot, t, fps);
                 (lo, hi) = (lo.min(v), hi.max(v));
             }
         }
@@ -110,19 +110,19 @@ impl View {
         let fps = p.fps.f64();
         let mut out = vec![];
         for (i, l) in lines.iter().enumerate() {
-            let Some(param) = l.param() else { continue };
-            if self.curves && self.hidden.contains(&param) {
+            let Some(slot) = l.slot() else { continue };
+            if self.curves && (self.hidden.contains(&slot) || slot.kind() == ValueKind::Colour) {
                 continue;
             }
             let Some(c) = p.clip(l.clip) else { continue };
-            for k in c.params.get(&param).map_or(&[][..], |a| &a.keys) {
+            for k in c.anim_at(slot).map_or(&[][..], |a| &a.keys) {
                 let y = match (self.curves, self.speed) {
                     (false, _) => ax.area.top() + (i as f32 + 0.5) * ROW - self.top,
-                    (true, false) => ax.y(k.v * param.info().show),
-                    (true, true) => ax.y(self.number(c, param, k.t as f64, fps)),
+                    (true, false) => ax.y(k.v * slot.info().show),
+                    (true, true) => ax.y(self.number(c, slot, k.t as f64, fps)),
                 };
                 let t = c.start + k.t;
-                out.push(Dot { key: (l.clip, param, k.t), t, ease: k.ease, at: pos2(ax.x(t as f64), y) });
+                out.push(Dot { key: (l.clip, slot, k.t), t, ease: k.ease, at: pos2(ax.x(t as f64), y) });
             }
         }
         out
@@ -135,9 +135,9 @@ impl View {
             return out;
         }
         for d in dots.iter().filter(|d| self.sel.contains(&d.key)) {
-            let (id, param, t) = d.key;
+            let (id, slot, t) = d.key;
             let Some(c) = p.clip(id) else { continue };
-            let Some(a) = c.params.get(&param) else { continue };
+            let Some(a) = c.anim_at(slot) else { continue };
             let Ok(i) = a.keys.binary_search_by_key(&t, |k| k.t) else { continue };
             for side in [false, true] {
                 let near = if side { a.keys.get(i + 1) } else { i.checked_sub(1).map(|i| &a.keys[i]) };
@@ -146,7 +146,7 @@ impl View {
                     continue;
                 }
                 let Some((ht, hv)) = ops::handle(a, i, side) else { continue };
-                let at = pos2(ax.x(ht + c.start as f64), ax.y(hv * param.info().show));
+                let at = pos2(ax.x(ht + c.start as f64), ax.y(hv * slot.info().show));
                 // far up or down it stays in reach
                 let y = at.y.clamp(ax.area.top() + 5.0, ax.area.bottom() - 5.0);
                 out.push((d.key, side, ht, hv, [d.at, pos2(at.x, y)]));
@@ -184,12 +184,12 @@ impl View {
     }
 
     /// the value whose row or curve is under the mouse
-    fn under(&self, p: &Project, lines: &[Line], ax: &Axes, at: Pos2) -> Option<(Id, Param)> {
+    fn under(&self, p: &Project, lines: &[Line], ax: &Axes, at: Pos2) -> Option<(Id, Slot)> {
         if !self.curves {
             let l = lines.get(((at.y - ax.area.top() + self.top) / ROW) as usize)?;
-            return Some((l.clip, l.param()?));
+            return Some((l.clip, l.slot()?));
         }
-        let far = |c: &Clip, v: Param| (ax.y(self.number(c, v, ax.t(at.x) - c.start as f64, p.fps.f64())) - at.y).abs();
+        let far = |c: &Clip, v: Slot| (ax.y(self.number(c, v, ax.t(at.x) - c.start as f64, p.fps.f64())) - at.y).abs();
         let all = self.curves(p, lines).map(|(c, v, _)| (far(c, v), c.id, v));
         all.filter(|c| c.0 <= 12.0).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| (c.1, c.2))
     }
@@ -324,13 +324,12 @@ impl View {
         }
         if r.double_clicked()
             && hit.is_none()
-            && let Some((id, param)) = self.under(&p, lines, &ax, mouse)
+            && let Some((id, slot)) = self.under(&p, lines, &ax, mouse)
             && let Some(c) = ops::open(ed.edit(), id)
         {
             let t = ax.t(mouse.x).round() as i64 - c.start;
-            let v = c.get(param, t as f64);
-            ops::add(c.anim(param), t, v);
-            self.sel = [(id, param, t)].into();
+            ops::key(c, slot, t, true);
+            self.sel = [(id, slot, t)].into();
             p = ed.p.clone();
             dots = self.dots(&p, lines, &ax);
         }
@@ -351,8 +350,8 @@ impl View {
             paint.vline(ax.x(t as f64), body.y_range(), Stroke::new(1.0, theme::KEY));
         }
         let head = ax.x(ed.head() as f64);
-        paint.vline(head, area.y_range(), Stroke::new(1.0, theme::ACCENT));
-        paint.add(shape(pos2(head, ruler.bottom() - 5.0), 5.0, &[(-1.0, -1.0), (1.0, -1.0), (0.0, 1.0)], theme::ACCENT, Stroke::NONE));
+        paint.vline(head, area.y_range(), Stroke::new(1.0, theme::accent()));
+        paint.add(shape(pos2(head, ruler.bottom() - 5.0), 5.0, &[(-1.0, -1.0), (1.0, -1.0), (0.0, 1.0)], theme::accent(), Stroke::NONE));
         if let Some(Drag { what: Grab::Box(_), from, moved: true, .. }) = &self.drag {
             let b = Rect::from_two_pos(*from, mouse);
             paint.rect(b, 0.0, theme::TEXT.gamma_multiply(0.08), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
@@ -414,7 +413,7 @@ impl View {
                 let t = t + lock(across, by.x) as f64 / ax.scale;
                 let v = v - lock(!across, by.y) * ax.per / key.1.info().show;
                 ed.redo_drag(|p| {
-                    if let Some(a) = ops::open(p, key.0).and_then(|c| c.params.get_mut(&key.1))
+                    if let Some(a) = ops::open(p, key.0).and_then(|c| c.anim_mut(key.1))
                         && let Ok(i) = a.keys.binary_search_by_key(&key.2, |k| k.t)
                     {
                         ops::bend(a, i, out, t, v, mods.alt);
@@ -463,9 +462,9 @@ impl View {
         }
 
         if let Some(b) = self.bounds(dots) {
-            paint.rect_filled(b, theme::ROUND, theme::ACCENT.gamma_multiply(0.07));
+            paint.rect_filled(b, theme::ROUND, theme::accent().gamma_multiply(0.07));
             for x in [b.left(), b.right()] {
-                paint.vline(x, b.y_range(), Stroke::new(2.0, theme::ACCENT.gamma_multiply(0.7)));
+                paint.vline(x, b.y_range(), Stroke::new(2.0, theme::accent().gamma_multiply(0.7)));
             }
         }
         for (.., [from, to]) in self.handles(p, dots, ax) {
@@ -475,7 +474,7 @@ impl View {
 
         let seen = body.expand(8.0);
         let shown = dots.iter().filter(|d| seen.contains(d.at)).count();
-        let values = lines.iter().filter(|l| l.param().is_some()).count();
+        let values = lines.iter().filter(|l| l.slot().is_some()).count();
         // smaller where they would only make one thick bar
         let size = (body.width() * values as f32 / shown.max(1) as f32 / 10.0).clamp(0.5, 1.0);
         let mut last: Option<(Pos2, bool)> = None;
@@ -497,7 +496,7 @@ impl View {
         let mut keyed = false;
         for (i, l) in lines.iter().enumerate() {
             let row = Rect::from_min_size(pos2(body.left(), body.top() + i as f32 * ROW - self.top), vec2(body.width(), ROW));
-            let a = l.param().and_then(|v| p.clip(l.clip)?.params.get(&v)).filter(|a| !a.keys.is_empty());
+            let a = l.slot().and_then(|v| p.clip(l.clip)?.anim_at(v)).filter(|a| !a.keys.is_empty());
             keyed |= a.is_some();
             if !row.intersects(body) {
                 continue;
@@ -552,27 +551,27 @@ impl View {
         units.sort();
         units.dedup();
         if units.is_empty() {
-            let any = lines.iter().any(|l| l.param().is_some_and(|v| self.hidden.contains(&v)));
+            let any = lines.iter().any(|l| l.slot().is_some_and(|v| self.hidden.contains(&v)));
             let s = if any { "Every curve is hidden." } else { "Press the stopwatch of a value to give it keys and a curve." };
             return empty(ui, body, "", s, "");
         }
 
         // more curves, bigger steps, so a selection of the whole project stays fast
         let pixel = (units.len().max(self.curves(p, lines).count()) as f32 * body.width() / 24000.0).clamp(1.0, 6.0);
-        for (c, param, a) in self.curves(p, lines) {
+        for (c, slot, a) in self.curves(p, lines) {
             let (first, last) = (a.keys[0].t, a.keys[a.keys.len() - 1].t);
             let part = |from: i64, to: i64, stroke: Stroke| {
                 let (l, r) = (ax.x((c.start + from) as f64).max(body.left() - 2.0), ax.x((c.start + to) as f64).min(body.right() + 2.0));
                 if l < r {
                     let n = ((r - l) / pixel).ceil() as usize;
-                    let at = |x: f32| pos2(x, ax.y(self.number(c, param, ax.t(x) - c.start as f64, fps)));
+                    let at = |x: f32| pos2(x, ax.y(self.number(c, slot, ax.t(x) - c.start as f64, fps)));
                     paint.add(Shape::line((0..=n).map(|i| at((l + i as f32 * pixel).min(r))).collect(), stroke));
                 }
             };
-            let dim = Stroke::new(1.2, theme::curve(param).gamma_multiply(0.4));
+            let dim = Stroke::new(1.2, theme::curve(slot).gamma_multiply(0.4));
             part(0, first, dim);
             part(last, c.len, dim);
-            part(first, last, Stroke::new(1.8, theme::curve(param)));
+            part(first, last, Stroke::new(1.8, theme::curve(slot)));
         }
 
         // numbers on top of the curves, the plot may be narrow
@@ -596,7 +595,7 @@ impl View {
 
 /// a key: its shape says how the value leaves it
 fn mark(at: Pos2, ease: Ease, size: f32, fill: Color32, ring: bool) -> Shape {
-    let line = if ring { Stroke::new(if size < 0.8 { 1.0 } else { 2.0 }, theme::ACCENT) } else { Stroke::NONE };
+    let line = if ring { Stroke::new(if size < 0.8 { 1.0 } else { 2.0 }, theme::accent()) } else { Stroke::NONE };
     match ease {
         Ease::Hold | Ease::Steps(_) => {
             const SQUARE: [(f32, f32); 4] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];

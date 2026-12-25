@@ -184,10 +184,11 @@ pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32
 }
 
 impl Uniform {
-    /// samples per axis so that nothing of the picture is skipped when it is drawn smaller
+    /// Samples per axis so that nothing of the picture is skipped when it is drawn smaller.
+    /// A rounding error must not turn 1 into 2, that would soften the picture.
     pub fn shrink(&self) -> f32 {
         let across = (self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3]));
-        (self.texel[0] / across.0).max(self.texel[1] / across.1).ceil().clamp(1.0, 8.0)
+        ((self.texel[0] / across.0).max(self.texel[1] / across.1) - 0.001).ceil().clamp(1.0, 8.0)
     }
 
     /// The same place for another picture, which covers the part l t r b of the one that is there now.

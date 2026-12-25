@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 pub enum Param {
     X,
     Y,
@@ -66,6 +66,8 @@ impl Param {
         [Param::OutlineR, Param::OutlineG, Param::OutlineB, Param::OutlineA],
         [Param::BackR, Param::BackG, Param::BackB, Param::BackA],
     ];
+    /// what a list shows of a text, one for each colour
+    pub const TEXT_ROWS: [Param; 6] = [Param::TextSize, Param::TextR, Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR];
     pub const TEXT: [Param; 15] = [
         Param::TextSize,
         Param::TextR,
@@ -105,8 +107,10 @@ impl Param {
             Param::Shadow => ("Shadow", 0.0, 100.0, 0.0, "", 1.0),
             // the names are those of the whole colour, one part is never shown alone
             Param::TextR | Param::TextG | Param::TextB | Param::TextA => ("Colour", 0.0, 1.0, 1.0, "%", 100.0),
-            Param::OutlineR | Param::OutlineG | Param::OutlineB | Param::OutlineA => ("Outline colour", 0.0, 1.0, 0.0, "%", 100.0),
-            Param::BackR | Param::BackG | Param::BackB | Param::BackA => ("Background", 0.0, 1.0, 0.0, "%", 100.0),
+            Param::OutlineA => ("Outline colour", 0.0, 1.0, 1.0, "%", 100.0),
+            Param::OutlineR | Param::OutlineG | Param::OutlineB => ("Outline colour", 0.0, 1.0, 0.0, "%", 100.0),
+            Param::BackA => ("Box", 0.0, 1.0, 160.0 / 255.0, "%", 100.0),
+            Param::BackR | Param::BackG | Param::BackB => ("Box", 0.0, 1.0, 0.0, "%", 100.0),
         };
         ParamInfo { name, min, max, default, unit, show }
     }
