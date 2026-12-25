@@ -539,7 +539,10 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         }
         return;
     }
-    let Some((media, pos)) = area.dnd_hover_payload::<Id>().zip(pos) else {
+    // a file, or a clip that only needs an id and a place
+    let file = area.dnd_hover_payload::<Id>();
+    let ready = area.dnd_hover_payload::<Clip>();
+    let Some(pos) = pos.filter(|_| file.is_some() || ready.is_some()) else {
         if std::mem::take(&mut v.dropping) {
             ed.p = ed.base.clone();
             v.snap = None;
@@ -553,13 +556,20 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     v.snap = None;
     ed.redo_drag(|p| {
         let at = l.frame(pos.x).round() as i64;
-        let Some((kind, mut c)) = p.clip_from(*media, at.max(0)) else { return };
+        let made = match (&file, &ready) {
+            (Some(m), _) => p.clip_from(**m, at.max(0)),
+            (_, Some(c)) => Some((TrackKind::Video, Clip { id: p.id(), start: at.max(0), ..(**c).clone() })),
+            _ => None,
+        };
+        let Some((kind, mut c)) = made else { return };
         new = Some(c.id);
         if let Some((d, line)) = p.snap(&[c.start, c.end()], &BTreeSet::new(), Some(v.head), reach).filter(|s| c.start + s.0 >= 0) {
             c.start += d;
             v.snap = Some(line);
         }
-        let row = row_at(&base, &l.rows(&base), kind, pos.y);
+        // text belongs on top of the picture, not into the main track
+        let lowest = matches!(c.kind, Kind::Text(_)) as usize;
+        let row = row_at(&base, &l.rows(&base), kind, pos.y).max(lowest);
         while p.of_kind(kind).len() <= row {
             p.add_track(kind);
         }
@@ -586,7 +596,9 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         }
     });
     v.dropping = true;
-    if area.dnd_release_payload::<Id>().is_some() {
+    // asking for the wrong type would throw the payload away
+    let released = if file.is_some() { area.dnd_release_payload::<Id>().is_some() } else { area.dnd_release_payload::<Clip>().is_some() };
+    if released {
         v.dropping = false;
         v.snap = None;
         ed.sel = new.into_iter().collect();

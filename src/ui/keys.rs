@@ -32,11 +32,12 @@ pub fn bound(custom: &BTreeMap<Action, String>, a: Action) -> &str {
     custom.get(&a).map_or(a.info().1, |s| s.as_str())
 }
 
-/// Actions whose keys were pressed since the last frame. Nothing while the user is typing.
+/// Actions whose keys were pressed since the last frame.
 pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> {
-    if ctx.text_edit_focused() {
-        return vec![];
-    }
+    // while typing only what can not be meant for the text
+    use Action::*;
+    let typing = ctx.text_edit_focused();
+    let allowed = |a: Action| !typing || matches!(a, New | Open | Save | SaveAs | Import | Export | Settings);
     let mut out = vec![];
     ctx.input_mut(|i| {
         // egui turns the clipboard keys into events of their own
@@ -54,7 +55,7 @@ pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> 
         });
         for (m, key) in keys {
             let name = write(m, key);
-            out.extend(Action::ALL.iter().copied().filter(|a| bound(custom, *a) == name));
+            out.extend(Action::ALL.iter().copied().filter(|a| allowed(*a) && bound(custom, *a) == name));
         }
     });
     out.dedup();

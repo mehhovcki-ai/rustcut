@@ -251,8 +251,7 @@ impl Editor {
             Action::AddText => {
                 let p = self.edit();
                 let id = p.id();
-                p.place(TrackKind::Video, Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
-                // text belongs on top of the picture
+                p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
                 self.sel = [id].into();
             }
             Action::Play => self.play(if self.rate == 0.0 { 1.0 } else { 0.0 }),
