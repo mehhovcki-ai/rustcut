@@ -360,8 +360,7 @@ fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
     let paint = ui.painter().with_clip_rect(l.rect);
     let y = l.rect.y_range();
     for m in &ed.p.markers {
-        let [r, g, b] = m.color;
-        paint.vline(l.x(m.t), y, Stroke::new(1.0, egui::Color32::from_rgb(r, g, b).gamma_multiply(0.35)));
+        paint.vline(l.x(m.t), y, Stroke::new(1.0, ruler::color(m.color).gamma_multiply(0.35)));
     }
     if let Some((a, b)) = ed.p.range {
         for f in [a, b] {

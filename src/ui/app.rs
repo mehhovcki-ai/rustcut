@@ -88,7 +88,7 @@ impl eframe::App for App {
         settings::show(ed, &ctx);
 
         for (i, (text, bad, _)) in ed.toasts.iter().enumerate() {
-            let id = egui::Id::new(("toast", i));
+            let id = egui::Id::unique(("toast", i));
             egui::Area::new(id).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -14.0 - 34.0 * i as f32)).order(egui::Order::Tooltip).show(
                 &ctx,
                 |ui| {

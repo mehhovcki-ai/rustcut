@@ -87,7 +87,11 @@ pub fn choice(ui: &Ui, rect: Rect, items: &[(&str, &str, bool)]) -> Option<usize
         let cell = Rect::from_min_size(rect.min + vec2(w * i as f32, 0.0), vec2(w, rect.height()));
         let r = ui.interact(cell, ui.scope_id().with(name), Sense::click());
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
-        let color = under(ui.painter(), cell.shrink2(vec2(0.5, 0.0)), &r, on, Color32::TRANSPARENT);
+        // only what is on has a ground, or the one under the mouse would look chosen too
+        if on || r.is_pointer_button_down_on() {
+            ui.painter().rect_filled(cell.shrink2(vec2(0.5, 0.0)), theme::ROUND, theme::ON);
+        }
+        let color = if on || r.hovered() || r.has_focus() { theme::TEXT } else { theme::DIM };
         if icon {
             icons::paint(ui.painter(), cell.center(), sign, icons::SIZE, color, on);
         } else {

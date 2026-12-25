@@ -53,7 +53,7 @@ impl Page {
 
     fn layout(self) -> Tree<Panel> {
         let mut t = Tiles::default();
-        let mut row = |t: &mut Tiles<Panel>, dir: LinearDir, parts: &[(TileId, f32)]| {
+        let row = |t: &mut Tiles<Panel>, dir: LinearDir, parts: &[(TileId, f32)]| {
             let mut l = Linear::new(dir, parts.iter().map(|p| p.0).collect());
             parts.iter().for_each(|&(id, share)| l.shares.set_share(id, share));
             t.insert_container(Container::Linear(l))

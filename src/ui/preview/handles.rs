@@ -2,7 +2,9 @@ use crate::model::*;
 use crate::render::{Renderer, Uniform, outline, place};
 use crate::ui::{Editor, theme};
 use eframe::egui::epaint::Vertex;
-use eframe::egui::{Color32, CursorIcon, Mesh, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, vec2};
+use eframe::egui::{
+    Color32, CursorIcon, Mesh, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
+};
 use std::collections::BTreeSet;
 
 /// Where the canvas is on the screen. Everything here is counted in canvas pixels until it is painted.
@@ -102,7 +104,14 @@ impl Handles {
         let top = corners[0].lerp(corners[1], 0.5);
         let up = (top - corners[2].lerp(corners[3], 0.5)).normalized() * 26.0;
         // inside the picture when there is no room above it
-        let turn = if area.shrink(8.0).contains(top + up) { top + up } else { top - up };
+        // the small picture has no room for it, there is a dial next to it
+        let turn = if !v.pick {
+            Pos2::new(-1e4, -1e4)
+        } else if area.shrink(8.0).contains(top + up) {
+            top + up
+        } else {
+            top - up
+        };
         Handles { corners, turn, top }
     }
     /// ends of the left, top, right and bottom edge
@@ -175,7 +184,7 @@ pub(super) fn snap(ours: [f32; 3], lines: &[f32], reach: f32) -> Option<(f32, f3
 }
 
 /// degrees from `a` to `b` around `m`, the short way
-pub(super) fn angle(m: Vec2, a: Vec2, b: Vec2) -> f32 {
+pub fn angle(m: Vec2, a: Vec2, b: Vec2) -> f32 {
     let (a, b) = (a - m, b - m);
     a.rot90().dot(b).atan2(a.dot(b)).to_degrees() * -1.0
 }
@@ -395,6 +404,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let h = Handles::new(s, v, area);
     let edge = Stroke::new(1.0, theme::BACK);
     if let Some(c) = p.clip(s.id)
+        && v.pick
         && !stops(c).is_empty()
     {
         path(c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
@@ -412,10 +422,12 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         }
         return;
     }
-    painter.line_segment([h.top, h.turn], line);
-    painter.circle(h.turn, 5.0, theme::TEXT, edge);
+    if v.pick {
+        painter.line_segment([h.top, h.turn], line);
+        painter.circle(h.turn, 5.0, theme::TEXT, edge);
+    }
     for c in h.corners {
-        painter.rect(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, theme::TEXT, edge, StrokeKind::Middle);
+        painter.rect(Rect::from_center_size(c, Vec2::splat(if v.pick { 9.0 } else { 7.0 })), 1.0, theme::TEXT, edge, StrokeKind::Middle);
     }
 }
 
@@ -425,15 +437,31 @@ fn rest(ed: &Editor, c: &Clip, natural: Vec2, canvas: Vec2, v: View, painter: &P
     let u = place(c, t, &[], natural.into(), canvas.into());
     let [l, t0, r, b] = u.crop;
     for part in [[0.0, 0.0, 1.0, t0], [0.0, b, 1.0, 1.0], [0.0, t0, l, b], [r, t0, 1.0, b]] {
-        picture_part(ed, &ed.p, c, t, &u, part, v, painter, Color32::from_gray(70));
+        picture_part(ed, &ed.p, c, t, &u, part, v, painter, theme::ON);
     }
 }
 
 /// A part of the small pictures of a clip, put where the clip has it on the canvas.
 #[allow(clippy::too_many_arguments)]
-pub fn picture_part(ed: &Editor, p: &Project, c: &Clip, t: f64, u: &Uniform, [l, t0, r, b]: [f32; 4], v: View, painter: &Painter, tint: Color32) {
+pub fn picture_part(
+    ed: &Editor,
+    p: &Project,
+    c: &Clip,
+    t: f64,
+    u: &Uniform,
+    [l, t0, r, b]: [f32; 4],
+    v: View,
+    painter: &Painter,
+    tint: Color32,
+) {
     let Some(Some(strip)) = p.media_of(c).map(|m| ed.strips.get(&m.path).and_then(|s| s.as_ref())) else { return };
-    let k = if c.freeze { 0.0 } else if c.reverse { c.len as f64 - t } else { t };
+    let k = if c.freeze {
+        0.0
+    } else if c.reverse {
+        c.len as f64 - t
+    } else {
+        t
+    };
     quad(u, [l, t0, r, b], strip.tex.id(), strip.uv(c.src_in + k / p.fps.f64() * c.speed), (c.flip_h, c.flip_v), v, painter, tint);
 }
 

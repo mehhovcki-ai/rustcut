@@ -40,7 +40,7 @@ pub fn length(ed: &mut Editor, ui: &mut Ui, rect: Rect, sel: &Sel, start: bool) 
     let longest = fps.secs(sel.clips().map(|c| c.len).max().unwrap_or(1));
     let n = Num { min: 0.0, max: longest, slide: (0.0, longest), log: false, step: 0.02, decimals: 2, unit: " s" };
     let now = seconds(sel.same(|c| if start { c.fade_in } else { c.fade_out }), fps);
-    if let Some(s) = ui.push_id(start, |ui| number(ui, rect, "", now, &n)).inner {
+    if let Some(s) = number(ui, rect, "", now, &n) {
         fade(ed, sel, start, (s * fps.f64()).round() as i64);
     }
 }
@@ -106,9 +106,9 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     };
     let alt = ui.input(|i| i.modifiers.alt);
     let under = r.hover_pos().and_then(hit);
-    let held: Option<(Held, f32)> = ui.data(|d| d.get_temp(r.id));
+    let held: Option<(Held, f32)> = ui.data(|d| d.get_temp(r.id)).flatten();
     if let Some(at) = ui.input(|i| i.pointer.press_origin()).filter(|_| r.drag_started()) {
-        ui.data_mut(|d| if let Some(h) = hit(at).filter(|_| !alt) { d.insert_temp(r.id, (h, at.y)) } else { d.remove_temp::<(Held, f32)>(r.id).unwrap_or((Held::Line, 0.0)); });
+        ui.data_mut(|d| d.insert_temp(r.id, hit(at).filter(|_| !alt).map(|h| (h, at.y))));
     } else if let (true, Some((held, from)), Some(to)) = (r.dragged(), held, r.interact_pointer_pos()) {
         let to_value = |v: f32| {
             let at = y(v) + to.y - from;
@@ -118,8 +118,8 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         };
         let ids = sel.ids.clone();
         ed.redo_drag(|p| {
-            for c in ids.iter().filter_map(|id| Some(*id).filter(|id| p.clip(*id).is_some())).collect::<Vec<_>>() {
-                let a = p.clip_mut(c).unwrap().anim(Param::Volume);
+            for id in &ids {
+                let Some(a) = p.clip_mut(*id).map(|c| c.anim(Param::Volume)) else { continue };
                 match held {
                     Held::Line => {
                         a.v = to_value(a.v);
@@ -130,7 +130,7 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             }
         });
     } else if r.drag_stopped() {
-        ui.data_mut(|d| d.remove_temp::<(Held, f32)>(r.id));
+        ui.data_mut(|d| d.insert_temp(r.id, None::<(Held, f32)>));
     }
     if r.clicked()
         && let Some(at) = r.interact_pointer_pos()
@@ -175,5 +175,7 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         paint.vline(x(inside(&c, ed.head()) as f64), rect.y_range(), Stroke::new(1.5, theme::ACCENT));
     }
     corners(ed, ui, &paint, rect, sel, &c);
-    r.on_hover_text_at_pointer("Drag the line for the volume and the corners to fade. Alt+click on the line adds a key");
+    if under.is_some() && held.is_none() {
+        r.on_hover_text_at_pointer("Drag it to change the volume. Alt+click adds a key or takes it away");
+    }
 }

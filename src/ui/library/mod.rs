@@ -6,6 +6,8 @@ mod media;
 mod text;
 mod transitions;
 
+pub use text::{pictures, styles, text_texture};
+
 type Show = fn(&mut Editor, &mut Ui);
 
 /// everything that can be added to the timeline, one line per tab

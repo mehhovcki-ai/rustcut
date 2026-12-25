@@ -1,6 +1,6 @@
 use super::Sel;
 use crate::model::*;
-use crate::ui::widgets::{self, elide, icons, math};
+use crate::ui::widgets::{self, elide, icons, math, side, side_name};
 use crate::ui::{Editor, inspector_animation, theme};
 use eframe::egui::{self, Color32, Painter, Rect, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
@@ -33,6 +33,9 @@ pub struct Num {
     pub decimals: usize,
     pub unit: &'static str,
 }
+
+/// the unit of a balance, which is a side and not a sum
+const SIDES: &str = "side";
 
 /// the place of one line of a group
 pub fn line(ui: &mut Ui, high: f32) -> Rect {
@@ -82,6 +85,8 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
     });
     if mixed {
         d = d.custom_formatter(|_, _| "mixed".into());
+    } else if n.unit == SIDES {
+        d = d.custom_formatter(|v, _| side_name(v)).custom_parser(side);
     } else {
         d = d.prefix(prefix).suffix(n.unit);
         if sound && v <= n.min {
@@ -89,13 +94,10 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
         }
     }
     // the number of a field is found by its place, not by how many came before
-    let r = ui
-        .push_id((prefix, rect.left() as i32), |ui| {
-            ui.spacing_mut().interact_size.x = 20.0;
-            ui.spacing_mut().button_padding.x = 4.0;
-            ui.put(rect, d)
-        })
-        .inner;
+    let mut area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt((prefix, rect.left() as i32)));
+    area.spacing_mut().interact_size.x = 20.0;
+    area.spacing_mut().button_padding.x = 4.0;
+    let r = area.put(rect, d);
     if r.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, x));
     } else if typed.is_some() {
@@ -114,7 +116,8 @@ impl Row {
         let (label, value, keys) = if rect.width() < 300.0 { (62.0, 54.0, KEY) } else { (72.0, 60.0, KEYS) };
         let mut rest = rect;
         let label = take(&mut rest, label);
-        let control = take(&mut rest, (rest.width() - value - keys - 2.0 * GAP).min(SLIDER));
+        let slider = (rest.width() - value - keys - 2.0 * GAP).min(SLIDER);
+        let control = take(&mut rest, slider);
         let value = take(&mut rest, value);
         let keys = take(&mut rest, keys);
         // clickable, but Tab goes from field to field
@@ -172,23 +175,20 @@ pub fn slider(ui: &mut Ui, rect: Rect, v: f64, n: &Num) -> Option<f64> {
         .show_value(false)
         .max_decimals(n.decimals)
         .trailing_fill(!both);
-    let moved = ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-        ui.spacing_mut().slider_width = rect.width();
-        widgets::slider(ui, s).changed()
-    });
+    let mut area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("slider"));
+    area.spacing_mut().slider_width = rect.width();
+    let moved = widgets::slider(&mut area, s).changed();
     // the middle holds on a little
     let x = if both && x.abs() < n.slide.1 * 0.04 && !ui.input(|i| i.modifiers.shift) { 0.0 } else { x };
-    moved.inner.then_some(x.clamp(n.min, n.max))
+    moved.then_some(x.clamp(n.min, n.max))
 }
 
 pub fn color(ui: &mut Ui, rect: Rect, c: [u8; 4]) -> Option<[u8; 4]> {
     let mut c = c;
     let area = UiBuilder::new().max_rect(rect).id_salt(("color", rect.left() as i32));
-    let r = ui.scope_builder(area, |ui| {
-        ui.spacing_mut().interact_size = rect.size();
-        ui.color_edit_button_srgba_unmultiplied(&mut c)
-    });
-    r.inner.changed().then_some(c)
+    let mut ui = ui.new_child(area);
+    ui.spacing_mut().interact_size = rect.size();
+    ui.color_edit_button_srgba_unmultiplied(&mut c).changed().then_some(c)
 }
 
 pub fn icon(ui: &Ui, rect: Rect, hint: &str, draw: impl FnOnce(&Painter, Rect, Color32)) -> Response {
@@ -224,7 +224,7 @@ pub fn num(p: Param) -> Num {
         Param::Rotation => (-180.0, 180.0),
         _ => (min, max),
     };
-    Num { min, max, slide, log: p == Param::Scale, step: 0.5, decimals: 1, unit: i.unit }
+    Num { min, max, slide, log: p == Param::Scale, step: 0.5, decimals: 1, unit: if p == Param::Pan { SIDES } else { i.unit } }
 }
 
 /// playhead counted from the start of the clip, its closest frame when the playhead is somewhere else
@@ -309,7 +309,7 @@ pub fn keys(ed: &mut Editor, ui: &mut Ui, rect: Rect, line: Rect, sel: &Sel, par
     let roomy = rect.width() >= KEYS;
     let w = if roomy { rect.width() / 4.0 } else { rect.width() };
     let cell = |i: f32| Rect::from_min_size(rect.min + vec2(i * w, 0.0), vec2(w, rect.height()));
-    let area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("keys", params[0])));
+    let area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(params[0].info().name));
     let open = area.scope_id().with("easing");
     let mut easing = area.data(|d| d.get_temp(open).unwrap_or(false));
 

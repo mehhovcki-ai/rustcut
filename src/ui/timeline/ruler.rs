@@ -89,7 +89,7 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
     }
 }
 
-fn color([r, g, b]: [u8; 3]) -> Color32 {
+pub(super) fn color([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 

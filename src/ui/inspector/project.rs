@@ -1,9 +1,8 @@
-use super::param_row;
+use super::row::{self, Num, Row, number};
 use crate::model::*;
 use crate::ui::widgets::{clock, dropdown, elide, fold, icons, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2};
-use param_row::{Num, Row};
 
 const CANVAS: [(&str, u32, u32); 5] =
     [("16:9", 1920, 1080), ("9:16", 1080, 1920), ("1:1", 1080, 1080), ("4:5", 1080, 1350), ("21:9", 2560, 1080)];
@@ -58,8 +57,8 @@ fn size(ui: &mut Ui, (w, h): (u32, u32)) -> Option<(u32, u32)> {
     let half = vec2((area.width() - 6.0) / 2.0, area.height());
     // encoders want even numbers
     let even = |v: f64| v as u32 / 2 * 2;
-    let wide = row.number(Rect::from_min_size(area.min, half), "W ", (w as f64, false), &n);
-    let high = row.number(Rect::from_min_size(area.min + vec2(half.x + 6.0, 0.0), half), "H ", (h as f64, false), &n);
+    let wide = number(&mut row.ui, Rect::from_min_size(area.min, half), "W ", (w as f64, false), &n);
+    let high = number(&mut row.ui, Rect::from_min_size(area.min + vec2(half.x + 6.0, 0.0), half), "H ", (h as f64, false), &n);
     (wide.is_some() || high.is_some()).then(|| (wide.map_or(w, even), high.map_or(h, even)))
 }
 
@@ -107,7 +106,7 @@ fn markers(ed: &mut Editor, ui: &mut Ui) {
                 ed.seek(m.t);
             }
             let close = Rect::from_min_max(egui::pos2(mid.right() - 18.0, mid.top()), mid.max);
-            if row.icon(close, "Remove the marker", param_row::sign(icons::X)).clicked() {
+            if row.icon(close, "Remove the marker", row::sign(icons::X)).clicked() {
                 remove = Some(i);
             }
             let field = Rect::from_min_max(mid.min, egui::pos2(close.left() - 4.0, mid.bottom()));

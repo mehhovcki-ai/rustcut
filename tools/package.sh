@@ -19,6 +19,7 @@ ffmpeg-license.txt. ffmpeg-build.txt is the script that made them: it has the ad
 source and all options, and running it makes the same files again.
 T
 cp target/dist/rustcut $l/
+for d in $w $l; do cat assets/*OFL.txt assets/*LICENSE.txt > $d/fonts-license.txt; done
 cd dist
 python3 -I - <<'P'
 import os, tarfile, zipfile

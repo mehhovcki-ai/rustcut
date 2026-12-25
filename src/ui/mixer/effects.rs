@@ -6,7 +6,7 @@ use crate::ui::widgets::{icon_at, icons, math, slider, under, window as window_f
 use crate::ui::{Editor, theme};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{
-    self, Align2, Button, Color32, Context, Grid, Id, Painter, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Slider,
+    self, Align2, Button, Color32, Context, Grid, Painter, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Slider,
     SliderClamping, Stroke, Ui, pos2, remap, vec2,
 };
 

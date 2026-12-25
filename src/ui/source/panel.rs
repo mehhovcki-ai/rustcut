@@ -299,6 +299,7 @@ fn kept(ed: &mut Editor, ui: &mut Ui, m: &Media) {
             }
             let stay = egui::PopupCloseBehavior::CloseOnClickOutside;
             egui::Popup::context_menu(&r).close_behavior(stay).show(|ui| {
+                ui.spacing_mut().button_padding = vec2(8.0, 4.0);
                 let mut name = part.name.clone();
                 if ui.add(egui::TextEdit::singleline(&mut name).desired_width(140.0)).changed()
                     && let Some(m) = ed.edit().media.iter_mut().find(|x| x.id == m.id)

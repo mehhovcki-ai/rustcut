@@ -140,7 +140,7 @@ pub fn apply(ctx: &egui::Context) {
         ]
         .into();
         s.spacing.item_spacing = vec2(6.0, 4.0);
-        s.spacing.button_padding = vec2(8.0, 3.0);
+        s.spacing.button_padding = vec2(8.0, 4.0);
         s.spacing.interact_size.y = ROW;
         s.spacing.window_margin = egui::Margin::same(12);
         s.spacing.menu_margin = egui::Margin::same(4);
@@ -184,6 +184,27 @@ mod tests {
         }
         for text in [BAD, KEY, GOOD] {
             assert!(contrast(text, PANEL) >= 4.5 && contrast(text, BACK) >= 4.5, "{text:?}");
+        }
+    }
+
+    /// Colours, corners and text sizes come from this file, or in a year every panel looks different again.
+    #[test]
+    fn panels_choose_nothing_themselves() {
+        fn files(dir: std::path::PathBuf, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                if e.path().is_dir() { files(e.path(), out) } else { out.push(e.path()) }
+            }
+        }
+        let mut all = vec![];
+        files(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui").into(), &mut all);
+        // the last one is a colour the user made: a marker, a swatch, or a picture's own
+        let mine = ["theme.rs", "mark.rs", "thumbs.rs", "icons.rs"];
+        for f in all.iter().filter(|f| !mine.iter().any(|m| f.ends_with(m))) {
+            for (i, line) in std::fs::read_to_string(f).unwrap().lines().enumerate() {
+                let own = line.contains("from_rgb(r, g, b)") || line.contains("from_rgba_");
+                let bad = ["Color32::from_", "FontId::proportional", "FontId::monospace", ".size(1", ".size(2", "CornerRadius::same("];
+                assert!(own || !bad.iter().any(|b| line.contains(b)), "{}:{}: {line}", f.display(), i + 1);
+            }
         }
     }
 

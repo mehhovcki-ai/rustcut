@@ -29,6 +29,24 @@ pub fn math(s: &str) -> Option<f64> {
     s.replace(',', ".").parse().ok().filter(|v: &f64| v.is_finite())
 }
 
+/// a balance from -100 to 100: L20, C, R35
+pub fn side_name(v: f64) -> String {
+    match v.round() as i64 {
+        0 => "C".into(),
+        v if v < 0 => format!("L{}", -v),
+        v => format!("R{v}"),
+    }
+}
+pub fn side(s: &str) -> Option<f64> {
+    let s = s.trim().to_lowercase();
+    match s.chars().next()? {
+        'c' => Some(0.0),
+        'l' => math(&s[1..]).map(|v| -v),
+        'r' => math(&s[1..]),
+        _ => math(&s),
+    }
+}
+
 /// 1:02:03, without the hours when there are none
 pub fn clock(secs: f64) -> String {
     let s = secs as i64;
@@ -51,6 +69,12 @@ mod tests {
     #[test]
     fn clock_shows_hours_only_when_needed() {
         assert_eq!([clock(5.9), clock(65.0), clock(3723.0)], ["0:05", "1:05", "1:02:03"]);
+    }
+
+    #[test]
+    fn balance_has_names() {
+        assert_eq!([-20.0, 0.2, 35.0].map(side_name), ["L20", "C", "R35"]);
+        assert_eq!(["l20", "c", "R 35", "-5", "left"].map(side), [Some(-20.0), Some(0.0), Some(35.0), Some(-5.0), None]);
     }
 
     #[test]

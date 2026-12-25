@@ -28,8 +28,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 
     ui.add_space(8.0);
     fold(ui, "Exact numbers", "Video", |ui| {
-        pair(ed, ui, &sel, "Crop", [("Left ", Param::CropL), ("Right ", Param::CropR)], false);
-        pair(ed, ui, &sel, "", [("Top ", Param::CropT), ("Bottom ", Param::CropB)], false);
+        let [l, r, t, b] =
+            if ui.available_width() < 300.0 { ["← ", "→ ", "↑ ", "↓ "] } else { ["Left ", "Right ", "Top ", "Bottom "] };
+        pair(ed, ui, &sel, "Crop", [(l, Param::CropL), (r, Param::CropR)], false);
+        pair(ed, ui, &sel, "", [(t, Param::CropT), (b, Param::CropB)], false);
         pair(ed, ui, &sel, "Turns around", [("X ", Param::AnchorX), ("Y ", Param::AnchorY)], true);
     });
 }
@@ -44,7 +46,7 @@ fn pair(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, both: [(&str, Param
     let font = if wide { theme::BODY } else { theme::SMALL };
     crate::ui::widgets::elide(ui.painter(), label.left_center(), label.width(), if wide { name } else { short }, font, theme::DIM);
     let key = 18.0;
-    let w = ((rest.width() - 2.0 * (key + 2.0 * GAP)) / 2.0).min(96.0);
+    let w = ((rest.width() - 2.0 * key - 3.0 * GAP) / 2.0).min(96.0);
     for (i, (prefix, p)) in both.into_iter().enumerate() {
         cell(ed, ui, take(&mut rest, w), sel, prefix, p);
         if !one {

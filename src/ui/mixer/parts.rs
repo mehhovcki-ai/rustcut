@@ -2,7 +2,7 @@
 use crate::audio::Reading;
 use crate::model::*;
 use crate::ui::theme;
-use crate::ui::widgets::{elide, icons, math, under};
+use crate::ui::widgets::{elide, icons, math, side, side_name, under};
 use eframe::egui::{
     Align2, Color32, CursorIcon, DragValue, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
@@ -89,11 +89,11 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let paint = ui.painter();
     let x = |v: f32| slide.center().x + v * (slide.width() / 2.0 - 3.0);
     let bar = Rect::from_x_y_ranges(slide.x_range(), slide.center().y - 1.5..=slide.center().y + 1.5);
-    paint.rect_filled(bar, 1.5, theme::RAISED);
+    paint.rect_filled(bar, 0.0, theme::RAISED);
     paint.vline(x(0.0), slide.center().y - 5.0..=slide.center().y + 5.0, Stroke::new(1.0, theme::DIM));
     paint.hline(x(0.0).min(x(now))..=x(0.0).max(x(now)), slide.center().y, Stroke::new(3.0, theme::DIM));
     let handle = Rect::from_center_size(pos2(x(now), slide.center().y), vec2(6.0, 14.0));
-    paint.rect_filled(handle, 2.0, theme::TEXT);
+    paint.rect_filled(handle, theme::ROUND, theme::TEXT);
 
     let mut new = pull(ui, &r, now, r.drag_delta().x / (slide.width() / 2.0 - 3.0)).map(|v| {
         // the middle holds on a little, unless Shift asks for exact work
@@ -104,21 +104,7 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     }
     r.on_hover_text(super::pan_text(now));
     let mut v = now as f64 * 100.0;
-    let show = |v: f64, _: std::ops::RangeInclusive<usize>| match v.round() as i64 {
-        0 => "C".into(),
-        v if v < 0 => format!("L{}", -v),
-        v => format!("R{v}"),
-    };
-    let read = |s: &str| {
-        let s = s.trim().to_lowercase();
-        match s.chars().next()? {
-            'c' => Some(0.0),
-            'l' => math(&s[1..]).map(|v| -v),
-            'r' => math(&s[1..]),
-            _ => math(&s),
-        }
-    };
-    let number = DragValue::new(&mut v).range(-100.0..=100.0).speed(0.5).custom_formatter(show).custom_parser(read);
+    let number = DragValue::new(&mut v).range(-100.0..=100.0).speed(0.5).custom_formatter(|v, _| side_name(v)).custom_parser(side);
     if small_number(ui, text, number).changed() {
         new = Some(v as f32 / 100.0);
     }
@@ -174,7 +160,7 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
         paint.text(pos2(groove - 18.0, at), Align2::RIGHT_CENTER, text, theme::SMALL, tone);
         paint.hline(groove - 15.0..=groove - 11.0, at, Stroke::new(1.0, tone));
     }
-    paint.rect_filled(Rect::from_x_y_ranges(groove - 1.5..=groove + 1.5, run), 1.5, theme::RAISED);
+    paint.rect_filled(Rect::from_x_y_ranges(groove - 1.5..=groove + 1.5, run), 0.0, theme::RAISED);
     paint.hline(groove - 11.0..=groove + 11.0, y(0.0), Stroke::new(1.0, theme::DIM));
 
     let r = ui.interact(slide, ui.scope_id().with("fader"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeVertical);
@@ -185,13 +171,13 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
         new = Some(1.0);
     }
     let handle = Rect::from_center_size(pos2(groove, y(db)), vec2(24.0, 14.0));
-    paint.rect_filled(handle, 2.0, theme::TEXT);
+    paint.rect_filled(handle, theme::ROUND, theme::TEXT);
     paint.hline(handle.x_range().shrink(3.0), handle.center().y, Stroke::new(1.5, theme::BACK));
     r.on_hover_text("Drag, with Shift finer. Double click: 0 dB");
 
     let Some(n) = needle else { return new.filter(|v| *v != now) };
     let light = Rect::from_min_size(meter.min, vec2(meter.width(), 5.0));
-    paint.rect_filled(light, 1.0, if n.clipped { theme::BAD } else { theme::RAISED });
+    paint.rect_filled(light, 0.0, if n.clipped { theme::BAD } else { theme::RAISED });
     let clip = ui.interact(light.expand(4.0), ui.scope_id().with("clip"), Sense::click());
     if clip.on_hover_text(if n.clipped { "It got over 0 dB. Click to reset" } else { "Lights up over 0 dB" }).clicked() {
         *n = Needle::default();

@@ -1,9 +1,9 @@
-use super::{Sel, param_row};
+use super::Sel;
+use super::row::{self, Num, Row, group};
 use crate::model::*;
 use crate::ui::Editor;
 use crate::ui::widgets::{dropdown, icons};
 use eframe::egui::{self, Ui, UiBuilder};
-use param_row::{Num, Row};
 
 /// How the clip takes over from the one before it. Shown once it has a transition, they are added on the left.
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
@@ -14,7 +14,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let fps = p.fps;
     let (trans, mixed) = sel.same(|c| c.trans.map(|t| t.kind));
     let name = |k: TransKind| if sound { "Crossfade" } else { TransKind::ALL.iter().find(|x| x.0 == k).map_or("", |x| x.1) };
-    let mut row = Row::new(ui, "Transition");
+    group(ui, "Transition", false);
+    let mut row = Row::new(ui, "Kind");
     let shown = if mixed { "mixed" } else { trans.map_or("None", name) };
     let area = row.wide();
     let mut pick = None;
@@ -28,7 +29,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             }
         })
     });
-    if row.icon(remove_area(&row), "Remove the transition", param_row::sign(icons::X)).clicked() {
+    if row.icon(remove_area(&row), "Remove the transition", row::sign(icons::X)).clicked() {
         pick = Some(None);
     }
     if let Some(k) = pick.filter(|k| *k != trans || mixed) {
@@ -38,8 +39,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let longest = fps.secs(sel.clips().map(|c| c.len).max().unwrap_or(1));
     let shortest = fps.secs(1);
     let n = Num { min: shortest, max: longest, slide: (shortest, longest.min(3.0)), log: false, step: 0.02, decimals: 2, unit: " s" };
-    let len = param_row::seconds(sel.same(|c| c.trans.map_or(0, |t| t.len)), fps);
-    if let Some(s) = param_row::plain(ui, "Duration", len, &n, 0.5) {
+    let len = row::seconds(sel.same(|c| c.trans.map_or(0, |t| t.len)), fps);
+    if let Some(s) = row::plain(ui, "Duration", len, &n, 0.5) {
         let len = (s * fps.f64()).round() as i64;
         sel.change(ed, |c| {
             let most = c.len;

@@ -152,9 +152,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         let at = tiles.min + vec2((i % columns) as f32, (i / columns) as f32) * size;
         Rect::from_min_size(at, size - vec2(GAP, GAP))
     };
+    // on a canvas of its own shape a clip fits and fills, one of them says it
+    let mut found = false;
     for (i, spot) in SPOTS.iter().enumerate() {
         let to = sent(&first, t, natural, canvas, spot);
-        let on = to.iter().all(|(p, v)| (first.get(*p, t as f64) - v).abs() < 2e-3);
+        let on = !found && to.iter().all(|(p, v)| (first.get(*p, t as f64) - v).abs() < 2e-3);
+        found |= on;
         if spot_tile(ui, tile(i), canvas, spot, on) {
             send(ed, sel, |c, t, natural, canvas| sent(c, t, natural, canvas, spot));
         }
@@ -200,7 +203,9 @@ fn canvas_picture(ed: &mut Editor, ui: &mut Ui, well: Rect, head: i64) {
     paint.rect_filled(well, theme::ROUND, theme::BACK);
     paint.rect_filled(v.canvas, 0.0, Color32::BLACK);
     let mine = ed.selected();
-    for t in p.tracks.iter().filter(|t| t.kind == TrackKind::Video) {
+    // what lies over the selected clip would only hide it here
+    let top = p.tracks.iter().rposition(|t| t.kind == TrackKind::Video && t.at(head).is_some_and(|i| mine.contains(&t.clips[i].id)));
+    for t in p.tracks.iter().take(top.map_or(0, |t| t + 1)).filter(|t| t.kind == TrackKind::Video) {
         for c in t.at(head).map(|i| &t.clips[i]).into_iter().filter(|c| !t.hide || mine.contains(&c.id)) {
             layer(ed, ui, &paint, c, v);
         }
@@ -258,7 +263,8 @@ fn grid(ui: &Ui, rect: Rect, canvas: Vec2, c: &Clip, t: i64, natural: Vec2) -> O
     // a clip as large as the canvas stands at all of them, that is the middle
     let at = |i: usize| if room[i].abs() < 1.0 { 0.5 } else { b.min[i] / room[i] };
     let at = vec2(at(0), at(1));
-    let step = vec2(rect.width() / 3.0, (rect.height() - 16.0) / 3.0);
+    let word = rect.width() > 44.0;
+    let step = vec2(rect.width() / 3.0, (rect.height() - if word { 16.0 } else { 4.0 }) / 3.0);
     let mut hit = None;
     ui.painter().rect_filled(rect, theme::ROUND, theme::RAISED);
     for i in 0..9 {
@@ -269,12 +275,18 @@ fn grid(ui: &Ui, rect: Rect, canvas: Vec2, c: &Clip, t: i64, natural: Vec2) -> O
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         let on = (at - lean).length() < 0.02;
         let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
-        ui.painter().rect_filled(Rect::from_center_size(area.center() + vec2(0.0, 2.0), Vec2::splat(if on { 6.0 } else { 3.0 })), 0.0, color);
+        ui.painter().rect_filled(
+            Rect::from_center_size(area.center() + vec2(0.0, 2.0), Vec2::splat(if on { 6.0 } else { 3.0 })),
+            0.0,
+            color,
+        );
         if r.on_hover_text(name).clicked() {
             hit = Some(lean);
         }
     }
-    label(ui, rect, "Move to", theme::DIM);
+    if word {
+        label(ui, rect, "Move to", theme::DIM);
+    }
     hit
 }
 
@@ -364,7 +376,9 @@ pub fn crop(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             ed.seek(c.start);
         }
     };
-    if r.on_hover_text(if one { "Pull the edges in the player" } else { "Pulling the edges works with one clip, the shapes with all" }).clicked() {
+    if r.on_hover_text(if one { "Pull the edges in the player" } else { "Pulling the edges works with one clip, the shapes with all" })
+        .clicked()
+    {
         if ed.cropping { ed.cropping = false } else { start(ed) }
     }
     let rect = if rest.width() >= 200.0 { rest.with_max_x(rest.left() + rest.width().min(260.0)) } else { line(ui, theme::ROW) };

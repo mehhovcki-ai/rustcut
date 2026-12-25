@@ -99,7 +99,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
 
     let marked = (from, to) != (None, None);
     let (xa, xb) = (x_of(a as f64), x_of(b as f64));
-    let shade = Color32::from_black_alpha(165);
+    let shade = theme::BACK.gamma_multiply(0.7);
     paint.rect_filled(Rect::from_min_max(rect.min, pos2(xa, rect.bottom())), 0.0, shade);
     paint.rect_filled(Rect::from_min_max(pos2(xb, rect.top()), rect.max), 0.0, shade);
     for (i, x) in [xa - GRIP, xb].into_iter().enumerate() {
