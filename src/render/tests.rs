@@ -209,7 +209,9 @@ fn proxies_look_like_the_source() {
     for (name, size, vf) in
         [("hd.mp4", "1280x720", hd), ("sd.mp4", "640x360", sd), ("full.mp4", "1280x720", full), ("hdr.mp4", "1280x720", hdr)]
     {
-        make(&["-f", "lavfi", "-i", &bars(size), "-vf", vf].into_iter().chain(x264).collect::<Vec<_>>(), &d.join(name));
+        // our own x264 has no 10 bit
+        let codec: &[&str] = if name == "hdr.mp4" { &["-c:v", "libsvtav1", "-crf", "8"] } else { &x264 };
+        make(&[&["-f", "lavfi", "-i", &bars(size), "-vf", vf], codec].concat(), &d.join(name));
     }
     let hd = d.join("hd.mp4").to_string_lossy().into_owned();
     make(&["-display_rotation", "90", "-i", &hd, "-c", "copy"], &d.join("turned.mp4"));

@@ -137,7 +137,7 @@ const WHOLE: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
 /// bold and italic, then where the lines stand
 fn shape(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
-    let row = Row::new(ui, "");
+    let row = Row::new(ui, " ");
     let (ui, mut rest) = (&row.ui, row.all());
     let id = ui.scope_id();
     let ((bold, _), (italic, _)) = (look(sel, |s| s.bold), look(sel, |s| s.italic));
