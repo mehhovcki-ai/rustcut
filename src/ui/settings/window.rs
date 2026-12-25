@@ -11,6 +11,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 enum Section {
     #[default]
     General,
+    Look,
     Playback,
     Storage,
     Shortcuts,
@@ -47,6 +48,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     for (s, name) in [
                         (Section::General, "General"),
+                        (Section::Look, "Look"),
                         (Section::Playback, "Playback"),
                         (Section::Storage, "Storage"),
                         (Section::Shortcuts, "Shortcuts"),
@@ -67,6 +69,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     if !words.is_empty() {
                         // everything that fits, wherever it is
                         general(ed, &words, ui);
+                        look(ed, &words, ui);
                         playback(ed, &words, ui);
                         storage(ed, &v, &words, ui);
                         shortcuts(ed, &mut v, &words, ui);
@@ -74,6 +77,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     }
                     match v.section {
                         Section::General => general(ed, "", ui),
+                        Section::Look => look(ed, "", ui),
                         Section::Playback => playback(ed, "", ui),
                         Section::Storage => storage(ed, &v, "", ui),
                         Section::Shortcuts => shortcuts(ed, &mut v, "", ui),
@@ -94,6 +98,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         let less = v.saved.as_ref().is_some_and(|s| s.cache_gb != ed.settings.cache_gb);
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
         ctx.set_zoom_factor(ed.settings.ui_scale);
+        theme::set_accent(ed.settings.accent);
         if let Err(e) = ed.settings.save() {
             ed.complain(e);
         }
@@ -148,12 +153,6 @@ fn pick<T: PartialEq + Copy>(ui: &mut Ui, id: &str, value: &mut T, all: &[(T, &s
 
 fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     let s = &mut ed.settings;
-    row(ui, words, "Size of texts and buttons", "Larger is easier to read, smaller leaves more room for the timeline", |ui| {
-        let all = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
-        let names = all.map(|x| format!("{:.0}%", x * 100.0));
-        let all: Vec<(f32, &str)> = all.into_iter().zip(names.iter().map(|n| n.as_str())).collect();
-        pick(ui, "scale", &mut s.ui_scale, &all);
-    });
     row(
         ui,
         words,
@@ -215,6 +214,37 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
             export::open_with_system(&dir);
         }
     });
+}
+
+fn look(ed: &mut Editor, words: &str, ui: &mut Ui) {
+    let s = &mut ed.settings;
+    row(ui, words, "Size of texts and buttons", "Larger is easier to read, smaller leaves more room for the timeline", |ui| {
+        let all = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+        let names = all.map(|x| format!("{:.0}%", x * 100.0));
+        let all: Vec<(f32, &str)> = all.into_iter().zip(names.iter().map(|n| n.as_str())).collect();
+        pick(ui, "scale", &mut s.ui_scale, &all);
+    });
+    row(ui, words, "Accent colour", "Playhead, selection and the export button. Dark colours are made lighter so they show", |ui| {
+        ui.color_edit_button_srgb(&mut s.accent).on_hover_text("Any other colour");
+        for (c, name) in theme::ACCENTS.iter().rev() {
+            let (rect, r) = ui.allocate_exact_size(vec2(18.0, theme::BAR), egui::Sense::click());
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, s.accent == *c, *name));
+            ui.painter().circle_filled(rect.center(), 6.0, theme::rgb(*c));
+            if s.accent == *c || r.hovered() || r.has_focus() {
+                ui.painter().circle_stroke(rect.center(), 8.0, egui::Stroke::new(1.5, theme::TEXT));
+            }
+            if r.on_hover_text(*name).clicked() {
+                s.accent = *c;
+            }
+        }
+    });
+    row(
+        ui,
+        words,
+        "Pages and panels",
+        "Right click a page at the top to rename, copy, move or remove it. View > Arrange panels lets you drag every panel",
+        |_| {},
+    );
 }
 
 fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {

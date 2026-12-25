@@ -219,7 +219,7 @@ pub fn main(text: &str) -> Button<'_> {
 /// the only filled one
 pub fn export(text: &str) -> Button<'_> {
     let text = RichText::new(text).color(theme::BACK).font(theme::strong(theme::BODY.size));
-    wide(text).fill(theme::ACCENT)
+    wide(text).fill(theme::accent())
 }
 
 /// A window with its name on the left and a cross on the right, in the middle or at a place of its own.

@@ -31,7 +31,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
-| 0.1 | Cut a real video and export it | 34 | 7 | 45 |
+| 0.1 | Cut a real video and export it | 35 | 6 | 45 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 8 | 7 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
@@ -39,10 +39,10 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 8 | 31 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
-| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 8 | 42 |
+| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 54 of 290 done, 52 started.
+**Until production:** 54 of 291 done, 53 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -59,7 +59,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Rotated, anamorphic, transparent and HDR footage shows correctly. *So far: transparent pictures tested, the rest is built but not tried with real footage.*
 
 **Playback**
-- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: built, not confirmed on real cards yet.*
+- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: works on AMD (RX 6600). NVIDIA and Intel are not confirmed yet.*
 - [x] Seek to the exact frame
 - [x] Picture and sound locked to the audio clock
 - [x] Frame stepping, J/K/L playback, loop a range
@@ -189,7 +189,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Save effect stacks, and copy them between clips
 
 **Transitions**
-- [ ] Large transition library: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. *So far: 11 kinds.*
+- [ ] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9. *So far: 11 kinds.*
 - [ ] Adjustable length, direction, easing and alignment for each one. *So far: length.*
 - [x] Apply one transition to every cut at once
 - [ ] Morph cut that hides a jump in an interview
@@ -383,9 +383,9 @@ These run on your PC. Models are downloaded only when you first use a tool.
 
 **Interface**
 - [ ] Panels you can dock, float, stack, hide and move to other screens. *So far: all but floating and other screens.*
-- [ ] Saved workspaces for cutting, colour, sound, captions and animation. *So far: cutting, long footage, animation and sound.*
-- [ ] Simple mode for beginners and full mode for everyone else
-- [ ] Themes, accent colours, font size, density and custom toolbars
+- [ ] Saved workspaces for cutting, colour, sound, captions and animation. *So far: cutting, long footage, animation and sound, and pages of your own.*
+- [ ] One interface that unfolds as you need more, instead of a simple and a full mode
+- [ ] Themes, accent colours, font size, density and custom toolbars. *So far: accent colour and size.*
 - [ ] Custom default values for every clip, effect and transition
 
 **Languages**
@@ -400,6 +400,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 
 **Plugins**
 - [ ] Plugins for effects, transitions, generators, text styles, importers, exporters, panels and tools
+- [ ] Large transition library, ours and from others
 - [ ] Shader effects and transitions as a single file, reloaded while you edit it
 - [ ] Scripting for automation and batch work
 - [ ] Plugins run isolated, ask before touching files or the network, and cannot take the editor down

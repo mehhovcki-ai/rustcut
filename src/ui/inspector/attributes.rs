@@ -13,22 +13,24 @@ enum Part {
     Sound,
     Text,
     Animation,
+    Effects,
 }
 
 impl Part {
     // speed first, it moves the keyframes that are there
-    const ALL: [(Part, &'static str); 5] = [
+    const ALL: [(Part, &'static str); 6] = [
         (Part::Speed, "Paste speed"),
         (Part::Picture, "Paste position and look"),
         (Part::Sound, "Paste sound"),
         (Part::Text, "Paste text style"),
         (Part::Animation, "Paste animation"),
+        (Part::Effects, "Paste effects"),
     ];
 
     fn of(self, sel: &Sel) -> Option<Sel> {
         match self {
             Part::Speed => sel.only(|t, c, m| speed::fits(t, c, m) && !c.freeze),
-            Part::Picture | Part::Animation => sel.only(picture::fits),
+            Part::Picture | Part::Animation | Part::Effects => sel.only(picture::fits),
             Part::Sound => sel.only(sound::fits),
             Part::Text => sel.only(text::fits),
         }
@@ -50,7 +52,7 @@ impl Part {
                 Part::Speed => (c.reverse, c.tape) = (from.reverse, from.tape),
                 Part::Picture => {
                     params(c, &Param::PICTURE);
-                    (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
+                    (c.flip_h, c.flip_v, c.blend) = (from.flip_h, from.flip_v, from.blend);
                 }
                 Part::Sound => {
                     params(c, &Param::SOUND);
@@ -62,9 +64,11 @@ impl Part {
                     let fits = |m: Option<Motion>| m.filter(|m| text || !m.kind.info().letters);
                     (c.anim_in, c.anim_out, c.anim_loop) = (fits(from.anim_in), fits(from.anim_out), fits(from.anim_loop));
                 }
+                Part::Effects => c.effects = from.effects.clone(),
                 Part::Text => {
                     if let (Kind::Text(new), Kind::Text(old)) = (&from.kind, &mut c.kind) {
                         *old = TextStyle { text: std::mem::take(&mut old.text), ..new.clone() };
+                        params(c, &Param::TEXT);
                     }
                 }
             }
@@ -135,13 +139,15 @@ mod tests {
         let mut p = Project::default();
         let mut a = Clip::new(1, text("a", 50.0), 0, 100);
         a.anim(Param::Scale).key(5, 2.0);
-        (a.fade_out, a.flip_h) = (80, true);
+        (a.fade_out, a.flip_h, a.blend) = (80, true, Blend::Screen);
+        a.anim(Param::TextR).key(5, 0.5);
+        a.add_effect(EffectKind::find("blur").unwrap());
         p.tracks[0].clips = vec![a.clone(), Clip::new(2, text("b", 90.0), 100, 60)];
         let sel = Sel::new(&Arc::new(p.clone()), &[2].into(), |_, _, _| true);
         Part::ALL.iter().for_each(|x| x.0.put(&mut p, &a, &sel));
         let b = p.clip(2).unwrap();
         assert_eq!((&b.kind, b.start, b.len, b.fade_out, b.flip_h), (&text("b", 50.0), 100, 60, 60, true));
-        assert_eq!(b.params, a.params);
+        assert_eq!((&b.params, &b.effects, b.blend), (&a.params, &a.effects, a.blend));
         reset(&mut p, &sel);
         assert_eq!(p.clip(2).unwrap(), &Clip::new(2, text("b", 96.0), 100, 60));
         assert_eq!(p.clip(1).unwrap(), &a);

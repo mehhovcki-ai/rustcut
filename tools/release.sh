@@ -26,3 +26,4 @@ sha256sum -c sha256.txt
 for f in "rustcut-$version-windows.zip" "rustcut-$version-linux.tar.gz"; do minisign -S -W -s "$key" -m "$f" -t "rustcut $version" > /dev/null; done
 GH_TOKEN=$(gh auth token -u mehhovcki-ai) gh release create "v$version" -R "$repo" --target "$(git rev-parse HEAD)" --title "rustcut $version" --notes "$notes" $early \
     "rustcut-$version-windows.zip" "rustcut-$version-windows.zip.minisig" "rustcut-$version-linux.tar.gz" "rustcut-$version-linux.tar.gz.minisig" sha256.txt
+cd .. && python3 -I tools/notify.py "$repo" "$version" <<< "$notes" || true # the release is out either way

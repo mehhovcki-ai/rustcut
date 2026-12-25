@@ -5,7 +5,8 @@ mod parts;
 
 use crate::audio::pan;
 use crate::model::*;
-use crate::ui::widgets::{dropdown, empty, icons};
+use crate::ui::widgets::{dropdown, empty, icon_at, icons};
+use crate::ui::workspace::move_mixer;
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Color32, Id, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use parts::Needle;
@@ -153,7 +154,13 @@ fn fader(ui: &mut Ui, mut rows: Rows, needle: Option<&mut Needle>, volume: f32, 
 /// the strip of the master
 fn whole(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
     let mut rows = Rows::new(ui);
-    parts::title(ui, rows.top(18.0), "Master", theme::TEXT);
+    let head = rows.top(18.0);
+    parts::title(ui, head, "Master", theme::TEXT);
+    let corner = head.with_min_x(head.right() - 22.0).expand2(vec2(0.0, 2.0));
+    let hint = "Move the mixer: beside the player for long faders, under the timeline for many tracks";
+    if icon_at(ui, corner, Id::unique("move mixer button"), icons::ARROWS_OUT_CARDINAL, None, hint).clicked() {
+        ui.data_mut(|d| d.insert_temp(move_mixer(), true));
+    }
     let small = rows.0.height() < 290.0;
     if small {
         let rect = rows.top(theme::ROW);
