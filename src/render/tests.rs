@@ -2,6 +2,7 @@ use super::*;
 use crate::export::tests::put;
 use crate::media::tests::{dir, make};
 use crate::model::*;
+use eframe::wgpu::util::DeviceExt;
 
 #[test]
 fn colours_transforms_and_transitions() {
@@ -191,4 +192,306 @@ fn animations_as_keys() {
     let k = bake(&p, &c, 1, natural).unwrap();
     assert_eq!(k.params[&Param::X].keys.len(), 2);
     assert_eq!(bake(&p, &k, 2, natural).unwrap().params[&Param::X].keys.len(), 4);
+}
+
+/// what a blend mode does to one pixel, below and top from 0 to 1. Written apart from the shader on purpose.
+fn mixed(mode: Blend, b: [f32; 3], s: [f32; 3]) -> [f32; 3] {
+    let each = |f: &dyn Fn(f32, f32) -> f32| [0, 1, 2].map(|i| f(b[i], s[i]).clamp(0.0, 1.0));
+    let lum = |c: [f32; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    let top = |c: [f32; 3]| c[0].max(c[1]).max(c[2]);
+    let low = |c: [f32; 3]| c[0].min(c[1]).min(c[2]);
+    let set_lum = |c: [f32; 3], l: f32| {
+        let c = c.map(|x| x + l - lum(c));
+        let (n, x) = (low(c), top(c));
+        let c = if n < 0.0 { c.map(|v| l + (v - l) * l / (l - n)) } else { c };
+        if x > 1.0 { c.map(|v| l + (v - l) * (1.0 - l) / (x - l)) } else { c }
+    };
+    let set_sat = |c: [f32; 3], s: f32| if top(c) > low(c) { c.map(|v| (v - low(c)) / (top(c) - low(c)) * s) } else { [0.0; 3] };
+    let burn = |b: f32, s: f32| if b >= 1.0 { 1.0 } else { 1.0 - ((1.0 - b) / s).min(1.0) };
+    let dodge = |b: f32, s: f32| if b <= 0.0 { 0.0 } else { (b / (1.0 - s)).min(1.0) };
+    let screen = |b: f32, s: f32| 1.0 - (1.0 - b) * (1.0 - s);
+    let hard = |b: f32, s: f32| if s <= 0.5 { b * 2.0 * s } else { screen(b, 2.0 * s - 1.0) };
+    match mode {
+        Blend::Normal => s,
+        Blend::Darken => each(&f32::min),
+        Blend::Multiply => each(&|b, s| b * s),
+        Blend::ColourBurn => each(&burn),
+        Blend::LinearBurn => each(&|b, s| b + s - 1.0),
+        Blend::Lighten => each(&f32::max),
+        Blend::Screen => each(&screen),
+        Blend::ColourDodge => each(&dodge),
+        Blend::Add => each(&|b, s| b + s),
+        Blend::Overlay => each(&|b, s| hard(s, b)),
+        Blend::HardLight => each(&hard),
+        Blend::SoftLight => each(&|b, s| {
+            let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };
+            if s <= 0.5 { b - (1.0 - 2.0 * s) * b * (1.0 - b) } else { b + (2.0 * s - 1.0) * (d - b) }
+        }),
+        Blend::VividLight => each(&|b, s| if s <= 0.5 { burn(b, 2.0 * s) } else { dodge(b, 2.0 * s - 1.0) }),
+        Blend::LinearLight => each(&|b, s| b + 2.0 * s - 1.0),
+        Blend::PinLight => each(&|b, s| if s <= 0.5 { b.min(2.0 * s) } else { b.max(2.0 * s - 1.0) }),
+        Blend::HardMix => each(&|b, s| (b + s >= 1.0) as u8 as f32),
+        Blend::Difference => each(&|b, s| (b - s).abs()),
+        Blend::Exclusion => each(&|b, s| b + s - 2.0 * b * s),
+        Blend::Subtract => each(&|b, s| b - s),
+        Blend::Divide => each(&|b, s| if s > 0.0 { b / s } else { (b > 0.0) as u8 as f32 }),
+        Blend::Hue => set_lum(set_sat(s, top(b) - low(b)), lum(b)),
+        Blend::Saturation => set_lum(set_sat(b, top(s) - low(s)), lum(b)),
+        Blend::Colour => set_lum(s, lum(b)),
+        Blend::Luminosity => set_lum(b, lum(s)),
+    }
+}
+
+#[test]
+fn blend_modes() {
+    let d = dir("blend");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let mut shot = |p: &Project| {
+        assert!(r.draw(p, 3, (p.w, p.h), true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let (a, b) = (d.join("a.png"), d.join("b.png"));
+    let picture = |f: &std::path::Path, rgb: &str| {
+        let filter = format!("color=black:s=128x72,format=rgb24,geq={rgb}");
+        make(&["-f", "lavfi", "-i", &filter, "-frames:v", "1", "-pix_fmt", "rgb24"], f);
+    };
+    picture(&a, "r='X*2':g='Y*3.55':b='255-X*2'");
+    picture(&b, "r='mod(X*13+Y*7,256)':g='mod(X*5+Y*29,256)':b='mod(X*3+Y*41,256)'");
+    let mut p = Project { w: 128, h: 72, magnetic: false, ..Default::default() };
+    put(&mut p, 0, &a, 0, 30, 0);
+    let below = shot(&p);
+    let mut q = Project { w: 128, h: 72, magnetic: false, ..Default::default() };
+    put(&mut q, 0, &b, 0, 30, 0);
+    let top = shot(&q);
+    p.add_track(TrackKind::Video);
+    let t = p.tracks.len() - 1;
+    let id = put(&mut p, t, &b, 0, 30, 0);
+    let all: Vec<Blend> = Blend::GROUPS.iter().flat_map(|g| g.iter().map(|b| b.0)).collect();
+    assert_eq!(all.len(), 24);
+    for mode in all {
+        for opacity in [1.0, 0.4] {
+            let c = p.clip_mut(id).unwrap();
+            c.blend = mode;
+            c.anim(Param::Opacity).v = opacity;
+            let got = shot(&p);
+            for i in (0..got.len()).step_by(4) {
+                let of = |v: &[u8]| [0, 1, 2].map(|k| v[i + k] as f32 / 255.0);
+                let (b, s) = (of(&below), of(&top));
+                // the closer to grey, the more the hue is nothing but rounding
+                let strong = |c: [f32; 3]| c.iter().copied().fold(0.0, f32::max) - c.iter().copied().fold(1.0, f32::min);
+                let off = if mode == Blend::Hue { 2.0 + 1.5 * strong(b) / strong(s).max(0.01) } else { 2.0 };
+                // the picture on top was rounded to 8 bits for this test only, steep modes make a lot of that
+                let near = [-0.5, 0.0, 0.5].map(|d| mixed(mode, b, s.map(|x| (x + d / 255.0).clamp(0.0, 1.0))));
+                for k in 0..3 {
+                    let to = |x: f32| (b[k] + (x - b[k]) * opacity) * 255.0;
+                    let (low, high) = near.iter().fold((f32::MAX, f32::MIN), |r, n| (r.0.min(to(n[k])), r.1.max(to(n[k]))));
+                    let got = got[i + k] as f32;
+                    assert!(got > low - off && got < high + off, "{mode:?} at {opacity}: {b:?} and {s:?} made {got}, not {low} to {high}");
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// a picture over the whole canvas, and a text on top
+fn scene(d: &std::path::Path) -> (Project, [Id; 2]) {
+    let back = d.join("back.png");
+    make(&["-f", "lavfi", "-i", "testsrc2=s=1920x1080", "-vf", "gblur=6", "-frames:v", "1", "-pix_fmt", "rgb24"], &back);
+    let mut p = Project { w: 1920, h: 1080, magnetic: false, ..Default::default() };
+    let video = put(&mut p, 0, &back, 0, 60, 0);
+    let text = p.id();
+    let style = TextStyle { text: "Effects".into(), size: 260.0, ..Default::default() };
+    p.place(TrackKind::Video, Clip::new(text, Kind::Text(style), 0, 60));
+    (p, [video, text])
+}
+
+#[test]
+fn effects() {
+    let d = dir("effects");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let shot = |r: &mut Renderer, p: &Project, f: i64, size: (u32, u32)| {
+        assert!(r.draw(p, f, size, true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let (small, big) = ((640, 360), (1920, 1080));
+    let (mut p, [back, text]) = scene(&d);
+    // a smaller one above it, a shadow needs something to fall on
+    let mut c = Clip { id: p.id(), flip_h: true, ..p.clip(back).unwrap().clone() };
+    c.anim(Param::Scale).v = 0.6;
+    c.anim(Param::Y).v = -0.1;
+    let ids = [c.id, text];
+    p.place(TrackKind::Video, c);
+    p.tracks.swap(2, 3);
+    let rest = shot(&mut r, &p, 9, small);
+    for kind in EffectKind::all() {
+        if let Err(e) = r.chain.load(&gpu, kind) {
+            panic!("{}: {e}", kind.key);
+        }
+        for id in ids {
+            let mut p = p.clone();
+            let c = p.clip_mut(id).unwrap();
+            c.add_effect(kind);
+            let a = shot(&mut r, &p, 9, small);
+            let moved = far(&a, &rest, 640, 1);
+            assert!(moved > 0.02, "{} does nothing: {moved}", kind.key);
+            assert!(shot(&mut r, &p, 9, small) == a, "{} is different every time", kind.key);
+            let apart = far(&shot(&mut r, &p, 9, big), &a, 640, 3);
+            assert!(apart < 3.0, "{} looks different at another size: {apart}", kind.key);
+            // half of it is half way there
+            let mix = p.clip(id).unwrap().effects[0].slot("mix", 0).unwrap();
+            p.clip_mut(id).unwrap().anim_mut(mix).unwrap().v = 0.5;
+            let half = shot(&mut r, &p, 9, small);
+            assert!((far(&half, &rest, 640, 1) - moved / 2.0).abs() < moved * 0.1 + 0.05, "{} at half", kind.key);
+            p.clip_mut(id).unwrap().anim_mut(mix).unwrap().v = 0.0;
+            assert!(shot(&mut r, &p, 9, small) == rest, "{} at 0", kind.key);
+            let c = p.clip_mut(id).unwrap();
+            c.anim_mut(mix).unwrap().v = 1.0;
+            c.effects[0].off = true;
+            assert!(shot(&mut r, &p, 9, small) == rest, "{} switched off", kind.key);
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn effect_stacks() {
+    let d = dir("stacks");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let size = (640, 360);
+    let shot = |r: &mut Renderer, p: &Project, f: i64| {
+        assert!(r.draw(p, f, size, true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let px = |v: &[u8], x: usize, y: usize| [0, 1, 2].map(|i| v[(y * 640 + x) * 4 + i]);
+    let (p, [video, text]) = scene(&d);
+    let find = |k: &str| EffectKind::find(k).unwrap();
+    let with = |id: Id, kinds: &[&str]| {
+        let mut p = p.clone();
+        kinds.iter().for_each(|k| _ = p.clip_mut(id).unwrap().add_effect(find(k)));
+        p
+    };
+    let plain = shot(&mut r, &p, 9);
+    assert_eq!(r.chain.shelf.len(), 0, "without effects nothing goes a longer way");
+
+    // the order counts
+    let a = shot(&mut r, &with(video, &["pixelate", "blur"]), 9);
+    let b = shot(&mut r, &with(video, &["blur", "pixelate"]), 9);
+    assert!(far(&a, &b, 640, 1) > 1.0);
+
+    // a colour with keys: half way between red and blue
+    let mut q = with(video, &["vignette"]);
+    let c = q.clip_mut(video).unwrap();
+    let e = c.effects[0].clone();
+    for (key, v) in [("amount", 1.0), ("size", 0.0), ("soft", 0.0)] {
+        c.anim_mut(e.slot(key, 0).unwrap()).unwrap().v = v;
+    }
+    for (s, (from, to)) in e.slot("colour", 0).unwrap().parts().into_iter().zip([(1.0, 0.0), (0.0, 0.0), (0.0, 1.0), (1.0, 1.0)]) {
+        c.anim_mut(s).unwrap().keys = vec![Key { t: 0, v: from, ease: Ease::Linear }, Key { t: 20, v: to, ease: Ease::Linear }];
+    }
+    for (t, want) in [(0, [255, 0, 0]), (10, [128, 0, 128]), (20, [0, 0, 255])] {
+        let got = px(&shot(&mut r, &q, t), 5, 5);
+        assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2), "{got:?} at {t}");
+    }
+
+    // crop comes before effects: the pixels next to the cut do not know what was there. A blur holds the edge, no black gets in
+    let mut q = with(video, &["blur"]);
+    q.tracks.pop();
+    q.clip_mut(video).unwrap().anim(Param::CropL).v = 0.5;
+    let s = shot(&mut r, &q, 9);
+    assert_eq!(px(&s, 317, 100), [0; 3]);
+    assert!(px(&s, 321, 100).iter().map(|x| *x as u32).sum::<u32>() > 60);
+
+    // an outline of a turned text goes around it, over the edge of what it was
+    let mut q = with(text, &["outline", "shadow"]);
+    q.clip_mut(text).unwrap().anim(Param::Rotation).v = 30.0;
+    assert!(far(&shot(&mut r, &q, 9), &plain, 640, 1) > 2.0);
+
+    // what moves on its own goes on over a cut
+    let q = with(video, &["grain"]);
+    let mut cut = q.clone();
+    cut.split(video, 20).unwrap();
+    for f in [10, 20, 33] {
+        assert!(shot(&mut r, &q, f) == shot(&mut r, &cut, f), "grain jumps at the cut, frame {f}");
+    }
+    assert!(shot(&mut r, &q, 10) != shot(&mut r, &q, 11), "grain moves");
+
+    // letters that move one by one, as one picture with a blend mode
+    let mut q = with(text, &["glow"]);
+    let fps = q.fps;
+    let c = q.clip_mut(text).unwrap();
+    (c.blend, c.anim_in) = (Blend::Screen, Some(Motion::new(MotionKind::LettersGather, fps)));
+    assert!(far(&shot(&mut r, &q, 9), &plain, 640, 1) > 0.5);
+
+    // masks: the right half of the video, then of an effect
+    let half = gpu.device.create_texture_with_data(&gpu.queue, &half_mask(), Default::default(), &[0, 255]);
+    let mut q = p.clone();
+    q.tracks.pop();
+    let whole = shot(&mut r, &q, 9);
+    r.masks.insert((video, 0), half.create_view(&Default::default()));
+    let s = shot(&mut r, &q, 9);
+    assert_eq!((px(&s, 100, 100), px(&s, 600, 100)), ([0; 3], px(&whole, 600, 100)));
+    r.masks.clear();
+    let id = q.clip_mut(video).unwrap().add_effect(find("pixelate"));
+    let all = shot(&mut r, &q, 9);
+    r.masks.insert((video, id), half.create_view(&Default::default()));
+    let s = shot(&mut r, &q, 9);
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+    assert!((0..360).all(|y| near(px(&s, 20, y), px(&whole, 20, y)) && near(px(&s, 620, y), px(&all, 620, y))));
+    r.masks.clear();
+
+    // a stack works on any texture, for adjustment layers on the finished picture
+    let c = q.clip(video).unwrap().clone();
+    q.clip_mut(video).unwrap().effects.clear();
+    shot(&mut r, &q, 9);
+    let scene = Scene {
+        rect: [0.0, 0.0, 1.0, 1.0],
+        all: [0.0, 0.0, 1.0, 1.0],
+        unit: 360.0,
+        solid: true,
+        time: 0.0,
+        frame: 0,
+        seed: 1,
+        clip: video,
+    };
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let (target, masks) = (r.target.clone(), Masks::new());
+    let out = r.chain.run(&gpu, &mut enc, &target, &c.effects_at(9.0), scene, &masks).unwrap();
+    gpu.queue.submit([enc.finish()]);
+    assert_eq!((out.width(), out.height()), size);
+    r.chain.shelf.give(out);
+
+    // a growing clip needs new sizes all the time, they must not pile up
+    let mut q = with(video, &["blur", "glow", "shadow"]);
+    let a = q.clip_mut(video).unwrap().anim(Param::Scale);
+    a.keys = vec![Key { t: 0, v: 0.1, ease: Ease::Linear }, Key { t: 59, v: 6.0, ease: Ease::Linear }];
+    let most = (0..60)
+        .map(|f| {
+            shot(&mut r, &q, f);
+            r.chain.shelf.len()
+        })
+        .max();
+    assert!(most < Some(80), "{most:?} textures");
+    for _ in 0..10 {
+        shot(&mut r, &p, 9);
+    }
+    assert_eq!(r.chain.shelf.len(), 0);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+fn half_mask() -> eframe::wgpu::TextureDescriptor<'static> {
+    use eframe::wgpu::*;
+    TextureDescriptor {
+        label: None,
+        size: Extent3d { width: 2, height: 1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::R8Unorm,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        view_formats: &[],
+    }
 }
