@@ -1,0 +1,79 @@
+# Recipes
+
+How the common jobs are done here. If a recipe is wrong, fix the recipe too.
+
+## Look before you write
+
+| You need | It exists |
+|---|---|
+| change the project | `ed.edit()`, a drag: `ed.redo_drag(\|p\| ...)` |
+| the selection, with groups | `ed.selected()`, only what was clicked: `ed.sel` |
+| the clip at a frame, the one before it, a free place | `Track::at`, `before`, `free` |
+| put a clip somewhere | `Project::insert`, `overwrite`, `place` (first free track), `place_above` (text) |
+| closest cut, marker or edge | `Project::snap` |
+| frames, seconds, samples | `Fps::secs`, `sample`, `frame_of_sample`, `nearest` |
+| a value of a clip at a moment | `clip.get(Param::X, t)`, change it: `clip.anim(p).set(t, v)` which respects keyframes |
+| background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
+| tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
+| a file dialog | `ed.ask(Ask::...)` |
+| start ffmpeg | `media::ffmpeg()`, a path as input: `media::input(path)` |
+| write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
+| tabs, cards, grids, numbers with sums, short texts | `ui/widgets` |
+| rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row`/`param_row` |
+| an easing picker | `inspector_animation::ease_button` |
+| colours, sizes, icons | `ui/theme.rs`, never write a colour in a panel |
+
+## A new value on a clip
+
+1. Can it have keyframes? Then it is a `Param` (model/param.rs) or an effect value, not a field.
+2. Otherwise a field on `Clip` with `#[serde(default)]`, and its default in `Clip::new`.
+3. Limits in `Project::check` (model/file.rs), project files come from strangers.
+4. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
+5. Use it in the renderer or mixer, never only in the preview.
+6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
+7. A test in the folder where the logic is.
+
+## A new command
+
+Add it to `Action` (ui/actions.rs): the enum, `ALL`, `info()` with name and key, `act()`. It then has a key, can be rebound, and `keys` tests that no two share one. Buttons and menus call `ed.act(...)`, tooltips use `keys::bound`. If a panel needs keys for itself, look how `source_focus` and the keyframes panel take them first.
+
+## A new panel
+
+Add it to `Panel` in ui/workspace.rs, and to the pages where it belongs. `pub fn show(ed: &mut Editor, ui: &mut Ui)`, view state in a struct on `Editor` with `Default`. It has to work from 240 x 160 up. When empty it says in one sentence what to do.
+
+## A new setting
+
+A field in ui/settings/mod.rs with a default, a `row` in window.rs with words people would search for. It is saved when the window closes.
+
+## Saved things
+
+`#[serde(default)]` on every new field. Never rename or remove a variant that older files may hold. Unknown things from newer versions are kept, not dropped. Limits in `check`. A test loads an old file.
+
+## Tests
+
+- `media::tests::dir("name")` gives a folder, `make(args, out)` runs ffmpeg, `counter(fps, n)` is a video whose grey tells its frame number: `16 + 2 * n`.
+- `export::tests::put` places a file on a track, `go` exports a project.
+- `render/tests.rs` draws a frame and compares pixels, `audio/tests.rs` has a `Studio` with computed tones and `level()`.
+- Prefer a number that must come out over "it does not crash". Make the test fail once on purpose.
+- Things in the background: flush or wait for them. The build machine is busy, never test for speed without a wide margin.
+
+## Looking at it
+
+```
+tools/remote.sh "tools/shot.sh after ~/rustcut/media/demo.rustcut <<'X'
+xdotool mousemove 700 600 click 1; sleep 0.5; shot clicked
+xdotool mousemove 700 600 mousedown 1
+for x in 720 760 800; do xdotool mousemove \$x 600; sleep 0.15; done
+xdotool mouseup 1; sleep 0.5
+X"
+```
+
+The window is 1600 x 900, pictures land in `shots/` here. Drags need several small moves with pauses, a jump is not a drag. Read the picture at full size. Put two states below each other with `convert a.png b.png -crop 1600x350+0+550 +repage -append both.png`. There is no window manager and no sound card there, file dialogs and drops from the desktop do not work.
+
+## Before you commit
+
+```
+tools/check.sh && git commit ...
+```
+
+Formatting and every test, and it stops when one fails. A failing test that "has nothing to do with it" still has a reason: find it.

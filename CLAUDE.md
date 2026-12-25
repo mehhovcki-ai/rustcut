@@ -1,6 +1,8 @@
 # rustcut
 
-Free video editor for Windows (and Linux), in Rust. Read `docs/ARCHITECTURE.md` before changing code. `ROADMAP.md` says what is planned.
+Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
+
+**New here? Read `docs/START.md` first,** it explains the whole program and lists what to read next. Before you write a helper, look at the table in `docs/RECIPES.md`. Before you question how something is, look at `docs/DECISIONS.md`. `tools/status.sh` shows who works on what. Whoever hands out work reads `docs/LEAD.md`.
 
 - Never compile on this machine, it is a live server with little memory. Use `tools/remote.sh`, it builds on another one.
 - Look at the ui after changing it: `tools/remote.sh "tools/shot.sh name project <<'X' ... X"`, then read `shots/name.png`. The script feeds mouse and keys with xdotool.
