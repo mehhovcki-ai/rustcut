@@ -52,8 +52,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let stopped = || prog.stop.load(Ordering::Relaxed);
     let file_error = |e: std::io::Error| format!("could not write to {}: {e}", part.parent().unwrap_or(part).display());
 
-    let has_sound =
-        p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
+    let has_sound = p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
     let wants_sound = !matches!(set.format, Format::Gif | Format::Png);
     if wants_sound && has_sound {
         bank.wait_all(&p, &prog.stop)?;

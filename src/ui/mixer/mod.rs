@@ -75,7 +75,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     whole(ed, view, &mut right);
     // beside the strips or under the panel, not over what it changes
     let used = tracks.left() + (STRIP + GAP) * count as f32 + 8.0;
-    effects::window(ed, view, ui.ctx(), if used + 380.0 < master.left() { pos2(used, area.top() + 4.0) } else { pos2(area.left(), area.bottom() + 12.0) });
+    effects::window(
+        ed,
+        view,
+        ui.ctx(),
+        if used + 380.0 < master.left() { pos2(used, area.top() + 4.0) } else { pos2(area.left(), area.bottom() + 12.0) },
+    );
 }
 
 /// a part of the panel with its contents under each other

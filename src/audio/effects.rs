@@ -66,10 +66,7 @@ impl Biquad {
         let [b0, b1, b2, a1, a2] = self.c;
         let [z1, z2] = self.z;
         let y = [b0 * x[0] + z1[0], b0 * x[1] + z1[1]];
-        self.z = [
-            [b1 * x[0] - a1 * y[0] + z2[0], b1 * x[1] - a1 * y[1] + z2[1]],
-            [b2 * x[0] - a2 * y[0], b2 * x[1] - a2 * y[1]],
-        ];
+        self.z = [[b1 * x[0] - a1 * y[0] + z2[0], b1 * x[1] - a1 * y[1] + z2[1]], [b2 * x[0] - a2 * y[0], b2 * x[1] - a2 * y[1]]];
         y
     }
     /// numbers near zero make processors slow

@@ -373,7 +373,9 @@ fn loudness_agrees_with_ffmpeg() {
     sounds.push((0..n).map(|i| [from_db(-23.0) * (TAU * 1000.0 * i as f32 / SR as f32).sin(); 2]).collect());
     // loud, silent and quiet parts, for the gates
     let steps = [0.5, 0.0, 0.02, 0.3, 0.001];
-    sounds.push((0..12 * SR as usize).map(|i| [noise(i as f32) * steps[i / 40000 % 5], (i as f32 * 0.02).sin() * steps[i / 70000 % 5]]).collect());
+    sounds.push(
+        (0..12 * SR as usize).map(|i| [noise(i as f32) * steps[i / 40000 % 5], (i as f32 * 0.02).sin() * steps[i / 70000 % 5]]).collect(),
+    );
     for (i, v) in sounds.iter().enumerate() {
         let mut g = Gauge::default();
         g.push(v);

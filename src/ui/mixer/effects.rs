@@ -259,8 +259,7 @@ fn knobs(ui: &mut Ui, list: Vec<Knob>, old: Vec<Knob>) {
             let share = k.unit == "%";
             let s = Slider::new(k.v, k.min..=k.max).logarithmic(k.log).clamping(SliderClamping::Always).update_while_editing(false);
             let s = if share {
-                s.custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
-                    .custom_parser(|s| math(s).map(|v| v / 100.0))
+                s.custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| math(s).map(|v| v / 100.0))
             } else {
                 s.suffix(k.unit).custom_parser(math).max_decimals(if k.max > 1000.0 { 0 } else { 1 + (k.max <= 10.0) as usize })
             };
@@ -364,11 +363,8 @@ fn reduction(ui: &mut Ui, cut: f32, height: f32) {
         let rect = ui.allocate_exact_size(size, Sense::hover()).0;
         ui.painter().rect_filled(rect, 2.0, theme::BACK);
         let part = (cut / 24.0).clamp(0.0, 1.0);
-        let bar = if stand {
-            rect.with_max_y(rect.top() + rect.height() * part)
-        } else {
-            rect.with_max_x(rect.left() + rect.width() * part)
-        };
+        let bar =
+            if stand { rect.with_max_y(rect.top() + rect.height() * part) } else { rect.with_max_x(rect.left() + rect.width() * part) };
         ui.painter().rect_filled(bar, 2.0, theme::KEY);
     });
 }

@@ -122,7 +122,11 @@ pub fn decibels(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let show = |v: f64, _: std::ops::RangeInclusive<usize>| if v <= FLOOR as f64 { "-inf dB".into() } else { format!("{:.1} dB", v + 0.0) };
     let read = |s: &str| if s.to_lowercase().contains("inf") { Some(FLOOR as f64) } else { math(s) };
     let number = DragValue::new(&mut v).range(FLOOR as f64..=12.0).speed(0.1).custom_formatter(show).custom_parser(read);
-    small_number(ui, rect, number).on_hover_text("Click to type, drag to change").changed().then_some(volume(v as f32)).filter(|v| *v != now)
+    small_number(ui, rect, number)
+        .on_hover_text("Click to type, drag to change")
+        .changed()
+        .then_some(volume(v as f32))
+        .filter(|v| *v != now)
 }
 
 fn volume(db: f32) -> f32 {
