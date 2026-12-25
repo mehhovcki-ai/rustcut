@@ -4,117 +4,131 @@ rustcut is a free video editor for Windows, written in Rust. The goal is one edi
 
 ## Where we are
 
-Nothing in the lists below is built yet. The repo holds an empty crate with its dependencies chosen, and these decisions are made:
+Last updated on 25 December 2026. The first test versions run on Windows and Linux. You can import, cut, animate, mix and export a real video.
 
-- One GPU renderer for both the preview and the export, using DirectX 12 on Windows.
-- FFmpeg does the decoding and encoding, as a separate program next to the editor.
-- Everything runs on your PC, including speech to text and the smart tools.
+**Being built right now**
+- A new look with its own typeface and icons, and a details panel where you grab things instead of moving sliders
+- Instant scrubbing: small quick copies of the footage made in the background, never used for exports
+
+**Known weak spots**
+- Jumping to a far away frame takes 0.3 to 0.5 seconds, the quick copies above are meant to fix that
+- Playing backwards at 8x drops most pictures
+- Looping hitches for a moment when it jumps back
+- Nobody has checked yet how the sound effects sound, only that their numbers are right
+
+**After that:** the rest of 0.1 on real graphics cards, then speed ramps (0.2), effects and masks (0.3) and automatic captions (0.4).
+
+**Decisions that stay**
+- One GPU renderer for both the preview and the export, using DirectX 12 on Windows
+- FFmpeg does the decoding and encoding, as a separate program next to the editor
+- Everything runs on your PC, including speech to text and the smart tools
 
 ## Where we are going
 
 Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production checklist.
 
-| Release | What it adds | Items | State |
-|---|---|---|---|
-| 0.1 | Cut a real video and export it | 37 | next |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 28 | planned |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 32 | planned |
-| 0.4 | Text, speech to text, captions, editing by transcript | 24 | planned |
-| 0.5 | Mix, clean up and record sound | 17 | planned |
-| 0.6 | Full colour grading and HDR | 17 | planned |
-| 0.7 | Huge projects, multicam, professional formats | 29 | planned |
-| 0.8 | Background removal, tracking and other smart tools | 17 | planned |
-| 0.9 | Settings, keybinds, themes, plugins, templates | 35 | planned |
-| 1.0 | **Ready for production:** safe, tested, fast, packaged | 22 | planned |
+| Release | What it adds | Done | Started | Items |
+|---|---|---|---|---|
+| 0.1 | Cut a real video and export it | 31 | 7 | 38 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 8 | 7 | 28 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 1 | 2 | 32 |
+| 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 24 |
+| 0.5 | Mix, clean up and record sound | 2 | 6 | 17 |
+| 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
+| 0.7 | Huge projects, multicam, professional formats | 2 | 8 | 29 |
+| 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 17 |
+| 0.9 | Settings, keybinds, themes, plugins, templates | 1 | 8 | 35 |
+| 1.0 | **Ready for production:** safe, tested, fast, packaged | 4 | 10 | 22 |
 
-**Left until production:** 258 items, 0 done.
+**Until production:** 49 of 259 done, 53 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
-A box gets ticked when the feature works in a release, not when its code is started.
+A box is ticked when all of it is built and was tested or seen working. When only a part is there, or nobody has tried it on real hardware or footage, the box stays open and says so.
 
 † Reviews from 2026 report this as paid or limited in CapCut's free plan. They disagree on the exact limits.
 
 ## 0.1: cut and export
 
 **Import**
-- [ ] Open MP4, MOV, MKV, WebM, AVI, GIF, common audio files and images, by button or drag and drop
-- [ ] Media bin with thumbnails, sorting and hover preview
-- [ ] Variable frame rate footage, such as phone videos and screen recordings, stays in sync
-- [ ] Rotated, anamorphic, transparent and HDR footage shows correctly
+- [ ] Open MP4, MOV, MKV, WebM, AVI, GIF, common audio files and images, by button or drag and drop. *So far: MP4, MOV, MKV, WAV and PNG tested, the others not tried yet.*
+- [x] Media bin with thumbnails, sorting and hover preview
+- [x] Variable frame rate footage, such as phone videos and screen recordings, stays in sync
+- [ ] Rotated, anamorphic, transparent and HDR footage shows correctly. *So far: transparent pictures tested, the rest is built but not tried with real footage.*
 
 **Playback**
-- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor
-- [ ] Seek to the exact frame
-- [ ] Picture and sound locked to the audio clock
-- [ ] Frame stepping, J/K/L playback, loop a range
-- [ ] Preview quality setting, fullscreen preview, zoom and pan in the preview
+- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: built, not confirmed on real cards yet.*
+- [x] Seek to the exact frame
+- [x] Picture and sound locked to the audio clock
+- [x] Frame stepping, J/K/L playback, loop a range
+- [x] Preview quality setting, fullscreen preview, zoom and pan in the preview
 
 **Timeline**
-- [ ] Unlimited video and audio tracks, with mute, hide, lock, rename and resize
-- [ ] Split, trim, move, duplicate, copy, paste, delete
-- [ ] Select many clips at once, group them, link and unlink picture and sound
-- [ ] Ripple delete, ripple trim, roll, slip and slide
-- [ ] Insert, overwrite and replace a clip while keeping its effects
-- [ ] Snap to the playhead, markers and clip edges
-- [ ] Magnetic mode that closes gaps by itself
-- [ ] Markers with names, colours and notes
-- [ ] Audio waveforms and video thumbnails on clips
-- [ ] Smooth zoom and scroll
+- [x] Unlimited video and audio tracks, with mute, hide, lock, rename and resize
+- [x] Split, trim, move, duplicate, copy, paste, delete
+- [x] Select many clips at once, group them, link and unlink picture and sound
+- [x] Ripple delete, ripple trim, roll, slip and slide
+- [ ] Insert, overwrite and replace a clip while keeping its effects. *So far: insert and overwrite work, replacing a file was not tried.*
+- [x] Snap to the playhead, markers and clip edges
+- [x] Magnetic mode that closes gaps by itself
+- [ ] Markers with names, colours and notes. *So far: names and moving work, colours and notes were not tried.*
+- [x] Audio waveforms and video thumbnails on clips
+- [x] Smooth zoom and scroll
 
 **Picture and sound basics**
-- [ ] Position, scale, rotation, anchor point, flip, crop and opacity
-- [ ] Drag, resize and rotate directly in the preview, with alignment guides
-- [ ] Constant speed change, reverse and freeze frame
-- [ ] Simple text with any installed font
-- [ ] Dissolve, fade through black, wipe, push and zoom transitions
-- [ ] Volume, pan, fades and crossfades
-- [ ] Detach audio from video
+- [ ] Position, scale, rotation, anchor point, flip, crop and opacity. *So far: all built, flip was not tried.*
+- [x] Drag, resize and rotate directly in the preview, with alignment guides
+- [x] Constant speed change, reverse and freeze frame
+- [x] Simple text with any installed font
+- [x] Dissolve, fade through black, wipe, push and zoom transitions
+- [x] Volume, pan, fades and crossfades
+- [x] Detach audio from video
+- [x] Separate the sound tracks of a recording, and its left and right channel
 
 **Export**
-- [ ] H.264, HEVC and AV1 at any resolution and frame rate, 4K60 included †
-- [ ] Unlimited exports †
-- [ ] Hardware encoding with NVENC, Quick Sync and AMF
-- [ ] Export a range, a single frame, a GIF or only the sound
-- [ ] Quality, bitrate and estimated file size
-- [ ] Cancel at any time without damaging an older file of the same name
+- [x] H.264, HEVC and AV1 at any resolution and frame rate, 4K60 included †
+- [x] Unlimited exports †
+- [ ] Hardware encoding with NVENC, Quick Sync and AMF. *So far: built, not confirmed on real cards yet.*
+- [x] Export a range, a single frame, a GIF or only the sound
+- [x] Quality, bitrate and estimated file size
+- [x] Cancel at any time without damaging an older file of the same name, and a question before one is replaced
 
 **Projects**
-- [ ] Undo and redo for everything
-- [ ] Autosave and recovery after a crash
-- [ ] Find media again after it was moved
-- [ ] Any canvas size, with presets for 16:9, 9:16, 1:1, 4:5 and 21:9
-- [ ] Keyboard shortcuts you can change
+- [x] Undo and redo for everything
+- [x] Autosave and recovery after a crash
+- [x] Find media again after it was moved
+- [x] Any canvas size, with presets for 16:9, 9:16, 1:1, 4:5 and 21:9
+- [x] Keyboard shortcuts you can change
 
 ## 0.2: animation
 
 **Keyframes**
-- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included
-- [ ] Linear, hold, eased and free Bezier interpolation, set per keyframe
-- [ ] Graph editor for value and for speed
-- [ ] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
+- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included. *So far: every number of a clip, not colours or text.*
+- [x] Linear, hold, eased and free Bezier interpolation, set per keyframe
+- [x] Graph editor for value and for speed
+- [x] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
 - [ ] Record keyframes by moving things while the video plays
-- [ ] Motion paths drawn and edited in the preview, with rotation that follows the path
+- [ ] Motion paths drawn and edited in the preview, with rotation that follows the path. *So far: drawn and editable, without the rotation.*
 
 **Tweens**
-- [ ] Full easing set: sine, quad, cubic, quart, quint, expo, circ, back, elastic and bounce, each as in, out and in-out
-- [ ] Spring motion with stiffness, damping and mass
-- [ ] Stepped motion for a low frame rate look
+- [x] Full easing set: sine, quad, cubic, quart, quint, expo, circ, back, elastic and bounce, each as in, out and in-out
+- [x] Spring motion with stiffness, damping and mass
+- [x] Stepped motion for a low frame rate look
 - [ ] Save your own curves and reuse them
-- [ ] Stagger: offset one animation across many clips, letters or layers
+- [ ] Stagger: offset one animation across many clips, letters or layers. *So far: letters of a text.*
 
 **Keyframe behaviour**
-- [ ] Loop, ping-pong, repeat a set number of times, play in reverse
-- [ ] Hold, reset or continue after the last keyframe
+- [x] Loop, ping-pong, repeat a set number of times, play in reverse
+- [ ] Hold, reset or continue after the last keyframe. *So far: hold and continue.*
 - [ ] Add to the current value or replace it
 - [ ] Stretch with the clip or keep the original timing
-- [ ] Pin the intro and outro so trimming the middle leaves them alone
+- [ ] Pin the intro and outro so trimming the middle leaves them alone. *So far: ready-made animations stay where they are, own keyframes do not.*
 
 **Ready-made animation**
-- [ ] In, out, in and out, and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
-- [ ] Combine several animations on one clip
+- [x] In, out, in and out, and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
+- [ ] Combine several animations on one clip. *So far: one in, one out and one loop at a time.*
 - [ ] Save an animation as a preset and share it as a file
-- [ ] Camera shake, handheld, pan and zoom, and beat pulse
+- [ ] Camera shake, handheld, pan and zoom, and beat pulse. *So far: handheld, shake, drift, pulse, without the beat.*
 
 **Linked animation**
 - [ ] Parent layers to other layers or to an invisible controller
@@ -162,9 +176,9 @@ A box gets ticked when the feature works in a release, not when its code is star
 - [ ] Save effect stacks, and copy them between clips
 
 **Transitions**
-- [ ] Large transition library: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes
-- [ ] Adjustable length, direction, easing and alignment for each one
-- [ ] Apply one transition to every cut at once
+- [ ] Large transition library: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. *So far: 11 kinds.*
+- [ ] Adjustable length, direction, easing and alignment for each one. *So far: length.*
+- [x] Apply one transition to every cut at once
 - [ ] Morph cut that hides a jump in an interview
 
 **3D**
@@ -175,12 +189,12 @@ A box gets ticked when the feature works in a release, not when its code is star
 ## 0.4: text and captions
 
 **Text**
-- [ ] Several styles in one text, with kerning, line spacing, paragraph boxes and alignment
-- [ ] Multiple outlines and shadows, gradients, textures, glow and background shapes
+- [ ] Several styles in one text, with kerning, line spacing, paragraph boxes and alignment. *So far: alignment, one style per text.*
+- [ ] Multiple outlines and shadows, gradients, textures, glow and background shapes. *So far: one outline, one shadow and a background box.*
 - [ ] Text on a path, curved text, vertical text and variable fonts
-- [ ] Right-to-left and complex scripts, colour emoji, fallback for missing letters
-- [ ] Animation per letter, word or line: typewriter, wave, scramble, bounce, counter
-- [ ] Title, lower third, credit roll and chat bubble templates
+- [ ] Right-to-left and complex scripts, colour emoji, fallback for missing letters. *So far: built in, not tried yet.*
+- [ ] Animation per letter, word or line: typewriter, wave, scramble, bounce, counter. *So far: typewriter, rise, pop, fly, wave and jitter.*
+- [ ] Title, lower third, credit roll and chat bubble templates. *So far: 12 ready text styles.*
 
 **Speech to text**
 - [ ] Transcribe on your PC with no upload and no limit, using the graphics card when possible †
@@ -211,24 +225,24 @@ A box gets ticked when the feature works in a release, not when its code is star
 ## 0.5: sound
 
 **Mixing**
-- [ ] Mixer with faders, pan, solo, mute, meters, groups and sends
-- [ ] Volume drawing on clips, and automation recorded live
+- [ ] Mixer with faders, pan, solo, mute, meters, groups and sends. *So far: all but groups and sends.*
+- [ ] Volume drawing on clips, and automation recorded live. *So far: drawing works, recording it live does not exist yet.*
 - [ ] Clip gain, and matching the loudness of selected clips
-- [ ] Mono, stereo, 5.1 and 7.1, with channel routing
+- [ ] Mono, stereo, 5.1 and 7.1, with channel routing. *So far: mono and stereo, each channel can be used alone.*
 
 **Effects**
-- [ ] Equaliser, compressor, limiter, gate, expander and de-esser
-- [ ] Reverb, delay, chorus, flanger, distortion and telephone
+- [ ] Equaliser, compressor, limiter, gate, expander and de-esser. *So far: all but the expander.*
+- [ ] Reverb, delay, chorus, flanger, distortion and telephone. *So far: reverb, delay and telephone.*
 - [ ] Pitch, time stretch and voice changer presets
 - [ ] Remove noise, hum, clicks, echo and wind
-- [ ] One-click voice enhancement
+- [ ] One-click voice enhancement. *So far: two voice presets in the mixer.*
 
 **Tools**
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring
-- [ ] Lower the music automatically when someone speaks
+- [x] Lower the music automatically when someone speaks
 - [ ] Find beats, mark them and snap cuts to them
 - [ ] Sync separate recordings by sound
-- [ ] Loudness meter, and targets for YouTube, TikTok, Spotify and broadcast
+- [x] Loudness meter, and targets for YouTube, TikTok, Spotify and broadcast
 - [ ] Spectrogram view, with repair by painting
 - [ ] Fit music to a chosen length
 - [ ] Audio visualisers: bars, waves and circles
@@ -261,10 +275,10 @@ A box gets ticked when the feature works in a release, not when its code is star
 ## 0.7: large projects and professional work
 
 **Speed**
-- [ ] Proxies made in the background, swapped for the originals on export
+- [ ] Proxies made in the background, swapped for the originals on export. *So far: being built right now.*
 - [ ] Background rendering of sections too heavy to play live
-- [ ] Editing starts while media is still importing
-- [ ] Cache with a size limit, chosen location and one-click cleanup
+- [x] Editing starts while media is still importing
+- [ ] Cache with a size limit, chosen location and one-click cleanup. *So far: limit and cleanup, not the location.*
 - [ ] Use of several graphics cards
 - [ ] Rendering spread over other PCs on your network
 
@@ -275,29 +289,29 @@ A box gets ticked when the feature works in a release, not when its code is star
 - [ ] Automatic switching to whoever is speaking
 
 **Media**
-- [ ] Bins, smart bins, tags, ratings, notes and search
+- [ ] Bins, smart bins, tags, ratings, notes and search. *So far: a filter by name.*
 - [ ] Camera RAW, ProRes, DNxHR, CineForm, EXR and image sequences
 - [ ] Copy from camera cards with checksums
 - [ ] Collect, trim and archive a project with its media
-- [ ] Find unused, missing and duplicate media
+- [ ] Find unused, missing and duplicate media. *So far: missing files.*
 
 **Precision**
-- [ ] Source and program monitors with three-point editing
+- [x] Source and program monitors with three-point editing
 - [ ] Timecode, drop frame, reel names and burned-in information
-- [ ] Trim view and typing exact values anywhere
+- [ ] Trim view and typing exact values anywhere. *So far: exact values can be typed everywhere, with sums.*
 - [ ] Compare two versions of a timeline
-- [ ] Project templates, version history and notes for reviewers
+- [ ] Project templates, version history and notes for reviewers. *So far: the last ten versions of every project are kept.*
 - [ ] Shared projects on a network drive, with locks so nobody overwrites work
 
 **Exchange and delivery**
 - [ ] EDL, FCPXML, AAF and OpenTimelineIO
 - [ ] Import of Premiere, Resolve and CapCut projects, as far as their formats allow
-- [ ] Export queue, presets, and several formats from one export
+- [ ] Export queue, presets, and several formats from one export. *So far: presets.*
 - [ ] Export without re-encoding where a clip was only cut
 - [ ] ProRes, DNxHR, transparent video, image sequences and separate audio stems
 - [ ] Chapters, metadata, cover image and several audio tracks
 - [ ] Quality check after export: black frames, silence, clipping and flashing
-- [ ] Watch folders and command line rendering
+- [ ] Watch folders and command line rendering. *So far: command line rendering.*
 
 ## 0.8: smart tools
 
@@ -329,25 +343,25 @@ These run on your PC. Models are downloaded only when you first use a tool.
 ## 0.9: customisation and plugins
 
 **Settings**
-- [ ] One searchable settings window that covers everything the editor does
-- [ ] General: language, start screen, autosave, undo depth, units, default lengths
-- [ ] Performance: graphics card, decoder, memory, threads, cache, preview quality
+- [ ] One searchable settings window that covers everything the editor does. *So far: searchable, does not cover everything yet.*
+- [ ] General: language, start screen, autosave, undo depth, units, default lengths. *So far: autosave, undo depth, size of the interface.*
+- [ ] Performance: graphics card, decoder, memory, threads, cache, preview quality. *So far: decoder, cache and preview quality.*
 - [ ] Timeline: snapping, ripple rules, track heights, clip labels, scroll and zoom behaviour
 - [ ] Preview, audio device, colour, export, privacy and file location settings
 - [ ] Settings per project that override the global ones
 - [ ] Profiles, reset per setting, and export and import of everything
 
 **Controls**
-- [ ] Every action can be bound to keys, mouse buttons and gestures
-- [ ] Presets for Premiere, Resolve, Final Cut, After Effects, Vegas and CapCut
-- [ ] Key sequences, different keys per panel, conflict warnings and a printable key map
+- [ ] Every action can be bound to keys, mouse buttons and gestures. *So far: keys.*
+- [x] Presets for Premiere, Resolve, Final Cut, After Effects, Vegas and CapCut
+- [ ] Key sequences, different keys per panel, conflict warnings and a printable key map. *So far: conflict warnings.*
 - [ ] Command palette to search and run any action
 - [ ] Macros: record steps and replay them
 - [ ] MIDI controllers, Stream Deck, jog wheels, grading panels, pen tablets and gamepads
 
 **Interface**
-- [ ] Panels you can dock, float, stack, hide and move to other screens
-- [ ] Saved workspaces for cutting, colour, sound, captions and animation
+- [ ] Panels you can dock, float, stack, hide and move to other screens. *So far: all but floating and other screens.*
+- [ ] Saved workspaces for cutting, colour, sound, captions and animation. *So far: cutting, long footage, animation and sound.*
 - [ ] Simple mode for beginners and full mode for everyone else
 - [ ] Themes, accent colours, font size, density and custom toolbars
 - [ ] Custom default values for every clip, effect and transition
@@ -371,7 +385,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 **Capture and sharing**
 - [ ] Record the screen, a window, a game, the webcam and each sound source separately
 - [ ] Show key presses, highlight the cursor and zoom on clicks
-- [ ] Safe zones for TikTok, Reels and Shorts
+- [ ] Safe zones for TikTok, Reels and Shorts. *So far: general safe areas and a 9:16 guide.*
 - [ ] Optional upload to YouTube, TikTok and other sites, using your own account
 - [ ] Thumbnail maker
 
@@ -380,42 +394,42 @@ These run on your PC. Models are downloaded only when you first use a tool.
 rustcut counts as production ready when every box above and below is ticked.
 
 **Your work is safe**
-- [ ] Killing the editor at any moment loses at most 30 seconds of work
-- [ ] A full disk, a missing file or a broken video gives a clear message, not a crash
-- [ ] Projects from any earlier release still open
-- [ ] Rolling backups of every project
-- [ ] A project file from a stranger cannot run code or reach the network
+- [x] Killing the editor at any moment loses at most 30 seconds of work
+- [x] A full disk, a missing file or a broken video gives a clear message, not a crash
+- [ ] Projects from any earlier release still open. *So far: tested for the versions so far.*
+- [x] Rolling backups of every project
+- [ ] A project file from a stranger cannot run code or reach the network. *So far: only local files are opened and all values are checked, nobody has attacked it yet.*
 
 **Exports are right**
-- [ ] Automatic tests compare exported frames, colours and sound with known results
-- [ ] Sound and picture stay within one frame of each other over a two hour export
+- [x] Automatic tests compare exported frames, colours and sound with known results
+- [ ] Sound and picture stay within one frame of each other over a two hour export. *So far: within 2 ms after 13 minutes, longer was not measured.*
 - [ ] Exports play correctly in Windows, in browsers and on phones, and upload to YouTube and TikTok
 
 **It is fast enough**
 - [ ] 1080p60 with three video layers plays without dropped frames on a mid-range PC
 - [ ] 4K edits smoothly on the same PC with proxies
-- [ ] A two hour project with 1,000 clips stays responsive, and memory use stays level
+- [ ] A two hour project with 1,000 clips stays responsive, and memory use stays level. *So far: 1,000 clips take about 1 ms per picture on the timeline, memory over hours was not measured.*
 - [ ] A low-end mode for laptops with 8 GB of memory and no graphics card
 
 **It works on other PCs**
-- [ ] Tested on real NVIDIA, AMD and Intel graphics, on Windows 10 and 11
-- [ ] Keeps working when hardware encoding is missing or the graphics driver restarts
-- [ ] Correct on high-DPI screens, on mixed screens and with file names in any language
+- [ ] Tested on real NVIDIA, AMD and Intel graphics, on Windows 10 and 11. *So far: runs on one real Windows PC, and all tests pass on Windows at GitHub.*
+- [ ] Keeps working when hardware encoding is missing or the graphics driver restarts. *So far: falls back to the processor, a driver restart was not tried.*
+- [ ] Correct on high-DPI screens, on mixed screens and with file names in any language. *So far: file names in any language.*
 
 **Everyone can use it**
 - [ ] Full keyboard control, screen reader support, high contrast, reduced motion and colour-blind safe scopes
 - [ ] First-start tour, help inside the app, user guide and video tutorials
 
 **It is ready to hand out**
-- [ ] Installer and portable zip, signed so Windows does not warn about them
-- [ ] Updates inside the app, with stable and beta channels and a way back
+- [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 22 MB, not signed.*
+- [ ] Updates inside the app, with stable and beta channels and a way back. *So far: asks at the start, checks a signature, installs. Waits for a public place for the releases.*
 - [ ] Crash reports you can read first and choose to send, and no tracking
-- [ ] Licence chosen, with the terms of FFmpeg and every model met
+- [ ] Licence chosen, with the terms of FFmpeg and every model met. *So far: the ffmpeg part.*
 - [ ] Public beta finished, with no known bug that loses work or breaks an export
 
 ## After 1.0
 
-- [ ] Linux and macOS versions
+- [ ] Linux and macOS versions. *So far: Linux builds come with every test version.*
 - [ ] Editing one project together, live
 - [ ] Remote for phones, and sending clips from a phone to the editor
 - [ ] Live production: switching, overlays and streaming

@@ -2,7 +2,7 @@
 
 A free video editor for Windows, written in Rust. No watermark, no export limits, no account. It also builds for Linux.
 
-**Early development.** See the [roadmap](ROADMAP.md) for what works and what is planned.
+**Early test versions.** See the [roadmap](ROADMAP.md) for what works and what is planned.
 
 ## Running it
 
