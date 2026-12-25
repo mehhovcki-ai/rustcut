@@ -594,7 +594,10 @@ fn from_outside(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &
         return false;
     };
     // Alt shows the file in this clip instead of the one that is there
-    if let Some(id) = clip_at(&ed.p, l, pos).filter(|_| ui.input(|i| i.modifiers.alt)) {
+    if ed.dropped.is_empty() {
+        v.swap = clip_at(&ed.p, l, pos).filter(|_| ui.input(|i| i.modifiers.alt));
+    }
+    if let Some(id) = v.swap {
         ed.sel = [id].into();
         ed.over_tracks = ed.dropped.is_empty();
         if ed.over_tracks {
@@ -693,7 +696,11 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     let mut new = None;
     v.snap = None;
     // Alt on a clip shows the file there instead of what it shows now
-    let on = file.as_ref().filter(|_| m.alt && !m.command).and_then(|f| Some((**f, clip_at(&base, l, pos)?)));
+    if !ui.input(|i| i.pointer.any_released()) {
+        // letting go of the key and the mouse at once still does what was shown
+        v.swap = clip_at(&base, l, pos).filter(|_| m.alt && !m.command);
+    }
+    let on = file.as_ref().and_then(|f| Some((**f, v.swap?)));
     if let Some((file, id)) = on {
         let mut said = Err(String::new());
         ed.redo_drag(|p| said = p.replace(&[id].into(), file, false));

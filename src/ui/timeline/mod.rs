@@ -63,6 +63,8 @@ struct View {
     note: Option<String>,
     /// moving the mouse over clips shows their frames in the player
     skim: bool,
+    /// the clip that shows the file under the mouse instead of its own, as long as Alt is down
+    swap: Option<Id>,
     /// `ed.p` holds something from the library that was not let go yet
     dropping: bool,
     missing: Arc<Mutex<BTreeSet<PathBuf>>>,
