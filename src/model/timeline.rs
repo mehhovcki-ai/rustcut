@@ -248,7 +248,10 @@ impl Project {
     pub fn needs(&self) -> Vec<&Media> {
         let (mut seen, mut todo) = (BTreeSet::new(), vec![&self.tracks]);
         while let Some(tracks) = todo.pop() {
-            for m in tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.media()) {
+            let clips = || tracks.iter().flat_map(|t| &t.clips);
+            // these lie on no track
+            let guides = clips().filter_map(|c| c.trans.as_ref().filter(|t| t.kind().picture)?.picture);
+            for m in clips().filter_map(|c| c.media()).chain(guides) {
                 if seen.insert(m) {
                     todo.extend(self.media(m).and_then(|m| m.line.as_ref()).map(|l| &l.0.tracks));
                 }

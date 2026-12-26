@@ -638,3 +638,19 @@ fn two_files_with_one_number_do_not_make_a_project_unreadable() {
     assert_eq!(files.iter().collect::<BTreeSet<_>>().len(), 5);
     assert!(p.media(100).unwrap().name.is_empty() && p.media.iter().any(|m| m.name == "second"));
 }
+
+#[test]
+fn the_picture_a_transition_goes_by_is_needed() {
+    let (mut p, [_, b, c, _, _]) = film();
+    let guide = p.id();
+    p.media.push(Media { id: guide, video: true, still: true, w: 80, h: 60, ..Default::default() });
+    let needed = |p: &Project| p.needs().iter().any(|m| m.id == guide);
+    let turn = |p: &mut Project, key: &str| p.clip_mut(c).unwrap().trans = Some(Trans { picture: Some(guide), ..Trans::new(key, 8) });
+    assert!(!needed(&p));
+    turn(&mut p, "to_wipe");
+    assert!(!needed(&p), "this one does not look at a picture");
+    turn(&mut p, "to_luma");
+    assert!(needed(&p));
+    compound(&mut p, &[b, c]);
+    assert!(needed(&p), "also deep inside");
+}
