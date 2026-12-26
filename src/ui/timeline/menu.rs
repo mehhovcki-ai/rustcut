@@ -98,6 +98,9 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     if ed.p.film_of(&c).is_some() {
         item(ed, ui, Action::CutOut, true);
     }
+    if kind == TrackKind::Video && film_below(ed, &c) {
+        item(ed, ui, Action::BehindPeople, true);
+    }
     let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
     ui.menu_button(t!("Speed"), |ui| {
         ui.set_min_width(230.0);
@@ -140,6 +143,12 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     }
     ui.separator();
     switches(ed, v, ui);
+}
+
+/// is there a video below this clip that somebody may be in?
+fn film_below(ed: &Editor, c: &Clip) -> bool {
+    let below = ed.p.tracks.iter().take_while(|t| t.clips.iter().all(|x| x.id != c.id)).filter(|t| t.kind == TrackKind::Video);
+    below.flat_map(|t| &t.clips).any(|x| x.start < c.end() && x.end() > c.start && ed.p.film_of(x).is_some())
 }
 
 fn select(ed: &mut Editor, ui: &mut egui::Ui) {
