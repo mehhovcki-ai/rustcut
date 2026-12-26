@@ -19,6 +19,7 @@ pub mod ramp;
 pub mod row;
 mod shape;
 mod sound;
+pub mod space;
 mod speed;
 mod strip;
 pub mod text;
@@ -81,13 +82,19 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
     if sel.only(shape::fits).is_some() {
         tabs.push(("Shape", shape::show));
     }
+    if sel.only(space::is_camera).is_some() {
+        tabs.push(("Camera", space::camera));
+    }
+    if sel.only(space::is_light).is_some() {
+        tabs.push(("Light", space::light));
+    }
     if sel.only(picture::fits).is_some() {
         let footage = sel.clips().any(|c| matches!(c.kind, Kind::Media(_)));
         tabs.push((if footage { "Video" } else { "Position" }, picture::show));
     }
     if sel.only(picture::fits).is_some() {
         // nobody sees a controller
-        if sel.clips().any(|c| c.kind != Kind::Controller) {
+        if sel.clips().any(|c| !c.unseen()) {
             tabs.push((effects::TAB, effects::show));
         }
     }
@@ -97,9 +104,10 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
     if sel.only(speed::fits).is_some() {
         tabs.push(("Speed", speed::show));
     }
-    if sel.only(picture::fits).is_some() {
+    if sel.only(picture::fits).is_some() || sel.only(space::is_camera).is_some() {
         tabs.push(("Animation", |ed, ui, sel| {
-            if let Some(id) = sel.only(picture::fits).and_then(|s| s.ids.first().copied()) {
+            let fits = |t: &Track, c: &Clip, m: Option<&Media>| picture::fits(t, c, m) || space::is_camera(t, c, m);
+            if let Some(id) = sel.only(fits).and_then(|s| s.ids.first().copied()) {
                 inspector_animation::show(ed, ui, id)
             }
         }));
@@ -188,6 +196,8 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, "Works on everything below"),
         (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
         (Kind::Controller, _) => (theme::CONTROLLER, icons::ARROWS_OUT_CARDINAL, "Controller"),
+        (Kind::Camera(_), _) => (theme::CONTROLLER, icons::VIDEO_CAMERA, "Camera"),
+        (Kind::Light(_), _) => (theme::CONTROLLER, icons::LIGHTBULB, "Light"),
         (Kind::Material(_), _) => (theme::MATERIAL_CLIP, icons::SWATCHES, "Material"),
         (_, Some(m)) if m.is_line() => (theme::VIDEO_CLIP, icons::STACK, "Compound clip"),
         (Kind::Shape(s), _) if s.is_drawing() => (theme::MATERIAL_CLIP, icons::SCRIBBLE, "Drawing"),

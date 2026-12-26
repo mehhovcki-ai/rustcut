@@ -23,7 +23,8 @@ enum Part {
     SoundEffects,
 }
 
-const PLACE: [Param; 6] = [Param::X, Param::Y, Param::Scale, Param::Rotation, Param::AnchorX, Param::AnchorY];
+const PLACE: [Param; 9] =
+    [Param::X, Param::Y, Param::Scale, Param::Rotation, Param::AnchorX, Param::AnchorY, Param::Z, Param::TurnX, Param::TurnY];
 const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB];
 
 impl Part {
@@ -63,7 +64,7 @@ impl Part {
             (Part::Sound, Address::Clip(p)) => Param::SOUND.contains(p),
             (Part::Mask, Address::Mask((of, _), ..)) => *of == 0,
             (Part::Effects, Address::Mask((of, _), ..)) => *of != 0,
-            (Part::Effects, Address::Effect(of, ..)) => *of != MATERIAL,
+            (Part::Effects, Address::Effect(of, ..)) => ![MATERIAL, STAGE].contains(of),
             _ => false,
         }
     }
@@ -99,6 +100,8 @@ impl Part {
                 Part::Place => {
                     params(c, &PLACE);
                     c.orient = from.orient;
+                    c.space = from.space;
+                    c.stand(from.space.is_some());
                     // what was cropped away stays away, so without the crop only the picture turns over
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
                 }

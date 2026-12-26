@@ -532,7 +532,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         });
         ui.end_row();
     }
-    let marks = p.marks().len();
+    let marks = p.marks().len() + p.marks_inside().len();
     if c.format.video() && marks > 0 {
         ui.weak("Chapters");
         ui.checkbox(&mut c.chapters, format!("Make chapters of the {marks} markers"))

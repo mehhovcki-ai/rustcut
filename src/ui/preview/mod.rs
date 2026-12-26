@@ -3,6 +3,7 @@ pub mod handles;
 pub mod mask;
 mod meter;
 pub mod pipette;
+pub mod space;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +34,8 @@ pub struct Screen {
     zoom: f32,
     pan: Vec2,
     drag: Option<Drag>,
+    /// where a camera is while the mouse moves it
+    film: Option<[f64; 5]>,
     level: [meter::Level; 2],
     /// what the window was last told
     full: bool,
@@ -40,7 +43,7 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(state: egui_wgpu::RenderState) -> Screen {
-        Screen { state, id: None, size: (0, 0), zoom: 1.0, pan: Vec2::ZERO, drag: None, level: Default::default(), full: false }
+        Screen { state, id: None, size: (0, 0), zoom: 1.0, pan: Vec2::ZERO, drag: None, film: None, level: Default::default(), full: false }
     }
 
     /// draw frame `head` and return the texture that shows it
@@ -118,7 +121,8 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     let picking = pipette::edit(ed, &r, view, ui);
     let drawing = !picking && draw::edit(ed, &r, view, ui);
     draw::whole(ed);
-    if !picking && !drawing && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
+    let filming = !picking && !drawing && space::film(ed, &mut screen.film, &r, view, ui);
+    if !picking && !drawing && !filming && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
     }
     let head = shown(ed);
@@ -139,6 +143,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     // handles are for the picture at the playhead
     if (ed.skim.is_none() || ed.rate != 0.0) && !mask::paint(ed, view, area, ui, &painter) {
         handles::paint(ed, &screen.drag, view, area, ui, &painter);
+        space::hint(ed, area, &painter);
     }
 
     if screen.zoom != 1.0 || screen.pan != Vec2::ZERO {

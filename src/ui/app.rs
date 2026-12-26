@@ -214,7 +214,7 @@ impl App {
         let mut up = 14.0;
         for (text, bad, at) in &ed.toasts {
             // each has its own, or a new one gets the width of the one that was there before
-            let area = egui::Area::new(egui::Id::unique(("toast", at, text))).order(egui::Order::Tooltip);
+            let area = egui::Area::new(egui::Id::unique(("toast", at, text))).order(egui::Order::Tooltip).interactable(false);
             let r = area.anchor(Align2::CENTER_BOTTOM, vec2(0.0, -up)).show(&ctx, |ui| {
                 egui::Frame::popup(ui.style())
                     .inner_margin(egui::Margin::symmetric(12, 7))
@@ -306,7 +306,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
-                for a in [Split, Freeze, Capture, OnOff, Rename, DetachAudio, Group, Ungroup, AddText, AddAdjustment] {
+                for a in [Split, Freeze, Capture, OnOff, Rename, DetachAudio, Group, Ungroup, AddText, AddAdjustment, AddCamera, Stand3D] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();

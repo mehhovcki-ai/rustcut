@@ -37,8 +37,10 @@ pub struct Project {
     pub open: Id,
 }
 
-/// projects with several timelines have this version, all others are still 1 and open in every rustcut
-pub const VERSION: u32 = 2;
+/// The newest version a file can have: something in it stands in space. Those with several timelines, or with other things an
+/// older rustcut can not read, are `LINES`, all others are 1 and open in every one.
+pub const VERSION: u32 = 3;
+pub const LINES: u32 = 2;
 
 fn none(id: &Id) -> bool {
     *id == 0
@@ -108,6 +110,7 @@ impl Project {
             Kind::Text(t) => t.text.lines().next().unwrap_or(""),
             Kind::Visual(v) => v.name(),
             Kind::Controller => "Controller",
+            Kind::Camera(e) | Kind::Light(e) => e.kind().map_or("?", |k| k.name),
             Kind::Material(m) => m.material_name(),
             Kind::Shape(s) => s.name(),
             Kind::Adjust => "Adjustment layer",

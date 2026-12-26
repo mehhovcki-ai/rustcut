@@ -26,6 +26,9 @@ mod renderer;
 mod shape;
 #[cfg(test)]
 mod shape_tests;
+mod space;
+#[cfg(test)]
+mod space_tests;
 mod steady;
 #[cfg(test)]
 mod steady_tests;
@@ -47,6 +50,7 @@ pub use layout::*;
 pub use material::see_through;
 pub use renderer::*;
 pub use shape::shape_picture;
+pub use space::{Aff, Eye, eye, own};
 pub use text::*;
 
 use renderer::{begin, canvas, fill, one, planes};

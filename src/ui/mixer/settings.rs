@@ -363,7 +363,8 @@ fn duck(ed: &mut Editor, ui: &mut Ui, t: usize) {
     let mut d = tr.duck.clone();
     ui.label("Lower this track while these sound:");
     for (o, other) in p.strips().enumerate() {
-        if o == t || (o < p.tracks.len() && !audible(&p, other)) {
+        // the clips of a voice can be in a compound clip, its track stays
+        if o == t || (o < p.tracks.len() && !audible(&p, other) && !d.by.contains(&other.id)) {
             continue;
         }
         let mut on = other.id != 0 && d.by.contains(&other.id);

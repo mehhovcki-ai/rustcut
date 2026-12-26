@@ -1,0 +1,18 @@
+#!/bin/bash
+# cargo on the build machine, found before the real one, see env.sh. This machine has other jobs: at most three builds at
+# a time, the rest wait in line. A program and not a function, or `timeout 100 cargo test` would walk past the line.
+# Each has a third of the cores to itself. ffmpeg starts threads for all it sees, several times, and the machine has
+# room for about 3000: beyond that programs fail to start or freeze.
+all=($(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)))'))
+n=$((${#all[@]} / 3))
+while :; do
+    for i in 1 2 3; do
+        exec 9> ~/rustcut/build-$i.lock
+        if flock -n 9; then
+            taskset -c "$(IFS=,; echo "${all[*]:$(((i - 1) * n)):n}")" ~/rustcut/tools/cargo/bin/cargo "$@" 9>&-
+            exit
+        fi
+    done
+    exec 9>&-
+    sleep 1
+done

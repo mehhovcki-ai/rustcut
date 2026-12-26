@@ -147,7 +147,9 @@ impl Editor {
                 }
                 match p.make_compound(&sel) {
                     Ok((id, outside)) => {
+                        let notes = self.p.changed_by_compound(&p, id);
                         self.p = Arc::new(p);
+                        notes.into_iter().for_each(|n| self.say(n));
                         self.sel = [id].into();
                         if outside {
                             self.say("What reaches past the clips of the main track stayed outside");

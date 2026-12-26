@@ -410,7 +410,7 @@ fn projects_from_before_and_for_others() {
 }
 
 fn behind(to: Id) -> Option<Follow> {
-    Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] })
+    Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None })
 }
 fn by_value(of: Id) -> Drive {
     let what = Address::Clip(Param::X);
@@ -526,4 +526,71 @@ fn a_copy_that_gets_the_same_numbers_has_the_files_of_its_project() {
         q.open_line(line_of(&c));
         assert_eq!(q.media_of(&q.tracks[0].clips[0]).unwrap().path, std::path::Path::new("there.mp4"), "{next}");
     }
+}
+
+#[test]
+fn beats_and_markers_are_known_outside() {
+    let (mut p, [_, b, c, text, music]) = film();
+    p.media[1].beats = Beats { at: (0..20).map(|i| i as f64 / 2.0).collect(), bar: 4, first: 0 };
+    let drive = Drive { by: Source::Beat { hear: Hear::Mix, every: 2, fall: 0.3 }, ..by_value(0) };
+    p.clip_mut(text).unwrap().drives = vec![drive];
+    let song = |p: &Project| p.beat_frames(&BTreeSet::new(), 2);
+    // it begins at frame 60 with second 1
+    let want: BTreeSet<i64> = [60, 90, 120, 150].into();
+    assert_eq!(song(&p), want);
+    let look = |p: &Project, id: Id, at: i64| {
+        let c = p.clip(id).unwrap();
+        p.value(c, Param::X, (at - c.start) as f64, &|_, _, _, _| None)
+    };
+    let before: Vec<f32> = (70..100).map(|f| look(&p, text, f)).collect();
+    assert!(before[20] > before[25] && before[25] > before[10]);
+
+    // the music goes in, two deep and at another rate, the title stays
+    let mut q = p.clone();
+    let id = compound(&mut q, &[music]);
+    assert_eq!((song(&q), p.changed_by_compound(&q, id).len()), (want.clone(), 0));
+    let deep = compound(&mut q, &[id]);
+    let (main, inner) = (q.open, line(&q, deep));
+    q.open_line(inner);
+    q.set_fps(Fps { num: 60, den: 1 });
+    q.open_line(main);
+    assert_eq!((song(&q), (70..100).map(|f| look(&q, text, f)).collect::<Vec<_>>()), (want.clone(), before));
+    // twice as fast they come twice as fast, muted not at all
+    q.set_speed(deep, 2.0);
+    assert_eq!(song(&q), [60, 75, 90, 105].into());
+    q.clip_mut(deep).unwrap().muted = true;
+    assert_eq!(song(&q), BTreeSet::new());
+
+    // who listened to this clip listens to the compound clip, and to everything once that is gone
+    let mut q = p.clone();
+    q.clip_mut(b).unwrap().drives = vec![Drive { by: Source::Beat { hear: Hear::Clip(music), every: 2, fall: 0.3 }, ..by_value(0) }];
+    let id = compound(&mut q, &[music]);
+    let hear = |p: &Project| if let Source::Beat { hear, .. } = p.clip(b).unwrap().drives[0].by { hear } else { panic!() };
+    assert_eq!((hear(&q), look(&q, b, 90) > 0.0), (Hear::Clip(id), true));
+    q.take_apart(&set(&[id]));
+    assert_eq!(hear(&q), Hear::Mix);
+
+    // the title alone can not hear it any more, and that is said. With the music it does
+    let mut q = p.clone();
+    let id = compound(&mut q, &[text]);
+    let said = p.changed_by_compound(&q, id);
+    assert!(said.len() == 1 && said[0].contains("stayed outside"), "{said:?}");
+    let mut q = p.clone();
+    let id = compound(&mut q, &[text, music]);
+    assert_eq!(p.changed_by_compound(&q, id).len(), 0);
+
+    // markers with a name are chapters, where that part is seen
+    for (t, name) in [(10, "Two"), (20, ""), (50, "Late")] {
+        p.clip_mut(c).unwrap().marks.push(Marker { t, name: name.into(), ..Default::default() });
+    }
+    let all = [(0, "Start"), (130, "Two"), (170, "Late")].map(|(t, n)| (t, n.to_string()));
+    assert_eq!(p.chapters(0, 180), all);
+    let id = compound(&mut p, &[b, c]);
+    assert_eq!(p.chapters(0, 180), all);
+    let deep = compound(&mut p, &[id]);
+    assert_eq!(p.chapters(0, 180), all);
+    p.trim_end(deep, 150, true);
+    assert_eq!(p.chapters(0, 180), all[..2]);
+    p.clip_mut(deep).unwrap().off = true;
+    assert_eq!(p.chapters(0, 180), []);
 }

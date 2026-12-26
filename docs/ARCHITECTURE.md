@@ -19,6 +19,7 @@ src/
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
     timeline  several timelines in one project, compound clips: which one is open, what lies in what
+    inner    what in a compound clip still counts outside: beats, named markers, voices that others are lowered under
     words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
@@ -26,6 +27,7 @@ src/
     room     holes in speech, and laying noise into them
     shape    arrows, boxes, drawings: what is seen of a line at a moment, and the list of ready ones. The outline is a mask
     emoji    the list of all emoji, from assets/emoji.txt
+    space    what a clip has in 3D, cameras and lights as tables of values, and the ready scenes and camera moves
     put      a marked part of a file onto the timeline, three-point editing
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache
@@ -42,6 +44,8 @@ src/
     renderer draws layers, transitions (transitions/, one shader each)    grab  reads the picture back
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
     shape    shapes and drawings to pixels, on the processor
+    space    where layers stand and how a camera sees them, their order and where they cut each other. Only math
+    renderer/deep  light, shadows, focus and cuts: what a layer in space needs besides a place
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
   audio/     pcm (decoded sound), bank (all of them), player, scrub (heard while the playhead is moved), meter (levels for the ui), loudness (LUFS)
     mix      Mixer: tracks, groups and sends into the sound of player and export
@@ -101,6 +105,8 @@ One entry in `model/effects/<group>.rs` and one shader in `render/effects/<key>.
 4. Another track that cuts it (`Clip::matte`), on a canvas of its own.
 5. In a transition both clips are drawn like that, each cut by its own track, and a shader makes one picture of the two (`Chain::turn`).
 6. The blend mode, against everything that was drawn below. An adjustment layer (`Kind::Adjust`) does its work here: its effects get the canvas as it is so far. It never is a side of a transition, it only fades in or out.
+
+Layers that stand in space (`Clip::space`) are sorted between 5 and 6, each group for itself (`Renderer::in_space`). One that is cut, lit or out of focus becomes a `Deep`, which gets a picture of its own when its turn has come. Everything that is done to it there only depends on the pixel and the plane the layer lies on.
 
 So a blur softens what was cropped, a shadow follows the mask, and scaling a clip scales its effects with it. Lengths are parts of the canvas height at 100 % scale. A clip without effects skips step 2 and is drawn straight onto the canvas.
 
