@@ -127,6 +127,7 @@ pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> [[f32;
 pub fn placed(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> Uniform {
     let t = (frame - c.start) as f64;
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
+    let c = &*p.live(c, t);
     place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32))
 }
 

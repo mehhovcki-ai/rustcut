@@ -48,6 +48,9 @@ pub struct Clip {
     /// what keys do when the clip gets longer or shorter
     #[serde(default)]
     pub timing: Timing,
+    /// turns to where it is going, its rotation counts on top
+    #[serde(default)]
+    pub orient: bool,
     /// at another speed the pitch goes along, like on a tape, instead of staying
     #[serde(default)]
     pub tape: bool,
@@ -131,6 +134,7 @@ impl Clip {
             group: None,
             params: BTreeMap::new(),
             timing: Timing::Picture,
+            orient: false,
             tape: false,
             ramp: None,
             between: Between::Repeat,

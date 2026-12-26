@@ -688,6 +688,52 @@ fn one_clip_after_the_other() {
 }
 
 #[test]
+fn turning_along_the_path() {
+    let p = Project::default();
+    let canvas = (p.w as f32, p.h as f32);
+    let clip = |x: &[(i64, f32)], y: &[(i64, f32)]| {
+        let mut c = Clip { orient: true, ..Clip::new(1, Kind::Text(TextStyle::default()), 0, 100) };
+        let keys = |v: &[(i64, f32)]| v.iter().map(|k| Key { t: k.0, v: k.1, ease: Ease::Linear }).collect();
+        (c.anim(Param::X).keys, c.anim(Param::Y).keys) = (keys(x), keys(y));
+        c
+    };
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.2, "{a} instead of {b}");
+    let at = |c: &Clip, t: f64| c.heading(canvas, t).unwrap();
+    // right, then down, then a long rest, then back to the left
+    let c = clip(&[(10, 0.0), (20, 0.5), (30, 0.5), (80, 0.5), (90, 0.0)], &[(20, 0.0), (30, 0.4)]);
+    near(at(&c, 15.0), 0.0);
+    near(at(&c, 25.0), 90.0);
+    near(at(&c, 0.0), 0.0); // where it will go
+    near(at(&c, 55.0), 90.0); // where it last went, all the way to the end of the rest
+    near(at(&c, 79.0), 90.0);
+    near(at(&c, 85.0).abs(), 180.0);
+    near(at(&c, 99.0).abs(), 180.0);
+    // the angle one sees, the canvas is wider than high
+    let c = clip(&[(0, 0.0), (50, 0.5)], &[(0, 0.0), (50, 0.5)]);
+    near(at(&c, 25.0), (1080f32 / 1920.0).atan().to_degrees());
+    // its own rotation counts on top, and nothing else changes
+    let mut c = clip(&[], &[(0, 0.0), (50, 0.5)]);
+    c.anim(Param::Rotation).v = 10.0;
+    near(p.live(&c, 20.0).get(Param::Rotation, 20.0), 100.0);
+    assert_eq!(p.live(&c, 20.0).get(Param::Y, 20.0), c.get(Param::Y, 20.0));
+    c.orient = false;
+    assert!(matches!(p.live(&c, 20.0), std::borrow::Cow::Borrowed(_)));
+    // a very soft stop still knows where it came from
+    let mut c = clip(&[(0, 0.0), (90, 0.5)], &[]);
+    c.anim(Param::X).keys[0].ease = Ease::Curve(Curve::Quint, Dir::Out);
+    near(at(&c, 90.0), 0.0);
+    // around a circle there is no jump
+    let round = |f: fn(f32) -> f32| (0..=100).map(|t| (t, 0.2 * f(t as f32 / 100.0 * 6.2832))).collect::<Vec<_>>();
+    let c = clip(&round(f32::cos), &round(f32::sin));
+    for t in 1..98 {
+        let d = (at(&c, t as f64 + 1.0) - at(&c, t as f64)).rem_euclid(360.0);
+        assert!(d < 12.0, "turns by {d} at {t}");
+    }
+    // one that never moves stays upright
+    near(at(&clip(&[], &[]), 5.0), 0.0);
+}
+
+#[test]
 fn several_animations_at_once() {
     let fps = Fps { num: 30, den: 1 };
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);

@@ -179,6 +179,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                         }
                     }
                     2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
+                    8 if d.yes() => c.orient = !c.orient,
                     8 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => {

@@ -298,7 +298,8 @@ impl Renderer {
                 let t = (frame - c.start) as f64;
                 let tail = track.tail(i);
                 // ponytail: a text whose size or colour moves is painted anew for every frame, on the processor
-                let style = c.style(t);
+                let now = p.live(c, t);
+                let style = now.style(t);
                 let mut between = None;
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
@@ -346,6 +347,7 @@ impl Renderer {
                 let texels = [pic.w as f32, pic.h as f32, 1.0, 0.0];
                 // where it is at a moment, for motion blur also between two frames
                 let whole = |t: f64| {
+                    let c = &*p.live(c, t);
                     let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, canvas_px);
                     u.more[0] *= if leaving && t >= c.len as f64 { 1.0 } else { c.fade(t + 0.5) };
                     u.more[1] = kind;
@@ -425,8 +427,8 @@ impl Renderer {
                     layers.extend(boxes.into_iter().map(|u| Layer { clip: c.id, u, blend: c.blend, from }));
                 };
 
-                let effects = c.effects_at(t);
-                let masks = c.masks_at(t);
+                let effects = now.effects_at(t);
+                let masks = now.masks_at(t);
                 // letters that mix with the picture below have to become one picture first, they overlap
                 if effects.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
                     show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));

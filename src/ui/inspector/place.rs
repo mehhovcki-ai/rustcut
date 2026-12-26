@@ -219,6 +219,7 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
     let t = (v.head - c.start) as f64;
     let natural = ed.renderer.natural(&p, c);
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
+    let c = &*p.live(c, t);
     let u: Uniform = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
     // the selected one can be seen also where it is transparent, or there would be nothing to hold
     let least = if ed.sel.contains(&c.id) { 0.4 } else { 0.0 };
@@ -303,7 +304,8 @@ fn grid(ui: &Ui, rect: Rect, canvas: Vec2, c: &Clip, t: i64, natural: Vec2) -> O
 
 pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let flipped = sel.clips().any(|c| c.flip_h || c.flip_v);
-    if group(ui, "Turn and flip", flipped || changed(sel, &[Param::Rotation])) {
+    let along = sel.clips().any(|c| c.orient);
+    if group(ui, "Turn and flip", flipped || along || changed(sel, &[Param::Rotation])) {
         sel.change(ed, |c| {
             for (on, over) in [(c.flip_h, false), (c.flip_v, true)] {
                 if on {
@@ -311,6 +313,7 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 }
             }
             c.params.remove(&Param::Rotation);
+            c.orient = false;
         });
     }
     let all = line(ui, theme::ROW);
@@ -353,6 +356,15 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     let side = if rest.width() >= 60.0 { 60.0 } else { 18.0 };
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::Rotation]);
+    // only of use to something that moves
+    let moves = |c: &Clip| [Param::X, Param::Y].iter().any(|p| c.anim_at(*p).is_some_and(|a| a.keys.len() > 1));
+    if along || sel.clips().any(moves) {
+        let mut on = along;
+        let hint = "It looks where it is going, like a car or an arrow. The angle above counts on top";
+        if ui.checkbox(&mut on, "Turn along its path").on_hover_text(hint).changed() {
+            sel.change(ed, |c| c.orient = on);
+        }
+    }
 }
 
 /// a wheel with a mark on it that follows the mouse around, with Shift in steps of 15 degrees

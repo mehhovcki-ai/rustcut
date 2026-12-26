@@ -35,6 +35,7 @@ impl Clip {
         from.fit_keys(old);
         self.timing = if timing == Timing::Picture { timing } else { from.timing };
 
+        self.orient |= from.orient;
         let calm = self.calm();
         let here = FROM_HERE.map(|p| self.get(p, calm));
         for (p, a) in from.params.iter().filter(|(p, a)| Param::PICTURE.contains(p) && keyed(a)) {
@@ -62,7 +63,7 @@ impl Project {
     /// The animation of a clip by itself. None when it has none.
     pub fn moves_of(&self, id: Id) -> Option<Project> {
         let c = self.clip(id).filter(|c| c.animated())?;
-        let mut new = Clip { timing: c.timing, ..Clip::new(1, Kind::Text(TextStyle::default()), 0, c.len) };
+        let mut new = Clip { timing: c.timing, orient: c.orient, ..Clip::new(1, Kind::Text(TextStyle::default()), 0, c.len) };
         (new.anim_in, new.anim_out, new.anim_loop) = (c.anim_in.clone(), c.anim_out.clone(), c.anim_loop.clone());
         // a place without keys tells how far the keys next to it go, so it comes along too
         new.params = c.params.iter().filter(|(p, _)| Param::PICTURE.contains(p)).map(|(p, a)| (*p, a.clone())).collect();
