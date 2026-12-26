@@ -56,6 +56,40 @@ pub struct Media {
     pub credit: Option<Credit>,
 }
 
+impl Media {
+    /// The file was found again, maybe as another version. Takes what the file says from `new`, and keeps what somebody did to it.
+    pub fn found_as(self, new: Media) -> Media {
+        let Media { path, name, dur, w, h, fps, video, audio, still, loops, alpha, hdr, matrix, vcodec, sounds, .. } = new;
+        let Media { id, globe, parts, traces, beats, line, born, credit, .. } = self;
+        // no `..` here, so a new field has to be put on one of the two sides
+        Media {
+            id,
+            path,
+            name,
+            dur,
+            w,
+            h,
+            fps,
+            video,
+            audio,
+            still,
+            loops,
+            alpha,
+            globe,
+            hdr,
+            matrix,
+            vcodec,
+            sounds,
+            parts,
+            traces,
+            beats,
+            line,
+            born,
+            credit,
+        }
+    }
+}
+
 fn no(on: &bool) -> bool {
     !on
 }

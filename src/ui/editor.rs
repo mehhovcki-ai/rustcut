@@ -1079,8 +1079,7 @@ impl Editor {
                 let folder = new.path.parent().unwrap_or(Path::new("")).to_path_buf();
                 let p = self.edit();
                 if let Some(m) = p.media.iter_mut().find(|m| m.id == id) {
-                    let (parts, beats, credit) = (std::mem::take(&mut m.parts), std::mem::take(&mut m.beats), m.credit.take());
-                    *m = Media { id, parts, beats, credit, ..new };
+                    *m = std::mem::take(m).found_as(new);
                 }
                 let n = p.relink(&folder);
                 if n > 0 {
@@ -1174,10 +1173,45 @@ fn folders_give_the_files_in_them() {
 fn a_file_that_is_found_keeps_what_was_done_to_it() {
     use crate::render::{Gpu, Renderer};
     let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
-    let old = Media { id: 1, dur: 9.0, beats: Beats { at: vec![1.0, 2.0], bar: 4, first: 0 }, ..Default::default() };
-    ed.edit().media.push(old.clone());
-    ed.receive(Msg::Found(1, Ok(Media { path: "there.wav".into(), beats: Beats::default(), ..old.clone() })));
-    assert_eq!((&ed.p.media[0].path, &ed.p.media[0].beats), (&PathBuf::from("there.wav"), &old.beats));
+    let at = [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]];
+    let trail = Trail { fps: Fps { num: 30, den: 1 }, first: 0, spots: vec![Sight { at, sure: 1.0 }; 90] };
+    let face = Trace { id: 5, name: "Face".into(), flat: false, smooth: 0.0, hand: Default::default(), trail: trail.into() };
+    let old = Media {
+        id: 1,
+        path: "gone.mp4".into(),
+        video: true,
+        w: 1920,
+        h: 1080,
+        fps: 30.0,
+        dur: 9.0,
+        globe: true,
+        parts: vec![Part { name: "good".into(), from: 1.0, to: 2.0 }],
+        traces: vec![face],
+        beats: Beats { at: vec![1.0, 2.0], bar: 4, first: 0 },
+        ..Default::default()
+    };
+    ed.replace_project(Project { media: vec![old.clone()], next_id: 10, ..Default::default() }, None);
+    let mut c = Clip::new(9, Kind::Media(1), 0, 60);
+    c.add_effect(EffectKind::find("hide").unwrap());
+    let stick = Stick { to: 5, place: true, size: true, turn: true, rest: at };
+    c.effects[0].stick = Some(stick);
+    ed.edit().tracks[0].clips.push(c);
+    ed.settle();
+
+    let new = Media {
+        path: "there.mp4".into(),
+        dur: 8.0,
+        globe: false,
+        id: 0,
+        parts: vec![],
+        traces: vec![],
+        beats: Beats::default(),
+        ..old.clone()
+    };
+    ed.receive(Msg::Found(1, Ok(new.clone())));
+    ed.settle();
+    assert_eq!(ed.p.media[0], Media { path: new.path, dur: 8.0, ..old });
+    assert_eq!(ed.p.tracks[0].clips[0].effects[0].stick, Some(stick), "the blur stays on the face");
 }
 
 /// A big folder is still being looked at, or a file that takes the place of another one, and somebody opens the next project.
