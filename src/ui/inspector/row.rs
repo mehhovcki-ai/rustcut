@@ -427,7 +427,7 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     let roomy = rect.width() >= KEYS;
     let w = if roomy { rect.width() / 4.0 } else { rect.width() };
     let cell = |i: f32| Rect::from_min_size(rect.min + vec2(i * w, 0.0), vec2(w, rect.height()));
-    let area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(slots[0]));
+    let area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt((slots[0], slots.len())));
     let open = area.scope_id().with("easing");
     let mut easing = area.data(|d| d.get_temp(open).unwrap_or(false));
 

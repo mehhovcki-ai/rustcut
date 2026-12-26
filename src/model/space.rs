@@ -208,7 +208,7 @@ pub static SPACE_PRESETS: [SpacePreset; 15] = {
         camera("Closer", "Slowly towards it", "camera dolly push in", &[S("distance", 1.5, 0.9), C(Param::TurnX, 6.0, 0.0)]),
         SpacePreset {
             name: "Fly through",
-            hint: "Straight on past everything, up to the last one. A single one is flown through",
+            hint: "Straight on past everything, up to the last one. A single title is flown through",
             search: "camera tunnel forward",
             thing: Thing::Camera(&THROUGH, Ease::Linear, None),
         },
@@ -231,7 +231,7 @@ pub static SPACE_PRESETS: [SpacePreset; 15] = {
         light("Soft light", "A large light with soft shadows", "light_soft"),
         SpacePreset {
             name: "Floor",
-            hint: "To stand on, and for shadows to fall on",
+            hint: "To stand on, with light so that shadows fall on it",
             search: "ground plane shadow stage",
             thing: Thing::Floor,
         },
@@ -245,6 +245,14 @@ impl SpacePreset {
     }
     pub fn is_camera(&self) -> bool {
         matches!(self.thing, Thing::Camera(..))
+    }
+    /// it is about something that moves or stands there, and without that nobody would see what it does
+    pub fn wants_a_thing(&self) -> bool {
+        match &self.thing {
+            Thing::Room | Thing::Floor | Thing::Turning => true,
+            Thing::Camera(ways, _, held) => !ways.is_empty() || held.is_some(),
+            _ => false,
+        }
     }
     /// Let this camera move like that, from the start of its clip to the end.
     pub fn film(&self, c: &mut Clip) {
@@ -272,7 +280,21 @@ impl SpacePreset {
     }
 }
 
+const FLOOR: &str = "Floor";
+
 impl Clip {
+    /// what a card brings when there is nothing it could be for
+    pub fn title(p: &Project) -> Clip {
+        // on an upright canvas there is less room beside each other
+        let size = (p.w as f32 / p.h as f32 * 150.0).min(230.0);
+        let style = TextStyle { text: "Your title".into(), size, ..Default::default() };
+        let mut c = Clip::new(0, Kind::Text(style), 0, (p.fps.f64() * 5.0).round() as i64);
+        c.stand(true);
+        c
+    }
+    pub fn is_floor(&self) -> bool {
+        self.space.is_some() && self.name == FLOOR
+    }
     /// a floor at `low`, 0 is the middle of the canvas and 0.5 its lower edge
     fn floor(low: f32, wide: f32, shadows: bool, fps: Fps) -> Clip {
         let mut c = MATERIAL_PRESETS.iter().find(|m| m.kind == "mat_solid").expect("it is in the table").clip(fps, 0);
@@ -280,7 +302,7 @@ impl Clip {
         for (s, v) in colour.into_iter().zip([0.36, 0.38, 0.43, 1.0]) {
             c.anim_mut(s).expect("a colour has four parts").v = v;
         }
-        c.name = "Floor".into();
+        c.name = FLOOR.into();
         c.space = Some(Standing { throws: false, takes: if shadows { Takes::Shadows } else { Takes::Light }, ..Default::default() });
         (c.anim(Param::TurnX).v, c.anim(Param::Y).v, c.anim(Param::Scale).v) = (90.0, low, 5.0);
         // it ends in the dark and not with an edge
@@ -295,6 +317,27 @@ impl Clip {
 }
 
 impl Project {
+    /// The clips a card is for. A title is something with a shape of its own: a video that fills the canvas stays behind it,
+    /// also when that is what was chosen.
+    pub fn space_for(&self, what: &SpacePreset, chosen: &BTreeSet<Id>, head: i64) -> BTreeSet<Id> {
+        let mut ids = self.for_space(chosen, head);
+        if matches!(what.thing, Thing::Room | Thing::Floor) {
+            ids.retain(|id| self.shaped(*id));
+        }
+        ids
+    }
+    fn shaped(&self, id: Id) -> bool {
+        let of = |c: &Clip| {
+            let small = c.get(Param::Scale, 0.0) < 0.9 || !c.masks.is_empty();
+            small || matches!(c.kind, Kind::Text(_) | Kind::Shape(_)) || self.media_of(c).is_some_and(|m| m.alpha)
+        };
+        self.clip(id).is_some_and(of)
+    }
+    /// the floor that is there together with a clip
+    pub fn floor_of(&self, c: &Clip) -> Option<&Clip> {
+        self.tracks.iter().flat_map(|t| &t.clips).find(|f| f.is_floor() && f.start < c.end() && c.start < f.end())
+    }
+
     /// The clips something in space is for: the chosen ones, else those at the playhead that stand there already, else what lies over
     /// the main track, else that one.
     pub fn for_space(&self, chosen: &BTreeSet<Id>, head: i64) -> BTreeSet<Id> {
@@ -304,7 +347,8 @@ impl Project {
         if !picked.is_empty() {
             return picked;
         }
-        let here: Vec<(bool, &Clip)> = tracks().filter_map(|t| t.at(head).map(|i| (t.under, &t.clips[i]))).filter(|c| fits(&c.1)).collect();
+        let here: Vec<(bool, &Clip)> =
+            tracks().filter_map(|t| t.at(head).map(|i| (t.under, &t.clips[i]))).filter(|c| fits(&c.1) && !c.1.is_floor()).collect();
         let main = self.of_kind(TrackKind::Video).first().copied();
         let on_main = |c: &Clip| self.find(c.id).map(|f| f.0) == main;
         let of =
@@ -335,19 +379,26 @@ impl Project {
         let find = |name: &str| SPACE_PRESETS.iter().find(|p| p.name == name).expect("it is in the table");
         match &what.thing {
             Thing::Camera(ways, ..) => {
-                let id = self.film(what, span, head);
+                // over a long video nobody would see it move, so it makes its way where one looks
+                let long = !ways.is_empty() && to - from > 4 * five;
+                let at = if (from..to).contains(&head) { head } else { from };
+                let id = self.film(what, if long { (at, (at + five).min(to)) } else { span }, head);
                 let last = ids.iter().filter_map(|id| self.clip(*id)).map(|c| c.get(Param::Z, 0.0)).fold(0.0, f32::max);
-                if ways.iter().any(|w| matches!(w, Way::Clip(Param::Z, ..))) && last > 0.3 {
+                // through a single title, but behind a single video everything would be black
+                let on = last > 0.3 || !ids.iter().all(|id| self.shaped(*id));
+                if on && ways.iter().any(|w| matches!(w, Way::Clip(Param::Z, ..))) {
                     self.clip_mut(id)?.anim(Param::Z).keys.last_mut()?.v = last;
                 }
                 Some(id)
             }
             Thing::Light(kind) => Some(self.stage(kind, span)),
-            Thing::Floor => Some(self.over(Clip::floor(low, wide, filmed, self.fps), span)),
-            Thing::Room => {
-                if !self.tracks.iter().any(|t| t.clips.iter().any(|c| c.name == "Floor" && c.start < to && from < c.end())) {
-                    self.over(Clip::floor(low, wide, filmed, self.fps), span);
-                }
+            Thing::Floor | Thing::Room => {
+                let there = self.floor_of(&Clip::new(0, Kind::Controller, from, to - from)).map(|c| c.id);
+                let floor = match there.filter(|_| matches!(what.thing, Thing::Room)) {
+                    Some(id) => id,
+                    None => self.over(Clip::floor(low, wide, filmed, self.fps), span),
+                };
+                // without light it would only be grey, and on filmed ground not be seen at all
                 if self.lights_at(head).next().is_none() {
                     // one from behind for the shadow, and a soft one for the side one looks at
                     for (kind, at, values) in [
@@ -363,7 +414,15 @@ impl Project {
                         }
                     }
                 }
-                Some(self.film(find("Go past"), span, head))
+                if matches!(what.thing, Thing::Room) {
+                    return Some(self.film(find("Go past"), span, head));
+                }
+                if self.camera_at(head).is_none() {
+                    // straight on one looks along a floor and not at it
+                    let id = self.film(find("Camera"), span, head);
+                    self.clip_mut(id)?.anim(Param::TurnX).v = 14.0;
+                }
+                Some(floor)
             }
             Thing::Turning => {
                 let round = (self.fps.f64() * 5.0).round() as i64;
@@ -478,6 +537,48 @@ mod tests {
     }
 
     #[test]
+    fn a_title_brings_itself_and_leaves_the_video_alone() {
+        let mut p = photos();
+        let by = |name: &str| SPACE_PRESETS.iter().find(|w| w.name == name).unwrap();
+        let (room, video) = (by("Title in a room"), p.tracks[0].clips[0].id);
+        let text = p.tracks[2].clips[0].id;
+        // over a video, chosen or not, there is nothing that could be a title. Where there is a text it is that
+        assert!(p.space_for(room, &BTreeSet::new(), 10).is_empty());
+        assert!(p.space_for(room, &[video].into(), 40).is_empty());
+        assert_eq!(p.space_for(room, &BTreeSet::new(), 40), [text].into());
+        assert_eq!(p.space_for(room, &[video, text].into(), 0), [text].into());
+        assert_eq!(p.space_for(by("Around"), &[video].into(), 40), [video].into());
+        let id = p.id();
+        let was = p.tracks[0].clone();
+        p.place_above(Clip { id, start: 0, ..Clip::title(&p) });
+        p.put_in_space(room, &[id].into(), 0, 0.1).unwrap();
+        assert_eq!(p.tracks[0], was);
+        let floor = p.floor_of(p.clip(id).unwrap()).unwrap();
+        assert_eq!(floor.space.unwrap().takes, Takes::Shadows, "it falls on the video");
+        assert_eq!((floor.start, floor.len), (0, 150));
+        // whatever comes next is for the title and not for its floor
+        assert_eq!(p.space_for(by("Turning"), &BTreeSet::new(), 0), [id].into());
+        // on an upright canvas it is not wider than that
+        let tall = Project { w: 1080, h: 1920, ..Default::default() };
+        let Kind::Text(s) = Clip::title(&tall).kind else { unreachable!() };
+        assert!((80.0..90.0).contains(&s.size));
+    }
+
+    #[test]
+    fn a_move_over_a_long_video_is_seen_where_one_looks() {
+        let by = |name: &str| SPACE_PRESETS.iter().find(|w| w.name == name).unwrap();
+        for (name, head, want) in [("Around", 4000, (4000, 4150)), ("Around", 8950, (8950, 9000)), ("Handheld", 4000, (0, 9000))] {
+            let mut p = photos();
+            p.tracks[0].clips.truncate(1);
+            p.tracks[0].clips[0].len = 9000;
+            let ids = [p.tracks[0].clips[0].id].into();
+            let id = p.put_in_space(by(name), &ids, head, 0.0).unwrap();
+            let c = p.clip(id).unwrap();
+            assert_eq!((c.start, c.end()), want, "{name}");
+        }
+    }
+
+    #[test]
     fn photos_stand_one_behind_the_other() {
         let mut p = photos();
         let ids: BTreeSet<Id> = p.tracks[0].clips.iter().map(|c| c.id).collect();
@@ -497,10 +598,10 @@ mod tests {
     #[test]
     fn flying_through_ends_at_the_last_one() {
         let what = SPACE_PRESETS.iter().find(|w| w.name == "Fly through").unwrap();
-        for (depth, end) in [(0.0, 3.2), (1.4, 1.4)] {
+        for (t, depth, end) in [(2, 0.0, 3.2), (2, 1.4, 1.4), (0, 0.0, 0.0), (0, 1.4, 1.4)] {
             let mut p = photos();
-            let ids: BTreeSet<Id> = [p.tracks[0].clips[0].id].into();
-            p.tracks[0].clips[0].anim(Param::Z).v = depth;
+            let ids: BTreeSet<Id> = [p.tracks[t].clips[0].id].into();
+            p.tracks[t].clips[0].anim(Param::Z).v = depth;
             let id = p.put_in_space(what, &ids, 0, 0.0).unwrap();
             assert_eq!(p.clip(id).unwrap().params[&Param::Z].keys.last().unwrap().v, end);
         }
