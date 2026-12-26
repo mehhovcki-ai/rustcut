@@ -1,4 +1,4 @@
-use crate::audio::Bank;
+use crate::audio::{Bank, By};
 use crate::checkup;
 use crate::export::{self, Format, Progress, Settings};
 use crate::media::HWACCEL;
@@ -21,7 +21,10 @@ render options:
   --bitrate KBIT                   instead of --quality
   --captions NAME                  these captions can be switched on and off, and are not in the picture
   --software-decode                do not decode on the graphics card
-gif, mp3, wav and png are picked by the file name";
+gif, mp3, wav, flac and png are picked by the file name
+
+sound in several files, together they are the mix:
+rustcut render project.rustcut NEW_FOLDER --stems tracks|groups [--codec wav|flac]";
 
 pub fn wants(args: &[String]) -> bool {
     matches!(args.first().map(|s| s.as_str()), Some("render" | "encoders" | "check" | "help" | "--help" | "-h"))
@@ -68,28 +71,34 @@ fn render(args: &[&str]) -> Result<(), String> {
     let mut p = Project::load(Path::new(project))?;
     // it may have been saved with another timeline open
     p.open_line(p.main_line());
+    let set = settings(&p, out, rest)?;
+    let gpu = Gpu::headless()?;
+    println!("graphics: {}", gpu.name);
+    let prog = Progress::default();
+    let start = std::time::Instant::now();
+    std::thread::scope(|s| {
+        s.spawn(|| export::run(&p, &set, gpu, &Bank::default(), &prog));
+        while prog.end.lock().unwrap().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+    let (n, t) = (prog.done.load(Ordering::Relaxed), start.elapsed().as_secs_f64());
+    let file = prog.end.lock().unwrap().take().unwrap()?;
+    prog.note.lock().unwrap().iter().for_each(|n| println!("{n}"));
+    println!("{} written: {n} frames in {t:.1} s, {:.0} fps, {}", file.display(), n as f64 / t, prog.encoder.lock().unwrap());
+    Ok(())
+}
+
+/// what the options say
+fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
     let path = PathBuf::from(out);
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     let format = match ext.as_str() {
         "mp4" | "mov" | "mkv" => Format::H264,
+        "" if rest.contains(&"--stems") => Format::Wav,
         _ => Format::ALL.iter().find(|f| f.2 == ext).ok_or(format!("can not write .{ext} files"))?.0,
     };
-    let mut set = Settings {
-        replace: true,
-        path,
-        format,
-        w: p.w,
-        h: p.h,
-        fps: p.fps,
-        encoder: String::new(),
-        quality: 70,
-        bitrate: None,
-        sound_bitrate: 256,
-        chapters: false,
-        captions: vec![],
-        stereo: false,
-        range: p.range,
-    };
+    let mut set = Settings { replace: true, range: p.range, ..Settings::new(p, path, format) };
     let mut it = rest.iter();
     while let Some(&k) = it.next() {
         if k == "--software-decode" {
@@ -99,6 +108,21 @@ fn render(args: &[&str]) -> Result<(), String> {
         let v = *it.next().ok_or(format!("{k} needs a value"))?;
         let bad = || format!("{k} does not take {v}");
         match k {
+            "--stems" if ext.is_empty() => {
+                set.stems = match v {
+                    "tracks" => Some(By::Track),
+                    "groups" => Some(By::Group),
+                    _ => return Err(bad()),
+                }
+            }
+            "--stems" => return Err(format!("--stems makes a folder of files, so {out} can not have an ending")),
+            "--codec" if ext.is_empty() => {
+                set.format = match v {
+                    "wav" => Format::Wav,
+                    "flac" => Format::Flac,
+                    _ => return Err(bad()),
+                }
+            }
             "--codec" if set.format.video() => {
                 set.format = match v {
                     "h264" => Format::H264,
@@ -134,19 +158,5 @@ fn render(args: &[&str]) -> Result<(), String> {
             _ => return Err(format!("unknown option {k}\n\n{HELP}")),
         }
     }
-    let gpu = Gpu::headless()?;
-    println!("graphics: {}", gpu.name);
-    let prog = Progress::default();
-    let start = std::time::Instant::now();
-    std::thread::scope(|s| {
-        s.spawn(|| export::run(&p, &set, gpu, &Bank::default(), &prog));
-        while prog.end.lock().unwrap().is_none() {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    });
-    let (n, t) = (prog.done.load(Ordering::Relaxed), start.elapsed().as_secs_f64());
-    let file = prog.end.lock().unwrap().take().unwrap()?;
-    prog.note.lock().unwrap().iter().for_each(|n| println!("{n}"));
-    println!("{} written: {n} frames in {t:.1} s, {:.0} fps, {}", file.display(), n as f64 / t, prog.encoder.lock().unwrap());
-    Ok(())
+    Ok(set)
 }

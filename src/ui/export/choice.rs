@@ -1,7 +1,8 @@
+use crate::audio::{By, stems};
 use crate::export::{Format, Settings};
 use crate::model::{Fps, Project};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Size {
@@ -32,6 +33,8 @@ pub struct Choice {
     pub chapters: bool,
     /// a video as MKV and not as MP4
     pub mkv: bool,
+    /// sound in several files
+    pub stems: Option<By>,
     /// only the marked range, never remembered: next time it would cut off a video by surprise
     #[serde(skip)]
     pub marked: bool,
@@ -52,6 +55,7 @@ impl Default for Choice {
             folder: PathBuf::new(),
             chapters: false, // notes for oneself do not belong into a video by surprise
             mkv: false,
+            stems: None,
             marked: false,
         }
     }
@@ -97,13 +101,24 @@ impl Choice {
         (w / 2 * 2, h / 2 * 2) // video formats only know even sizes
     }
 
+    /// the parts the sound can be written in, None when it is one file anyway
+    fn parts(&self, p: &Project) -> Option<By> {
+        self.stems.filter(|by| matches!(self.format, Format::Wav | Format::Flac) && stems(p, *by).len() > 1)
+    }
+
+    /// where it goes, `name` is what somebody typed
+    pub fn target(&self, p: &Project, folder: &Path, name: &str) -> PathBuf {
+        if self.parts(p).is_some() {
+            return folder.join(format!("{name} stems"));
+        }
+        let ext = self.ext();
+        folder.join(format!("{}.{ext}", name.strip_suffix(&format!(".{ext}")).unwrap_or(name)))
+    }
+
     pub fn settings(&self, p: &Project, head: i64, path: PathBuf) -> Settings {
         let (w, h) = self.size_of((p.w, p.h));
         let range = if self.format == Format::Png { Some((head, head + 1)) } else { p.range.filter(|_| self.marked) };
         Settings {
-            replace: false,
-            path,
-            format: self.format,
             w,
             h,
             fps: self.fps.unwrap_or(p.fps),
@@ -114,7 +129,8 @@ impl Choice {
             stereo: self.stereo,
             range,
             chapters: self.chapters,
-            captions: vec![],
+            stems: self.parts(p),
+            ..Settings::new(p, path, self.format)
         }
     }
 }

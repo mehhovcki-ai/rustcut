@@ -885,6 +885,29 @@ fn colour_in_numbers() {
     assert!(off <= 2, "{off}");
 }
 
+#[test]
+fn a_title_stays_as_sharp_with_an_effect() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    for (words, size) in ["Your title", "Hi", "Dunes"].into_iter().flat_map(|w| (40..320).step_by(17).map(move |s| (w, s))) {
+        let mut p = Project::default();
+        let style = TextStyle { text: words.into(), size: size as f32, ..Default::default() };
+        p.tracks[0].clips.push(Clip::new(1, Kind::Text(style), 0, 60));
+        let id = p.tracks[0].clips[0].add_effect(EffectKind::find("colour").unwrap());
+        let mut shot = |p: &Project| {
+            assert!(r.draw(p, 3, (640, 360), true));
+            r.grab(false).read(&gpu).unwrap()
+        };
+        let before = shot(&p);
+        let c = &mut p.tracks[0].clips[0];
+        let slot = c.effect(id).unwrap().slot("contrast", 0).unwrap();
+        // white stays white
+        c.anim_mut(slot).unwrap().v = 0.8;
+        let off = shot(&p).iter().zip(&before).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(off <= 2, "{words} at {size}: {off}");
+    }
+}
+
 /// Draws every look on every file: `SHEET="a.mp4 b.jpg" cargo test sheet_of_looks -- --ignored`, then shots/look-<file>-*.png.
 /// `ONLY=noir` draws one of them.
 #[test]

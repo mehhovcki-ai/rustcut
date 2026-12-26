@@ -196,22 +196,7 @@ fn snapshot(ed: &mut Editor) {
     let path = free.into_iter().find(|p| !p.exists()).unwrap();
     let (p, gpu) = (ed.p.clone(), ed.renderer.gpu.clone());
     ed.spawn(move || {
-        let set = export::Settings {
-            replace: false,
-            path,
-            format: export::Format::Png,
-            w: p.w,
-            h: p.h,
-            fps: p.fps,
-            encoder: String::new(),
-            quality: 100,
-            bitrate: None,
-            sound_bitrate: 256,
-            chapters: false,
-            captions: vec![],
-            stereo: false,
-            range: Some((frame, frame + 1)),
-        };
+        let set = export::Settings { range: Some((frame, frame + 1)), ..export::Settings::new(&p, path, export::Format::Png) };
         let prog = export::Progress::default();
         export::run(&p, &set, gpu, &Default::default(), &prog);
         let end = prog.end.lock().unwrap().take();

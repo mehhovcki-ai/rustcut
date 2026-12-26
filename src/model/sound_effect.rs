@@ -648,6 +648,11 @@ every! {
 }
 
 impl Fx {
+    /// Does it do the same to two sounds together as to each of them alone? What listens to how loud a sound is does not.
+    pub fn adds_up(&self) -> bool {
+        use Fx::*;
+        matches!(self, Eq(_) | Reverb(_) | Delay(_) | Width(_) | Chorus(_) | Flanger(_) | Phaser(_) | Tremolo(_))
+    }
     pub fn by_name(name: &str) -> Option<Fx> {
         Fx::all().into_iter().find(|f| f.name() == name)
     }
