@@ -75,6 +75,9 @@ pub struct Clip {
     /// how thick it is there and what it is made of, None for a sheet. See solid.rs
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<VisualEffect>,
+    /// what is seen of a 360° picture, None for an ordinary one. See globe.rs
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub globe: Option<VisualEffect>,
     /// turns to where it is going, its rotation counts on top
     #[serde(default)]
     pub orient: bool,
@@ -168,6 +171,7 @@ impl Clip {
             kin: 0,
             space: None,
             body: None,
+            globe: None,
             orient: false,
             tape: false,
             ramp: None,

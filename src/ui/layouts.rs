@@ -166,6 +166,9 @@ fn canvas(p: &Project) -> Vec2 {
 /// size at 100 %, None for what no layout is for
 fn natural(p: &Project, c: &Clip) -> Option<Vec2> {
     let m = p.media_of(c).filter(|m| m.video)?;
+    if c.is_globe() {
+        return Some(canvas(p));
+    }
     Some(fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32)).into())
 }
 

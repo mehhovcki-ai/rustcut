@@ -211,7 +211,7 @@ impl EffectKind {
         ["glow", "bloom", "shadow", "long_shadow", "rays", "blur", "reflection"].contains(&self.key)
     }
     pub fn find(key: &str) -> Option<&'static EffectKind> {
-        EffectKind::all().chain(&MATERIALS).chain(&SHAPES).chain(&STAGES).chain([&SOLID]).find(|k| k.key == key)
+        EffectKind::all().chain(&MATERIALS).chain(&SHAPES).chain(&STAGES).chain([&SOLID, &VIEW]).find(|k| k.key == key)
     }
     /// every word has to be somewhere in the name, the group or what else people call it
     pub fn found(&self, words: &str) -> bool {
@@ -293,7 +293,7 @@ impl VisualEffect {
             .kind()
             .into_iter()
             .flat_map(|k| k.values())
-            .filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE | BODY) || v.key != MIX.key);
+            .filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE | BODY | GLOBE) || v.key != MIX.key);
         values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
     }
     /// what it is at a moment, `get` knows the values

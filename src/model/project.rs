@@ -16,6 +16,9 @@ pub struct Project {
     /// motion blur of all clips that do not say otherwise, in degrees of a shutter
     #[serde(default)]
     pub shutter: f32,
+    /// the video shows everything around, 2:1, and players let people look where they like
+    #[serde(default, skip_serializing_if = "no")]
+    pub globe: bool,
     pub next_id: Id,
     pub range: Option<(i64, i64)>,
     pub markers: Vec<Marker>,
@@ -41,14 +44,17 @@ pub struct Project {
     pub luts: Vec<Arc<Cube>>,
 }
 
-/// The newest version a file can have: it has a LUT or a track for captions. An older rustcut would forget the table, and what
-/// the track is for.
+/// The newest version a file can have: it has a LUT, a track for captions or something 360° in it. An older rustcut would forget
+/// the table, what the track is for, and where one looks.
 pub const VERSION: u32 = 4;
 /// Something in it stands in space. Those with several timelines, or with other things an older rustcut can not read, are
 /// `LINES`, all others are 1 and open in every one.
 pub const SPACE: u32 = 3;
 pub const LINES: u32 = 2;
 
+pub(super) fn no(on: &bool) -> bool {
+    !on
+}
 fn none(id: &Id) -> bool {
     *id == 0
 }
@@ -63,6 +69,7 @@ impl Default for Project {
             magnetic: true,
             linked: true,
             shutter: 0.0,
+            globe: false,
             next_id: 1,
             range: None,
             markers: vec![],

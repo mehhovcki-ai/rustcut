@@ -516,7 +516,12 @@ const FAR: i64 = 1 << 40;
 
 pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32)) -> Spec {
     let (fw, fh) = fit(m.w as f32, m.h as f32, (canvas.0 as f32, canvas.1 as f32));
-    let s = (fw * detail(p, c) / m.w as f32).min(1.0);
+    let mut s = (fw * detail(p, c) / m.w as f32).min(1.0);
+    if c.is_globe() {
+        // a part of it fills the canvas. In halves, or every bit of zoom would need another decoder
+        let want = crate::render::renderer::wide_enough(c, (canvas.0 as f32, canvas.1 as f32)) * detail(p, c);
+        s = 2f32.powf((want / m.w as f32).log2().ceil()).clamp(0.0625, 1.0);
+    }
     let even = |x: f32| ((x / 2.0).round() as u32 * 2).max(2);
     let _ = fh;
     Spec {

@@ -212,7 +212,11 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             if set.format == Format::Hevc && !mkv {
                 c.args(["-tag:v", "hvc1"]); // apple players want this
             }
-            c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate as usize * channels.max(2) / 2), "-movflags", "+faststart"]);
+            c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate as usize * channels.max(2) / 2)]);
+            if !p.globe {
+                // what a 360° video says about itself is added to its end
+                c.args(["-movflags", "+faststart"]);
+            }
         }
         Format::Gif => {
             // The colours of whole pictures count, not only of what moves in them: something bright that stands still came out
@@ -333,6 +337,10 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if !status.success() {
         *prog.said.lock().unwrap() = if errors.is_empty() { "no message".into() } else { errors.clone() };
         return Err(explain(&errors));
+    }
+    if p.globe && set.format.video() && globe::mark(part).is_err() {
+        let why = "The video is finished, but players will not know that it is a 360° video. Export it as mp4 for that";
+        *prog.note.lock().unwrap() = Some(why.into());
     }
     Ok(())
 }

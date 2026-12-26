@@ -4,8 +4,10 @@ use crate::ui::widgets::{self, big, clock, dropdown, elide, fold, icons, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2};
 
-const CANVAS: [(&str, u32, u32); 5] =
-    [("16:9", 1920, 1080), ("9:16", 1080, 1920), ("1:1", 1080, 1080), ("4:5", 1080, 1350), ("21:9", 2560, 1080)];
+/// the last one shows everything around
+const CANVAS: [(&str, u32, u32); 6] =
+    [("16:9", 1920, 1080), ("9:16", 1080, 1920), ("1:1", 1080, 1080), ("4:5", 1080, 1350), ("21:9", 2560, 1080), (AROUND, 3840, 1920)];
+const AROUND: &str = "360°";
 
 /// Shown while nothing is selected.
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
@@ -14,7 +16,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let name = ed.p.media(ed.p.open).filter(|m| m.id != ed.p.main_line()).map_or("Project", |m| &m.name);
     elide(ui.painter(), rect.left_center(), rect.width(), name, theme::strong(theme::TITLE), theme::TEXT);
     let old = (ed.p.w, ed.p.h);
-    let mut new = shapes(ui, old).unwrap_or(old);
+    let mut new = old;
+    if let Some((size, globe)) = shapes(ui, old, ed.p.globe) {
+        ed.edit().go_around(globe, size);
+        new = size;
+    }
     ui.add_space(4.0);
     rate(ed, ui);
     speakers(ed, ui);
@@ -37,7 +43,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
 }
 
-fn shapes(ui: &mut Ui, now: (u32, u32)) -> Option<(u32, u32)> {
+fn shapes(ui: &mut Ui, now: (u32, u32), globe: bool) -> Option<((u32, u32), bool)> {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
     let w = (area.width() + 4.0) / CANVAS.len() as f32;
     let mut new = None;
@@ -45,15 +51,17 @@ fn shapes(ui: &mut Ui, now: (u32, u32)) -> Option<(u32, u32)> {
         let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - 4.0, area.height()));
         let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
         // any size of the same shape counts
-        let on = pw * now.1 == ph * now.0 || (pw, ph) == now;
+        let around = name == AROUND;
+        let on = around == globe && (globe || pw * now.1 == ph * now.0 || (pw, ph) == now);
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
         let color = under(ui.painter(), rect, &r, on, theme::BACK);
         let k = 28.0 / pw.max(ph) as f32;
         let shape = Rect::from_center_size(rect.center() - vec2(0.0, 9.0), vec2(pw as f32 * k, ph as f32 * k));
         ui.painter().rect_stroke(shape, 1.0, Stroke::new(1.0, color), StrokeKind::Middle);
         ui.painter().text(rect.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_CENTER, name, theme::SMALL, color);
-        if r.on_hover_text(format!("{pw} x {ph}")).clicked() {
-            new = Some((pw, ph));
+        let what = if around { ", players let people look around. YouTube knows it as such" } else { "" };
+        if r.on_hover_text(format!("{pw} x {ph}{what}")).clicked() {
+            new = Some(((pw, ph), around));
         }
     }
     new

@@ -325,6 +325,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         ("animation", (&a.anim_in, &a.anim_out, &a.anim_loop, a.timing) != (&b.anim_in, &b.anim_out, &b.anim_loop, b.timing)),
         ("3D look", a.space.is_some() && b.space.is_some() && a.space != b.space),
         ("thickness", a.body != b.body),
+        ("360° view", a.globe != b.globe),
         ("direction", (a.flip_h, a.flip_v) != (b.flip_h, b.flip_v)),
         ("blending", a.blend != b.blend),
         ("masks", a.masks != b.masks),
@@ -430,6 +431,7 @@ fn rest(a: &Project, b: &Project) -> Option<String> {
             _ => "Changed a marker",
         }
         .into(),
+        _ if a.globe != b.globe => if b.globe { "Made it a 360° video" } else { "Made it an ordinary video" }.into(),
         _ if (a.w, a.h) != (b.w, b.h) => format!("Size of the video {} x {}", b.w, b.h),
         _ if a.fps != b.fps => format!("Frame rate {}", (b.fps.f64() * 100.0).round() / 100.0),
         _ if a.range != b.range => if b.range.is_some() { "Marked a range" } else { "Cleared the range" }.into(),

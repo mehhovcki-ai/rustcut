@@ -1,3 +1,4 @@
+use crate::media::inside::around;
 use crate::media::*;
 use crate::model::*;
 use std::path::Path;
@@ -60,6 +61,7 @@ pub fn probe(path: &Path) -> Result<Media, String> {
             _ => "bt601",
         }
         .into();
+        m.globe = around(v);
         if m.dur == 0.0 {
             m.dur = num(&v["duration"]).unwrap_or(0.0);
         }

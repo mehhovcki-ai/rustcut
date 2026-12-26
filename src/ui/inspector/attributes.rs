@@ -58,14 +58,14 @@ impl Part {
     fn has(self, a: &Address) -> bool {
         match (self, a) {
             (Part::Place, Address::Clip(p)) => PLACE.contains(p),
-            (Part::Place, Address::Effect(of, ..)) => *of == BODY,
+            (Part::Place, Address::Effect(of, ..)) => [BODY, GLOBE].contains(of),
             (Part::Crop, Address::Clip(p)) => CROP.contains(p),
             (Part::Look, Address::Clip(p)) => *p == Param::Opacity,
             (Part::Text, Address::Clip(p)) => Param::TEXT.contains(p),
             (Part::Sound, Address::Clip(p)) => Param::SOUND.contains(p),
             (Part::Mask, Address::Mask((of, _), ..)) => *of == 0,
             (Part::Effects, Address::Mask((of, _), ..)) => *of != 0,
-            (Part::Effects, Address::Effect(of, ..)) => ![MATERIAL, STAGE, BODY].contains(of),
+            (Part::Effects, Address::Effect(of, ..)) => ![MATERIAL, STAGE, BODY, GLOBE].contains(of),
             _ => false,
         }
     }
@@ -102,6 +102,10 @@ impl Part {
                     params(c, &PLACE);
                     c.orient = from.orient;
                     (c.space, c.body) = (from.space, from.body.clone());
+                    // the view of a 360° clip means nothing to another one
+                    if c.is_globe() && from.is_globe() {
+                        c.globe = from.globe.clone();
+                    }
                     c.stand(from.space.is_some());
                     // what was cropped away stays away, so without the crop only the picture turns over
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);

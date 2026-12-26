@@ -7,6 +7,8 @@ mod chain;
 mod follow;
 #[cfg(test)]
 mod footage;
+#[cfg(test)]
+mod globe_tests;
 mod gpu;
 mod grab;
 #[cfg(test)]

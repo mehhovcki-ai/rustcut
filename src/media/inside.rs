@@ -47,6 +47,13 @@ pub(super) fn turned(v: &Value) -> Option<f64> {
     v["side_data_list"].as_array()?.iter().find_map(|d| number(&d["rotation"]))
 }
 
+/// It shows everything around the camera, in the usual way with the poles above and below. ffprobe reads both kinds of notes that
+/// say so, those of cameras and those of YouTube.
+pub(super) fn around(v: &Value) -> bool {
+    let of = |d: &Value| d["side_data_type"] == "Spherical Mapping" && d["projection"] == "equirectangular";
+    v["side_data_list"].as_array().is_some_and(|all| all.iter().any(of))
+}
+
 /// one picture in the clothes of a video
 pub(super) fn is_heif(j: &Value) -> bool {
     let brand = j["format"]["tags"]["major_brand"].as_str().unwrap_or("");

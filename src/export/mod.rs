@@ -3,6 +3,7 @@ mod encoders;
 mod errors;
 mod estimate;
 mod format;
+mod globe;
 mod run;
 mod settings;
 #[cfg(test)]

@@ -41,6 +41,9 @@ pub fn full() -> Project {
     a.marks.push(Marker { t: 3, len: 2, ..Default::default() });
     let mut b = clip(&mut p, media[1]);
     (b.start, b.len, b.trans, b.speed, b.reverse) = (60, 6, Some(Trans::new("to_blur", 12)), 1.0, true);
+    b.look_around(true);
+    let turn = b.effect(GLOBE).unwrap().slot("turn", 0).unwrap();
+    keys(b.anim_mut(turn).unwrap());
     let mut n = clip(&mut p, media[2]);
     (n.start, n.freeze) = (66, true);
     let main = p.of_kind(TrackKind::Video)[0];

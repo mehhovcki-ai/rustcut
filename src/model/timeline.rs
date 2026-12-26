@@ -27,6 +27,8 @@ pub struct Timeline {
     pub linked: bool,
     #[serde(default)]
     pub shutter: f32,
+    #[serde(default, skip_serializing_if = "super::project::no")]
+    pub globe: bool,
     #[serde(default)]
     pub range: Option<(i64, i64)>,
     #[serde(default)]
@@ -97,6 +99,7 @@ impl Project {
         swap(&mut self.magnetic, &mut t.magnetic);
         swap(&mut self.linked, &mut t.linked);
         swap(&mut self.shutter, &mut t.shutter);
+        swap(&mut self.globe, &mut t.globe);
         swap(&mut self.range, &mut t.range);
         swap(&mut self.markers, &mut t.markers);
         swap(&mut self.tracks, &mut t.tracks);
@@ -114,6 +117,7 @@ impl Project {
             magnetic: true,
             linked: true,
             shutter: 0.0,
+            globe: self.globe,
             range: None,
             markers: vec![],
             tracks: Project::default().tracks,

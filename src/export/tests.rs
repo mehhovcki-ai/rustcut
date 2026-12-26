@@ -699,3 +699,40 @@ fn a_room_comes_out_as_the_preview_shows_it() {
     drop(r); // its decoders have the file open
     clear(&d);
 }
+
+#[test]
+fn a_360_video_says_so() {
+    let d = dir("export_globe");
+    let film = clip(&d, "a.mp4", "1", true);
+    let mut p = Project { w: 640, h: 320, ..Default::default() };
+    put(&mut p, 0, &film, 0, 20, 0);
+    for (format, name) in [(Format::H264, "h264"), (Format::Hevc, "hevc"), (Format::Av1, "av1")] {
+        let own = |s: &mut Settings| (s.format, s.encoder) = (format, format.encoders().last().unwrap().to_string());
+        let plain = d.join(format!("{name}-plain.mp4"));
+        go(&p, &plain, own).unwrap();
+        assert!(!probe(&plain).unwrap().globe, "{name}: an ordinary one says nothing");
+        let around = Project { globe: true, ..p.clone() };
+        let out = d.join(format!("{name}.mp4"));
+        go(&around, &out, own).unwrap();
+        // ffprobe reads it with its own code, and it still plays with its sound
+        let m = probe(&out).unwrap();
+        assert!(m.globe && m.audio && (m.w, m.h) == (640, 320), "{name}: {m:?}");
+        let frames = |f: &Path| decode(f, &["-f", "rawvideo", "-pix_fmt", "gray"]).len() / (640 * 320);
+        assert_eq!((frames(&out), frames(&plain)), (20, 20), "{name}");
+        // the note of version 1 is there too
+        let bytes = std::fs::read(&out).unwrap();
+        let has = |what: &[u8]| bytes.windows(what.len()).filter(|w| *w == what).count();
+        assert_eq!((has(b"<GSpherical:ProjectionType>equirectangular"), has(b"sv3d"), has(b"st3d")), (1, 1, 1), "{name}");
+    }
+    // a small planet out of such a file is an ordinary video again
+    let mut q = Project { w: 320, h: 320, ..Default::default() };
+    let m = q.id();
+    q.media.push(Media { id: m, ..probe(&d.join("h264.mp4")).unwrap() });
+    let (_, c) = q.clip_from(m, 0).unwrap();
+    assert!(c.is_globe());
+    q.tracks[0].clips.push(c);
+    let out = d.join("planet.mp4");
+    go(&q, &out, |_| {}).unwrap();
+    assert!(!probe(&out).unwrap().globe);
+    clear(&d);
+}

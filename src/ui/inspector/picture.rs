@@ -15,6 +15,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
     // first, or nobody sees it after dropping one on a cut
     transition::show(ed, ui, &sel);
+    super::globe::show(ed, ui, &sel);
     place::show(ed, ui, &sel);
     place::turn(ed, ui, &sel);
     super::space::layer(ed, ui, &sel);

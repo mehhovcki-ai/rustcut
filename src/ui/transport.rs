@@ -118,13 +118,19 @@ fn view(ed: &mut Editor, ui: &mut Ui, room: Room) {
 fn shapes(ed: &mut Editor, ui: &mut Ui) {
     for (a, b) in SHAPES {
         let (w, h) = reshape(ed.p.w, ed.p.h, a, b);
-        if ui.selectable_label((w, h) == (ed.p.w, ed.p.h), format!("{a}:{b}   {w} x {h}")).clicked() {
-            if (w, h) != (ed.p.w, ed.p.h) {
-                let p = ed.edit();
-                (p.w, p.h) = (w, h);
+        if ui.selectable_label(!ed.p.globe && (w, h) == (ed.p.w, ed.p.h), format!("{a}:{b}   {w} x {h}")).clicked() {
+            if ed.p.globe || (w, h) != (ed.p.w, ed.p.h) {
+                ed.edit().go_around(false, (w, h));
             }
             ui.close();
         }
+    }
+    let hint = "Everything around, players let people look where they like";
+    if ui.selectable_label(ed.p.globe, "360°   3840 x 1920").on_hover_text(hint).clicked() {
+        if !ed.p.globe {
+            ed.edit().go_around(true, (3840, 1920));
+        }
+        ui.close();
     }
 }
 
@@ -202,6 +208,9 @@ fn reshape(w: u32, h: u32, a: u32, b: u32) -> (u32, u32) {
 }
 
 fn shape(p: &Project) -> String {
+    if p.globe {
+        return "360°".into();
+    }
     let (w, h) = (p.w as f32, p.h as f32);
     let known = SHAPES.iter().find(|(a, b)| ((w * *b as f32) / (h * *a as f32) - 1.0).abs() < 0.01);
     known.map_or(format!("{} x {}", p.w, p.h), |(a, b)| format!("{a}:{b}"))

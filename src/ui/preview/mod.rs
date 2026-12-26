@@ -1,4 +1,5 @@
 pub mod draw;
+pub mod globe;
 pub mod handles;
 pub mod mask;
 mod meter;
@@ -24,6 +25,8 @@ pub struct Overlay {
     pub tall: bool,
     /// the sound level at the right edge
     pub meter: bool,
+    /// a 360° timeline as somebody sees it who looks around in it, and not all of it at once
+    pub around: bool,
 }
 
 /// How the finished picture gets from our renderer into egui, and how the user looks at it.
@@ -39,6 +42,11 @@ pub struct Screen {
     drag: Option<Drag>,
     /// where a camera is while the mouse moves it
     film: Option<[f64; 5]>,
+    /// the same for a 360° clip
+    globe: Option<[f32; 2]>,
+    look: globe::Look,
+    /// how one looked at what `id` shows, None for the picture itself
+    looked: Option<globe::Look>,
     level: [meter::Level; 2],
     /// what the window was last told
     full: bool,
@@ -55,6 +63,9 @@ impl Screen {
             pan: Vec2::ZERO,
             drag: None,
             film: None,
+            globe: None,
+            look: globe::Look::default(),
+            looked: None,
             level: Default::default(),
             full: false,
         }
@@ -62,7 +73,9 @@ impl Screen {
 
     /// draw frame `head` and return the texture that shows it
     pub fn draw(&mut self, ed: &mut Editor, head: i64) -> egui::TextureId {
-        let h = ed.settings.preview_height.clamp(144, 4320).min(ed.p.h);
+        // of a 360° picture a quarter fills the player when one looks around in it
+        let more = 1 + (ed.p.globe && ed.overlay.around) as u32;
+        let h = (ed.settings.preview_height * more).clamp(144, 4320).min(ed.p.h);
         let size = ((ed.p.w * h / ed.p.h).max(2) / 2 * 2, h / 2 * 2);
         let trial = ed.trial.take();
         ed.tried = trial.is_some();
@@ -73,7 +86,9 @@ impl Screen {
         let same = |s: &(Arc<Project>, i64, (u32, u32), i64, bool)| {
             Arc::ptr_eq(&s.0, &now.0) && (s.1, s.2, s.3, s.4) == (now.1, now.2, now.3, now.4)
         };
-        if !self.shown.as_ref().is_some_and(same) {
+        let now_globe = now.0.globe;
+        let drawn = !self.shown.as_ref().is_some_and(same);
+        if drawn {
             ed.renderer.quick = quick;
             let ready = ed.renderer.draw(&now.0, head, size, false);
             self.shown = ready.then_some(now);
@@ -81,8 +96,14 @@ impl Screen {
                 ed.ctx.request_repaint_after(std::time::Duration::from_millis(8)); // a decoder is still busy
             }
         }
-        if self.id.is_none() || self.size != size {
-            let view = ed.renderer.target.create_view(&Default::default());
+        let look = (now_globe && ed.overlay.around).then_some(self.look);
+        let mut fresh = self.id.is_none() || self.size != size || look.is_some() != self.looked.is_some();
+        if let Some(l) = look.filter(|l| drawn || fresh || self.looked != Some(*l)) {
+            fresh |= ed.renderer.look_around(&l.now(), size);
+        }
+        self.looked = look;
+        if fresh {
+            let view = ed.renderer.shown(look.is_some()).create_view(&Default::default());
             let mut r = self.state.renderer.write();
             if let Some(old) = self.id.take() {
                 r.free_texture(&old);
@@ -146,8 +167,13 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     let picking = pipette::edit(ed, &r, view, ui);
     let drawing = !picking && draw::edit(ed, &r, view, ui);
     draw::whole(ed);
-    let filming = !picking && !drawing && space::film(ed, &mut screen.film, &r, view, ui);
-    if !picking && !drawing && !filming && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
+    let around = ed.p.globe && ed.overlay.around;
+    let filming = !picking
+        && !drawing
+        && (around && screen.look.moved(&r, view, ui)
+            || space::film(ed, &mut screen.film, &r, view, ui)
+            || globe::look(ed, &mut screen.globe, &r, view, ui));
+    if !picking && !drawing && !filming && !around && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
     }
     let head = shown(ed);
@@ -165,8 +191,10 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
         draw::paint(ed, &r, view, area, &painter);
         return;
     }
-    // handles are for the picture at the playhead
-    if (ed.skim.is_none() || ed.rate != 0.0) && !mask::paint(ed, view, area, ui, &painter) {
+    globe::hint(ed, area, &painter);
+    globe::switch(ed, ui, area);
+    // handles are for the picture at the playhead, and not where they would be for somebody who looks around
+    if !around && (ed.skim.is_none() || ed.rate != 0.0) && !mask::paint(ed, view, area, ui, &painter) {
         handles::paint(ed, &screen.drag, view, area, ui, &painter);
         space::hint(ed, area, &painter);
     }

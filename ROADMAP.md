@@ -197,7 +197,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **3D**
 - [ ] Layers in 3D space, with camera, lights, shadows and depth of field. *So far: all of it is built and was tried in the window with a software renderer: ready scenes, camera moves, handles, focus on a layer, three kinds of light, a floor. Nobody has used it on a real graphics card or on Windows.*
 - [ ] 3D text and imported 3D models. *So far: text, shapes, emoji, logos, photos and videos in 3D can be thick, with edges, six materials, 14 ready looks and keys on every value. Tried with a software renderer only. Models can not be imported.*
-- [ ] 360° video: view, reframe and export
+- [ ] 360° video: view, reframe and export. *So far: files are recognised or get a hint, a flat view, small planet and tunnel with keys on everything, looking around with the mouse, 360° timelines with flat titles in them, and exports that say what they are. Tried with made-up footage and a software renderer, no camera file and no upload yet.*
 
 ## 0.4: text and captions
 

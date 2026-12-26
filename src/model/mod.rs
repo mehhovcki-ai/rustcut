@@ -21,6 +21,7 @@ mod formula;
 pub mod fuzz;
 mod gaps;
 mod gesture;
+mod globe;
 #[cfg(test)]
 pub mod hostile;
 mod inner;
@@ -82,6 +83,7 @@ pub use file::*;
 pub use follow::*;
 pub use formula::*;
 pub use gesture::*;
+pub use globe::*;
 pub use keyframe::*;
 pub use looks::*;
 pub use lut::*;

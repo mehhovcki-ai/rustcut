@@ -305,7 +305,8 @@ impl Project {
         let len = if m.still { 5.0 } else { m.dur };
         let len = (len * self.fps.f64() + 0.01).floor() as i64;
         let kind = if m.video { TrackKind::Video } else { TrackKind::Audio };
-        Some((kind, Clip::new(self.id(), Kind::Media(media), start, len)))
+        let globe = self.globe_of(media);
+        Some((kind, Clip { globe, ..Clip::new(self.id(), Kind::Media(media), start, len) }))
     }
 
     /// closest snap target for any of `edges`: (how far to move, where the line goes)

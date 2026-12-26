@@ -13,8 +13,11 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 mod deep;
+mod globe;
 mod solid;
 use deep::{Deep, Stage, Stand};
+pub(super) use globe::wide_enough;
+use globe::{Panel, RAW};
 use solid::{Lathe, Skin, Solid, full_part};
 
 struct Picture {
@@ -48,12 +51,14 @@ enum From {
     Matte(usize),
     /// a layer in space with what light and focus do to it
     Deep(usize),
+    /// a flat one somewhere around in a 360° timeline
+    Panel(usize),
 }
 
 impl From {
     /// It is made when everything below it is drawn, as it needs that or other layers.
     fn is_late(self) -> bool {
-        matches!(self, From::Turn(_) | From::Below(_) | From::Matte(_) | From::Deep(_))
+        matches!(self, From::Turn(_) | From::Below(_) | From::Matte(_) | From::Deep(_) | From::Panel(_))
     }
 }
 
@@ -75,6 +80,7 @@ struct Ready<'a> {
     deeps: &'a [Deep],
     adjusts: &'a [Adjust],
     matted: &'a [Matted],
+    panels: &'a [Panel],
     turns: &'a [Turn],
     size: (u32, u32),
 }
@@ -344,6 +350,9 @@ pub struct Renderer {
     stage: Option<Stage>,
     /// the same for thick ones, with what is kept of them
     lathe: Option<Lathe>,
+    /// for 360° pictures, and what the player shows of one
+    globes: Option<[wgpu::RenderPipeline; 2]>,
+    seen_around: Option<wgpu::Texture>,
     /// both are being made on the side, with what else a scene in space needs
     building: Option<std::thread::JoinHandle<Building>>,
     /// hands over its work in small pieces, so that others get to draw between them
@@ -444,6 +453,8 @@ impl Renderer {
             chroma,
             stage: None,
             lathe: None,
+            globes: None,
+            seen_around: None,
             building: None,
             polite: false,
             skins: HashMap::new(),
@@ -665,6 +676,7 @@ impl Renderer {
         let mut adjusts: Vec<Adjust> = vec![];
         let mut stands: HashMap<Id, Stand> = HashMap::new();
         let mut deeps: Vec<Deep> = vec![];
+        let mut panels: Vec<Panel> = vec![];
         if self.passes.is_none() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.between != Between::Repeat) {
             let d = self.gpu.device.clone();
             let making = self.making.take().unwrap_or_else(|| std::thread::spawn(move || Passes::new(&d)));
@@ -732,6 +744,7 @@ impl Renderer {
                 let now = leads.live(p, c, t);
                 let style = now.style(t);
                 let mut between = None;
+                let globe = now.globe_at(t);
                 let mut effects = now.effects_at(t);
                 let line = p.media_of(c).is_some_and(|m| m.is_line());
                 // before the picture of now, so the decoder only has to go forwards
@@ -802,12 +815,23 @@ impl Renderer {
                             }
                         };
                         ready &= right;
-                        (f, fit(m.w as f32, m.h as f32, canvas_px))
+                        match (globe.as_ref(), f) {
+                            (Some(g), Some(f)) => {
+                                let kind = if between.is_some() { 3.0 } else { f.rgba as u8 as f32 };
+                                let wide = (f.w, f.h);
+                                self.seen.insert(key | RAW);
+                                self.source(key | RAW, f, between.take());
+                                let px = material::size(canvas_px, detail(p, c), limit);
+                                self.globe(key, g, (kind, wide), px);
+                                (self.pictures.get(&key).map(|p| p.frame.clone()), canvas_px)
+                            }
+                            (_, f) => (f, fit(m.w as f32, m.h as f32, canvas_px)),
+                        }
                     }
                 };
                 let Some(pic) = pic else { continue };
                 let kind = match () {
-                    _ if c.material().is_some() || line => 3.0 - pic.rgba as u8 as f32,
+                    _ if c.material().is_some() || line || globe.is_some() => 3.0 - pic.rgba as u8 as f32,
                     _ if c.kind == Kind::Adjust => 4.0,
                     _ if c.shape().is_some() => 2.0,
                     _ if pic.rgba => 1.0,
@@ -913,7 +937,12 @@ impl Renderer {
                         stacks.push(stack);
                     }
                 }
-                let (shutter, end) = (c.shutter.unwrap_or(p.shutter), (c.len + tail) as f64);
+                // In a 360° timeline what is flat stands somewhere around, or it would be bent. Backgrounds are all around by themselves
+                let whole_globe = globe.as_ref().is_some_and(|g| g.get("view") == WHOLE);
+                let posted = p.globe && !whole_globe && c.space.is_none() && c.material().is_none();
+                // ponytail: no motion blur there
+                let (shutter, end) = (if posted { 0.0 } else { c.shutter.unwrap_or(p.shutter) }, (c.len + tail) as f64);
+                let mid = whole(t).at(0.5, 0.5);
                 let mut show = |from: From, mut samples: Vec<Vec<Uniform>>| {
                     let (boxes, from) = if samples.len() == 1 {
                         (samples.remove(0), from)
@@ -923,6 +952,18 @@ impl Renderer {
                     };
                     let side = if showing.turn.is_some() { &mut sides[!leaving as usize] } else { &mut layers };
                     let space = c.space.map(|_| key);
+                    if posted {
+                        let flat = boxes.into_iter().map(|u| Layer { clip: key, u, blend: Blend::Normal, from, space: None }).collect();
+                        side.push(Layer {
+                            clip: key,
+                            u: Uniform::sheet(canvas_px),
+                            blend: c.blend,
+                            from: From::Panel(panels.len()),
+                            space: None,
+                        });
+                        panels.push(Panel::new(flat, mid, canvas_px));
+                        return;
+                    }
                     side.extend(boxes.into_iter().map(|u| Layer { clip: key, u, blend: c.blend, from, space }));
                 };
                 // for shadows, and what is in front of what
@@ -1105,7 +1146,7 @@ impl Renderer {
             layers = all;
         }
         let mut deeps = self.in_space(p, frame, size, &mut layers, &stands, &mut moving, deeps);
-        self.compose(&mut layers, (&stacks, &adjusts, &mut matted), &mut moving, &mut turns, &mut deeps, size);
+        self.compose(&mut layers, (&stacks, &adjusts, &mut matted, &mut panels), &mut moving, &mut turns, &mut deeps, size);
         self.full = layers.iter().any(|l| covers(l, &turns, canvas_px));
         ready
     }
@@ -1114,7 +1155,7 @@ impl Renderer {
     fn compose(
         &mut self,
         layers: &mut Vec<Layer>,
-        (stacks, adjusts, matted): (&[Stack], &[Adjust], &mut Vec<Matted>),
+        (stacks, adjusts, matted, panels): (&[Stack], &[Adjust], &mut Vec<Matted>, &mut [Panel]),
         moving: &mut [Moving],
         turns: &mut [Turn],
         deeps: &mut [Deep],
@@ -1142,6 +1183,7 @@ impl Renderer {
         let samples = moving.iter().flat_map(|m| m.samples.iter().flatten());
         let mut all: Vec<&Uniform> = layers.iter().map(|l| &l.u).chain(parts).chain(samples).collect();
         let groups = matted.iter_mut().map(|m| (&m.layers[..], &mut m.at[..]));
+        let groups = groups.chain(panels.iter_mut().map(|p| (&p.layers[..], &mut p.at[..])));
         let groups = groups.chain(turns.iter_mut().map(|t| (&t.sides[..], &mut t.at[..])));
         for (lists, at) in groups.chain(deeps.iter_mut().map(|d| (&d.lists[..], &mut d.at[..]))) {
             for (list, at) in lists.iter().zip(at) {
@@ -1188,7 +1230,7 @@ impl Renderer {
         }
         // One pass draws everything, up to a layer that has to see what is below it.
         let alone = |l: &Layer| l.blend != Blend::Normal || l.from.is_late();
-        let ready = Ready { uniforms: &uniforms, stacks: &made, blurred: &blurred, moving, deeps, adjusts, matted, turns, size };
+        let ready = Ready { uniforms: &uniforms, stacks: &made, blurred: &blurred, moving, deeps, adjusts, matted, panels, turns, size };
         let mut adjusted: Vec<Made> = vec![];
         let mut last: Option<Made> = None;
         while i < layers.len() || load != wgpu::LoadOp::Load {
@@ -1373,7 +1415,7 @@ impl Renderer {
     fn on_card(&mut self, layers: &mut Vec<Layer>, stacks: &[Stack], turns: &mut [Turn], pic: &Arc<Frame>) -> Frame {
         let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, pic.w, pic.h, wgpu::TextureFormat::Rgba8Unorm));
         let mine = std::mem::replace(&mut self.target, card);
-        self.compose(layers, (stacks, &[], &mut vec![]), &mut [], turns, &mut [], (pic.w, pic.h));
+        self.compose(layers, (stacks, &[], &mut vec![], &mut []), &mut [], turns, &mut [], (pic.w, pic.h));
         let gpu = self.gpu.clone();
         let data = self.grab(false).read(&gpu).unwrap_or_else(|_| pic.data.clone());
         self.card = Some(std::mem::replace(&mut self.target, mine));
@@ -1444,6 +1486,7 @@ impl Renderer {
         let out = match from {
             From::Below(n) => return Some(self.adjust(enc, &r.adjusts[n])),
             From::Deep(n) => self.deep_picture(enc, r, &r.deeps[n]),
+            From::Panel(n) => self.panel(enc, r, &r.panels[n]),
             From::Blur(n) if r.moving[n].alone => {
                 let u = r.moving[n].samples[0][0];
                 return Some(self.moving(enc, r.uniforms, &r.moving[n], r.stacks, (u.origin[2] as u32, u.origin[3] as u32)));
@@ -1642,7 +1685,7 @@ impl Renderer {
         }
         let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, w, h, wgpu::TextureFormat::Rgba8Unorm));
         let mine = std::mem::replace(&mut self.target, card);
-        self.compose(&mut layers, (&[], &[], &mut vec![]), &mut [], &mut [], &mut [], (w, h));
+        self.compose(&mut layers, (&[], &[], &mut vec![], &mut []), &mut [], &mut [], &mut [], (w, h));
         let gpu = self.gpu.clone();
         let data = self.grab(false).read(&gpu).unwrap_or_else(|_| vec![0; (w * h * 4) as usize]);
         self.card = Some(std::mem::replace(&mut self.target, mine));
@@ -1656,7 +1699,9 @@ impl Renderer {
             From::Clip => self.picture(l.clip),
             From::Stack(i) => &r.stacks[i].1,
             From::Blur(i) if !r.moving[i].alone => &r.blurred[i].as_ref().expect("it is made before all others").1,
-            From::Turn(_) | From::Below(_) | From::Matte(_) | From::Deep(_) | From::Blur(_) => &late.expect("it was just made").1,
+            From::Turn(_) | From::Below(_) | From::Matte(_) | From::Deep(_) | From::Panel(_) | From::Blur(_) => {
+                &late.expect("it was just made").1
+            }
         }
     }
 
@@ -1681,7 +1726,8 @@ impl Renderer {
         }
         let (now, rest): (Vec<_>, Vec<_>) = std::mem::take(effects).into_iter().partition(|e| !earlier(e).is_empty());
         *effects = rest;
-        let Some(m) = p.media_of(c).filter(|m| m.video && !m.still && !c.freeze) else { return out };
+        // ponytail: echoes and the like do nothing on a 360° clip, their older pictures would have to be looked around in as well
+        let Some(m) = p.media_of(c).filter(|m| m.video && !m.still && !c.freeze && !c.is_globe()) else { return out };
         for e in now {
             let back = earlier(&e);
             // as many textures as pictures lie between the oldest and now, so each is sent to the card once
@@ -1924,6 +1970,9 @@ fn close(u: &Uniform, natural: (f32, f32), scale: f32) -> f32 {
 
 /// how large the picture of a clip is at 100 %
 fn fit_of(p: &Project, c: &Clip, canvas: (f32, f32)) -> (f32, f32) {
+    if c.is_globe() {
+        return canvas;
+    }
     p.media_of(c).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, canvas))
 }
 

@@ -219,6 +219,11 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         56 => {
             let ids = p.for_space(&some, at.max(0));
             _ = p.put_in_space(&SPACE_PRESETS[d.below(SPACE_PRESETS.len())], &ids, at.max(0), 0.3);
+            if d.yes() {
+                let on = d.yes();
+                p.go_around(on, if on { (3840, 1920) } else { (1920, 1080) });
+            }
+            some.iter().filter(|_| d.yes()).for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| c.look_around(true)));
             let look = &SOLID_PRESETS[d.below(SOLID_PRESETS.len())];
             ids.iter().filter(|_| d.yes()).for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| look.put(c)));
         }

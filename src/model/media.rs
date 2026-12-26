@@ -18,6 +18,9 @@ pub struct Media {
     #[serde(default)]
     pub loops: bool,
     pub alpha: bool,
+    /// a 360° picture: everything around the camera, as its file says or somebody who knows
+    #[serde(default, skip_serializing_if = "no")]
+    pub globe: bool,
     pub hdr: bool,
     /// matrix the file was made with, in ffmpeg's words
     pub matrix: String,
@@ -40,6 +43,9 @@ pub struct Media {
     pub born: u64,
 }
 
+fn no(on: &bool) -> bool {
+    !on
+}
 fn unborn(at: &u64) -> bool {
     *at == 0
 }
