@@ -225,7 +225,7 @@ fn pushes(ui: &mut Ui, p: &Project, by: &mut Source) {
     }
     let area = Row::new(ui, "On").wide();
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area).id_salt("pushes"));
-    dropdown("pushes", area.width() - 8.0, now.clone().unwrap_or("Every beat".into())).height(300.0).show_ui(&mut ui, |ui| {
+    dropdown("pushes", area.width() - 8.0, now.clone().unwrap_or(t!("Every beat").into())).height(300.0).show_ui(&mut ui, |ui| {
         if ui.selectable_label(now.is_none(), t!("Every beat")).clicked() && now.is_some() {
             *by = Source::Beat { hear: Hear::Mix, every: 1, fall: 0.4 };
         }

@@ -102,6 +102,20 @@ and write the translation into `lang/ru.po`. A text without one is shown in Engl
 - `cargo test everything_is_translated` goes through the window in Russian and lists what is still English. `cargo test everything_in_russian -- --ignored --nocapture` also lists what does not fit, `STEP=40` with all hints, `WIDE=1100 HIGH=650` in another size.
 - `SPEAK=ru tools/shot.sh ...` takes pictures in Russian.
 
+- Words of rustcut in a sentence, `tf!("Changed {what} of {of}", what = t!(name))`: give each a name, the translation bends them, see below. The code knows nothing about that.
+- Tests begin in English. `RUSTCUT_TEST_RU=1` lets them begin in Russian: what fails then compares an English word, or is a real fault.
+
+**A sentence belongs to its language.** It does not have to follow the English one: say it in another order, in two sentences, with other words. What a translation can do without touching the code:
+
+| in `msgstr` | |
+|---|---|
+| `{n}`, `{1}`, `{2}` | the values, in any order and more than once. `{1}` is the first of those that have no name in English |
+| `{n\|клип\|клипа\|клипов}` | the word that goes with the number, in the forms that `ALL` in src/lang.rs says for the language |
+| `громкость{=ж\|чего:громкости}` | behind a word that others put into sentences: of which kind it is, and how it is after a question. Nobody sees that part. The signs are yours, they only have to be the same in the file |
+| `{what:чего}` | the word as it is after that question |
+| `{what\|ж:Изменена\|м:Изменён\|Изменено:}` | what goes with the kind of the word, the last one is for all others. What somebody typed has no kind and is never bent, so quotes or a colon have to do there |
+| `...{=}` at the end | on purpose without one of the values. `{=}` alone: say nothing here |
+
 **Correcting a translation** needs no programming: `lang/ru.po` is a list of `msgid "English"` and `msgstr "Russian"`, any text editor or [Poedit](https://poedit.net) opens it. The top of the file explains `{n}`. A line that starts with `#.` above a text says where it is seen, add one when it was not clear. Which words we use is in [lang/ru.md](lang/ru.md).
 
 **Another language** is one file and one line: copy `lang/ru.po` to `lang/de.po`, empty or translate what is behind `msgstr`, and add a line to `ALL` in src/lang.rs with its code, its name, how it counts (`two` like English, `slavic` like Russian) and what stands before the decimals. The settings and the language of the system know it then. `tools/emoji.sh` makes the names of the emoji.

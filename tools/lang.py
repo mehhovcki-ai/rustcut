@@ -272,7 +272,7 @@ def needs(key, same):
 
 
 # What a macro puts together, or a unit in a table: this script can not see that it is a text.
-PUT_TOGETHER = [f"{band} {what}" for band in ("Low cut", "Low", "Mid 1", "Mid 2", "High", "High cut") for what in ("frequency", "gain", "sharpness")]
+PUT_TOGETHER = ["“{name}”"] + [f"{band} {what}" for band in ("Low cut", "Low", "Mid 1", "Mid 2", "High", "High cut") for what in ("frequency", "gain", "sharpness")]
 PUT_TOGETHER += [" oct", " st", "in "]
 
 # texts that are only seen where the context is given, so one without it is not needed
@@ -327,6 +327,7 @@ def add():
 
 def values(pattern):
     """the names in a pattern of format!, those without one have their number"""
+    pattern = pattern.split("{=")[0]
     found = re.findall(r"\{([^{}:|]*)[^{}]*\}", pattern.replace("{{", "").replace("}}", ""))
     return {(n.strip() or str(sum(not f.strip() for f in found[: i + 1]))) for i, n in enumerate(found)}
 
@@ -350,6 +351,12 @@ def check():
             bad.append(f"src/{where[0]}: {quote(t)} has two values without a word between them, nobody can tell them apart")
     for path in sorted(glob.glob("lang/*.po")):
         have = read(path)[0]
+        # what sentences ask words for, some word has to know
+        known = {q.strip() for t, _ in have.values() if "{=" in t for q in re.findall(r"[|=]([^|:}]+):", t[t.index("{=") :])}
+        for (_, key), (text, _) in have.items():
+            for q in re.findall(r"\{[^{}:|=]*:([^{}|]+)\}", text.split("{=")[0]):
+                if f":{q}}}" not in key and q.strip() not in known:
+                    bad.append(f"{path}: no word says how it is after {quote(q)}, which {quote(text)} asks for")
         for key, where in want.items():
             there = any(text and k == key for (_, k), (text, _) in have.items()) if key in ELSEWHERE else have.get(("", key), ("",))[0]
             if not there:
@@ -357,7 +364,8 @@ def check():
         for (_, key), (text, _) in have.items():
             if key not in want:
                 bad.append(f"{path}: nobody uses {quote(key)}")
-            elif text and values(text) != values(key):
+            # {=} at the end: it says less than the English on purpose, or nothing at all
+            elif text and not text.endswith("{=}") and values(text) != values(key):
                 bad.append(f"{path}: {quote(text)} has other values than {quote(key)}")
             elif text and [len(key) - len(key.lstrip()), len(key) - len(key.rstrip())] != [len(text) - len(text.lstrip()), len(text) - len(text.rstrip())]:
                 bad.append(f"{path}: {quote(text)} needs the same spaces at its ends as {quote(key)}")

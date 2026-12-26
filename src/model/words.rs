@@ -29,7 +29,7 @@ pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
         return t!("Changed the text of the teleprompter").into();
     }
     if a.magnetic != b.magnetic {
-        return tf!("Magnet {}", on(b.magnetic)); // the gaps it closes are its doing
+        return t!(if b.magnetic { "Magnet on" } else { "Magnet off" }).into(); // the gaps it closes are its doing
     }
     if let Some(words) = timelines(a, b, &old, &new) {
         return words;
@@ -79,10 +79,6 @@ fn clips(p: &Project) -> BTreeMap<Id, (usize, &Clip)> {
     p.tracks.iter().enumerate().flat_map(|(t, tr)| tr.clips.iter().map(move |c| (c.id, (t, c)))).collect()
 }
 
-fn on(on: bool) -> &'static str {
-    t!(if on { "on" } else { "off" })
-}
-
 fn short(s: &str) -> String {
     let s = s.trim();
     if s.chars().count() > 32 { s.chars().take(31).collect::<String>().trim_end().to_string() + "…" } else { s.into() }
@@ -91,7 +87,7 @@ fn short(s: &str) -> String {
 fn called(p: &Project, c: &Clip) -> String {
     match (&c.kind, short(&p.shown(c))) {
         (_, name) if name.is_empty() => t!("a text").into(),
-        (Kind::Text(_), name) if c.name.is_empty() => format!("“{name}”"),
+        (Kind::Text(_), name) if c.name.is_empty() => tf!("“{name}”"),
         (_, name) => name,
     }
 }
@@ -215,12 +211,12 @@ fn changed(
     if !set.is_empty() && matches!(first, Did::Set(_)) {
         let ids: BTreeSet<Id> = did.iter().filter(|d| matches!(d.0, Did::Set(_))).flat_map(|d| d.1).map(|c| c.id).collect();
         let of: Vec<&Clip> = ids.iter().map(|id| new[id].1).collect();
-        let what = match set[..] {
-            [one] => t!(one).into(),
-            [one, two] => tf!("{} and {}", t!(one), t!(two)),
-            _ => tf!("{} settings", set.len()),
-        };
-        return Some(tf!("Changed {what} of {}", some(b, &of)));
+        let of = some(b, &of);
+        return Some(match set[..] {
+            [what] => tf!("Changed {what} of {of}", what = t!(what)),
+            [one, two] => tf!("Changed {one} and {two} of {of}", one = t!(one), two = t!(two)),
+            _ => tf!("Changed {n} settings of {of}", n = set.len()),
+        });
     }
     let chosen: Vec<&Clip> = of.iter().copied().filter(|c| mine.contains(&c.id)).collect();
     let of = if chosen.is_empty() { of } else { &chosen };
@@ -420,8 +416,12 @@ fn tracks(a: &Project, b: &Project) -> Option<String> {
     if x.len() != y.len() {
         let (more, less) = if y.len() > x.len() { (&y, &x) } else { (&x, &y) };
         let one: Vec<_> = more.iter().filter(|n| !less.contains(n)).collect();
-        let what = if let [one] = one[..] { one.as_str() } else { t!("a track") };
-        return Some(if y.len() > x.len() { tf!("Added {what}") } else { tf!("Deleted {what}") });
+        return Some(match (&one[..], y.len() > x.len()) {
+            ([name], true) => tf!("Added {name}"),
+            ([name], false) => tf!("Deleted {name}"),
+            (_, true) => t!("Added a track").into(),
+            (_, false) => t!("Deleted a track").into(),
+        });
     }
     let differ: Vec<(&Track, &Track)> = a.tracks.iter().zip(&b.tracks).filter(|(a, b)| a != b).collect();
     let [(a, b)] = differ[..] else { return Some(tf!("Changed {} tracks", differ.len())) };
@@ -449,7 +449,13 @@ fn tracks(a: &Project, b: &Project) -> Option<String> {
                 tf!("Unmuted {n}")
             }
         }
-        _ if a.solo != b.solo => tf!("Solo of {n} {}", on(b.solo)),
+        _ if a.solo != b.solo => {
+            if b.solo {
+                tf!("Solo of {n} on")
+            } else {
+                tf!("Solo of {n} off")
+            }
+        }
         _ if a.height != b.height => tf!("Changed the height of {n}"),
         _ if a.volume != b.volume => tf!("Changed the volume of {n}"),
         _ if a.pan != b.pan => tf!("Changed pan of {n}"),
@@ -484,7 +490,9 @@ fn rest(a: &Project, b: &Project) -> Option<String> {
         _ if (a.w, a.h) != (b.w, b.h) => tf!("Size of the video {} x {}", b.w, b.h),
         _ if a.fps != b.fps => tf!("Frame rate {}", crate::lang::point((b.fps.f64() * 100.0).round() / 100.0)),
         _ if a.range != b.range => t!(if b.range.is_some() { "Marked a range" } else { "Cleared the range" }).into(),
-        _ if a.linked != b.linked => tf!("Clips follow the main track: {}", on(b.linked)),
+        _ if a.linked != b.linked => {
+            t!(if b.linked { "Clips follow the main track: on" } else { "Clips follow the main track: off" }).into()
+        }
         _ if a.sound_end != b.sound_end => {
             t!(if b.sound_end { "The video ends with the last sound" } else { "The video ends with the last picture" }).into()
         }

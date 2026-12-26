@@ -119,9 +119,11 @@ pub fn put(ed: &mut Editor, name: &str, found: files::Found, at: i64, like: &Cli
     let end = if p.only_captions() { i64::MAX } else { p.duration() };
     let late = rows.iter().filter(|&&(t, i)| p.tracks[t].clips[i].start >= end).count();
     let skipped = found.skipped.len() + lost;
-    ed.say(match skipped {
-        0 => tf!("{} added", many(rows.len())),
-        n => tf!("{} added, {n} left out", many(rows.len())),
+    ed.say(match (rows.len(), skipped) {
+        (1, 0) => t!("1 caption added").into(),
+        (1, out) => tf!("1 caption added, {out} left out"),
+        (n, 0) => tf!("{n} captions added"),
+        (n, out) => tf!("{n} captions added, {out} left out"),
     });
 
     let mut notice = vec![];
@@ -132,10 +134,16 @@ pub fn put(ed: &mut Editor, name: &str, found: files::Found, at: i64, like: &Cli
         notice.push(tf!("And {} more like that", found.skipped.len() - 4));
     }
     if lost > 0 {
-        notice.push(tf!("Left out {}, too many at the same time", many(lost)));
+        notice.push(match lost {
+            1 => t!("Left out 1 caption, too many at the same time").into(),
+            n => tf!("Left out {n} captions, too many at the same time"),
+        });
     }
     if late > 0 {
-        notice.push(tf!("{} after the end of the video. They are seen once it is longer", many(late)));
+        notice.push(match late {
+            1 => t!("1 caption after the end of the video. They are seen once it is longer").into(),
+            n => tf!("{n} captions after the end of the video. They are seen once it is longer"),
+        });
     }
     if let Some(guess) = found.guess {
         notice.push(tf!(
@@ -483,7 +491,10 @@ fn shift(ed: &mut Editor, ids: &BTreeSet<Id>, secs: f64) {
                 ed.say(tf!("There was only room for {:.2} s", ed.p.fps.secs(far.abs())));
             }
             if lost > 0 {
-                ed.say(tf!("{} would begin before the video and went. Undo brings them back", many(lost)));
+                ed.say(match lost {
+                    1 => t!("1 caption would begin before the video and went. Undo brings them back").into(),
+                    n => tf!("{n} captions would begin before the video and went. Undo brings them back"),
+                });
             }
         }
     }

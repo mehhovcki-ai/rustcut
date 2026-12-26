@@ -84,8 +84,8 @@ pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
     if steps.iter().any(|e| !e.masks.is_empty()) {
         return ed.complain("A LUT is the same everywhere in the picture. Take the masks off the colour effects first");
     }
-    let left: Vec<&str> = rest.iter().map(|e| e.kind.name).collect();
-    let left = if left.is_empty() { String::new() } else { tf!(", without {}, a LUT only knows colours", left.join(", ")) };
+    let left: Vec<&str> = rest.iter().map(|e| t!(e.kind.name)).collect();
+    let left = left.join(", ");
     let name: String = ed.p.called(first).chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { ' ' }).collect();
     let gpu = ed.renderer.gpu.clone();
     ed.spawn(move || {
@@ -103,7 +103,12 @@ pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
         let name = to.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let made = grade_to_lut(&gpu, &steps, &name, 33);
         let made = made.and_then(|c| replace_file(&to, c.text().as_bytes()).map_err(|e| plain(&e)));
-        Msg::Said(made.map(|()| tf!("Saved {}", name + &left)).map_err(|e| tf!("not saved: {e}")))
+        Msg::Said(
+            made.map(
+                |()| if left.is_empty() { tf!("Saved {name}") } else { tf!("Saved {name}, without {left}, a LUT only knows colours") },
+            )
+            .map_err(|e| tf!("not saved: {e}")),
+        )
     });
 }
 

@@ -430,11 +430,16 @@ fn confirm(ed: &mut Editor, view: &mut View) {
     let clips = if n == 1 { t!("1 clip").to_string() } else { tf!("{n} clips") };
     let r = modal(&ed.ctx.clone(), "remove media", 300.0, |ui| {
         ui.heading(tf!("Remove {}?", seen(&m.shown())));
-        let place = if ed.p.open == 0 { t!("on the timeline") } else { t!("of this project") };
-        ui.weak(tf!("{clips} {place} will be removed with it."));
+        ui.weak(match (n, ed.p.open == 0) {
+            (1, true) => t!("1 clip on the timeline will be removed with it.").into(),
+            (1, false) => t!("1 clip of this project will be removed with it.").into(),
+            (n, true) => tf!("{n} clips on the timeline will be removed with it."),
+            (n, false) => tf!("{n} clips of this project will be removed with it."),
+        });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add(main(&tf!("Remove {} and {clips}", if m.is_line() { "timeline" } else { "file" }))).clicked() {
+            let words = if m.is_line() { tf!("Remove timeline and {clips}") } else { tf!("Remove file and {clips}") };
+            if ui.add(main(&words)).clicked() {
                 ed.edit().remove_media(m.id);
                 ui.close();
             }

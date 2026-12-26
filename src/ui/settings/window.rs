@@ -417,7 +417,7 @@ fn storage(ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) {
         if ui.add_enabled(!busy, egui::Button::new(t!("Clear"))).clicked() {
             measure(v, &ed.ctx, Some(0));
         }
-        ui.label(if busy { "counting".into() } else { size });
+        ui.label(if busy { t!("counting").into() } else { size });
     });
     row(ui, find, "Use at most", "What was not used for longest is deleted first", |ui| {
         ui.add(DragValue::new(&mut ed.settings.cache_gb).range(1..=2000).suffix(t!(" GB")));

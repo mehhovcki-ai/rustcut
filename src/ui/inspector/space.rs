@@ -327,7 +327,7 @@ fn sharp_one(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (on, mixed) = sel.same(|c| c.space.map_or(0, |s| s.focus));
     let called = |of: Id| p.lead(of, head as f64).map_or("?".into(), |c| p.shown(c).to_string());
     let shown = match on {
-        _ if mixed => "mixed".into(),
+        _ if mixed => t!("mixed").into(),
         0 => t!("What it looks at").into(),
         of => called(of),
     };

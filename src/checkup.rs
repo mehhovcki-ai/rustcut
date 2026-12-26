@@ -41,6 +41,9 @@ pub struct Report {
     draws: Option<f64>,
     /// there is no ffmpeg, so nothing else was tried
     lacks: Option<String>,
+    /// what works on the graphics card
+    reads: bool,
+    writes: bool,
 }
 
 pub type Shared = Arc<Mutex<Report>>;
@@ -120,6 +123,7 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
                 }
                 (Ok((fps, _)), _) => {
                     good.push(kind.as_str());
+                    shared.lock().unwrap().reads = true;
                     Line { what, state: State::Good, result: speed(fps), said: String::new() }
                 }
                 (Err(e), _) => failed(what, e),
@@ -155,6 +159,7 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
             // take away, drivers are quicker then.
             add(match took(1).and_then(|first| Ok((first, took(1)?, took(FRAMES)?))) {
                 Ok((first, again, all)) => {
+                    shared.lock().unwrap().writes |= encoder_name(enc) != "Processor";
                     let result = tf!("{}, starts in {first:.1} s", speed((FRAMES - 1) as f64 / (all - again).max(0.1)));
                     Line { what, state: State::Good, result, said: String::new() }
                 }
@@ -195,10 +200,7 @@ impl Report {
         if self.now.is_some() || self.groups.len() < 3 {
             return None;
         }
-        let card = |g: usize| {
-            self.groups[g].1.iter().any(|l| l.state == State::Good && l.what.contains(',') && !l.what.ends_with(t!("processor")))
-        };
-        let does = match (card(0), card(1)) {
+        let does = match (self.reads, self.writes) {
             (true, true) => t!("Your graphics card reads and writes videos."),
             (true, false) => t!("Your graphics card reads videos, the processor writes them."),
             (false, true) => t!("Your graphics card writes videos, the processor reads them."),

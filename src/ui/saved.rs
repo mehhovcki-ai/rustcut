@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 pub trait Saved: Serialize + DeserializeOwned + Clone + Send + Sync + 'static {
     const FOLDER: &'static str;
-    /// "This file is not ..."
-    const WHAT: &'static str;
+    /// what is said about a file that is something else
+    const NOT: &'static str;
     /// these files get handed around, so they are checked like a project
     fn check(&mut self) -> Result<(), String>;
     fn text(&self) -> serde_json::Result<Vec<u8>> {
@@ -23,7 +23,7 @@ pub trait Saved: Serialize + DeserializeOwned + Clone + Send + Sync + 'static {
 
 impl Saved for Vec<VisualEffect> {
     const FOLDER: &'static str = "effects";
-    const WHAT: &'static str = "a saved set of effects";
+    const NOT: &'static str = "this is not a saved set of effects";
     fn check(&mut self) -> Result<(), String> {
         tidy_effects(self);
         Ok(())
@@ -42,7 +42,7 @@ impl Saved for Vec<VisualEffect> {
 
 impl Saved for Ease {
     const FOLDER: &'static str = "curves";
-    const WHAT: &'static str = "a saved curve";
+    const NOT: &'static str = "this is not a saved curve";
     fn check(&mut self) -> Result<(), String> {
         self.tidy();
         Ok(())
@@ -52,7 +52,7 @@ impl Saved for Ease {
 /// an animation, see `Project::moves_of`
 impl Saved for Project {
     const FOLDER: &'static str = "animations";
-    const WHAT: &'static str = "a saved animation";
+    const NOT: &'static str = "this is not a saved animation";
     fn check(&mut self) -> Result<(), String> {
         Project::check(self)?;
         self.moving_clip().map(|_| ()).ok_or(t!("nothing moves in it").into())
@@ -89,7 +89,7 @@ fn read<T: Saved>(path: &Path) -> Result<T, String> {
         return Err(t!("the file is too large").into());
     }
     let text = std::fs::read(path).map_err(|e| plain(&e))?;
-    let mut what: T = serde_json::from_slice(&text).map_err(|_| tf!("this is not {}", T::WHAT))?;
+    let mut what: T = serde_json::from_slice(&text).map_err(|_| t!(T::NOT))?;
     what.check()?;
     Ok(what)
 }

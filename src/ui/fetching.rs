@@ -9,10 +9,11 @@ use std::time::Duration;
 
 /// How far it is from 0 to 1, and in words. `since` is how many bytes were here some seconds ago.
 fn progress(got: u64, all: u64, since: Option<(f64, u64)>) -> (f32, String) {
-    let mut text = tf!("{} of {}", size_name(got), size_name(all));
-    if let Some((secs, before)) = since.filter(|s| s.0 > 2.0 && got > s.1) {
-        text += &tf!(", {} left", clock((all - got) as f64 * secs / (got - before) as f64));
-    }
+    let (here, whole) = (size_name(got), size_name(all));
+    let text = match since.filter(|s| s.0 > 2.0 && got > s.1) {
+        Some((secs, before)) => tf!("{here} of {whole}, {} left", clock((all - got) as f64 * secs / (got - before) as f64)),
+        None => tf!("{here} of {whole}"),
+    };
     (got as f32 / all.max(1) as f32, text)
 }
 
