@@ -87,7 +87,8 @@ jobs:
       - if: matrix.part == 'app'
         name: use it like a person
         run: |
-          displayplacer "id:$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -1) res:1920x1080"
+          # not every machine can be that large
+          displayplacer "id:$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -1) res:1920x1080" || displayplacer list
           PATH=~/minisign/b:$PATH tools/try-mac.sh dist/rustcut-*-macos.tar.gz target/debug/rustcut
       - uses: actions/upload-artifact@v4
         if: always() && matrix.part == 'app'
