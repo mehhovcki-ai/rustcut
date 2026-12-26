@@ -101,7 +101,7 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
         }
     }
     if sel.only(sound::fits).is_some() {
-        tabs.push(("Audio", sound::show));
+        tabs.push(("Sound", sound::show));
     }
     if sel.only(speed::fits).is_some() {
         tabs.push(("Speed", speed::show));

@@ -244,7 +244,7 @@ fn bar(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     let some = !first.effects.is_empty();
     if button(ui, icons::COPY, some, "Copy all effects of this clip").clicked() {
         ui.data_mut(|d| d.insert_temp(clip, Arc::new(first.effects.clone())));
-        ed.say("copied, now select other clips and paste");
+        ed.say("Copied, now select other clips and paste");
     }
     if button(ui, icons::CLIPBOARD, copied.is_some(), "Paste the copied effects below these").clicked()
         && let Some(stack) = copied

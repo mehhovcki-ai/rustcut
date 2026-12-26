@@ -30,7 +30,7 @@ Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere
 +--------------------------------------------------------------+
 | File Edit View | Cut Assemble Animate Sound   name    Export |
 +-----------------+----------------------------+---------------+
-| Media Text      |                            | Video Audio   |
+| Media Text      |                            | Video Sound   |
 | Sound ...       |          player            | Speed         |
 |                 |                            | Animation     |
 |  things to add  |  0:03 / 0:24   >   ratio   | (this clip)   |
@@ -55,7 +55,7 @@ Show the thing and let people grab it, numbers come second. No long list of slid
 - On top: small picture, name, kind and length, then copy, paste and reset of everything.
 - **Groups** (`row::group`): a heading, space above it, "Reset" at its right once something in it was changed. A double click on a heading or on the name of a value resets it too.
 - **Video:** the canvas in small. The clip on it is moved and scaled with the same code as in the player (`preview::handles`, a `View` with `pick: false`). Tiles draw what they do. Crop is made in the player (`ed.cropping`), the panel only has the switch and the shapes.
-- **Audio, fades:** `strip.rs` draws the clip, its corners are the fades, its line is the volume.
+- **Sound, fades:** `strip.rs` draws the clip, its corners are the fades, its line is the volume.
 - **Speed:** chips, slider, and a length that can be typed: the speed follows.
 - **A right click on a value** says what else can move it: music, beat, another value, a formula. Its settings open right below the value (`inspector/drive.rs`).
 - **3D:** a switch, and below it a sheet one turns by dragging it. In the player there are arrows for the three ways and rings to turn. While a camera is selected the whole player moves it: drag to go around, right button to the side, wheel to go closer.

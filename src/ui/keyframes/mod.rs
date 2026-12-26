@@ -231,7 +231,7 @@ impl Editor {
             v.clips = selected(self);
             let keys = !v.clipboard.is_empty();
             if keys && v.clips.is_empty() {
-                self.say("select a clip to paste the keyframes into");
+                self.say("Select a clip to paste the keyframes into");
             }
             keys && (v.clips.is_empty() || v.act(self, a))
         } else {

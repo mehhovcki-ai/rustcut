@@ -4,7 +4,7 @@ use crate::model::*;
 pub static ALL: &[EffectKind] = &[
     EffectKind {
         key: "colour",
-        name: "Colour",
+        name: "Light and colour",
         group: COLOUR,
         search: "color correction exposure contrast warm cold tint fade temperature grade brightness white balance black and white sepia split toning shadows highlights duotone invert negative lighter darker",
         values: &[

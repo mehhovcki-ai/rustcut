@@ -116,7 +116,7 @@ pub fn show_details(ed: &Editor, ui: &Ui) {
     let Some((t, i)) = ed.sel.first().and_then(|id| ed.p.find(*id)) else { return };
     let track = &ed.p.tracks[t];
     let tab = match track.clips[i].kind {
-        _ if track.kind == TrackKind::Audio => "Audio",
+        _ if track.kind == TrackKind::Audio => "Sound",
         Kind::Media(_) => "Video",
         _ => "Position",
     };

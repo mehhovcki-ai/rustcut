@@ -172,7 +172,7 @@ pub fn menu(ed: &mut Editor, ui: &mut Ui, dots: Rect, r: &Response, (name, path)
         ui.menu_button("Delete", |ui| {
             if ui.button(format!("Delete {name} for good")).clicked() {
                 if let Err(e) = std::fs::remove_file(path) {
-                    ed.complain(format!("could not delete {name}: {}", plain(&e)));
+                    ed.complain(format!("Could not delete {name}: {}", plain(&e)));
                 }
                 ed.luts.looked = None;
                 ui.close();

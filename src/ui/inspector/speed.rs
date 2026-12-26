@@ -254,7 +254,7 @@ fn style(c: &Clip) -> Option<(Id, Id)> {
     Some((c.sound_effects[i].id, c.sound_effects[i + 1].id))
 }
 
-/// how much reverb and bass, everything else about them is in the Audio tab
+/// how much reverb and bass, everything else about them is in the tab Sound
 fn reverb(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let read = |c: &Clip| {
         let (bass, reverb) = style(c)?;

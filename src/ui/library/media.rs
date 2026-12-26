@@ -137,7 +137,7 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View, sound: bool, none: bool)
             ed.act(Action::Import);
         }
         if sound {
-            let record = "Record voice";
+            let record = "Record your voice";
             let wide = ui.available_width() > 170.0;
             let r = if wide { ui.button(record) } else { widgets::icon_button(ui, icons::MICROPHONE, None, record) };
             if r.on_hover_text("Record the microphone while the video plays").clicked() {
@@ -170,7 +170,7 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View, sound: bool, none: bool)
                 ui.selectable_value(&mut view.sort, s, name(s));
             }
         });
-        ui.add(TextEdit::singleline(&mut view.filter).hint_text("Filter").desired_width(f32::INFINITY));
+        ui.add(TextEdit::singleline(&mut view.filter).hint_text("Search files").desired_width(f32::INFINITY));
     });
 }
 

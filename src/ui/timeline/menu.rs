@@ -74,7 +74,7 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     item(ed, ui, Action::OnOff, true);
     crate::ui::layouts::menu(ed, ui);
     item(ed, ui, Action::Rename, true);
-    ui.menu_button("Colour", |ui| {
+    ui.menu_button("Colour on the timeline", |ui| {
         if let Some(new) = colors(ui, Some(c.color)) {
             each(ed, |x| x.color = new);
             ui.close();

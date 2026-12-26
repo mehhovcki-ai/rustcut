@@ -279,9 +279,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             }
         }
         if done == 0 {
-            ed.complain("this one does more than keyframes can, such as a mask, blur or perspective");
+            ed.complain("This one does more than keyframes can, such as a mask, blur or perspective");
         } else {
-            ed.say("the animation is now keyframes, change them in the Keyframes panel");
+            ed.say("The animation is now keyframes, change them in the Keyframes panel");
         }
     }
 
