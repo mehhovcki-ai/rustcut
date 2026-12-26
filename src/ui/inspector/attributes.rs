@@ -102,6 +102,8 @@ impl Part {
                     for w in When::ALL {
                         *c.moves_mut(w) = from.moves(w).iter().filter(|m| text || !m.kind.info().letters).copied().collect();
                     }
+                    // what its keys do when it gets shorter
+                    c.timing = from.timing.fit(c.len);
                 }
                 Part::Effects => c.effects = from.effects.clone(),
                 Part::Text => {
@@ -322,6 +324,14 @@ mod tests {
         // twice as fast is half as long, the magnet closes the gap later
         paste(&mut q, &[Speed], &w.copied, &w.to);
         assert_eq!([2, 3, 4].map(|id| (q.clip(id).unwrap().speed, q.clip(id).unwrap().len)), [(2.0, 30); 3]);
+        // with the animation comes what keys do when the clip gets shorter, inside of its own length
+        let mut b = a.clone();
+        (b.timing, b.anim_in) = (Timing::Ends { intro: 50, outro: 40 }, vec![Motion::new(MotionKind::IN[0], p.fps)]);
+        p.tracks[0].clips[0] = b.clone();
+        let mut q = p.clone();
+        paste(&mut q, &[Animation], &all(&p, &[1]), &all(&p, &[2]));
+        let c = q.clip(2).unwrap();
+        assert!(c.anim_in == b.anim_in && c.timing == b.timing.fit(60) && c.params.is_empty(), "{:?}", c.timing);
         // from a picture and its separated sound each gives its part
         p.clip_mut(4).unwrap().anim(Param::Volume).v = 0.7;
         p.clip_mut(4).unwrap().start = 0;
