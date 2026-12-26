@@ -879,3 +879,25 @@ fn cuts_and_directions_of_a_stretched_sound() {
         near(tone(&v[SR as usize * 9 / 4..][..SR as usize / 2]).0, if tape { 300.0 } else { 200.0 }, 2.0);
     }
 }
+
+/// A clip with repairs needs the sound as it was, and another clip of the same file wants just that at the same time.
+#[test]
+fn the_same_sound_decoded_twice_at_a_time() {
+    let mut s = Studio::new("twice");
+    let m = s.media(20.0, |i| 0.3 * (i * 0.05).sin());
+    let path = &s.p.media(m).unwrap().path;
+    let start = std::sync::Barrier::new(4);
+    let all: Vec<_> = std::thread::scope(|x| {
+        let one = || {
+            start.wait();
+            decode(path, Heard::plain(), 2, &[]).map(|p| p.samples().to_vec())
+        };
+        let jobs: Vec<_> = (0..4).map(|_| x.spawn(one)).collect();
+        jobs.into_iter().map(|j| j.join().unwrap()).collect()
+    });
+    let want: Vec<[i16; 2]> = (0..20 * SR).map(|i| [((0.3 * (i as f32 * 0.05).sin()) * 32767.0).round() as i16; 2]).collect();
+    for got in all {
+        let got = got.expect("every one gets the sound");
+        assert!(got == want, "{} samples instead of {}, or others", got.len(), want.len());
+    }
+}
