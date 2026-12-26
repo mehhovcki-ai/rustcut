@@ -2598,3 +2598,40 @@ fn backgrounds_of_two_tracks_do_not_land_on_each_other() {
         assert_eq!([1, 2].map(|id| q.clip(id).unwrap().start), [30, 40]);
     }
 }
+
+#[test]
+fn recordings_on_locked_tracks_stay_as_they_are() {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    for (id, video) in [(100, true), (101, false), (102, true)] {
+        p.media.push(Media { id, dur: 20.0, video, audio: true, w: 640, h: 360, fps: 30.0, ..Default::default() });
+    }
+    p.next_id = 103;
+    p.add_track(TrackKind::Video);
+    let [a, voice, b] = [(0, 100, 0), (1, 101, 500), (2, 102, 900)].map(|(t, m, at)| {
+        let (_, c) = p.clip_from(m, at).unwrap();
+        p.tracks[t].clips.push(c);
+        p.tracks[t].clips[0].id
+    });
+    let found = [Aligned { clip: voice, offset: 1.0, drift: 0.0 }, Aligned { clip: b, offset: 2.0, drift: 0.0 }];
+    let how = Together { mute: true, group: true, clock: true };
+    let locked = |t: &[usize]| {
+        let mut p = p.clone();
+        t.iter().for_each(|t| p.tracks[*t].lock = true);
+        let before = p.clone();
+        p.align(a, &found, how);
+        t.iter().for_each(|t| assert_eq!(p.tracks[*t], before.tracks[*t], "locked track {t}"));
+        (p, before)
+    };
+    let about = |p: &Project, id| p.clip(id).map(|c| (c.start, c.muted, c.group.is_some())).unwrap();
+    // the second camera is locked: the others do without it
+    let (q, _) = locked(&[2]);
+    assert_eq!((about(&q, a), about(&q, voice)), ((0, true, true), (30, false, true)));
+    // the recorder is locked and stays somewhere else, so the first camera is still the one to hear
+    let (q, _) = locked(&[1]);
+    assert_eq!((about(&q, a), about(&q, b)), ((0, false, true), (60, true, true)));
+    // the one that the others go to can be locked too
+    let (q, _) = locked(&[0]);
+    assert_eq!((about(&q, voice), about(&q, b)), ((30, false, true), (60, true, true)));
+    let (q, before) = locked(&[1, 2]);
+    assert_eq!(q, before, "nothing can come, so nothing happens");
+}
