@@ -106,6 +106,12 @@ pub(super) fn mixed(bank: &Bank, q: &Project, path: &Path, how: Heard, channels:
         return repaired((path, &files), how, channels, repairs, &|| mixed(bank, q, path, plain, channels, &[]));
     }
     cached((path, &files), how, channels, |part, count| {
+        // A file that is missing is silent, the others are heard as on the timeline. An export says so before it begins.
+        let mut q = q.clone();
+        let gone: Vec<Id> = q.media.iter().filter(|m| !m.is_line() && !m.path.exists()).map(|m| m.id).collect();
+        let clips = q.tracks.iter_mut().flat_map(|t| &mut t.clips);
+        clips.filter(|c| c.media().is_some_and(|m| gone.contains(&m))).for_each(|c| c.muted = true);
+        let q = &q;
         let _all = bank.wait_all(q, &AtomicBool::new(false))?;
         let say = |e: std::io::Error| crate::model::plain(&e);
         let mut gain = 1f32;

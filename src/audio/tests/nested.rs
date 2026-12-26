@@ -176,3 +176,22 @@ fn cost_of_a_mix() {
     let _all = s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
     println!("ten minutes of three tracks: {:?}", t.elapsed());
 }
+
+#[test]
+fn a_missing_file_does_not_silence_the_others() {
+    let mut s = Studio::new("soundinmissing");
+    s.tone(0, 1000.0, 0.5);
+    s.tone(1, 500.0, 0.5);
+    let gone = s.p.media[1].path.clone();
+    let id = s.compound(&[0, 1]);
+    std::fs::remove_file(gone).unwrap();
+    let m = s.p.media_of(s.p.clip(id).unwrap()).unwrap().clone();
+    let begin = Instant::now();
+    while s.bank.get(&s.p, &m, Heard::plain()).is_none() && begin.elapsed().as_secs() < 10 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(s.bank.error(&m, Heard::plain()), None);
+    let mut out = vec![[0f32; 2]; 4800];
+    Mixer::new(None).mix(&s.p, &s.bank, SR, 1, &mut out);
+    near(rms(&out)[0], 0.5 / 2f32.sqrt(), 0.01);
+}
