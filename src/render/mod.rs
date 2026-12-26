@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod adjust_tests;
 mod bake;
 mod between;
 mod blur;
@@ -12,6 +14,8 @@ mod layout;
 mod mask;
 #[cfg(test)]
 mod mask_tests;
+#[cfg(test)]
+mod matte_tests;
 mod renderer;
 #[cfg(test)]
 pub mod tests;

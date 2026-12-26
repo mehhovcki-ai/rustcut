@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// what is dragged from here onto a clip
-pub type Dragged = &'static EffectKind;
+/// what is dragged from here onto a clip, see `Clip::put_effects`
+pub type Dragged = Vec<VisualEffect>;
 
 /// A short piece of the user's own footage, and what the effects make of it.
 #[derive(Default)]
@@ -19,9 +19,10 @@ pub struct Reel {
     /// the file, and the second in it
     pub from: Option<(PathBuf, i64)>,
     pub frames: Vec<Arc<Frame>>,
-    cards: HashMap<&'static str, TextureHandle>,
+    /// by name, with the effects it was drawn with
+    cards: HashMap<String, (Vec<VisualEffect>, TextureHandle)>,
     /// the one under the mouse, and since when
-    moving: Option<(&'static str, TextureHandle, f64)>,
+    pub moving: Option<(String, TextureHandle, f64)>,
 }
 
 /// pictures per second in there
@@ -74,7 +75,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.over {
             over = Some(kind);
         }
-        let tex = if card.over { moving(ed, ui, kind) } else { still(ed, ui, kind, &mut left) };
+        let what = vec![VisualEffect::new(1, kind)];
+        let tex = if card.over { moving(ed, ui, kind.key, &what) } else { still(ed, ui, kind.key, &what, &mut left) };
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
                 paint.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -84,7 +86,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.plus(ui, "Add to the selected clip") {
             add = Some(kind);
         }
-        card.drag(ui, kind, kind.name, draw);
+        card.drag(ui, what, kind.name, draw);
     });
     if over.is_none() {
         ed.reel.moving = None;
@@ -123,7 +125,7 @@ fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
 }
 
 /// Get a piece of the selected clip. Without one the last piece stays, or it is of the first clip there is.
-fn film(ed: &mut Editor) {
+pub fn film(ed: &mut Editor) {
     let p = ed.p.clone();
     let video = |c: &&Clip| p.media_of(c).is_some_and(|m| m.video);
     let of = |c: &Clip| {
@@ -154,42 +156,45 @@ fn film(ed: &mut Editor) {
     }
 }
 
-/// how it looks when it is added, with `mix` of it
-fn picture(ed: &mut Editor, kind: &EffectKind, frame: usize, time: f64, mix: f32) -> Option<ColorImage> {
+/// how it looks when these are added, with `mix` of them
+fn picture(ed: &mut Editor, what: &[VisualEffect], frame: usize, time: f64, mix: f32) -> Option<ColorImage> {
     let at = frame.checked_rem(ed.reel.frames.len())?;
     let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 1);
-    c.add_effect(kind);
+    c.effects = what.to_vec();
     let mut now = c.effects_at(0.0);
-    now.iter_mut().for_each(|e| e.mix = mix);
+    now.iter_mut().for_each(|e| e.mix *= mix);
     let f = ed.renderer.effect_picture(&ed.reel.frames, at, &now, time as f32);
     Some(ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data))
 }
 
-fn still(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind, left: &mut u32) -> Option<TextureHandle> {
-    if !ed.reel.cards.contains_key(kind.key) {
+/// The first picture of the footage with these effects. `name` is another one for every card.
+pub fn still(ed: &mut Editor, ui: &Ui, name: &str, what: &[VisualEffect], left: &mut u32) -> Option<TextureHandle> {
+    if ed.reel.cards.get(name).is_none_or(|c| c.0 != what) {
         if *left == 0 {
             ui.ctx().request_repaint();
             return None;
         }
         *left -= 1;
-        let image = picture(ed, kind, if kind.looks_back() { 20 } else { 0 }, 0.0, 1.0)?;
-        ed.reel.cards.insert(kind.key, ui.ctx().load_texture("effect", image, Default::default()));
+        // the first picture has nothing before it that could echo
+        let looks_back = what.iter().filter_map(|e| e.kind()).any(|k| k.looks_back());
+        let image = picture(ed, what, if looks_back { 20 } else { 0 }, 0.0, 1.0)?;
+        ed.reel.cards.insert(name.into(), (what.to_vec(), ui.ctx().load_texture("effect", image, Default::default())));
     }
-    ed.reel.cards.get(kind.key).cloned()
+    ed.reel.cards.get(name).map(|c| c.1.clone())
 }
 
-/// Under the mouse the footage plays: a moment without the effect, then it comes in.
-fn moving(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) -> Option<TextureHandle> {
+/// Under the mouse the footage plays: a moment without the effects, then they come in.
+pub fn moving(ed: &mut Editor, ui: &Ui, name: &str, what: &[VisualEffect]) -> Option<TextureHandle> {
     let now = ui.input(|i| i.time);
-    let since = ed.reel.moving.as_ref().filter(|m| m.0 == kind.key).map_or(now, |m| m.2);
+    let since = ed.reel.moving.as_ref().filter(|m| m.0 == name).map_or(now, |m| m.2);
     let t = now - since;
     let round = t % 2.4;
     let mix = Ease::InOut.at(((round - 0.4) / 0.6) as f32);
-    let image = picture(ed, kind, (t * RATE) as usize, t, mix)?;
+    let image = picture(ed, what, (t * RATE) as usize, t, mix)?;
     ui.ctx().request_repaint();
     match &mut ed.reel.moving {
-        Some((key, tex, _)) if *key == kind.key => tex.set(image, Default::default()),
-        m => *m = Some((kind.key, ui.ctx().load_texture("moving effect", image, Default::default()), since)),
+        Some((last, tex, _)) if last == name => tex.set(image, Default::default()),
+        m => *m = Some((name.into(), ui.ctx().load_texture("moving effect", image, Default::default()), since)),
     }
     ed.reel.moving.as_ref().map(|m| m.1.clone())
 }
@@ -230,6 +235,6 @@ mod tests {
         assert!(names("", "Blur").contains(&"blur") && !names("", "Blur").contains(&"glow"));
         assert!(names("blur", "Distort").is_empty());
         assert_eq!(names("pin", "")[0], "corner_pin");
-        assert_eq!(names("", "")[..2], ["blur", "motion_blur"]);
+        assert!(names("", "").into_iter().eq(EffectKind::all().map(|k| k.key)));
     }
 }

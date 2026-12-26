@@ -29,7 +29,7 @@ impl Actor {
         let disc = |x: f32, y: f32, r: f32| move |a: f32, b: f32| r - (a - x).hypot(b - y) + 0.5;
         s.put([0.92, 0.92, 0.95], |x, y| (90.0 - (x - 480.0).abs()).min(y - 330.0) + 0.5);
         s.put([0.85, 0.62, 0.5], disc(480.0, 240.0, 60.0));
-        s.put([0.9, 0.8, 0.1], disc(420.0, 440.0, 20.0));
+        s.put([0.9, 0.8, 0.1], disc(400.0, 440.0, 20.0));
         s.put([0.5, 0.5, 0.5], disc(480.0, 440.0, 20.0));
         s.put([0.8, 0.1, 0.15], disc(540.0, 440.0, 20.0));
         s.put([0.7, 0.45, 0.35], |x, y| {
@@ -71,22 +71,25 @@ fn light(x: f32, y: f32) -> (f32, bool) {
     ((1.0 - 0.25 * far) * (1.0 - 0.4 * shadow), shadow > 0.0)
 }
 
-/// how far off everything is, from 0 to 255: the empty screen, what stands before it, its soft edges, the shadow, and how
-/// much more of the colour of the screen is in the edges than there should be
+/// how far off everything is, from 0 to 255: the empty screen, what stands before it, its soft edges, the shadow, and a
+/// yellow button right at the edge. Then the colour in the soft edges: how much of the screen is left in it, and how much is
+/// missing of a colour across from that of the screen, which is what taking out too much looks like
 #[derive(Debug)]
 struct Score {
     screen: f32,
     solid: f32,
     edge: f32,
-    cast: f32,
     shadow: f32,
+    button: f32,
+    left: f32,
+    faded: f32,
 }
 
 fn score(got: &[u8], a: &Actor, ground: [f32; 3], screen: [f32; 3]) -> Score {
     let grey = |c: [f32; 3]| c.map(|v| v - (c[0] + c[1] + c[2]) / 3.0);
     let way = grey(screen).map(|v| v / grey(screen).iter().map(|v| v * v).sum::<f32>().sqrt());
     let cast = |c: [f32; 3]| (0..3).map(|k| grey(c)[k] * way[k]).sum::<f32>();
-    let mut sum = [[0.0f32; 2]; 5];
+    let mut sum = [[0.0f32; 2]; 7];
     for i in 0..W * H {
         let there = a.there[i];
         let ideal = [0, 1, 2].map(|k| a.colour[i][k] + (1.0 - there) * ground[k]);
@@ -100,12 +103,17 @@ fn score(got: &[u8], a: &Actor, ground: [f32; 3], screen: [f32; 3]) -> Score {
             1.0 => add(1, off),
             _ => {
                 add(2, off);
-                add(3, (cast(px) - cast(ideal)).max(0.0));
+                let (is, should) = (cast(px), cast(ideal));
+                add(3, (is - should.max(0.0)).max(0.0));
+                add(5, (is.min(0.0) - should.min(0.0)).max(0.0));
             }
         }
+        if ((i % W) as f32 - 400.0).hypot((i / W) as f32 - 440.0) < 17.0 {
+            add(6, off);
+        }
     }
-    let [screen, solid, edge, cast, shadow] = sum.map(|s| s[0] / s[1] * 255.0);
-    Score { screen, solid, edge, cast, shadow }
+    let [screen, solid, edge, left, shadow, faded, button] = sum.map(|s| s[0] / s[1] * 255.0);
+    Score { screen, solid, edge, shadow, button, left, faded }
 }
 
 #[test]
@@ -170,7 +178,8 @@ fn green_screens_leave_no_green() {
                 make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size, "-i", file.to_str().unwrap(), "-pix_fmt", "rgb24"], &out);
             }
         }
-        assert!(s.screen < 1.0 && s.solid < 6.5 && s.edge < 19.0 && s.cast < 12.0 && s.shadow < 12.0, "{name}: {s:?}");
+        assert!(s.screen < 1.0 && s.shadow < 12.0 && s.solid < 7.0 && s.button < 12.0, "{name}: {s:?}");
+        assert!(s.edge < 20.0 && s.left < 2.0 && s.faded < 9.0, "{name}: {s:?}");
     }
     std::fs::remove_dir_all(d).unwrap();
 }

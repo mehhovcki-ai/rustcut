@@ -75,7 +75,8 @@ impl TransKind {
 
 impl Trans {
     pub fn new(key: &str, len: i64) -> Trans {
-        let look = VisualEffect { id: TRANS, kind: key.into(), off: false, values: Default::default(), masks: vec![] };
+        let look =
+            VisualEffect { id: TRANS, kind: key.into(), off: false, values: Default::default(), masks: vec![], look: Default::default() };
         Trans { len: len.max(1), sits: Sits::Middle, ease: None, picture: None, look }
     }
     /// what is heard when two sounds overlap, and the plainest thing to see

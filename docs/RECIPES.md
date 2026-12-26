@@ -51,7 +51,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 5. Use it in the renderer or mixer, never only in the preview.
    Should it go along when settings are pasted? A `Part` in ui/inspector/attributes.rs has it, or gets a tick of its own.
 6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
-7. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
+7. A word for it in `what` (model/words.rs), or the history only says "Changed settings of ...".
+8. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
 
 ## A new effect
 
@@ -91,6 +92,7 @@ fn steps_of(uv: vec2f) -> vec4f {
 - **Something random** uses `random(cell, salt)` or `noise(p, salt)`, with `e.frame` in the salt when it moves. `e.time` is in seconds. Never `fract(sin(...))`, every graphics card has its own idea of it.
 - For DirectX: `textureSampleLevel` only (the helpers do), and loops with a fixed end of 64 at most.
 - `lit(c, light)` adds light to a colour, `burnt(rgb)` lets too much of it turn white instead of another colour. `seen_from(uv, v.centre)` is the distance to a point in canvas heights.
+- `Value::...more()` folds a value away that few people need.
 - Mixing with the original, masks and the edge of a video are done for you after the last pass.
 
 3. `tools/remote.sh "SHEET=~/some-photo.jpg cargo test sheet_of -- --ignored"` draws it on a full picture, a small turned one and a text, `ONLY="posterise steps=3"` with other values. Look at `shots/effects-posterise.png` at full size: the default has to look good at once.

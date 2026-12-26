@@ -73,6 +73,8 @@ pub struct Settings {
     /// the version that ran last, to say when it has changed
     pub last_version: String,
     pub recent: Vec<PathBuf>,
+    /// show them when rustcut opens without a project
+    pub start_page: bool,
     /// what the last export used
     pub export: export::Choice,
     /// what the last recording used
@@ -107,6 +109,7 @@ impl Default for Settings {
             channel: None,
             last_version: String::new(),
             recent: vec![],
+            start_page: true,
             export: Default::default(),
             record: Default::default(),
             tools: Default::default(),

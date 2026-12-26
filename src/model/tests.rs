@@ -600,6 +600,94 @@ fn an_animation_goes_to_another_clip() {
 }
 
 #[test]
+fn a_recorded_movement_becomes_few_smooth_keys() {
+    let mut dice = fuzz::Dice::new(5);
+    // two rounds of a circle in four seconds, by a hand that trembles, in a window that leaves out frames
+    let circle = |t: f32| [0.3 * (t / 60.0 * 6.2832).cos(), 0.3 * (t / 60.0 * 6.2832).sin()];
+    let seen: Vec<Moment<2>> = (0..=120)
+        .filter(|t| t % 7 != 3)
+        .map(|t| (10 + t, circle(t as f32).map(|v| v + (dice.below(100) as f32 / 100.0 - 0.5) * 0.004)))
+        .collect();
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 200);
+    c.anim(Param::X).keys = [0, 50, 180].map(|t| Key { t, v: 0.3, ease: Ease::Linear }).into();
+    c.record([Param::X, Param::Y], &seen, Fps { num: 30, den: 1 });
+    let keys = |p| c.params[&p].keys.iter().map(|k| k.t).collect::<Vec<_>>();
+    let (x, y) = (keys(Param::X), keys(Param::Y));
+    assert_eq!((x[0], *x.last().unwrap()), (0, 180), "what was before and after stays");
+    assert_eq!(x[1..x.len() - 1], y, "a point of the path is one point");
+    assert!((9..=26).contains(&y.len()), "{} keys", y.len());
+    let at = |t: f64| [c.get(Param::X, t), c.get(Param::Y, t)];
+    let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let worst = (0..=120).map(|t| far(at(t as f64 + 10.0), circle(t as f32))).fold(0.0, f32::max);
+    assert!(worst < 0.012, "{worst} away from the circle");
+    // the same speed on both sides of every key
+    for t in &y[1..y.len() - 1] {
+        let (t, h) = (*t as f64, 0.05);
+        let jump = far(at(t + h).map(|v| v / h as f32), at(t).map(|v| v / h as f32));
+        let before = far(at(t).map(|v| v / h as f32), at(t - h).map(|v| v / h as f32));
+        assert!((jump - before).abs() < 0.2 * before, "a corner at {t}: {before} then {jump}");
+    }
+
+    // both ends are exact, and one that never moves gets no keys
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 200);
+    let line: Vec<Moment<2>> = (0..=90).map(|t| (t, [t as f32 / 90.0, 0.0])).collect();
+    c.record([Param::X, Param::Y], &line, Fps { num: 30, den: 1 });
+    assert!(!c.params.contains_key(&Param::Y));
+    assert_eq!((c.params[&Param::X].keys.len(), c.get(Param::X, 0.0), c.get(Param::X, 90.0)), (2, 0.0, 1.0));
+    c.record([Param::Rotation], &[(5, [30.0])], Fps { num: 30, den: 1 });
+    assert_eq!(c.params[&Param::Rotation].keys.len(), 1);
+}
+
+#[test]
+fn one_clip_after_the_other() {
+    let mut p = Project::default();
+    let fps = p.fps;
+    let ids: Vec<Id> = [0.2, -0.4, 0.4, 0.0, -0.2]
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let mut c = Clip::new(i as Id + 1, Kind::Text(TextStyle::default()), 0, 100);
+            c.anim(Param::X).v = *x;
+            c.add_motion(When::In, Motion { len: 10, ..Motion::new(MotionKind::Slide, fps) });
+            c.add_motion(When::Out, Motion { len: 10, ..Motion::new(MotionKind::Slide, fps) });
+            c.add_motion(When::Loop, Motion { len: 20, ..Motion::new(MotionKind::Pulse, fps) });
+            let t = if i == 0 { 0 } else { p.add_track(TrackKind::Video) };
+            p.tracks[t].clips.push(c);
+            i as Id + 1
+        })
+        .collect();
+    let all = set(&ids);
+    let line = |p: &Project, o| ids.iter().map(|id| p.in_line(&all, o)[id]).collect::<Vec<_>>();
+    assert_eq!(line(&p, Order::Left), [3, 0, 4, 2, 1]);
+    assert_eq!(line(&p, Order::Right), [1, 4, 0, 2, 3]);
+    assert_eq!(line(&p, Order::Middle), [1, 2, 2, 0, 1]);
+    let mut any = line(&p, Order::Random);
+    assert_ne!(any, line(&p, Order::Left));
+    any.sort();
+    assert_eq!(any, [0, 1, 2, 3, 4]);
+
+    for w in When::ALL {
+        p.stagger(&all, w, 0, 6, Order::Left);
+    }
+    // the second from the left: gone for 6 frames, there after 16
+    let c = p.clip(5).unwrap();
+    let travel = |t: i64| c.poses(t as f64, 0, fps)[1].travel;
+    assert!(travel(0) == 1.0 && travel(5) == 1.0 && travel(6) < 1.0 && travel(15) > 0.0 && travel(16) == 0.0);
+    // who came first leaves first, the last one goes with the end of the clip
+    let gone = |id| (50..100).find(|t| p.clip(id).unwrap().poses(*t as f64, 0, fps)[2].travel > 0.99).unwrap_or(100);
+    assert!(gone(2) < gone(5) && gone(5) < gone(3), "{} {} {}", gone(2), gone(5), gone(3));
+    assert_eq!((p.clip(2).unwrap().anim_out[0].wait, p.clip(3).unwrap().anim_out[0].wait), (24, 0));
+    // a loop runs behind
+    let pulse = |id, t: i64| p.clip(id).unwrap().poses(t as f64, 0, fps)[0].scale;
+    assert_eq!(pulse(5, 26), pulse(2, 20));
+    // again with nothing in between: all at once, as before
+    for w in When::ALL {
+        p.stagger(&all, w, 0, 0, Order::Middle);
+    }
+    assert!(ids.iter().all(|id| p.clip_mut(*id).unwrap().motions().all(|m| m.wait == 0)));
+}
+
+#[test]
 fn several_animations_at_once() {
     let fps = Fps { num: 30, den: 1 };
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);
@@ -791,7 +879,9 @@ fn unknown_effects_survive() {
     let f = d.join("p.rustcut");
     let (mut p, _) = blurred();
     let values = [("size".to_string(), vec![Anim { v: 3.0, ..Default::default() }])].into();
-    p.tracks[0].clips[0].effects.insert(0, VisualEffect { id: 2, kind: "from_the_future".into(), off: false, values, masks: vec![] });
+    p.tracks[0].clips[0]
+        .effects
+        .insert(0, VisualEffect { kind: "from_the_future".into(), values, ..VisualEffect::new(2, EffectKind::find("blur").unwrap()) });
     p.save(&f).unwrap();
     let q = Project::load(&f).unwrap();
     assert_eq!(p, q);
@@ -1726,6 +1816,103 @@ fn which_clip_a_frame_is_matched_from() {
     assert_eq!((p.uses_of(100, 40), p.uses_of(100, 42)), (vec![(10, 1)], vec![(10, 1)]));
 }
 
+#[test]
+fn steps_have_words() {
+    let first = {
+        let mut p = gappy();
+        p.media[0].name = "Beach.mp4".into();
+        p.media.push(Media { id: 99, name: "Song.mp3".into(), dur: 9.0, audio: true, ..Default::default() });
+        p.next_id = 200;
+        p
+    };
+    // what the editor does after a change, with these clips selected
+    let words = |mine: &[Id], change: &dyn Fn(&mut Project)| {
+        let mut p = first.clone();
+        change(&mut p);
+        settled(&mut p, &first);
+        step_words(&first, &p, &set(mine))
+    };
+    let clip = |change: &dyn Fn(&mut Clip)| words(&[2], &|p| change(p.clip_mut(2).unwrap()));
+    let wrong = std::cell::RefCell::new(vec![]);
+    let say = |a: String, b: &str| {
+        if a != b {
+            wrong.borrow_mut().push(format!("{a} instead of {b}"));
+        }
+    };
+    // the title sits on the second and comes along, so without a selection it counts
+    say(words(&[1, 2], &|p| p.move_clips(&set(&[1, 2]), 5, TrackKind::Video, 0)), "Moved 2 clips");
+    say(words(&[], &|p| p.move_clips(&set(&[1, 2]), 5, TrackKind::Video, 0)), "Moved 3 clips");
+    say(words(&[], &|p| p.move_clips(&set(&[4]), 5, TrackKind::Video, 0)), "Moved Beach.mp4");
+    say(words(&[], &|p| p.move_clips(&set(&[3]), 0, TrackKind::Video, 1)), "Moved Beach.mp4");
+    // others that only make room are not counted
+    say(words(&[3], &|p| p.tracks[0].clips.iter_mut().for_each(|c| c.start += 7)), "Moved Beach.mp4");
+    say(words(&[], &|p| p.trim_end(1, 40, true)), "Trimmed Beach.mp4");
+    say(words(&[], &|p| p.trim_start(1, 40, false)), "Trimmed Beach.mp4");
+    say(words(&[], &|p| p.slip(1, 9)), "Slipped Beach.mp4");
+    say(words(&[], &|p| _ = p.split(1, 40)), "Split Beach.mp4");
+    say(words(&[], &|p| [(1, 20), (1, 15), (2, 120)].into_iter().for_each(|(id, at)| _ = p.split(id, at))), "Split 2 clips");
+    say(words(&[], &|p| p.delete(&set(&[1, 2]), true)), "Deleted 2 clips");
+    say(words(&[], &|p| _ = p.freeze(2, 110, 60)), "Froze a frame of Beach.mp4");
+    say(words(&[], &|p| p.detach_audio(2)), "Separated the sound of Beach.mp4");
+    say(words(&[], &|p| p.set_speed(2, 2.0)), "Changed the speed of Beach.mp4");
+    say(words(&[], &|p| p.start_ramp(2)), "Changed the speed of Beach.mp4");
+    say(words(&[], &|p| p.remap(2)), "Changed the speed of Beach.mp4");
+    let title = |p: &mut Project, s: &str| {
+        let (id, text) = (p.id(), TextStyle { text: s.into(), ..Default::default() });
+        p.place_above(Clip::new(id, Kind::Text(text), 0, 30));
+    };
+    say(words(&[], &|p| title(p, "Hello\nyou")), "Added “Hello”");
+    say(words(&[], &|p| title(p, "A sentence that is much too long for a list of steps")), "Added “A sentence that is much too lon…”");
+    say(words(&[], &|p| p.overwrite(0, Clip::new(150, Kind::Media(100), 90, 100))), "Added Beach.mp4, removed Beach.mp4");
+    // settings
+    say(clip(&|c| c.anim(Param::Opacity).v = 0.5), "Changed opacity of Beach.mp4");
+    say(
+        clip(&|c| [Param::X, Param::Y, Param::Scale].into_iter().for_each(|p| c.anim(p).v = 0.5)),
+        "Changed position and size of Beach.mp4",
+    );
+    say(clip(&|c| (c.fade_in, c.blend, c.shutter) = (5, Blend::Screen, Some(9.0))), "Changed 3 settings of Beach.mp4");
+    say(clip(&|c| _ = c.add_effect(EffectKind::find("blur").unwrap())), "Added Gaussian blur to Beach.mp4");
+    say(clip(&|c| c.trans = Some(Trans::new("to_zoom", 5))), "Added Zoom to Beach.mp4");
+    say(clip(&|c| c.turn_around()), "Turned Beach.mp4 around");
+    say(clip(&|c| c.off = true), "Switched off Beach.mp4");
+    say(clip(&|c| c.name = "Sunset".into()), "Renamed a clip to Sunset");
+    say(words(&[], &|p| [1, 2].into_iter().for_each(|id| p.clip_mut(id).unwrap().name = "Day 1".into())), "Renamed 2 clips");
+    let dog = Media { id: 98, name: "Dog.mp4".into(), dur: 100.0, video: true, w: 64, h: 36, fps: 30.0, ..Default::default() };
+    let swap = |ids: &[Id]| {
+        words(&[], &|p| {
+            p.media.push(dog.clone());
+            p.replace(&set(ids), 98, true).unwrap();
+        })
+    };
+    assert_eq!([swap(&[2]), swap(&[1, 2])], ["Replaced a file with Dog.mp4", "Replaced the file of 2 clips"]);
+    say(clip(&|c| c.marks.push(Marker::default())), "Added a marker to Beach.mp4");
+    // commands for many at once
+    say(words(&[], &|p| _ = p.close_all_gaps()), "Closed the gaps in all tracks");
+    say(words(&[], &|p| _ = p.close_gaps(0)), "Closed the gaps on Video 1");
+    let marked = Project { range: Some((30, 120)), ..first.clone() };
+    for (close, want) in [(true, "Took out a range of 3 s"), (false, "Took out a range of 3 s, left a gap")] {
+        let mut p = marked.clone();
+        p.take_out((30, 120), close);
+        p.range = None;
+        settled(&mut p, &marked);
+        say(step_words(&marked, &p, &set(&[])), want);
+    }
+    say(step_words(&marked, &first, &set(&[])), "Cleared the range");
+    say(step_words(&first, &marked, &set(&[])), "Marked a range");
+    // tracks, files and the project
+    say(words(&[], &|p| _ = p.add_track(TrackKind::Video)), "Added Video 3");
+    say(words(&[], &|p| p.tracks[1].mute = true), "Muted Audio 1");
+    say(words(&[], &|p| p.tracks[2].name = "Titles".into()), "Renamed Video 2 to Titles");
+    say(words(&[], &|p| p.tracks.swap(0, 2)), "Moved a track");
+    say(words(&[], &|p| p.media.push(Media { id: 98, name: "Dog.png".into(), ..Default::default() })), "Imported Dog.png");
+    say(words(&[], &|p| p.media.retain(|m| m.id != 99)), "Removed Song.mp3 from the project");
+    say(words(&[], &|p| p.set_fps(Fps { num: 60, den: 1 })), "Frame rate from 30 to 60");
+    say(words(&[], &|p| (p.w, p.h) = (1080, 1920)), "Size of the video 1080 x 1920");
+    say(words(&[], &|p| p.magnetic = true), "Magnet on");
+    say(words(&[], &|p| p.master.volume = 0.5), "Changed the mix");
+    assert!(wrong.borrow().is_empty(), "{:#?}", wrong.borrow());
+}
+
 /// a text over 100 frames with a path of four points on it, and one on its blur
 fn masked() -> (Project, MaskAt, MaskAt) {
     let (mut p, _) = blurred();
@@ -1756,6 +1943,21 @@ fn a_closed_path_sits_in_its_box() {
     near(q[0], 0.4);
     near(q[1], 0.2);
     near(m.inside(q, [1.6, 1.0], 0.0)[0], 0.5);
+}
+
+#[test]
+fn a_first_shape_fits_what_it_is_on() {
+    let share = |shape, size: [f32; 2]| {
+        let m = Mask::new(1, shape, size);
+        ["width", "height"].map(|k| m.get(k, 0, 0.0) / size[k.starts_with('h') as usize])
+    };
+    let near = |a: [f32; 2], b: [f32; 2]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3), "{a:?} is not {b:?}");
+    near(share(Form::Ellipse, [16.0 / 9.0, 1.0]), [0.3375, 0.6]);
+    near(share(Form::Ellipse, [1.0, 1.0]), [0.6, 0.6]);
+    near(share(Form::Ellipse, [9.0 / 16.0, 1.0]), [0.6, 0.3375]);
+    // a line of text, and a tower
+    near(share(Form::Heart, [1.5, 0.12]), [0.3375, 0.6]);
+    near(share(Form::Star, [0.1, 1.0]), [0.6, 0.3375]);
 }
 
 #[test]
@@ -1795,6 +1997,31 @@ fn a_shape_moves_as_a_whole() {
     let still = p.freeze(7, 15, 40).unwrap();
     assert!(p.clip(still).unwrap().mask(a).unwrap().path.iter().flatten().all(|a| a.keys.is_empty()));
     assert_eq!(p.clip(still).unwrap().mask(a).unwrap().point(2, 0.0), at15);
+}
+
+#[test]
+fn shapes_are_carried_from_key_to_key() {
+    let (mut p, a, _) = masked();
+    let m = p.clip_mut(7).unwrap().mask_mut(a).unwrap();
+    m.path.iter_mut().flatten().for_each(|a| a.keys = [10, 20, 30].map(|t| Key { t, v: a.v, ease: Ease::Linear }).into());
+    let x = |m: &Mask, t: f64| m.point(0, t)[0];
+    let rest = x(m, 0.0);
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+    m.reshape(10, |all| all[0][0] += 0.2);
+    near(x(m, 20.0), rest);
+    // to the next one only, then to all that come later
+    let mut next = m.clone();
+    next.carry_on(10, false);
+    (near(x(&next, 20.0), rest + 0.2), near(x(&next, 30.0), rest)).0;
+    m.carry_on(10, true);
+    (near(x(m, 20.0), rest + 0.2), near(x(m, 30.0), rest + 0.2)).0;
+    // all keys by as much, from a frame that has none and gets none
+    m.reshape(30, |all| all[0][0] += 0.5);
+    m.reshape_keys(25, true, |all| all[0][0] -= 0.1);
+    assert_eq!(m.shape_keys(), [10, 20, 30]);
+    [(10, 0.1), (20, 0.1), (25, 0.35), (30, 0.6)].into_iter().for_each(|(t, d)| near(x(m, t as f64), rest + d));
+    m.reshape_keys(25, false, |all| all[0][0] += 0.1);
+    assert_eq!(m.shape_keys(), [10, 20, 25, 30]);
 }
 
 #[test]

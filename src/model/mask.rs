@@ -56,6 +56,19 @@ impl Join {
     ];
 }
 
+/// What another track shows cuts this clip out. A track and not a clip, so cuts on either of them change nothing.
+/// Where nothing is on it nothing is seen of this clip either.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Matte {
+    /// `Track::id`. A track that is gone cuts nothing.
+    pub track: Id,
+    /// its brightness counts, not only its shape
+    #[serde(default)]
+    pub luma: bool,
+    #[serde(default)]
+    pub invert: bool,
+}
+
 /// Where a mask is: the effect it belongs to, 0 for the clip itself, and its own id.
 pub type MaskAt = (Id, Id);
 
@@ -209,13 +222,15 @@ impl Mask {
             values: BTreeMap::new(),
             path: vec![],
         };
+        // round on a usual picture. On a line of text or a panorama it is stretched, so there is as much to see of both sides
         let high = 0.6 * size[1].min(size[0] / shape.ratio());
+        let (wide, high) = ((high * shape.ratio()).max(0.3375 * size[0]), high.max(0.3375 * size[1]));
         let first: &[(&str, f32)] = match shape {
             // the left half, that is what most people want to show next to something else
             Form::Half => &[("angle", -90.0)],
             // points are where the mouse was until the path is closed
             Form::Path => &[("width", 1.0), ("height", 1.0)],
-            _ => &[("width", high * shape.ratio()), ("height", high)],
+            _ => &[("width", wide), ("height", high)],
         };
         first.iter().for_each(|(key, v)| m.set(key, 0, *v));
         m
@@ -375,6 +390,30 @@ impl Mask {
                 Err(i) => a.keys.insert(i, Key { t, v, ease: i.checked_sub(1).map_or(Ease::Linear, |i| a.keys[i].ease) }),
             }
         }
+    }
+
+    /// the frames its shape has keys at, in order
+    pub fn shape_keys(&self) -> Vec<i64> {
+        let all: std::collections::BTreeSet<i64> = self.path.iter().flatten().flat_map(|a| &a.keys).map(|k| k.t).collect();
+        all.into_iter().collect()
+    }
+
+    /// The shape at frame `t` is also the one at the next key, or at all of them that come later.
+    pub fn carry_on(&mut self, t: i64, all: bool) {
+        let now: Vec<[f32; 6]> = (0..self.path.len()).map(|i| self.point(i, t as f64)).collect();
+        for later in self.shape_keys().into_iter().filter(|k| *k > t).take(if all { usize::MAX } else { 1 }) {
+            self.reshape(later, |points| points.clone_from(&now));
+        }
+    }
+
+    /// Change the points at frame `t`, and with `all` by as much at every other key too.
+    pub fn reshape_keys(&mut self, t: i64, all: bool, change: impl Fn(&mut Vec<[f32; 6]>)) {
+        let others = if all { self.shape_keys() } else { vec![] };
+        // a frame between two keys needs none of its own when both of them change
+        if !all || others.is_empty() {
+            self.reshape(t, &change);
+        }
+        others.into_iter().for_each(|k| self.reshape(k, &change));
     }
 
     /// A corner becomes a curve and a curve a corner. `size` is that of the box of the mask, so curves come out even.

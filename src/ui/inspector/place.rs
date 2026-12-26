@@ -231,9 +231,12 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
         }
         Kind::Media(_) => handles::picture_part(ed, &p, c, t, &u, u.crop, v, paint, tint),
         // the moving picture is in the player, here only its place matters
-        Kind::Visual(_) => {
+        Kind::Visual(_) | Kind::Adjust => {
+            // one can look through an adjustment layer
+            let adjust = c.kind == Kind::Adjust;
+            let fill = if adjust { theme::ADJUST_CLIP.gamma_multiply(0.4) } else { theme::AUDIO_CLIP.gamma_multiply(0.8) };
             let q = u.corners().map(|[x, y]| v.canvas.min + vec2(x, y) * v.k);
-            paint.add(egui::Shape::convex_polygon(q.to_vec(), theme::AUDIO_CLIP.gamma_multiply(0.8), Stroke::NONE));
+            paint.add(egui::Shape::convex_polygon(q.to_vec(), fill, Stroke::NONE));
         }
     }
 }

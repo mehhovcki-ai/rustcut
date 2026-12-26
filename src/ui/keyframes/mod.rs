@@ -43,6 +43,8 @@ pub struct View {
     /// lowest and highest number on screen in the curves, stands still during a drag
     range: (f32, f32),
     drag: Option<plot::Drag>,
+    /// frames between clips and who goes first, for keys of several clips
+    after: (i64, Order),
     /// what the right click was on
     target: Option<(Id, Slot)>,
 }
@@ -86,11 +88,7 @@ impl View {
             let locked = p.find(c.id).is_some_and(|(t, _)| p.tracks[t].lock);
             let mut add = |what| out.push(Line { clip: c.id, start: c.start, len: c.len, locked, what });
             if clips.len() > 1 {
-                add(What::Clip(match &c.kind {
-                    Kind::Text(t) => t.text.lines().next().unwrap_or("Text").into(),
-                    Kind::Visual(v) => v.name().into(),
-                    _ => p.media_of(c).map_or("Clip".into(), |m| m.name.clone()),
-                }));
+                add(What::Clip(p.called(c).into()));
             }
             // the values of the clip itself, then those of one effect after the other
             let of = |s: &Slot| match s {

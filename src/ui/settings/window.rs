@@ -167,6 +167,9 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
             ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
         },
     );
+    row(ui, words, "Begin with the last projects", "When rustcut opens without a project. Without it you start with an empty one", |ui| {
+        ui.checkbox(&mut s.start_page, "");
+    });
     row(
         ui,
         words,

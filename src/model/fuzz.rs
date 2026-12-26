@@ -107,7 +107,12 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         }
         19 => {
             let id = p.id();
-            p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), at.max(0), 1 + d.below(200) as i64));
+            let len = 1 + d.below(200) as i64;
+            if d.yes() {
+                p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), at.max(0), len));
+            } else {
+                p.place_on_top(Clip::new(id, Kind::Adjust, at.max(0), len));
+            }
         }
         20..=22 => {
             let secs = |d: &mut Dice| d.yes().then(|| d.below(1200) as f64 / 100.0);
@@ -160,7 +165,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(9) {
+                match d.below(10) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
                     2 => {
@@ -183,6 +188,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                             }
                         }
                     }
+                    9 => c.matte = d.yes().then(|| Matte { track: d.below(9) as Id, luma: d.yes(), invert: d.yes() }),
                     8 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => {

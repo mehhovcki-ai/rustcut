@@ -173,6 +173,22 @@ pub fn align(p: &mut Project, sel: &Sel, head: i64) -> Sel {
     })
 }
 
+/// The keys of one clip after those of another: its first key comes `by` frames later for everybody before it in line.
+/// Counted from the start of the clips, so doing it again with another number does not add up.
+pub fn stagger(p: &mut Project, sel: &Sel, by: i64, order: Order) -> Sel {
+    let mut first: std::collections::BTreeMap<Id, i64> = Default::default();
+    sel.iter().for_each(|k| _ = first.entry(k.0).and_modify(|t| *t = k.2.min(*t)).or_insert(k.2));
+    let Some(from) = first.values().min().copied() else { return Sel::new() };
+    let line = p.in_line(&first.keys().copied().collect(), order);
+    let mut out = Sel::new();
+    for (id, t) in first {
+        let mine: Sel = sel.iter().filter(|k| k.0 == id).copied().collect();
+        let d = from + line.get(&id).unwrap_or(&0) * by - t;
+        out.extend(remap(p, &mine, false, |_, keys| keys.iter_mut().for_each(|k| k.t += d)));
+    }
+    out
+}
+
 pub fn delete(p: &mut Project, sel: &Sel) {
     remap(p, sel, false, |_, keys| keys.clear());
 }

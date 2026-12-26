@@ -169,7 +169,7 @@ fn animations_as_keys() {
         for when in if round { &[When::Loop][..] } else { &[When::In, When::Out] } {
             let mut p = Project::default();
             let mut c = Clip::new(5, Kind::Text(TextStyle::default()), 0, 90);
-            *c.moves_mut(*when) = vec![Motion { done: 7, ..Motion::new(kind, p.fps) }];
+            *c.moves_mut(*when) = vec![Motion { done: 7, wait: 5, ..Motion::new(kind, p.fps) }];
             c.anim(Param::Rotation).v = 20.0;
             c.anim(Param::AnchorX).v = 0.4;
             c.anim(Param::X).keys = vec![Key { t: 0, v: 0.0, ease: Ease::Linear }, Key { t: 80, v: 0.1, ease: Ease::Linear }];
@@ -406,6 +406,11 @@ fn effects() {
             let mut p = p.clone();
             let c = p.clip_mut(id).unwrap();
             c.add_effect(kind);
+            if kind.key == "colour" {
+                // the only one that does nothing until something is set
+                let slot = c.effects[0].slot("temperature", 0).unwrap();
+                c.anim_mut(slot).unwrap().v = 0.8;
+            }
             let a = shot(&mut r, &p, 9, small);
             let moved = far(&a, &rest, 640, 1);
             // a white text has nothing to sharpen or to bend, and lies in the sharp part of a tilt-shift
@@ -414,6 +419,7 @@ fn effects() {
             assert!(moved > 0.02 || id == text || still, "{} does nothing: {moved}", kind.key);
             assert!(shot(&mut r, &p, 9, small) == a, "{} is different every time", kind.key);
             let apart = far(&shot(&mut r, &p, 9, big), &a, 640, 3);
+            println!("{} at another size: {apart:.2}", kind.key);
             assert!(apart < 4.5, "{} looks different at another size: {apart}", kind.key);
             // half of it is half way there
             let mix = p.clip(id).unwrap().effects[0].slot("mix", 0).unwrap();
@@ -614,6 +620,83 @@ fn sheet_of_effects() {
         make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "960x540", "-i", raw.to_str().unwrap(), "-pix_fmt", "rgb24"], &file);
         std::fs::remove_file(raw).unwrap();
     }
+}
+
+/// The Colour effect against known values.
+#[test]
+fn colour_in_numbers() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    // colours above, greys below
+    let data: Vec<u8> = (0..256 * 64)
+        .flat_map(|i| {
+            let (x, y) = ((i % 256) as u8, i / 256);
+            if y < 32 { [x, (y * 8) as u8, 255 - x, 255] } else { [x, x, x, 255] }
+        })
+        .collect();
+    let pic = std::sync::Arc::new(crate::media::Frame { w: 256, h: 64, rgba: true, data });
+    let mut draw = |values: &[(&str, f32)]| {
+        let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 1);
+        let id = c.add_effect(EffectKind::find("colour").unwrap());
+        for (key, v) in values {
+            let slot = c.effect(id).unwrap().slot(key, 0).unwrap();
+            c.anim_mut(slot).unwrap().v = *v;
+        }
+        r.effect_picture(std::slice::from_ref(&pic), 0, &c.effects_at(0.0), 0.0).data
+    };
+    let grey = |d: &[u8], x: usize| [0, 1, 2].map(|i| d[(48 * 256 + x) * 4 + i]);
+    let worst = |a: &[u8]| a.iter().zip(&pic.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(worst(&draw(&[])) <= 1, "as it is when added it changes something: {}", worst(&draw(&[])));
+
+    // one stop more is twice the light
+    let light = |v: u8| (v as f64 / 255.0).powf(2.4);
+    let up = draw(&[("exposure", 1.0)]);
+    for x in [60, 90, 120, 160, 190] {
+        let k = light(grey(&up, x)[0]) / light(x as u8);
+        assert!((k - 2.0).abs() < 0.05, "{x} got {k} times the light");
+    }
+    let bw = draw(&[("saturation", -1.0)]);
+    assert!(bw.chunks(4).all(|p| p[0] == p[1] && p[1] == p[2]));
+    let turned = draw(&[("negative", 1.0)]);
+    assert!((0..256).all(|x| grey(&turned, x)[0].abs_diff(255 - x as u8) <= 1));
+
+    // warm is more red and less blue at the same brightness
+    let [red, green, blue] = grey(&draw(&[("temperature", 0.5)]), 120).map(|v| v as i32);
+    assert!(red > green + 8 && green > blue + 8, "{red} {green} {blue}");
+    let l = 0.2126 * light(red as u8) + 0.7152 * light(green as u8) + 0.0722 * light(blue as u8);
+    assert!((l / light(120) - 1.0).abs() < 0.03);
+    // both tones at once are the two colours themselves at the ends
+    let two = draw(&[("tone_dark", 1.0), ("tone_light", 1.0)]);
+    let ends = [(0, [13, 64, 77]), (255, [255, 191, 115])];
+    assert!(ends.iter().all(|(x, want)| grey(&two, *x).iter().zip(want).all(|(a, b)| a.abs_diff(*b) <= 1)));
+
+    // no slider turns a gradient around, or tears it
+    for key in ["contrast", "highlights", "shadows", "exposure", "fade", "tone_dark", "tone_light"] {
+        for v in [-1.0, -0.5, 0.5, 1.0] {
+            let d = draw(&[(key, v)]);
+            let l: Vec<f32> =
+                (0..256).map(|x| grey(&d, x)).map(|[r, g, b]| 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32).collect();
+            assert!(l.windows(2).all(|w| w[1] > w[0] - 1.1), "{key} at {v} goes back");
+            assert!(l[8..].windows(2).all(|w| w[1] < w[0] + 9.0), "{key} at {v} has a step");
+        }
+    }
+
+    // White letters on nothing: what only changes dark tones must not see their soft edges or the emptiness as dark.
+    let mut p = Project::default();
+    p.tracks[0].clips.push(Clip::new(1, Kind::Text(TextStyle { size: 300.0, ..Default::default() }), 0, 60));
+    let mut shot = |p: &Project| {
+        assert!(r.draw(p, 3, (640, 360), true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let before = shot(&p);
+    assert!(before.chunks(4).any(|p| (60..200).contains(&p[0])), "there are soft edges");
+    let c = &mut p.tracks[0].clips[0];
+    let id = c.add_effect(EffectKind::find("colour").unwrap());
+    for (key, v) in [("fade", 1.0), ("tone_dark", 1.0), ("contrast", 0.8), ("shadows", 1.0)] {
+        let slot = c.effect(id).unwrap().slot(key, 0).unwrap();
+        c.anim_mut(slot).unwrap().v = v;
+    }
+    assert!(shot(&p).iter().zip(&before).all(|(a, b)| a.abs_diff(*b) <= 1));
 }
 
 #[test]
@@ -1112,7 +1195,7 @@ fn effects_through_time() {
         r.grab(false).read(&gpu).unwrap()
     };
     let plain = shot(&mut Renderer::new(gpu.clone()), &p, 40, true);
-    for key in ["echo", "slit_scan", "datamosh"] {
+    for key in ["echo", "slit_scan"] {
         let mut p = p.clone();
         p.clip_mut(id).unwrap().add_effect(EffectKind::find(key).unwrap());
         // one frame after the other like an export, which starts with an empty pool
@@ -1131,6 +1214,50 @@ fn effects_through_time() {
         assert!(shot(&mut Renderer::new(gpu.clone()), &p, 33, true) == all[33], "{key} after a cut");
     }
     clear(&d);
+}
+
+/// An adjustment layer has no picture that could be pushed away: with any transition the one that goes fades out while the one
+/// that comes fades in, the same as two layers above each other with these opacities.
+#[test]
+fn adjustment_layers_fade_in_a_transition() {
+    let d = dir("adjustturn");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let (mut p, [_, text]) = scene(&d);
+    p.tracks.retain(|t| t.clips.iter().all(|c| c.id != text));
+    let layer = |id, start, key: &str| {
+        let mut c = Clip::new(id, Kind::Adjust, start, 30);
+        c.add_effect(EffectKind::find(key).unwrap());
+        c
+    };
+    let mut shot = |p: &Project, f: i64| {
+        assert!(r.draw(p, f, (640, 360), true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let mut apart = p.clone();
+    let t = p.add_track(TrackKind::Video);
+    p.tracks[t].clips = vec![layer(900, 0, "posterise"), layer(901, 30, "vignette")];
+    for (id, start, key) in [(900, 20, "posterise"), (901, 20, "vignette")] {
+        let t = apart.add_track(TrackKind::Video);
+        apart.tracks[t].clips = vec![Clip { len: 20, done: if id == 900 { 20 } else { -10 }, ..layer(id, start, key) }];
+    }
+    for key in ["to_push", "to_dissolve", "to_glitch"] {
+        p.clip_mut(901).unwrap().trans = Some(Trans::new(key, 10));
+        for f in [25, 29, 30, 34] {
+            let x = (f as f32 - 25.0 + 0.5) / 10.0;
+            apart.clip_mut(900).unwrap().anim(Param::Opacity).v = 1.0 - x;
+            apart.clip_mut(901).unwrap().anim(Param::Opacity).v = x;
+            let off = far(&shot(&p, f), &shot(&apart, f), 640, 1);
+            assert!(off < 0.5, "{key} at {f}: {off}");
+        }
+    }
+    // effects that have nothing to work on there leave the picture alone
+    let bare = shot(&Project { tracks: p.tracks[..t].to_vec(), ..p.clone() }, 10);
+    for key in ["echo", BACKDROP] {
+        p.tracks[t].clips = vec![layer(900, 0, key)];
+        assert!(shot(&p, 10) == bare, "{key}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
 }
 
 /// Six moments of every transition, to look at: `SHEET=one.mp4 NEXT=other.mp4 cargo test sheet_of_transitions -- --ignored`, then
@@ -1171,7 +1298,7 @@ fn sheet_of_transitions() {
 }
 
 /// How long a frame takes with every effect and transition, next to those that were there first. `cargo test speed_of_looks -- --ignored
-/// --nocapture`. Without a graphics card the numbers only say which one is slower than another.
+/// --nocapture`, with `ONLY="blur to_whip"` only these. Without a graphics card the numbers only say which one is slower than another.
 #[test]
 #[ignore]
 fn speed_of_looks() {
@@ -1196,18 +1323,20 @@ fn speed_of_looks() {
     let plain = time(&p, 30);
     println!("nothing: {plain:.0} ms, the others are what comes on top");
     let mut rows: Vec<(f64, String)> = vec![];
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let wanted = |key: &str| only.is_empty() || only.split(' ').any(|k| k == key);
     // earlier pictures only cost something where they are other ones
     let film = d.join("film.mp4");
     make(&["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=3", "-c:v", "libx264", "-qp", "12", "-pix_fmt", "yuv420p"], &film);
     let mut moving = Project { w: 1920, h: 1080, ..Default::default() };
     let clip = put(&mut moving, 0, &film, 0, 80, 0);
     let plain_film = time(&moving, 60);
-    for k in EffectKind::all() {
+    for k in EffectKind::all().filter(|k| wanted(k.key)) {
         let (mut p, id, plain) = if k.looks_back() { (moving.clone(), clip, plain_film) } else { (p.clone(), back, plain) };
         p.clip_mut(id).unwrap().add_effect(k);
         rows.push((time(&p, if k.looks_back() { 60 } else { 30 }) - plain, k.key.into()));
     }
-    for k in TransKind::all() {
+    for k in TransKind::all().filter(|k| wanted(k.look.key)) {
         let mut p = p.clone();
         p.clip_mut(next).unwrap().trans = Some(Trans::new(k.look.key, 24));
         rows.push((time(&p, 58) - plain, k.look.key.into()));

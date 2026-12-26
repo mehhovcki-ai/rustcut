@@ -4,8 +4,7 @@ use crate::model::*;
 const GROUP: &str = "Time";
 
 /// These also get earlier pictures of the clip, straight from its file and before any other effect. `EffectNow::earlier` says
-/// which, the pass `older` runs once for each. One before
-/// it, `moves`, makes a pixel for every block of `size`.
+/// which, the pass `older` runs once for each.
 pub static ALL: &[EffectKind] = &[
     EffectKind {
         key: "echo",
@@ -35,21 +34,6 @@ pub static ALL: &[EffectKind] = &[
         room: Room::No,
         shader: include_str!("../../render/effects/slit_scan.wgsl"),
     },
-    EffectKind {
-        key: "datamosh",
-        name: "Datamosh",
-        group: GROUP,
-        search: "glitch melt smear broken video compression blocks",
-        values: &[
-            Value::number("back", "Remembers", 0.1, 2.0, 0.6).unit(" s"),
-            Value::share("drag", "Drags along", 0.8),
-            Value::share("heal", "Heals", 0.25),
-            Value::length("size", "Blocks", 0.2, 0.03),
-        ],
-        passes: &[full("moves"), full("older"), full("done")],
-        room: Room::No,
-        shader: include_str!("../../render/effects/datamosh.wgsl"),
-    },
 ];
 
 /// more would not fit into the memory of a small graphics card
@@ -69,7 +53,6 @@ impl EffectNow {
         let (many, gap) = match self.kind.key {
             "echo" => (self.get("copies").round().max(1.0) as i64, frames("gap")),
             "slit_scan" => (frames("delay").min(MOST), (frames("delay") + MOST - 1) / MOST),
-            "datamosh" => (frames("back").min(MOST), (frames("back") + MOST - 1) / MOST),
             _ => return vec![],
         };
         (1..=many).rev().map(|i| i * gap).collect()
