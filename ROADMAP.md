@@ -30,7 +30,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 38 | 3 | 45 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 12 | 8 | 28 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 17 | 6 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 2 | 4 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 20 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 73 of 291 done, 52 started.
+**Until production:** 78 of 291 done, 50 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -121,20 +121,20 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Full easing set: sine, quad, cubic, quart, quint, expo, circ, back, elastic and bounce, each as in, out and in-out
 - [x] Spring motion with stiffness, damping and mass
 - [x] Stepped motion for a low frame rate look
-- [ ] Save your own curves and reuse them
+- [x] Save your own curves and reuse them
 - [ ] Stagger: offset one animation across many clips, letters or layers. *So far: letters of a text.*
 
 **Keyframe behaviour**
 - [x] Loop, ping-pong, repeat a set number of times, play in reverse
 - [ ] Hold, reset or continue after the last keyframe. *So far: hold and continue.*
 - [ ] Add to the current value or replace it
-- [ ] Stretch with the clip or keep the original timing
-- [ ] Pin the intro and outro so trimming the middle leaves them alone. *So far: ready-made animations stay where they are, own keyframes do not.*
+- [x] Stretch with the clip or keep the original timing
+- [x] Pin the intro and outro so trimming the middle leaves them alone
 
 **Ready-made animation**
 - [x] In, out, in and out, and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
-- [ ] Combine several animations on one clip. *So far: one in, one out and one loop at a time.*
-- [ ] Save an animation as a preset and share it as a file
+- [x] Combine several animations on one clip
+- [x] Save an animation as a preset and share it as a file
 - [ ] Camera shake, handheld, pan and zoom, and beat pulse. *So far: handheld, shake, drift, pulse, without the beat.*
 
 **Linked animation**
