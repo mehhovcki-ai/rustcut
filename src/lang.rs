@@ -71,9 +71,10 @@ macro_rules! tf {
 
 #[cfg(not(test))]
 static NOW: AtomicUsize = AtomicUsize::new(0);
-// tests run side by side, each has its own
+// Tests run side by side, each has its own. RUSTCUT_TEST_RU=1 lets them begin in Russian: whatever fails then compares an English
+// word, or is a fault that only others see.
 #[cfg(test)]
-thread_local!(static NOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+thread_local!(static NOW: std::cell::Cell<usize> = std::cell::Cell::new(std::env::var_os("RUSTCUT_TEST_RU").is_some() as usize));
 
 pub fn now() -> &'static Lang {
     #[cfg(not(test))]

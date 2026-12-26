@@ -331,9 +331,17 @@ def values(pattern):
     return {(n.strip() or str(sum(not f.strip() for f in found[: i + 1]))) for i, n in enumerate(found)}
 
 
+# What looks for something by its name, or compares: a translated text is not found there.
+LOOKED_UP = re.compile(r"\b(?:find|by_name|preset|position|contains|starts_with|strip_prefix|split_once|at|go_to|open|bind)\(&?(?:t|tf)!\(|[=!]= ?&?t!\(")
+
+
 def check():
     """what is wrong, one line each"""
     bad = []
+    for path in files():
+        for i, line in enumerate(open(path, encoding="utf8"), 1):
+            if LOOKED_UP.search(line) and not line.lstrip().startswith("//"):
+                bad.append(f"{path}:{i}: a translated text is looked for or compared, write it without t!( ) and with // stays English above")
     for path in files():
         bad += [f"{t.file}:{t.line}: {t.literal} is not in t!( ), run tools/lang.py wrap" for t in texts(path)[2] if loose(t)]
     want = wanted()

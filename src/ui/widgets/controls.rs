@@ -354,9 +354,24 @@ pub fn window(ctx: &Context, title: &str, id: &str, open: &mut bool, width: f32,
             });
         });
         ui.add_space(4.0);
-        // with large texts on a small screen it scrolls, the title and the cross stay
-        let room = ctx.content_rect().height() - 80.0;
-        if room > 540.0 { add(ui) } else { egui::ScrollArea::vertical().id_salt(id).max_height(room.max(120.0)).show(ui, add).inner }
+        // what is higher than the screen scrolls, the title and the cross stay
+        scrolls(ui, id, room(ctx), add);
+    });
+}
+
+/// how high the inside of a window can be
+pub fn room(ctx: &Context) -> f32 {
+    (ctx.content_rect().height() - 110.0).max(120.0)
+}
+
+/// As high as what is in it, and it scrolls when that is more than `most`.
+pub fn scrolls(ui: &mut Ui, id: &str, most: f32, add: impl FnOnce(&mut Ui)) {
+    // below each other, whatever stands beside it
+    ui.vertical(|ui| {
+        // the bar has a place of its own, or it would lie on what stands at the right
+        ui.spacing_mut().scroll.floating_allocated_width = 8.0;
+        // a window begins small and would keep the list small, so this asks for all of its height
+        egui::ScrollArea::vertical().id_salt(id).max_height(most).min_scrolled_height(most).show(ui, add);
     });
 }
 

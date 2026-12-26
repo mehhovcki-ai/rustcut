@@ -9,7 +9,7 @@ What the others say is from memory and from articles, not from their files. Wher
 | clip | клип | the same everywhere |
 | track | дорожка | the same everywhere |
 | timeline | таймлайн | Premiere, CapCut таймлайн, older books шкала времени |
-| playhead | указатель | Premiere указатель воспроизведения, among editors плейхед. The mouse is мышь, so nobody mixes them up |
+| playhead | плейхед | Premiere указатель воспроизведения, editors say плейхед |
 | keyframe | ключевой кадр, in short places ключ | the same everywhere |
 | mask | маска | the same everywhere |
 | trim | подрезать, подрезка | Premiere подрезка, CapCut обрезать |
@@ -37,7 +37,7 @@ What the others say is from memory and from articles, not from their files. Wher
 | material (gold, glass) | материал | |
 | Materials (backgrounds, patterns) | фоны | материал means footage to an editor |
 | layout (several videos) | раскладка | |
-| bus | группа | шина in programs for sound |
+| bus | шина | as in programs for sound. A group of clips is группа |
 | strip of the mixer | канал | |
 | fader, limiter, reverb, gate | фейдер, лимитер, реверберация, гейт | the same everywhere |
 | gain | гейн | усиление |

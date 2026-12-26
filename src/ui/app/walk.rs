@@ -26,8 +26,9 @@ struct Walk {
 fn foreign(text: &str, known: &BTreeSet<&str>) -> bool {
     let signs = |c: char| !(c.is_alphanumeric() || "-./_+".contains(c));
     let text = &text.replace("RGB-", "").replace("libx264", "");
-    // folders, and names of the sound card
-    if text.starts_with(['/', '~']) || text.contains("Audio Device") {
+    // folders, on Windows they begin with a letter and on a server with two strokes, and names of the sound card
+    let folder = text.starts_with(['/', '~']) || text.starts_with(r"\\") || text.get(1..3) == Some(r":\");
+    if folder || text.contains("Audio Device") {
         return false;
     }
     text.split(signs)
@@ -193,7 +194,8 @@ impl Walk {
 }
 
 /// names of keys, and what the project of the test has
-const OURS: [&str; 24] = [
+const OURS: [&str; 25] = [
+    "English",
     "Ctrl",
     "Shift",
     "Alt",
@@ -374,6 +376,16 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
         }
     }
     w.app.ed.mixer.forget();
+    // a line with the pen, point by point
+    w.app.space = Workspace::default();
+    w.app.ed.draw.tool = Some(crate::ui::preview::draw::Tool::Pen);
+    w.look("pen");
+    let count = |w: &Walk| w.app.ed.p.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let before = count(&w);
+    w.click_at(pos2(size.x * 0.5, size.y * 0.3), PointerButton::Primary);
+    w.look("pen, first point");
+    assert_eq!(count(&w), before + 1, "the pen has made nothing");
+    w.app.ed.undo();
     // the source with a file, captions, and the question for a name
     w.app.ed.source_open(p.media[0].id, None);
     w.app.ed.show_panel = Some(Panel::Source);
@@ -397,6 +409,14 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
         w.look(&format!("settings {section}"));
         sweep(&mut w, whole.shrink2(size * 0.2));
     }
+    // languages are called as their own people call them, and the title is on the screen however much there is
+    w.click("Общие");
+    let title = w.now.iter().rfind(|n| n.0 == "Настройки").unwrap().1;
+    assert!(title.top() > 8.0, "the settings are higher than the window: {title:?}");
+    w.click("Русский");
+    w.look("settings, languages");
+    assert!(w.find("English").is_some(), "{:?}", w.now);
+    w.key(Key::Escape);
     w.app.ed.show_settings = false;
     w.look("settings closed");
     w.app.ed.act(Action::Search);
@@ -418,6 +438,15 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
 }
 
 #[test]
+fn folders_are_no_english() {
+    let is = |text: &str| foreign(text, &BTreeSet::new());
+    for folder in [r"C:\Users\somebody\Videos", r"\\server\films", "/Users/somebody/Movies", "/home/somebody/Videos", "~/Videos"] {
+        assert!(!is(folder), "{folder}");
+    }
+    assert!(is("Folder") && is("Папка: here") && !is("Папка"));
+}
+
+#[test]
 fn everything_is_translated() {
     let d = dir("walk");
     let p = film(&d);
@@ -425,8 +454,11 @@ fn everything_is_translated() {
     let english = std::mem::take(&mut w.english);
     drop(w);
     clear(&d);
-    // what the sound card and the searches of the test bring along
-    let ours = |t: &&String| t.starts_with("The microphone") || "zoom".starts_with(t.as_str());
+    // What is wrong with a microphone is said on a thread of its own, and in tests only this one speaks Russian. Which of these is
+    // seen depends on the computer, so all that counts is that there is a translation, one with a value in it stands by itself.
+    let said = |t: &str| t.contains("icrophone") && (crate::lang::text(t) != t || t.starts_with("The microphone could not be opened"));
+    // of the test itself
+    let ours = |t: &&String| said(t) || "zoom".starts_with(t.as_str()) || *t == "Test signal";
     let english: Vec<_> = english.keys().filter(|t| !ours(t)).collect();
     assert!(english.is_empty(), "still English, see docs/RECIPES.md, A text on the screen: {english:#?}");
 }

@@ -2,7 +2,7 @@ use super::{UseProxies, config_dir, presets};
 use crate::fetch;
 use crate::lang;
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
-use crate::ui::widgets::{dropdown, ring, window};
+use crate::ui::widgets::{dropdown, ring, room, scrolls, window};
 use crate::ui::{Action, Editor, Settings, export, fetching, keys, theme, updating};
 use crate::update::{self, Channel, State};
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
@@ -116,7 +116,8 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     }
                 });
                 ui.separator();
-                ui.vertical(|ui| {
+                // the sections stay where they are
+                scrolls(ui, "section", room(ctx) - 4.0, |ui| {
                     ui.set_min_height(430.0);
                     ui.set_width(ui.available_width().min(550.0));
                     let words = lang::low(v.search.trim());
@@ -237,7 +238,12 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
         all.extend(lang::ALL.iter().enumerate().map(|(i, l)| (i + 1, l.name)));
         let was = lang::ALL.iter().position(|l| l.code == s.language).map_or(0, |i| i + 1);
         let mut now = was;
-        pick(ui, "language", &mut now, &all);
+        // each in its own words, so everybody finds back from a language they can not read
+        dropdown("language", 150.0, all[was].1).show_ui(ui, |ui| {
+            for (i, name) in &all {
+                ui.selectable_value(&mut now, *i, *name);
+            }
+        });
         if now != was {
             s.language = now.checked_sub(1).map_or("", |i| lang::ALL[i].code).into();
         }

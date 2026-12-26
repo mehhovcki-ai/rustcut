@@ -71,16 +71,19 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     group("Reading videos");
     let mut plain = None;
     let kinds: Vec<String> = accelerators();
-    for (name, codec, args) in [
+    for (i, (name, codec, args)) in [
         ("H.264", "h264", "-c:v libx264 -preset ultrafast -pix_fmt yuv420p"),
         ("HEVC", "hevc", "-c:v libx265 -preset ultrafast -x265-params log-level=none -pix_fmt yuv420p"),
         ("AV1", "av1", "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p"),
-        ("AV1 with 10 bit", "av1", "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p10le"),
-    ] {
+        (t!("AV1 with 10 bit"), "av1", "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p10le"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         if !begin(&tf!("Reading {name}")) {
             break;
         }
-        let file = dir.join(format!("{name}.mkv"));
+        let file = dir.join(format!("{i}.mkv"));
         let mut c = ffmpeg();
         c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}")]).args(["-frames:v", &FRAMES.to_string()]);
         if let Err(said) = finish(c.args(args.split(' ')).arg(&file)) {
