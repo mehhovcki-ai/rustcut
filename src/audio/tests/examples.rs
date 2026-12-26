@@ -109,8 +109,8 @@ fn examples() {
         let long = [sound, &vec![[0.0; 2]; SR as usize * 3]].concat();
         preset(name).iter().fold(long, |v, e| apply(&e.fx, &v))
     };
-    for name in PRESETS[2].1.iter().chain(&PRESETS[1].1[..4]) {
-        write(&format!("ex-30-{}", name.to_lowercase().replace(' ', "-")), &chain(name, &voice));
+    for (i, name) in voices().enumerate() {
+        write(&format!("ex-30-{i:02}-{}", name.to_lowercase().replace(' ', "-")), &chain(name, &voice));
     }
     let song = music(8.0);
     write("ex-40-music", &song);
@@ -133,6 +133,36 @@ fn examples() {
     p.media.push(Media { id, ..crate::media::probe(&file).unwrap() });
     p.tracks[1].clips.push(Clip::new(c, Kind::Media(id), 0, voice.len() as i64 * 30 / SR));
     p.save(&std::env::current_dir().unwrap().join("shots/sound-too-loud.rustcut")).unwrap();
+
+    // two sentences in a room, first with a hole between them, then with the room in it
+    let noisy = mix(&voice, &hiss, 0.5);
+    let mut s = Studio::new("examples-room");
+    let file = write_sound(&noisy, &std::env::current_dir().unwrap().join("shots"), "demo-room").unwrap();
+    let id = s.p.id();
+    s.p.media.push(Media { id, ..crate::media::probe(&file).unwrap() });
+    s.clip(0, id, 0, 95, 0);
+    s.clip(0, id, 155, 110, 235);
+    write("ex-50-hole-before", &s.mix(0, 9 * SR as usize, 1000));
+    s.p.save(&std::env::current_dir().unwrap().join("shots/sound-holes.rustcut")).unwrap();
+    let h = s.p.holes(&Default::default(), 120)[0];
+    let made = write_sound(&crate::audio::room(&s.p, &s.bank, &h).unwrap(), &s.dir, "Room").unwrap();
+    let id = s.p.id();
+    s.p.media.push(Media { id, ..crate::media::probe(&made).unwrap() });
+    s.p.fill_hole(&h, id).unwrap();
+    write("ex-50-hole-after", &s.mix(0, 9 * SR as usize, 1000));
+
+    // the playhead moved by hand over a voice and over music: slowly, as fast as playing, quickly, back, frame by frame
+    for (name, sound) in [("voice", &voice), ("music", &song)] {
+        let mut s = Studio::new("examples-scrub");
+        let m = s.media(8.0, |i| sound[i as usize][0]);
+        s.clip(0, m, 0, 240, 0);
+        let drag = |from: f64, speed: f64| move |t: i64| (from + (t.min(3000) as f64 / 1000.0) * 30.0 * speed) as i64;
+        write(&format!("ex-60-scrub-{name}-1-slow"), &super::scrub::heard(&s, 3500, drag(20.0, 0.4)));
+        write(&format!("ex-60-scrub-{name}-2-as-playing"), &super::scrub::heard(&s, 3500, drag(20.0, 1.0)));
+        write(&format!("ex-60-scrub-{name}-3-quick"), &super::scrub::heard(&s, 3500, drag(20.0, 2.0)));
+        write(&format!("ex-60-scrub-{name}-4-back"), &super::scrub::heard(&s, 3500, drag(115.0, -1.0)));
+        write(&format!("ex-60-scrub-{name}-5-frame-by-frame"), &super::scrub::heard(&s, 3500, |t| 30 + t / 300));
+    }
 
     // a project that has something of everything, for pictures
     let mut p = Project { w: 1280, h: 720, ..Default::default() };

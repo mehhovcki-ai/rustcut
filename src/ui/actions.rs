@@ -111,6 +111,11 @@ pub enum Action {
     ShowLoudness,
     ShowHistory,
     ScrubSound,
+    FillRoom,
+    ShowPrompter,
+    PrompterRun,
+    PrompterBack,
+    PrompterNext,
 }
 
 impl Action {
@@ -221,6 +226,11 @@ impl Action {
             ShowLoudness,
             ShowHistory,
             ScrubSound,
+            FillRoom,
+            ShowPrompter,
+            PrompterRun,
+            PrompterBack,
+            PrompterNext,
         ]
     };
 
@@ -268,8 +278,8 @@ impl Action {
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
             Action::MakeCompound => ("Make a compound clip", "Ctrl+Alt+G"),
             Action::TakeApart => ("Take the compound clip apart", "Ctrl+Shift+Alt+G"),
-            Action::OpenCompound => ("Open the compound clip", "Alt+Down"),
-            Action::LeaveTimeline => ("Back to the timeline around this one", "Alt+Up"),
+            Action::OpenCompound => ("Open the compound clip", "Ctrl+Down"),
+            Action::LeaveTimeline => ("Back to the timeline around this one", "Ctrl+Up"),
             Action::MakeIndependent => ("Give the compound clip a timeline of its own", ""),
             Action::NewTimeline => ("New timeline", ""),
             Action::Rename => ("Rename the clip", "F2"),
@@ -331,6 +341,11 @@ impl Action {
             Action::ShowLoudness => ("Loudness over time", ""),
             Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
             Action::ScrubSound => ("Hear the sound while moving the playhead", "Shift+S"),
+            Action::FillRoom => ("Fill with the quiet of the room", "Alt+R"),
+            Action::ShowPrompter => ("Teleprompter", ""),
+            Action::PrompterRun => ("Teleprompter: run or stop", "Alt+P"),
+            Action::PrompterBack => ("Teleprompter: a sentence back", "Alt+Up"),
+            Action::PrompterNext => ("Teleprompter: the next sentence", "Alt+Down"),
         }
     }
 }
@@ -565,6 +580,10 @@ impl Editor {
             Action::ZoomOut => self.zoom(1.0 / 1.4),
             Action::ZoomFit => self.zoom_fit = true,
             Action::Snap => self.snap = !self.snap,
+            Action::FillRoom => match self.holes() {
+                Ok(h) => self.fill_room(h),
+                Err(e) => self.say(e),
+            },
             Action::ScrubSound => {
                 self.settings.scrub_sound = !self.settings.scrub_sound;
                 if let Err(e) = self.settings.save() {
@@ -594,6 +613,8 @@ impl Editor {
             }
             Action::ShowTones => self.show_panel = Some(Panel::Tones),
             Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),
+            Action::ShowPrompter => self.show_panel = Some(Panel::Prompter),
+            Action::PrompterRun | Action::PrompterBack | Action::PrompterNext => self.prompter_act(a),
             Action::ShowHistory => self.show_panel = Some(Panel::History),
             Action::SyncSound
             | Action::FindBeats

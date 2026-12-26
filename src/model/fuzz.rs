@@ -176,6 +176,15 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         42 => _ = p.take_out((at.max(0), at.max(0) + 1 + d.below(300) as i64), d.yes()),
         43 => _ = p.close_gaps(d.below(p.tracks.len())),
         44 => _ = p.close_all_gaps(),
+        45 => {
+            let sound = p.media.iter().find(|m| m.audio && !m.video && m.dur > 3.0).map(|m| m.id);
+            let from = at.max(0);
+            let mut all = p.holes(&some.iter().copied().collect(), from);
+            all.extend(p.hole(d.below(p.tracks.len()), (from, from + 1 + d.below(40) as i64)));
+            if let (Some(h), Some(m)) = (d.pick(&all.into_iter().filter(|h| h.to - h.from < 60).collect::<Vec<_>>()), sound) {
+                p.fill_hole(&h, m);
+            }
+        }
         50 => _ = p.make_compound(&p.with_groups(&some)),
         51 => _ = p.take_apart(&some),
         52 | 53 => _ = p.open_line(if d.yes() { m } else { p.main_line() }),

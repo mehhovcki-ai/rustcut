@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 /// What the sound card gets while the playhead is at `head(ms)`, asked 60 times a second as the window does. The card
 /// takes 10 ms at once, and mixing takes 3 ms.
-fn heard(s: &Studio, ms: i64, head: impl Fn(i64) -> i64) -> Vec<Frame> {
+pub fn heard(s: &Studio, ms: i64, head: impl Fn(i64) -> i64) -> Vec<Frame> {
     s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
     let mut scrub = Scrub::default();
     let mut mixer = Mixer::new(None);

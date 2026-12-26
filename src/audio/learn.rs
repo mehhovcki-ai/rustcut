@@ -43,27 +43,69 @@ fn before(p: &Project, whose: Whose, fx: usize) -> Option<Project> {
     Some(q)
 }
 
-/// The sound between two frames, or all of it, piece by piece without the silence where there is nothing. With `enough`
-/// seconds only so much of it, evenly spread.
-fn listen(p: &Project, bank: &Bank, range: Option<(i64, i64)>, enough: usize, stop: &AtomicBool, mut hear: impl FnMut(&[Frame])) {
+/// seconds that are listened to at once
+const PART: i64 = 3;
+
+/// The sound between two frames, or all of it, piece by piece without the silence where there is nothing. When it is
+/// longer than `enough` seconds only so much of it: its loudest places, or some that are evenly spread. With more than
+/// two speakers every pair is heard for itself.
+fn listen(
+    p: &Project,
+    bank: &Bank,
+    range: Option<(i64, i64)>,
+    enough: usize,
+    loudest: bool,
+    stop: &AtomicBool,
+    mut hear: impl FnMut(&[Frame]),
+) {
     let clips = || p.tracks.iter().flat_map(|t| &t.clips);
     let all = (clips().map(|c| c.start).min().unwrap_or(0), clips().map(|c| c.end()).max().unwrap_or(0));
     let (a, b) = range.unwrap_or(all);
     let (a, b) = (p.fps.sample(a), p.fps.sample(b));
-    let part = SR * 3;
+    let part = SR * PART;
     let count = ((b - a) / part).max(1);
-    let step = (count as usize).div_ceil(enough / 3).max(1);
+    let many = enough / PART as usize;
+    let chosen: Vec<i64> = if count as usize <= many {
+        (0..count).collect()
+    } else if loudest {
+        let mut by: Vec<(f32, i64)> = (0..count).map(|k| (highest(p, bank, a + k * part, part), k)).collect();
+        by.sort_by(|a, b| b.0.total_cmp(&a.0));
+        by.truncate(many);
+        by.into_iter().map(|b| b.1).collect()
+    } else {
+        (0..count).step_by((count as usize).div_ceil(many)).collect()
+    };
     let mut mixer = Mixer::new(None);
-    for k in (0..count).step_by(step) {
+    for k in chosen {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
         let from = a + k * part;
         let to = if k + 1 == count { b } else { from + part };
-        let mut piece = vec![[0f32; 2]; (to - from).clamp(0, 2 * part) as usize];
-        mixer.mix(p, bank, from, 1, &mut piece);
-        hear(&piece.chunks(CHUNK).filter(|c| peak(c) > 1e-5).flatten().copied().collect::<Vec<_>>());
+        let n = p.speakers.channels().max(2);
+        let mut piece = vec![0f32; (to - from).clamp(0, 2 * part) as usize * n];
+        mixer.mix_to(p, bank, from, 1, &mut piece, n);
+        for pair in 0..n / 2 {
+            let own: Vec<Frame> = piece.chunks_exact(n).map(|v| [v[2 * pair], v[2 * pair + 1]]).collect();
+            hear(&own.chunks(CHUNK).filter(|c| peak(c) > 1e-5).flatten().copied().collect::<Vec<_>>());
+        }
     }
+}
+
+/// about how high the wave gets in `len` samples from `at` on, without mixing them
+fn highest(p: &Project, bank: &Bank, at: i64, len: i64) -> f32 {
+    let frame = |s: i64| s as f64 / SR as f64 * p.fps.f64();
+    let (from, to) = (frame(at), frame(at + len));
+    let mut top = 0f32;
+    for c in p.tracks.iter().flat_map(|t| &t.clips).filter(|c| (c.start as f64) < to && c.end() as f64 > from && p.sounds(c)) {
+        let Some(pcm) = p.media_of(c).and_then(|m| bank.sound(p, m, c, true)) else { continue };
+        let place = |f: f64| (c.moment((f - c.start as f64).clamp(0.0, c.len as f64), p.fps) * SR as f64 / PEAK as f64).max(0.0) as usize;
+        let (x, y) = (place(from), place(to));
+        let (x, y) = (x.min(y), x.max(y).min(pcm.peaks.len().saturating_sub(1)));
+        let own = pcm.peaks.get(x..=y).and_then(|v| v.iter().max()).copied().unwrap_or(0);
+        top = top.max(own as f32 * from_db(c.gain));
+    }
+    top
 }
 
 /// Let an effect hear what reaches it and give it back with what it learned. `range` is a piece with nothing but noise,
@@ -74,14 +116,16 @@ pub fn learn(p: &Project, bank: &Bank, whose: Whose, fx: usize, range: Option<(i
     let q = before(p, whose, fx).ok_or_else(gone)?;
     bank.wait_all(&q, stop)?;
     let mut sound = vec![];
-    listen(&q, bank, range, ENOUGH, stop, |v| sound.extend_from_slice(v));
+    listen(&q, bank, range, ENOUGH, false, stop, |v| sound.extend_from_slice(v));
     if sound.len() < 2 * SPAN {
         return Err("there is no sound to listen to here".into());
     }
-    // somebody may shout once in an hour, so this wants to hear everything
+    // somebody may shout once in an hour
     let limit = || {
+        // where the wave was cut off can only be seen before the speakers are put together
+        let q = Project { speakers: p.speakers, ..q.clone() };
         let mut tops = Tops::default();
-        listen(&q, bank, None, usize::MAX, stop, |v| tops.listen(v));
+        listen(&q, bank, None, 2 * ENOUGH, true, stop, |v| tops.listen(v));
         tops.limit()
     };
     match &mut new {

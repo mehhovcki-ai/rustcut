@@ -173,7 +173,15 @@ impl Project {
     /// around it the open one is missing, there `open_line` on a copy is the way.
     pub fn inside(&self, m: &Media) -> Option<Project> {
         let mut t = (*m.line.as_ref()?.0).clone();
-        let mut p = Project { media: self.media.clone(), open: m.id, tracks: vec![], buses: vec![], markers: vec![], ..*self };
+        let mut p = Project {
+            media: self.media.clone(),
+            open: m.id,
+            tracks: vec![],
+            buses: vec![],
+            markers: vec![],
+            script: String::new(),
+            ..*self
+        };
         p.swap(&mut t);
         Some(p)
     }

@@ -3,7 +3,9 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, settings, theme, trouble, updating};
+use crate::ui::{
+    Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, settings, theme, trouble, updating,
+};
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -188,6 +190,7 @@ impl App {
         settings::show(ed, &ctx);
         music::show(ed, &ctx);
         updating::ask(ed, &ctx);
+        prompter::window(ed, &ctx);
 
         for (i, (text, bad, _)) in ed.toasts.iter().enumerate() {
             let id = egui::Id::unique(("toast", i));
@@ -297,7 +300,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [Record, SyncSound] {
+                for a in [Record, ShowPrompter, SyncSound, FillRoom] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();

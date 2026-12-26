@@ -57,6 +57,11 @@ impl State {
     pub fn forget(&mut self) {
         (self.learning, self.looked) = (None, None);
         self.gave_up.clear();
+        self.close();
+    }
+    /// close the window with the settings of an effect
+    pub fn close(&mut self) {
+        self.open = None;
     }
 }
 

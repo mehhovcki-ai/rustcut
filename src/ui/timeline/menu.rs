@@ -21,6 +21,14 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
             {
                 ed.edit().close_gap(t, gap);
             }
+            let hole = gap.and_then(|g| ed.p.hole(t, g));
+            if ui
+                .add_enabled(hole.is_some(), egui::Button::new(Action::FillRoom.info().0))
+                .on_hover_text("Takes the noise from a moment of the same recording in which nobody speaks")
+                .clicked()
+            {
+                ed.fill_room(hole.into_iter().collect());
+            }
             if ui.add_enabled(!gaps.is_empty(), egui::Button::new(Action::CloseGaps.info().0)).clicked() {
                 ed.edit().close_gaps(t);
             }
@@ -134,7 +142,7 @@ fn select(ed: &mut Editor, ui: &mut egui::Ui) {
 /// what can be done with a marked range, nothing when there is none
 fn range(ed: &mut Editor, ui: &mut egui::Ui) {
     if ed.p.range.is_some() {
-        for a in [Action::Lift, Action::Extract, Action::RangeClear] {
+        for a in [Action::Lift, Action::Extract, Action::FillRoom, Action::RangeClear] {
             item(ed, ui, a, true);
         }
         ui.separator();
@@ -171,6 +179,7 @@ fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {
             item(ed, ui, a, kind == TrackKind::Video);
         }
     });
+    item(ed, ui, Action::FillRoom, sound);
     item(ed, ui, Action::SyncSound, sound && ed.sel.len() > 1);
     item(ed, ui, Action::FitMusic, sound && kind == TrackKind::Audio);
     item(ed, ui, Action::ShowTones, sound);

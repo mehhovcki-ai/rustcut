@@ -153,6 +153,15 @@ impl Clip {
             }
         }
     }
+    /// the ready-made voice it wears
+    pub fn worn_voice(&self) -> Option<&str> {
+        self.sound_effects.iter().map(|e| &e.voice[..]).find(|v| !v.is_empty())
+    }
+    /// Another ready-made voice after everything else, or its own one again. Other effects stay.
+    pub fn put_voice(&mut self, name: Option<&str>) {
+        self.sound_effects.retain(|e| e.voice.is_empty());
+        name.map(preset).unwrap_or_default().into_iter().for_each(|e| _ = self.add_sound_effect(e));
+    }
     /// seconds its echoes go on after it
     pub fn tail(&self) -> f64 {
         self.sound_effects.iter().filter(|e| !e.off).map(|e| e.fx.tail()).fold(0.0, f64::max)
