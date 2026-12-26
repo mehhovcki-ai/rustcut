@@ -1,5 +1,5 @@
 //! One picture that is recorded: an ffmpeg that writes a file, and shows us small pictures of what it sees.
-use crate::capture::{Screen, together};
+use crate::capture::{Screen, Webcam, together, webcam_args, webcam_words};
 use crate::media::{input, no_start, tool, within};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ pub const SMALL: [usize; 2] = [320, 180];
 #[derive(Clone, PartialEq, Debug)]
 pub enum Lens {
     Screen(Screen),
+    Webcam(Webcam),
     /// Its brightness is the time on the clock of the system, once around in a second. For tests
     #[cfg(test)]
     Clock,
@@ -47,6 +48,10 @@ pub struct Film {
     seen: Arc<Mutex<Seen>>,
 }
 
+pub(super) fn list(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
 /// how a picture becomes a small one
 fn small() -> String {
     let [w, h] = SMALL;
@@ -56,26 +61,37 @@ fn small() -> String {
 impl Shoot {
     /// The ways to get at the picture with their names, the best one first. All of them give plain pixels in memory.
     pub(super) fn ways(&self) -> Vec<(&'static str, Vec<String>)> {
-        let list = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let (fps, mouse) = (self.fps.to_string(), if self.cursor { "1" } else { "0" });
         match &self.lens {
             Lens::Screen(s) => {
-                let size = format!("{}x{}", s.size[0] & !1, s.size[1] & !1);
+                let [w, h] = s.seen();
+                let [left, top, right, bottom] = s.crop;
+                let size = format!("{w}x{h}");
+                let (x, y) = ((s.at[0] + left as i32).to_string(), (s.at[1] + top as i32).to_string());
                 if cfg!(windows) {
+                    // a window that changes its size keeps the one of the video
+                    let what = if s.window { "resize_mode=scale_aspect:hwnd" } else { "hmonitor" };
                     let card = format!(
-                        "gfxcapture=hmonitor={}:max_framerate={fps}:capture_cursor={mouse}:width=-2:height=-2,hwdownload,format=bgra",
+                        "gfxcapture={what}={}:max_framerate={fps}:capture_cursor={mouse}:width=-2:height=-2:\
+                         crop_left={left}:crop_top={top}:crop_right={right}:crop_bottom={bottom},hwdownload,format=bgra",
                         s.handle
                     );
-                    let (x, y) = (s.at[0].to_string(), s.at[1].to_string());
-                    let old = ["-f", "gdigrab", "-framerate", &fps, "-draw_mouse", mouse, "-offset_x", &x, "-offset_y", &y];
-                    let old = list(&[&old[..], &["-video_size", &size, "-i", "desktop"]].concat());
+                    let old = ["-f", "gdigrab", "-framerate", &fps, "-draw_mouse", mouse];
+                    let window = format!("hwnd={}", s.handle);
+                    let rest = ["-offset_x", &x, "-offset_y", &y, "-video_size", &size, "-i", "desktop"];
+                    let rest = if s.window { &["-i", &window][..] } else { &rest };
+                    let old = list(&[&old[..], rest].concat());
                     vec![("Windows Graphics Capture", list(&["-f", "lavfi", "-i", &card])), ("GDI", old)]
                 } else {
-                    let at = format!("{}+{},{}", std::env::var("DISPLAY").unwrap_or_default(), s.at[0], s.at[1]);
-                    let grab = ["-f", "x11grab", "-framerate", &fps, "-draw_mouse", mouse, "-video_size", &size, "-i", &at];
-                    vec![("X11", list(&grab))]
+                    let display = std::env::var("DISPLAY").unwrap_or_default();
+                    let grab = ["-f", "x11grab", "-framerate", &fps, "-draw_mouse", mouse];
+                    let (at, window) = (format!("{display}+{x},{y}"), s.handle.to_string());
+                    let whole = ["-window_id", &window, "-i", &display];
+                    let rest = if s.window { &whole } else { &["-video_size", &size, "-i", &at] };
+                    vec![("X11", list(&[&grab[..], rest].concat()))]
                 }
             }
+            Lens::Webcam(w) => vec![("webcam", webcam_args(w, self.fps))],
             #[cfg(test)]
             Lens::Clock => {
                 // Real devices count time in millionths of a second, a made up picture in whole frames: that was up to 33 ms off
@@ -112,34 +128,58 @@ impl Shoot {
         c
     }
 
-    /// What a screen shows now, as a small picture. Empty when that does not work. It is written nowhere.
-    pub fn peek(screen: &Screen, cursor: bool) -> Vec<u8> {
-        let shoot = Shoot { lens: Lens::Screen(screen.clone()), fps: 30, cursor, encode: vec![], pixels: "" };
+    /// What is seen now, as a small picture, or why nothing is. It is written nowhere.
+    pub fn peek(lens: Lens, cursor: bool) -> Result<Vec<u8>, String> {
+        let shoot = Shoot { lens, fps: 30, cursor, encode: vec![], pixels: "" };
+        let mut why = String::new();
         for (_, way) in shoot.ways() {
             let mut c = tool("ffmpeg");
             c.args(["-hide_banner", "-loglevel", "error", "-nostdin"]).args(way).args(["-frames:v", "1", "-vf", &small()]);
+            if matches!(shoot.lens, Lens::Webcam(_)) {
+                // the first ones are dark, it has to get used to the light
+                c.args(["-ss", "1"]);
+            }
             c.args(["-f", "rawvideo", "pipe:1"]);
-            let picture = within(c, Duration::from_secs(8)).map(|o| o.stdout).unwrap_or_default();
-            if picture.len() == SMALL[0] * SMALL[1] * 3 {
-                return picture;
+            match within(c, Duration::from_secs(8)) {
+                Ok(o) if o.stdout.len() == SMALL[0] * SMALL[1] * 3 => return Ok(o.stdout),
+                Ok(o) => why = crate::checkup::tidy(&String::from_utf8_lossy(&o.stderr)),
+                Err(e) => why = no_start("ffmpeg", e),
             }
         }
-        vec![]
+        Err(shoot.words(&why))
+    }
+
+    /// what went wrong, for people. `said` is what ffmpeg said
+    fn words(&self, said: &str) -> String {
+        match &self.lens {
+            Lens::Webcam(_) => webcam_words(said),
+            _ if said.is_empty() => t!("The screen could not be recorded: no picture came").into(),
+            _ => tf!("The screen could not be recorded: {said}"),
+        }
     }
 
     /// Start, and come back when the first picture is there. `go` says false when nobody wants it any more.
     pub fn film(&self, path: &Path, zero: f64, go: &dyn Fn() -> bool) -> Result<Film, String> {
         let mut why = String::new();
-        for (_, way) in self.ways() {
-            match self.start(&way, path, zero, go) {
+        let begin = Instant::now();
+        let ways = self.ways();
+        let mut n = 0;
+        while let Some((_, way)) = ways.get(n) {
+            match self.start(way, path, zero, go) {
                 Ok(f) => return Ok(f),
                 Err(e) => why = e,
             }
             if !go() {
                 break;
             }
+            // the picture for the panel may still have it, a camera shows itself to one program at a time
+            if matches!(self.lens, Lens::Webcam(_)) && begin.elapsed() < Duration::from_secs(4) {
+                std::thread::sleep(Duration::from_millis(300));
+            } else {
+                n += 1;
+            }
         }
-        Err(why)
+        Err(self.words(&why))
     }
 
     pub(super) fn start(&self, way: &[String], path: &Path, zero: f64, go: &dyn Fn() -> bool) -> Result<Film, String> {
@@ -176,8 +216,7 @@ impl Shoot {
         }
         film.end();
         let _ = std::fs::remove_file(path);
-        let said = film.said();
-        Err(if said.is_empty() { t!("no picture came").into() } else { said })
+        Err(film.said())
     }
 }
 

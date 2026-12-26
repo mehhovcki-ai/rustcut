@@ -430,7 +430,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Brand kits: logo, colours, fonts and intro in one place
 
 **Capture and sharing**
-- [ ] Record the screen, a window, a game, the webcam and each sound source separately
+- [ ] Record the screen, a window, a game, the webcam and each sound source separately. *So far: all of it on Windows and on Linux with X11, seen working on a virtual X11 screen only. Nobody has tried a real webcam, the sound of the computer or Windows. No Wayland and no Mac.*
 - [ ] Show key presses, highlight the cursor and zoom on clicks
 - [ ] Safe zones for TikTok, Reels and Shorts. *So far: general safe areas and a 9:16 guide.*
 - [ ] Optional upload to YouTube, TikTok and other sites, using your own account

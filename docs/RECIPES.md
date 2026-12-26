@@ -286,7 +286,7 @@ The window is 1600 x 900, pictures land in `shots/` here. Drags need several sma
 
 ## Recording the screen
 
-The virtual screen of `shot.sh` can be recorded like any other, `RUSTCUT_TEST_MIC=1` with the microphone "Test signal". There is no sound server, so switch "Computer" off. How far pictures and sound are apart says `cargo test picture_and_sound -- --nocapture`.
+The virtual screen of `shot.sh` can be recorded like any other, `RUSTCUT_TEST_MIC=1` and `RUSTCUT_TEST_CAM=1` with a microphone and a webcam called "Test signal", `RUSTCUT_TEST_CAM=none` and `broken` for what the panel says then. There is no sound server, so switch "Computer" off. How far pictures and sound are apart says `cargo test picture_and_sound -- --nocapture`.
 
 Nobody here has a Windows. `the_screen_of_windows` records two seconds on the machines at GitHub and writes lines with SCREEN into the log, and "Check this computer" tries every way for a second. Somebody with a Windows looks at: the picture in the panel while it records, the small red window (it must not be in the video), the key from inside a game, and whether a click in the video is heard when it is seen.
 

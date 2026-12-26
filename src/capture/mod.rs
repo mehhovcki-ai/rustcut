@@ -4,9 +4,11 @@ mod film;
 mod screens;
 #[cfg(test)]
 mod tests;
+mod webcams;
 
 pub use film::*;
 pub use screens::*;
+pub use webcams::*;
 
 use crate::audio::{COMPUTER, Player, Recording, Tape, finished, free_names, listen, wall};
 use crate::checkup::{Line, State as Good};
@@ -23,6 +25,7 @@ use std::time::{Duration, Instant};
 pub struct Plan {
     pub dir: PathBuf,
     pub screen: Option<Screen>,
+    pub webcam: Option<Webcam>,
     /// a microphone that is open
     pub mic: Option<Tape>,
     pub computer: bool,
@@ -41,8 +44,8 @@ pub struct State {
     pub since: Option<Instant>,
     /// it has ended and the files are being closed
     pub ending: bool,
-    /// the last small picture of the screen
-    pub picture: Arc<Vec<u8>>,
+    /// the last small pictures of all there are
+    pub pictures: Vec<(Role, Arc<Vec<u8>>)>,
     /// size of all files so far, and what is free on the disk
     pub bytes: u64,
     pub free: Option<u64>,
@@ -82,8 +85,9 @@ const SPARE: u64 = 300 << 20;
 impl Session {
     /// Goes on until somebody stops it. None when that was in the countdown. `news` is called when something changes.
     pub fn run(&self, plan: Plan, player: &Player, news: &dyn Fn()) -> Result<Option<Taken>, String> {
-        let shoot = plan.screen.clone().map(|s| shoot(s, plan.fps, plan.cursor));
-        record(plan, shoot, player, &self.state, &self.stop, news)
+        let lenses = [(Role::Screen, plan.screen.clone().map(Lens::Screen)), (Role::Webcam, plan.webcam.clone().map(Lens::Webcam))];
+        let shoots = lenses.into_iter().filter_map(|(r, l)| Some((r, shoot(l?, plan.fps, plan.cursor)))).collect();
+        record(plan, shoots, player, &self.state, &self.stop, news)
     }
     pub fn stop(&self) {
         self.stop.store(true, Relaxed);
@@ -99,8 +103,8 @@ pub fn encoder() -> &'static str {
     BEST.get_or_init(|| working(Format::H264).first().copied().unwrap_or("libx264"))
 }
 
-/// how a screen is recorded, in a quality that survives being edited
-pub fn shoot(screen: Screen, fps: u32, cursor: bool) -> Shoot {
+/// how a picture is recorded, in a quality that survives being edited
+pub fn shoot(lens: Lens, fps: u32, cursor: bool) -> Shoot {
     let encoder = encoder();
     let mut encode = vec!["-c:v:0".to_string(), encoder.into()];
     encode.extend(rate_args(encoder, 70, None));
@@ -108,14 +112,15 @@ pub fn shoot(screen: Screen, fps: u32, cursor: bool) -> Shoot {
         // it has to keep up while a game runs beside it
         encode.extend(["-preset", "superfast"].map(String::from));
     }
-    Shoot { lens: Lens::Screen(screen), fps, cursor, encode, pixels: pixels(encoder) }
+    Shoot { lens, fps, cursor, encode, pixels: pixels(encoder) }
 }
 
 type Sounds = Vec<(Role, Recording)>;
+type Films = Vec<(Role, Film)>;
 
 fn record(
     plan: Plan,
-    shoot: Option<Shoot>,
+    shoots: Vec<(Role, Shoot)>,
     player: &Player,
     state: &Mutex<State>,
     stop: &AtomicBool,
@@ -138,62 +143,73 @@ fn record(
     };
 
     let zero = wall();
-    let all = [(Role::Screen, "mkv"), (Role::Voice, "wav"), (Role::Computer, "wav")];
-    let paths = free_names(&plan.dir, all.map(|(r, ext)| (r.file(), ext)))?;
+    let paths = free_names(&plan.dir, Role::ALL.map(|r| (r.file(), r.ending())))?;
+    let path = |role: Role| paths[Role::ALL.iter().position(|r| *r == role).unwrap()].clone();
     let mut sounds: Sounds = vec![];
     // whatever goes wrong from here on, nothing of it stays
-    let forget = |sounds: Sounds, film: Option<Film>| {
+    let forget = |sounds: Sounds, films: Films| {
         for (_, s) in sounds {
             let _ = s.stop(None).map(|f| std::fs::remove_file(f.path));
         }
-        if let Some(mut f) = film {
+        for (_, mut f) in films {
             f.end();
             let _ = std::fs::remove_file(&f.path);
         }
     };
     if let Some(tape) = &plan.mic {
-        sounds.push((Role::Voice, tape.record_into(paths[1].clone(), Some(zero))?));
+        sounds.push((Role::Voice, tape.record_into(path(Role::Voice), Some(zero))?));
     }
     // it is closed at the end of this function
     let mut _computer = None;
     if plan.computer {
         let tape = Tape::default();
-        let open = listen(COMPUTER, &tape, player).and_then(|o| Ok((o, tape.record_into(paths[2].clone(), Some(zero))?)));
+        let open = listen(COMPUTER, &tape, player).and_then(|o| Ok((o, tape.record_into(path(Role::Computer), Some(zero))?)));
         match open {
             Ok((open, rec)) => {
                 _computer = Some(open);
                 sounds.push((Role::Computer, rec));
             }
             Err(e) => {
-                forget(sounds, None);
+                forget(sounds, vec![]);
                 return Err(e);
             }
         }
     }
-    let mut film = None;
-    if let Some(shoot) = shoot {
-        let gone = std::cell::Cell::new(false);
-        let mut wanted = || {
-            gone.set(gone.get() || pressed());
-            !gone.get()
+    // all at once, a camera can take seconds to wake up
+    let off = AtomicBool::new(false);
+    let started: Vec<_> = std::thread::scope(|s| {
+        let start = |(role, shoot): &(Role, Shoot)| {
+            let (role, shoot, path, off) = (*role, shoot.clone(), path(*role), &off);
+            s.spawn(move || (role, shoot.film(&path, zero, &|| !off.load(Relaxed))))
         };
-        let wanted = std::cell::RefCell::new(&mut wanted);
-        match shoot.film(&paths[0], zero, &|| (wanted.borrow_mut())()) {
-            Ok(f) => film = Some(f),
-            Err(e) => {
-                forget(sounds, None);
-                return if gone.get() { Ok(None) } else { Err(tf!("The screen could not be recorded: {e}")) };
+        let all: Vec<_> = shoots.iter().map(start).collect();
+        while all.iter().any(|t| !t.is_finished()) {
+            if pressed() {
+                off.store(true, Relaxed);
             }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        all.into_iter().filter_map(|t| t.join().ok()).collect()
+    });
+    let (mut films, mut why): (Films, Option<String>) = (vec![], None);
+    for (role, f) in started {
+        match f {
+            Ok(f) => films.push((role, f)),
+            Err(e) => why = Some(e),
         }
     }
+    if off.load(Relaxed) || why.is_some() {
+        forget(sounds, films);
+        return why.filter(|_| !off.load(Relaxed)).map_or(Ok(None), Err);
+    }
     // not before everything runs, however short the countdown is
-    let show = |film: &Option<Film>, s: &mut State| s.picture = film.as_ref().map(Film::picture).unwrap_or_default();
+    let show = |films: &Films, s: &mut State| s.pictures = films.iter().map(|(r, f)| (*r, f.picture())).collect();
     while begin.elapsed() < plan.countdown {
         if pressed() {
-            forget(sounds, film);
+            forget(sounds, films);
             return Ok(None);
         }
-        show(&film, &mut state.lock().unwrap());
+        show(&films, &mut state.lock().unwrap());
         std::thread::sleep(Duration::from_millis(10));
     }
     {
@@ -205,8 +221,8 @@ fn record(
     std::thread::sleep(Duration::from_millis(200));
     let from = wall();
 
-    let size = |sounds: &Sounds, film: &Option<Film>| {
-        let all = sounds.iter().map(|s| &s.1.path).chain(film.as_ref().map(|f| &f.path));
+    let size = |sounds: &Sounds, films: &Films| {
+        let all = sounds.iter().map(|s| &s.1.path).chain(films.iter().map(|f| &f.1.path));
         all.filter_map(|p| p.metadata().ok()).map(|m| m.len()).sum()
     };
     let mut trouble: Vec<String> = vec![];
@@ -219,15 +235,24 @@ fn record(
                 trouble.push(e);
             }
         }
-        if let Some(f) = film.as_ref().filter(|f| f.over()) {
-            trouble.push(tf!("The picture of the screen has stopped: {}", f.said()));
+        for (role, f) in films.iter().filter(|f| f.1.over()) {
+            let e = match role {
+                Role::Webcam => tf!("The picture of the webcam has stopped: {}", f.said()),
+                _ => tf!("The picture of the screen has stopped: {}", f.said()),
+            };
+            if !trouble.contains(&e) {
+                trouble.push(e);
+            }
+        }
+        // a camera that falls out is no reason to lose the rest
+        if !films.is_empty() && films.iter().all(|f| f.1.over()) {
             break;
         }
         if looked.is_none_or(|l| l.elapsed() > Duration::from_secs(1)) {
             looked = Some(Instant::now());
             let free = free_space(&plan.dir);
             let mut s = state.lock().unwrap();
-            (s.bytes, s.free) = (size(&sounds, &film), free);
+            (s.bytes, s.free) = (size(&sounds, &films), free);
             drop(s);
             news();
             if free.is_some_and(|f| f < SPARE) {
@@ -235,7 +260,7 @@ fn record(
                 break;
             }
         }
-        show(&film, &mut state.lock().unwrap());
+        show(&films, &mut state.lock().unwrap());
     }
     let to = wall();
     state.lock().unwrap().ending = true;
@@ -243,11 +268,12 @@ fn record(
     // the last pictures and sounds are still on their way
     std::thread::sleep(Duration::from_millis(300));
     let mut parts = vec![];
-    if let Some(mut f) = film {
-        f.end();
+    std::thread::scope(|s| films.iter_mut().for_each(|f| _ = s.spawn(|| f.1.end())));
+    for (role, f) in films {
+        let path = f.path.clone();
         drop(f);
-        match finished(&paths[0]).and_then(|p| probe(&p)) {
-            Ok(media) => parts.push(Part { role: Role::Screen, media, src: from - zero, side: Channel::Both }),
+        match finished(&path).and_then(|p| probe(&p)) {
+            Ok(media) => parts.push(Part { role, media, src: from - zero, side: Channel::Both }),
             Err(e) => trouble.push(e),
         }
     }
@@ -306,7 +332,7 @@ pub fn check(dir: &Path) -> Vec<Line> {
     match screens() {
         Err(e) => all.push(Line { what: t!("The screen").into(), state: Good::NotHere, result: e, said: String::new() }),
         Ok(s) => {
-            let shoot = shoot(s[0].clone(), 60, true);
+            let shoot = shoot(Lens::Screen(s[0].clone()), 60, true);
             for (name, way) in shoot.ways() {
                 let begin = Instant::now();
                 let r = shoot.start(&way, &dir.join("screen.mkv"), wall(), &|| true).and_then(|mut f| {

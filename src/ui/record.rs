@@ -31,8 +31,13 @@ pub struct Choice {
     pub delay: Option<f32>,
     /// the screen and not only the voice, then the rest counts too
     pub film: bool,
-    /// what the system calls the screen, empty: the main one
+    /// which pictures, then what the system calls them. Empty: the main screen, the first camera
+    pub desktop: bool,
+    pub webcam: bool,
     pub screen: String,
+    pub camera: String,
+    /// only this part of the screen: left, top, right and bottom, from 0 to 1
+    pub part: [f32; 4],
     pub voice: bool,
     /// what the computer plays
     pub computer: bool,
@@ -54,7 +59,11 @@ impl Default for Choice {
             monitor: false,
             delay: None,
             film: false,
+            desktop: true,
+            webcam: false,
             screen: String::new(),
+            camera: String::new(),
+            part: screen::ALL,
             voice: true,
             computer: true,
             fps: 60,
@@ -397,7 +406,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             let rect = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover()).0;
             let all = [
                 ("Voice", t!("The microphone, while the video plays"), !film),
-                (t!("Screen"), t!("The screen, with or without sound"), film),
+                (t!("Screen and webcam"), t!("What you do on the computer, and you, with or without sound"), film),
             ];
             if let Some(i) = choice(ui, rect, &all) {
                 ed.settings.record.film = i == 1;

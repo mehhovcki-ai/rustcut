@@ -68,8 +68,8 @@ src/
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow    listen  hits in a part of the spectrum, and where they stand out
     beats    alike  every sound like one that was pointed at    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
-  capture/   recording the screen: the whole recording and its clock (mod), an ffmpeg for each picture (film), which screens there
-             are and a key that is heard everywhere (screens). The panel is ui/record/screen.rs
+  capture/   recording the screen: the whole recording and its clock (mod), an ffmpeg for each picture (film), which screens and
+             windows there are and a key that is heard everywhere (screens), webcams. The panel is ui/record/screen.rs
   export/    format (with the profiles of ProRes and DNxHR), encoders, settings, run, captions (caption files, read and written),
              frames (a folder of pictures), stems (the sound in several files), globe
   speech/    writes down what is said: mixes the timeline for the engine, reads what it answers, goes on without the graphics card
