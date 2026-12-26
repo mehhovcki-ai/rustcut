@@ -72,7 +72,9 @@ extern "C-unwind" fn quit(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
 pub fn frame(ed: &Editor, ctx: &Context) -> Vec<PathBuf> {
     let _ = WINDOW.set(ctx.clone());
     FREE.store(!ed.unsaved() && !ed.export.running(), Ordering::Relaxed);
-    let close = ctx.input(|i| i.modifiers.mac_cmd && i.key_pressed(Key::W)) && !keys::RECORDING.load(Ordering::Relaxed);
+    // the event says what was held with it, a quick finger has let go of everything by now
+    let cmd_w = |e: &Event| matches!(e, Event::Key { key: Key::W, pressed: true, modifiers: m, .. } if m.matches_exact(Modifiers::COMMAND));
+    let close = ctx.input(|i| i.events.iter().any(cmd_w)) && !keys::RECORDING.load(Ordering::Relaxed);
     if QUIT.swap(false, Ordering::Relaxed) || close {
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }

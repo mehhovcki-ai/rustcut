@@ -482,7 +482,8 @@ fn the_check_runs_to_the_end() {
     run(&gpu, &shared, &AtomicBool::new(false), &|| ());
     let r = shared.lock().unwrap();
     println!("{}\n{}", r.summary().unwrap(), r.text());
-    let good = |what: &str| r.groups.iter().flat_map(|g| &g.1).any(|l| l.what == what && l.state == State::Good);
+    // a card that is busy with the other tests can give up, then the processor makes the video and it works all the same
+    let good = |what: &str| r.groups.iter().flat_map(|g| &g.1).any(|l| l.what == what && l.result.starts_with("Works"));
     // the processor can always do it
     for what in ["H.264, processor", "HEVC, processor", "AV1, processor", "Exporting 1080p60"] {
         assert!(good(what), "{what}");
