@@ -8,6 +8,8 @@ pub struct Strip {
     pub aspect: f32,
     every: f64,
     count: usize,
+    /// seconds after which the file begins again
+    pub round: Option<f64>,
     /// the average of each picture
     colors: Vec<Color32>,
 }
@@ -31,16 +33,21 @@ impl Strip {
         let colors = t.frames.iter().map(|f| average(f)).collect();
         let image = egui::ColorImage::from_rgba_unmultiplied([w * columns, h * rows], &px);
         let tex = ctx.load_texture("thumbs", image, Default::default());
-        Strip { tex, aspect: w as f32 / h as f32, every: t.every, count: t.frames.len(), colors }
+        Strip { tex, aspect: w as f32 / h as f32, every: t.every, count: t.frames.len(), round: None, colors }
+    }
+
+    fn at(&self, secs: f64) -> usize {
+        let secs = self.round.map_or(secs, |r| secs.rem_euclid(r));
+        ((secs / self.every) as usize).min(self.count - 1)
     }
 
     pub fn color(&self, secs: f64) -> Color32 {
-        self.colors[((secs / self.every) as usize).min(self.count - 1)]
+        self.colors[self.at(secs)]
     }
 
     /// part of the texture that shows the file at `secs`
     pub fn uv(&self, secs: f64) -> Rect {
-        let i = ((secs / self.every) as usize).min(self.count - 1);
+        let i = self.at(secs);
         let rows = self.count.div_ceil(COLUMNS) as f32;
         let (x, y) = ((i % COLUMNS) as f32, (i / COLUMNS) as f32);
         let c = self.count.min(COLUMNS) as f32;

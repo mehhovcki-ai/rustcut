@@ -2,7 +2,7 @@
 use super::tests::far;
 use super::*;
 use crate::export::tests::put;
-use crate::media::tests::{dir, make};
+use crate::media::tests::{clear, dir, make};
 use crate::model::*;
 use std::collections::BTreeSet;
 use std::path::Path;

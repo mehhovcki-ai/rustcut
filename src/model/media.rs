@@ -14,6 +14,9 @@ pub struct Media {
     pub video: bool,
     pub audio: bool,
     pub still: bool,
+    /// a moving sticker (GIF, APNG, WebP): it begins again when it is over, for as long as its clip is
+    #[serde(default)]
+    pub loops: bool,
     pub alpha: bool,
     pub hdr: bool,
     /// matrix the file was made with, in ffmpeg's words

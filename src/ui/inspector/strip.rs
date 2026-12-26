@@ -32,7 +32,7 @@ pub fn picture(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             Kind::Text(_) => theme::TEXT_CLIP,
             Kind::Visual(_) => theme::AUDIO_CLIP,
             Kind::Controller => theme::CONTROLLER,
-            Kind::Material(_) => theme::MATERIAL_CLIP,
+            Kind::Material(_) | Kind::Shape(_) => theme::MATERIAL_CLIP,
             Kind::Adjust => theme::ADJUST_CLIP,
             Kind::Media(_) => theme::VIDEO_CLIP,
         }),

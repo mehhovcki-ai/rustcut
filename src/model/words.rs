@@ -213,7 +213,19 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     let time = |c: &Clip| c.params.get(&Param::Time).cloned();
     // the keys of a progress bar stretch with it, that is no other look
     let trimmed = a.len != b.len && a.material().zip(b.material()).is_some_and(|(x, y)| x.kind == y.kind);
-    if a.kind != b.kind && !trimmed {
+    if let (Kind::Shape(x), Kind::Shape(y)) = (&a.kind, &b.kind)
+        && a.len == b.len
+        && x != y
+    {
+        // something was drawn, or a point of an outline moved and its clip with it
+        return match y.strokes.len().cmp(&x.strokes.len()) {
+            std::cmp::Ordering::Greater => say("Drew on {}"),
+            std::cmp::Ordering::Less => say("Took a line off {}"),
+            _ if x.look.masks != y.look.masks => vec![Did::Set("shape")],
+            _ => vec![Did::Set("look")],
+        };
+    }
+    if a.kind != b.kind && !trimmed && a.shape().is_none() {
         return match (&a.kind, &b.kind) {
             (Kind::Text(x), Kind::Text(y)) if x.text != y.text => say("Wrote {}"),
             (Kind::Text(_), Kind::Text(_)) => vec![Did::Set("text style")],

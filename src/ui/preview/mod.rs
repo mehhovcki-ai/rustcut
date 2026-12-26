@@ -1,3 +1,4 @@
+pub mod draw;
 pub mod handles;
 pub mod mask;
 mod meter;
@@ -79,7 +80,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     // a little air, so handles at the edge of the picture can be seen and held
     let air = if ed.fullscreen { 0.0 } else { 16.0 };
     let fit = ((area.size() - Vec2::splat(air)) / size).min_elem().max(0.001);
-    if ed.p.end() == 0 && !ed.fullscreen {
+    if ed.p.end() == 0 && !ed.fullscreen && ed.draw.tool.is_none() && ed.layouts.open.is_none() {
         screen.drag = None;
         empty(ed, ui, area);
         return;
@@ -115,7 +116,9 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k, head: ed.head(), pick: true };
 
     let picking = pipette::edit(ed, &r, view, ui);
-    if !picking && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
+    let drawing = !picking && draw::edit(ed, &r, view, ui);
+    draw::whole(ed);
+    if !picking && !drawing && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
     }
     let head = shown(ed);
@@ -123,8 +126,14 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     picture(&painter, tex, view.canvas);
     handles::overlays(ed.overlay, view.canvas, &painter);
     pipette::first_guess(ed);
+    draw::dropped(ed, &r, view, &painter);
+    crate::ui::layouts::fields(ed, &r, view, ui, &painter);
     if picking {
         pipette::paint(ed, &r, view, &painter);
+        return;
+    }
+    if drawing {
+        draw::paint(ed, &r, view, area, &painter);
         return;
     }
     // handles are for the picture at the playhead

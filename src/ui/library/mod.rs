@@ -3,9 +3,13 @@ use crate::ui::widgets::{self, icons, ring};
 use eframe::egui::{self, Ui};
 
 pub mod effects;
+mod elements;
+mod emoji;
+mod layouts;
 mod looks;
 pub mod materials;
 pub mod media;
+pub mod shapes;
 mod text;
 pub mod transitions;
 mod visuals;
@@ -18,7 +22,7 @@ type Show = fn(&mut Editor, &mut Ui);
 const TABS: [(&str, &str, Show); 6] = [
     ("Media", icons::FILM_STRIP, media::show),
     ("Text", icons::TEXT_T, text::show),
-    ("Materials", icons::SWATCHES, materials::show),
+    ("Elements", icons::SHAPES, elements::show),
     ("Effects", icons::SPARKLE, effects::show),
     ("Looks", icons::PALETTE, looks::show),
     ("Transitions", icons::FLIP_HORIZONTAL, transitions::show),
