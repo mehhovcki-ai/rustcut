@@ -84,6 +84,7 @@ src/
     tracing  things that are followed: jobs, corrections, blur and names. The player marks them in preview/trace, the list is in inspector/trace
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
+    tutorial what a new person sees first: the steps, the bubble, the dimming, and the example, which `film_tests` makes
   lang.rs    the language of the window: `t!`, `tf!`, plural forms, the language of the system. Every folder may use it. The files are in lang/
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this computer and `rustcut check`

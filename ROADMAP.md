@@ -467,7 +467,7 @@ rustcut counts as production ready when every box above and below is ticked.
 
 **Everyone can use it**
 - [ ] Full keyboard control, screen reader support, high contrast, reduced motion and colour-blind safe scopes
-- [ ] First-start tour, help inside the app, user guide and video tutorials
+- [ ] First-start tour, help inside the app, user guide and video tutorials. *So far: the tour, in the real window on an example film.*
 - [ ] Double click on a project opens it, and videos offer "Open with rustcut". *So far: on a Mac.*
 
 **It is ready to hand out**

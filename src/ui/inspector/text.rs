@@ -214,6 +214,7 @@ fn words(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         .desired_rows(3)
         .hint_text(if mixed { t!("Different texts, typing replaces all") } else { t!("Text") })
         .show(ui);
+    crate::ui::tutorial::spot(ui, "words", out.response.rect);
     if out.response.changed() {
         style(ed, sel, |s| s.text = new.clone());
     }

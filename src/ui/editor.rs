@@ -127,6 +127,7 @@ pub struct Editor {
     pub settings: Settings,
     pub files: crate::ui::files::State,
     pub export: crate::ui::export::State,
+    pub tutorial: crate::ui::tutorial::State,
     pub settings_view: crate::ui::settings::View,
     /// open while there is one
     pub search: Option<crate::ui::search::Search>,
@@ -218,7 +219,7 @@ pub struct Editor {
     pub declined: Option<String>,
     looked: Instant,
     /// time of the last key or click
-    busy: f64,
+    pub(super) busy: f64,
     /// they said yes, so they want to hear when it goes wrong
     pub updating: bool,
     /// they also want the restart as soon as it is ready
@@ -272,6 +273,7 @@ impl Editor {
             settings: Settings::load(),
             files: Default::default(),
             export: Default::default(),
+            tutorial: Default::default(),
             settings_view: Default::default(),
             search: None,
             music: Default::default(),
@@ -552,7 +554,7 @@ impl Editor {
         self.zoom_fit = true;
     }
     pub fn unsaved(&self) -> bool {
-        *self.p != *self.saved
+        *self.p != *self.saved && !self.only_example()
     }
 
     /// the selection with everything grouped to it

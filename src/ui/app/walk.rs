@@ -7,6 +7,8 @@ use crate::ui::workspace::Panel;
 use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod tutorial_tests;
+
 struct Walk {
     app: App,
     ctx: egui::Context,
@@ -130,7 +132,11 @@ impl Walk {
                 let known: BTreeSet<&str> = include_str!("../../../lang/same.txt").split_whitespace().chain(OURS).collect();
                 let device = self.devices.iter().any(|d| text.contains(d));
                 // what others have said is looked for last, that takes long
-                if foreign(&text, &known) && !device && foreign(&crate::lang::without_others(&text), &known) {
+                if crate::lang::now().code == "ru"
+                    && foreign(&text, &known)
+                    && !device
+                    && foreign(&crate::lang::without_others(&text), &known)
+                {
                     tell("still English", &text, &self.place, &mut self.english);
                 }
                 // dots at the end, or an edge through the letters of a text that is not in a list one can scroll

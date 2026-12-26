@@ -206,6 +206,8 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     screen.pan = screen.pan.clamp(-most, most);
     let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k, head: ed.head(), pick: true };
 
+    crate::ui::tutorial::spot(ui, "picture", view.canvas.intersect(area));
+
     let picking = pipette::edit(ed, &r, view, ui) || trace::edit(ed, &r, view, ui);
     let drawing = !picking && draw::edit(ed, &r, view, ui);
     draw::whole(ed);
