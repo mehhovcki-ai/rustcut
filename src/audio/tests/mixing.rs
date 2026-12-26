@@ -551,3 +551,21 @@ fn a_crossfade_lies_where_its_transition_does() {
     near(share(&v, 2000.0, s.p.fps.sample(50)), 0.0, 0.001);
     assert!(jump(&s.mix(0, 4 * SR as usize, 1000)) < 0.15);
 }
+
+#[test]
+fn a_clip_effect_that_is_off_changes_nothing() {
+    let mut s = Studio::new("offlate");
+    s.tone(0, 743.0, 0.6);
+    let n = SR as usize / 5;
+    let places = [0, 4097, 2 * SR];
+    let dry = places.map(|at| s.mix(at, n, 480));
+    for fx in [Fx::Noise(Noise::default()), Fx::Clicks(Clicks::default()), Fx::Declip(Declip::default())] {
+        s.p.tracks[0].clips[0].sound_effects = vec![Effect { off: true, ..effect(fx) }];
+        for (at, dry) in places.into_iter().zip(&dry) {
+            let wet = s.mix(at, n, 480);
+            let quiet = wet.iter().zip(dry).take_while(|(w, d)| w[0] == 0.0 && (d[0] != 0.0 || at == 0)).count();
+            assert!(quiet < 10, "{:.1} ms of silence at {at}", quiet as f32 / 48.0);
+            alike(&wet, dry, 0.0);
+        }
+    }
+}
