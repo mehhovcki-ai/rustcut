@@ -65,6 +65,7 @@ pub use renderer::*;
 pub use scopes::*;
 pub use shape::shape_picture;
 pub use space::{Aff, Eye, eye, own};
+pub use steady::footage_in;
 pub use text::*;
 
 use renderer::{begin, canvas, fill, one, planes};

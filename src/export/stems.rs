@@ -112,6 +112,6 @@ pub(super) fn write(
     if !loud.is_empty() {
         note += &tf!(" Too loud for FLAC and cut off: {}. WAV has room for it.", list(&loud));
     }
-    *prog.note.lock().unwrap() = Some(note);
+    prog.note(note);
     Ok(())
 }

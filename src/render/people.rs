@@ -8,20 +8,27 @@ use std::sync::Arc;
 /// moment of it frame `head` shows. Only clips that are seen in these frames, and in compound clips all of them.
 pub fn people_in(p: &Project, head: i64, (from, to): (i64, i64)) -> Vec<(&Media, (f64, f64), Option<f64>)> {
     let mut out = vec![];
-    let open = p.tracks.len();
-    for (n, track) in p.all_tracks().enumerate() {
-        for (i, c) in track.clips.iter().enumerate() {
-            let on = |e: &VisualEffect| !e.off && e.kind().is_some_and(|k| k.finds_people());
-            if c.off || n < open && (c.end() + track.tail(i) <= from || c.start - track.lead(i) >= to) || !c.effects.iter().any(on) {
-                continue;
-            }
-            if let Some(m) = p.film_of(c) {
-                let now = (n < open && (c.start..c.end()).contains(&head)).then(|| c.source_at((head - c.start) as f64, p.fps));
-                out.push((m, track.part_shown(i, m, p.fps), now));
-            }
+    for (open, track, i) in with_effect(p, (from, to), EffectKind::finds_people) {
+        let c = &track.clips[i];
+        if let Some(m) = p.film_of(c) {
+            let now = (open && (c.start..c.end()).contains(&head)).then(|| c.source_at((head - c.start) as f64, p.fps));
+            out.push((m, track.part_shown(i, m, p.fps), now));
         }
     }
     out
+}
+
+/// The clips with an effect of this kind that are seen in these frames of the open timeline, and all of those in others: whether it
+/// lies in the open one, its track and its place there.
+pub(super) fn with_effect(p: &Project, (from, to): (i64, i64), kind: fn(&EffectKind) -> bool) -> Vec<(bool, &Track, usize)> {
+    let open = p.tracks.len();
+    let all = p.all_tracks().enumerate().flat_map(|(n, t)| (0..t.clips.len()).map(move |i| (n < open, t, i)));
+    all.filter(|(open, t, i)| {
+        let c = &t.clips[*i];
+        let on = |e: &VisualEffect| !e.off && e.kind().is_some_and(kind);
+        !c.off && (!open || c.end() + t.tail(*i) > from && c.start - t.lead(*i) < to) && c.effects.iter().any(on)
+    })
+    .collect()
 }
 
 /// Fill in where people are at frame `k` of clip `i`, and put these effects before all others: they go by the picture as it is in

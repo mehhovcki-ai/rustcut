@@ -384,13 +384,13 @@ fn an_encoder_that_gives_up_is_replaced() {
     run(&p, &set, gpu.clone(), &Bank::default(), &prog);
     prog.end.lock().unwrap().take().unwrap().unwrap();
     assert_eq!((prog.encoder.lock().unwrap().as_str(), prog.done.load(std::sync::atomic::Ordering::Relaxed)), ("libx264", 60));
-    assert!(prog.note.lock().unwrap().as_ref().unwrap().contains("processor"));
+    assert!(prog.notes.lock().unwrap()[0].contains("processor"));
     assert_eq!(probe(&set.path).unwrap().dur, 2.0);
     // what has nothing to do with the encoder is not tried twice
     set.path = d.join("not here/o.mp4");
     let prog = Progress::default();
     run(&p, &set, gpu, &Bank::default(), &prog);
-    assert!(prog.end.lock().unwrap().take().unwrap().is_err() && prog.note.lock().unwrap().is_none());
+    assert!(prog.end.lock().unwrap().take().unwrap().is_err() && prog.notes.lock().unwrap().is_empty());
     clear(&d);
 }
 
@@ -796,7 +796,7 @@ fn stems_are_files_that_add_up_to_the_mix() {
         set.replace = true; // counts for files only
         let prog = Progress::default();
         run(&p, &set, Gpu::headless().unwrap(), &Bank::default(), &prog);
-        let note = prog.note.lock().unwrap().clone();
+        let note = prog.notes.lock().unwrap().pop();
         (prog.end.lock().unwrap().take().unwrap(), note.unwrap_or_default())
     };
     let list = |d: &Path| {
@@ -941,5 +941,37 @@ fn what_is_empty_stays_transparent() {
     assert_eq!(again, d.join("100% %03d pictures 2"));
     assert_eq!([&folder, &again].map(|f| std::fs::read_dir(f).unwrap().count()), [6, 2]);
     assert_eq!(leftovers(&d), Vec::<String>::new());
+    clear(&d);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_export_does_not_leave_out_what_it_could_not_find_out() {
+    let d = dir("shaky");
+    let f = d.join("shaky.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc=s=64x36:r=30:d=60", "-pix_fmt", "yuv420p"], &f);
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    let id = put(&mut p, 0, &f, 0, 10, 0);
+    p.clip_mut(id).unwrap().add_effect(EffectKind::find("steady").unwrap());
+    let set = Settings { path: d.join("o.mp4"), ..settings(&p) };
+    let gpu = Gpu::headless().unwrap();
+    // it dies while the whole file is looked at, or somebody has seen enough
+    for cancel in [false, true] {
+        let prog = Progress::default();
+        std::thread::scope(|s| {
+            s.spawn(|| run(&p, &set, gpu.clone(), &Bank::default(), &prog));
+            while prog.stage.lock().unwrap().is_empty() || prog.done.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+                assert!(prog.end.lock().unwrap().is_none(), "it did not look first");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            match cancel {
+                true => prog.stop.store(true, std::sync::atomic::Ordering::Relaxed),
+                false => crate::media::tests::kill(&f),
+            }
+        });
+        let e = prog.end.lock().unwrap().take().unwrap().unwrap_err();
+        assert!(if cancel { e == CANCELLED } else { e.contains("Shake reduction") }, "{e}");
+        assert!(!prog.left.load(std::sync::atomic::Ordering::Relaxed));
+    }
     clear(&d);
 }

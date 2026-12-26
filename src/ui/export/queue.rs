@@ -132,7 +132,7 @@ pub(super) fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     }
     let Some(result) = r.prog.end.lock().unwrap().take() else { return };
     let took = r.start.elapsed();
-    let note = r.prog.note.lock().unwrap().take();
+    let (notes, left) = (std::mem::take(&mut *r.prog.notes.lock().unwrap()), r.prog.left.load(Ordering::Relaxed));
     let i = st.now();
     st.run = None;
     st.exists = None;
@@ -141,7 +141,7 @@ pub(super) fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
         Err(_) if !ed.show_export => ed.complain(tf!("The export of {} did not work. Open Export to see why", name(&st.jobs[i].set.path))),
         Ok(p) if !ed.show_export => {
             ed.say(tf!("Exported {}", name(p)));
-            note.iter().for_each(|n| ed.say(n));
+            notes.iter().for_each(|n| ed.say(n));
         }
         _ => {}
     }
@@ -151,7 +151,7 @@ pub(super) fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
         let bytes = result.as_ref().ok().map_or(0, |p| size(p));
         // it stands alone in the window
         let result = result.map_err(|e| e.chars().take(1).flat_map(char::to_uppercase).chain(e.chars().skip(1)).collect::<String>());
-        st.jobs[i].done = Some(Done { result, took, bytes, note });
+        st.jobs[i].done = Some(Done { result, took, bytes, notes, left });
     }
     next(ed, st);
 }
@@ -306,7 +306,7 @@ fn row(j: &Job, can: (bool, bool), ui: &mut Ui, mut act: impl FnMut(Do)) {
         Some(Done { result: Err(e), .. }) => {
             ui.label(e.split("\n\n").next().unwrap_or(e)).on_hover_text(e);
         }
-        Some(Done { note: Some(n), .. }) => _ = ui.weak(n),
+        Some(d) => d.notes.iter().for_each(|n| _ = ui.weak(n)),
         _ => {}
     }
 }

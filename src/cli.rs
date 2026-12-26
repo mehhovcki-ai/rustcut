@@ -92,7 +92,7 @@ fn render(args: &[&str]) -> Result<(), String> {
     });
     let (n, t) = (prog.done.load(Ordering::Relaxed), start.elapsed().as_secs_f64());
     let file = prog.end.lock().unwrap().take().unwrap()?;
-    prog.note.lock().unwrap().iter().for_each(|n| println!("{n}"));
+    prog.notes.lock().unwrap().iter().for_each(|n| println!("{n}"));
     println!("{} written: {n} frames in {t:.1} s, {:.0} fps, {}", file.display(), n as f64 / t, prog.encoder.lock().unwrap());
     Ok(())
 }

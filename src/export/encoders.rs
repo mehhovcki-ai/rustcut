@@ -1,7 +1,8 @@
 use crate::export::*;
-use crate::media::ffmpeg;
+use crate::media::{ffmpeg, within};
+use std::time::Duration;
 
-/// Encoders that really work on this computer. Being listed by ffmpeg says nothing, so each one encodes a few frames.
+/// Encoders that really work on this computer. Being listed by ffmpeg says nothing, so each one encodes a few frames. A driver may hang there.
 pub fn working(format: Format) -> Vec<&'static str> {
     std::thread::scope(|s| {
         let tests: Vec<_> = format
@@ -16,7 +17,7 @@ pub fn working(format: Format) -> Vec<&'static str> {
                         None => c.args(["-pix_fmt", pixels(e), "-c:v", e]),
                     };
                     c.args(["-f", "null", "-"]);
-                    c.status().is_ok_and(|r| r.success()).then_some(*e)
+                    within(c, Duration::from_secs(30)).is_ok_and(|r| r.status.success()).then_some(*e)
                 })
             })
             .collect();

@@ -94,7 +94,7 @@ pub const PROFILES: [Profile; 9] = {
         p(D, false, ["lb", "LB", "dnxhr_lb", "yuv422p", "Small, only for a rough cut"], 0.72),
         p(D, false, ["sq", "SQ", "dnxhr_sq", "yuv422p", "Good, two thirds of HQ"], 2.3),
         p(D, true, ["hq", "HQ", "dnxhr_hq", "yuv422p", "Looks like the original, the usual choice"], 3.5),
-        p(D, false, ["hqx", "HQX", "dnxhr_hqx", "yuv422p10le", "As large as HQ, with finer steps between colours"], 3.5),
+        p(D, false, ["hqx", "HQX", "dnxhr_hqx", "yuv422p10le", "As large as HQ. The file has 10 bit, the pictures in it are made with 8"], 3.5),
     ]
 };
 

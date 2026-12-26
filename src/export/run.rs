@@ -1,8 +1,8 @@
 use crate::audio::{Bank, Mixer, matched};
 use crate::export::*;
-use crate::media::{ffmpeg, input, no_start, people_finish, people_going, people_ready};
+use crate::media::{camera_progress, camera_way, ffmpeg, input, no_start, people_finish, people_going, people_open, people_ready};
 use crate::model::*;
-use crate::render::{Gpu, Renderer, people_in};
+use crate::render::{Gpu, Renderer, footage_in, people_in};
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,8 @@ use std::time::Duration;
 /// Runs to the end on the calling thread. `gpu` can be shared with the window.
 pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress) {
     let _awake = Awake::new(false);
+    bank.forget_failures(false);
+    crate::media::forget_failures();
     // written next to the target and renamed at the end, so a failed export never eats an older file
     let ext = set.path.extension().map_or(set.format.ext().into(), |e| e.to_string_lossy().into_owned());
     let part = match unfinished(&set.path, &ext, set.folder()) {
@@ -41,8 +43,9 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
         .filter(|s| **s != enc);
     if let Some(slow) = slow.filter(|_| !prog.stop.load(Ordering::Relaxed)) {
         let name = t!(encoder_name(&enc));
-        *prog.note.lock().unwrap() =
-            Some(tf!("The encoder of the {name} gave up, so the processor made this video. It is slower and looks the same."));
+        // what the first try had to say comes again
+        *prog.notes.lock().unwrap() =
+            vec![tf!("The encoder of the {name} gave up, so the processor made this video. It is slower and looks the same.")];
         prog.done.store(0, Ordering::Relaxed);
         r = job(&Settings { encoder: slow.to_string(), ..set.clone() });
     }
@@ -50,19 +53,20 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     let _ = std::fs::remove_file(sound.with_extension("chapters"));
     (0..set.captions.len()).for_each(|n| _ = std::fs::remove_file(text_file(&sound, n)));
     let r = match r {
-        Ok(()) if set.folder() => put_folder(&part, &set.path),
-        Ok(()) => put(&part, &set.path, set.replace),
+        Ok(()) => put(&part, &set.path, set.folder(), set.replace),
         Err(e) => {
             let _ = if set.folder() { std::fs::remove_dir_all(&part) } else { std::fs::remove_file(&part) };
             Err(e)
         }
     };
+    prog.left.store(part.exists(), Ordering::Relaxed);
     *prog.end.lock().unwrap() = Some(r);
 }
 
 /// "No background" has to know all of it before the first picture is drawn. Done here, so one sees how far that is and can stop it.
 fn find_people(p: &Project, range: (i64, i64), prog: &Progress) -> Result<(), String> {
     let all = people_in(p, -1, range);
+    all.iter().for_each(|a| people_open(a.0));
     let left = |(m, part, _): &(&Media, (f64, f64), _)| {
         let g = people_going(m, *part);
         g.all - g.done
@@ -89,10 +93,38 @@ fn find_people(p: &Project, range: (i64, i64), prog: &Progress) -> Result<(), St
             return Err(CANCELLED.into());
         }
         let g = people_going(m, *part);
-        if let Some(e) = g.failed {
+        if let Some(e) = g.failed.or((g.done < g.all).then(|| t!("it could not be read to its end").into())) {
             return Err(tf!("{}: looking for people did not work: {e}", m.name));
         }
         before += g.done - had;
+    }
+    prog.done.store(0, Ordering::Relaxed);
+    *prog.stage.lock().unwrap() = "";
+    Ok(())
+}
+
+/// The same for effects that have to know how the camera moves or how the light flickers.
+fn find_ways(p: &Project, range: (i64, i64), prog: &Progress) -> Result<(), String> {
+    let all = footage_in(p, range);
+    let long = |m: &Media| (m.dur * m.fps).ceil() as i64;
+    prog.total.store(all.iter().map(|m| long(m)).sum(), Ordering::Relaxed);
+    let mut before = 0;
+    for m in &all {
+        while camera_way(m, false).is_none() {
+            let Ok(x) = camera_progress(&m.path).unwrap_or(Ok(0.0)) else {
+                return Err(tf!(
+                    "{}: it could not be read to its end. Take \"Shake reduction\" and \"Flicker removal\" off its clips to export without them",
+                    m.name
+                ));
+            };
+            if prog.stop.load(Ordering::Relaxed) {
+                return Err(CANCELLED.into());
+            }
+            *prog.stage.lock().unwrap() = "Looking at how the camera moves";
+            prog.done.store(before + (x as f64 * long(m) as f64) as i64, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        before += long(m);
     }
     prog.done.store(0, Ordering::Relaxed);
     *prog.stage.lock().unwrap() = "";
@@ -129,33 +161,21 @@ pub fn free_beside(path: &Path, folder: bool, taken: impl Fn(&Path) -> bool) -> 
     (2..1000).map(|n| path.with_file_name(format!("{stem} {n}{ext}"))).find(|p| !p.exists() && !taken(p))
 }
 
-/// Give the finished file its name. It gets a number when there is a file that may not be replaced, also one
-/// that came during the export, or that Windows does not let go of because a player has it open.
-fn put(part: &Path, path: &Path, replace: bool) -> Result<PathBuf, String> {
-    let taken = !replace && path.exists();
-    let r = if taken { Ok(()) } else { std::fs::rename(part, path) };
-    if !taken && r.is_ok() {
-        return Ok(path.into());
-    }
-    let why = r.err().map_or(t!("there is a file with this name").into(), |e| plain(&e));
-    free_name(path).filter(|p| std::fs::rename(part, p).is_ok()).ok_or(tf!("could not write {}: {why}", path.display()))
-}
-
-/// The same for a folder, which never takes the place of another one.
-fn put_folder(part: &Path, path: &Path) -> Result<PathBuf, String> {
-    let mut why = String::new();
-    // Windows does not rename a folder while somebody looks into its files, and virus scanners do that with new ones
+/// Give the finished file or folder its name, and say which one it got: one with a number when the name is taken and it may not
+/// `replace` that. Windows does not let go of files that a player has open, nor of new ones while a virus scanner looks at them.
+fn put(part: &Path, path: &Path, folder: bool, replace: bool) -> Result<PathBuf, String> {
+    let mut why = t!("there are too many files with this name").to_string();
     for _ in 0..50 {
-        let free = if path.exists() { free_beside(path, true, |_| false) } else { Some(path.into()) };
-        let free = free.ok_or(t!("there are too many folders with this name"))?;
-        match std::fs::rename(part, &free) {
-            Ok(()) => return Ok(free),
-            Err(e) => why = plain(&e),
+        let free = (replace && !folder || !path.exists()).then(|| path.to_path_buf());
+        for to in free.into_iter().chain(free_beside(path, folder, |_| false)) {
+            match std::fs::rename(part, &to) {
+                Ok(()) => return Ok(to),
+                Err(e) => why = plain(&e),
+            }
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    // the work of an hour, maybe
-    Err(tf!("everything is written, but the folder could not get its name: {why}. It is {}", part.display()))
+    Err(tf!("everything is written, but it could not get its name: {why}. It is {}", part.display()))
 }
 
 /// chapters the way ffmpeg reads them
@@ -193,7 +213,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let wanted: &[String] = if set.format.video() { &set.captions } else { &[] };
     let texts: Vec<_> = wanted.iter().map(texts).filter(|t| !t.1.is_empty()).collect();
     if texts.len() < wanted.len() {
-        *prog.note.lock().unwrap() = Some(t!("This part of the video has no captions, or not in every language.").into());
+        prog.note(t!("This part of the video has no captions, or not in every language."));
     }
     p.hide_captions(wanted);
     let p = p;
@@ -218,6 +238,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     }
     if !set.format.sound_only() {
         find_people(&p, (from, to), prog)?;
+        find_ways(&p, (from, to), prog)?;
     }
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);
@@ -355,7 +376,8 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             c.args(["-b:a", &format!("{}k", set.sound_bitrate.min(320))]);
         }
         Format::Wav => {
-            c.args(["-c:a", "pcm_s16le"]);
+            // more than 4 GB are too much for the usual header
+            c.args(["-c:a", "pcm_s16le", "-rf64", "auto"]);
         }
         Format::Flac => {
             c.args(["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"]);
@@ -413,14 +435,14 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                 }
                 grabs.push_back(r.grab(nv12));
                 if grabs.len() >= 3 {
-                    match grabs.pop_front().unwrap().read(&gpu) {
+                    match grabs.pop_front().unwrap().read_until(&gpu, stopped) {
                         Ok(d) => {
                             if !give(d) {
                                 break;
                             }
                         }
                         Err(e) => {
-                            failed = Some(e);
+                            failed = Some(e).filter(|_| !stopped());
                             break;
                         }
                     }
@@ -428,11 +450,14 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             }
             if !stopped() && failed.is_none() {
                 for g in grabs {
-                    match g.read(&gpu) {
+                    match g.read_until(&gpu, stopped) {
                         Ok(d) => {
                             give(d);
                         }
-                        Err(e) => failed = Some(e),
+                        Err(e) => {
+                            failed = Some(e).filter(|_| !stopped());
+                            break;
+                        }
                     }
                 }
             }
@@ -466,11 +491,27 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if set.format == Format::Frames {
         frames::check(part, to - from)?;
         let fps = crate::lang::point((set.fps.f64() * 1000.0).round() / 1000.0);
-        *prog.note.lock().unwrap() = Some(tf!("Pictures know no speed: open them with {fps} per second. They have no sound."));
+        prog.note(tf!("Pictures know no speed: open them with {fps} per second. They have no sound."));
     }
     if p.globe && set.format.video() && globe::mark(part).is_err() {
-        let why = t!("The video is finished, but players will not know that it is a 360° video. Export it as mp4 for that");
-        *prog.note.lock().unwrap() = Some(why.into());
+        prog.note(t!("The video is finished, but players will not know that it is a 360° video. Export it as mp4 for that"));
     }
     Ok(())
+}
+
+#[test]
+fn a_finished_video_waits_until_it_can_get_its_name() {
+    let d = crate::media::tests::dir("name");
+    let (part, to) = (d.join("a.part.mp4"), d.join("later/a.mp4"));
+    std::fs::write(&part, "film").unwrap();
+    let e = put(&part, &to, false, true).unwrap_err();
+    assert!(e.contains("everything is written") && e.contains(&part.display().to_string()) && part.exists(), "{e}");
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(700));
+            std::fs::create_dir(d.join("later")).unwrap();
+        });
+        assert_eq!(put(&part, &to, false, true), Ok(to.clone()));
+    });
+    crate::media::tests::clear(&d);
 }

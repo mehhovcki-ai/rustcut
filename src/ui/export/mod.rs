@@ -38,7 +38,8 @@ struct Done {
     result: Result<PathBuf, String>,
     took: Duration,
     bytes: u64,
-    note: Option<String>,
+    notes: Vec<String>,
+    left: bool,
 }
 
 #[derive(Default)]
@@ -85,6 +86,11 @@ struct Shot {
 }
 
 impl State {
+    /// another project is opened, what is being written goes on
+    pub fn forget(&mut self) {
+        self.name.clear();
+        self.ask = None;
+    }
     pub fn running(&self) -> bool {
         self.run.is_some()
     }
@@ -861,9 +867,7 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             ui.label(RichText::new(what).font(theme::strong(theme::BIG)));
             ui.label(path.display().to_string());
             ui.weak(tf!("{}, finished in {}", size_name(d.bytes), clock(d.took.as_secs_f64())));
-            if let Some(n) = &d.note {
-                ui.label(n);
-            }
+            d.notes.iter().for_each(|n| _ = ui.label(n));
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 let (first, second) = if folder { (t!("Open folder"), None) } else { (t!("Show in folder"), Some(t!("Open file"))) };
@@ -882,7 +886,9 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             let (plain, details) = e.split_once("\n\n").unwrap_or((e, ""));
             ui.label(RichText::new(t!("The export did not work")).font(theme::strong(theme::BIG)));
             ui.label(RichText::new(plain).color(theme::BAD));
-            ui.weak(t!("Nothing was left behind, and an older file with this name is untouched."));
+            if !d.left {
+                ui.weak(t!("Nothing was left behind, and an older file with this name is untouched."));
+            }
             if !details.is_empty() {
                 fold(ui, "Details for a bug report", "bug", |ui| {
                     egui::ScrollArea::both().max_height(160.0).show(ui, |ui| ui.label(details));

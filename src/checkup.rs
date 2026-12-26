@@ -497,7 +497,7 @@ fn write(gpu: &Gpu, p: &Project, path: &PathBuf) -> Line {
     match end.and_then(|f| probe(&f)) {
         Ok(m) if (m.dur - p.fps.secs(p.duration())).abs() < 0.1 => {
             let enc = by(&prog.encoder.lock().unwrap());
-            let gave_up = prog.note.lock().unwrap().is_some();
+            let gave_up = !prog.notes.lock().unwrap().is_empty();
             let result = tf!("Works, {} s in {took:.1} s with the {enc}", p.fps.secs(p.duration()));
             let state = if gave_up { State::Bad } else { State::Good };
             Line { what, state, result, said: if gave_up { t!("the first encoder gave up").into() } else { String::new() } }

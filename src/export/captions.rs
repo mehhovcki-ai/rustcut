@@ -548,7 +548,7 @@ mod tests {
             let progress = Progress::default();
             export::run(&p, &set, gpu.clone(), &Bank::default(), &progress);
             progress.end.lock().unwrap().take().unwrap().unwrap();
-            progress.note.lock().unwrap().clone()
+            progress.notes.lock().unwrap().first().cloned()
         };
         let burnt = d.join("burnt.mp4");
         assert_eq!(go(&burnt, &[], None), None);

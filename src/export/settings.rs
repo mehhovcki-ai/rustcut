@@ -64,6 +64,12 @@ impl Settings {
     }
 }
 
+impl Progress {
+    pub fn note(&self, text: impl Into<String>) {
+        self.notes.lock().unwrap().push(text.into());
+    }
+}
+
 #[derive(Default)]
 pub struct Progress {
     pub done: AtomicI64,
@@ -72,8 +78,10 @@ pub struct Progress {
     pub encoder: Mutex<String>,
     /// what ffmpeg said when it gave up
     pub said: Mutex<String>,
-    /// something the user should know although it went well
-    pub note: Mutex<Option<String>>,
+    /// what the user should know although it went well
+    pub notes: Mutex<Vec<String>>,
+    /// the unfinished file is still there
+    pub left: AtomicBool,
     /// what it is doing while no pictures are written
     pub stage: Mutex<&'static str>,
     /// the finished file, or what went wrong
