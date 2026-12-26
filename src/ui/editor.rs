@@ -123,9 +123,11 @@ pub struct Editor {
     /// where to look for people first
     people_from: i64,
     pub strips: HashMap<PathBuf, Option<Strip>>,
+    pub(super) exact: std::cell::RefCell<crate::ui::thumbs::Exact>,
     pub settings: Settings,
     pub files: crate::ui::files::State,
     pub export: crate::ui::export::State,
+    pub tutorial: crate::ui::tutorial::State,
     pub settings_view: crate::ui::settings::View,
     /// open while there is one
     pub search: Option<crate::ui::search::Search>,
@@ -217,7 +219,7 @@ pub struct Editor {
     pub declined: Option<String>,
     looked: Instant,
     /// time of the last key or click
-    busy: f64,
+    pub(super) busy: f64,
     /// they said yes, so they want to hear when it goes wrong
     pub updating: bool,
     /// they also want the restart as soon as it is ready
@@ -267,9 +269,11 @@ impl Editor {
             proxies: Proxies::default(),
             people_from: 0,
             strips: HashMap::new(),
+            exact: Default::default(),
             settings: Settings::load(),
             files: Default::default(),
             export: Default::default(),
+            tutorial: Default::default(),
             settings_view: Default::default(),
             search: None,
             music: Default::default(),
@@ -531,13 +535,13 @@ impl Editor {
         #[rustfmt::skip]
         let Editor {
             // `replace_project` itself
-            p: _, base: _, saved: _, undo: _, forgotten: _, redo: _, path: _, sel: _, clipboard: _, bank: _, strips: _, renderer: _,
+            p: _, base: _, saved: _, undo: _, forgotten: _, redo: _, path: _, sel: _, clipboard: _, bank: _, strips: _, exact: _, renderer: _,
             opened: _, importing: _, rate: _, held: _, listen: _, at: _, scroll: _, zoom_fit: _,
             // the window
             ctx: _, field: _, looping: _, player: _, reel: _, cut: _, swatches: _, points: _, proxies: _, settings: _, settings_view: _,
             search: _, luts: _, scopes: _, freesound: _, show_panel: _, scale: _, snap: _, ripple: _, blade: _, ended: _, open_tab: _,
             show_keys: _, crop_shape: _, dropped: _, over_tracks: _, source_focus: _, fullscreen: _, sharp: _, overlay: _,
-            show_export: _, show_settings: _, toasts: _, lacks: _, asking: _, strips_open: _, update: _, declined: _, looked: _,
+            show_export: _, show_settings: _, tutorial: _, toasts: _, lacks: _, asking: _, strips_open: _, update: _, declined: _, looked: _,
             busy: _, updating: _, restart_after: _, restart: _, later: _, tx: _, rx: _, people_from: _,
             // the project
             trial, tried, pasting, keys, files, export, music, record, lines, prompter, captions, speech, spectrum, loud, skim,
@@ -581,13 +585,14 @@ impl Editor {
         if std::mem::take(&mut self.importing) > 0 {
             self.say("The files that were still coming in belong to the other project, so they are left out");
         }
+        self.exact.get_mut().forget_all();
         self.leave_project();
         self.path = path;
         self.seek(0);
         self.zoom_fit = true;
     }
     pub fn unsaved(&self) -> bool {
-        *self.p != *self.saved
+        *self.p != *self.saved && !self.only_example()
     }
 
     /// the selection with everything grouped to it
@@ -855,6 +860,7 @@ impl Editor {
     /// Forget everything that did not work with files. `back`: some of them were away and are there again.
     pub(super) fn try_again(&mut self, back: bool) {
         self.strips.retain(|_, s| s.is_some());
+        self.exact.get_mut().forget_failures();
         self.bank.forget_failures(back);
         self.mixer.listen_again();
         crate::media::forget_failures();
@@ -905,8 +911,14 @@ impl Editor {
         self.spawn(move || Msg::Here(now, Box::new(job())));
     }
 
+    /// Whoever takes a file from another computer by hand knows that computer.
+    fn chosen(&mut self, paths: &[PathBuf]) {
+        paths.iter().filter_map(|p| away::computer(p)).for_each(|c| self.connect(&c));
+    }
+
     /// Files come in one after the other in this order, a few are looked at together. Folders give what is in them.
     pub fn import(&mut self, paths: Vec<PathBuf>, at: Option<Drop>) {
+        self.chosen(&paths);
         let (projects, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "rustcut"));
         if let Some(p) = projects.first() {
             self.open(p);
@@ -1047,6 +1059,7 @@ impl Editor {
         }
         self.watch_files();
         self.lines_tick();
+        self.thumbs_tick();
         self.record_tick();
         self.prompter_tick();
         self.music_tick();
@@ -1136,6 +1149,7 @@ impl Editor {
             Msg::Replaced(_, Err(e)) | Msg::Found(_, Err(e)) => self.complain(e),
             Msg::Picked(ask, paths) => {
                 let Some(path) = paths.first().cloned() else { return };
+                self.chosen(&paths);
                 match ask {
                     Ask::Import | Ask::Captions => self.import(paths, None),
                     Ask::Open => self.open(&path),

@@ -1,3 +1,4 @@
+//! The project name in the top bar: a click renames it, and it shows whether it is saved.
 use crate::ui::widgets::seen;
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Key, TextEdit, Ui, vec2};

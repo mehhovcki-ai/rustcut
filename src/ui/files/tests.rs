@@ -247,3 +247,25 @@ fn a_file_that_comes_back_is_whole_again() {
     assert_eq!(told(&ed), 1);
     crate::media::tests::clear(&d);
 }
+
+#[test]
+fn a_yes_to_a_computer_counts_everywhere() {
+    use crate::model::{Media, away::held};
+    use crate::render::{Gpu, Renderer};
+    use crate::ui::Editor;
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let far = r"\\far-away\films\a.mp4";
+    let mut p =
+        Project { media: vec![Media { id: 1, path: far.into(), dur: 1.0, ..Default::default() }], next_id: 5, ..Default::default() };
+    p.check().unwrap();
+    ed.replace_project(p, None);
+    ed.edit().w = 640;
+    ed.commit();
+    ed.look_for_missing();
+    assert!(held(&ed.p.media[0].path) && ed.files.show_missing);
+    ed.connect("far-away");
+    assert_eq!((ed.p.media[0].path.as_path(), ed.saved.media[0].path.as_path()), (Path::new(far), Path::new(far)));
+    ed.undo();
+    assert_eq!((ed.p.w, ed.p.media[0].path.as_path()), (1920, Path::new(far)));
+    assert!(ed.settings.computers.contains(&"far-away".to_string()));
+}

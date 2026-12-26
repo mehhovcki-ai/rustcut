@@ -1,6 +1,5 @@
-//! Several pictures on one canvas: side by side, a small one in a corner, a webcam with a game. A layout only sets position,
-//! size and crop of ordinary clips, and gives small ones effects for round corners, border and shadow. So everything can be
-//! changed afterwards, and nothing remembers that there was a layout.
+//! Several pictures on one canvas: side by side, a small one in a corner, a webcam with a game.
+//! A layout only sets position, size and crop of ordinary clips, and gives small ones round corners, border and shadow as effects, so nothing remembers the layout.
 use crate::model::*;
 use crate::render::{fit, place};
 use crate::ui::inspector::place::{How, Spot, bounds, sent};
@@ -15,7 +14,6 @@ const ROUND: Id = 1 << 38;
 const BORDER: Id = ROUND + 1;
 const SHADOW: Id = ROUND + 2;
 
-/// where one picture goes
 #[derive(Clone, Copy, PartialEq)]
 pub enum Field {
     /// left, top, right and bottom as parts of the canvas
@@ -108,7 +106,6 @@ pub static LAYOUTS: [Layout; 14] = [
     ),
 ];
 
-/// what goes for every layout
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Looks {
     /// space between the pictures and around them, in canvas heights
@@ -140,7 +137,6 @@ impl Field {
             Field::Part([l, t, r, b]) => {
                 let g = looks.gap * canvas.y / 2.0;
                 let all = Rect::from_min_size(Pos2::ZERO, canvas);
-                // a picture that has the canvas for itself needs no frame
                 let g = if [l, t, r, b] == [0.0, 0.0, 1.0, 1.0] { 0.0 } else { g };
                 let all = all.shrink(g);
                 let area = Rect::from_min_max(all.lerp_inside(vec2(l, t)), all.lerp_inside(vec2(r, b))).shrink(g);
@@ -148,7 +144,6 @@ impl Field {
             }
             Field::Small { high, ratio, round } => {
                 let least = canvas.min_elem();
-                // an upright canvas has room for a larger one
                 let size = vec2(ratio, 1.0) * high * least * if canvas.y > canvas.x { 1.25 } else { 1.0 };
                 let edge = Vec2::splat(least * 0.045);
                 let lean = vec2((looks.corner % 2) as f32, (looks.corner / 2) as f32);
@@ -287,8 +282,7 @@ fn seat_clip(p: &mut Project, id: Id, seat: &Seat) {
     }
 }
 
-/// Two clips change places. When they lie on each other they also change tracks, or the small one would be gone behind the
-/// large one. False when there is no room for that.
+/// Two clips change places. When they lie on each other they change tracks too, and it fails when there is no room for that.
 pub fn swap(p: &mut Project, [a, b]: [Id; 2], head: i64) -> bool {
     let seat = |p: &Project, id: Id| {
         let c = p.clip(id)?;
@@ -424,7 +418,6 @@ pub fn fields(ed: &mut Editor, r: &Response, v: View, ui: &Ui, painter: &Painter
         .collect();
     let mouse = ui.ctx().pointer_latest_pos().filter(|_| r.contains_pointer());
     let file = r.dnd_hover_payload::<Id>();
-    // the small ones lie on top
     let over = mouse.and_then(|m| empty.iter().rev().find(|f| f.1.contains(v.find(m).to_pos2())).map(|f| f.0));
     for (i, area) in &empty {
         let rect = Rect::from_min_max(v.show(area.min.to_vec2()), v.show(area.max.to_vec2())).shrink(2.0);
@@ -446,8 +439,7 @@ pub fn fields(ed: &mut Editor, r: &Response, v: View, ui: &Ui, painter: &Painter
     }
 }
 
-/// The clip that changes places with `id` when that is let go here: a picture beside it, not one it lies on. Then somebody
-/// only moves a small picture over a large one.
+/// The clip that changes places with `id` when let go here: a picture beside it, not one it lies on; a small one over a large one only moves.
 pub fn partner(p: &Project, id: Id, head: i64, mouse: Vec2) -> Option<Id> {
     let seat = |c: &Clip| {
         let u = place(c, (head - c.start) as f64, &[], natural(p, c)?.into(), canvas(p).into());
@@ -484,7 +476,6 @@ impl Editor {
     }
 }
 
-/// for menus of clips
 pub fn menu(ed: &mut Editor, ui: &mut Ui) {
     let two = pictures(&ed.p, &ed.selected()).len() == 2;
     item(ed, ui, Action::SwapPlaces, two);
@@ -548,7 +539,6 @@ mod tests {
                         let r = Seat::of(&p, p.clip(*id).unwrap(), 0.0).unwrap().area;
                         let off = (r.min - want.min).length().max((r.max - want.max).length());
                         assert!(off < 0.6, "{} on {size:?}, picture {id}: {r:?} instead of {want:?}", l.name);
-                        // nothing is squeezed, and nothing is cropped on both sides at once
                         let c = p.clip(*id).unwrap();
                         assert!(c.get(Param::CropL, 0.0) == 0.0 || c.get(Param::CropT, 0.0) == 0.0);
                     }
@@ -564,7 +554,6 @@ mod tests {
         assert_eq!((p.clip(1).unwrap().start, p.clip(2).unwrap().start), (0, 0));
         assert_eq!(p.clip(3).unwrap().start, 300, "the magnet closes the gap");
         assert_eq!((seen(&p, 1), seen(&p, 2)), ([0.0, 0.0, 960.0, 1080.0], [960.0, 0.0, 1920.0, 1080.0]));
-        // another one takes the place of the first, with nothing left of it
         arrange(&mut p, find("Small circle"), &Looks::default(), &[1, 2]);
         assert_eq!(p.clip(2).unwrap().effects.len(), 3);
         arrange(&mut p, find("Top and bottom"), &Looks::default(), &[1, 2]);
@@ -576,12 +565,10 @@ mod tests {
         let mut p = project((1920, 1080), &[(1920, 1080), (1080, 1920), (1920, 1080)], false);
         arrange(&mut p, find("One and two"), &Looks::default(), &[1, 2, 3]);
         let (a, b) = (seen(&p, 1), seen(&p, 2));
-        // over the middle of another one, but not over its edge or over itself
         let over = |p: &Project, x: f32, y: f32| partner(p, 1, 0, vec2(x, y));
         assert_eq!((over(&p, 1600.0, 270.0), over(&p, 1600.0, 530.0), over(&p, 600.0, 500.0)), (Some(2), None, None));
         assert!(swap(&mut p, [1, 2], 0));
         assert_eq!((seen(&p, 1), seen(&p, 2)), (b, a));
-        // a small one over a large one is only moved, but the command does it, and the small one stays on top
         arrange(&mut p, find("Small square"), &Looks::default(), &[1, 2]);
         let (a, b) = (seen(&p, 1), seen(&p, 2));
         assert_eq!(partner(&p, 2, 0, vec2(600.0, 500.0)), None);
@@ -589,7 +576,6 @@ mod tests {
         assert_eq!((seen(&p, 1), seen(&p, 2)), (b, a));
         assert!(p.find(1).unwrap().0 > p.find(2).unwrap().0);
         assert!(p.clip(1).unwrap().effect(ROUND).is_some() && p.clip(2).unwrap().effects.is_empty());
-        // when that would move something in time nothing happens
         p.trim_end(2, 200, false);
         let was = p.clone();
         assert!(!swap(&mut p, [1, 2], 0) && p == was);

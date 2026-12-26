@@ -1,3 +1,4 @@
+//! Turns a ready-made animation of a clip into keys, so the graph can change it.
 use crate::model::*;
 use crate::render::place;
 
@@ -18,7 +19,6 @@ pub fn bake(p: &Project, c: &Clip, when: When, i: usize, natural: (f32, f32)) ->
     if m.beat > 0 || m.listen.is_some() {
         return None;
     }
-    // what the keys are written over
     let only = Clip { anim_loop: vec![], anim_in: vec![], anim_out: vec![], ..c.clone() };
     let mut out = c.clone();
     out.moves_mut(when).remove(i);

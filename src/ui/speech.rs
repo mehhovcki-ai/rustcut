@@ -72,7 +72,6 @@ impl State {
         self.run.iter().for_each(|r| r.prog.stop.store(true, Ordering::Relaxed));
         *self = Default::default();
     }
-    /// how far it is, while it runs
     pub fn part(&self) -> Option<f32> {
         self.run.as_ref().map(|r| r.prog.part())
     }
@@ -103,7 +102,6 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         r.prog.stop.store(true, Ordering::Relaxed);
         ed.say("Another project is open, the captions were not finished");
     }
-    // the model is here, and that is what they waited for
     if std::mem::take(&mut st.wanted) {
         match MODELS[model(&ed.settings.speech)].item.state() {
             File::Here if st.run.is_none() => begin(ed, &mut st),
@@ -191,7 +189,6 @@ fn ask(ed: &mut Editor, ui: &mut Ui, st: &mut State) {
     if !st.alone {
         let ticked = st.tracks.get_or_insert(speaks);
         ticked.retain(|i| heard.contains(i));
-        // one track is no choice
         if heard.len() > 1 {
             let high = (heard.len().min(5) as f32) * (theme::ROW + 2.0);
             let rect = row(ui, if some > 0 { "" } else { t!("Listen to") }, high);
@@ -336,7 +333,6 @@ fn begin(ed: &mut Editor, st: &mut State) {
         let r = speech::listen(&p, &bank, &order, &prog);
         Msg::Do(Box::new(move |ed| {
             let mine = |r: &mut Run| Arc::ptr_eq(&r.prog, &prog);
-            // somebody cancelled it
             let Some(run) = ed.speech.run.take_if(mine) else { return };
             match r {
                 Ok(words) => done(ed, &run.p, words, &c, keep),

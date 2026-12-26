@@ -23,16 +23,13 @@ pub struct ReverbDsp {
 struct Walls {
     lines: [usize; 8],
     smear: [[usize; 2]; 4],
-    /// the first echoes one hears apart: samples, and how loud left and right
     early: &'static [(usize, [f32; 2])],
 }
 
 const HALL: Walls =
     Walls { lines: [1567, 1801, 2053, 2311, 2609, 2903, 3203, 3557], smear: [[229, 241], [173, 181], [613, 631], [449, 463]], early: &[] };
-/// a sheet of steel: dense at once, no walls to hear
 const PLATE: Walls =
     Walls { lines: [887, 1009, 1153, 1289, 1433, 1583, 1721, 1867], smear: [[337, 353], [241, 251], [797, 811], [571, 577]], early: &[] };
-/// close walls: a few clear reflections, then a short dense rest
 const ROOM: Walls = Walls {
     lines: [601, 701, 811, 907, 1013, 1117, 1231, 1361],
     smear: [[113, 127], [83, 89], [211, 223], [157, 163]],
@@ -60,10 +57,8 @@ impl ReverbDsp {
         };
         let back = lines.map(|n| 10f32.powf(-3.0 * n as f32 / (r.decay * SR as f32)));
         let tone = 1.0 - (-TAU * r.tone / SR as f32).exp();
-        // a long hall is not louder than a small room
         let level = (1.0 - back[3] * back[3]).sqrt() * 0.6;
         let before = (r.before * 0.001 * SR as f32) as usize;
-        // two lines change their length a little all the time, that takes the ringing away
         let sway = |t: f32| [6.0 + 6.0 * (TAU * t).sin(), 6.0 + 6.0 * (TAU * t).cos()];
         let from = sway(self.sway);
         self.sway = (self.sway + 0.7 * CHUNK as f32 / SR as f32).fract();
@@ -103,7 +98,6 @@ impl ReverbDsp {
                 y[k] = self.low[k];
             }
             let out = [y[0] - y[2] + y[4] - y[6], y[1] - y[3] + y[5] - y[7]];
-            // the matrix, in three rounds of sums and differences
             let [a, b, c, d, e, f, g, h] = y;
             let [a, b, c, d, e, f, g, h] = [a + b, a - b, c + d, c - d, e + f, e - f, g + h, g - h];
             let [a, b, c, d, e, f, g, h] = [a + c, b + d, a - c, b - d, e + g, f + h, e - g, f - h];
@@ -145,7 +139,7 @@ impl DelayDsp {
         for (i, v) in buf.iter_mut().enumerate() {
             let at = self.at;
             self.at = at.wrapping_add(1);
-            // a new time is faded to, not run to, or the echoes change their pitch
+            // fade to a new time, a jump would change the echoes' pitch
             let (old, new) = (self.line[at.wrapping_sub(self.time) & (LONGEST - 1)], self.line[at.wrapping_sub(time) & (LONGEST - 1)]);
             let x = ramp((0.0, 1.0), i);
             let echo = [0, 1].map(|c| old[c] + (new[c] - old[c]) * x);

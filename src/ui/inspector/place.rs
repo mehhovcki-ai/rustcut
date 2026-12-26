@@ -1,6 +1,7 @@
 //! Where the clip sits on the canvas: a small picture of it to grab, and places it can be sent to.
 use super::Sel;
 use super::row::{GAP, back, cell, changed, group, inside, keys, line, now, num, number, reset, set, take};
+use crate::lock::Mutex;
 use crate::model::*;
 use crate::render::{place, placed};
 use crate::ui::library::text_texture;
@@ -9,7 +10,7 @@ use crate::ui::widgets::{choice, icon_at, icons, toggle, toggle_room, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const PLACE: [Param; 5] = [Param::X, Param::Y, Param::Scale, Param::Width, Param::Height];
 pub const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB];
@@ -187,7 +188,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::X, Param::Y]);
     let all = line(ui, theme::ROW);
     let mut rest = all;
-    cell(ed, ui, take(&mut rest, if wide { 84.0 } else { 100.0 }), sel, t!("Size "), Param::Scale);
+    let longer = 60.0 * (crate::lang::now().room - 1.0);
+    cell(ed, ui, take(&mut rest, longer + if wide { 84.0 } else { 100.0 }), sel, t!("Size "), Param::Scale);
     let open = apart(ui, &first);
     let sign = if open { icons::LOCK_SIMPLE_OPEN } else { icons::LOCK_SIMPLE };
     let hint = if open { t!("Width and height change together again") } else { t!("Stretch it in width or height alone") };

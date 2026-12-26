@@ -101,10 +101,8 @@ fn a_thread_builds_what_a_project_needs() {
     };
     assert!(!r.warm_for(&p, 40, size), "nobody has made anything yet");
     let all = until(&mut r, 40);
-    // a clip that comes later finds its things
     assert!(until(&mut r, 5) < std::time::Duration::from_millis(500));
     assert!(["glow", "vhs", "to_push"].iter().all(|k| r.chain.made(k)) && r.deep.is_some());
-    // a picture is the same as from one that made everything when it was needed
     let mut cold = Renderer::new(gpu.clone());
     let shot = |r: &mut Renderer, f: i64| {
         let start = std::time::Instant::now();

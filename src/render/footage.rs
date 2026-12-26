@@ -77,7 +77,6 @@ fn phone_videos_stand_upright() {
         ("mirrored right", [0, 1, 1, 0]),
         ("mirrored left", [0, -1, -1, 0]),
     ] {
-        // moved so that everything is right of and below 0
         let (tx, ty) = ((-a).max(0) * w + (-c).max(0) * h, (-b).max(0) * w + (-e).max(0) * h);
         let one = 1 << 16;
         let matrix = [a * one, b * one, 0, c * one, e * one, 0, tx * one, ty * one, 1 << 30];
@@ -111,7 +110,6 @@ fn squeezed_footage_gets_its_shape_back() {
     let mut desk = Desk::new();
     let dv = "-c:v dvvideo -pix_fmt yuv420p";
     let mpeg = "-c:v mpeg2video -q:v 2 -pix_fmt yuv420p";
-    // stored size, shape of its pixels, what it should look like
     for (name, size, pixel, shape, how) in [
         ("dv pal 4:3.avi", "720x576", "16/15", 4.0 / 3.0, dv),
         ("dv pal 16:9.avi", "720x576", "64/45", 16.0 / 9.0, dv),
@@ -131,7 +129,6 @@ fn squeezed_footage_gets_its_shape_back() {
         }
         let m = probe(&f).unwrap();
         assert!((m.w as f64 / m.h as f64 / shape - 1.0).abs() < 0.005, "{name}: {}x{}", m.w, m.h);
-        // on a canvas of that shape it reaches every edge
         let (w, h) = ((shape * 240.0) as u32 / 2 * 2, 240);
         let shot = desk.file(&f, (w, h), 3);
         for (i, colour) in COLOURS.into_iter().enumerate() {
@@ -149,7 +146,6 @@ fn transparent_footage_lets_the_track_below_through() {
     let mut desk = Desk::new();
     let back = d.join("back.png");
     make(&["-f", "lavfi", "-i", "color=0x0A46C8:s=320x180", "-frames:v", "1", "-pix_fmt", "rgb24"], &back);
-    // orange: seen, half seen, not at all
     let over = "color=black:s=320x180:r=25:d=1,format=gbrap,geq=r=200:g=100:b=50:a='255*lt(X,W/3)+128*between(X,W/3,W*2/3)'";
     for (name, how) in [
         ("prores.mov", "-c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le"),
@@ -164,7 +160,6 @@ fn transparent_footage_lets_the_track_below_through() {
         ("hard.gif", "-vf format=rgb24,colorkey=black"),
     ] {
         let gif = name.ends_with("gif");
-        // a gif pixel is there or not
         let hard = "color=black:s=320x180:r=25:d=1,format=gbrap,geq=r=200:g=100:b=50:a='255*lt(X,W*2/3)',format=rgba,split[a][b];[a]palettegen[p];[b][p]paletteuse";
         let f = d.join(name);
         let mut args = vec!["-f", "lavfi", "-i", if gif { hard } else { over }];
@@ -224,7 +219,6 @@ fn hdr_looks_like_sdr_of_the_same_scene() {
         grey(60.0),
         grey(100.0),
         grey(140.0),
-        // up to here nothing may change, from here on it is bent to fit
         [224.0, 172.0, 140.0],
         [255.0, 120.0, 60.0],
         grey(200.0),
@@ -235,7 +229,6 @@ fn hdr_looks_like_sdr_of_the_same_scene() {
         [90.0, 120.0, 220.0],
     ];
     for hlg in [false, true] {
-        // 16 patches next to each other
         let (w, h) = (640usize, 64usize);
         let plane = |i: usize, w: usize, h: usize| {
             let row: Vec<u8> = (0..w).flat_map(|x| hdr(patches[x * 16 / w], hlg)[i].to_le_bytes()).collect();
@@ -274,7 +267,6 @@ fn hdr_looks_like_sdr_of_the_same_scene() {
             let greys: Vec<u8> = (10..15).map(|i| at(i)[1]).collect();
             assert!(greys.is_sorted_by(|a, b| a < b), "highlights keep apart: {greys:?}");
             assert!((205..=225).contains(&at(11)[1]) && at(14)[1] >= 245, "{greys:?}");
-            // bright colours keep their tone, only darker
             for i in [8, 9, 15] {
                 let light = |v: f64| (v / 255.0).powf(2.4);
                 let (got, want) = (at(i).map(|v| light(v as f64)), patches[i].map(light));
@@ -348,7 +340,6 @@ fn flipped_is_the_mirror_image() {
                         c.anim(k).v *= -1.0;
                     }
                     let now = desk.draw(&p, 5);
-                    // letters rise and wave up and down, that does not turn around
                     if over && motion.is_some_and(|m| m.info().letters) {
                         assert!(now.0.iter().filter(|v| **v > 200).count() * 10 > was.0.iter().filter(|v| **v > 200).count() * 9);
                         continue;

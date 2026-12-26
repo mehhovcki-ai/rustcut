@@ -73,8 +73,7 @@ pub fn from_right(line: &str) -> bool {
     line.chars().find(|c| c.is_alphabetic()).is_some_and(leftwards)
 }
 
-/// One line as it has to be handed to egui, for text that is only shown. egui draws each word of Hebrew or Arabic from
-/// right to left, but puts the words next to each other from left to right. So they are handed over the other way round.
+/// One line as egui needs it for text that is only shown: words that go right to left come out reversed.
 pub fn seen(line: &str) -> Cow<'_, str> {
     ordered(line, from_right(line))
 }
@@ -94,11 +93,10 @@ pub fn ordered(line: &str, right: bool) -> Cow<'_, str> {
                 out += part;
                 continue;
             }
-            // words stay as they are, everything between them is turned around sign by sign
             let mut end = part.len();
             for (i, c) in part.char_indices().rev() {
                 if leftwards(c) && part[..i].chars().next_back().is_some_and(leftwards) {
-                    continue; // still inside of a word
+                    continue;
                 }
                 match c {
                     _ if leftwards(c) => out += &part[i..end],
@@ -181,23 +179,18 @@ mod tests {
 
     #[test]
     fn words_from_right_to_left() {
-        // egui turns the letters of a word around, so they stay, and the words change places
         for (line, shown) in [
             ("Ferien am Meer.mp4", "Ferien am Meer.mp4"),
             ("שלום עולם", "עולם שלום"),
             ("مرحبا بالعالم الجميل", "الجميل بالعالم مرحبا"),
-            // numbers and Latin words in it keep their order, brackets open the other way
             ("טיול 2026 (חלק ב)", "(ב חלק) 2026 טיול"),
-            // the ending belongs to the end, so it is on the left
             ("שלום עולם.mp4", "mp4.עולם שלום"),
             ("clip שלום עולם 2", "clip 2 עולם שלום"),
         ] {
             assert_eq!(seen(line), shown, "{line}");
         }
-        // the last line of such a text has no letter of its own
         assert_eq!((&*ordered("2026.", true), &*ordered("2026.", false)), (".2026", "2026."));
         assert!(from_right("2026 שלום") && !from_right("clip שלום") && !from_right("12"));
-        // the same letters, or the teleprompter would lose its place
         let long = "‏شكراً، يا أصدقاء! (abc 12) — نهاية";
         assert_eq!(seen(long).chars().count(), long.chars().count());
     }

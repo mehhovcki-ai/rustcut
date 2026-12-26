@@ -1,3 +1,4 @@
+//! Running ffmpeg and ffprobe: where they are, how they start, and how much memory there is.
 use crate::media::inside;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -72,7 +73,6 @@ pub fn room_for_pictures(memory: u64) -> usize {
 fn a_small_computer_keeps_fewer_pictures() {
     println!("this one has {:.1} GB", memory() as f64 / 1e9);
     assert!((1 << 28..1 << 50).contains(&memory()));
-    // what is told is less than what is in there, the graphics take some
     let of = |gb: f64| room_for_pictures((gb * (1u64 << 30) as f64) as u64) >> 20;
     assert_eq!((of(2.0), of(16.0), of(15.2), of(64.0)), (128, 512, 512, 512));
     assert!((256..300).contains(&of(7.7)));
@@ -85,6 +85,63 @@ pub fn input(path: &Path) -> std::ffi::OsString {
     s
 }
 
+/// Every kind of file that is one by itself, by its names in `ffmpeg -demuxers`. Lists of other files, scripts and devices are missing.
+const KINDS: &str = "3dostr,3g2,3gp,4xm,aa,aac,aax,ac3,ac4,ace,acm,act,adf,adp,ads,adx,aea,afc,aiff,aix,alaw,alias_pix,alp,\
+    amr,amrnb,amrwb,anm,apac,apc,ape,apm,apng,aptx,aptx_hd,apv,aqtitle,argo_asf,argo_brp,argo_cvg,asf,asf_o,ass,\
+    ast,astc,au,av1,avi,avr,avs2,avs3,bethsoftvid,bfi,bfstm,bin,bink,binka,bit,bitpacked,bmp_pipe,bmv,boa,bonk,\
+    brender_pix,brstm,c93,caf,cavsvideo,cdg,cdxl,cine,codec2,codec2raw,cri_pipe,data,daud,dcstr,dds_pipe,derf,dfa,\
+    dfpwm,dhav,dirac,dnxhd,dpx_pipe,dsf,dsicin,dss,dts,dtshd,dv,dvbsub,dvbtxt,dxa,ea,ea_cdata,eac3,epaf,evc,\
+    exr_pipe,f32be,f32le,f64be,f64le,ffmetadata,film_cpk,filmstrip,fits,flac,flic,flv,frm,fsb,fwse,g722,g723_1,\
+    g726,g726le,g728,g729,gdv,gem_pipe,genh,gif,gif_pipe,gsm,gxf,h261,h263,h264,hca,hcom,hdr_pipe,hevc,hnm,\
+    hxvs,iamf,ico,idcin,idf,iff,ifv,ilbc,image2,image2pipe,ingenient,ipmovie,ipu,ircam,iss,iv8,ivf,ivr,j2k_pipe,\
+    jacosub,jpeg_mpf,jpeg_pipe,jpegls_pipe,jpegxl_anim,jpegxl_pipe,jpegxs_pipe,jv,ktx,kux,kvag,laf,lc3,libgme,\
+    libopenmpt,live_flv,lmlm4,loas,lrc,luodat,lvf,lxf,m4a,m4v,matroska,mca,mcc,mgsts,microdvd,mj2,mjpeg,\
+    mjpeg_2000,mlp,mlv,mm,mmf,mods,moflex,mov,mp3,mp4,mpc,mpc8,mpeg,mpegts,mpegtsraw,mpegvideo,mpjpeg,mpl2,\
+    mpsub,msf,msnwctcp,msp,mtaf,mtv,mulaw,musx,mv,mvi,mvr,mxf,mxg,nc,nistsphere,nsp,nsv,nut,nuv,obu,ogg,oma,\
+    osq,paf,pam_pipe,pbm_pipe,pcx_pipe,pdv,pfm_pipe,pgm_pipe,pgmyuv_pipe,pgx_pipe,phm_pipe,photocd_pipe,pictor_pipe,\
+    pjs,pmp,png_pipe,pp_bnk,ppm_pipe,psd_pipe,psxstr,pva,pvf,qcp,qdraw_pipe,qoa,qoi_pipe,r3d,rawvideo,rcwt,\
+    realtext,redspark,rka,rl2,rm,roq,rpl,rsd,rso,rw2_pipe,s16be,s16le,s24be,s24le,s32be,s32le,s337m,s8,sami,\
+    sbc,sbg,scc,scd,sdns,sdr2,sds,sdx,ser,sga,sgi_pipe,shn,siff,simbiosis_imx,sln,smjpeg,smk,smush,sol,sox,\
+    spdif,srt,stl,subviewer,subviewer1,sunrast_pipe,sup,svag,svg_pipe,svs,swf,tak,tedcaptions,thp,tiertexseq,\
+    tiff_pipe,tmv,truehd,tta,tty,txd,ty,u16be,u16le,u24be,u24le,u32be,u32le,u8,usm,v210,v210x,vag,vbn_pipe,vc1,\
+    vc1test,vidc,vividas,vivo,vmd,vobsub,voc,vpk,vplayer,vqf,vvc,w64,wady,wav,wavarc,wc3movie,webm,webp_anim,\
+    webp_pipe,webvtt,wsaud,wsd,wsvqa,wtv,wv,wve,xa,xbin,xbm_pipe,xmd,xmv,xpm_pipe,xvag,xwd_pipe,xwma,yop,\
+    yuv4mpegpipe";
+#[cfg(test)]
+const OTHERS: [&str; 31] = [
+    "alsa",
+    "avs",
+    "concat",
+    "dash",
+    "fbdev",
+    "hls",
+    "iec61883",
+    "imf",
+    "jack",
+    "kmsgrab",
+    "lavfi",
+    "libcdio",
+    "libdc1394",
+    "openal",
+    "oss",
+    "pulse",
+    "rtp",
+    "rtsp",
+    "sap",
+    "sdp",
+    "sndio",
+    "v4l2",
+    "video4linux2",
+    "x11grab",
+    "xcbgrab",
+    "webm_dash_manifest",
+    "dshow",
+    "gdigrab",
+    "vfwcap",
+    "avfoundation",
+    "decklink",
+];
+
 /// How to open a file, for ffmpeg and ffprobe. A picture called "100%d.png" would be looked for as "1001.png" and so on.
 pub fn open(c: &mut Command, path: &Path) {
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -92,7 +149,19 @@ pub fn open(c: &mut Command, path: &Path) {
     if picture && path.file_name().is_some_and(|n| n.to_string_lossy().contains('%')) {
         c.args(["-f", "image2", "-pattern_type", "none"]);
     }
-    c.arg("-i").arg(input(path));
+    c.args(["-format_whitelist", KINDS, "-i"]).arg(input(path));
+}
+
+#[test]
+fn every_kind_of_file_is_known() {
+    let out = tool("ffmpeg").args(["-hide_banner", "-demuxers"]).stdout(Stdio::piped()).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let words = |l: &str| l.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    let known: Vec<&str> = KINDS.split(',').chain(OTHERS).collect();
+    let all = text.lines().map(words).filter(|w| w.len() > 2 && w[0] == "D" && w[1] != "=");
+    let new: Vec<_> =
+        all.map(|w| if w[1] == "d" { w[2].clone() } else { w[1].clone() }).filter(|n| !n.split(',').any(|n| known.contains(&n))).collect();
+    assert!(new.is_empty(), "{new:?}: add them to one of the two lists");
 }
 
 /// hand the picture of the file that was opened last through these filters

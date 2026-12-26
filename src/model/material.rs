@@ -1,12 +1,10 @@
 //! Pictures that need no file: colours, gradients, patterns, film, clocks. A kind is an entry of the same tables that describe
-//! effects, only that it is given no picture. So its values have sliders, limits and keyframes like those of any effect.
-//! Next to each entry in this table there is a shader in render/materials/.
+//! A kind is an effect table entry without a picture, so its values have sliders and keyframes, and its shader is in render/materials/.
 use crate::model::*;
 
 /// the number of the material of a clip, where its effects count from 1
 pub const MATERIAL: Id = 0;
 
-/// a material as it is offered: a kind with values
 pub struct MaterialPreset {
     pub name: &'static str,
     pub kind: &'static str,
@@ -40,7 +38,6 @@ const fn clear(c: u32, alpha: f32) -> [f32; 4] {
     let [r, g, b, _] = hex(c);
     [r, g, b, alpha]
 }
-/// one number, for a preset
 const fn n(x: f32) -> [f32; 4] {
     [x, 0.0, 0.0, 0.0]
 }
@@ -429,7 +426,7 @@ impl MaterialPreset {
     pub fn put(&self, c: &mut Clip) {
         let mut m = self.make();
         if let Some(v) = m.kind().and_then(|k| k.values.iter().find(|v| v.key == "done")) {
-            // keys that stretch with the clip: it is full where the clip ends, however long that gets
+            // the keys stretch with the clip: full where it ends
             c.timing = Timing::Stretch;
             m.anim(v, 0).unwrap().keys = [(0, 0.0), (c.len, 1.0)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).into();
         }
@@ -475,7 +472,7 @@ impl Project {
     pub fn place_under(&mut self, clip: Clip) {
         let near = self.under().first().copied();
         let near = near.filter(|&t| !self.tracks[t].lock && self.tracks[t].free(clip.start, clip.end()));
-        // a new one goes over the other backgrounds, or nobody would see it
+        // a new background goes over the others, or nobody sees it
         let t = near.unwrap_or_else(|| self.add_under());
         self.tracks[t].clips.push(clip);
         self.tracks[t].sort();

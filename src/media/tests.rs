@@ -949,3 +949,10 @@ fn a_failed_look_into_a_file_is_not_remembered() {
     assert!(inside(&f).start > 1.0);
     clear(&d);
 }
+
+#[test]
+fn unknown_colours_are_read_as_rec_709() {
+    let of = |matrix| scaled(Path::new("a.mp4"), Some(matrix), false, (64, 36), "area", Some("bt709"), "");
+    assert_eq!(of("ycgco"), of("bt709"));
+    assert_ne!(of("bt601"), of("bt709"));
+}

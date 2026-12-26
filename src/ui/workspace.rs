@@ -5,7 +5,7 @@ use crate::ui::shared::{Lists, Was, merge};
 use crate::ui::widgets::{icon_button, icons, tab};
 use crate::ui::{
     Editor, captions, history, inspector, keyframes, library, loudness, mixer, prompter, record, scopes, source, spectrum, theme, timeline,
-    transport,
+    transport, tutorial,
 };
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
 use egui_tiles::{
@@ -538,6 +538,7 @@ impl Behavior<Panel> for Panes<'_> {
     fn pane_ui(&mut self, ui: &mut Ui, _: TileId, panel: &mut Panel) -> UiResponse {
         let ed = &mut *self.ed;
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::PANEL);
+        tutorial::spot(ui, panel.name(), ui.max_rect());
         // keys act on the source or on the timeline, whichever was clicked last
         if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(ui.max_rect()) {
             match panel {

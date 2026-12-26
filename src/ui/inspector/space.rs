@@ -43,7 +43,6 @@ pub fn layer(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if ed.p.lights_at(ed.head()).next().is_none() || sel.clips().all(|c| c.unseen()) {
         return;
     }
-    // they only mean something once there is a light
     let (takes, _) = sel.same(|c| c.space.map(|s| s.takes));
     let mut row = Row::new(ui, "Light");
     let area = row.all();
@@ -110,12 +109,10 @@ fn thickness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     body(ed, ui, &sel, &["thick", "edge", "cut", "stuff", "polish", "front", "front_colour", "side", "side_colour", "glow"]);
 }
 
-/// Some values of what is thick, here and in the tab of a text.
 pub fn body(ed: &mut Editor, ui: &mut Ui, sel: &Sel, keys: &[&str]) {
     let value = |key: &str| SOLID.values.iter().find(|v| v.key == key).map(|v| Slot::Effect(BODY, v, 0)).expect("it is in the table");
     let get = |ed: &Editor, key: &str| now(ed, sel, value(key)).0;
     for key in keys {
-        // only what does something at the moment
         let idle = match *key {
             "cut" => get(ed, "edge") <= 0.0,
             "polish" => [0.0, 4.0].contains(&get(ed, "stuff")),
@@ -156,8 +153,7 @@ fn turn(ed: &mut Editor, sel: &Sel, to: [f64; 2]) {
     }
 }
 
-/// A sheet that is turned by dragging it, or for a camera the floor and a sheet seen from where it stands. The angles are
-/// those of `Param::TurnX`, `TurnY` and the rotation, returned are the first two.
+/// A sheet turned by dragging, or for a camera the floor and a sheet seen from where it stands. Returns the first two angles.
 fn ball(ui: &mut Ui, [x, y, z]: [f64; 3], camera: bool) -> Option<[f64; 2]> {
     let area = line(ui, 104.0);
     let r = ui.interact(area, ui.scope_id().with("ball"), Sense::click_and_drag()).on_hover_and_drag_cursor(CursorIcon::Grab);
@@ -193,7 +189,6 @@ fn ball(ui: &mut Ui, [x, y, z]: [f64; 3], camera: bool) -> Option<[f64; 2]> {
     }
     let corners = [[-0.45, -0.28], [0.45, -0.28], [0.45, 0.28], [-0.45, 0.28]];
     if let [Some(a), Some(b), Some(c), Some(d)] = corners.map(|[u, v]| show(&sheet, u, v)) {
-        // the back of it is darker
         let front = (b - a).rot90().dot(d - a) > 0.0;
         let edge = Stroke::new(1.5, if r.hovered() || r.dragged() { theme::TEXT } else { theme::DIM });
         let fill = if front { theme::HOVER } else { theme::RAISED };
@@ -203,7 +198,6 @@ fn ball(ui: &mut Ui, [x, y, z]: [f64; 3], camera: bool) -> Option<[f64; 2]> {
             line(&sheet, [at, -0.28], [at, 0.28], Stroke::new(1.0, theme::DIM));
         }
         line(&sheet, [-0.45, 0.0], [0.45, 0.0], Stroke::new(1.0, theme::DIM));
-        // which side is up
         line(&sheet, [-0.1, -0.2], [0.0, -0.26], edge);
         line(&sheet, [0.1, -0.2], [0.0, -0.26], edge);
     }

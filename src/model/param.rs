@@ -33,7 +33,6 @@ pub enum Param {
     BackG,
     BackB,
     BackA,
-    // of a clip that stands in space, see space.rs
     Z,
     TurnX,
     TurnY,

@@ -29,7 +29,6 @@ pub fn show(ed: &Editor, ui: &mut Ui, whose: Whose, fx: &Fx, (level, cut): (f32,
     }
 }
 
-/// how loud the room still is, over time
 fn room(ui: &mut Ui, r: &Reverb) {
     let (rect, paint) = field(ui, 90.0);
     let long = r.decay * 1.15 + 0.1;
@@ -77,8 +76,7 @@ fn echoes(ui: &mut Ui, d: &Delay) {
     }
 }
 
-/// The next four seconds of the tape: the line bends with the pitch and gets thin where the sound drops out, the dots are
-/// ticks, the grey below is hiss.
+/// The next four seconds of the tape: pitch as a line, ticks for dots, and grey hiss below.
 pub fn tape(ui: &mut Ui, t: &Aged, from: i64) {
     let (rect, paint) = field(ui, 90.0);
     let hiss = (to_db(t.hiss * t.age) / 40.0 + 1.0).clamp(0.0, 1.0) * 24.0;
@@ -97,7 +95,6 @@ pub fn tape(ui: &mut Ui, t: &Aged, from: i64) {
     }
 }
 
-/// a wave going in, and what comes out of it
 fn bent(ui: &mut Ui, d: &Distortion) {
     let (rect, paint) = field(ui, 90.0);
     let drive = from_db(d.drive) as f64;
@@ -130,7 +127,6 @@ fn around(ed: &Editor, whose: Whose, count: usize) -> Option<Vec<f32>> {
     Some((0..count as i64).map(|i| mono(pcm.samples(), at + i) * gain).collect())
 }
 
-/// the sound at the playhead as frequencies
 fn now(ed: &Editor, whose: Whose) -> Option<Vec<f32>> {
     let v = around(ed, whose, SPAN)?;
     let mut bins = vec![0f32; SPAN / 2];
@@ -181,7 +177,6 @@ fn spectrum(ed: &Editor, ui: &mut Ui, whose: Whose, noise: Option<&Noise>) {
         paint.text(pos2(x(f) + 3.0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, text, theme::SMALL, theme::DIM);
     }
     if let Some(bins) = now(ed, whose) {
-        // two points wide each, the loudest of the frequencies that share them
         let bin = |x: f32| 30.0 * (20000f32 / 30.0).powf(x / rect.width()) / hz;
         for k in 0..(rect.width() / 2.0) as usize {
             let (from, to) = (bin(k as f32 * 2.0) as usize, bin(k as f32 * 2.0 + 2.0) as usize);
@@ -206,7 +201,6 @@ fn grid(paint: &Painter, lines: impl Iterator<Item = ([Pos2; 2], bool)>) {
     }
 }
 
-/// the equaliser as a curve with a point for each band
 pub fn equaliser(ui: &mut Ui, eq: &mut Eq, band: &mut usize) {
     let (rect, _) = ui.allocate_exact_size(vec2(360.0, 180.0), Sense::hover());
     let paint = ui.painter_at(rect);

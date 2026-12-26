@@ -20,14 +20,12 @@ impl Stage {
         p.tracks.clear();
         Stage { r: Renderer::new(gpu.clone()), gpu, p }
     }
-    /// on a track of its own, over everything that is there
     fn add(&mut self, c: Clip) -> Id {
         let id = self.p.id();
         let t = self.p.add_track(TrackKind::Video);
         self.p.tracks[t].clips.push(Clip { id, ..c });
         id
     }
-    /// one colour, as large as the canvas times `size`
     fn colour(&mut self, rgb: [f32; 3], size: f32, change: &[(Param, f32)]) -> Id {
         let mut c = MATERIAL_PRESETS.iter().find(|m| m.kind == "mat_solid").unwrap().clip(self.p.fps, 0);
         let slots = c.picture_slots();
@@ -143,14 +141,12 @@ fn depth_makes_small_and_covers() {
     let wide = (0..640).filter(|x| at(&px, *x, 180)[0] > 127).count();
     let high = (0..360).filter(|y| at(&px, 320, *y)[0] > 127).count();
     assert_eq!((wide, high), (160, 90));
-    // the closer one covers it, whatever track it is on
     let blue = s.colour(BLUE, 0.1, &[]);
     near(at(&s.shot(0), 320, 180), [0, 0, 255], 0, "in front");
     s.p.clip_mut(blue).unwrap().anim(Param::Z).v = far + 0.1;
     near(at(&s.shot(0), 320, 180), [255, 0, 0], 0, "behind");
     s.p.clip_mut(red).unwrap().anim(Param::Z).v = far + 0.1;
     near(at(&s.shot(0), 320, 180), [0, 0, 255], 0, "at the same depth the upper track is seen");
-    // a flat layer between them keeps them apart, and lies where its track is
     s.p.clip_mut(blue).unwrap().anim(Param::Z).v = far + 1.0;
     s.p.clip_mut(blue).unwrap().stand(true);
     let green = s.colour([0.0, 1.0, 0.0], 0.02, &[]);
@@ -170,24 +166,20 @@ fn layers_go_through_each_other_along_a_line() {
     let id = s.colour(BLUE, 0.5, &[(Param::TurnY, 45.0)]);
     let px = s.shot(0);
     s.save(&px, "cross");
-    // the left half of the blue one is closer: it covers the red one up to the middle and lies behind it from there
     near(at(&px, 300, 180), [0, 0, 255], 0, "left of the line");
     near(at(&px, 340, 180), [255, 0, 0], 0, "right of it");
     let edge = (250..640).find(|x| at(&px, *x, 100)[0] > 127).unwrap();
     assert!((319..=321).contains(&edge), "the line is at {edge}");
-    // no pixel of the background shines through where they meet
     for y in [100, 180, 250] {
         for x in 316..325 {
             let [r, g, b] = at(&px, x, y);
             assert!(r as u32 + b as u32 >= 252 && g < 3, "a gap at {x} {y}: {r} {g} {b}");
         }
     }
-    // moved to the side the line goes along: they meet where the blue one has depth 0
     s.p.clip_mut(id).unwrap().anim(Param::Z).v = 0.1;
     let px = s.shot(0);
     let edge = (250..640).find(|x| at(&px, *x, 100)[0] > 127).unwrap();
     assert!((283..=285).contains(&edge), "the line is at {edge}, 36 px to the left for 36 px of depth");
-    // half transparent the layer in the back is seen through the other one, and still there is no line between its halves
     s.p.tracks[0].clips[0].anim(Param::Opacity).v = 0.0;
     s.p.clip_mut(id).unwrap().anim(Param::Opacity).v = 0.5;
     let px = s.shot(0);
@@ -207,7 +199,6 @@ fn a_camera_goes_around_and_two_take_turns() {
     near(at(&s.shot(0), 320, 180), [0, 0, 255], 0, "from behind");
     s.p.clip_mut(cam).unwrap().anim(Param::TurnY).v = 90.0;
     near(at(&s.shot(0), 320, 180), [0, 0, 0], 0, "seen from the side there is nothing between them");
-    // twice the lens, twice as large
     let c = s.p.clip_mut(cam).unwrap();
     c.anim(Param::TurnY).v = 0.0;
     let wide = |px: &[u8]| (0..640).filter(|x| at(px, *x, 180) != [0; 3]).count() as f32;
@@ -216,13 +207,11 @@ fn a_camera_goes_around_and_two_take_turns() {
     s.p.clip_mut(cam).unwrap().anim_mut(lens).unwrap().v = 100.0;
     let after = wide(&s.shot(0));
     assert!((after / before - 2.0).abs() < 0.02, "{before} {after}");
-    // the camera ends, and the view is the usual one again. In the frame before nothing of that is seen, not even with a blur
     s.p.shutter = 360.0;
     s.p.clip_mut(cam).unwrap().len = 50;
     let still = s.shot(20);
     same(&still, &s.shot(49), "the last frame of the camera");
     assert!((wide(&s.shot(50)) / before - 1.0).abs() < 0.02);
-    // switched off or on a hidden track it films nothing
     s.p.clip_mut(cam).unwrap().off = true;
     assert!((wide(&s.shot(20)) / before - 1.0).abs() < 0.02);
 }
@@ -233,16 +222,13 @@ fn light_falls_off_and_a_sun_does_not() {
     let wall = s.colour(WHITE, 1.0, &[]);
     let dark = s.shot(0);
     near(at(&dark, 320, 180), [255; 3], 0, "no light changes nothing");
-    // straight on with full strength a sun leaves everything as it was
     let sun = s.stage("light_sun", &[(Param::X, 0.0), (Param::Y, 0.0), (Param::Z, -1.0)], &[("fill", 0.0)]);
     let px = s.shot(0);
     near(at(&px, 320, 180), [255; 3], 1, "a sun from the front");
     near(at(&px, 20, 20), [255; 3], 1, "a sun is as bright everywhere");
-    // from 60 degrees it is half as bright
     let c = s.p.clip_mut(sun).unwrap();
     c.anim(Param::X).v = 3f32.sqrt() * 360.0 / 640.0;
     near(at(&s.shot(0), 320, 180), [128; 3], 2, "a sun from 60 degrees");
-    // and from behind there is only what is everywhere
     let c = s.p.clip_mut(sun).unwrap();
     c.anim(Param::Z).v = 1.0;
     let fill = c.effect(STAGE).unwrap().slot("fill", 0).unwrap();
@@ -250,18 +236,14 @@ fn light_falls_off_and_a_sun_does_not() {
     near(at(&s.shot(0), 320, 180), [102; 3], 2, "a sun from behind");
     s.p.clip_mut(sun).unwrap().off = true;
 
-    // a lamp in front of the middle: as bright as it says at its reach, and a quarter of that at twice the way
     let lamp = s.stage("light_point", &[(Param::X, 0.0), (Param::Y, 0.0), (Param::Z, -0.5)], &[("fill", 0.0), ("reach", 0.5)]);
     let px = s.shot(0);
     near(at(&px, 320, 180), [255; 3], 2, "at its reach");
-    // half a height away and half a height to the side: 45 degrees, and twice the square of the way
     near(at(&px, 500, 180), [(255.0 * 0.5 * 0.5f32.sqrt()) as u8; 3], 2, "to the side");
     s.p.clip_mut(lamp).unwrap().anim(Param::Z).v = -1.0;
     near(at(&s.shot(0), 320, 180), [64; 3], 2, "at twice the way");
-    // some do not care
     s.p.clip_mut(wall).unwrap().space.as_mut().unwrap().takes = Takes::Nothing;
     near(at(&s.shot(0), 320, 180), [255; 3], 0, "a layer that takes no light");
-    // 3D without light, and light without 3D
     s.p.clip_mut(wall).unwrap().stand(false);
     near(at(&s.shot(0), 320, 180), [255; 3], 0, "a flat layer");
 }
@@ -270,21 +252,17 @@ fn light_falls_off_and_a_sun_does_not() {
 fn shadows_lie_where_the_light_says() {
     let mut s = Stage::new();
     s.colour(WHITE, 1.0, &[]);
-    // a board of 64 x 36 px, 72 px in front of the wall
     let board = s.colour(RED, 0.1, &[(Param::Z, -0.2), (Param::X, 0.1)]);
     let values = [("fill", 0.0), ("soft", 0.0), ("dark", 1.0)];
-    // from the upper left at 45 degrees: the shadow is as far to the right as the board is high
     let sun = s.stage("light_sun", &[(Param::X, -360.0 / 640.0), (Param::Y, 0.0), (Param::Z, -1.0)], &values);
     let px = s.shot(0);
     s.save(&px, "shadow");
     let lit = at(&px, 100, 180)[0];
     near([lit; 3], [180; 3], 2, "the wall at 45 degrees");
     let dark: Vec<usize> = (0..640).filter(|x| at(&px, *x, 180) == [0; 3]).collect();
-    // it begins at 320 + 64 - 32 + 72 px, the board itself covers the start of it
     assert_eq!(dark.last(), Some(&487), "the end of the shadow");
     let high = (0..360).filter(|y| at(&px, 470, *y) == [0; 3]).count();
     assert_eq!(high, 36);
-    // a lamp twice as far from the wall as the board throws one twice as large
     s.p.clip_mut(sun).unwrap().off = true;
     let lamp = s.stage(
         "light_point",
@@ -297,17 +275,14 @@ fn shadows_lie_where_the_light_says() {
     assert!((511..=512).contains(&edge), "{edge} instead of 320 + 2 * 96");
     let high = (0..360).filter(|y| at(&px, 480, *y) == [0; 3]).count();
     assert!((71..=73).contains(&high), "{high}");
-    // something on a lamp that is wide has a soft edge, and it is still where it was
     let soft = s.p.clip(lamp).unwrap().effect(STAGE).unwrap().slot("soft", 0).unwrap();
     s.p.clip_mut(lamp).unwrap().anim_mut(soft).unwrap().v = 0.3;
     let px = s.shot(0);
     s.save(&px, "soft");
     let (inside, edge, outside) = (at(&px, 480, 180)[0], at(&px, 512, 180)[0], at(&px, 550, 180)[0]);
     assert!(inside < 3 && outside > 30 && edge > inside + 10 && edge < outside, "{inside} {edge} {outside}");
-    // one that throws none
     s.p.clip_mut(board).unwrap().space.as_mut().unwrap().throws = false;
     assert!(at(&s.shot(0), 480, 180)[0] > 40);
-    // only the shadow is seen, over what lies below
     let c = s.p.clip_mut(board).unwrap();
     c.space.as_mut().unwrap().throws = true;
     s.p.tracks[0].clips[0].space.as_mut().unwrap().takes = Takes::Shadows;
@@ -327,7 +302,6 @@ fn focus_is_sharp_where_it_should_be() {
     let near_one = s.colour(RED, 0.2, &[(Param::Z, -0.8), (Param::X, 0.0)]);
     let cam = s.stage("camera", &[], &[("blur", 1.0)]);
     let steps = |px: &[u8]| (1..640).filter(|x| (3..252).contains(&at(px, *x, 180)[1])).count();
-    // the wall is sharp and fills the picture to its edges, the one in front has a soft edge
     let px = s.shot(0);
     s.save(&px, "focus-wall");
     near(at(&px, 2, 2), [255; 3], 0, "a full picture keeps its corner");
@@ -349,7 +323,6 @@ fn what_is_out_of_focus_stays_where_it_is() {
     let cam = s.stage("camera", &[], &[("blur", 0.0)]);
     let slot = |s: &Stage, key| s.p.clip(cam).unwrap().effect(STAGE).unwrap().slot(key, 0).unwrap();
     let edges = |px: &[u8]| {
-        // where it is half as bright, between two pixels
         let find = |of: &dyn Fn(usize) -> f32, all: std::ops::Range<usize>| {
             let v: Vec<f32> = all.map(of).collect();
             let up = (1..v.len()).find(|i| v[*i] >= 127.5).unwrap();
@@ -421,7 +394,6 @@ fn everything_that_works_flat_works_in_space() {
     let frames = [3, 60, 100];
     let want: Vec<_> = frames.iter().map(|f| s.shot(*f)).collect();
     frames.iter().zip(&want).for_each(|(f, px)| s.save(px, &format!("all-{f:03}")));
-    // the same in any order, by another renderer, and out of a file
     let mut other = Stage { gpu: s.gpu.clone(), r: Renderer::new(s.gpu.clone()), p: s.p.clone() };
     let file = d.join("p.rustcut");
     s.p.save(&file).unwrap();
@@ -431,7 +403,6 @@ fn everything_that_works_flat_works_in_space() {
         assert!(other.shot(frames[i]) == want[i], "frame {} by another renderer", frames[i]);
         assert!(s.shot_of(&back, frames[i]) == want[i], "frame {} out of the file", frames[i]);
     }
-    // as a compound clip it is filmed inside, by its own camera
     let all = s.p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
     let mut inside = s.p.clone();
     inside.make_compound(&all).unwrap();
@@ -467,7 +438,6 @@ fn following_in_space() {
     s.r.follow(&mut p, label, Some(child), 40);
     near(corners(&mut s, &p, child, 40), before[0], 0.1, "following begins");
     near(corners(&mut s, &p, label, 40), before[1], 0.1, "a flat one behind one in space");
-    // where the child has to be, worked out by hand: around the leader by the way that one turned
     let world = |p: &Project, id: Id, t: i64, s: &mut Stage| {
         let c = p.clip(id).unwrap();
         let l = s.r.leads(p, &Clip { follow: Some(Follow::all(id)), ..c.clone() });
@@ -478,7 +448,6 @@ fn following_in_space() {
     let want = l1.of(l0.undo()).of(c0);
     let off = want.0.iter().flatten().zip(c1.0.iter().flatten()).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
     assert!(off < 0.02, "{off}: {want:?} {c1:?}");
-    // cut in front it goes on, and let go it stays where it is, on every key too
     let seen = corners(&mut s, &p, child, 85);
     let mut q = p.clone();
     q.split(lead, 60).unwrap();
@@ -486,7 +455,6 @@ fn following_in_space() {
     s.r.follow(&mut q, child, None, 85);
     assert!(q.clip(child).unwrap().follow.is_none());
     near(corners(&mut s, &q, child, 85), seen, 0.2, "let go");
-    // a camera can go along, and what it follows may follow something it films
     let mut q = p.clone();
     let cam = q.tracks.last().unwrap().clips[0].id;
     let was = corners(&mut s, &q, child, 40);
@@ -515,17 +483,14 @@ fn block(rgb: [f32; 3], size: f32) -> Clip {
 #[test]
 fn a_thick_layer_is_as_thick_as_it_says() {
     let mut s = Stage::new();
-    // 128 x 72 px and 36 px thick, seen exactly from the side where a sheet is nothing
     let id = solid(&mut s, block(RED, 0.2), &[("thick", 0.1 / 0.2), ("edge", 0.0)], &[(Param::TurnY, 90.0)]);
     let wide = |px: &[u8]| (0..640).filter(|x| at(px, *x, 180)[0] > 50).count();
     let high = |px: &[u8]| (0..360).filter(|y| at(px, 320, *y)[0] > 50).count();
     let px = s.shot(0);
     s.save(&px, "thick-side");
-    // the side that is seen is 64 px closer than the middle: 1 / (1 - 64 / 889)
     let by = 1.0 / (1.0 - 64.0 / (640.0 * 50.0 / 36.0));
     assert!((wide(&px) as f64 - 36.0 * by).abs() < 1.6, "{} px wide", wide(&px));
     assert!((high(&px) as f64 - 72.0 * by).abs() < 1.6, "{} px high", high(&px));
-    // from the front it is what it was, a little closer by half of its thickness
     let c = s.p.clip_mut(id).unwrap();
     c.anim(Param::TurnY).v = 0.0;
     let px = s.shot(0);
@@ -533,10 +498,8 @@ fn a_thick_layer_is_as_thick_as_it_says() {
     self::near(at(&px, 320, 180), [255, 0, 0], 1, "the front keeps its colour");
     let by = 1.0 / (1.0 - 18.0 / (640.0 * 50.0 / 36.0));
     assert!((wide(&px) as f64 - 128.0 * by).abs() < 1.6, "{} px wide", wide(&px));
-    // half as dense, it is one thing: no side shines through the front
     s.p.clip_mut(id).unwrap().anim(Param::Opacity).v = 0.5;
     self::near(at(&s.shot(0), 320, 180), [128, 0, 0], 2, "half as dense");
-    // without the switch it is a sheet again
     let c = s.p.clip_mut(id).unwrap();
     c.thicken(false);
     c.anim(Param::TurnY).v = 90.0;
@@ -547,18 +510,15 @@ fn a_thick_layer_is_as_thick_as_it_says() {
 fn a_thick_layer_throws_the_shadow_of_a_thick_thing() {
     let mut s = Stage::new();
     s.colour(WHITE, 1.0, &[]);
-    // 64 x 36 px and 36 px thick, its middle 72 px in front of the wall. The sun comes from the left at 45 degrees
     let id = solid(&mut s, block(RED, 0.1), &[("thick", 1.0), ("edge", 0.0)], &[(Param::Z, -0.2), (Param::X, 0.1)]);
     let sun = [(Param::X, -360.0 / 640.0), (Param::Y, 0.0), (Param::Z, -1.0)];
     s.stage("light_sun", &sun, &[("fill", 0.0), ("soft", 0.0), ("dark", 1.0)]);
     let dark = |px: &[u8]| (0..640).rev().find(|x| at(px, *x, 180)[1] < 90).unwrap();
     let px = s.shot(0);
     s.save(&px, "thick-shadow");
-    // the far end is thrown by the corner in front on the right: 320 + 64 + 32 + 72 + 18
     assert!((504..=507).contains(&dark(&px)), "{}", dark(&px));
     let high = (0..360).filter(|y| at(&px, 490, *y)[1] < 90).count();
     assert!((35..=37).contains(&high), "{high}");
-    // a sheet there throws less
     s.p.clip_mut(id).unwrap().thicken(false);
     let flat = dark(&s.shot(0));
     assert!((486..=489).contains(&flat), "{flat}");
@@ -571,13 +531,11 @@ fn something_goes_through_a_thick_layer_without_a_seam() {
     solid(&mut s, block(RED, 0.3), &gold, &[(Param::TurnY, 35.0), (Param::TurnX, 10.0)]);
     let whole = s.shot(0);
     s.save(&whole, "thick-whole");
-    // one that nobody sees cuts it all the same, and the halves are as dense as the whole
     let sheet = s.colour(BLUE, 0.6, &[(Param::Opacity, 0.0)]);
     let px = s.shot(0);
     s.save(&px, "thick-cut");
     let off = whole.iter().zip(&px).filter(|(a, b)| a.abs_diff(**b) > 24).count();
     assert!(off < 200, "{off} values of the seam are seen");
-    // one that is seen hides the half behind it and not the one in front
     s.p.clip_mut(sheet).unwrap().anim(Param::Opacity).v = 1.0;
     let px = s.shot(0);
     s.save(&px, "thick-through");
@@ -590,7 +548,6 @@ fn something_goes_through_a_thick_layer_without_a_seam() {
 
 #[test]
 fn light_and_shadow_around_a_thick_layer_are_no_thing() {
-    // seen from the side, where only what is solid has a width: a glow and a shadow must not make it fatter
     let high = |effect: Option<&str>| {
         let mut s = Stage::new();
         let mut c = block(RED, 0.3);
@@ -607,7 +564,6 @@ fn light_and_shadow_around_a_thick_layer_are_no_thing() {
     for e in ["glow", "shadow", "blur", "bloom", "long_shadow"] {
         assert!(high(Some(e)).abs_diff(plain) <= 1, "{e}: {} instead of {plain}", high(Some(e)));
     }
-    // an outline is one
     assert!(high(Some("outline")) > plain + 2);
 }
 
@@ -626,7 +582,6 @@ fn a_thick_layer_goes_along_with_everything_else() {
     let mut glass = text("%", 300.0);
     SOLID_PRESETS.iter().find(|p| p.name == "Glass").unwrap().put(&mut glass);
     s.deep(glass, &[(Param::X, 0.2), (Param::TurnY, 30.0)]);
-    // one goes and another one comes, both thick
     let t = s.p.tracks.iter().position(|t| t.clips.iter().any(|c| c.id == a)).unwrap();
     s.p.tracks[t].clips[0].len = 70;
     let mut next = Clip { id: s.p.id(), start: 70, len: 80, trans: Some(Trans::new("to_wipe", 20)), ..s.p.tracks[t].clips[0].clone() };
@@ -646,7 +601,6 @@ fn a_thick_layer_goes_along_with_everything_else() {
     s.p.save(&file).unwrap();
     let back = Project::load(&file).unwrap();
     assert_eq!(back, s.p);
-    // the same out of a file, by another renderer, in any order, and after a rough one was drawn
     let mut other = Stage { gpu: s.gpu.clone(), r: Renderer::new(s.gpu.clone()), p: back };
     for i in [3, 1, 0, 2] {
         other.r.quick = true;
@@ -660,7 +614,6 @@ fn a_thick_layer_goes_along_with_everything_else() {
     for (f, want) in frames.iter().zip(&want) {
         same(want, &s.shot_of(&inside, *f), &format!("frame {f} of the compound clip"));
     }
-    // and what an export writes is what the player shows at rest
     let out = d.join("one.png");
     crate::export::tests::go(&s.p, &out, |x| (x.format, x.range) = (crate::export::Format::Png, Some((40, 41)))).unwrap();
     let px = crate::export::tests::decode(&out, &["-f", "rawvideo", "-pix_fmt", "rgb24"]);
@@ -761,7 +714,6 @@ fn cost_of_space() {
     time("out of focus", &mut s);
     s.p.clip_mut(sun).unwrap().off = false;
     time("all of it", &mut s);
-    // a title that fills most of the picture
     s.p.tracks.clear();
     let gold = SOLID_PRESETS.iter().find(|w| w.name == "Gold").unwrap();
     let mut c = gold.title(&s.p);

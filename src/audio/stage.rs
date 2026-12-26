@@ -1,19 +1,14 @@
-//! One effect with its memory, and chains of them. An effect may need to hear what comes: it then gives the sound out
-//! some whole chunks later, and whoever runs the chain feeds it that much earlier.
+//! One effect with its memory, and chains of them. An effect that looks ahead outputs the sound some chunks late.
 use crate::audio::*;
 use crate::model::*;
 
-/// level going in and dB taken off, for the settings on screen
 pub type Work = (f32, f32);
 pub const NO_WORK: Work = (-200.0, 0.0);
 
-/// the loudest of all speakers every STEP samples, so that levels move together
 pub type Levels = [f32; CHUNK / STEP];
 
-/// chunks an effect that looks at spectra is fed before it is used, so its windows are full
 pub const WARM: usize = 8;
 
-/// chunks the sound comes out later
 pub fn late(fx: &Fx) -> usize {
     match fx {
         Fx::Distortion(_) | Fx::Exciter(_) => 1,
@@ -30,14 +25,12 @@ pub fn chain_late(effects: &[Effect]) -> usize {
     effects.iter().map(|e| late(&e.fx)).sum()
 }
 
-/// Chunks an effect has to run before it is heard. One that takes a hum out needs half a second to swing in.
+/// Chunks an effect has to run before it is heard.
 fn warm(fx: &Fx) -> usize {
     match fx {
         Fx::Hum(h) if h.amount > 0.0 => 120,
         Fx::Enhance(e) if e.hum > 0.0 => 120,
-        // the network remembers what it heard
         Fx::Isolate(_) => 120,
-        // what lies on the tape already, and its filters
         Fx::Aged(_) => 60,
         _ if late(fx) > 0 => WARM,
         _ => 0,
@@ -47,7 +40,6 @@ pub fn chain_warm(effects: &[Effect]) -> usize {
     effects.iter().filter(|e| !e.off).map(|e| warm(&e.fx)).max().unwrap_or(0)
 }
 
-/// how much of the effect is mixed in here, some do that themselves
 fn wet(fx: &Fx) -> f32 {
     match fx {
         Fx::Distortion(d) => d.mix,
@@ -69,7 +61,6 @@ macro_rules! dsps {
     ($($v:ident: $t:ty),* $(,)?) => {
         enum Dsp { $($v(Box<$t>)),* }
         impl Dsp {
-            /// `at` is the sample it starts at, so that slow waves are the same wherever playing began
             fn new(fx: &Fx, at: i64) -> Dsp {
                 match fx { $(Fx::$v(s) => Dsp::$v(Box::new(<$t>::new(s, at)))),* }
             }
@@ -92,15 +83,11 @@ dsps! {
 }
 
 pub struct Stage {
-    /// what it was set to last time
     now: Fx,
     off: bool,
-    /// one for each pair of speakers in use
     dsp: Vec<Dsp>,
     on: Glide,
-    /// the sound as it came in, for as long as the effect holds it back
     dry: std::collections::VecDeque<Box<Pairs>>,
-    /// chunks until it may be heard after it was switched on
     warm: usize,
     at: i64,
 }
@@ -110,7 +97,6 @@ impl Stage {
         let on = Glide(if off { 0.0 } else { wet(fx) });
         Stage { now: *fx, off, dsp: vec![], on, dry: Default::default(), warm: 0, at }
     }
-    /// can it take over these settings and keep its memory
     pub fn fits(&self, fx: &Fx) -> bool {
         std::mem::discriminant(&self.now) == std::mem::discriminant(fx) && late(&self.now) == late(fx)
     }
@@ -162,7 +148,7 @@ impl Stage {
         let mut work = NO_WORK;
         for (p, (dsp, b)) in self.dsp.iter_mut().zip(bufs.iter_mut()).enumerate() {
             let low = (p == 1 && !plain(fx)).then(|| {
-                // the subwoofer is not the other side of the middle speaker, it stays out of this
+                // the subwoofer is not the other side of the middle speaker
                 let low = if late > 0 { dry(1).map(|v| v[1]) } else { b.map(|v| v[1]) };
                 b.iter_mut().for_each(|v| v[1] = v[0]);
                 low
@@ -183,7 +169,6 @@ impl Stage {
     }
 }
 
-/// effects one after the other
 #[derive(Default)]
 pub struct Chain(Vec<Stage>);
 
@@ -194,13 +179,11 @@ impl Chain {
     pub fn fits(&self, effects: &[Effect]) -> bool {
         self.0.len() == effects.len() && self.0.iter().zip(effects).all(|(s, e)| s.fits(&e.fx))
     }
-    /// `t` is the moment in frames, for settings that change over time. `work` gets the number of each effect.
     pub fn run(&mut self, effects: &[Effect], t: f64, bufs: &mut [Chunk], part: std::ops::Range<usize>, work: &impl Fn(usize, Work)) {
         for (i, e) in effects.iter().enumerate().take(part.end).skip(part.start) {
             work(i, self.0[i].run(&e.at(t), e.off, bufs));
         }
     }
-    /// go on as before, for effects that are about to be exchanged
     pub fn run_old(&mut self, bufs: &mut [Chunk]) {
         for s in &mut self.0 {
             let (fx, off) = (s.now, s.off);

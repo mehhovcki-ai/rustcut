@@ -1,5 +1,5 @@
 //! Commands that listen to the music: beats, lining recordings up by their sound, fitting a song to a length.
-use crate::audio::{Bank, Match, Onsets, Pcm, find_beats, remix, sync, tapped};
+use crate::audio::{Bank, Lost, Match, Onsets, Pcm, find_beats, remix, sync_all, tapped};
 use crate::model::*;
 use crate::ui::editor::Msg;
 use crate::ui::widgets::{clock, math, tip, window};
@@ -40,7 +40,7 @@ struct Lined {
     base: Id,
     name: String,
     /// clip, name of its file, and what was found
-    found: Vec<(Id, String, Option<Match>)>,
+    found: Vec<(Id, String, Result<Match, Lost>)>,
 }
 
 /// a song that is being fitted to a length
@@ -57,7 +57,7 @@ struct Fit {
     result: Option<Result<(f64, usize, f32), String>>,
 }
 
-/// below this nothing is moved
+/// below this no beat is taken
 const SURE: f32 = 0.5;
 
 /// the sound of a whole file, waits until it is decoded
@@ -276,18 +276,14 @@ impl Editor {
         let place = |c: &&Clip| p.find(c.id).map(|(t, _)| (p.tracks[t].kind != TrackKind::Video, t, c.start));
         clips.sort_by_key(place);
         let of = |c: &Clip| (c.id, p.media_of(c).unwrap().clone(), c.sound);
-        let (base, others) = (of(clips[0]), clips[1..].iter().map(|c| of(c)).collect::<Vec<_>>());
+        let all: Vec<_> = clips.iter().map(|c| of(c)).collect();
         let (bank, before) = (self.bank.clone(), p.clone());
         self.say("Comparing the sounds");
         self.spawn_here(move || {
-            let a = whole(&bank, &before, &base.1, base.2);
-            let found = others.into_iter().map(|(id, m, sound)| {
-                let b = whole(&bank, &before, &m, sound);
-                let r = a.as_ref().zip(b).and_then(|(a, b)| sync(a.samples(), b.samples()));
-                (id, m.name, r)
-            });
-            let found = found.collect();
-            let l = Lined { after: before.clone(), before, base: base.0, name: base.1.name, found };
+            let sounds: Vec<_> = all.iter().map(|(_, m, sound)| whole(&bank, &before, m, *sound)).collect();
+            let sounds: Vec<_> = sounds.iter().map(|s| s.as_ref().map_or(&[][..], |s| s.samples())).collect();
+            let found = all[1..].iter().zip(&sync_all(&sounds, 0)[1..]).map(|(o, r)| (o.0, o.1.name.clone(), *r)).collect();
+            let l = Lined { after: before.clone(), before, base: all[0].0, name: all[0].1.name.clone(), found };
             Msg::Do(Box::new(move |ed| {
                 if !std::mem::take(&mut ed.music.lining) {
                     return;
@@ -302,10 +298,7 @@ impl Editor {
     /// apply what was found with the options of the window
     fn put_together(&mut self) {
         let Some(l) = &mut self.music.lined else { return };
-        let sure = l
-            .found
-            .iter()
-            .filter_map(|(clip, _, m)| m.filter(|m| m.sure >= SURE).map(|m| Aligned { clip: *clip, offset: m.offset, drift: m.drift }));
+        let sure = l.found.iter().filter_map(|(clip, _, m)| m.ok().map(|m| Aligned { clip: *clip, offset: m.offset, drift: m.drift }));
         let sure: Vec<Aligned> = sure.collect();
         if sure.is_empty() {
             return;
@@ -430,11 +423,11 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
     window(ctx, "Lined up by sound", "lined up", &mut open, 380.0, None, |ui| {
         ui.weak(tf!("{} stays, the others were moved to it", l.name));
         ui.add_space(6.0);
-        let any = l.found.iter().any(|f| f.2.is_some_and(|m| m.sure >= SURE));
+        let any = l.found.iter().any(|f| f.2.is_ok());
         for (_, name, m) in &l.found {
             ui.label(RichText::new(name).font(theme::strong(theme::BODY.size)));
             match m {
-                Some(m) if m.sure >= SURE => {
+                Ok(m) => {
                     let (by, sure) = (m.offset.abs(), m.sure * 100.0);
                     let mut words = if m.offset < 0.0 {
                         tf!("Began {by:.3} s earlier, {sure:.0}% sure")
@@ -446,8 +439,11 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
                     }
                     ui.weak(words);
                 }
-                _ => {
+                Err(Lost::Nowhere) => {
                     ui.label(RichText::new(t!("Not moved, its sound could not be found in the other one for certain")).color(theme::KEY));
+                }
+                Err(Lost::Twice) => {
+                    ui.label(RichText::new(t!("Not moved, its sound fits in several places")).color(theme::KEY));
                 }
             }
             ui.add_space(4.0);
@@ -455,7 +451,7 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
         ui.add_enabled_ui(mine && any, |ui| {
             ui.checkbox(&mut s.sync_mute, t!("Only hear the separate recording, not the camera"));
             ui.checkbox(&mut s.sync_group, t!("Keep them together"));
-            let drift = l.found.iter().any(|f| f.2.is_some_and(|m| m.drift != 0.0));
+            let drift = l.found.iter().any(|f| f.2.is_ok_and(|m| m.drift != 0.0));
             ui.add_enabled_ui(drift, |ui| {
                 let hint = t!("Plays it faster or slower by less than anybody can hear, so it does not run away");
                 ui.checkbox(&mut s.sync_clock, t!("Correct the clock")).on_hover_text(hint);
@@ -501,7 +497,7 @@ fn fitted(ed: &mut Editor, ctx: &egui::Context) {
         ui.add_space(4.0);
         ui.weak(t!("The cuts are normal cuts, you can move them."));
     });
-    if ui_closed(ctx, open) {
+    if !open {
         ed.music.fit = None;
         return;
     }
@@ -511,10 +507,6 @@ fn fitted(ed: &mut Editor, ctx: &egui::Context) {
         (f.want, f.exact) = (want, exact);
         ed.refit();
     }
-}
-
-fn ui_closed(ctx: &egui::Context, open: bool) -> bool {
-    !open || ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 fn answer(ui: &mut Ui, busy: bool, result: &Option<Result<(f64, usize, f32), String>>) {

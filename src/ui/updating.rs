@@ -74,7 +74,7 @@ pub fn ask(ed: &mut Editor, ctx: &egui::Context) {
     }
 }
 
-/// They said yes to this already, but may be in the middle of something by now. So wait for a quiet moment and count down.
+/// Restarts after a quiet moment, with a countdown, once the user said yes.
 fn restart(ed: &mut Editor, ctx: &egui::Context, version: &str) {
     const WAIT: f64 = 10.0;
     let id = egui::Id::unique("when to restart");

@@ -7,7 +7,7 @@ use eframe::egui::{self, Align, CursorIcon, Layout, Rect, Sense, Stroke, UiBuild
 
 type Change = Box<dyn FnOnce(&mut Project)>;
 
-/// switches left of the tracks. The name is in the tooltip, there is always enough to see on the clips.
+/// switches left of the tracks, the name is in the tooltip.
 pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, rect: Rect) {
     let mut change: Option<Change> = None;
     let p = ed.p.clone();
@@ -74,7 +74,6 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             ui.separator();
             // the next track of the same kind, up on the screen is forwards for video and backwards for audio
             let same = p.of_kind(t.kind);
-            // one for backgrounds has nowhere to go
             let at = same.iter().position(|x| *x == i);
             let (before, after) = (at.and_then(|x| Some(same[x.checked_sub(1)?])), at.and_then(|x| same.get(x + 1).copied()));
             let (up, down) = if t.kind == TrackKind::Video { (after, before) } else { (before, after) };
@@ -95,7 +94,6 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             }
         });
 
-        // tracks over the main one grow upwards
         let up = p.of_kind(TrackKind::Video).iter().skip(1).any(|x| *x == i);
         let edge = if up { row.top - 1.0..=row.top + 4.0 } else { row.bottom - 4.0..=row.bottom + 1.0 };
         let edge = Rect::from_x_y_ranges(rect.x_range(), edge);

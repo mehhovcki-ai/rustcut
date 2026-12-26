@@ -1,6 +1,5 @@
 //! The screen and the webcam: choose them, see what will be in the video, and record them with the microphone and the sound
-//! of the computer.
-//! What records is in src/capture and goes on by itself, this only shows it and puts the files on the timeline.
+//! of the computer. Recording itself is in src/capture, this shows it and puts the files on the timeline.
 use super::*;
 use crate::capture::{
     Combo, Lens, Plan, Role, SMALL, Screen, Session, Shoot, State as Now, Taken, Webcam, free_space, screens, webcams, windows,
@@ -17,7 +16,6 @@ pub struct State {
     webcams: Option<Vec<Webcam>>,
     /// a window, only until rustcut is closed: the next one with this name is another one
     window: Option<Screen>,
-    /// where a drag over the picture began
     from: Option<egui::Pos2>,
     looking: bool,
     /// what the screen and the webcam showed when they were chosen, those pictures are never written anywhere
@@ -216,8 +214,7 @@ fn called(n: usize, s: &Screen) -> String {
     if s.main { tf!("Screen {n}, {w} x {h}, the main one") } else { tf!("Screen {n}, {w} x {h}") }
 }
 
-/// About how many bytes a second of all files has with a game on the screen. A page that somebody reads takes a tenth of it,
-/// measured with x264 at 1080p60: a film at double speed 13 Mbit, a test picture with noise 19, rustcut itself 3.
+/// About how many bytes a second of all files has with a game on the screen.
 fn rate(screen: Option<Screen>, c: &Choice) -> f64 {
     let area = |[w, h]: [u32; 2]| w as f64 * h as f64;
     // a face in 1080p, and most cameras give 30 pictures a second
@@ -423,7 +420,6 @@ fn part(ed: &mut Editor, ui: &Ui, rect: Rect, r: egui::Response) {
         .on_hover_text(t!("Drag over the picture to record only a part of the screen, a double click takes all of it"));
 }
 
-/// what of it all
 fn switches(ed: &mut Editor, ui: &mut Ui) {
     let s = &mut ed.settings.record;
     let all = [

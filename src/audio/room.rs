@@ -1,5 +1,4 @@
-//! The quiet of a room: finds moments of a recording in which nobody speaks and makes as much more of the same noise as
-//! is needed. Nothing is played twice, only which tones it has and how loud they are is taken over.
+//! Noise of the room for holes in a recording, from moments in which nobody speaks.
 use crate::audio::*;
 use crate::model::*;
 use std::path::{Path, PathBuf};
@@ -11,7 +10,6 @@ const SPAN: usize = 1 << 14;
 const HOP: usize = SPAN / 4;
 /// a second that is this far away is another room perhaps
 const NEAR: usize = 120 * SR as usize;
-/// more is not needed to know a noise
 const ENOUGH: usize = 6 * SR as usize;
 /// the way from the end of a word into the noise, 10 ms
 const JOINT: usize = 480;
@@ -29,7 +27,7 @@ fn quiet(s: &[[i16; 2]], near: usize) -> Vec<Vec<Frame>> {
     };
     let levels: Vec<f64> = (first..last).map(level).collect();
     let mut some: Vec<f64> = levels.iter().copied().filter(|l| *l > -100.0).collect();
-    // A gate leaves nothing at all between the words. The quietest of what is left would be the voice.
+    // after a gate the quietest part would be the voice, not the room
     if some.is_empty() || (levels.len() - some.len()) * 10 > levels.len() {
         return vec![];
     }
@@ -41,7 +39,6 @@ fn quiet(s: &[[i16; 2]], near: usize) -> Vec<Vec<Frame>> {
         if levels.get(k).is_some_and(|l| (floor - 10.0..floor + 6.0).contains(l)) {
             continue;
         }
-        // the end of a word and the breath before the next are close by
         if k - from >= 5 {
             runs.push(((first + from + 1) * BLOCK, (first + k - 1) * BLOCK));
         }
@@ -56,8 +53,7 @@ fn quiet(s: &[[i16; 2]], near: usize) -> Vec<Vec<Frame>> {
     some.map(|(a, b)| s[a..b].iter().map(|v| v.map(|v| v as f32 / 32768.0)).collect()).collect()
 }
 
-/// As much noise like these pieces as wanted. A piece only gives its spectrum, the phases are rolled, the same for both
-/// sides so that they belong together as before.
+/// Noise as long as wanted: the spectrum of these pieces with random phases, the same on both sides.
 fn more(pieces: &[Vec<Frame>], len: usize) -> Vec<Frame> {
     let fft = Fft::new(SPAN);
     let wide = hann(SPAN);
@@ -71,7 +67,6 @@ fn more(pieces: &[Vec<Frame>], len: usize) -> Vec<Frame> {
     let all: usize = pieces.iter().map(Vec::len).sum();
     let mut out = vec![[0f32; 2]; len + 2 * SPAN];
     for at in (0..len + SPAN).step_by(HOP) {
-        // a longer piece knows more, so it comes more often
         let mut n = (roll() * all as f32) as usize;
         let piece = pieces
             .iter()
@@ -156,12 +151,10 @@ pub fn room(p: &Project, bank: &Bank, h: &Hole) -> Result<Vec<Frame>, String> {
     let n = out.len();
     let track = &p.tracks[t];
     if h.joined {
-        // a clip that ends in the middle of a wave swings out, and the noise comes in under it
         let there = |at: i64| track.clips.iter().filter(|c| p.sounds(c)).find(|c| c.start < at && c.end() > at || c.end() == at);
         let next = |at: i64| track.clips.iter().filter(|c| p.sounds(c)).find(|c| c.start <= at && c.end() > at);
         for (side, found) in [(false, there(h.from)), (true, next(h.to))] {
             let Some(own) = found else { continue };
-            // cut there first, when the hole is a part of a longer clip
             let (mut own, at) = (own.clone(), if side { h.to } else { h.from });
             let within = (at - own.start).clamp(0, own.len);
             let secs = own.moment(within as f64, p.fps);
@@ -177,7 +170,6 @@ pub fn room(p: &Project, bank: &Bank, h: &Hole) -> Result<Vec<Frame>, String> {
         }
         return Ok(out);
     }
-    // as loud as the voice is not, both together are always the same room
     let covered = track.clips.iter().any(|c| c.start < h.from && c.end() > h.to);
     let own: Vec<&Clip> = track.clips.iter().filter(|c| p.sounds(c) && c.end() >= h.from - 1 && c.start <= h.to + 1).collect();
     let part = |c: &Clip, s: i64| -> f32 {

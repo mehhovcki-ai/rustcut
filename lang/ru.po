@@ -14,6 +14,9 @@ msgstr ""
 
 # ---------- audio/bank.rs ----------
 
+msgid "rustcut hit a bug with this file"
+msgstr "в rustcut произошла ошибка с этим файлом"
+
 msgid "sound of {}: {e}"
 msgstr "звук {}: {e}"
 
@@ -535,6 +538,9 @@ msgstr "экспортировать нечего"
 
 msgid "This part of the video has no captions, or not in every language."
 msgstr "В этой части видео нет субтитров или они есть не на всех языках."
+
+msgid "{} is on the computer {computer}. Open the project in the window of rustcut and allow it to connect there"
+msgstr "{} находится на компьютере {computer}. Откройте проект в окне rustcut и разрешите подключиться к нему"
 
 msgid "{} is missing. File > Find missing files helps to find it again"
 msgstr "{}: файла нет. Его поможет найти Файл > Найти пропавшие файлы"
@@ -3103,6 +3109,11 @@ msgstr "Отсчёт от"
 msgid "Progress"
 msgstr "Прогресс"
 
+#. a step of the tutorial
+msgctxt "step"
+msgid "Done"
+msgstr "Готово"
+
 msgid "Done"
 msgstr "Пройдено"
 
@@ -5276,6 +5287,9 @@ msgstr "Настройки"
 msgid "Search everything"
 msgstr "Найти что угодно"
 
+msgid "Tutorial"
+msgstr "Обучение"
+
 msgid "Undo"
 msgstr "Отменить"
 
@@ -5637,6 +5651,9 @@ msgstr "рендер вывод сохранить видео поделитьс
 msgid "preferences options"
 msgstr "параметры опции"
 
+msgid "help learn how to start guide tour introduction lesson example"
+msgstr "помощь справка научиться обучение как начать урок пример туториал инструкция новичок"
+
 msgid "attributes effects copy grade"
 msgstr "атрибуты эффекты копировать цвет"
 
@@ -5972,6 +5989,12 @@ msgstr "нет графики"
 msgid "could not open the window: {e}"
 msgstr "не удалось открыть окно: {e}"
 
+msgid "Help"
+msgstr "Справка"
+
+msgid "Ask on Discord"
+msgstr "Спросить в Discord"
+
 msgid "File"
 msgstr "Файл"
 
@@ -6255,9 +6278,6 @@ msgstr "Всё ещё не работает"
 
 msgid "It works now, videos can be opened"
 msgstr "Всё заработало, можно открывать видео"
-
-msgid "rustcut hit a bug with this file"
-msgstr "в rustcut произошла ошибка с этим файлом"
 
 msgid "The new file is shorter, so the clip is too"
 msgstr "Новый файл короче, поэтому и клип стал короче"
@@ -6965,11 +6985,26 @@ msgstr "Решить позже"
 msgid "Ask again the next time rustcut starts"
 msgstr "Спросить снова при следующем запуске rustcut"
 
+msgid "Some files are on another computer"
+msgstr "Часть файлов на другом компьютере"
+
 msgid "Some files are missing"
 msgstr "Некоторые файлы пропали"
 
 msgid "They were moved, renamed or deleted. Their clips stay black until they are found."
 msgstr "Их переместили, переименовали или удалили. Пока они не найдутся, их клипы будут чёрными."
+
+msgid "One file is on the computer {name}"
+msgstr "Один файл находится на компьютере {name}"
+
+msgid "{n} files are on the computer {name}"
+msgstr "{n} {n|файл находится|файла находятся|файлов находятся} на компьютере {name}"
+
+msgid "Do you know it? rustcut only connects to it when you say so, and remembers that."
+msgstr "Вы его знаете? rustcut подключится к нему только с вашего согласия и запомнит его."
+
+msgid "Connect"
+msgstr "Подключиться"
 
 msgid "Find file"
 msgstr "Найти файл"
@@ -10084,6 +10119,9 @@ msgstr "Его часы ошибаются на {} мс в час"
 msgid "Not moved, its sound could not be found in the other one for certain"
 msgstr "Не сдвинут, его звук не удалось уверенно найти в другом"
 
+msgid "Not moved, its sound fits in several places"
+msgstr "Не сдвинуто: звук подходит к нескольким местам"
+
 msgid "Only hear the separate recording, not the camera"
 msgstr "Слышать только отдельную запись, без камеры"
 
@@ -11712,6 +11750,122 @@ msgstr "Если всё заработало, это окно закроется
 
 msgid "Copy the line"
 msgstr "Скопировать строку"
+
+# ---------- ui/tutorial.rs ----------
+
+msgid "Something is gone that we still need. Undo brings it back, as it does with everything you change."
+msgstr "Удалилось то, что ещё понадобится. Отмените это, и всё вернётся. Так можно отменить любое изменение."
+
+msgid "This is a short film, and in the middle nothing happens for a while. Press play and watch it once."
+msgstr "Вот короткий фильм, в середине которого долго ничего не происходит. Нажмите кнопку и посмотрите его один раз."
+
+msgid "The orange line is called the playhead. It stands on the moment you see in the player. Take it by its top and drag it to where the film turns grey."
+msgstr "Оранжевая линия называется плейхед. В плеере виден тот момент, на котором стоит плейхед. Возьмите его за верхний край и перетащите туда, где фильм становится серым."
+
+msgid "Now press Split. It cuts the film in two at the playhead."
+msgstr "Теперь нажмите «Разрезать». Фильм разделится на две части там, где стоит плейхед."
+
+msgid "Drag the playhead to where the grey part begins."
+msgstr "Перетащите плейхед туда, где начинается серая часть."
+
+msgid "And press Split once more."
+msgstr "И ещё раз «Разрезать»."
+
+msgid "Good. Now drag the playhead to where the grey part ends."
+msgstr "Хорошо. Теперь перетащите плейхед туда, где серая часть заканчивается."
+
+msgid "The grey part is a piece of its own now. Click it."
+msgstr "Серая часть стала отдельным куском. Щёлкните по ней."
+
+msgid "Delete it. The rest moves up by itself, so there is no gap."
+msgstr "Удалите её. Всё, что дальше, придвинется само, и пустого места не останется."
+
+msgid "Now a title. Open Text: everything you can add is behind these tabs."
+msgstr "Теперь надпись. Откройте «Текст»: на этих вкладках лежит всё, что можно добавить."
+
+msgid "Click a style you like."
+msgstr "Щёлкните по стилю, который вам нравится."
+
+msgid "Double click a style you like."
+msgstr "Дважды щёлкните по стилю, который вам нравится."
+
+msgid "Type what it should say. To change it later, double click it in the player."
+msgstr "Напишите свой текст. Чтобы изменить его потом, дважды щёлкните по нему в плеере."
+
+msgid "The balloon lies on top of the film as a picture of its own. Click it in the player."
+msgstr "Воздушный шар лежит поверх фильма отдельной картинкой. Щёлкните по нему в плеере."
+
+msgid "Now pull at its frame. Photos, videos and texts work the same way."
+msgstr "Теперь потяните за рамку. С фото, видео и текстом всё так же."
+
+msgid "Drag it to another place"
+msgstr "Перетащите шар в другое место"
+
+msgid "Pull a corner to change its size"
+msgstr "Потяните за угол, чтобы изменить размер"
+
+msgid "Pull the dot at a side to stretch it"
+msgstr "Потяните за точку сбоку, чтобы растянуть"
+
+msgid "Here is a short tune. Drag it down to the clips, or double click it."
+msgstr "Вот короткая мелодия. Перетащите её вниз, к клипам, или дважды щёлкните по ней."
+
+msgid "Next is music. Open Sound, your songs are there under Files."
+msgstr "Теперь музыка. Откройте «Звук», ваши песни лежат там в разделе «Файлы»."
+
+msgid "The orange button starts it. You do not have to do that now, just close this window with the cross."
+msgstr "Экспорт начнётся, если нажать оранжевую кнопку. Сейчас это необязательно, просто закройте окно крестиком."
+
+msgid "Your video is ready. Export makes a file of it, to send or upload. Press it and have a look."
+msgstr "Видео готово. «Экспорт» сделает из него файл, который можно отправить или выложить. Нажмите и посмотрите, что там."
+
+msgid "Example"
+msgstr "Пример"
+
+msgid "Leave the tutorial"
+msgstr "Выйти из обучения"
+
+msgid "Skip this step"
+msgstr "Пропустить"
+
+msgid "Cut a short example film yourself, right here on the real buttons. It takes a few minutes."
+msgstr "Попробуйте сами смонтировать короткий фильм, прямо здесь и настоящими кнопками. Это займёт несколько минут."
+
+msgid "Welcome to rustcut"
+msgstr "Добро пожаловать в rustcut"
+
+msgid "Show me"
+msgstr "Показать"
+
+msgid "I know my way"
+msgstr "Я уже умею"
+
+msgid "The example goes away unless you keep it. The tutorial is in the menu Help whenever you want it."
+msgstr "Пример исчезнет, если его не сохранить. Обучение всегда можно начать снова через меню «Справка»."
+
+msgid "Leave the tutorial?"
+msgstr "Выйти из обучения?"
+
+msgid "Leave"
+msgstr "Выйти"
+
+msgid "Keep the example"
+msgstr "Сохранить пример"
+
+msgid "You can cut videos now"
+msgstr "Теперь вы умеете монтировать"
+
+msgid "Whatever else you need, search for it. Type what you want to do, like blur or subtitles."
+msgstr "Всё остальное найдёт поиск. Напишите, что нужно сделать, например «размыть» или «субтитры»."
+
+msgid "Stuck, or something is odd? Ask us, we like questions."
+msgstr "Что-то не получается или выглядит странно? Спросите нас, мы любим вопросы."
+
+msgid "Back to my project"
+msgstr "К моему проекту"
+
+msgid "Start my own video"
+msgstr "Начать своё видео"
 
 # ---------- ui/updating.rs ----------
 

@@ -2,7 +2,6 @@
 use crate::model::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// who begins, by where the clips are on the canvas
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Order {
     #[default]
@@ -18,7 +17,7 @@ impl Order {
 }
 
 impl Project {
-    /// How many others go before each of these clips. From the middle two go at a time.
+    /// How many go before each clip. Middle order goes in pairs from the middle.
     pub fn in_line(&self, ids: &BTreeSet<Id>, order: Order) -> BTreeMap<Id, i64> {
         let mut all: Vec<(f32, f32, i64, usize, Id)> = vec![];
         for (t, track) in self.tracks.iter().enumerate() {
@@ -27,7 +26,6 @@ impl Project {
                 all.push((at(Param::X), at(Param::Y), c.start, t, c.id));
             }
         }
-        // those that sit on top of each other go by height, then by time and track, so there always is an order
         all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then((a.2, a.3).cmp(&(b.2, b.3))));
         let n = all.len() as i64;
         if order == Order::Random {

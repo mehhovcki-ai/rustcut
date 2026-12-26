@@ -201,7 +201,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let pic = Rect::from_center_size(pic.center(), vec2(58.0, 33.0));
     let paint = ui.painter().with_clip_rect(pic.intersect(ui.clip_rect()));
     let media = p.media_of(first);
-    let strip = ed.strip(first).filter(|_| media.is_none_or(|m| m.video));
+    let strip = ed.tiles(first).filter(|_| media.is_none_or(|m| m.video));
     let (fill, sign, kind) = match (&first.kind, media) {
         (Kind::Text(_), _) if text::is_emoji(first) => (theme::TEXT_CLIP, icons::SMILEY, t!("Emoji")),
         (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, t!("Text")),
@@ -220,10 +220,12 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     };
     paint.rect_filled(pic, theme::ROUND, if strip.is_some() { theme::BACK } else { fill });
     match strip {
-        Some(s) => {
-            let k = (pic.width() / s.aspect).min(pic.height());
-            let at = Rect::from_center_size(pic.center(), vec2(k * s.aspect, k));
-            paint.image(s.tex.id(), at, s.uv(first.source_at(0.0, p.fps)), egui::Color32::WHITE);
+        Some(tiles) => {
+            let aspect = tiles.strip.aspect;
+            let k = (pic.width() / aspect).min(pic.height());
+            let at = Rect::from_center_size(pic.center(), vec2(k * aspect, k));
+            let (tex, uv) = tiles.at(0.0, 0.0, pic.width());
+            paint.image(tex, at, uv, egui::Color32::WHITE);
         }
         None => icons::paint(&paint, pic.center(), sign, 18.0, theme::TEXT, false),
     }

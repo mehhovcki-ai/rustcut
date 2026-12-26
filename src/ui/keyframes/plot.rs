@@ -7,11 +7,9 @@ use ops::Sel;
 
 type Key3 = (Id, Slot, i64);
 
-/// a drag that is going on in the plot
 pub struct Drag {
     what: Grab,
     from: Pos2,
-    /// the selected keys when it began
     sel: Sel,
     /// a press only becomes a drag after some pixels
     moved: bool,
@@ -21,7 +19,6 @@ pub struct Drag {
 enum Grab {
     /// all selected keys, held at this one, which was on this frame of the timeline
     Keys(Key3, i64),
-    /// the left or right edge of the selection
     Edge(bool, i64),
     Handle {
         key: Key3,
@@ -29,27 +26,22 @@ enum Grab {
         t: f64,
         v: f32,
     },
-    /// draws a box, the old selection stays or not
     Box(bool),
 }
 
-/// a key on screen
 struct Dot {
     key: Key3,
-    /// frame on the timeline
     t: i64,
     ease: Ease,
     at: Pos2,
 }
 
-/// frames of the timeline and numbers to pixels, and back
 #[derive(Clone, Copy)]
 struct Axes {
     area: Rect,
     scale: f64,
     first: f64,
     low: f32,
-    /// numbers per pixel
     per: f32,
 }
 
@@ -78,7 +70,6 @@ impl View {
         ((c.get(slot, t + H) - c.get(slot, t)) as f64 / H * fps) as f32 * show
     }
 
-    /// the values that have a curve
     fn curves<'a>(&'a self, p: &'a Project, lines: &'a [Line]) -> impl Iterator<Item = (&'a Clip, Slot, &'a Anim)> {
         lines.iter().filter_map(|l| {
             let slot = l.slot().filter(|v| !self.hidden.contains(v) && !v.kind().whole())?;
@@ -101,7 +92,6 @@ impl View {
         if lo > hi {
             return (0.0, 100.0);
         }
-        // a flat line belongs in the middle
         let extra = if hi - lo < 1e-3 { (hi.abs() * 0.2).max(1.0) } else { (hi - lo) * 0.12 };
         (lo - extra, hi + extra)
     }
@@ -141,13 +131,11 @@ impl View {
             let Ok(i) = a.keys.binary_search_by_key(&t, |k| k.t) else { continue };
             for side in [false, true] {
                 let near = if side { a.keys.get(i + 1) } else { i.checked_sub(1).map(|i| &a.keys[i]) };
-                // no room to grab anything
                 if near.is_none_or(|k| ((k.t - t).abs() as f64 * ax.scale) < 24.0) {
                     continue;
                 }
                 let Some((ht, hv)) = ops::handle(a, i, side) else { continue };
                 let at = pos2(ax.x(ht + c.start as f64), ax.y(hv * slot.info().show));
-                // far up or down it stays in reach
                 let y = at.y.clamp(ax.area.top() + 5.0, ax.area.bottom() - 5.0);
                 out.push((d.key, side, ht, hv, [d.at, pos2(at.x, y)]));
             }
@@ -162,7 +150,6 @@ impl View {
         (r.width() > 0.5).then(|| r.expand2(vec2(11.0, 10.0)))
     }
 
-    /// what is under the mouse
     fn hit(&self, p: &Project, dots: &[Dot], ax: &Axes, at: Pos2) -> Option<Grab> {
         let near = |d: Pos2| (d - at).length();
         let dot = dots.iter().map(|d| (near(d.at), d)).filter(|d| d.0 <= 8.0).min_by(|a, b| a.0.total_cmp(&b.0));
@@ -203,7 +190,6 @@ impl View {
         let to = lines.iter().map(|l| l.start + l.len).max().unwrap_or(1);
 
         if !self.zoomed || self.scale <= 0.0 {
-            // room for the numbers of the curves
             let left = if body.width() > 400.0 { 40.0 } else { 18.0 };
             self.scale = (body.width() - left - 18.0).max(20.0) / (to - from) as f32;
             self.scroll = -left as f64 / self.scale as f64;
@@ -223,7 +209,6 @@ impl View {
             self.zoomed = true;
         }
         let scrubbing = scrub.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) || scrub.clicked();
-        // a drag that leaves the picture takes it along, the right end is often the end of the screen too
         let wide = body.width() as f64 / self.scale as f64;
         let room = 40.0 / self.scale as f64;
         let mut view = self.scroll;
@@ -239,11 +224,10 @@ impl View {
         }
         self.seen = ed.head();
         if view != self.scroll {
-            // never further than a little past the clip, but a view that is out there already may stay
             let (low, high) = ((-room).min(self.scroll), ((to - from) as f64 + room - wide).max(self.scroll));
             let to = view.clamp(low, high);
             if let Some(d) = &mut self.drag {
-                d.from.x -= ((to - self.scroll) * self.scale as f64) as f32; // what was grabbed there moved
+                d.from.x -= ((to - self.scroll) * self.scale as f64) as f32;
             }
             self.scroll = to;
             self.zoomed = true;
@@ -259,10 +243,8 @@ impl View {
             per: ((self.range.1 - self.range.0) / body.height()).max(1e-9),
         };
 
-        // the mouse in the plot
         let mut dots = self.dots(&p, lines, &ax);
         if scrubbing {
-            // sticks to keys, so the next change lands on them instead of making a new one beside
             let t = ax.t(mouse.x.clamp(body.left(), body.right()));
             let targets = dots.iter().map(|d| d.t).chain([from, to]).filter(|_| ed.snap && !mods.shift);
             let t = ops::snap(t, targets, 7.0 / ax.scale).unwrap_or(t.round() as i64);
@@ -389,7 +371,6 @@ impl View {
         match d.what {
             Grab::Keys(key, start) => {
                 let free = self.curves && !self.speed;
-                // with Shift only the longer way counts
                 let (across, up) = (by.x.abs() >= by.y.abs(), !mods.shift || by.x.abs() < by.y.abs());
                 let (to, s) = if free && mods.shift && !across { (start, None) } else { snap(start as f64 + by.x as f64 / ax.scale) };
                 let dv = if free && up { -by.y * ax.per } else { 0.0 };
@@ -442,7 +423,6 @@ impl View {
         let inside = Rect::from_x_y_ranges(ax.x(clip.0 as f64)..=ax.x(clip.1 as f64), body.y_range());
         paint.rect_filled(inside, 0.0, theme::PANEL);
 
-        // time
         let step = ops::ruler_step(self.scale, fps, 54.0);
         let rel = |x: f32| ax.t(x) - clip.0 as f64;
         let mut t = (rel(body.left()) / step as f64).floor() as i64 * step;
@@ -476,12 +456,10 @@ impl View {
         let seen = body.expand(8.0);
         let shown = dots.iter().filter(|d| seen.contains(d.at)).count();
         let values = lines.iter().filter(|l| l.slot().is_some()).count();
-        // smaller where they would only make one thick bar
         let size = (body.width() * values as f32 / shown.max(1) as f32 / 10.0).clamp(0.5, 1.0);
         let mut last: Option<(Pos2, bool)> = None;
         for d in dots.iter().filter(|d| seen.contains(d.at)) {
             let on = self.sel.contains(&d.key);
-            // thousands of keys on a few pixels look the same with one of them drawn
             if last.is_some_and(|(at, was)| was == on && at.distance(d.at) < 1.0) {
                 continue;
             }
@@ -515,7 +493,6 @@ impl View {
             if a.after == After::Hold || last >= l.len || first == last {
                 continue;
             }
-            // what goes on after the last key
             let faint = theme::KEY.gamma_multiply(0.28);
             let from = (ax.t(body.left()).floor() as i64 - l.start).max(last);
             let to = (ax.t(body.right()).ceil() as i64 - l.start).min(l.len);
@@ -557,7 +534,6 @@ impl View {
             return empty(ui, body, "", s, "");
         }
 
-        // more curves, bigger steps, so a selection of the whole project stays fast
         let pixel = (units.len().max(self.curves(p, lines).count()) as f32 * body.width() / 24000.0).clamp(1.0, 6.0);
         for (c, slot, a) in self.curves(p, lines) {
             let (first, last) = (a.keys[0].t, a.keys[a.keys.len() - 1].t);
@@ -575,7 +551,6 @@ impl View {
             part(first, last, Stroke::new(1.8, theme::curve(slot)));
         }
 
-        // numbers on top of the curves, the plot may be narrow
         let step = ops::value_step(ax.per * 34.0);
         let mut n = (ax.low / step).ceil();
         let unit = if units.len() == 1 { units[0] } else { "" };

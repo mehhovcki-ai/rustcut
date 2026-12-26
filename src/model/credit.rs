@@ -77,7 +77,6 @@ pub fn one_line(s: &str, most: usize) -> String {
 /// a sound of freesound.org
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Credit {
-    /// its number there
     pub id: u64,
     pub name: String,
     pub by: String,
@@ -170,7 +169,6 @@ mod tests {
             ("Creative Commons 0", Some((Licence::Zero, ""))),
             ("Attribution", Some((Licence::By, ""))),
             ("Attribution NonCommercial", Some((Licence::ByNc, ""))),
-            // what nobody knows is not taken for something free
             ("https://creativecommons.org/licenses/by-nd/4.0/", None),
             ("https://creativecommons.org.example.net/licenses/by/4.0/", None),
             ("https://creativecommons.org/licenses/by/4.0\n/", None),
@@ -184,7 +182,6 @@ mod tests {
     #[test]
     fn only_what_is_in_the_video_is_credited() {
         let mut p = Project { magnetic: false, ..Default::default() };
-        // on the timeline twice, free, only in the library, switched off, not from there
         p.media = vec![
             sound(1, Some(credit(11, Licence::By))),
             sound(2, Some(credit(12, Licence::Zero))),
@@ -201,7 +198,6 @@ mod tests {
         assert_eq!(ids(&p, 0), [11, 14]);
         p.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| c.media() == Some(4)).for_each(|c| c.off = true);
         assert_eq!(ids(&p, 0), [11]);
-        // in a compound clip it is still heard, whether that one is open or not
         let first: BTreeSet<Id> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.media() == Some(1)).map(|c| c.id).collect();
         p.make_compound(&first).unwrap();
         let main = p.open;

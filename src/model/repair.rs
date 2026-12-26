@@ -1,3 +1,4 @@
+//! Changes painted on a part of a clip's sound: an area of the spectrogram and what to do there.
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 

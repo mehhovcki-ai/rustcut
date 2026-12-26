@@ -6,7 +6,6 @@ use crate::ui::inspector::ramp::{at_height, ceiling, height};
 use crate::ui::theme;
 use eframe::egui::{Painter, Pos2, Rect, Shape, Stroke, pos2};
 
-/// where the speed line of a clip is on the screen
 pub(super) struct Speed {
     left: f32,
     scale: f32,
@@ -28,11 +27,9 @@ impl Speed {
     pub fn value(&self, y: f32) -> f64 {
         at_height((self.bottom - y) / (self.bottom - self.top), self.most)
     }
-    /// speed that is seen at a point of the screen
     pub fn at(&self, c: &Clip, x: f32, fps: Fps) -> f64 {
         c.rate(((x - self.left) / self.scale) as f64, fps).abs()
     }
-    /// the points of the curve that lie on the clip, by their number in its shape
     pub fn points(&self, c: &Clip, fps: Fps) -> Vec<(usize, Pos2)> {
         let Some(r) = &c.ramp else { return vec![] };
         let part = c.part(fps);

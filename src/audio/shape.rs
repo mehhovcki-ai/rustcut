@@ -1,6 +1,4 @@
-//! Distortion and everything that bends the wave. New overtones above half the sample rate would come back as wrong
-//! tones, so the bending happens at four times the rate, and with the mean of the curve between two samples
-//! (antiderivative antialiasing) instead of single points.
+//! Distortion and everything that bends the wave, at four times the sample rate so overtones do not fold back.
 use crate::audio::*;
 use crate::model::*;
 
@@ -14,7 +12,6 @@ struct Half {
 
 impl Half {
     fn new(n: usize) -> Half {
-        // a sinc in a Kaiser window
         let bessel =
             |x: f64| (1..30).fold((1.0, 1.0), |(sum, t), k| (sum + t * (x / 2.0 / k as f64).powi(2), t * (x / 2.0 / k as f64).powi(2))).0;
         let mut taps: Vec<f64> = (0..n)
@@ -35,7 +32,6 @@ impl Half {
         past.copy_from_slice(&all[all.len() - n..]);
         all
     }
-    /// twice as many samples
     fn up(&mut self, x: &[Frame]) -> Vec<Frame> {
         let n = self.taps.len();
         let all = Self::joined(&mut self.up, x);
@@ -98,14 +94,12 @@ pub fn curve(kind: Dirt, x: f64) -> f64 {
     match kind {
         Dirt::Soft => x.tanh(),
         Dirt::Hard => x.clamp(-1.0, 1.0),
-        // one half gives in sooner than the other, that makes even overtones
         Dirt::Tube if x >= 0.0 => -(-x).exp_m1(),
         Dirt::Tube => 2.0 * (x / 2.0).exp_m1(),
         Dirt::Crush => x,
     }
 }
 
-/// the area under the curve
 fn area(kind: Dirt, x: f64) -> f64 {
     match kind {
         Dirt::Soft => x.abs() + (-2.0 * x.abs()).exp().ln_1p() - std::f64::consts::LN_2,
@@ -127,13 +121,11 @@ fn bend(kind: Dirt, old: &mut (f64, f64), x: f64) -> f64 {
 pub struct DirtDsp {
     fast: Fast,
     old: [(f64, f64); 2],
-    /// the bit crusher holds a sample until the next one is due
     held: Frame,
     due: f32,
     drive: Glide,
     level: Glide,
     tone: Biquad,
-    /// takes away what an uneven curve shifts
     block: Biquad,
 }
 
@@ -209,7 +201,6 @@ impl ExciteDsp {
         let old = &mut self.old;
         self.fast.run(buf, |v| *v = [0, 1].map(|c| bend(Dirt::Tube, &mut old[c], v[c] as f64) as f32));
         for (v, d) in buf.iter_mut().zip(dry) {
-            // back to where it came from, louder only where it was bent
             let new = self.cuts[1].step(v.map(f64::from)).map(|x| x as f32 * 2.0 / g.max(1.0).sqrt());
             *v = [d[0] + new[0], d[1] + new[1]];
         }

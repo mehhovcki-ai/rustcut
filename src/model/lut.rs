@@ -271,9 +271,10 @@ impl Project {
         let luts: Vec<&Lut> = effects.filter_map(|e| e.lut.as_ref()).collect();
         let tables: BTreeMap<u64, Arc<Cube>> = luts.iter().filter_map(|l| Some((l.id, l.table.clone()?))).collect();
         let version = if luts.is_empty() { self.version } else { TABLES };
-        Project { version, luts: tables.into_values().collect(), ..self.clone() }
+        let mut p = Project { version, luts: tables.into_values().collect(), ..self.clone() };
+        p.media.iter_mut().for_each(|m| m.path = away::shown(&m.path));
+        p
     }
-    /// the other way
     pub(super) fn unpack(&mut self) {
         let all: BTreeMap<u64, Arc<Cube>> = std::mem::take(&mut self.luts).into_iter().map(|c| (c.id, c)).collect();
         self.in_all_lines(|p| {
@@ -309,11 +310,8 @@ mod tests {
         assert_eq!((c.side, c.ends), (2, [[-1.0; 3], [1.0; 3]]));
         assert_eq!([c.data[2], c.data[5], c.data[7]].map(|c| c.map(unhalf)), [[0.0, 1.0, 0.0], [0.5, 0.0, 1.0], [-0.25, 1.0, 2.0]]);
         assert_eq!(Cube::parse("a", &c.text()).unwrap(), c);
-        // the same colours under another name are another LUT, or one of the names would be lost
         assert_ne!(Cube::parse("b", FILE).unwrap().id, c.id);
-        // it is in projects, so it can not become another one
         assert_eq!(Cube::plain(2).id, 10_107_801_709_560_509_336);
-        // for video levels: 16 is black and 235 is white, going in and coming out
         let video = Cube::plain(2).text().replace("LUT_3D", "LUT_IN_VIDEO_RANGE\nLUT_OUT_VIDEO_RANGE\nLUT_3D");
         let c = Cube::parse("", &video).unwrap();
         let at = |v: f32| (v - c.ends[0][0]) / (c.ends[1][0] - c.ends[0][0]);
@@ -346,7 +344,6 @@ mod tests {
         ] {
             assert!(said.contains(want), "\"{said}\" and not \"{want}\"");
         }
-        // a file without an end is not read to its end
         #[cfg(target_os = "linux")]
         assert!(Cube::load(Path::new("/dev/zero")).unwrap_err().contains("too large"));
     }
@@ -368,7 +365,6 @@ mod tests {
         let d = crate::media::tests::dir("lut");
         let f = d.join("film.rustcut");
         let (mut p, table) = film("Kodak");
-        // one in a timeline that is not open counts too
         p.make_compound(&[p.tracks[0].clips[5].id].into()).unwrap();
         p.save(&f).unwrap();
         let text = std::fs::read_to_string(&f).unwrap();
@@ -383,13 +379,11 @@ mod tests {
         let first = all[0].table.as_ref().unwrap();
         assert!(all.iter().all(|l| Arc::ptr_eq(l.table.as_ref().unwrap(), first)) && **first == **table.table.as_ref().unwrap());
 
-        // nobody uses it any more
         p.in_all_lines(|p| p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.effects.clear()));
         p.save(&f).unwrap();
         assert!(std::fs::metadata(&f).unwrap().len() < 9_000);
         assert_eq!(Project::load(&f).unwrap().tracks, p.tracks);
 
-        // spoiled tables and numbers that lead nowhere cost the LUT and not the project
         for (a, b) in [("\"side\":33", "\"side\":99"), ("\"side\":33", "\"side\":4000000000"), ("\"data\":\"AAAA", "\"data\":\"A*AA")] {
             assert!(text.contains(a));
             std::fs::write(&f, text.replace(a, b)).unwrap();

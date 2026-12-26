@@ -1,6 +1,5 @@
-//! A recording that sounds as if it came from a worn cassette or an old record. All chance in it comes from the sample a
-//! moment has in the project, so the same moment always sounds the same, wherever playing began.
-use crate::audio::sweep::Line; // the model has another one
+//! Worn cassette or old record sound. Its chance comes from the sample position, so a moment always sounds the same.
+use crate::audio::sweep::Line; // the model has another Line
 use crate::audio::*;
 use crate::model::*;
 use std::f32::consts::{PI, TAU};
@@ -16,20 +15,18 @@ fn chance(n: i64, kind: u64) -> f32 {
     ((x ^ (x >> 31)) >> 40) as f32 / (1u64 << 24) as f32
 }
 
-/// a line that wanders between -1 and 1, with a new aim every `every` samples
 fn wander(at: i64, every: i64, kind: u64) -> f32 {
     let x = at.rem_euclid(every) as f32 / every as f32;
     let [a, b] = [0, 1].map(|k| chance(at.div_euclid(every) + k, kind) * 2.0 - 1.0);
     a + (b - a) * x * x * (3.0 - 2.0 * x)
 }
 
-/// a wave of so many samples
 fn wave(at: i64, long: i64) -> f32 {
     (at.rem_euclid(long) as f32 / long as f32 * TAU).sin()
 }
 
-/// How far the tape is from where it should be, in ms: pulled slowly by a motor or a bent record, shaken quickly by a worn
-/// wheel. In full it is up to 3 % too fast or too slow with the first and 1 % with the second.
+/// How far the tape is off in ms: slow pull from a motor or bent record, fast shake from a worn wheel.
+/// In full: up to 3 % too fast or slow with the first, 1 % with the second.
 fn pull(at: i64, slow: f32, fast: f32) -> f32 {
     slow * (4.5 * wave(at, ROUND) + 4.0 * wander(at, SR * 3 / 5, 1)) + fast * (0.12 * wave(at, SR / 7) + 0.1 * wander(at, SR / 22, 2))
 }
@@ -47,19 +44,16 @@ fn lifted(at: i64, often: f32) -> f32 {
     (0.5 + 0.5 * (PI * far).cos()) * (0.4 + 0.6 * chance(n, 6))
 }
 
-/// one tick of a needle on dust: how far into it, how long, how high
 fn tick(k: i64, long: f32, hz: f32) -> f32 {
     if k < 0 { 0.0 } else { (-k as f32 / long).exp() * (TAU * hz * k as f32 / SR as f32 + 0.6).sin() }
 }
 
-/// dust everywhere, and scratches that come back each time the record has gone around
 fn crackle(at: i64, much: f32) -> Frame {
     const EVERY: i64 = SR / 200;
     let (n, k) = (at.div_euclid(EVERY), at.rem_euclid(EVERY));
     let mut out = [0.0; 2];
     if chance(n, 7) < much * 0.25 {
         let from = (chance(n, 8) * 100.0) as i64;
-        // most are small
         let loud = 0.006 + 0.25 * chance(n, 9).powi(6);
         let side = chance(n, 10);
         let v = loud * tick(k - from, 3.0 + 9.0 * chance(n, 11), 1500.0 + 4000.0 * chance(n, 12));
@@ -91,14 +85,13 @@ const BOX: [(f32, [f32; 2]); 8] = [
 pub struct TapeDsp {
     at: i64,
     line: Line,
-    /// each value at its age, as it is now
     now: [Glide; 8],
     dirt: DirtDsp,
     hiss: [Biquad; 2],
 }
 
 impl TapeDsp {
-    /// so many chunks the sound lies on the tape, it can come sooner and later than that
+    /// Chunks of delay in which the sound can still come sooner or later.
     const LIES: usize = 3;
     /// one more for the saturation
     pub const LATE: usize = Self::LIES + 1;
@@ -106,7 +99,7 @@ impl TapeDsp {
     fn values(t: &Aged) -> [f32; 8] {
         [t.slow, t.fast, t.dull, t.drive, t.hiss, t.crackle, t.drops, t.room].map(|v| v * t.age)
     }
-    /// The saturation is the one of the distortion, which also takes the highs. What is quiet stays as loud as it was.
+    /// Saturation of the distortion, which also takes the highs. Quiet parts stay as loud as they were.
     fn bent(dull: f32, drive: f32) -> Distortion {
         let db = -30.0 + 48.0 * drive;
         let level = -db + 0.1 * db.max(0.0);
@@ -142,7 +135,6 @@ impl TapeDsp {
         for (i, x) in buf.iter_mut().enumerate() {
             let s = at + i as i64;
             let g = 1.0 - lifted(s, ramp(drops, i));
-            // with some hiss there is a little, with all of it a lot
             let much = ramp(hiss, i).powi(2) * 0.09;
             let white = [chance(s, 20), chance(s, 21)].map(|v| (v as f64 - 0.5) * much as f64);
             let [low, high] = &mut self.hiss;
@@ -155,12 +147,10 @@ impl TapeDsp {
     }
 }
 
-/// a moment of it for the eye
 pub struct Worn {
     /// how much too fast it runs, as a share
     pub pitch: f32,
     pub level: f32,
-    /// the loudest crackle in it
     pub tick: f32,
 }
 

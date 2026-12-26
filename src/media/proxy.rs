@@ -1,3 +1,4 @@
+use crate::lock::Mutex;
 use crate::media::*;
 use crate::model::*;
 use std::collections::{HashMap, HashSet};
@@ -5,8 +6,8 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
@@ -329,6 +330,12 @@ impl Proxies {
         let f = p.frames.lock().unwrap();
         let all = p.spec.dur * p.spec.fps.f64();
         (f.stage == Stage::Making).then(|| (f.at.len() as f64 / all.max(1.0)).min(1.0) as f32)
+    }
+
+    /// The picture of a file at `secs` in this size, None when its proxy does not have it (yet).
+    pub fn thumb(&self, path: &Path, secs: f64, (w, h): (u32, u32)) -> Option<Frame> {
+        let p = self.0.list.lock().unwrap().get(path)?.clone();
+        Some(p.picture(p.index(secs)?)?.shrunk(w, h))
     }
 
     /// the proxy picture for frame `k` of a clip, None when there is none (yet)

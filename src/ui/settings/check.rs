@@ -1,3 +1,4 @@
+//! The settings page that tries what this computer can do, and shows the report.
 use crate::checkup::{self, Shared, State};
 use crate::ui::widgets::{big, main};
 use crate::ui::{Editor, theme};
@@ -56,7 +57,6 @@ impl Check {
         ScrollArea::vertical().max_height(room).auto_shrink(false).show(ui, |ui| {
             for (name, lines) in &r.groups {
                 ui.label(RichText::new(t!(name)).font(theme::strong(theme::BODY.size)));
-                // what other PCs have is only worth a line
                 let (away, here): (Vec<_>, Vec<_>) = lines.iter().partition(|l| l.state == State::NotHere);
                 for l in here {
                     ui.horizontal(|ui| {

@@ -32,27 +32,21 @@ fn surfaces_and_lines_have_their_size() {
     let pi = std::f32::consts::PI;
     for unit in [360.0, 1080.0] {
         let all = |name, change: &[(&str, f32)]| area(&clip(name, change), 0.0, unit);
-        // half a pixel along its edge is as good as it gets
         let by = 1.0 / unit;
         near(all("Rectangle", &[]), 0.15, 0.0001);
         near(all("Rectangle", &[("round", 1.0)]), 0.2 * 0.3 + pi * 0.15 * 0.15, 0.001);
         near(all("Dot", &[]), pi * 0.15 * 0.15, 0.001);
-        // half of the base times the height
         near(all("Triangle", &[]), 0.16 * 0.277, 0.001);
         near(all("Hexagon", &[]), 0.277 * 0.24, 0.001);
-        // a line around it with sharp corners lies half inside and half outside
         near(all("Rectangle", &[("thick", 0.02), ("ends", 0.0)]), 0.52 * 0.32, 0.0002);
         near(all("Rectangle", &[("thick", 0.02), ("fill", 0.0), ("ends", 0.0)]), 0.52 * 0.32 - 0.48 * 0.28, 0.0002);
-        // sharp corners of less than 90 degrees: a larger triangle, each side 0.01 further out
         let (inner, outer) = (all("Triangle", &[]), all("Triangle", &[("thick", 0.02), ("ends", 0.0)]));
         let grown = 1.0 + 0.02 * 3f32.sqrt() / 0.32;
         near(outer / inner, grown * grown, 0.004);
         near(all("Line", &[("thick", 0.1), ("ends", 0.0)]), 0.05, 0.0002);
         near(all("Line", &[("thick", 0.1)]), 0.05 + pi * 0.05 * 0.05, 0.0005);
-        // ten dashes and nine gaps, the last piece is what is left
         near(all("Line", &[("thick", 0.04), ("ends", 0.0), ("dash", 0.03), ("gap", 0.02)]), 0.3 * 0.04, 0.0002);
         near(all("Circle", &[("thick", 0.02)]), pi * 0.34 * 0.02, by * 0.2);
-        // a dot for every step and one at the start
         near(all("Dotted line", &[("thick", 0.02), ("gap", 0.05), ("dash", 0.0001)]), 10.0 * pi * 0.01 * 0.01, 0.0004);
     }
 }
@@ -70,10 +64,8 @@ fn a_line_draws_itself() {
         near(part(name, flat, 0.0, 0.5), all / 2.0, 0.0002);
         near(part(name, flat, 0.25, 0.5), all / 4.0, 0.0002);
         near(part(name, flat, 0.0, 1.0), all, 0.0002);
-        // pulled past each other they mean the same
         near(part(name, flat, 0.5, 0.25), all / 4.0, 0.0002);
     }
-    // the arrowhead is always at the end of what is drawn, and grows out of the start
     let c = |to| {
         let mut c = clip("Arrow", &[]);
         set(&mut c, "end", to);
@@ -85,11 +77,9 @@ fn a_line_draws_itself() {
     };
     near(c(1.0).0, 250.0, 4.0);
     near(c(0.5).0, 0.0, 4.0);
-    // as high as the head is, with its round corners
     near(c(1.0).1 as f32, 4.0 * 18.0 + 9.0, 3.0);
     assert!(c(0.05).1 < c(0.5).1);
     assert_eq!(c(0.0).1, 0);
-    // dashes do not walk while the line is drawn: what was there is still there
     let mut c = clip("Line", &[("thick", 0.02), ("ends", 0.0), ("dash", 0.03), ("gap", 0.02)]);
     let mut shot = |from: f32, to: f32| {
         (set(&mut c, "start", from), set(&mut c, "end", to));
@@ -120,7 +110,6 @@ fn shapes_on_the_canvas() {
                 let (x, y) = ((x * size.0 as f32) as usize, (y * size.1 as f32) as usize);
                 px[(y * size.0 as usize + x) * 4 + i] as f32
             };
-            // half as wide as the canvas is high, so from 0.359 to 0.641
             for k in [0.02, 0.25, 0.5, 0.75, 0.98] {
                 near(at(0.5 + (k - 0.5) * 0.5 / WIDE, 0.5), (one + (two - one) * k) * 255.0, 2.5);
             }
@@ -129,7 +118,6 @@ fn shapes_on_the_canvas() {
             near(at(0.5, 0.345), 0.0, 0.0);
         }
     }
-    // see-through colours, and a line that is not darker where its head begins
     let mut c = clip("Arrow", &[("thick", 0.05)]);
     c.shape_mut().unwrap().set("ink", [1.0, 0.5, 0.0, 0.5]);
     c.id = p.id();
@@ -139,7 +127,6 @@ fn shapes_on_the_canvas() {
     let px = r.grab(false).read(&gpu).unwrap();
     let most = px.chunks(4).fold([0; 3], |m, p| [m[0].max(p[0]), m[1].max(p[1]), m[2].max(p[2])]);
     assert!(most[0].abs_diff(128) <= 2 && most[1].abs_diff(64) <= 2 && most[2] == 0, "{most:?}");
-    // and it never gets darker than it should at an edge: as much red as twice the green
     assert!(px.chunks(4).all(|p| (p[0] as i32 - 2 * p[1] as i32).abs() <= 3));
 }
 
@@ -150,17 +137,14 @@ fn drawings() {
     let red = [255, 0, 0, 255];
     c.draw(0.0, Ink { flat: true, ..ink(&[[-0.2, 0.0, 1.0], [0.2, 0.0, 1.0]], red) }, WIDE);
     near(area(&c, 0.0, 1000.0), 0.04, 0.0002);
-    // a rubber takes away, and what is drawn later is on top of that
     c.draw(0.0, Ink { erase: true, ..ink(&[[0.0, -0.3, 1.0], [0.0, 0.3, 1.0]], red) }, WIDE);
     near(area(&c, 0.0, 1000.0), 0.03, 0.0002);
     c.draw(0.0, ink(&[[0.0, 0.0, 0.5]], [0, 0, 255, 255]), WIDE);
     let dot = std::f32::consts::PI * 0.025 * 0.025;
     near(area(&c, 0.0, 1000.0), 0.03 + dot, 0.0002);
-    // pressure: from nothing to all of it, a long triangle with a round end
     let mut one = Clip::new(1, Kind::Shape(Figure::drawing()), 0, 100);
     one.draw(0.0, ink(&[[-0.2, 0.0, 0.0], [0.2, 0.0, 1.0]], red), WIDE);
     near(area(&one, 0.0, 1000.0), 0.02 + std::f32::consts::PI * 0.05 * 0.05 / 2.0, 0.0008);
-    // stroke by stroke over the clip
     c.draws_itself(Some(100));
     let (all, mut last) = (c.shape_at(100.0, WIDE).unwrap().inked().len(), 0);
     assert_eq!((c.shape_at(0.0, WIDE).unwrap().inked().len(), all), (0, 3));
@@ -179,14 +163,12 @@ fn finished_lines_stay_painted() {
     for i in 0..400 {
         let (x, y) = ((i % 25) as f32 * 0.05 - 0.6, (i / 25) as f32 * 0.05 - 0.4);
         let line = [[x, y, 0.5], [x + 0.08, y + 0.03, 1.0], [x + 0.02, y + 0.07, 0.7]];
-        // lines that let something through, and every tenth takes away what is below it
         let ink = Ink { points: line.to_vec(), colour: [255, 60, (i % 200) as u8, 140], width: 0.02, flat: false, erase: i % 10 == 9 };
         c.shape_mut().unwrap().strokes.push(ink.into());
     }
     c.draws_itself(Some(100));
     let mut kept = None;
     let (mut quick, mut slow) = (0.0, 0.0);
-    // on frame by frame, a jump, back, and past the end
     for t in (0..60).chain([80, 81, 30, 31, 99, 100, 100]) {
         let now = c.shape_at(t as f64, WIDE).unwrap();
         let start = std::time::Instant::now();
@@ -200,7 +182,6 @@ fn finished_lines_stay_painted() {
         assert!(some.data == all.data, "frame {t}");
     }
     println!("{:.2} ms a frame instead of {:.2}", quick * 1000.0 / 30.0, slow * 1000.0 / 30.0);
-    // another line in a drawing that is finished: the sheet got larger, or only that line is painted
     c.shape_mut().unwrap().strokes[3] =
         Ink { points: vec![[0.0, 0.0, 1.0]], colour: [0, 0, 255, 255], width: 0.1, flat: false, erase: false }.into();
     let now = c.shape_at(100.0, WIDE).unwrap();
@@ -210,7 +191,6 @@ fn finished_lines_stay_painted() {
 #[test]
 fn moving_stickers_go_round() {
     let d = dir("stickers");
-    // ten greys at ten pictures a second, and nothing in the left half
     let film = "color=black:s=64x36:r=10:d=1,format=rgba,geq=r='20*N+20':g='20*N+20':b='20*N+20':a='255*gte(X,32)'";
     let gpu = Gpu::headless().unwrap();
     let mut r = Renderer::new(gpu.clone());
@@ -227,7 +207,6 @@ fn moving_stickers_go_round() {
         let m = p.media_of(p.clip(id).unwrap()).unwrap();
         assert!(m.loops && m.alpha && (m.dur - 1.0).abs() < 0.11, "{name}: {} seconds", m.dur);
         let round = m.dur;
-        // as long as one likes, cut in two and backwards too
         p.trim_end(id, 200, false);
         assert_eq!(p.clip(id).unwrap().len, 200);
         let right = p.split(id, 100).unwrap();

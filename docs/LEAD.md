@@ -6,7 +6,7 @@ For whoever coordinates. The others can skip it.
 
 - Sort by what depends on what. The foundation goes first, alone, small, and is merged before others build on it.
 - Cut by files, not by ideas: two people in one file cost more than they bring. `tools/status.sh` shows who changes what.
-- At most seven at once, the build machine runs three builds at a time.
+- At most seven at once, the build machine runs six builds at a time. Look at `vmstat`, not at the load: that counts the neighbours too, and once half of the machine lay idle behind it.
 - Give every branch a description, `tools/status.sh` shows it: `git config branch.NAME.description "speed ramps, slow motion"`.
 
 ## A good brief has

@@ -148,7 +148,6 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
             if matches!(fx, Fx::Noise(_) | Fx::Hum(_) | Fx::Declip(_)) {
                 listen(ed, ui, fx, &keys);
             }
-            // the bit crusher alone has bits
             let crush = matches!(fx, Fx::Distortion(d) if d.kind == Dirt::Crush);
             let pitch = !matches!(fx, Fx::Voice(v) if v.kind != Speech::Natural);
             let list = fx.knobs().into_iter().filter(|k| crush || !["bits", "rate"].contains(&k.key) || k.unit == " Hz" && k.max < 21.0);
@@ -375,7 +374,7 @@ fn enhance(ed: &mut Editor, ui: &mut Ui, x: &mut Enhance, k: &Keys) {
     let what = [t!("Too loud"), t!("Hum"), t!("Noise"), t!("Muddy lows, clarity"), t!("Sharp s"), t!("Loudness")];
     let a = x.amount;
     if !x.profile.known() {
-        return; // it does not know yet what there is to do
+        return;
     }
     let now = [
         if x.cut.known() {

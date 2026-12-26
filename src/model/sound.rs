@@ -1,3 +1,4 @@
+//! Sound of the mix: master, ducking, speakers, buses, and the sound of each clip and track.
 use super::sound_effect::settings;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
@@ -36,7 +37,6 @@ settings!(
     Ducking {
         /// dB, negative
         amount = -12.0, "By", -40.0, 0.0, " dB";
-        /// seconds
         down = 0.15, "Goes down in", 0.01, 2.0, " s", log;
         up = 0.6, "Comes back in", 0.05, 5.0, " s", log;
     }
@@ -72,7 +72,6 @@ pub struct Place {
     pub back: f32,
     /// how much of what both sides share comes out of the middle speaker
     pub middle: f32,
-    /// what the subwoofer gets
     pub low: f32,
 }
 

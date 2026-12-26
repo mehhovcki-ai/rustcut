@@ -36,7 +36,6 @@ impl HumDsp {
 /// what counts as a click
 #[derive(Clone, Copy)]
 pub struct Hunt {
-    /// how far it stands out of what else can not be foretold
     over: f32,
     longest: usize,
 }
@@ -52,11 +51,9 @@ impl From<Mouth> for Hunt {
     }
 }
 
-/// Every sample can nearly be foretold from the ones before it, a click can not. It is cut out, and the gap is filled
-/// with what fits both ends best (Janssen, Veldhuis and Vries, 1986).
+/// cuts out clicks and fills the gap with what fits both ends best (Janssen, Veldhuis and Vries, 1986).
 pub struct ClickDsp {
     sides: [Vec<f64>; 2],
-    /// how badly the last pieces of 128 samples could be foretold, without the clicks
     past: [[f32; PAST]; 2],
 }
 
@@ -81,7 +78,6 @@ impl ClickDsp {
             x.copy_within(CHUNK.., 0);
             x[LOOK - CHUNK..].iter_mut().zip(buf.iter()).for_each(|(x, v)| *x = v[c] as f64);
         }
-        // most voices are the same on both sides
         let same = self.sides[0] == self.sides[1];
         for c in 0..if same { 1 } else { 2 } {
             found += repair(&mut self.sides[c], &mut self.past[c], hunt);
@@ -94,7 +90,6 @@ impl ClickDsp {
         for (i, v) in buf.iter_mut().enumerate() {
             *v = [0, 1].map(|c| self.sides[c][CHUNK + i] as f32);
         }
-        // a flash on the meter for every repair
         (NO_WORK.0, if found > 0 { 12.0 } else { 0.0 })
     }
 }
@@ -108,7 +103,6 @@ fn repair(x: &mut [f64], past: &mut [f32; PAST], hunt: Hunt) -> usize {
     let mut e: Vec<f32> = (0..LOOK).map(|i| if i < ORDER { 0.0 } else { wrong(x, i) }).collect();
     let mut found = 0;
     let mut i = CHUNK;
-    // most samples are nowhere near, so the exact comparison is rare
     let maybe = (hunt.over * rest(&e, 0, 0) * 0.5).max(1e-5);
     while let Some(from) = (i..2 * CHUNK).find(|i| e[*i] > maybe) {
         let limit = hunt.over * rest(&e, from, hunt.longest + ORDER).max(beats(&e, past, from, hunt.longest + ORDER) * 0.5).max(1e-5);
@@ -137,12 +131,11 @@ fn repair(x: &mut [f64], past: &mut [f32; PAST], hunt: Hunt) -> usize {
     found
 }
 
-/// The second highest peak around a place. The vocal cords beat again and again with about the same force, a click
-/// comes alone.
+/// second highest peak around a place; beats of the vocal cords come again, clicks do not
 fn beats(e: &[f32], past: &[f32; PAST], near: usize, gap: usize) -> f32 {
     let see = |top: [f32; 2], v: f32| if v > top[0] { [v, top[0]] } else { [top[0], top[1].max(v)] };
     let mut top = past.iter().fold([0.0; 2], |t, v| see(t, *v));
-    // only peaks count, not everything around them, or one beat would be two
+    // only peaks count, or one beat would be two
     for i in (CHUNK..e.len() - 1).filter(|i| *i + 48 < near || *i > near + gap) {
         let around = &e[i.saturating_sub(48)..(i + 48).min(e.len())];
         if e[i] > top[1] && around.iter().all(|v| *v <= e[i]) {
@@ -152,8 +145,7 @@ fn beats(e: &[f32], past: &[f32; PAST], near: usize, gap: usize) -> f32 {
     top[1]
 }
 
-/// the level only one in 30 samples gets over, without those around a place. Beats of the vocal cords are rarer than
-/// that in a voice, but not by much, so they do not count as clicks.
+/// the level that only one in 30 samples gets over, without those around a place.
 fn rest(e: &[f32], near: usize, gap: usize) -> f32 {
     let mut v: Vec<f32> =
         e.iter().enumerate().skip(ORDER).filter(|(i, _)| gap == 0 || *i + 8 < near || *i > near + gap).map(|(_, e)| *e).collect();
@@ -186,16 +178,13 @@ pub(super) fn foretell<const N: usize>(x: &[f64]) -> Option<[f64; N]> {
     Some(a)
 }
 
-/// New samples at these places, lowest first, so that all of them together are foretold as well as possible. None closer
-/// to the ends than there are weights.
+/// fills in new samples at these places, all together foretold as well as possible.
 pub(super) fn fill<const N: usize>(x: &mut [f64], a: &[f64; N], places: &[usize]) {
     let n = places.len();
     let most = N - 1;
     let b: [f64; N] = std::array::from_fn(|k| (0..N - k).map(|j| a[j] * a[j + k]).sum());
     let weight = |d: usize| if d < N { b[d] } else { 0.0 };
-    // what is known counts, what is looked for is 0 for now
     places.iter().for_each(|p| x[*p] = 0.0);
-    // a band matrix, solved by Cholesky
     let mut l = vec![[0.0; N]; n];
     let mut y = vec![0.0; n];
     for i in 0..n {
@@ -220,7 +209,6 @@ pub(super) fn fill<const N: usize>(x: &mut [f64], a: &[f64; N], places: &[usize]
 pub struct WindDsp {
     cuts: [Biquad; 2],
     shelf: Biquad,
-    /// what is heard below any voice, twice as steep, and well inside voices
     listen: [Biquad; 3],
     levels: [f32; 2],
     cut: f32,
@@ -233,7 +221,7 @@ impl WindDsp {
     pub fn run(&mut self, w: &Wind, _: &Levels, buf: &mut Chunk) -> Work {
         let band = |freq, q, gain| Band { on: true, freq, gain, q };
         let freq = 4.0 * (w.freq / 4.0).powf((w.amount * 3.0).min(1.0));
-        // two of these make a fourth order filter that is flat up to its corner
+        // two of these make a fourth order filter, with these q values together
         self.cuts[0].c = design(Shape::LowCut, &band(freq, 0.541, 0.0));
         self.cuts[1].c = design(Shape::LowCut, &band(freq, 1.307, 0.0));
         let below = design(Shape::HighCut, &band(w.freq * 0.6, 0.7, 0.0));

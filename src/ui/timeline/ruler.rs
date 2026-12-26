@@ -1,3 +1,4 @@
+//! The ruler of the timeline: ticks, labels, the range and the markers, and the mouse on them.
 use super::drag::{Drag, Grip};
 use super::{Lanes, View, tag, timecode};
 use crate::model::*;

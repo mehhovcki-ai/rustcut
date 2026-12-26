@@ -1,5 +1,4 @@
-//! The words somebody reads while recording. They run at the speed of speech, in a panel or in a window of their own
-//! that can stand right under the camera.
+//! The words read while recording, at the speed of speech, in a panel or in a window of its own.
 use crate::ui::widgets::{choice, clock, from_right, icon_button, icons, leftwards, ordered, slider, tip};
 use crate::ui::workspace::Panel;
 use crate::ui::{Action, Editor, keys, theme};
@@ -17,11 +16,10 @@ use std::time::Instant;
 pub struct Choice {
     /// words per minute
     pub speed: f32,
-    /// Points. At 72 a small letter is about 9 mm high, which one reads with ease from two metres.
+    /// Points. At 72 a small letter is about 9 mm high.
     pub size: f32,
     /// for a glass in front of the camera that shows a screen below it
     pub mirror: bool,
-    /// runs as soon as the recording does
     pub with_recording: bool,
 }
 
@@ -35,14 +33,10 @@ impl Default for Choice {
 pub struct State {
     running: bool,
     writing: bool,
-    /// a window of its own
     out: bool,
-    /// how far one has read, in letters as `Script` counts them
     pos: f64,
-    /// what is shown, a jump glides there
     shown: f64,
     last: Option<Instant>,
-    /// when it was on screen last
     seen: Option<Instant>,
     /// it was recording a moment ago, and where that take began
     spoke: bool,
@@ -66,7 +60,7 @@ impl Script {
         let (mut starts, mut ended, mut gap) = (vec![], true, true);
         let mut sum = 0.0;
         for (i, c) in text.chars().enumerate() {
-            // Chinese, Japanese and Korean say a syllable or two with every sign, and a paragraph is a breath
+            // CJK signs say a syllable or two each, so they count 3 letters
             sum += match c {
                 '\n' => WORD,
                 '\u{1100}'.. if !('\u{2000}'..'\u{2e80}').contains(&c) => 3.0,
@@ -103,7 +97,6 @@ impl Script {
 struct Lines(Vec<[f64; 4]>);
 
 impl Lines {
-    /// `count` letters are in each row
     fn new(g: &Galley, count: &[usize], s: &Script) -> Lines {
         let mut at = 0;
         let mut all = vec![];
@@ -114,18 +107,15 @@ impl Lines {
         }
         Lines(all)
     }
-    /// The height of a position. It moves evenly within a line, so it never jumps.
     fn y(&self, pos: f64) -> f64 {
         let i = self.0.partition_point(|l| l[3] <= pos).min(self.0.len().saturating_sub(1));
         let Some([y, h, from, to]) = self.0.get(i) else { return 0.0 };
         y + h * ((pos - from) / (to - from).max(1e-9)).clamp(0.0, 1.0)
     }
-    /// the upper edge of the line a position is in
     fn top(&self, pos: f64) -> f64 {
         let i = self.0.partition_point(|l| l[3] <= pos).min(self.0.len().saturating_sub(1));
         self.0.get(i).map_or(0.0, |l| l[0])
     }
-    /// where the line at a height begins
     fn from(&self, y: f64) -> f64 {
         self.0.iter().take_while(|l| l[0] <= y).last().map_or(0.0, |l| l[2])
     }
@@ -144,7 +134,6 @@ impl State {
 }
 
 impl Editor {
-    /// true when the command was meant for the words
     pub fn prompter_act(&mut self, a: Action) {
         let script = Script::new(&self.p.script);
         let s = &mut self.prompter;
@@ -182,7 +171,6 @@ impl Editor {
         let some = shown && !self.p.script.trim().is_empty();
         if begins && some && self.settings.prompter.with_recording {
             let s = &mut self.prompter;
-            // the next take of the same moment has the same words
             match s.take.filter(|_| self.looping) {
                 Some(pos) => s.pos = pos,
                 None => s.take = Some(s.pos),
@@ -225,7 +213,6 @@ fn page_keys(ed: &mut Editor, ctx: &Context) {
     }
 }
 
-/// the panel
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if ed.prompter.out {
         ui.weak(t!("The teleprompter is in its own window."));
@@ -237,7 +224,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     inside(ed, ui);
 }
 
-/// the window of its own, called in every frame
 pub fn window(ed: &mut Editor, ctx: &Context) {
     if !ed.prompter.out {
         return;
@@ -398,7 +384,6 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
         s.pos = lines.pos(lines.y(s.pos) - by as f64);
         s.shown = s.pos;
     }
-    // close to the upper edge, where the camera is
     let eye = area.top() + (area.height() * 0.3).max(size * 0.7).min(area.height() * 0.5);
     let left = area.center().x - column / 2.0;
     let dt = ui.input(|i| i.stable_dt).min(0.1) as f64;
@@ -447,8 +432,7 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
     }
 }
 
-/// Lines of a text with words from right to left, as egui has to be given them, and how many letters of the text each has.
-/// egui can not break such lines: it counts the letters of these words twice.
+/// Lines of right-to-left text with how many letters each has: egui can not break such lines itself.
 /// ponytail: measures every word in every frame, from the cache of egui. Keep the lines if a script of an hour gets slow
 fn broken(paint: &egui::Painter, text: &str, font: &egui::FontId, column: f32) -> Vec<(String, usize)> {
     let wide = |t: &str| paint.layout_no_wrap(t.into(), font.clone(), Color32::PLACEHOLDER).size().x;
@@ -501,11 +485,9 @@ mod tests {
         let all: Vec<&str> = s.starts.iter().map(|i| &TEXT[*i..(*i + 7).min(TEXT.len())]).collect();
         assert_eq!(all, ["Hello t", "This is", "\"Really", "she sai", "A new p", "The las"]);
         let at = |i: usize| s.until[s.starts[i]];
-        // in the middle of a sentence: to its start, right after it: one further
         assert_eq!(s.back(at(1) + 20.0), at(1));
         assert_eq!(s.back(at(1) + 3.0), at(0));
         assert_eq!((s.back(0.0), s.next(0.0), s.next(at(5) + 1.0)), (0.0, at(1), s.all()));
-        // again and again gets to the beginning, and to the end
         let (mut p, mut n) = (s.all(), 0);
         while p > 0.0 {
             (p, n) = (s.back(p), n + 1);
@@ -529,7 +511,6 @@ mod tests {
 
     #[test]
     fn it_runs_as_fast_as_it_says() {
-        // a normal English text of 100 words
         let text =
             "When you record a video the words have to come at a pace that people can follow and that feels natural to say. ".repeat(5);
         let words = text.split_whitespace().count() as f64;
@@ -547,7 +528,6 @@ mod tests {
         let mut out = ctx.run_ui(Default::default(), |ui| {
             let font = theme::strong(40.0);
             let lines = broken(ui.painter(), text, &font, 300.0);
-            // all of the text is in them, and none is wider than there is room
             assert_eq!(lines.iter().map(|l| l.1).sum::<usize>(), text.chars().count());
             for (l, _) in &lines {
                 let wide = ui.painter().layout_no_wrap(l.clone(), font.clone(), Color32::WHITE).size().x;
@@ -562,7 +542,6 @@ mod tests {
 
     #[test]
     fn lines_go_up_evenly() {
-        // three lines, the second one short, one empty between paragraphs
         let l = Lines(vec![[0.0, 50.0, 0.0, 30.0], [50.0, 50.0, 30.0, 40.0], [100.0, 50.0, 40.0, 46.0], [150.0, 50.0, 46.0, 80.0]]);
         let mut last = 0.0;
         for i in 0..=800 {

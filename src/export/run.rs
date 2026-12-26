@@ -217,6 +217,12 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     }
     p.hide_captions(wanted);
     let p = p;
+    if let Some((m, computer)) = p.needs().into_iter().filter(|m| away::held(&m.path)).find_map(|m| Some((m, away::computer(&m.path)?))) {
+        return Err(tf!(
+            "{} is on the computer {computer}. Open the project in the window of rustcut and allow it to connect there",
+            m.name
+        ));
+    }
     if let Some(m) = p.needs().into_iter().find(|m| !m.path.exists()) {
         return Err(tf!("{} is missing. File > Find missing files helps to find it again", m.name));
     }

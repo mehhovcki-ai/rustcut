@@ -1,10 +1,9 @@
-//! Effects that have to hear a sound before they can work on it: what its noise is like, whether it hums, how loud a
-//! voice is. This runs in the background, the answer is kept in the project.
+//! What an effect learns from the sound before it works: noise, hum, loudness. Runs in the background.
 use crate::audio::*;
 use crate::model::*;
 use std::sync::atomic::AtomicBool;
 
-/// more is not needed to know a noise or a voice, in seconds, evenly spread
+/// seconds of sound that are enough to learn from
 const ENOUGH: usize = 90;
 
 /// A project in which nothing sounds but what reaches one effect.
@@ -46,9 +45,8 @@ fn before(p: &Project, whose: Whose, fx: usize) -> Option<Project> {
 /// seconds that are listened to at once
 const PART: i64 = 3;
 
-/// The sound between two frames, or all of it, piece by piece without the silence where there is nothing. When it is
-/// longer than `enough` seconds only so much of it: its loudest places, or some that are evenly spread. With more than
-/// two speakers every pair is heard for itself.
+/// Feeds `hear` the sound piece by piece, skipping silence.
+/// At most `enough` seconds: the loudest pieces, or evenly spread ones. Each speaker pair is heard alone.
 fn listen(
     p: &Project,
     bank: &Bank,
@@ -92,7 +90,6 @@ fn listen(
     }
 }
 
-/// about how high the wave gets in `len` samples from `at` on, without mixing them
 fn highest(p: &Project, bank: &Bank, at: i64, len: i64) -> f32 {
     let frame = |s: i64| s as f64 / SR as f64 * p.fps.f64();
     let (from, to) = (frame(at), frame(at + len));
@@ -108,8 +105,7 @@ fn highest(p: &Project, bank: &Bank, at: i64, len: i64) -> f32 {
     top
 }
 
-/// Let an effect hear what reaches it and give it back with what it learned. `range` is a piece with nothing but noise,
-/// without it the quietest moments are looked for. An error says in plain words what was missing.
+/// Returns the effect with what it learned. `range` is a piece of pure noise, else the quietest moments are used.
 pub fn learn(p: &Project, bank: &Bank, whose: Whose, fx: usize, range: Option<(i64, i64)>, stop: &AtomicBool) -> Result<Fx, String> {
     let gone = || t!("the effect is gone").to_string();
     let mut new = whose.effects(p).and_then(|l| l.get(fx)).ok_or_else(gone)?.fx;
@@ -120,9 +116,8 @@ pub fn learn(p: &Project, bank: &Bank, whose: Whose, fx: usize, range: Option<(i
     if sound.len() < 2 * SPAN {
         return Err(t!("there is no sound to listen to here").into());
     }
-    // somebody may shout once in an hour
     let limit = || {
-        // where the wave was cut off can only be seen before the speakers are put together
+        // cut-off peaks only show before the speakers are put together
         let q = Project { speakers: p.speakers, ..q.clone() };
         let mut tops = Tops::default();
         listen(&q, bank, None, 2 * ENOUGH, true, stop, |v| tops.listen(v));
@@ -149,7 +144,6 @@ pub fn learn(p: &Project, bank: &Bank, whose: Whose, fx: usize, range: Option<(i
     Ok(new)
 }
 
-/// power in every band at every moment
 fn bands(sound: &[Frame]) -> Vec<[f32; Profile::BANDS]> {
     let fft = Fft::new(SPAN);
     let window: Vec<f32> = hann(SPAN).into_iter().map(f32::sqrt).collect();
@@ -170,7 +164,6 @@ fn bands(sound: &[Frame]) -> Vec<[f32; Profile::BANDS]> {
         .collect()
 }
 
-/// what one gets over in so many of all moments
 fn usual(all: &[[f32; Profile::BANDS]], share: f32) -> [f32; Profile::BANDS] {
     std::array::from_fn(|b| {
         let mut v: Vec<f32> = all.iter().map(|m| m[b]).collect();
@@ -180,8 +173,7 @@ fn usual(all: &[[f32; Profile::BANDS]], share: f32) -> [f32; Profile::BANDS] {
     })
 }
 
-/// The noise in every band. Speech has gaps in every band, so the level a band stays under for a sixth of the time is
-/// the noise. How far that is under the mean of the noise is found out with real noise.
+/// Noise profile per band in dB. Speech has gaps in every band, so the quiet share of moments is the noise.
 fn profile(sound: &[Frame], only_noise: bool) -> Profile {
     let share = if only_noise { 0.5 } else { 0.16 };
     let mut dice = 1u32;
@@ -201,7 +193,6 @@ fn profile(sound: &[Frame], only_noise: bool) -> Profile {
     out
 }
 
-/// The frequency of mains hum, found by its overtones, None when there is none.
 fn hum(sound: &[Frame]) -> Option<f32> {
     const N: usize = 1 << 16;
     let bins = N as f32 / SR as f32;
@@ -212,10 +203,9 @@ fn hum(sound: &[Frame]) -> Option<f32> {
     for k in 0..count {
         let at = k * sound.len().saturating_sub(N) / count.max(1);
         look.look(|i| sound.get(at + i).map_or(0.0, |v| (v[0] + v[1]) * 0.5), &mut now);
-        // the mean of the logarithm: what is always there wins over what is loud for a moment
+        // mean of the log: what is always there wins over a loud moment
         sum.iter_mut().zip(&now).for_each(|(s, v)| *s += to_db(*v) / count as f32);
     }
-    // how far a tone stands out of what is around it
     let out = |f: f32| {
         let i = (f * bins).round() as usize;
         let near = |d: std::ops::Range<usize>| d.flat_map(|d| [i - d, i + d]).map(|i| sum[i]);
@@ -227,7 +217,7 @@ fn hum(sound: &[Frame]) -> Option<f32> {
     let all = [50.0, 60.0].into_iter().flat_map(|f| (-50..=50).map(move |d| f + d as f32 * 0.02));
     let best = all.clone().map(score).fold(0.0, f32::max);
     let near = all.max_by(|a, b| score(*a).total_cmp(&score(*b))).filter(|_| best > 24.0)?;
-    // the top of every overtone lies between bins, high ones tell the most
+    // peaks lie between bins: interpolate, higher overtones weigh more
     let (mut total, mut weight) = (0.0, 0.0);
     for k in (1..=14).filter(|k| out(near * *k as f32) > 12.0) {
         let i = (near * k as f32 * bins).round() as usize;
@@ -286,7 +276,7 @@ fn enhance(e: &mut Enhance, sound: &[Frame], only_noise: bool) {
     e.gain = (gain.clamp(-30.0, 40.0) * 10.0).round() / 10.0;
 }
 
-/// The gain in dB each of these clips needs so that all are equally loud, or have equal peaks. They meet in the middle.
+/// Gain in dB per clip so all match the average loudness, or the average peak.
 pub fn even_out(p: &Project, bank: &Bank, ids: &[Id], peaks: bool, stop: &AtomicBool) -> Result<Vec<(Id, f32)>, String> {
     let level = |id: Id, gain: f32| -> Result<f32, String> {
         // as it is heard, with its volume and effects
@@ -315,7 +305,7 @@ pub fn even_out(p: &Project, bank: &Bank, ids: &[Id], peaks: bool, stop: &Atomic
     }
     let target = all.iter().map(|a| a.2).sum::<f32>() / all.len() as f32;
     for (id, gain, now) in &mut all {
-        // a compressor takes some of every step back, how much shows after the first one
+        // a compressor takes some of each step back, so measure how much
         let mut answer = 1.0;
         for _ in 0..8 {
             let (from, was) = (*gain, *now);

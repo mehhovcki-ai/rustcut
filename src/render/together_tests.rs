@@ -14,14 +14,12 @@ fn set(c: &mut Clip, e: Id, key: &str, v: f32) {
     let s = c.effect(e).unwrap().slot(key, 0).unwrap();
     c.anim_mut(s).unwrap().v = v;
 }
-/// the largest and the average difference of two pictures
 fn apart(a: &[u8], b: &[u8]) -> (u8, f32) {
     let all = || a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
     (all().max().unwrap(), all().map(|x| x as f32).sum::<f32>() / a.len() as f32)
 }
 
-/// Two shots and a song with a beat, and on them: masks, a look, a transition, a matte, a controller, things driven by beat, sound
-/// and formulas, an adjustment layer, a background below the main track, trails, a speed curve, a turned around and a frozen clip.
+/// Two shots and a song with a beat, and on them most kinds of clip and effect.
 pub fn film(d: &Path) -> Project {
     let shot = |name: &str, source: &str, more: &str| {
         let f = d.join(name);
@@ -129,25 +127,21 @@ fn everything_at_once() {
         wrong.is_empty()
     };
     let mut good = true;
-    // any order, and a renderer that has seen nothing yet, as in the export
     let mut back = all;
     back.reverse();
     let mut got = frames(&mut Renderer::new(gpu.clone()), &p, &back);
     got.reverse();
     good &= same("backwards in a new renderer", &got, 0);
-    // saved and opened
     let file = d.join("film.rustcut");
     p.save(&file).unwrap();
     let q = Project::load(&file).unwrap();
     good &= q == p;
     good &= same("opened again", &frames(&mut Renderer::new(gpu.clone()), &q, &all), 0);
-    // cuts change nothing one can see
     let ids: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
     let text = p.tracks.iter().flat_map(|t| &t.clips).find(|c| matches!(c.kind, Kind::Text(_))).unwrap().id;
     let (all, want) = ([15, 49, 60, 99], [2, 4, 8, 13].map(|i| want[i].clone()));
     for id in ids {
         let c = p.clip(id).unwrap().clone();
-        // the transition into the second shot takes 10 frames of the first, and what is left of the title cuts nothing any more
         let mut q = p.clone();
         for at in [c.start + c.len / 3, c.end() - 12].into_iter().take(2 - (c.id == text) as usize) {
             let id = q.family(id).find(|c| c.start < at && at < c.end()).unwrap().id;
@@ -181,7 +175,6 @@ fn turning_around_a_place_that_is_driven() {
     let c = p.clip(own).unwrap();
     let (n, leads) = (r.natural(&p, c), r.leads(&p, c));
     for t in [0, 45, 90] {
-        // the frame in the player and the picture itself
         let k = placed(&p, c, t, n, &leads).corners();
         let mid = [(k[0][0] + k[2][0]) / 2.0, (k[0][1] + k[2][1]) / 2.0];
         let px = &frames(&mut r, &p, &[t])[0];
@@ -230,7 +223,6 @@ fn many_mattes_do_not_take_forever() {
             let mut c = Clip::new(id, Kind::Text(TextStyle::default()), start, 30);
             c.matte = p.tracks.get(t + 1).map(|t| Matte { track: t.id, luma: false, invert: false });
             c.trans = Some(Trans::new("to_dissolve", 20));
-            // the second one by the track after the next
             c.matte = c.matte.filter(|_| start == 0).or(p.tracks.get(t + 2).map(|t| Matte { track: t.id, luma: false, invert: false }));
             p.tracks[t].clips.push(c);
         }
@@ -298,7 +290,6 @@ fn a_loop_starts_with_every_kick_in_preview_and_export() {
     let d = dir("kicks");
     let (square, song) = (d.join("square.png"), d.join("song.wav"));
     make(&["-f", "lavfi", "-i", "color=white:s=160x160", "-frames:v", "1"], &square);
-    // kicks at 0.4, 0.95, 1.5 .. and chords three times as loud
     let wave = "aevalsrc='0.25*sin(2*PI*60*mod(t+0.15,0.55))*exp(-18*mod(t+0.15,0.55))*gte(t,0.4)\
                 +0.25*(sin(2*PI*440*t)+sin(2*PI*554*t)+sin(2*PI*659*t))':d=6:s=48000";
     make(&["-f", "lavfi", "-i", wave], &song);
@@ -312,12 +303,10 @@ fn a_loop_starts_with_every_kick_in_preview_and_export() {
     c.add_motion(When::Loop, Motion { listen, strength: 2.0, len: 12, ..Motion::new(MotionKind::Beat, fps) });
     let kicks: Vec<i64> = (0..10).map(|i| ((0.4 + i as f64 * 0.55) * 30.0).floor() as i64).filter(|f| *f < 165).collect();
     let check = |what: &str, light: Vec<f32>| {
-        // a frame on which it is clearly larger than on the one before
         let rest = light[3];
         let begins: Vec<i64> = (1..165).filter(|i| light[*i as usize] > light[*i as usize - 1] * 1.2).collect();
         assert_eq!(begins.len(), kicks.len(), "{what}: {begins:?} instead of {kicks:?}");
         assert!(begins.iter().zip(&kicks).all(|(b, k)| (b - k).abs() <= 1), "{what}: {begins:?} instead of {kicks:?}");
-        // between them it is back at its size
         assert!(kicks.iter().all(|k| (light[*k as usize - 2] / rest - 1.0).abs() < 0.02), "{what} rests before each");
         light
     };
@@ -334,7 +323,6 @@ fn a_loop_starts_with_every_kick_in_preview_and_export() {
     crate::export::tests::go(&p, &out, |_| {}).unwrap();
     let px = crate::export::tests::decode(&out, &["-f", "rawvideo", "-pix_fmt", "gray"]);
     let file = check("export", px.chunks(320 * 180).map(mean).collect());
-    // the same size on the same frame, limited range is what the file has more of black
     let near = shown.iter().zip(&file).filter(|(a, b)| (*a - *b).abs() < 3.0).count();
     assert_eq!(near, 165, "{shown:?} {file:?}");
     drop(r);

@@ -7,8 +7,7 @@ use zeno::{Cap, Command, Join, Mask, PathBuilder, Stroke};
 /// More pixels than this are only seen on a shape far larger than the canvas.
 const MOST: f32 = 16e6;
 
-/// The lines of a drawing that are finished and the picture of them. While it draws itself the next frame starts from here,
-/// or thousands of lines would be painted anew each time.
+/// The finished lines of a drawing and their picture, so the next frame starts from there.
 pub struct Finished {
     lines: Vec<Arc<Ink>>,
     middle: [f32; 2],
@@ -16,13 +15,12 @@ pub struct Finished {
     pub frame: Arc<Frame>,
 }
 
-/// The picture of a shape, already multiplied with its alpha, when a canvas height has `unit` pixels. Its middle is that of
-/// the shape. Also how many pixels a canvas height really got. `kept` is what the last call left there for the next one.
+/// The picture of a shape, alpha included, at `unit` pixels per canvas height, and the unit it really got. `kept` is kept for the next call.
 pub fn draw(now: &ShapeNow, unit: f32, kept: &mut Option<Finished>) -> (Arc<Frame>, f32) {
     let [w, h] = now.size().map(|x| x * unit);
     let k = (MOST / (w * h)).sqrt().min(8000.0 / w.max(h)).min(1.0);
     let unit = unit * k;
-    // an even number, so the middle of the canvas is between two pixels of it, and a border the edge can fade out in
+    // even, so the middle falls between two pixels, and a border is left for the edge to fade out in
     let [w, h] = now.size().map(|x| (x * unit / 2.0).ceil() as usize * 2 + 4);
     let framed = |data| Arc::new(Frame { w: w as u32, h: h as u32, rgba: true, data });
     let (all, middle) = match &now.what {
@@ -59,8 +57,7 @@ pub fn draw(now: &ShapeNow, unit: f32, kept: &mut Option<Finished>) -> (Arc<Fram
     (framed(sheet.data), unit)
 }
 
-/// A small picture of a shape in the middle of nothing, for cards and the timeline, multiplied with its alpha too. On a
-/// card there is room around it and thin things stay thin.
+/// A small picture of a shape on its own, alpha included; `card` leaves room around it and keeps thin things thin.
 pub fn shape_picture(c: &Clip, t: f64, (w, h): (u32, u32), card: bool) -> Frame {
     let mut data = vec![0; (w * h * 4) as usize];
     if let Some(now) = c.shape_at(t, w as f32 / h as f32) {
@@ -204,7 +201,6 @@ fn stroke(sheet: &mut Sheet, s: &Ink, unit: f32, middle: [f32; 2]) {
         s.points.iter().map(|p| [at(p[0], 0), at(p[1], 1), s.width * unit * p[2] / 2.0]).collect()
     };
     let most = points.iter().fold(0f32, |m, p| m.max(p[2]));
-    // the part of the sheet it touches
     let ends = |i: usize| {
         let of = |f: fn(f32, f32) -> f32, from: f32| points.iter().map(|p| p[i]).fold(from, f);
         let low = (of(f32::min, f32::MAX) - most - 2.0).clamp(0.0, size[i] as f32) as usize;

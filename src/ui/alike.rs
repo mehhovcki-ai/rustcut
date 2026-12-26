@@ -39,16 +39,13 @@ pub struct Search {
     picks: Picks,
     past: Vec<Picks>,
     hits: Vec<Hit>,
-    /// what `hits` were found with
     asked: Option<(Picks, (f64, f64))>,
     busy: bool,
     /// at least so alike, None as long as nobody moved the slider
     least: Option<f32>,
     name: String,
     color: [u8; 3],
-    /// what is on the clips as markers already
     done: Option<Vec<f64>>,
-    /// where the sound under the mouse begins
     hover: Option<f64>,
 }
 
@@ -93,12 +90,10 @@ impl Search {
 }
 
 impl Editor {
-    /// the search that is going on
     fn search(&mut self) -> Option<&mut Search> {
         self.music.alike.as_mut().filter(|s| s.open)
     }
 
-    /// is this one of the clips in which sounds are looked for
     pub fn searched(&self, c: &Clip) -> bool {
         self.music.alike.as_ref().is_some_and(|s| s.open && s.is(c))
     }
@@ -146,7 +141,6 @@ impl Editor {
         let ids = songs.iter().map(|c| c.id).collect();
         self.go_see(&ids);
         self.sel = ids;
-        // single hits have to be seen to point at them
         let second = self.scale * self.p.fps.f64() as f32;
         if second < 50.0 {
             let wide = self.ctx.content_rect().width() as f64;
@@ -323,14 +317,12 @@ impl Editor {
 fn unused(p: &Project) -> (String, [u8; 3]) {
     let there = p.found_marks();
     let name = (1..).map(|i| format!("Sound {i}")).find(|n| !there.iter().any(|t| t.0 == *n)).unwrap();
-    // yellow and blue are what markers get by hand
     let all = [1, 2, 4, 5, 0, 3].map(|i| theme::MARKERS[i]);
     let color = all.into_iter().find(|c| !there.iter().any(|t| t.1 == *c)).unwrap_or(all[there.len() % all.len()]);
     (name, color)
 }
 
-/// The mouse is on the wave of a clip in which sounds are looked for, `k` frames after its start, where a frame is `scale`
-/// points wide. Returns what a click would do.
+/// The mouse is on the wave of a clip where sounds are looked for, `k` frames after its start; returns what a click would do.
 pub fn point(ed: &mut Editor, ui: &Ui, area: &Response, c: &Clip, k: f64, scale: f32) -> Option<String> {
     let fps = ed.p.fps;
     let alt = ui.input(|i| i.modifiers.alt);
@@ -401,7 +393,6 @@ pub fn paint(ed: &Editor, paint: &Painter, c: &Clip, rect: Rect, left: f32, scal
     let done = s.done.as_ref() == Some(&found);
     if !done {
         let all = on(&found);
-        // far out they would only be a block of colour
         let close = all.windows(2).filter(|w| w[1] - w[0] < 5.0).count() * 2 > all.len();
         let line = Stroke::new(1.5, color.gamma_multiply(if close { 0.45 } else { 0.9 }));
         for x in all {
@@ -525,7 +516,6 @@ pub fn bar(ed: &mut Editor, ui: &mut Ui) {
         }
         .clicked();
         ui.add_space(8.0);
-        // behind everything else, so nothing moves away from the mouse when there is one more
         let hidden = s.picks.yes.len().saturating_sub(SHOWN);
         for (i, t) in s.picks.yes.iter().enumerate().skip(hidden) {
             let (id, rect) = ui.allocate_space(vec2(84.0, theme::ROW));
@@ -623,12 +613,10 @@ fn markers_from_one_example() {
     use std::time::Instant;
     let d = crate::media::tests::dir("alikeway");
     let f = d.join("song.wav");
-    // a low drum every second from 0.25 on, a high one between two of them
     let drums = "aevalsrc='0.6*sin(2*PI*70*t)*exp(-14*mod(t+0.75,1))+0.3*sin(2*PI*2500*t)*exp(-30*mod(t+0.25,1))':d=20:s=48000";
     crate::media::tests::make(&["-f", "lavfi", "-i", drums], &f);
     let mut p = Project::default();
     p.media.push(Media { id: 50, ..crate::media::probe(&f).unwrap() });
-    // 5 to 15 s of it, backwards: the drums begin at 14.25, 13.25 .. of the file
     let c = Clip { src_in: 5.0, reverse: true, ..Clip::new(60, Kind::Media(50), 30, 300) };
     p.tracks[1].clips.push(c);
     p.next_id = 100;
@@ -646,12 +634,11 @@ fn markers_from_one_example() {
     };
     ed.act(Action::FindAlike);
     assert!(ed.searched(ed.p.clip(60).unwrap()));
-    ed.take(9.3, 0.2, true); // before it is ready
+    ed.take(9.3, 0.2, true);
     wait(&mut ed);
     let found = |ed: &mut Editor| ed.search().unwrap().found();
     let low = found(&mut ed);
     assert!(low.len() == 10 && low.iter().enumerate().all(|(i, t)| (t - 5.25 - i as f64).abs() < 0.01), "{low:?}");
-    // one is taken away, undo brings it back and leaves the project alone
     let s = ed.search().unwrap();
     s.change(|p| p.no.push(low[6]));
     wait(&mut ed);
@@ -659,14 +646,12 @@ fn markers_from_one_example() {
     ed.act(Action::Undo);
     wait(&mut ed);
     assert_eq!((found(&mut ed).len(), ed.p.found_marks().len()), (10, 0));
-    // backwards the last one of the file is the first: 14.25 s are 0.75 s after the start, between two frames
     ed.search().unwrap().name = "Low".into();
     ed.put_markers();
     ed.settle();
     let marks = |ed: &Editor, name: &str| ed.p.mark_frames(Some(name)).into_iter().collect::<Vec<_>>();
     let low = marks(&ed, "Low");
     assert!(low.len() == 10 && low.iter().enumerate().all(|(i, t)| (t - 52 - i as i64 * 30).abs() <= 1), "{low:?}");
-    // the other sound gets another colour, the first one again takes the place of its own
     let (name, color) = unused(&ed.p);
     assert!(name != "Low" && color != ed.p.found_marks()[0].1);
     let s = ed.search().unwrap();
@@ -683,7 +668,6 @@ fn markers_from_one_example() {
     assert_eq!((marks(&ed, "Low").len(), marks(&ed, "High").len()), (10, 0), "one step");
     ed.act(Action::Undo);
     assert_eq!(ed.p.found_marks(), []);
-    // Escape closes it, and what was picked is still there when it is opened again
     ed.act(Action::Deselect);
     assert!(ed.search().is_none());
     ed.act(Action::FindAlike);

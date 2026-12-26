@@ -1,3 +1,4 @@
+//! Shortcut sets of other editors, and how a key is given to an action.
 use crate::ui::{Action, keys};
 use std::collections::BTreeMap;
 

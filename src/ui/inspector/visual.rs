@@ -1,3 +1,4 @@
+//! The inspector of a visualiser: what it shows, what moves it and how it looks.
 use super::Sel;
 use super::row::{self, GAP, Num, Row, group, line, take};
 use crate::model::*;

@@ -3,8 +3,11 @@
 //!
 //! Only the sums are here, no library is needed for them: folds with small kernels, and a few functions between. The weights
 //! come from the file its authors publish. Numbers lie as rows of places, all channels of a place side by side.
+use crate::lock::Mutex;
 use crate::model::unhalf;
-use std::sync::{Arc, Barrier, Mutex};
+use std::any::Any;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::{Arc, Barrier};
 
 /// so many channels are worked out at once, two registers of most processors
 const LANE: usize = 16;
@@ -43,7 +46,9 @@ impl Drop for Map {
 
 /// Threads that stay: a picture has a hundred steps, starting some for each would take longer than the sums.
 struct Crew {
-    job: Arc<(Mutex<Option<Job>>, Barrier, Barrier)>,
+    /// what to do, a line where all begin, one where all have ended, and what went wrong on the way
+    job: Arc<(Mutex<Option<Job>>, Barrier, Barrier, Mutex<Option<Box<dyn Any + Send>>>)>,
+    one: Mutex<()>,
     n: usize,
     /// The processor can multiply eight numbers and add them in one go. Those from before 2013 go a slower way.
     quick: bool,
@@ -53,14 +58,17 @@ struct Job(&'static (dyn Fn() + Sync));
 
 impl Crew {
     fn new(n: usize) -> Crew {
-        let job = Arc::new((Mutex::new(None::<Job>), Barrier::new(n), Barrier::new(n)));
+        let job = Arc::new((Mutex::new(None::<Job>), Barrier::new(n), Barrier::new(n), Mutex::new(None)));
         for _ in 1..n {
             let job = job.clone();
             std::thread::spawn(move || {
                 loop {
                     job.1.wait();
                     let Some(work) = *job.0.lock().unwrap() else { return };
-                    (work.0)();
+                    let wrong = catch_unwind(AssertUnwindSafe(work.0)).err();
+                    if wrong.is_some() {
+                        *job.3.lock().unwrap() = wrong;
+                    }
                     job.2.wait();
                 }
             });
@@ -72,16 +80,22 @@ impl Crew {
         // to see how an old processor does
         #[cfg(test)]
         let quick = quick && std::env::var_os("SLOW").is_none();
-        Crew { job, n, quick }
+        Crew { job, one: Mutex::new(()), n, quick }
     }
-    /// Everybody does `work`, over when all are done.
+    /// Everybody does `work`, over when all are done. A panic of anybody comes out here, once nobody works any more.
     fn all(&self, work: &(dyn Fn() + Sync)) {
-        // SAFETY: nobody touches it after the second barrier, and we wait there
-        let work = unsafe { std::mem::transmute::<&(dyn Fn() + Sync), &'static (dyn Fn() + Sync)>(work) };
-        *self.job.0.lock().unwrap() = Some(Job(work));
+        let _one = self.one.lock().unwrap();
+        // SAFETY: the threads use it only between the two barriers. We do not get out of here, not even by a panic, before
+        // all of them have passed the second one, and until then what `work` borrows is there.
+        let long = unsafe { std::mem::transmute::<&(dyn Fn() + Sync), &'static (dyn Fn() + Sync)>(work) };
+        *self.job.0.lock().unwrap() = Some(Job(long));
         self.job.1.wait();
-        work();
+        let mine = catch_unwind(AssertUnwindSafe(work)).err();
         self.job.2.wait();
+        let theirs = self.job.3.lock().unwrap().take();
+        if let Some(wrong) = mine.or(theirs) {
+            resume_unwind(wrong);
+        }
     }
     /// `work` for every row of `to`, each done by whoever is free.
     fn rows(&self, to: &mut Map, work: impl Fn(usize, &mut [f32]) + Sync) {
@@ -570,4 +584,29 @@ impl Net {
         let of = |i: usize| [a.d[i], my.d[i] - a.d[i] * mx.d[i]];
         (0..w * h).map(|i| of(i * 4 + 3)).collect()
     }
+}
+
+#[test]
+fn a_panic_waits_for_the_others() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let crew = Crew::new(4);
+    for caller in [true, false] {
+        let me = std::thread::current().id();
+        let (begun, ended) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let r = catch_unwind(AssertUnwindSafe(|| {
+            crew.all(&|| {
+                begun.fetch_add(1, SeqCst);
+                if (std::thread::current().id() == me) == caller {
+                    panic!("on purpose");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                ended.fetch_add(1, SeqCst);
+            })
+        }));
+        assert!(r.is_err());
+        assert_eq!((begun.load(SeqCst), ended.load(SeqCst)), (4, if caller { 3 } else { 1 }), "somebody was still at it");
+    }
+    let sum = AtomicUsize::new(0);
+    crew.all(&|| _ = sum.fetch_add(1, SeqCst));
+    assert_eq!(sum.load(SeqCst), 4);
 }

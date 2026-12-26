@@ -1,9 +1,7 @@
 //! What "No background" has to know about clips, and titles that stand behind somebody.
 use super::*;
 
-/// Where people are in a small picture of a file, as a line for each place: how opaque a pixel there is by how bright it is,
-/// 0 to 1. What it grows by and where it begins, as half floats. So the matte of a picture has the edges and the hairs of that
-/// picture, however large it is.
+/// Where people are in a small picture of a file: opacity from 0 to 1 at each place, as half floats.
 pub struct People {
     pub w: u32,
     pub h: u32,
@@ -41,14 +39,12 @@ impl Project {
         self.media_of(c).filter(|m| m.video && !m.is_line() && !c.is_globe())
     }
 
-    /// Have clip `id` stand behind the people of the video below it: that video lies over it once more, as long as the two meet and
-    /// without its background. Once more after the title was moved puts that right. Gives the clips, none when there is no video below.
+    /// Have clip `id` stand behind the people of the video below it, without its background. Gives the new clips, none when there is no video below.
     pub fn put_behind_people(&mut self, id: Id) -> Vec<Id> {
         let Some((n, c)) = self.tracks.iter().enumerate().find_map(|(n, t)| Some((n, t.clips.iter().find(|c| c.id == id)?.clone()))) else {
             return vec![];
         };
         let (from, to) = (c.start, c.end());
-        // The one people see: the closest track below that has a video in this time
         let video = |c: &&Clip| !c.off && c.start < to && c.end() > from && self.film_of(c).is_some();
         let below = self.tracks[..n].iter().rev().filter(|t| t.kind == TrackKind::Video && !t.hide);
         let films: Vec<Clip> =
@@ -82,7 +78,6 @@ impl Project {
                 None => _ = copy.add_effect(EffectKind::find("people").unwrap()),
             }
             let (mut id, start, end) = (copy.id, copy.start, copy.end());
-            // On a track of its own while it is cut, it is longer than the room it goes to. A cut changes nothing one can see
             let mut own = Track::new(TrackKind::Video, String::new());
             own.clips.push(copy);
             self.tracks.push(own);
@@ -112,7 +107,6 @@ mod tests {
         let m = Media { id: 9, path: "a.mp4".into(), dur: 60.0, w: 64, h: 36, fps: 30.0, video: true, ..Default::default() };
         let mut t = Track::new(TrackKind::Video, String::new());
         t.clips.push(Clip { src_in: 5.0, ..Clip::new(1, Kind::Media(9), 0, 100) });
-        // not the picture after the last
         let (from, to) = t.part_shown(0, &m, fps);
         assert!((from - 5.0).abs() < 1e-9 && (to - (5.0 + 99.0 / 30.0)).abs() < 1e-9);
         assert_eq!(t.part_shown(0, &Media { still: true, ..m }, fps), (0.0, 0.0));
@@ -145,7 +139,6 @@ mod tests {
         let (a, b) = (film(0, 100, 5.0), film(100, 200, 20.0));
         let title = p.id();
         p.tracks[video[1]].clips.push(Clip::new(title, Kind::Text(TextStyle::default()), 60, 70));
-        // the track above is taken in this time
         let other = p.id();
         p.tracks[video[2]].clips.push(Clip::new(other, Kind::Text(TextStyle::default()), 100, 10));
         let before = p.clone();
@@ -154,7 +147,6 @@ mod tests {
         let at = |id: Id| p.tracks.iter().position(|t| t.clips.iter().any(|c| c.id == id)).unwrap();
         assert!(new.iter().all(|id| at(*id) == at(new[0])) && at(new[0]) > at(title) && at(new[0]) != at(other));
         let of = |id: Id| p.clip(id).unwrap();
-        // they show what the video shows at the same frame, without its sound
         for (id, film, from, to) in [(new[0], a, 60, 100), (new[1], b, 100, 130)] {
             let (c, film) = (of(id), of(film));
             assert_eq!((c.start, c.end(), c.muted, c.flip_h, c.trans.is_none()), (from, to, true, true, true));
@@ -163,7 +155,6 @@ mod tests {
             assert!(c.group.is_some() && c.group == film.group);
         }
         assert_eq!(p.tracks.iter().flat_map(|t| &t.clips).count(), before.tracks.iter().flat_map(|t| &t.clips).count() + 2);
-        // the title moves, and once more puts it right without a third one
         let set = p.clip(new[0]).unwrap().effects[0].slot("soft", 0).unwrap();
         p.clip_mut(new[0]).unwrap().anim_mut(set).unwrap().v = 0.01;
         p.clip_mut(title).unwrap().start = 20;
@@ -171,7 +162,6 @@ mod tests {
         let c = p.clip(new[0]).unwrap();
         assert_eq!((new.len(), c.start, c.end(), c.get(set, 0.0)), (1, 20, 90, 0.01));
         assert_eq!(p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.hides_background() && c.start < 90).count(), 1);
-        // with nothing below it there is nobody to stand behind
         let mut p = before.clone();
         assert!(p.put_behind_people(a).is_empty() && p == before);
     }

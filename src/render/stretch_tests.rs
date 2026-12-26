@@ -44,15 +44,12 @@ fn a_clip_is_as_wide_and_as_high_as_it_says() {
         f(p.clip_mut(id).unwrap());
         p
     };
-    // 320 x 72 in the middle
     let flat = [160, 144, 480, 216];
     near(shot(&p, 0), flat, "plain");
     near(shot(&with(&|c| c.flip_h = true), 0), flat, "mirrored");
     near(shot(&with(&|c| c.anim(Param::Rotation).v = 90.0), 0), [284, 20, 356, 340], "along its own axes, not those of the canvas");
     near(shot(&with(&|c| c.anim(Param::CropL).v = 0.25), 0), [240, 144, 480, 216], "cropped");
-    // its left edge is at 0 at 100 %, and stays there
     near(shot(&with(&|c| c.anim(Param::AnchorX).v = -1.0), 0), [0, 144, 320, 216], "around the anchor");
-    // a texture of its own first, with an effect and with a mask
     let effect = with(&|c| _ = c.add_effect(EffectKind::find("pixelate").unwrap()));
     near(shot(&effect, 0), flat, "with an effect");
     let masked = with(&|c| {
@@ -64,18 +61,15 @@ fn a_clip_is_as_wide_and_as_high_as_it_says() {
     });
     near(shot(&masked, 0), [240, 162, 400, 198], "a mask of half its picture is half of it");
     near(shot(&with(&|c| c.stand(true)), 0), flat, "in space, seen from the front");
-    // width alone has keys, the height does not move
     let keyed = with(&|c| c.anim(Param::Width).keys = vec![key(0, 1.0), key(8, 2.0)]);
     for (t, half) in [(0, 128), (4, 192), (8, 256)] {
         near(shot(&keyed, t), [320 - half, 144, 320 + half, 216], "keys");
     }
-    // a compound clip is stretched like its video would be
     let mut q = p.clone();
     let outer = q.make_compound(&[id].into()).unwrap().0;
     let c = q.clip_mut(outer).unwrap();
     c.anim(Param::Width).v = 1.5;
     near(shot(&q, 0), [80, 144, 560, 216], "a compound clip");
-    // an adjustment layer works as far as it reaches: white turned to black, and that to white again below the layer
     let negative = Look::ALL.iter().find(|l| l.key == "negative").unwrap().effects();
     let mut q = with(&|c| {
         c.params.clear();
@@ -84,7 +78,6 @@ fn a_clip_is_as_wide_and_as_high_as_it_says() {
     q.place_on_top(Clip { id: 99, len: 10, params: p.clip(id).unwrap().params.clone(), ..Clip::layer(p.fps, &negative) });
     near(shot(&q, 0), flat, "an adjustment layer");
 
-    // what the export writes is what the player shows
     let film = go(&keyed, &d.join("o.mov"), |s| s.format = Format::ProRes).unwrap();
     let px = decode(&film, &["-pix_fmt", "rgba", "-f", "rawvideo"]);
     let frame = SIZE.0 as usize * SIZE.1 as usize * 4;
@@ -95,8 +88,7 @@ fn a_clip_is_as_wide_and_as_high_as_it_says() {
     clear(&d);
 }
 
-/// Who follows a clip that is stretched stays on its spot of it and keeps its own shape, and so does one that goes with a thing
-/// in its picture.
+/// A clip that follows another stays on its spot and keeps its own shape.
 #[test]
 fn who_follows_is_not_stretched_along() {
     let mut r = Renderer::new(Gpu::headless().unwrap());
@@ -110,7 +102,6 @@ fn who_follows_is_not_stretched_along() {
     p.place(TrackKind::Video, Clip::new(film, Kind::Media(50), 0, 100));
     p.place_above(Clip::new(text, Kind::Text(TextStyle::default()), 0, 100));
     let c = p.clip_mut(film).unwrap();
-    // stretched already when it begins, and more later
     (c.anim(Param::X).v, c.anim(Param::Scale).v, c.anim(Param::Rotation).v) = (0.05, 0.6, 20.0);
     c.anim(Param::Height).v = 0.8;
     c.anim(Param::Width).keys = vec![key(20, 1.5), key(80, 3.0)];
@@ -140,7 +131,6 @@ fn who_follows_is_not_stretched_along() {
             }
             let shape = |u: &Uniform| u.ax[2].hypot(u.ax[3]) / u.ax[0].hypot(u.ax[1]);
             assert!((shape(&now) / shape(&was) - 1.0).abs() < 1e-3, "{what}: it is not stretched");
-            // and lets go without a jump
             let mut q = p.clone();
             r.follow(&mut q, text, None, 80);
             near(at(&mut r, &q, text, 80).at(0.5, 0.5), now.at(0.5, 0.5), &format!("{what}: let go"));

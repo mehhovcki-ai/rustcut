@@ -1,3 +1,4 @@
+use crate::lock::Mutex;
 use crate::media::*;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -5,8 +6,8 @@ use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::LazyLock;
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 
 /// What a decoder has to know about a file, and a project does not. ffmpeg can move the clock of a file to 0 by

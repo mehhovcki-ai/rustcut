@@ -15,9 +15,8 @@ pub struct Point {
     pub ease: Ease,
 }
 
-/// How fast the source is played at each of its moments. Because it sits on the source, cutting the clip does not
-/// change it. Between two points the speed changes evenly in the time one watches, not in the source: that looks
-/// natural and has a formula, so nothing has to be added up in small steps.
+/// Speed of the source at each moment. It sits on the source, so cuts do not change it.
+/// Between points the speed changes evenly in watched time: it looks natural and has a formula.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Ramp {
     /// in order, never empty
@@ -85,7 +84,6 @@ impl Point {
 }
 
 impl Ramp {
-    /// ready-made curves
     pub fn ready() -> Vec<(&'static str, Bend)> {
         let smooth = |p: &[(f64, f64)]| p.iter().map(|&(x, v)| (x, v, Ease::InOut)).collect();
         READY.iter().map(|(name, p)| (*name, smooth(p))).collect()
@@ -129,13 +127,11 @@ impl Ramp {
         }
     }
 
-    /// slowest and fastest point
     pub fn range(&self) -> (f64, f64) {
         self.points.iter().fold((f64::MAX, 0.0), |r, p| (r.0.min(p.v), r.1.max(p.v)))
     }
 
-    /// The same with normal speed in between: neither the curve times the speed of the clip nor that speed alone may
-    /// leave what a project file allows.
+    /// Range with normal speed in between: the curve times the clip speed, or that speed alone, must stay in what a project file allows.
     pub(super) fn around(&self) -> (f64, f64) {
         let (low, high) = self.range();
         (low.min(1.0), high.max(1.0))
@@ -185,7 +181,6 @@ impl Ramp {
         (last.at + t * last.v, last.v)
     }
 
-    /// speed at a moment of the source
     pub fn speed(&self, at: f64) -> f64 {
         self.source(self.time(at)).1
     }
@@ -255,8 +250,7 @@ impl Clip {
     pub fn pitch(&self) -> Pitch {
         match () {
             _ if self.speed == 1.0 && !self.bent() => Pitch::Plain,
-            // The clock of another device is off by less than this. Nobody hears 1/20 of a semitone, and there is
-            // nothing to put together.
+            // clocks of other devices are off by less than this, nobody hears it
             _ if self.tape || !self.bent() && (self.speed - 1.0).abs() < 0.003 => Pitch::Along,
             _ => Pitch::Kept,
         }
@@ -311,7 +305,6 @@ impl Clip {
         (self.src_in, if self.freeze { self.src_in } else { self.run(fps.secs(self.len)) })
     }
 
-    /// change the direction
     pub fn turn_around(&mut self) {
         let len = self.len;
         // a marker on the first frame is on the last one then

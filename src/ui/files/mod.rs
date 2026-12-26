@@ -9,13 +9,14 @@ mod watch;
 pub use start::show as start_page;
 pub use title::title;
 
-use crate::model::{Media, Project};
+use crate::model::{Media, Project, away};
 use crate::ui::settings::config_dir;
-use crate::ui::widgets::{big, main, modal, window};
+use crate::ui::widgets::{big, main, modal, seen, window};
 use crate::ui::{Ask, Editor, theme};
 use drafts::{Lost, Work, backup, claim, lost};
 use eframe::egui::{self, Align, Layout, RichText, TextEdit, vec2};
 use saver::Saver;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -23,8 +24,9 @@ use std::time::{Duration, Instant};
 
 /// what waits for the answer to "save this first?"
 #[derive(Clone, PartialEq, Debug)]
-enum Then {
+pub(in crate::ui) enum Then {
     New,
+    Tutorial,
     /// the page with the last projects
     Start,
     Open(PathBuf),
@@ -67,6 +69,10 @@ impl State {
     /// another project is opened
     pub fn forget(&mut self) {
         (self.watch, self.show_missing, self.renaming) = Default::default();
+    }
+    /// a question about a project is open, or about what a crash has left
+    pub fn asks(&self) -> bool {
+        self.naming.is_some() || !self.lost.is_empty()
     }
 }
 
@@ -307,7 +313,7 @@ impl Editor {
     }
 
     /// do `then`, after asking when work would be lost
-    fn leave_for(&mut self, then: Then) {
+    pub(in crate::ui) fn leave_for(&mut self, then: Then) {
         if self.speaking() {
             // its clip comes in a moment, and it belongs to this project
             self.end_recording();
@@ -339,14 +345,16 @@ impl Editor {
     fn go(&mut self, then: Then) {
         let forget = |ed: &Editor| ed.files.saver.iter().for_each(|s| s.forget());
         match then {
-            Then::New | Then::Start => {
-                let page = then == Then::Start;
+            Then::New | Then::Start | Then::Tutorial => {
+                let back = self.path.clone().or(self.tutorial.tour.as_ref().and_then(|t| t.back()));
                 forget(self);
                 self.replace_project(Project::default(), None);
                 self.files.claimed = None;
                 self.leave_start();
-                if page {
-                    self.start_page();
+                match then {
+                    Then::Start => self.start_page(),
+                    Then::Tutorial => self.begin_tutorial(back),
+                    _ => {}
                 }
             }
             Then::Open(path) => {
@@ -361,14 +369,14 @@ impl Editor {
                         forget(self);
                         self.files.claimed = None;
                         self.replace_project(p, None);
-                        self.files.watch.opened = true;
+                        self.look_for_missing();
                         self.say_lost(lost);
                     }
                     Ok((p, _)) => {
                         forget(self);
                         self.files.claimed = lock.or(self.files.claimed.take());
                         self.replace_project(p, Some(path.clone()));
-                        self.files.watch.opened = true;
+                        self.look_for_missing();
                         self.remember(&path);
                     }
                     Err(e) => {
@@ -394,6 +402,31 @@ impl Editor {
         lost.into_iter().for_each(|e| self.complain(tf!("{e}. It is open without a name, so its file stays as it was")));
     }
 
+    fn look_for_missing(&mut self) {
+        self.look_at_files();
+        self.files.show_missing = self.has_missing();
+    }
+
+    /// Files on this computer are opened from now on, in every project.
+    pub fn connect(&mut self, computer: &str) {
+        away::allow(computer);
+        if !self.settings.computers.iter().any(|c| c == computer) {
+            self.settings.computers.push(computer.into());
+            let _ = self.settings.save();
+        }
+        let free = |p: &Project| {
+            p.media.iter().any(|m| away::held(&m.path)).then(|| {
+                let mut p = p.clone();
+                p.hold();
+                p
+            })
+        };
+        self.in_every_step(free);
+        if let Some(p) = free(&self.saved) {
+            self.saved = Arc::new(p);
+        }
+    }
+
     fn remember(&mut self, path: &Path) {
         self.settings.recent.retain(|p| p != path);
         self.settings.recent.insert(0, path.to_path_buf());
@@ -406,7 +439,7 @@ impl Editor {
         let path = l.work.path.clone().filter(|p| l.told.is_empty() && claim(&config_dir().join("autosave"), p).is_some());
         self.replace_project((*l.work.project).clone(), path.clone());
         self.say_lost(l.told);
-        self.files.watch.opened = true;
+        self.look_for_missing();
         self.files.claimed = path.as_ref().and_then(|p| claim(&config_dir().join("autosave"), p));
         self.saved = Arc::new(path.and_then(|p| Project::load(&p).ok()).unwrap_or_default());
         // the old draft may only go once the new one is written
@@ -657,9 +690,31 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
         look_in(ed);
     }
     let mut open = true;
-    let mut find = None;
-    window(ctx, "Some files are missing", "missing files", &mut open, 520.0, None, |ui| {
-        ui.weak(t!("They were moved, renamed or deleted. Their clips stay black until they are found."));
+    let (mut find, mut go) = (None, None);
+    let mut far: BTreeMap<String, usize> = BTreeMap::new();
+    let held = gone.iter().filter(|m| away::held(&m.path));
+    held.filter_map(|m| away::computer(&m.path)).for_each(|c| *far.entry(c).or_default() += 1);
+    let only_far = far.values().sum::<usize>() == gone.len();
+    let title = if only_far { t!("Some files are on another computer") } else { t!("Some files are missing") };
+    window(ctx, title, "missing files", &mut open, 520.0, None, |ui| {
+        if !only_far {
+            ui.weak(t!("They were moved, renamed or deleted. Their clips stay black until they are found."));
+        }
+        for (computer, n) in &far {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(400.0);
+                    let name = seen(computer);
+                    ui.label(if *n == 1 { tf!("One file is on the computer {name}") } else { tf!("{n} files are on the computer {name}") });
+                    ui.weak(t!("Do you know it? rustcut only connects to it when you say so, and remembers that."));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.add(main("Connect")).clicked() {
+                        go = Some(computer.clone());
+                    }
+                });
+            });
+        }
         ui.add_space(6.0);
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for m in &gone {
@@ -668,8 +723,9 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
                     ui.vertical(|ui| {
                         ui.set_width(400.0);
                         ui.label(old.file_name().unwrap_or_default().to_string_lossy());
-                        let folder = old.parent().unwrap_or(old).display().to_string();
-                        ui.add(egui::Label::new(RichText::new(folder).weak()).truncate());
+                        let old = away::shown(old);
+                        let folder = old.parent().unwrap_or(&old).display().to_string();
+                        ui.add(egui::Label::new(RichText::new(seen(&folder)).weak()).truncate());
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(big("Find file")).clicked() {
@@ -697,6 +753,10 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
         ed.ask(Ask::Relink(id));
     }
     ed.files.show_missing &= open;
+    if let Some(computer) = go {
+        ed.connect(&computer);
+        ed.look_for_missing();
+    }
 }
 
 fn look_in(ed: &mut Editor) {

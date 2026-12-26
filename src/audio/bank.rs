@@ -1,9 +1,10 @@
 use crate::audio::*;
+use crate::lock::{Condvar, Mutex, caught};
 use crate::model::*;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// Which sound of a file, and what is done to it before anything plays it. The speed is not: the mixer does that.
@@ -79,10 +80,11 @@ impl Bank {
         let channels = if how.wide || channels == 1 { channels } else { 2 };
         let repairs = repairs.to_vec();
         std::thread::spawn(move || {
-            let r = match &inside {
+            let made = caught(|| match &inside {
                 Some(q) => mixed(&bank, q, &key.0, how, channels, &repairs),
                 None => decode(&key.0, how, channels, &repairs),
-            };
+            });
+            let r = made.unwrap_or_else(|| Err(t!("rustcut hit a bug with this file").into()));
             let mut slots = bank.0.0.lock().unwrap();
             if r.is_ok() && inside.is_some() {
                 // Nobody asks for what it sounded like before, unless something still plays or exports that.

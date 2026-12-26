@@ -1,5 +1,5 @@
 use crate::ui::Action;
-use crate::ui::widgets::icons;
+use crate::ui::widgets::{self, icons};
 use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -128,11 +128,15 @@ pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> 
         !typing || (m.command || m.ctrl) && matches!(a, New | Open | Save | SaveAs | Import | Export | Settings | Search)
     };
     let mut out = vec![];
+    let taken = widgets::escape(ctx);
     ctx.input(|i| {
         // with the stop key held down, the play keys go one frame at a time
         let slow = parse(bound(custom, Stop)).is_some_and(|k| i.key_down(k.logical_key));
         for e in &i.events {
             let Some((m, key)) = typed(e, i.modifiers) else { continue };
+            if taken && (m, key) == (Modifiers::NONE, Key::Escape) {
+                continue;
+            }
             let again = matches!(e, Event::Key { repeat: true, .. });
             let name = write(m, key);
             let hit = Action::ALL.iter().copied().filter(|&a| allowed(a, m) && bound(custom, a) == name);
@@ -158,7 +162,6 @@ mod tests {
         let mut seen = BTreeMap::new();
         for a in Action::ALL {
             let k = a.info().1;
-            // rare commands live in a menu and get a key from those who want one
             if k.is_empty() {
                 continue;
             }

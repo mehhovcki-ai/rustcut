@@ -70,6 +70,8 @@ impl Project {
 
     /// The project in a file, and what had to be left out of it.
     pub fn load_and_tell(path: &Path) -> Result<(Project, Vec<String>), String> {
+        // whoever opened it has gone to this computer already
+        away::computer(path).iter().for_each(|c| away::allow(c));
         let text = std::fs::read_to_string(path).map_err(|e| tf!("could not open {}: {e}", path.display()))?;
         let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > VERSION as u64);
         let mut p: Project = serde_json::from_str(&text).map_err(|e| {
@@ -100,6 +102,8 @@ impl Project {
             p.media.iter().filter(|m| !m.is_line()).any(|m| m.video && ![m.w, m.h].iter().all(|x| (1..=SAVED_PIXELS).contains(x)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         p.media.iter_mut().for_each(|m| m.beats.tidy());
+        p.media.iter_mut().filter(|m| !m.matrix.is_empty()).for_each(|m| m.matrix = matrix(&m.matrix).into());
+        p.hold();
         p.tidy_traces();
         p.media.iter_mut().filter_map(|m| m.credit.as_mut()).for_each(|c| c.tidy());
         p.next_id = p.next_id.max(p.media.iter().map(|m| m.id).max().map_or(0, |top| top.saturating_add(1)));
@@ -223,7 +227,8 @@ impl Project {
     /// /old/film/shots/a.mp4 is looked for as film/shots/a.mp4, shots/a.mp4 and a.mp4.
     pub fn relink(&mut self, dir: &Path) -> usize {
         let mut found = 0;
-        for m in self.media.iter_mut().filter(|m| !m.is_line() && !m.path.exists()) {
+        let gone = away::gone(self.media.iter().filter(|m| !m.is_line()).map(|m| m.path.clone()).collect(), away::PATIENCE);
+        for m in self.media.iter_mut().filter(|m| !m.is_line() && gone.contains(&m.path)) {
             // split by hand, a Windows path has to resolve on any system
             let full = m.path.to_string_lossy().into_owned();
             let parts: Vec<&str> = full.split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".." && !s.contains(':')).collect();

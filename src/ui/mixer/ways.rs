@@ -5,7 +5,6 @@ use crate::ui::widgets::{icons, side_name, slider, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Button, CornerRadius, Rect, Response, RichText, Sense, Slider, Stroke, StrokeKind, Ui, pos2, vec2};
 
-/// a menu that stays open while things in it are changed
 fn popup(r: &Response, width: f32, add: impl FnOnce(&mut Ui)) {
     egui::Popup::menu(r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(width);
@@ -14,7 +13,6 @@ fn popup(r: &Response, width: f32, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// a gain from silent to +12 dB
 fn gain(ui: &mut Ui, now: f32) -> Option<f32> {
     let mut h = fader_place(to_db(now));
     let text = |h: f64| if h <= 0.0 { t!("off").into() } else { tf!("{:+.1} dB", fader_level(h as f32)) };
@@ -128,7 +126,6 @@ fn menu(ed: &mut Editor, ui: &mut Ui, t: usize) {
     }
 }
 
-/// a bus with nothing but the reverb itself in it
 fn shared_reverb(p: &mut Project) -> Id {
     let id = p.add_bus("Reverb");
     let b = p.buses.last_mut().unwrap();
@@ -139,7 +136,6 @@ fn shared_reverb(p: &mut Project) -> Id {
     id
 }
 
-/// at the end of the strips
 pub fn more(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
     let r = crate::ui::widgets::icon_at(ui, rect, ui.scope_id().with("more strips"), icons::PLUS, None, "New group or shared effect");
     popup(&r, 190.0, |ui| {
@@ -159,7 +155,6 @@ pub fn more(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
     r.on_hover_text(t!("New group or shared effect"));
 }
 
-/// how the strip treats moves while playing, and which line is shown under the track
 pub fn automation(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     let mode = ed.record_mode(t);
     let live = ed.mixer.live.iter().any(|l| l.strip == t);
@@ -184,7 +179,6 @@ pub fn automation(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     });
 }
 
-/// choose the line that is drawn under the track
 pub fn lines(ed: &mut Editor, ui: &mut Ui, t: usize) {
     let p = ed.p.clone();
     let Some(tr) = p.strip(t) else { return };
@@ -216,7 +210,6 @@ pub fn lines(ed: &mut Editor, ui: &mut Ui, t: usize) {
     }
 }
 
-/// a tiny room with the dot, opens the large one
 pub fn room_button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     let r = ui.interact(rect, ui.scope_id().with("room"), Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t!("Place in the room")));
@@ -241,7 +234,6 @@ fn room(ed: &mut Editor, ui: &mut Ui, t: usize) {
     paint.rect_filled(rect, CornerRadius::from(theme::ROUND), theme::BACK);
     let inner = rect.shrink2(vec2(22.0, 22.0));
     paint.rect_stroke(inner, theme::ROUND, Stroke::new(1.0, theme::LINE), StrokeKind::Middle);
-    // the speakers around and the head of the listener
     let all: &[(f32, f32, &str)] = match p.speakers {
         Speakers::Seven => {
             &[(-1.0, 0.0, "L"), (1.0, 0.0, "R"), (0.0, 0.0, "M"), (-1.0, 0.5, "SL"), (1.0, 0.5, "SR"), (-1.0, 1.0, "BL"), (1.0, 1.0, "BR")]

@@ -11,12 +11,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
 
 pub(super) struct Job {
-    /// nothing changes this one any more, the editor goes on with a copy
     project: Arc<Project>,
     pub set: Settings,
     /// the file it may replace, as it was when somebody said yes to that
     old: Option<SystemTime>,
-    /// None while it waits or runs
     pub done: Option<Done>,
 }
 
@@ -24,7 +22,6 @@ fn changed(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// of a file, or of all in a folder
 fn size(path: &Path) -> u64 {
     let len = |m: std::io::Result<std::fs::Metadata>| m.map_or(0, |m| m.len());
     std::fs::read_dir(path).map_or_else(|_| len(path.metadata()), |all| all.flatten().map(|e| len(e.metadata())).sum())
@@ -35,7 +32,6 @@ pub(super) fn name(path: &Path) -> String {
 }
 
 impl State {
-    /// the one that runs, or the next one
     fn now(&self) -> usize {
         self.jobs.iter().position(|j| j.done.is_none()).unwrap_or(self.jobs.len())
     }
@@ -56,7 +52,6 @@ impl State {
             r.prog.stop.store(true, Ordering::Relaxed);
         }
     }
-    /// End all of them.
     pub fn stop(&mut self) {
         let last = self.now() + self.run.is_some() as usize;
         self.jobs.truncate(last);
@@ -65,8 +60,7 @@ impl State {
     pub fn close_after(&mut self) {
         self.then_close = true;
     }
-    /// Once all are done, for those who wanted to leave then: true to close rustcut, false when something went wrong and whoever
-    /// comes back has to see it.
+    /// Once all are done, for those who wanted to leave: true to close, false when something went wrong.
     pub fn closes(&mut self) -> Option<bool> {
         let now = !self.running() && std::mem::take(&mut self.then_close);
         now.then(|| self.bad() == 0)
@@ -74,7 +68,6 @@ impl State {
     fn bad(&self) -> usize {
         self.jobs.iter().filter(|j| j.done.as_ref().is_some_and(|d| d.result.is_err())).count()
     }
-    /// what the big button of the main window says
     pub fn title(&self) -> String {
         let Some(part) = self.progress() else { return t!("Export").into() };
         let more = if self.waiting() > 0 { tf!(", {} more", self.waiting()) } else { String::new() };
@@ -149,7 +142,6 @@ pub(super) fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
         st.jobs.remove(i);
     } else {
         let bytes = result.as_ref().ok().map_or(0, |p| size(p));
-        // it stands alone in the window
         let result = result.map_err(|e| e.chars().take(1).flat_map(char::to_uppercase).chain(e.chars().skip(1)).collect::<String>());
         st.jobs[i].done = Some(Done { result, took, bytes, notes, left });
     }
@@ -200,7 +192,6 @@ pub(super) fn below(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     }
 }
 
-/// all of several are done
 pub(super) fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let (bad, all) = (st.bad(), st.jobs.len());
     ui.add_space(8.0);
@@ -231,7 +222,6 @@ fn list(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let (now, running) = (st.now(), st.run.is_some());
     let first = now + running as usize;
     let mut act = None;
-    // what stands above it needs about this much
     let room = (ui.ctx().content_rect().height() - 330.0).max(110.0);
     egui::ScrollArea::vertical().id_salt("exports").max_height(room).show(ui, |ui| {
         for (i, j) in st.jobs.iter().enumerate().filter(|(i, _)| !running || *i != now) {
@@ -331,7 +321,6 @@ mod tests {
     fn set(p: &Project, path: PathBuf) -> Settings {
         Settings { encoder: "libx264".into(), ..Settings::new(p, path, Format::H264) }
     }
-    /// what the window does, until `end`
     fn go_on(ed: &mut Editor, st: &mut State, end: impl Fn(&State) -> bool) {
         let (start, ctx) = (Instant::now(), ed.ctx.clone());
         while !end(st) {
@@ -359,13 +348,11 @@ mod tests {
         }
         assert!(st.waiting() == 3 && st.title().ends_with("%, 3 more"), "{}", st.title());
         ed.edit().tracks[0].clips.clear();
-        // the one that runs stays where it is, whatever is asked
         st.shift(1, -1);
         st.shift(3, 1);
         st.shift(2, -1);
         assert_eq!(st.jobs.iter().map(|j| name(&j.set.path)).collect::<Vec<_>>(), ["wide.mp4", "long.mp4", "tall.mp4", "gone.mp4"]);
         st.jobs.remove(3);
-        // only one at a time
         go_on(&mut ed, &mut st, |st| st.now() == 1);
         assert!(st.running() && !d.join("tall.mp4").exists());
         go_on(&mut ed, &mut st, |st| !st.running());
@@ -388,12 +375,10 @@ mod tests {
         let p = ed.p.clone();
         add(&ed, &mut st, &p, set(&p, d.join("a.mp4")));
         add(&ed, &mut st, &p, set(&p, d.join("nowhere/b.mp4")));
-        // somebody said yes to replacing it, but by the time its turn comes it is another file
         add(&ed, &mut st, &p, Settings { replace: true, ..set(&p, mine.clone()) });
         assert!(st.waits_for(&mine) && st.free(&set(&p, mine.clone())) == Some(d.join("mine 2.mp4")));
         let new = SystemTime::now() + Duration::from_secs(5);
         std::fs::File::options().append(true).open(&mine).unwrap().set_modified(new).unwrap();
-        // the same name twice
         add(&ed, &mut st, &p, set(&p, d.join("a.mp4")));
         st.close_after();
         assert_eq!(st.closes(), None);
@@ -402,7 +387,6 @@ mod tests {
         assert_eq!(results(&st), [some("a.mp4"), None, some("mine 2.mp4"), some("a 2.mp4")]);
         assert_eq!(std::fs::read(&mine).unwrap(), b"precious");
         assert_eq!((st.closes(), st.closes()), (Some(false), None), "it stays open to show what went wrong");
-        // the reason is gone, and it is tried again
         std::fs::create_dir(d.join("nowhere")).unwrap();
         let j = st.jobs.remove(1);
         st.jobs.push(Job { done: None, ..j });
@@ -427,7 +411,6 @@ mod tests {
         st.cancel();
         go_on(&mut ed, &mut st, |st| st.now() == 1);
         assert_eq!(results(&st), [Some("short.mp4".to_string()), None, None], "the next one took its place");
-        // what closing rustcut does
         st.close_after();
         st.stop();
         assert_eq!((st.jobs.len(), st.waiting(), st.running()), (2, 0, true), "it runs until ffmpeg is gone");
@@ -435,7 +418,6 @@ mod tests {
         assert_eq!((results(&st), st.closes()), (vec![Some("short.mp4".to_string())], None));
         assert!(ed.toasts.iter().any(|t| t.0.contains("cancelled")) && CANCELLED == "cancelled");
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no part of the others is left");
-        // and when all is well it closes
         add(&ed, &mut st, &short, set(&short, d.join("one.mp4")));
         st.close_after();
         go_on(&mut ed, &mut st, |st| !st.running());

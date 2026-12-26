@@ -1,6 +1,5 @@
 //! Tells players that a finished mp4 is a 360° video. Our ffmpeg can only copy such notes from another file, so these are ours:
-//! https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md, `st3d` and `sv3d` in the description of the
-//! picture, and for older players the note of version 1 next to it, which is a piece of XML.
+//! https://github.com/google/spatial-media/blob/master/docs/spherical-video-v2-rfc.md: `st3d` and `sv3d` in the picture, and for older players the note of version 1.
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -19,7 +18,6 @@ fn boxed(kind: &[u8; 4], of: &[&[u8]]) -> Vec<u8> {
 
 /// the picture has one eye, and everything around is on it with the poles above and below
 fn around() -> Vec<u8> {
-    // version and flags
     const FULL: &[u8] = &[0; 4];
     let head = boxed(b"svhd", &[FULL, b"rustcut\0"]);
     let pose = boxed(b"prhd", &[FULL, &[0; 12]]);
@@ -96,7 +94,6 @@ pub(super) fn mark(file: &Path) -> Result<(), String> {
             long = u64::from_be_bytes(head[8..].try_into().unwrap());
         }
         if &head[4..8] == b"moov" {
-            // an hour has a few MB of it
             if at + long != end || long > 1 << 30 {
                 return Err(wrong());
             }
@@ -110,7 +107,7 @@ pub(super) fn mark(file: &Path) -> Result<(), String> {
     let new = marked(&moov).ok_or_else(wrong)?;
     f.seek(SeekFrom::Start(at)).map_err(io)?;
     f.write_all(&new).map_err(|e| {
-        // The disk is full. Without its description nobody can open the video, so the old one goes back, it had room
+        // a failed write puts the old moov back, so the file stays playable
         _ = f.seek(SeekFrom::Start(at)).and_then(|_| f.write_all(&moov)).and_then(|_| f.set_len(end));
         io(e)
     })
@@ -123,7 +120,6 @@ mod tests {
     #[test]
     fn the_notes_are_as_the_specification_says() {
         let b = around();
-        // st3d: 8 + 4 + 1, sv3d: 8 + svhd 8 + 4 + 8 + proj 8 + prhd 8 + 4 + 12 + equi 8 + 4 + 16
         let all = boxes(&b, 0, b.len()).unwrap();
         assert_eq!(all, [(0, 13, *b"st3d"), (13, 88, *b"sv3d")]);
         assert_eq!(boxes(&b, 21, b.len()).unwrap(), [(21, 20, *b"svhd"), (41, 60, *b"proj")]);

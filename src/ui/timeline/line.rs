@@ -55,7 +55,6 @@ fn one(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut Ui, strip: usize, rect
     let y = |v: f32| inner.bottom() - of.height(v).clamp(0.0, 1.0) * inner.height();
     let paint = ui.painter().with_clip_rect(l.rect.intersect(rect));
     paint.rect_filled(rect, 0.0, theme::PANEL.gamma_multiply(0.5));
-    // 0 dB, the middle, or the start value
     paint.hline(rect.x_range(), y(of.default[0]), Stroke::new(1.0, theme::RAISED));
 
     let id = egui::Id::unique(("line", strip));
@@ -76,7 +75,6 @@ fn one(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut Ui, strip: usize, rect
         let over = ((to.x - from.x) / l.scale).round() as i64;
         let moved = |v: f32| {
             let h = of.height(v) + up;
-            // the start value is easy to find again
             let one = (h - of.height(of.default[0])).abs() < 0.04 && fine == 1.0;
             if one { of.default[0] } else { of.from_height(h) }
         };
@@ -89,7 +87,6 @@ fn one(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut Ui, strip: usize, rect
                 Held::All => a.keys.iter_mut().for_each(|k| k.v = moved(k.v)),
                 Held::Key(at) => {
                     let Some(i) = a.keys.iter().position(|k| k.t == at) else { return };
-                    // between its neighbours
                     let low = if i > 0 { a.keys[i - 1].t + 1 } else { 0 };
                     let high = a.keys.get(i + 1).map_or(i64::MAX, |k| k.t - 1);
                     a.keys[i].t = (at + over).clamp(low, high.max(low));
@@ -135,7 +132,6 @@ fn one(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut Ui, strip: usize, rect
     for k in keys {
         paint.circle(pos2(l.x(k.t), y(k.v)), 4.0, theme::KEY, Stroke::new(1.0, theme::BACK));
     }
-    // what is being recorded right now
     for live in ed.mixer.live.iter().filter(|x| x.strip == strip && x.lane == lane) {
         paint.line(live.points.iter().map(|(t, v)| pos2(l.x(*t), y(*v))).collect(), Stroke::new(2.0, theme::BAD));
     }
@@ -158,7 +154,6 @@ pub(super) fn heads(ed: &mut Editor, l: &Lanes, ui: &mut Ui, area: Rect) {
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name));
         let color = if r.hovered() { theme::TEXT } else { theme::DIM };
         let paint = ui.painter().with_clip_rect(area);
-        // a long name says the setting, the effect is in the tooltip
         let short = name.rsplit(": ").next().unwrap_or(&name);
         let bus = strip >= p.tracks.len();
         let mid = rect.center().y - if bus { 7.0 } else { 0.0 };

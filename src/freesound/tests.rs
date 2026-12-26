@@ -1,5 +1,4 @@
-//! A small server of our own stands in for Freesound, with an answer as its documentation describes it. Nothing here ever asks
-//! the real one.
+//! A small server of our own stands in for Freesound, answering as its documentation describes.
 use super::*;
 use crate::media::tests::{clear, dir, make};
 use serde_json::json;
@@ -7,8 +6,6 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 
-/// `answer` says for the address in a question which number and bytes come back, `HERE` in them becomes the address of the server.
-/// What was asked is written down.
 pub struct Server {
     pub home: String,
     asked: Arc<Mutex<Vec<String>>>,
@@ -53,7 +50,6 @@ impl Server {
 
 pub const HERE: &str = "http://here";
 
-/// one sound as the documentation describes it
 pub fn sound(home: &str, id: u64, name: &str, licence: &str, secs: f64) -> Value {
     json!({
         "id": id, "name": name, "username": "alice", "license": licence, "duration": secs,
@@ -89,7 +85,6 @@ fn a_search_asks_for_what_is_allowed_and_keeps_the_key_out_of_the_address() {
     assert!(address.contains(&escaped(filter)) && address.contains("&page_size=30&page=3 "), "{address}");
     assert!(!address.contains("Secret123"));
     assert!(said.contains("\r\nAuthorization: Token Secret123\r\n"), "{said}");
-    // more like one of them, with every licence
     shop.search(&Ask { like: Some(77), all_licences: true, ..Default::default() }).unwrap();
     assert!(s.asked()[0].starts_with("GET /apiv2/search/?similar_to=77&filter=&fields="));
 }
@@ -122,7 +117,6 @@ fn strangers_can_not_do_harm_with_an_answer() {
     let odd = bad(&|v| v["name"] = json!(format!("../a\u{202e}\r\nb{}", "x".repeat(900)))).unwrap();
     assert!(odd.credit.name.starts_with("../a bxx") && odd.credit.name.chars().count() == 200);
     assert_eq!(bad(&|v| v["name"] = json!("")).unwrap().credit.name, "Sound 5");
-    // the other file when one address is not theirs, a wave is not needed
     let mp3 = bad(&|v| {
         v["previews"]["preview-hq-ogg"] = json!("https://example.org/a.ogg");
         v["images"] = json!(null);
@@ -152,7 +146,6 @@ fn strangers_can_not_do_harm_with_an_answer() {
 
 #[test]
 fn what_may_not_earn_money_is_only_shown_when_it_is_wanted() {
-    // also when Freesound does not keep to what it was asked for
     let s = Server::new(|_| {
         let all = [ZERO, BY, BY_NC, "http://creativecommons.org/licenses/sampling+/1.0/"];
         (200, answer(all.into_iter().zip(1..).map(|(l, id)| sound(HOME, id, "x", l, 1.0)).collect()))
@@ -181,7 +174,6 @@ fn what_goes_wrong_is_said_in_words_and_without_the_key() {
     }
     let s = Server::new(|_| (401, vec![]));
     assert_eq!(ask(&s.shop("Secret123")), Trouble::Key(WRONG));
-    // without a key, or with something that is none, nothing is sent
     s.asked();
     assert_eq!(ask(&s.shop("")), Trouble::Key(""));
     for k in ["a\"\nurl = \"file:///etc/passwd", "a b", "ключ", &"a".repeat(300)] {
@@ -194,7 +186,6 @@ fn what_goes_wrong_is_said_in_words_and_without_the_key() {
     }
     let s = Server::new(|_| (200, vec![b' '; 5_000_000]));
     assert!(said(ask(&s.shop("k"))).contains("too large"));
-    // nobody there
     let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let e = said(ask(&Freesound { home: format!("http://{gone}"), key: "k".into() }));
     assert!(e.contains("Are you online"), "{e}");
@@ -214,7 +205,6 @@ fn a_sound_is_fetched_once_and_stays_with_the_project() {
     });
     let shop = s.shop("Secret123");
     let found = |id| shop.read(&sound(&s.home, id, "../../Whoosh / fast", BY, 1.5)).unwrap();
-    // two at once, then one to listen to, then for a project
     std::thread::scope(|t| (0..2).for_each(|_| _ = t.spawn(|| shop.listen(&found(7), &cache).unwrap())));
     let m = shop.bring(&found(7), &cache, &one).unwrap();
     let asked = s.asked();
@@ -225,16 +215,13 @@ fn a_sound_is_fetched_once_and_stays_with_the_project() {
         ("../../Whoosh / fast", one.join("freesound-7.ogg"), true, Some(found(7).credit))
     );
     assert!((m.dur - 1.5).abs() < 0.05);
-    // the cache was emptied, the project still has it. Another project gets it from the cache as long as that has it
     let same = shop.bring(&found(7), &cache, &two).unwrap();
     assert_eq!(same.path, two.join("freesound-7.ogg"));
     std::fs::remove_file(cache.join("freesound-7.heard")).unwrap();
     assert_eq!(shop.bring(&found(7), &cache, &one).unwrap(), m);
     assert!(s.asked().is_empty());
-    // a list of other addresses is no sound, and one that is gone leaves nothing behind
     assert!(shop.bring(&found(8), &cache, &one).unwrap_err().contains("not a sound"));
     assert!(shop.listen(&found(9), &cache).unwrap_err().contains("any more"));
-    // an address from a settings file that somebody wrote
     let forged = Found { sound: "https://example.org/x.ogg".into(), ..found(9) };
     s.asked();
     assert!(shop.listen(&forged, &cache).is_err() && s.asked().is_empty());
@@ -246,7 +233,6 @@ fn a_sound_is_fetched_once_and_stays_with_the_project() {
 #[test]
 fn a_picture_of_a_wave_becomes_bars() {
     let d = dir("freesoundwave");
-    // a wedge in any colours on a dark ground
     make(
         &[
             "-f",
@@ -267,10 +253,18 @@ fn a_picture_of_a_wave_becomes_bars() {
     let all: Vec<_> = (1..=3).map(|id| shop.read(&sound(&s.home, id, "x", ZERO, 1.0)).unwrap()).collect();
     assert_eq!(shop.waves(&all), [(1, b.clone()), (3, b)], "one that is missing is no trouble for the others");
     assert!(s.asked().iter().all(|a| !a.contains("Secret123")));
-    // no picture, and one that says it is huge
     assert_eq!((bars(b"GIF89a"), bars(b"")), (None, None));
     let mut huge = std::fs::read(d.join("w.png")).unwrap();
     huge[16..24].copy_from_slice(&[0x7f; 8]);
     assert_eq!(bars(&huge), None);
     clear(&d);
+}
+
+#[test]
+fn a_bug_while_fetching_blocks_nobody() {
+    let r = alone(u64::MAX, || panic!("on purpose"));
+    assert_eq!(r, Err("rustcut hit a bug with this file".into()));
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(alone(u64::MAX, || Ok("here".into()))));
+    assert_eq!(wait.recv_timeout(std::time::Duration::from_secs(10)), Ok(Ok("here".into())));
 }

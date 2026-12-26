@@ -90,12 +90,19 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
         Some(s) if sound => math(s).map(|v| (v / 100.0).max(1e-9).log10() * 20.0),
         _ => math(s),
     });
+    let mut padding = 4.0;
     if mixed {
         d = d.custom_formatter(|_, _| t!("mixed").into());
     } else if n.unit == SIDES {
         d = d.custom_formatter(|v, _| side_name(v)).custom_parser(side);
     } else {
-        d = d.prefix(t!(prefix)).suffix(t!(n.unit));
+        // a button grows to both sides when its text is too long
+        let text = format!("{}{v:.*}{}", t!(prefix), n.decimals, t!(n.unit));
+        let wide = ui.painter().layout_no_wrap(text, theme::BODY, theme::TEXT).size().x;
+        let left = (rect.width() - wide) / 2.0;
+        padding = left.clamp(1.0, padding);
+        let prefix = if left < 1.0 { "" } else { t!(prefix) };
+        d = d.prefix(prefix).suffix(t!(n.unit));
         if sound && v <= n.min {
             d = d.custom_formatter(|_, _| "-inf".into());
         }
@@ -103,7 +110,7 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
     // the number of a field is found by its place, not by how many came before
     let mut area = ui.new_child(UiBuilder::new().max_rect(rect).id_salt((prefix, rect.left() as i32)));
     area.spacing_mut().interact_size.x = 20.0;
-    area.spacing_mut().button_padding.x = 4.0;
+    area.spacing_mut().button_padding.x = padding;
     let r = area.put(rect, d);
     if r.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, x));
@@ -574,5 +581,23 @@ mod tests {
         assert_eq!((a.keys.len(), a.at(0.0)), (1, 0.7));
         unkey(&mut a, 10);
         assert_eq!((a.keys.len(), a.at(3.0)), (0, 0.7));
+    }
+}
+
+#[test]
+fn a_number_stays_in_its_field() {
+    let ctx = egui::Context::default();
+    theme::apply(&ctx);
+    let n = Num { min: 0.0, max: 1000.0, slide: (0.0, 1000.0), log: false, step: 1.0, decimals: 1, unit: "%" };
+    let field = Rect::from_min_size(egui::pos2(100.0, 100.0), vec2(84.0, theme::ROW));
+    for (prefix, shown) in [("X ", "X 100%"), ("A very long name ", "100%")] {
+        let mut out = ctx.run_ui(Default::default(), |ui| _ = number(ui, field, prefix, (100.0, false), &n));
+        out.textures_delta.clear();
+        let texts = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t) } else { None });
+        assert_eq!(texts.map(|t| t.galley.text().to_string()).collect::<String>(), shown);
+        for s in &out.shapes {
+            let r = s.shape.visual_bounding_rect();
+            assert!(!r.is_positive() || field.expand(1.0).contains_rect(r), "{shown}: {r:?}");
+        }
     }
 }

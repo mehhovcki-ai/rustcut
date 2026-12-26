@@ -73,6 +73,7 @@ pub fn run(args: &[String]) -> i32 {
 
 fn render(args: &[&str]) -> Result<(), String> {
     let [project, out, rest @ ..] = args else { return Err(format!("render needs a project and an output file\n\n{HELP}")) };
+    crate::ui::Settings::load(); // it knows which computers may be asked for files
     let mut p = Project::load(Path::new(project))?;
     // it may have been saved with another timeline open
     p.open_line(p.main_line());
@@ -97,7 +98,6 @@ fn render(args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// what the options say
 fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
     let path = PathBuf::from(out);
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -190,7 +190,6 @@ fn options_of_the_command_line() {
     let s = of("a.mov --codec prores --profile 4444 --size 640x360").unwrap();
     assert_eq!((s.format, s.profile.as_str(), s.w, s.h, s.range), (Format::ProRes, "4444", 640, 360, Some((3, 9))));
     assert_eq!(of("a.mov --codec dnxhr").unwrap().format, Format::Dnxhr);
-    // folders have no ending
     let s = of("shots --codec png").unwrap();
     assert!(s.format == Format::Frames && s.folder());
     let s = of("parts --stems groups --codec flac").unwrap();

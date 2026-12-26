@@ -26,7 +26,6 @@ pub enum Source {
     },
     Beat {
         hear: Hear,
-        /// one of so many
         every: u32,
         /// seconds until the push is over
         fall: f32,
@@ -61,7 +60,6 @@ impl Slot {
     /// None for what nothing can move: the time of the clip, colours, curves and paths
     pub fn address(self) -> Option<Address> {
         match self {
-            // a transition moves by itself
             Slot::Clip(Param::Time) | Slot::Effect(TRANS, ..) => None,
             s if s.kind().whole() => None,
             Slot::Clip(p) => Some(Address::Clip(p)),
@@ -252,7 +250,6 @@ impl Project {
     fn moved(&self, c: &Clip, s: Slot, d: &Drive, t: f64, q: &Asked, way: &mut Vec<(Id, Slot)>) -> Result<f32, String> {
         let now = c.start as f64 + t;
         let show = |s: Slot, v: f32| v * s.info().show;
-        // of another clip at the same moment of the project
         let of = |c: &Clip, s: Slot, way: &mut Vec<(Id, Slot)>| show(s, self.asked(c, s, now - c.start as f64, q, way));
         let ears = |hear, tones, smooth| {
             if s.heard() {

@@ -1,6 +1,7 @@
+use crate::lock::{Condvar, Mutex};
 use crate::media::*;
 use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// the last picture that was decoded for a clip
