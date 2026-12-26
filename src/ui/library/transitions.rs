@@ -110,7 +110,7 @@ pub fn add_one(ed: &mut Editor, kind: &TransKind) {
 
 /// The picture of one for a list. The pieces of footage it shows are looked for first.
 pub fn small(ed: &mut Editor, ui: &Ui, kind: &'static TransKind, left: &mut u32) -> Option<TextureHandle> {
-    film(ed, &cuts(&ed.p));
+    film(ed);
     still(ed, ui, kind, left)
 }
 
