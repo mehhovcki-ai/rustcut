@@ -37,6 +37,10 @@ zune-jpeg = "0.5"
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11rb = { version = "0.13", default-features = false, features = ["randr"] }
 
+# comes with nearly everything: signals, for src/crash.rs
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # all of these come with eframe anyway
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

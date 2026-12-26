@@ -209,6 +209,9 @@ msgstr "Рисует: {}"
 msgid "{} processor threads"
 msgstr "Потоков процессора: {}"
 
+msgid "The last crash of rustcut:\n{c}"
+msgstr "Последний сбой rustcut:\n{c}"
+
 msgid "{:.0} GB of memory"
 msgstr "{:.0} ГБ памяти"
 
@@ -11645,6 +11648,15 @@ msgstr "rustcut пока не может открывать видео"
 
 msgid "Closes this window when it works now"
 msgstr "Если всё заработало, это окно закроется"
+
+msgid "rustcut crashed the last time"
+msgstr "В прошлый раз rustcut аварийно завершился"
+
+msgid "Your projects save themselves, so at most the last few seconds are gone."
+msgstr "Проекты сохраняются сами, так что пропасть могли только последние секунды."
+
+msgid "This is what is known about the crash. It has no names, files or folders in it, and helps to find the reason."
+msgstr "Вот что известно о сбое. Здесь нет имён, файлов и папок, а найти причину это поможет."
 
 msgid "Copy the line"
 msgstr "Скопировать строку"

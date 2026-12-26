@@ -1,17 +1,23 @@
 //! When rustcut runs into a bug of its own: say so, go on, and make it easy to report.
 use crate::checkup::tidy;
+use crate::crash::{self, place};
 use crate::lock::Mutex;
 use crate::ui::widgets::{big, main, modal};
-use crate::ui::{Editor, export, theme};
+use crate::ui::{Editor, config_dir, export, theme};
 use eframe::egui::{self, RichText, ScrollArea};
 
 /// what went wrong and was not shown yet, with the place in the code
 static SEEN: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
+/// what the last run died of
+static BEFORE: Mutex<Option<String>> = Mutex::new(None);
 const ISSUES: &str = "https://github.com/rustcut/rustcut/issues/new";
 
 // stays English
 /// From here on every panic is noted, on whatever thread. Without this one in the background ends in silence.
 pub fn watch(ctx: &egui::Context) {
+    *BEFORE.lock().unwrap() = crash::left(&config_dir());
+    #[cfg(target_os = "macos")]
+    crash::learn(); // the graphics have brought more libraries
     let (before, ctx) = (std::panic::take_hook(), ctx.clone());
     std::panic::set_hook(Box::new(move |p| {
         before(p);
@@ -32,13 +38,6 @@ fn note(what: String, place: String) {
 }
 
 // stays English
-/// files of libraries come with folders of the computer that built this, the end says enough
-fn place(file: &str, line: u32) -> String {
-    let parts: Vec<&str> = file.split(['/', '\\']).collect();
-    format!("at {}:{line}", parts[parts.len().saturating_sub(4)..].join("/"))
-}
-
-// stays English
 /// for a report that everybody can read: no names, no folders
 fn report(errors: &[(String, String)], card: &str) -> String {
     let (version, os, arch) = (env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
@@ -55,7 +54,9 @@ fn issue(report: &str) -> String {
             _ => out + &format!("%{b:02X}"),
         })
     };
-    let what: String = report.lines().nth(3).unwrap_or("a problem").chars().take(80).collect();
+    // the first line behind those about the computer
+    let what: String =
+        report.lines().nth(if report.contains("\nthread ") { 1 } else { 3 }).unwrap_or("a problem").chars().take(80).collect();
     // long addresses do not get through everywhere
     let report: String = report.chars().take(1200).collect();
     let body = format!("What I did just before:\n\n\n```\n{report}\n```\n");
@@ -64,15 +65,23 @@ fn issue(report: &str) -> String {
 
 pub fn show(ed: &mut Editor, ctx: &egui::Context) {
     let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if seen.is_empty() {
+    let before = BEFORE.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|_| seen.is_empty());
+    if seen.is_empty() && before.is_none() {
         return;
     }
-    let report = report(&seen, &ed.renderer.gpu.name);
+    let report = before.as_ref().map_or_else(|| report(&seen, &ed.renderer.gpu.name), |b| format!("{b}\n\n{}", ed.renderer.gpu.name));
     let r = modal(ctx, "trouble", 460.0, |ui| {
-        ui.heading(t!("Ooops, we have just encountered a problem!"));
-        ui.add_space(4.0);
-        ui.label(t!("rustcut will try its best to continue working as intended, but some things may not work right."));
-        ui.label(t!("It is best to undo your last change and restart rustcut."));
+        if before.is_some() {
+            ui.heading(t!("rustcut crashed the last time"));
+            ui.add_space(4.0);
+            ui.label(t!("Your projects save themselves, so at most the last few seconds are gone."));
+            ui.label(t!("This is what is known about the crash. It has no names, files or folders in it, and helps to find the reason."));
+        } else {
+            ui.heading(t!("Ooops, we have just encountered a problem!"));
+            ui.add_space(4.0);
+            ui.label(t!("rustcut will try its best to continue working as intended, but some things may not work right."));
+            ui.label(t!("It is best to undo your last change and restart rustcut."));
+        }
         ui.add_space(6.0);
         egui::Frame::new().fill(theme::BACK).inner_margin(8.0).show(ui, |ui| {
             ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
@@ -99,7 +108,10 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         });
     });
     if r.should_close() {
-        SEEN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        match before {
+            Some(_) => *BEFORE.lock().unwrap_or_else(|e| e.into_inner()) = None,
+            None => SEEN.lock().unwrap_or_else(|e| e.into_inner()).clear(),
+        }
     }
 }
 

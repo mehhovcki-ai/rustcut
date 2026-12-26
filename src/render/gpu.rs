@@ -11,6 +11,8 @@ pub struct Gpu {
 impl Gpu {
     /// for the command line and tests, the window brings its own
     pub fn headless() -> Result<Gpu, String> {
+        #[cfg(test)]
+        crate::crash::watch(None);
         // a driver can show up and still refuse, so try the next backend
         let mut why = String::new();
         for backends in Gpu::backends() {
