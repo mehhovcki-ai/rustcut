@@ -55,6 +55,9 @@ impl Project {
             format!("{} is not a rustcut project: {e}", path.display())
         })?;
         p.check().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
+        if p.open == 0 {
+            p.version = 1; // more is only written for older versions, see `save`
+        }
         if let Some(dir) = path.parent() {
             p.relink(dir);
         }
