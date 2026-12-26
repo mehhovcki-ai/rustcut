@@ -96,3 +96,16 @@ fn an_hour_with_one_shout() {
     near(d.cut.up, 0.5, 0.01);
     assert!(from.elapsed().as_secs() < 15);
 }
+
+#[test]
+fn a_bug_while_decoding_is_an_error_and_no_endless_wait() {
+    let mut s = Studio::new("bug");
+    let m = s.media(1.0, |_| 0.1);
+    let nowhere = Repair { area: Area::Box([f64::NAN, 100.0], [f64::NAN, 200.0]), cure: Cure::Remove };
+    s.clip(0, m, 0, 30, 0).repairs = vec![nowhere];
+    let (done, wait) = std::sync::mpsc::channel();
+    let (p, bank) = (s.p.clone(), s.bank.clone());
+    std::thread::spawn(move || done.send(bank.wait_all(&p, &AtomicBool::new(false)).map(|_| ())));
+    let e = wait.recv_timeout(Duration::from_secs(30)).unwrap().unwrap_err();
+    assert!(e.contains("hit a bug"), "{e}");
+}
