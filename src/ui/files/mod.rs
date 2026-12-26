@@ -310,6 +310,11 @@ impl Editor {
             self.restart = false;
             return self.say("The recording has ended and goes on the timeline. Do that again to leave the project");
         }
+        if self.filming() {
+            self.film_act(true);
+            self.restart = false;
+            return self.say("The recording has ended and goes on the timeline. Do that again to leave the project");
+        }
         if self.path.is_some() {
             if self.write_now() { self.go(then) } else { self.ask_name(Some(then), self.files.trouble.clone().unwrap_or_default()) }
         } else if self.unsaved() {

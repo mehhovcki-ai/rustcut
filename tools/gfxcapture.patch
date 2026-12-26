@@ -1,0 +1,55 @@
+For recording the screen on Windows, made for rustcut and under the licence of ffmpeg.
+gfxcapture hands out a picture only when something on the screen has moved. A recording of a page that somebody reads
+would end with the last movement, and nobody would know whether it still goes on. With this the last picture comes
+again after 200 ms without a new one.
+
+diff --git a/libavfilter/vsrc_gfxcapture_winrt.cpp b/libavfilter/vsrc_gfxcapture_winrt.cpp
+index ddc6a7d..5eea29b 100644
+--- a/libavfilter/vsrc_gfxcapture_winrt.cpp
++++ b/libavfilter/vsrc_gfxcapture_winrt.cpp
+@@ -165,6 +165,7 @@ struct GfxCaptureContextCpp {
+ 
+     int64_t first_pts { 0 };
+     int64_t last_pts { 0 };
++    AVFrame *again { nullptr };
+ };
+ 
+ template <typename T>
+@@ -980,6 +981,7 @@ static av_cold void gfxcapture_uninit(AVFilterContext *avctx)
+ 
+     ctx->d3d.reset();
+ 
++    av_frame_free(&ctx->again);
+     av_buffer_unref(&ctx->frames_ref);
+     av_buffer_unref(&ctx->device_ref);
+ 
+@@ -1455,6 +1457,8 @@ static int process_frame_if_exists(AVFilterLink *outlink)
+     if (!ctx->first_pts)
+         ctx->first_pts = frame->pts;
+     frame->pts -= ctx->first_pts;
++    av_frame_free(&ctx->again);
++    ctx->again = av_frame_clone(frame);
+ 
+     return ff_filter_frame(outlink, frame);
+ }
+@@ -1489,10 +1493,17 @@ static int gfxcapture_activate(AVFilterContext *avctx)
+             break;
+         }
+ 
+-        if (!wgctx->frame_arrived_cond.wait_for(frame_lock, std::chrono::seconds(1), [&]() {
++        if (!wgctx->frame_arrived_cond.wait_for(frame_lock, std::chrono::milliseconds(200), [&]() {
+             return wgctx->frame_seq != last_seq || wgctx->window_closed;
+-        }))
+-            break;
++        })) {
++            if (!ctx->again)
++                break;
++            frame_lock.unlock();
++            ctx->again->pts += 2000000;
++            ctx->last_pts += 2000000;
++            AVFrame *same = av_frame_clone(ctx->again);
++            return same ? ff_filter_frame(outlink, same) : AVERROR(ENOMEM);
++        }
+     }
+ 
+     return 0;

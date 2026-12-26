@@ -2308,6 +2308,7 @@ dependencies = [
  "serde_json",
  "unicode-bidi",
  "unicode-script",
+ "x11rb",
  "zeno",
  "zune-jpeg",
 ]

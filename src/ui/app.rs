@@ -226,6 +226,7 @@ impl App {
         music::show(ed, &ctx);
         updating::ask(ed, &ctx);
         prompter::window(ed, &ctx);
+        super::record::screen::badge(ed, &ctx);
         speech::show(ed, &ctx);
         trouble::no_ffmpeg(ed, &ctx);
 
@@ -364,7 +365,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.menu_button(t!("Tools"), |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [Listen, ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom, CopyCredits] {
+                for a in [Listen, ShowCaptions, Record, RecordScreen, ShowPrompter, SyncSound, FillRoom, CopyCredits] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();

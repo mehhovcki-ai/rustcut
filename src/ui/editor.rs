@@ -1041,14 +1041,7 @@ impl Editor {
                         self.say(tf!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
-                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.only_captions() {
-                        // a new project takes the shape of its first video
-                        // Of a 360° one a part is seen, like of any other. Whoever wants all of it chooses that shape
-                        if !m.globe {
-                            (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
-                        }
-                        p.set_fps(Fps::nearest(m.fps));
-                    }
+                    p.take_after(&m);
                     let at_kind = (!m.video) as usize;
                     let id = self.adopt(m);
                     let p = self.edit();

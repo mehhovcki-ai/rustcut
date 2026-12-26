@@ -165,6 +165,8 @@ for job in $(jobs -p); do wait $job || fail=1; done
 
 all() { local flag=$1; shift; for x in "$@"; do printf -- '--enable-%s=%s ' "$flag" "$x"; done; }
 b_ffmpeg() {
+    # why is written in the patch
+    git -C ffmpeg checkout -q . && patch -d ffmpeg -p1 < "$here/gfxcapture.patch" || return 1
     rm -rf ffmpeg-b && mkdir ffmpeg-b && cd ffmpeg-b
     # what a graphics card needs, and how the libraries find each other
     if [ "$mac" ]; then
@@ -182,6 +184,7 @@ b_ffmpeg() {
         system=(--target-os=mingw32 --arch=x86_64 --enable-cross-compile --cross-prefix=$host-
             --ar=llvm-ar --ranlib=llvm-ranlib --nm=llvm-nm --strip=llvm-strip --windres=$host-windres
             --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-amf --enable-libvpl --enable-d3d11va --enable-dxva2 --enable-d3d12va)
+        devices="gdigrab dshow"
         flags="-static -Wl,--gc-sections" libs="-lc++ -lunwind"
     fi
     # HAVE_SYSCTL below: glibc 2.28 still had that, but nobody has its header any more
@@ -199,7 +202,7 @@ b_ffmpeg() {
             afftdn arnndn silencedetect amix apad areverse channelmap pan asplit \
             color format fps null nullsink nullsrc scale setpts settb setparams setsar setdar split select trim transpose rotate hflip vflip crop pad \
             zscale tonemap palettegen paletteuse geq testsrc testsrc2 mandelbrot gradients overlay alphaextract alphamerge lut3d minterpolate \
-            blackdetect freezedetect scdet yadif bwdif deshake thumbnail tile hwdownload hwupload scale_d3d11 premultiply unpremultiply signalstats xstack colormatrix) \
+            blackdetect freezedetect scdet yadif bwdif deshake thumbnail tile hwdownload hwupload scale_d3d11 premultiply unpremultiply signalstats xstack colormatrix gfxcapture) \
         && { ! grep "did not match anything" ffbuild/config.log; } && nameless config.h \
         && { [ -z "$linux" ] || sed -i 's/HAVE_SYSCTL 1/HAVE_SYSCTL 0/' config.h; } \
         && make -j$jobs && make install # a wrong name is only a warning to it

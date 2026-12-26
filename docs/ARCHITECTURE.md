@@ -66,6 +66,8 @@ src/
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow    listen  hits in a part of the spectrum, and where they stand out
     beats    alike  every sound like one that was pointed at    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
+  capture/   recording the screen: the whole recording and its clock (mod), an ffmpeg for each picture (film), which screens there
+             are and a key that is heard everywhere (screens). The panel is ui/record/screen.rs
   export/    format (with the profiles of ProRes and DNxHR), encoders, settings, run, captions (caption files, read and written),
              frames (a folder of pictures), stems (the sound in several files), globe
   speech/    writes down what is said: mixes the timeline for the engine, reads what it answers, goes on without the graphics card
@@ -110,6 +112,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Proxies are only for looking.** The pool shows them while the mouse scrubs, backwards, faster than normal, and where a file is too slow to play. The real picture follows 80 ms after the playhead rests. Exports make their own `Renderer`, whose pool has no proxies, and `get(wait: true)` never returns one.
 - **Files keep their own clock.** ffmpeg gets `-copyts`, and `inside(path)` says which of its times is our 0, for picture and sound. Without that, transport streams and files whose sound starts before the picture come out wrong.
 - **Going around in a loop** happens inside `Player`, sample by sample. `Renderer::round` has a second decoder ready at the other end.
+- **A recording of the screen has one clock,** that of the system. Every file of it begins at the same second (`zero`): pictures get the time they arrive, a sound begins with the silence before it and says at the end how many samples a second its card really had (`Clock` in audio/record.rs). It runs on a thread of its own and never waits for the window, which may be put away.
 - **Graphics cards may fail.** `Stream` goes on with the processor and `hardware::give_up` remembers the codec, `export::run` starts over with the software encoder. Both say so once.
 - **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.

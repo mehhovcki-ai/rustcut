@@ -41,6 +41,10 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | play a few seconds of a clip to try something | `ed.listen_to(id)`, the playhead comes back |
 | the gain of a clip | `clip.set_gain(db)`, what its effects learned moves along |
 | write a sound file | `audio::write_sound(samples, folder, name)` |
+| record a sound that has to fit to pictures | `tape.record_into(path, Some(zero))` with `zero` from `audio::wall()`, the computer's own sound: `listen(COMPUTER, ..)` |
+| free space on a disk | `capture::free_space(dir)`, a size for people: `size_name` |
+| keep the computer awake | `export::Awake`, as long as it is held |
+| end a program when rustcut crashes | `capture::together(&child)` on Windows, elsewhere let it write to a pipe |
 | what would go to the speakers, on a machine without any | `RUSTCUT_HEAR=file` in a debug build: f32, two channels, silence included |
 | captions from anywhere: a file, speech | `p.add_captions(name, cues, frame, like)`, all of them as they are seen: `p.captions(name)`, `ui/captions.rs` has the list |
 | what a text clip says | `clip.words()`, `clip.write(text)` |
@@ -278,6 +282,12 @@ X"
 ```
 
 The window is 1600 x 900, pictures land in `shots/` here. Drags need several small moves with pauses, a jump is not a drag. Read the picture at full size. Put two states below each other with `convert a.png b.png -crop 1600x350+0+550 +repage -append both.png`. There is no window manager and no sound card there, file dialogs do not work. Files are dropped with `python3 tools/drop.py x y file...`.
+
+## Recording the screen
+
+The virtual screen of `shot.sh` can be recorded like any other, `RUSTCUT_TEST_MIC=1` with the microphone "Test signal". There is no sound server, so switch "Computer" off. How far pictures and sound are apart says `cargo test picture_and_sound -- --nocapture`.
+
+Nobody here has a Windows. `the_screen_of_windows` records two seconds on the machines at GitHub and writes lines with SCREEN into the log, and "Check this computer" tries every way for a second. Somebody with a Windows looks at: the picture in the panel while it records, the small red window (it must not be in the video), the key from inside a game, and whether a click in the video is heard when it is seen.
 
 ## Speech
 

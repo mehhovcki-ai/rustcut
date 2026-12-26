@@ -29,12 +29,12 @@ cp target/linux/x86_64-unknown-linux-gnu/dist/rustcut "$ffmpeg-linux"/bin/{ffmpe
 fits_old 'lib(asound\.so\.2|(av|sw)[a-z]*\.so\.[0-9]+)' $l/*
 cp "$ffmpeg/LICENSE.txt" $w/ffmpeg-license.txt
 cp "$ffmpeg-linux/LICENSE.txt" $l/ffmpeg-license.txt
-for d in $w $l; do cp tools/ffmpeg.sh $d/ffmpeg-build.txt; done
+for d in $w $l; do cp tools/ffmpeg.sh $d/ffmpeg-build.txt; cp tools/gfxcapture.patch $d/; done
 cat > $w/ffmpeg-readme.txt <<'T'
 ffmpeg.exe, ffprobe.exe and the .dll files are separate programs that rustcut starts. They are ffmpeg 9.1
-with x264, x265, SVT-AV1, dav1d, libvpx, zimg, LAME, libvpl and zlib, unchanged, under the GPL version 3 in
-ffmpeg-license.txt. ffmpeg-build.txt is the script that made them: it has the address and version of every
-source and all options, and running it makes the same files again.
+with x264, x265, SVT-AV1, dav1d, libvpx, zimg, LAME, libvpl and zlib, under the GPL version 3 in
+ffmpeg-license.txt. The one change to them is gfxcapture.patch. ffmpeg-build.txt is the script that made them: it
+has the address and version of every source and all options, and running it makes the same files again.
 T
 cat > $l/ffmpeg-readme.txt <<'T'
 ffmpeg, ffprobe and the files that begin with libav and libsw are separate programs that rustcut starts. They are

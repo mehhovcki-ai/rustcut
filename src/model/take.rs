@@ -89,3 +89,114 @@ impl Project {
         Some((id, self.find(id)?.0))
     }
 }
+
+/// what a file of a recording of the screen holds
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Role {
+    Screen,
+    Voice,
+    Computer,
+}
+
+impl Role {
+    pub const ALL: [Role; 3] = [Role::Screen, Role::Voice, Role::Computer];
+    /// the name of its files, and of a track that is made for it
+    // stays English
+    pub fn file(self) -> &'static str {
+        match self {
+            Role::Screen => "Screen",
+            Role::Voice => "Voice",
+            Role::Computer => "Computer",
+        }
+    }
+}
+
+impl Project {
+    /// A project without a video takes the shape and the frame rate of its first one.
+    pub fn take_after(&mut self, m: &Media) {
+        let first = m.video && !m.still && !self.media.iter().any(|m| m.video && !m.still && !m.is_line()) && self.only_captions();
+        if !first {
+            return;
+        }
+        // Of a 360° one a part is seen, like of any other. Whoever wants all of it chooses that shape
+        if !m.globe {
+            (self.w, self.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
+        }
+        self.set_fps(Fps::nearest(m.fps));
+    }
+
+    /// Put the files of one recording at frame `at`, each on a track of its own and grouped, so nobody tears them apart. With
+    /// each comes the second at which the recording begins in it. The screen goes on the main track when nothing of that
+    /// comes later, or over everything else. Returns the clips, and where they begin.
+    pub fn add_recording(&mut self, parts: &[(Role, Id, f64)], at: i64, secs: f64) -> (Vec<Id>, i64) {
+        let main = self.of_kind(TrackKind::Video).first().copied().filter(|t| !self.tracks[*t].lock);
+        let screen = parts.iter().any(|p| p.0 == Role::Screen);
+        let last = main.map(|t| self.tracks[t].clips.last().map_or(0, |c| c.end())).filter(|e| screen && *e <= at);
+        // the magnet would move it there anyway, and its sounds would stay behind
+        let at = last.filter(|_| self.magnetic).unwrap_or(at);
+        let len = (secs * self.fps.f64()).round() as i64;
+        let group = Some(self.id()).filter(|_| parts.len() > 1);
+        let mut made = vec![];
+        for &(role, media, src) in parts {
+            let Some((kind, mut c)) = self.clip_from(media, at) else { continue };
+            let there = self.media(media).map_or(0.0, |m| m.dur) - src.max(0.0);
+            (c.src_in, c.len, c.group) = (src.max(0.0), len.min((there * self.fps.f64()).floor() as i64), group);
+            if c.len < 1 {
+                continue;
+            }
+            made.push(c.id);
+            if kind == TrackKind::Video {
+                match main.filter(|_| last.is_some()) {
+                    Some(t) => self.tracks[t].clips.push(c),
+                    None => self.place_on_top(c),
+                }
+                continue;
+            }
+            let fits = |t: &Track| !t.lock && (t.clips.is_empty() || t.name == role.file() && t.free(c.start, c.end()));
+            let t = self.of_kind(kind).into_iter().find(|&t| fits(&self.tracks[t])).unwrap_or_else(|| self.add_track(kind));
+            let t = &mut self.tracks[t];
+            if t.clips.is_empty() && t.name.starts_with("Audio ") {
+                t.name = role.file().into();
+            }
+            t.clips.push(c);
+            t.sort();
+        }
+        (made, at)
+    }
+}
+
+#[test]
+fn a_recording_gets_tracks_of_its_own() {
+    let media = |id, video| Media {
+        id,
+        video,
+        audio: !video,
+        dur: 20.0,
+        fps: 60.0,
+        w: 2560,
+        h: 1440,
+        path: format!("{id}").into(),
+        ..Default::default()
+    };
+    let mut p = Project::default();
+    p.take_after(&media(1, true));
+    assert_eq!((p.w, p.h, p.fps), (2560, 1440, Fps { num: 60, den: 1 }));
+    p.media.extend([media(1, true), media(2, false), media(3, false)]);
+    p.next_id = 10;
+    let parts = [(Role::Screen, 1, 3.5), (Role::Voice, 2, 3.49), (Role::Computer, 3, 15.0)];
+    // the playhead is somewhere behind the end, the magnet takes it to the start
+    let (ids, at) = p.add_recording(&parts, 50, 10.0);
+    let on = |p: &Project, id: Id| (p.tracks[p.find(id).unwrap().0].name.clone(), p.clip(id).unwrap().clone());
+    let all: Vec<_> = ids.iter().map(|id| on(&p, *id)).collect();
+    assert_eq!((at, all.iter().map(|c| c.0.as_str()).collect::<Vec<_>>()), (0, vec!["Video 1", "Voice", "Computer"]));
+    // one that ended before the others is shorter, and none begins elsewhere
+    assert_eq!(all.iter().map(|c| (c.1.start, c.1.len, c.1.src_in)).collect::<Vec<_>>(), [(0, 600, 3.5), (0, 600, 3.49), (0, 300, 15.0)]);
+    assert!(all.iter().all(|c| c.1.group.is_some() && c.1.group == all[0].1.group));
+    // the next one goes behind it, on the same tracks
+    let (ids, at) = p.add_recording(&parts, 600, 10.0);
+    assert_eq!((at, p.tracks.len(), on(&p, ids[1]).0.as_str(), on(&p, ids[1]).1.start), (600, 3, "Voice", 600));
+    // and one in the middle over what is there
+    let (ids, at) = p.add_recording(&parts, 100, 10.0);
+    assert_eq!((at, on(&p, ids[0]).0.as_str(), on(&p, ids[0]).1.start, p.tracks.len()), (100, "Video 2", 100, 6));
+    assert_eq!(p.of_kind(TrackKind::Video).len(), 2);
+}

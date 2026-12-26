@@ -5,6 +5,7 @@
 mod lang;
 
 mod audio;
+mod capture;
 mod checkup;
 mod cli;
 mod export;

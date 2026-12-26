@@ -12,6 +12,7 @@ mod stems;
 #[cfg(test)]
 pub mod tests;
 
+pub use awake::Awake;
 pub use encoders::*;
 pub use errors::*;
 pub use estimate::*;
