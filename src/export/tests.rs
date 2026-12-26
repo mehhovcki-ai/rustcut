@@ -493,7 +493,7 @@ fn sound_and_picture_stay_together_in_ramps() {
 
 #[test]
 fn materials_come_out_exactly() {
-    let d = dir("materials");
+    let d = dir("material-files");
     // graphics cards do not agree on the last step of a mixed colour, white and black have to be right on all
     for (name, want, off) in [("White", [235, 128, 128], 1), ("Black", [16, 128, 128], 1), ("Green screen", [129, 96, 55], 2)] {
         let preset = MATERIAL_PRESETS.iter().find(|p| p.name == name).unwrap();
