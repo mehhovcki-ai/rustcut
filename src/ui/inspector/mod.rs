@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::timeline::colors;
-use crate::ui::widgets::{self, clock, elide, icon_at, icons, tip};
+use crate::ui::widgets::{self, elide, icon_at, icons, length, tip};
 use crate::ui::{Action, Editor, inspector_animation, theme};
 use eframe::egui::{self, Rect, vec2};
 use std::collections::BTreeSet;
@@ -230,7 +230,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     }
     rect.min.x += 6.0;
     let (name, about) = match clips[..] {
-        [c] => (p.called(c).to_string(), format!("{}{kind}, {}", if c.off { "Off. " } else { "" }, clock(p.fps.secs(c.len)))),
+        [c] => (p.called(c).to_string(), format!("{}{kind}, {}", if c.off { "Off. " } else { "" }, length(p.fps.secs(c.len)))),
         _ => (format!("{} clips", clips.len()), "Changes go to all of them".into()),
     };
     let upper = rect.with_max_y(rect.top() + 21.0);

@@ -25,7 +25,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     rate(ed, ui);
     speakers(ed, ui);
     let mut row = Row::new(ui, "Length");
-    row.text(row.all(), &clock(ed.p.fps.secs(ed.p.duration())));
+    row.text(row.all(), &widgets::length(ed.p.fps.secs(ed.p.duration())));
     fold(ui, "More", "Project", |ui| {
         new = size(ui, old).unwrap_or(new);
         ui.add_space(4.0);

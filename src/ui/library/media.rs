@@ -1,5 +1,5 @@
 use crate::model::*;
-use crate::ui::widgets::{self, big, chip, choice, clock, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring, seen};
+use crate::ui::widgets::{self, big, chip, choice, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring, seen};
 use crate::ui::workspace::Panel;
 use crate::ui::{Action, Ask, Editor, Swap, theme};
 use eframe::egui::{self, Align2, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
@@ -270,7 +270,8 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         } else if over {
             right = button(22.0).left() - 6.0;
         } else if !m.still {
-            right = paint.text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, clock(time), small.clone(), theme::DIM).left() - 8.0;
+            right = paint.text(pos2(right, rect.center().y), Align2::RIGHT_CENTER, widgets::length(time), small.clone(), theme::DIM).left()
+                - 8.0;
         }
         if rect.width() > 230.0 {
             right =
@@ -283,7 +284,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         let y = pic.bottom() + 25.0;
         paint.text(pos2(pic.left(), y), Align2::LEFT_CENTER, about, small.clone(), color);
         if !m.still {
-            paint.text(pos2(pic.right(), y), Align2::RIGHT_CENTER, clock(time), small, theme::DIM);
+            paint.text(pos2(pic.right(), y), Align2::RIGHT_CENTER, widgets::length(time), small, theme::DIM);
         }
     }
 
@@ -455,7 +456,7 @@ fn details(ed: &Editor, view: &mut View) {
     let yes = |b: bool| if b { "Yes" } else { "No" }.to_string();
     let mut lines = vec![("Type", kind(m).to_string())];
     if !m.still {
-        lines.push(("Length", clock(m.dur)));
+        lines.push(("Length", widgets::length(m.dur)));
     }
     if m.video {
         if !m.is_line() {
