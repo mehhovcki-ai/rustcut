@@ -12,6 +12,8 @@ struct How {
     normal: vec4f,          // of the plane, on the side of the camera. Then how much it shines
     more: vec4f,            // px of room around the canvas, how many lights and cuts, 1 when only shadows are seen
     lens: vec4f,            // blurred by x + y / distance px, z at most. Then the height of the canvas
+    place: vec4f,           // where the picture with the room around it begins on the canvas. Then how many looks a blur takes, and of how many
+                            // canvas pixels a pixel of it is as wide
     cuts: array<vec4f, 8>,  // a canvas pixel times this is how far inside it is. Then 1 when the other half is drawn later
     lights: array<Lamp, 8>,
 }
@@ -44,7 +46,7 @@ fn cut(c: vec4f, p: vec2f) -> vec4f {
 
 @fragment fn finish_f(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var c = textureLoad(t0, vec2i(pos.xy), 0);
-    let p = pos.xy - e.more.x;
+    let p = pos.xy + e.place.xy;
     let lights = i32(e.more.y);
     if c.a <= 0.0 {
         return vec4f(0.0);
@@ -109,17 +111,31 @@ fn cut(c: vec4f, p: vec2f) -> vec4f {
 // falls between the samples.
 @fragment fn gather_f(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let size = vec2f(textureDimensions(t0));
-    let r = min(abs(e.lens.x + e.lens.y * dot(e.line.xyz, vec3f(pos.xy, 1.0))), e.lens.z);
-    let at = pos.xy + e.more.x;
+    let at = pos.xy * e.place.w + e.more.x;
+    let p = at + e.place.xy;
+    let r = min(abs(e.lens.x + e.lens.y * dot(e.line.xyz, vec3f(p, 1.0))), e.lens.z);
     if r < 0.5 {
-        return cut(textureLoad(t0, vec2i(at), 0), pos.xy);
+        return cut(textureLoad(t0, vec2i(at), 0), p);
     }
     let one = smoothstep(4.0, 8.0, r);
     let two = smoothstep(16.0, 32.0, r);
     var c = vec4f(0.0);
-    for (var i = 0; i < 96; i++) {
+    // nothing anywhere around it: that is most of what lies beside a layer
+    if r < 16.0 {
+        let mid = vec2i(at / 16.0);
+        let last = vec2i(textureDimensions(t2)) - 1;
+        var any = 0.0;
+        for (var i = 0; i < 9; i++) {
+            any += textureLoad(t2, clamp(mid + vec2i(i % 3 - 1, i / 3 - 1), vec2i(0), last), 0).a;
+        }
+        if any == 0.0 {
+            return vec4f(0.0);
+        }
+    }
+    let n = i32(e.place.z);
+    for (var i = 0; i < n; i++) {
         let a = f32(i) * 2.3999632;
-        let uv = (at + vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 96.0) * r) / size;
+        let uv = (at + vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / f32(n)) * r) / size;
         if one < 1.0 {
             c += textureSampleLevel(t0, smp, uv, 0.0) * (1.0 - one);
         }
@@ -130,5 +146,5 @@ fn cut(c: vec4f, p: vec2f) -> vec4f {
             c += textureSampleLevel(t2, smp, uv, 0.0) * two;
         }
     }
-    return cut(c / 96.0, pos.xy);
+    return cut(c / f32(n), p);
 }

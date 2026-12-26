@@ -4,7 +4,8 @@ use crate::ui::inspector::place::bounds;
 use crate::ui::widgets::{CARD_NAME, Card, empty, grid};
 use crate::ui::{Editor, theme};
 use eframe::egui::{Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 const CARD: (u32, u32) = (320, 180);
 /// how long the little films on the cards are
@@ -43,29 +44,63 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
 }
 
-/// for the selected clips, or those at the playhead
-pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
-    let (p, head) = (ed.p.clone(), ed.head());
-    let ids = p.for_space(&ed.selected(), head);
-    if what.name == "Photos in space" && ids.len() < 2 {
-        ed.say("Select two or more pictures or videos first, then they fly past the camera");
-        return;
-    }
-    if ids.is_empty() && (what.name == "Turning" || what.name == "Title in a room") {
-        ed.say("Select the clip it is for first");
-        return;
-    }
+/// How far down a clip reaches at the playhead: 0 is the middle of the canvas, 0.5 its lower edge.
+fn feet(ed: &mut Editor, p: &Project, c: &Clip) -> f32 {
     let canvas = vec2(p.w as f32, p.h as f32);
+    let t = (ed.head() - c.start).clamp(0, c.len - 1) as f64;
+    let b = bounds(c, t, ed.renderer.natural(p, c).into(), canvas);
+    (b.top() + b.height() * ed.renderer.ground(p, c)) / canvas.y - 0.5
+}
+
+/// A text that stands on a floor grows upwards: after `ids` were changed since `was`, their feet are where they have been.
+pub fn keep_standing(ed: &mut Editor, was: &Arc<Project>, ids: &BTreeSet<Id>) {
+    if Arc::ptr_eq(was, &ed.p) {
+        return;
+    }
+    let now = ed.p.clone();
+    for id in ids {
+        let (Some(a), Some(b)) = (was.clip(*id), now.clip(*id)) else { continue };
+        if b.space.is_none() || a.kind == b.kind && a.params == b.params || now.floor_of(b).is_none() {
+            continue;
+        }
+        let by = feet(ed, was, a) - feet(ed, &now, b);
+        if by.abs() > 1e-4
+            && let Some(c) = ed.edit().clip_mut(*id)
+        {
+            let y = c.anim(Param::Y);
+            y.v += by;
+            y.keys.iter_mut().for_each(|k| k.v += by);
+        }
+    }
+}
+
+/// For the selected clips, or those at the playhead. Where there is nothing for it, it brings a title.
+pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
+    let head = ed.head();
+    let mut ids = ed.p.space_for(what, &ed.selected(), head);
+    if what.name == "Photos in space" && ids.len() < 2 {
+        ed.say("Put two or more pictures or videos into the timeline and select them, then they fly past the camera");
+        return;
+    }
+    let title = ids.is_empty() && what.wants_a_thing();
+    if title {
+        let c = Clip::title(&ed.p);
+        let p = ed.edit();
+        let id = p.id();
+        p.place_above(Clip { id, start: head, ..c });
+        ids = [id].into();
+    }
     // the floor is where the lowest of them ends
-    let lows = ids.iter().filter_map(|id| p.clip(*id)).map(|c| {
-        let t = (head - c.start).clamp(0, c.len - 1) as f64;
-        let b = bounds(c, t, ed.renderer.natural(&p, c).into(), canvas);
-        (b.top() + b.height() * ed.renderer.ground(&p, c)) / canvas.y - 0.5
-    });
-    let low = lows.fold(f32::MIN, f32::max);
+    let p = ed.p.clone();
+    let low = ids.iter().filter_map(|id| p.clip(*id)).map(|c| feet(ed, &p, c)).fold(f32::MIN, f32::max);
     let low = if ids.is_empty() { 0.35 } else { low.clamp(-1.0, 1.0) };
     let new = ed.edit().put_in_space(what, &ids, head, low);
     let Some(id) = new else { return };
+    if title {
+        // so one can type over it at once
+        (ed.sel, ed.focus_text) = (ids, true);
+        return;
+    }
     ed.sel = [id].into();
     ed.open_tab = match ed.p.clip(id) {
         Some(c) if c.camera().is_some() => Some("Camera"),
@@ -100,7 +135,7 @@ fn film(what: &'static SpacePreset) -> Project {
     const ONE: [f32; 3] = [0.95, 0.55, 0.25];
     const TWO: [f32; 3] = [0.35, 0.62, 0.85];
     const THREE: [f32; 3] = [0.55, 0.78, 0.45];
-    let mut ids = std::collections::BTreeSet::new();
+    let mut ids = BTreeSet::new();
     let mut low = 0.25;
     match what.name {
         "Photos in space" => {
@@ -109,8 +144,8 @@ fn film(what: &'static SpacePreset) -> Project {
             }
         }
         "Title in a room" => {
-            let style = TextStyle { text: "TITLE".into(), size: 420.0, ..Default::default() };
-            ids.insert(add(Clip::new(0, Kind::Text(style), 0, LEN), [0.0; 3], 0.85));
+            let title = Clip::title(&Project::default());
+            ids.insert(add(title, [0.0; 3], 1.3));
             low = 0.11;
         }
         "Turning" => _ = ids.insert(add(sheet(ONE), [0.0; 3], 0.55)),
@@ -121,10 +156,12 @@ fn film(what: &'static SpacePreset) -> Project {
         }
     }
     p.put_in_space(what, &ids, 0, low);
-    // a light alone falls on nothing one would know it by, and without one a floor is only grey
+    // a light alone falls on nothing one would know it by
     if what.name == "Floor" || what.name.ends_with("ight") || what.name == "Lamp" || what.name == "Sun" {
         let by = |name: &str| SPACE_PRESETS.iter().find(|s| s.name == name).expect("it is in the table");
-        p.put_in_space(by(if what.name == "Floor" { "Lamp" } else { "Floor" }), &ids, 0, low);
+        if what.name != "Floor" {
+            p.put_in_space(by("Floor"), &ids, 0, low);
+        }
         p.put_in_space(by("Around"), &ids, 0, low);
     }
     p

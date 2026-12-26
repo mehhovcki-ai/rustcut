@@ -75,7 +75,7 @@ mod tests {
         let looks = EffectKind::all().map(|k| k.name).chain(TransKind::all().map(|k| k.look.name));
         let visuals = visuals::found("", visuals::GROUP).into_iter().map(|v| v.0);
         let materials = MATERIAL_PRESETS.iter().map(|m| m.name);
-        let all = layouts.chain(looks).chain(visuals).chain(materials).map(|n| (n, 104.0));
+        let all = layouts.chain(looks).chain(visuals).chain(materials).chain(crate::model::SPACE_PRESETS.iter().map(|s| s.name)).map(|n| (n, 104.0));
         let long: Vec<_> = all.chain(SHAPE_PRESETS.iter().map(|s| (s.name, 88.0))).filter(|(n, w)| wide(n) > *w).collect();
         assert!(long.is_empty(), "{long:?}");
         // and next to their sliders

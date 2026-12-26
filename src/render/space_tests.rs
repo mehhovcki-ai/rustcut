@@ -342,6 +342,43 @@ fn focus_is_sharp_where_it_should_be() {
 }
 
 #[test]
+fn what_is_out_of_focus_stays_where_it_is() {
+    let mut s = Stage::new();
+    // 192 x 108 px, off the middle so that no size of a texture fits by chance
+    let id = s.colour(WHITE, 0.3, &[(Param::X, 0.0713), (Param::Y, 0.043)]);
+    let cam = s.stage("camera", &[], &[("blur", 0.0)]);
+    let slot = |s: &Stage, key| s.p.clip(cam).unwrap().effect(STAGE).unwrap().slot(key, 0).unwrap();
+    let edges = |px: &[u8]| {
+        // where it is half as bright, between two pixels
+        let find = |of: &dyn Fn(usize) -> f32, all: std::ops::Range<usize>| {
+            let v: Vec<f32> = all.map(of).collect();
+            let up = (1..v.len()).find(|i| v[*i] >= 127.5).unwrap();
+            let down = (up..v.len()).find(|i| v[*i] < 127.5).unwrap();
+            let at = |i: usize| i as f32 - (v[i] - 127.5) / (v[i] - v[i - 1]);
+            [at(up), at(down)]
+        };
+        let [l, r] = find(&|x| at(px, x, 195)[0] as f32, 0..640);
+        let [t, b] = find(&|y| at(px, 365, y)[0] as f32, 0..360);
+        [l, r, t, b]
+    };
+    let sharp = edges(&s.shot(0));
+    for blur in [0.1, 0.2, 0.3, 0.5, 0.8] {
+        let (a, b) = (slot(&s, "blur"), slot(&s, "focus"));
+        let c = s.p.clip_mut(cam).unwrap();
+        c.anim_mut(a).unwrap().v = blur;
+        c.anim_mut(b).unwrap().v = 8.0;
+        for quick in [false, true] {
+            s.r.quick = quick;
+            let px = s.shot(0);
+            s.save(&px, &format!("blur-{blur}"));
+            let off = edges(&px).iter().zip(sharp).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(off < 1.0, "blur {blur}, quick {quick}: {off} px beside its place, {:?} {sharp:?}", edges(&px));
+        }
+    }
+    s.p.clip_mut(id).unwrap().off = true;
+}
+
+#[test]
 fn everything_that_works_flat_works_in_space() {
     let d = dir("space_all");
     let one = d.join("one.mp4");
@@ -461,7 +498,8 @@ fn following_in_space() {
     corners(&mut s, &q, label, 80).iter().flatten().for_each(|x| assert!(x.is_finite()));
 }
 
-/// Not a test: how long a frame takes. `cargo test cost_of_space -- --ignored --nocapture`
+/// Not a test: how long a frame takes. `cargo test cost_of_space -- --ignored --nocapture`, with `RAW=folder` it keeps the
+/// pictures there and says the next time how far off the new ones are. `QUICK=1` as while playing.
 #[test]
 #[ignore]
 fn cost_of_space() {
@@ -473,6 +511,7 @@ fn cost_of_space() {
         (c.anim(Param::X).v, c.anim(Param::Y).v) = ((i % 5) as f32 * 0.18 - 0.36, (i / 5) as f32 * 0.3 - 0.15);
         s.add(c);
     }
+    s.r.quick = std::env::var_os("QUICK").is_some();
     let time = |what: &str, s: &mut Stage| {
         let gpu = s.gpu.clone();
         let mut run = |n: i64| {
@@ -480,8 +519,20 @@ fn cost_of_space() {
             for f in 0..n {
                 assert!(s.r.draw(&s.p, f * 17 % 100, (1920, 1080), true));
             }
-            s.r.grab(false).read(&gpu).unwrap();
-            from.elapsed().as_secs_f64() * 1000.0 / n as f64
+            let px = s.r.grab(false).read(&gpu).unwrap();
+            let took = from.elapsed();
+            if let Some(d) = std::env::var_os("RAW").filter(|_| n > 1) {
+                let file = Path::new(&d).join(what.replace(' ', "-"));
+                match std::fs::read(&file) {
+                    Ok(old) => {
+                        let off = |by: u8| px.iter().zip(&old).filter(|(a, b)| a.abs_diff(**b) > by).count();
+                        let most = px.iter().zip(&old).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                        println!("  off by {most} at most, more than 1: {}, more than 2: {}, more than 4: {}", off(1), off(2), off(4));
+                    }
+                    Err(_) => std::fs::write(file, px).unwrap(),
+                }
+            }
+            took.as_secs_f64() * 1000.0 / n as f64
         };
         run(1);
         println!("{what}: {:.1} ms", run(6));

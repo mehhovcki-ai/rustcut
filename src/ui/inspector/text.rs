@@ -19,36 +19,42 @@ const RECENT: usize = 4;
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
+    let was = ed.p.clone();
+    all(ed, ui, &sel);
+    crate::ui::library::space::keep_standing(ed, &was, &sel.ids);
+}
+
+fn all(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if sel.clips().all(is_emoji) {
-        sticker(ed, ui, &sel)
+        sticker(ed, ui, sel)
     } else {
-        letters(ed, ui, &sel)
+        letters(ed, ui, sel)
     }
 
     const AROUND: [Param; 4] = [Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR];
-    let (back, _) = look(&sel, |s| s.back);
-    if group(ui, "Around it", back.is_some() || changed(&sel, &AROUND[..3])) {
-        reset(ed, &sel, &AROUND);
-        style(ed, &sel, |s| s.back = None);
+    let (back, _) = look(sel, |s| s.back);
+    if group(ui, "Around it", back.is_some() || changed(sel, &AROUND[..3])) {
+        reset(ed, sel, &AROUND);
+        style(ed, sel, |s| s.back = None);
     }
-    row::show(ed, ui, &sel, "Outline", Param::Outline);
-    if row::now(ed, &sel, Param::Outline).0 > 0.0 || changed(&sel, &[Param::Outline]) {
-        row::show(ed, ui, &sel, "", Param::OutlineR);
+    row::show(ed, ui, sel, "Outline", Param::Outline);
+    if row::now(ed, sel, Param::Outline).0 > 0.0 || changed(sel, &[Param::Outline]) {
+        row::show(ed, ui, sel, "", Param::OutlineR);
     }
-    row::show(ed, ui, &sel, "Shadow", Param::Shadow);
+    row::show(ed, ui, sel, "Shadow", Param::Shadow);
     let mut row = Row::new(ui, "Box");
     let on = back.is_some();
     let switch = row.wide().with_max_x(row.control.left() + 72.0);
     if toggle(&row.ui, switch, icons::TEXT_T, if on { "On" } else { "Off" }, on).on_hover_text("A box behind the words").clicked() {
-        style(ed, &sel, |s| s.back = if on { None } else { Some([0, 0, 0, 160]) });
+        style(ed, sel, |s| s.back = if on { None } else { Some([0, 0, 0, 160]) });
     }
     if on {
         let dot = Rect::from_min_size(switch.right_top() + vec2(GAP, 0.0), vec2(24.0, theme::ROW));
-        if let Some(c) = row.color(dot, row::colour(ed, &sel, Param::BackR).0) {
-            row::set_colour(ed, &sel, Param::BackR, c);
+        if let Some(c) = row.color(dot, row::colour(ed, sel, Param::BackR).0) {
+            row::set_colour(ed, sel, Param::BackR, c);
         }
         let (rect, all) = (row.keys, row.name.rect.union(row.keys));
-        row::keys(ed, ui, rect, all, &sel, &[Param::BackR]);
+        row::keys(ed, ui, rect, all, sel, &[Param::BackR]);
     }
 }
 

@@ -51,6 +51,8 @@ struct View {
     drag: Option<Drag>,
     /// where the snap line goes
     snap: Option<i64>,
+    /// what was selected one frame ago
+    sel: BTreeSet<Id>,
     /// clip under the mouse
     hover: Option<Id>,
     /// clip that gets the effect that is held over it
@@ -351,6 +353,15 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
     let rows = lanes.rows(&ed.p);
     let above = rows.first().map_or(0.0, |r| r.top - SPACE - rect.top());
     let below = line::end(&ed.p, &lanes) + SPACE - rect.bottom();
+    if v.sel != ed.sel {
+        v.sel = ed.sel.clone();
+        // something new, or chosen in the player: its track comes into view. What is clicked here must not run away
+        let chosen = |r: &&Row| ed.p.tracks[r.t].clips.iter().any(|c| ed.sel.contains(&c.id));
+        let seen = ui.rect_contains_pointer(all);
+        for r in rows.iter().rev().filter(chosen).filter(|_| !seen) {
+            v.y = v.y.max(r.bottom + 4.0 - rect.bottom()).min(r.top - 4.0 - rect.top());
+        }
+    }
     v.y = v.y.clamp(above.min(0.0), below.max(0.0));
 }
 
