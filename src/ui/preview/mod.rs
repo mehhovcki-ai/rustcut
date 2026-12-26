@@ -128,6 +128,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     picture(&painter, tex, view.canvas);
     handles::overlays(ed.overlay, view.canvas, &painter);
     pipette::first_guess(ed);
+    draw::dropped(ed, &r, view, &painter);
     if picking {
         pipette::paint(ed, &r, view, &painter);
         return;

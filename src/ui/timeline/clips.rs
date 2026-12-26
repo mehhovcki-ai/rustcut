@@ -164,6 +164,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let icon = match (&c.kind, kind) {
                 _ if gone => icons::PROHIBIT,
                 _ if c.off => icons::EYE_SLASH,
+                (Kind::Text(s), _) if s.font == EMOJI => icons::SMILEY,
                 (Kind::Text(_), _) => icons::TEXT_T,
                 (Kind::Controller, _) => icons::ARROWS_OUT_CARDINAL,
                 (Kind::Material(_), _) => icons::SWATCHES,

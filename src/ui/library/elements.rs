@@ -1,14 +1,15 @@
 //! Things that need no file, under one tab: they are all put on the video the same way.
-use super::{materials, shapes};
+use super::{emoji, materials, shapes};
 use crate::ui::widgets::choice;
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Sense, Ui, vec2};
 
 type Show = fn(&mut Editor, &mut Ui);
 
-const PARTS: [(&str, &str, Show); 3] = [
+const PARTS: [(&str, &str, Show); 4] = [
     ("Shapes", "Arrows, boxes, circles, and a pen for any other form", shapes::show),
     ("Draw", "Draw on the video by hand", shapes::draw),
+    ("Emoji", "All emoji, as large as you like", emoji::show),
     ("Backgrounds", "Colours, patterns, light, countdowns", materials::show),
 ];
 

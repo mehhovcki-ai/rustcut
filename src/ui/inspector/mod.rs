@@ -21,7 +21,7 @@ mod shape;
 mod sound;
 mod speed;
 mod strip;
-mod text;
+pub mod text;
 mod transition;
 mod visual;
 
@@ -69,8 +69,8 @@ type Tab = (&'static str, fn(&mut Editor, &mut egui::Ui, &Sel));
 /// one line per tab, always in this order
 fn tabs(sel: &Sel) -> Vec<Tab> {
     let mut tabs: Vec<Tab> = vec![];
-    if sel.only(text::fits).is_some() {
-        tabs.push(("Text", text::show));
+    if let Some(texts) = sel.only(text::fits) {
+        tabs.push((if texts.clips().all(text::is_emoji) { "Emoji" } else { "Text" }, text::show));
     }
     if sel.only(visual::fits).is_some() {
         tabs.push(("Visualiser", visual::show));
@@ -183,6 +183,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let media = p.media_of(first);
     let strip = ed.strip(first).filter(|_| media.is_none_or(|m| m.video));
     let (fill, sign, kind) = match (&first.kind, media) {
+        (Kind::Text(_), _) if text::is_emoji(first) => (theme::TEXT_CLIP, icons::SMILEY, "Emoji"),
         (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, "Text"),
         (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, "Works on everything below"),
         (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),

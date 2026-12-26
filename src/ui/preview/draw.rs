@@ -4,7 +4,7 @@ use super::mask::say;
 use crate::model::*;
 use crate::render::placed;
 use crate::ui::{Editor, theme};
-use eframe::egui::{CursorIcon, Event, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui};
+use eframe::egui::{CursorIcon, Event, Painter, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Ui, vec2};
 
 #[derive(Clone, Copy)]
 pub enum Tool {
@@ -269,4 +269,20 @@ pub fn paint(ed: &mut Editor, r: &Response, v: View, area: Rect, painter: &Paint
             painter.circle_stroke(p, size.max(1.5), line);
         }
     }
+}
+
+/// Something from the library is let go over the picture: it comes to where the mouse is.
+pub fn dropped(ed: &mut Editor, r: &Response, v: View, painter: &Painter) {
+    let fits = |c: &(TrackKind, Clip)| c.0 == TrackKind::Video && matches!(c.1.kind, Kind::Shape(_) | Kind::Text(_));
+    let Some(c) = r.dnd_hover_payload::<(TrackKind, Clip)>().filter(|c| fits(c)) else { return };
+    painter.rect_stroke(v.canvas, 0.0, Stroke::new(2.0, theme::TEXT), StrokeKind::Inside);
+    if r.dnd_release_payload::<(TrackKind, Clip)>().is_none() {
+        return;
+    }
+    let Some(at) = r.ctx.pointer_latest_pos() else { return };
+    let mut c = c.1.clone();
+    let p = v.find(at) / vec2(ed.p.w as f32, ed.p.h as f32);
+    c.anim(Param::X).v = p.x.clamp(0.0, 1.0) - 0.5;
+    c.anim(Param::Y).v = p.y.clamp(0.0, 1.0) - 0.5;
+    crate::ui::library::shapes::put(ed, c);
 }
