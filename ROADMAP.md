@@ -271,7 +271,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.6: colour
 
 **Correct**
-- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint
+- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint. *So far: all but whites and blacks, as an effect with keyframes.*
 - [ ] White balance picker, automatic balance and matching one clip to another
 - [ ] Wheels for lift, gamma, gain and offset, plus log wheels
 - [ ] RGB curves, and hue, saturation and brightness curves against each other
@@ -281,8 +281,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Skin tone tools
 - [ ] Grading steps you can stack, switch off, mix and reorder
 - [ ] LUTs: import, preview, strength and export
-- [ ] Film looks with grain, halation and bloom
-- [ ] Saved looks, still gallery and split screen comparison
+- [ ] Film looks with grain, halation and bloom. *So far: 28 ready-made looks on your own footage, with grain and glow, no halation.*
+- [ ] Saved looks, still gallery and split screen comparison. *So far: saved looks.*
 - [ ] Grade a clip, a group, a track or the whole timeline
 
 **Measure and manage**

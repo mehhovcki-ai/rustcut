@@ -97,6 +97,10 @@ fn steps_of(uv: vec2f) -> vec4f {
 
 The test `effects` checks every entry: does something, the same twice, alike at 360 and 1080 lines, halves at half the mix, gone at 0.
 
+## A new look
+
+One entry in `model/looks.rs`: effects that exist, with the values that differ from their defaults. Mix is not among them, it is the strength of the look. `tools/remote.sh "SHEET='dark.mp4 bright.mp4' ONLY=noir cargo test sheet_of_looks -- --ignored"` draws it. Look at faces, skies, a dark shot and a bright one, and leave it out when it is hard to tell from another.
+
 ## A new sound effect
 
 1. Its settings as a table with `settings!` in model/sound_effect.rs, a variant in `Fx`, a line in `every!` with name and hint, a place in `GROUPS`, a few `presets`. New settings of an effect that exists go to the end of its table.

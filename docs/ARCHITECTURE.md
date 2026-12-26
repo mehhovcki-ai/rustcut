@@ -8,6 +8,7 @@ src/
     project  track  clip  media  marker  transition  text_style
     keyframe (Key, Anim)   ease (curves)   param (every number that can be keyframed)
     effect   what an effect is, effects/ the table of all of them    blend   blend modes
+    looks    ready-made looks: effects with values, a table like the one of the effects
     slot     the address of any value that can have keyframes
     animation  ready-made in, out and loop animations: a Pose for every frame
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time

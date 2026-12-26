@@ -56,6 +56,7 @@ pub use effect::*;
 pub use file::*;
 pub use gesture::*;
 pub use keyframe::*;
+pub use looks::*;
 pub use marker::*;
 pub use mask::*;
 pub use media::*;
