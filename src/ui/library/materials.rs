@@ -63,7 +63,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, if what.top { "Add on top at the playhead" } else { "Add at the playhead, behind what is there" }) {
+        if card.plus(
+            ui,
+            ed.settings.one_click,
+            if what.top { "Add on top at the playhead" } else { "Add at the playhead, behind what is there" },
+        ) {
             add = Some(what);
         }
         // the timeline gives it an id and a place
@@ -85,7 +89,7 @@ fn adjustment(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
         icons::paint(paint, r.center(), icons::CIRCLE_HALF, 28.0, theme::TEXT, false);
     };
     draw(ui.painter(), card.pic);
-    if card.plus(ui, "Add over everything, its effects work on all that is below") {
+    if card.plus(ui, ed.settings.one_click, "Add over everything, its effects work on all that is below") {
         ed.act(Action::AddAdjustment);
     }
     let clip = Clip::new(0, Kind::Adjust, 0, (ed.p.fps.f64() * 5.0).round() as i64);

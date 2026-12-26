@@ -2,14 +2,15 @@
 use crate::model::*;
 use crate::render::shape_picture;
 use crate::ui::preview::draw::{Brush, Tool};
-use crate::ui::widgets::{CARD_NAME, Card, choice, empty, grid, icons, ring, toggle};
+use crate::ui::widgets::{CARD_NAME, Card, chip, choice, empty, grid, icons, ring, toggle};
 use crate::ui::{Editor, inspector::row, theme};
 use eframe::egui::{Color32, ColorImage, Painter, Rect, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, Ui, pos2, vec2};
 use std::collections::HashMap;
 
 const CARD: (u32, u32) = (320, 180);
 
-/// a click takes a shape into the hand, then it is drawn in the player
+/// A click adds a shape, the pencil takes it into the hand, then it is drawn in the player. Where a click only selects, it does
+/// that too.
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let mut word: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
@@ -34,9 +35,16 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         };
         draw(ui.painter(), card.pic);
         let on = matches!(ed.draw.tool, Some(Tool::Shape(s)) if s.name == what.name);
-        if card.plus(ui, "Add in the middle at the playhead") {
+        let one = ed.settings.one_click;
+        let added = card.plus(ui, one, "Add in the middle at the playhead");
+        let corner = Rect::from_min_size(card.pic.max - vec2(52.0, 26.0), vec2(22.0, 22.0));
+        let pencil = card.over
+            && chip(ui, ui.painter(), corner, card.r.id.with("draw"), icons::PENCIL_SIMPLE)
+                .on_hover_text("Draw it in the player, where and as large as you want it")
+                .clicked();
+        if added {
             add = Some(what);
-        } else if card.r.clicked() {
+        } else if pencil || !one && card.r.clicked() {
             ed.draw.tool = (!on).then_some(Tool::Shape(what));
         }
         if on {

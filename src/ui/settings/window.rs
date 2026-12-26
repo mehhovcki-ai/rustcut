@@ -179,6 +179,15 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     row(
         ui,
         words,
+        "One click adds from the library",
+        "Effects, texts, shapes, transitions and all other cards. Off: a click only selects one, a double click or its + adds it",
+        |ui| {
+            ui.checkbox(&mut s.one_click, "");
+        },
+    );
+    row(
+        ui,
+        words,
         "Remove tracks that become empty",
         "When their last clip is moved away or deleted. Tracks you add yourself stay",
         |ui| {

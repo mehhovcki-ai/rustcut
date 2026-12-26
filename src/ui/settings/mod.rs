@@ -59,6 +59,8 @@ pub struct Settings {
     pub scrub_sound: bool,
     pub cache_gb: u64,
     pub undo_steps: usize,
+    /// a click on a card of the library adds it, otherwise it only selects and a double click adds
+    pub one_click: bool,
     /// a track goes when its last clip does
     pub drop_empty_tracks: bool,
     /// seconds of a new transition
@@ -105,6 +107,7 @@ impl Default for Settings {
             scrub_sound: true,
             cache_gb: 20,
             undo_steps: 200,
+            one_click: true,
             drop_empty_tracks: true,
             transition: 0.5,
             ui_scale: 1.0,

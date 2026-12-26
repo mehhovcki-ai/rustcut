@@ -82,7 +82,7 @@ fn cards(ed: &mut Editor, ui: &mut Ui, all: &[What], new: bool) -> Option<What> 
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, if new { "Add at the playhead" } else { what.hint() }) || !new && card.r.clicked() {
+        if card.plus(ui, ed.settings.one_click, if new { "Add at the playhead" } else { what.hint() }) {
             add = Some(what);
         }
         if let What::Solid(s) = what {

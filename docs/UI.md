@@ -42,8 +42,8 @@ Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere
 ```
 
 - **Words** will be translated, and other languages need more room: a third more letters is normal. A name under a card has to fit without dots, a test looks at that.
-- **Drawn in the player:** a click on a shape takes it into the hand, the next drag in the player draws it. What to do stands at the lower edge of the player, Escape stops. Arrows are pulled at their ends and bent in the middle, a double click on a path shows its points.
-- **Left: things you can add.** Tabs with an icon and a word, in a narrow panel only the words, in two rows. Every item is added the same two ways: drag it to the timeline, or press the + that appears when the mouse is on it. Moving the mouse over an item previews it.
+- **Drawn in the player:** the pencil on a shape takes it into the hand, the next drag in the player draws it. What to do stands at the lower edge of the player, Escape stops. Arrows are pulled at their ends and bent in the middle, a double click on a path shows its points.
+- **Left: things you can add.** Tabs with an icon and a word, in a narrow panel only the words, in two rows. Every card is added the same way: drag it to the timeline, or click it (`Card::plus`, `adds` for one without a +). Who switches off "One click adds from the library" in the settings selects with a click and adds with a double click or the +. Files in Media are always selected by a click. Moving the mouse over an item previews it.
 - **Right: the selected clip.** Tabs, not one long list. The first tab shows the few values used daily, the rest sits folded under "More". With nothing selected: project size, frame rate, length.
 - **Player:** time on the left, play in the middle, shape of the video and fullscreen on the right. Nothing else unless asked for.
 - **Timeline:** the main track is taller and in the middle, picture and text above it, sound below it.

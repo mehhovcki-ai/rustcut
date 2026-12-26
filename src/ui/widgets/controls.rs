@@ -71,6 +71,7 @@ pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Respons
             true,
             match what {
                 icons::X => "Remove",
+                icons::PENCIL_SIMPLE => "Draw",
                 _ if icon => "Add",
                 _ => what,
             },
