@@ -1,9 +1,9 @@
 //! Things in space: ready scenes, a camera and its ways to move, lights, a floor.
 use crate::model::*;
 use crate::ui::inspector::place::bounds;
-use crate::ui::widgets::{CARD_NAME, Card, empty, grid};
+use crate::ui::widgets::{CARD_NAME, Card, choice, empty, grid};
 use crate::ui::{Editor, theme};
-use eframe::egui::{Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};
+use eframe::egui::{Color32, ColorImage, Painter, Rect, Sense, TextEdit, TextureHandle, Ui, pos2, vec2};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -15,9 +15,24 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let mut word: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let wide = ui.available_width() - 4.0;
-    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search camera, light, floor, title"));
+    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search camera, light, gold, neon"));
     ui.add_space(4.0);
-    let all: Vec<&'static SpacePreset> = SPACE_PRESETS.iter().filter(|p| p.found(&word)).collect();
+    // whoever looks for a word finds it in both parts
+    let part = id.with("part");
+    let mut thick: bool = ui.data(|d| d.get_temp(part)).unwrap_or(false);
+    if word.trim().is_empty() {
+        let row = ui.allocate_exact_size(vec2(wide, theme::ROW), Sense::hover()).0;
+        let parts = [("Scenes", "A room, cameras, lights, a floor", !thick), ("Thick", "Titles, logos and photos made of gold, glass, neon", thick)];
+        if let Some(i) = choice(ui, row, &parts) {
+            thick = i == 1;
+            ui.data_mut(|d| d.insert_temp(part, thick));
+        }
+        ui.add_space(4.0);
+    }
+    let find = !word.trim().is_empty();
+    let scenes = SPACE_PRESETS.iter().filter(|p| if find { p.found(&word) } else { !thick }).map(What::Scene);
+    let solids = SOLID_PRESETS.iter().filter(|p| if find { p.found(&word) } else { thick }).map(What::Solid);
+    let all: Vec<What> = scenes.chain(solids).collect();
     ui.data_mut(|d| d.insert_temp(id, word));
     if all.is_empty() {
         let area = ui.available_rect_before_wrap();
@@ -27,7 +42,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut left = 2;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let what = all[i];
-        let card = Card::new(ui, rect, what.name);
+        let card = Card::new(ui, rect, what.name());
         let tex = picture(ed, ui, what, card.over, &mut left);
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
@@ -35,13 +50,75 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, what.hint) || card.r.clicked() {
+        if card.plus(ui, what.hint()) || card.r.clicked() {
             add = Some(what);
         }
     });
-    if let Some(what) = add {
-        put(ed, what);
+    match add {
+        Some(What::Scene(what)) => put(ed, what),
+        Some(What::Solid(what)) => thicken(ed, what),
+        None => {}
     }
+}
+
+/// what is on a card
+#[derive(Clone, Copy)]
+enum What {
+    Scene(&'static SpacePreset),
+    Solid(&'static SolidPreset),
+}
+
+impl What {
+    fn name(self) -> &'static str {
+        match self {
+            What::Scene(s) => s.name,
+            What::Solid(s) => s.name,
+        }
+    }
+    fn hint(self) -> &'static str {
+        match self {
+            What::Scene(s) => s.hint,
+            What::Solid(_) => "For the selected text, shape, emoji or logo, or a new title",
+        }
+    }
+    fn film(self) -> Project {
+        match self {
+            What::Scene(s) => film(s),
+            What::Solid(s) => {
+                let mut p = Project { magnetic: false, ..Default::default() };
+                let mut c = s.title(&p);
+                if let Kind::Text(t) = &mut c.kind {
+                    (t.text, t.size) = ("Abc".into(), 560.0);
+                }
+                let id = p.id();
+                let len = c.len;
+                (c.id, c.len) = (id, LEN);
+                c.fit_keys(len);
+                p.place_on_top(c);
+                p
+            }
+        }
+    }
+    fn still(self) -> i64 {
+        match self {
+            What::Scene(s) => still(s),
+            What::Solid(_) => LEN / 5,
+        }
+    }
+}
+
+/// Make the selected clips thick, or a new title. A video that fills the canvas is not meant, as with a title in a room.
+fn thicken(ed: &mut Editor, what: &'static SolidPreset) {
+    let chosen = ed.selected();
+    let ids: BTreeSet<Id> = ed.p.for_space(&chosen, ed.head()).into_iter().filter(|id| chosen.contains(id) && ed.p.shaped(*id)).collect();
+    if !ids.is_empty() {
+        let p = ed.edit();
+        ids.iter().for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| what.put(c)));
+        return;
+    }
+    let (head, c) = (ed.head(), what.title(&ed.p));
+    let id = ed.edit().bring(c, head);
+    (ed.sel, ed.focus_text) = ([id].into(), true);
 }
 
 /// How far down a clip reaches at the playhead: 0 is the middle of the canvas, 0.5 its lower edge.
@@ -85,10 +162,7 @@ pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
     let title = ids.is_empty() && what.wants_a_thing();
     if title {
         let c = Clip::title(&ed.p);
-        let p = ed.edit();
-        let id = p.id();
-        p.place_above(Clip { id, start: head, ..c });
-        ids = [id].into();
+        ids = [ed.edit().bring(c, head)].into();
     }
     // the floor is where the lowest of them ends
     let p = ed.p.clone();
@@ -174,12 +248,12 @@ fn still(what: &SpacePreset) -> i64 {
 }
 
 /// The picture of a preset. Under the mouse it moves, None while others are drawn.
-fn picture(ed: &mut Editor, ui: &Ui, what: &'static SpacePreset, over: bool, left: &mut u32) -> Option<TextureHandle> {
+fn picture(ed: &mut Editor, ui: &Ui, what: What, over: bool, left: &mut u32) -> Option<TextureHandle> {
     let id = ui.scope_id().with("pictures");
     let mut all: HashMap<&'static str, TextureHandle> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    let since = id.with(what.name);
+    let since = id.with(what.name());
     let mut make = |frame: i64| {
-        let mut f = ed.renderer.project_picture(&film(what), frame, CARD);
+        let mut f = ed.renderer.project_picture(&what.film(), frame, CARD);
         f.data.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data)
     };
@@ -197,7 +271,7 @@ fn picture(ed: &mut Editor, ui: &Ui, what: &'static SpacePreset, over: bool, lef
         return Some(tex);
     }
     ui.data_mut(|d| d.remove_temp::<f64>(since));
-    if let Some(tex) = all.get(what.name) {
+    if let Some(tex) = all.get(what.name()) {
         return Some(tex.clone());
     }
     if *left == 0 {
@@ -205,8 +279,8 @@ fn picture(ed: &mut Editor, ui: &Ui, what: &'static SpacePreset, over: bool, lef
         return None;
     }
     *left -= 1;
-    let tex = ui.ctx().load_texture("3D", make(still(what)), Default::default());
-    all.insert(what.name, tex.clone());
+    let tex = ui.ctx().load_texture("3D", make(what.still()), Default::default());
+    all.insert(what.name(), tex.clone());
     ui.data_mut(|d| d.insert_temp(id, all));
     Some(tex)
 }
@@ -220,16 +294,17 @@ fn space_cards() {
     let mut r = Renderer::new(Gpu::headless().unwrap());
     let only = std::env::var("ONLY").unwrap_or_default();
     let d = crate::media::tests::dir("space_cards");
-    for what in SPACE_PRESETS.iter().filter(|w| w.found(&only)) {
-        let p = film(what);
+    let scenes = SPACE_PRESETS.iter().filter(|w| w.found(&only)).map(What::Scene);
+    for what in scenes.chain(SOLID_PRESETS.iter().filter(|w| w.found(&only)).map(What::Solid)) {
+        let p = what.film();
         let mut all = vec![];
-        for f in [2, still(what), LEN - 2] {
+        for f in [2, what.still(), LEN - 2] {
             all.extend(r.project_picture(&p, f, (640, 360)).data);
         }
         all.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         let raw = d.join("raw");
         std::fs::write(&raw, all).unwrap();
-        let out = format!("shots/card-{}.png", what.name.to_lowercase().replace(' ', "-"));
+        let out = format!("shots/card-{}.png", what.name().to_lowercase().replace(' ', "-"));
         let args = ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "640x1080", "-i", raw.to_str().unwrap()];
         crate::media::tests::make(&args, std::path::Path::new(&out));
     }

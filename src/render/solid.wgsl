@@ -62,8 +62,9 @@ fn dense(at: vec2f) -> f32 {
         // Then neighbours agree on where it is
         let wide = sqrt(0.3333 + 0.25 * s * s) / s;
         let way = -g / sqrt(steep) * wide * log(a / (1.0 - a)) / 1.7;
-        // only those the outline goes through, further away the guess gets worse
-        if dot(way, way) < 0.7 {
+        // Only the one the outline goes through. Its neighbours guess a twentieth of a pixel beside it, and a straight side
+        // would get waves from who of them is asked
+        if max(abs(way.x), abs(way.y)) < 0.51 {
             return vec4f(way, 5.0 + atan2(g.y, g.x), inside);
         }
     }
@@ -281,7 +282,7 @@ fn seen(p: vec3f, at: vec3f, view: vec3f, pos: vec2i, canvas: vec2f) -> vec4f {
         let tint = mix(vec3f(1.0), base, 0.45 + 0.4 * side);
         let rim = pow(1.0 - nv, 2.5);
         c = vec3f(red, mid.g, blue) * tint * (0.94 - 0.35 * rim) + base * lit * (0.06 + frost * 0.5);
-        c += mirror * (0.06 + 0.6 * rim) + spot * 0.7 * polish;
+        c += mirror * (0.14 + 0.75 * rim) + spot * 0.9 * polish + pow(1.0 - turn.y, 1.5) * 0.10 * around;
         let most = max(c.r, max(c.g, c.b));
         dense *= mix(max(mid.a, clamp(most + 0.12, 0.0, 1.0)), 1.0, mid.a);
     } else if stuff == 4 {

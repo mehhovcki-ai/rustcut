@@ -326,12 +326,33 @@ impl Project {
         }
         ids
     }
-    fn shaped(&self, id: Id) -> bool {
+    /// it has a form of its own and does not fill the canvas
+    pub fn shaped(&self, id: Id) -> bool {
         let of = |c: &Clip| {
             let small = c.get(Param::Scale, 0.0) < 0.9 || !c.masks.is_empty();
             small || matches!(c.kind, Kind::Text(_) | Kind::Shape(_)) || self.media_of(c).is_some_and(|m| m.alpha)
         };
         self.clip(id).is_some_and(of)
+    }
+    /// From when to when something new is there that would like to be `len` long: up to the end of what is seen, or a title in the last
+    /// seconds would make the video longer and those would be black. With less than a second left it begins earlier.
+    fn span_at(&self, head: i64, len: i64) -> (i64, i64) {
+        let tracks = self.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide);
+        let end = tracks.flat_map(|t| &t.clips).filter(|c| !c.off && !c.unseen()).map(|c| c.end()).max().unwrap_or(0);
+        if head >= end {
+            return (head, head + len);
+        }
+        let to = (head + len).min(end);
+        (head.min(to - (self.fps.f64().round() as i64).min(len)).max(0), to)
+    }
+    /// Put a title that a card brings over what is there at the playhead.
+    pub fn bring(&mut self, c: Clip, head: i64) -> Id {
+        let (id, was) = (self.id(), c.len);
+        let (start, end) = self.span_at(head, was);
+        let mut c = Clip { id, start, len: end - start, ..c };
+        c.fit_keys(was);
+        self.place_above(c);
+        id
     }
     /// the floor that is there together with a clip
     pub fn floor_of(&self, c: &Clip) -> Option<&Clip> {
@@ -364,8 +385,9 @@ impl Project {
     pub fn put_in_space(&mut self, what: &SpacePreset, ids: &BTreeSet<Id>, head: i64, low: f32) -> Option<Id> {
         let all: Vec<&Clip> = ids.iter().filter_map(|id| self.clip(*id)).collect();
         let five = (self.fps.f64() * 5.0).round() as i64;
-        let from = all.iter().map(|c| c.start).min().unwrap_or(head);
-        let to = all.iter().map(|c| c.end()).max().unwrap_or(head + five);
+        let new = self.span_at(head, five);
+        let from = all.iter().map(|c| c.start).min().unwrap_or(new.0);
+        let to = all.iter().map(|c| c.end()).max().unwrap_or(new.1);
         let wide = self.w as f32 / self.h as f32;
         let span = (from, to);
         for id in ids {
@@ -562,6 +584,38 @@ mod tests {
         let tall = Project { w: 1080, h: 1920, ..Default::default() };
         let Kind::Text(s) = Clip::title(&tall).kind else { unreachable!() };
         assert!((80.0..90.0).contains(&s.size));
+    }
+
+    #[test]
+    fn what_a_card_brings_ends_with_the_video() {
+        let by = |name: &str| SPACE_PRESETS.iter().find(|w| w.name == name).unwrap();
+        // four photos of two seconds, 240 frames
+        for (head, want) in [(60, (60, 210)), (180, (180, 240)), (230, (210, 240)), (239, (210, 240)), (240, (240, 390)), (400, (400, 550))] {
+            for new in [Clip::title(&photos()), SOLID_PRESETS[0].title(&photos())] {
+                let mut p = photos();
+                p.tracks[2].clips.clear();
+                let id = p.bring(new, head);
+                p.put_in_space(by("Title in a room"), &[id].into(), head, 0.1).unwrap();
+                let c = p.clip(id).unwrap();
+                assert_eq!((c.start, c.end()), want, "at {head}");
+                let keys = c.anims().flat_map(|a| &a.keys).map(|k| k.t).max();
+                assert!(keys.is_none_or(|t| t == c.len - 1), "it still turns all the way");
+                assert_eq!(p.end(), want.1.max(240), "the video is as long as before");
+                // a light by itself too
+                let mut p = photos();
+                p.tracks[2].clips.clear();
+                let id = p.put_in_space(by("Sun"), &BTreeSet::new(), head, 0.0).unwrap();
+                assert_eq!((p.clip(id).unwrap().start, p.clip(id).unwrap().end()), want);
+            }
+        }
+        // a sound that goes on longer does not count, nobody sees it
+        let mut p = photos();
+        p.tracks[2].clips.clear();
+        let mut song = p.tracks[0].clips[0].clone();
+        (song.id, song.len) = (p.id(), 900);
+        p.tracks[1].clips.push(song);
+        let id = p.bring(Clip::title(&p), 180);
+        assert_eq!(p.clip(id).unwrap().end(), 240);
     }
 
     #[test]

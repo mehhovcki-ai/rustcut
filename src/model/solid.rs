@@ -40,6 +40,17 @@ impl Clip {
     pub fn is_solid(&self) -> bool {
         self.space.is_some() && self.body.as_ref().is_some_and(|b| !b.off)
     }
+    /// the ready-made look its values are, whatever has keys is no longer one
+    pub fn solid_name(&self) -> Option<&'static str> {
+        let body = self.body.as_ref()?;
+        let same = |p: &&SolidPreset| {
+            let mut c = Clip { body: Some(VisualEffect::new(BODY, &SOLID)), ..Clip::new(0, Kind::Text(TextStyle::default()), 0, 1) };
+            p.put(&mut c);
+            let all = SOLID.values.iter().flat_map(|v| (0..v.parts()).map(move |i| Slot::Effect(BODY, v, i)));
+            all.into_iter().all(|s| (c.get(s, 0.0) - self.get(s, 0.0)).abs() < 1e-4) && body.values.values().flatten().all(|a| a.keys.is_empty())
+        };
+        SOLID_PRESETS.iter().find(same).map(|p| p.name)
+    }
     /// Thick or flat. Its values stay, so going there and back changes nothing.
     pub fn thicken(&mut self, on: bool) {
         if on && self.can_stand() && !self.unseen() {
