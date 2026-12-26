@@ -9,7 +9,8 @@ use crate::render::steady::Steady;
 use crate::render::*;
 use eframe::wgpu;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Once};
 use wgpu::util::DeviceExt;
 
 mod deep;
@@ -393,6 +394,14 @@ const NESTED: u64 = 1 << (SLOT - 1);
 /// Pixels that all timelines inside of one frame can have together, that is 1 GB. A project from a stranger can show the
 /// same clip billions of times.
 const ROOM: i64 = 250_000_000;
+/// This driver shows nothing of textures with two channels, so they get four.
+pub(super) static FOUR: AtomicBool = AtomicBool::new(false);
+/// the first renderer finds that out
+static ASKED: Once = Once::new();
+
+pub fn loses_two_channels() -> bool {
+    FOUR.load(Ordering::Relaxed)
+}
 /// stands for the clip in the numbers of their earlier pictures
 const CARD_OLDER: Id = (1 << 40) - 1;
 
@@ -434,7 +443,7 @@ impl Renderer {
             ..Default::default()
         });
         let target = canvas(d, 16, 16, wgpu::TextureFormat::Rgba8Unorm);
-        Renderer {
+        let mut r = Renderer {
             pool: Pool::default(),
             quick: false,
             footage: None,
@@ -484,7 +493,25 @@ impl Renderer {
             visuals: Visuals::default(),
             steady: Steady::default(),
             gpu,
-        }
+        };
+        ASKED.call_once(|| FOUR.store(r.red([102, 240]) == Some(false), Ordering::Relaxed));
+        r
+    }
+
+    /// Draws a small video picture with these colours. Is it red? None when nothing can be read back.
+    pub(super) fn red(&mut self, colours: [u8; 2]) -> Option<bool> {
+        let (id, (w, h)) = (Id::MAX, (16, 16));
+        let data = [vec![63; 256], colours.repeat(64)].concat();
+        self.upload(id, Arc::new(Frame { w, h, rgba: false, data }));
+        let plain = Uniform::sheet((w as f32, h as f32));
+        let u = Uniform { more: [1.0, 0.0, 0.0, 0.0], ..plain };
+        let mut layers = vec![Layer { clip: id, u, blend: Blend::Normal, from: From::Clip, space: None }];
+        self.compose(&mut layers, (&[], &[], &mut vec![], &mut []), &mut [], &mut [], &mut [], (w, h));
+        self.pictures.remove(&id);
+        let gpu = self.gpu.clone();
+        let px = self.grab(false).read(&gpu).ok()?;
+        let at = (8 * 16 + 8) * 4;
+        Some(px[at] > 200 && px[at + 1] < 50 && px[at + 2] < 50)
     }
 
     /// the frame that is drawn, or was drawn last
@@ -1949,12 +1976,13 @@ pub(super) fn planes(d: &wgpu::Device, f: &Frame) -> [wgpu::Texture; 2] {
             view_formats: &[],
         })
     };
+    let two = if loses_two_channels() { Rgba8Unorm } else { Rg8Unorm };
     if f.rgba {
         // a text split into letters brings a map of them
         let map = f.data.len() as u32 > f.w * f.h * 4;
-        [make(f.w, f.h, Rgba8Unorm), if map { make(f.w, f.h, Rg8Unorm) } else { make(1, 1, Rg8Unorm) }]
+        [make(f.w, f.h, Rgba8Unorm), if map { make(f.w, f.h, two) } else { make(1, 1, two) }]
     } else {
-        [make(f.w, f.h, R8Unorm), make(f.w / 2, f.h / 2, Rg8Unorm)]
+        [make(f.w, f.h, R8Unorm), make(f.w / 2, f.h / 2, two)]
     }
 }
 
@@ -1965,16 +1993,23 @@ pub(super) fn fill(q: &wgpu::Queue, tex: &[wgpu::Texture; 2], f: &Frame) {
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
         q.write_texture(tex.as_image_copy(), data, layout, tex.size());
     };
+    let pairs = |tex: &wgpu::Texture, data: &[u8], row: u32| {
+        if tex.format() == wgpu::TextureFormat::Rg8Unorm {
+            return write(tex, data, row);
+        }
+        let four: Vec<u8> = data.chunks_exact(2).flat_map(|c| [c[0], c[1], 0, 255]).collect();
+        write(tex, &four, row * 2);
+    };
     if f.rgba {
         let (rgba, map) = f.data.split_at((f.w * f.h * 4) as usize);
         write(&tex[0], rgba, f.w * 4);
         if !map.is_empty() {
-            write(&tex[1], map, f.w * 2);
+            pairs(&tex[1], map, f.w * 2);
         }
     } else {
         let y = (f.w * f.h) as usize;
         write(&tex[0], &f.data[..y], f.w);
-        write(&tex[1], &f.data[y..], f.w);
+        pairs(&tex[1], &f.data[y..], f.w);
     }
 }
 

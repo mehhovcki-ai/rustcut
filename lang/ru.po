@@ -225,6 +225,12 @@ msgstr "отличается на {:.1} от того, что получаетс
 msgid "Shows wrong colours or pictures"
 msgstr "Показывает неверные цвета или картинку"
 
+msgid "Wrong colours or pictures from the graphics card, so the processor reads them"
+msgstr "Видеокарта искажает цвета или кадры, поэтому читает процессор"
+
+msgid "{name}, in rustcut"
+msgstr "{name}, в rustcut"
+
 msgid "Writing videos"
 msgstr "Запись видео"
 
@@ -239,6 +245,12 @@ msgstr "{}, запуск за {first:.1} с"
 
 msgid "Working with it"
 msgstr "Работа с видео"
+
+msgid "This driver loses them, rustcut sends them to the graphics card in another way"
+msgstr "Драйвер их теряет, rustcut передаёт их видеокарте другим способом"
+
+msgid "Colours of videos"
+msgstr "Цвета видео"
 
 msgid "Playing a video"
 msgstr "Воспроизведение видео"
@@ -281,6 +293,9 @@ msgstr "Одна проверка не прошла, rustcut обойдётся 
 
 msgid "{n} things do not work as they should, rustcut goes around them."
 msgstr "Не {n|прошла|прошли|прошло} {n} {n|проверка|проверки|проверок}, rustcut обойдётся без этого."
+
+msgid "Your graphics card gets the colours or pictures of some videos wrong: {wrong}. rustcut lets the processor read them, so what you see and export is right. A newer driver may help."
+msgstr "Видеокарта искажает цвета или кадры некоторых видео: {wrong}. rustcut читает их процессором, поэтому на экране и в экспорте всё правильно. Может помочь новый драйвер."
 
 msgid "1080p with titles and effects plays smoothly here, 60 pictures a second."
 msgstr "1080p с титрами и эффектами воспроизводится здесь плавно, 60 кадров в секунду."

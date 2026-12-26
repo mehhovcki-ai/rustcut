@@ -1763,3 +1763,30 @@ fn a_thing_in_the_picture_takes_others_along() {
         near(a, b, "where it was when it began");
     }
 }
+
+/// A driver whose textures with two channels stay empty would show every video in green. Then they get four, and look the same.
+#[test]
+fn colours_come_through_a_texture_with_four_channels() {
+    let d = dir("fourchannels");
+    let f = d.join("a.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=1", "-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv420p"], &f);
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+    put(&mut p, 0, &f, 0, 30, 0);
+    // letters bring a map with two channels as well
+    let id = p.id();
+    let mut c = Clip::new(id, Kind::Text(TextStyle { text: "four".into(), ..Default::default() }), 0, 30);
+    c.anim_in = vec![Motion::new(MotionKind::LettersGather, p.fps)];
+    p.place_above(c);
+    let look = |four: bool| {
+        let mut r = Renderer::new(Gpu::headless().unwrap());
+        super::renderer::FOUR.store(four, std::sync::atomic::Ordering::Relaxed);
+        assert!(r.draw(&p, 12, (320, 180), true));
+        assert_eq!((r.red([102, 240]), r.red([0, 0])), (Some(true), Some(false)));
+        r.draw(&p, 12, (320, 180), true);
+        let px = r.grab(false).read(&r.gpu.clone()).unwrap();
+        super::renderer::FOUR.store(false, std::sync::atomic::Ordering::Relaxed);
+        px
+    };
+    assert!(look(false) == look(true));
+    clear(&d);
+}
