@@ -1,9 +1,10 @@
 use crate::media::Frame;
 use crate::model::{EMOJI, TextStyle};
-use cosmic_text::fontdb::FaceInfo;
+use cosmic_text::fontdb::{FaceInfo, ID};
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping, Style, SwashCache, Weight,
 };
+use std::collections::BTreeSet;
 
 /// a text ready to be moved letter by letter
 pub struct Letters {
@@ -18,6 +19,17 @@ pub struct Letters {
 pub struct Text {
     fonts: FontSystem,
     cache: SwashCache,
+    /// the font of our emoji
+    emoji: Vec<ID>,
+    /// a font of this computer for figures that the wished one does not have
+    figures: String,
+}
+
+/// Does a text begin with a sign that is a letter? The font of the emoji has figures too, as nothing, to put them on
+/// keys, and a picture for ©. Such a picture is only meant with a mark behind the sign.
+fn bare(text: &str) -> bool {
+    let mut signs = text.chars();
+    signs.next().is_some_and(|c| c <= '\u{2139}') && !matches!(signs.next(), Some('\u{fe0f}' | '\u{20e3}'))
 }
 
 /// Emoji in any text are ours and not those of the system, or a project would look different on every computer.
@@ -43,9 +55,13 @@ impl Default for Text {
         // a font only stands in for another one of its weight, and there are no bold emoji
         let regular = db.faces().find(|f| f.families.iter().any(|f| f.0 == EMOJI)).cloned();
         regular.into_iter().for_each(|f| _ = db.push_face_info(FaceInfo { weight: Weight::BOLD, ..f }));
+        let has = |name: &str| db.faces().any(|f| f.families.iter().any(|f| f.0 == name));
+        let usual = PlatformFallback.common_fallback().iter().find(|n| !n.contains("Emoji") && !n.contains("Symbol") && has(n));
+        let figures = usual.unwrap_or(&"Ubuntu").to_string();
+        let emoji = db.faces().filter(|f| f.families.iter().any(|f| f.0 == EMOJI)).map(|f| f.id).collect();
         let fonts =
             FontSystem::new_with_locale_and_db_and_fallback(locale, db, Own([&[EMOJI], PlatformFallback.common_fallback()].concat()));
-        Text { fonts, cache: SwashCache::new() }
+        Text { fonts, cache: SwashCache::new(), emoji, figures }
     }
 }
 
@@ -83,6 +99,19 @@ impl Text {
         let align = [Align::Left, Align::Center, Align::Right][(s.align.clamp(-1, 1) + 1) as usize];
         b.set_text(&s.text, &attrs, Shaping::Advanced, Some(align));
         b.shape_until_scroll(&mut self.fonts, false);
+        // the wished font is not on this computer or has no figures: they must not come from the emoji
+        let glyphs =
+            b.layout_runs().flat_map(|r| r.glyphs.iter().filter(|g| self.emoji.contains(&g.font_id)).map(move |g| &r.text[g.start..]));
+        let lost: BTreeSet<char> = glyphs.filter(|t| s.font != EMOJI && bare(t)).filter_map(|t| t.chars().next()).collect();
+        if !lost.is_empty() {
+            let own = attrs.clone().family(Family::Name(&self.figures));
+            let spans = s.text.char_indices().map(|(i, c)| {
+                let letter = lost.contains(&c) && bare(&s.text[i..]);
+                (&s.text[i..i + c.len_utf8()], if letter { own.clone() } else { attrs.clone() })
+            });
+            b.set_rich_text(spans, &attrs, Shaping::Advanced, Some(align));
+            b.shape_until_scroll(&mut self.fonts, false);
+        }
 
         let mut dots = vec![];
         let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
@@ -300,6 +329,32 @@ fn blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 mod tests {
     use super::*;
     use crate::model::{Emoji, emoji};
+
+    #[test]
+    fn figures_are_letters_and_no_emoji() {
+        let mut t = Text::default();
+        for font in ["", "a font nobody has"] {
+            for text in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "#", "*"] {
+                let f =
+                    t.draw(&TextStyle { text: text.into(), font: font.into(), size: 100.0, shadow: 0.0, ..Default::default() }, 1920, 1080);
+                assert!(f.data.chunks(4).filter(|p| p[3] > 127).count() > 100, "{text} in {font:?}");
+            }
+        }
+        // next to emoji too, and those with a figure in them stay whole: black letters, everything else is a picture
+        let wide = |t: &mut Text, text: &str| {
+            let f =
+                t.draw(&TextStyle { text: text.into(), size: 100.0, shadow: 0.0, color: [0, 0, 0, 255], ..Default::default() }, 1920, 1080);
+            (f.w, f.data.chunks(4).filter(|p| p[3] > 200 && p[..3].iter().any(|v| *v > 40)).count())
+        };
+        for sign in ["1\u{fe0f}\u{20e3}", "👨\u{200d}👩\u{200d}👧", "👋🏽", "🇩🇪"] {
+            let (alone, with) = (wide(&mut t, sign), wide(&mut t, &format!("{sign}7")));
+            assert!(
+                alone.1 > 500 && with.1.abs_diff(alone.1) < 100 && (alone.0 + 30..alone.0 + 90).contains(&with.0),
+                "{sign}: {alone:?} {with:?}"
+            );
+        }
+        assert_eq!(wide(&mut t, "© 2026").1, 0);
+    }
 
     #[test]
     fn every_emoji_has_a_picture() {
