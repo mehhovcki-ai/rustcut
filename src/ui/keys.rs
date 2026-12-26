@@ -1,4 +1,5 @@
 use crate::ui::Action;
+use crate::ui::widgets::icons;
 use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,8 +31,21 @@ pub fn write(m: Modifiers, key: Key) -> String {
     held(m) + key.name()
 }
 
-/// "Ctrl+Comma" the way it stands on the keyboard: "Ctrl+,"
+/// what the key for commands is called here
+pub const CTRL: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+pub const ALT: &str = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+
+/// "Ctrl+Comma" the way it stands on the keyboard: "Ctrl+,", on a Mac with the signs of its keys. Settings keep the first form everywhere.
 pub fn pretty(s: &str) -> String {
+    shown(s, cfg!(target_os = "macos"))
+}
+
+/// in words, for looking it up
+pub fn typed_out(s: &str) -> String {
+    s.replace("Ctrl", CTRL).replace("Alt", ALT) + " " + &pretty(s)
+}
+
+fn shown(s: &str, mac: bool) -> String {
     let Some(k) = parse(s) else { return String::new() };
     let sign = match k.logical_key {
         Key::Minus => "-",
@@ -39,7 +53,15 @@ pub fn pretty(s: &str) -> String {
         Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight => k.logical_key.name(),
         key => key.symbol_or_name(),
     };
-    held(k.modifiers) + sign
+    if !mac {
+        return held(k.modifiers) + sign;
+    }
+    // in the order of Apple's menus
+    let m = k.modifiers;
+    let mut out: String =
+        [(m.alt, icons::OPTION), (m.shift, icons::ARROW_FAT_UP), (m.command, icons::COMMAND)].iter().filter(|a| a.0).map(|a| a.1).collect();
+    out += sign;
+    out
 }
 
 /// What each action is bound to: the default, unless the user changed it.
@@ -71,6 +93,8 @@ pub fn typed(e: &Event, now: Modifiers) -> Option<(Modifiers, Key)> {
         Event::Key { key, pressed: true, modifiers, .. } => {
             let key = match key {
                 Key::Plus => Key::Equals,
+                // the big key on a Mac says "delete", and a small keyboard has no other
+                Key::Backspace if cfg!(target_os = "macos") => Key::Delete,
                 Key::Colon if modifiers.shift => Key::Semicolon,
                 Key::Questionmark if modifiers.shift => Key::Slash,
                 Key::Pipe if modifiers.shift => Key::Backslash,
@@ -154,6 +178,17 @@ mod tests {
         // Shift+Delete arrives as a cut on Windows
         assert_eq!(name(&Event::Cut, Modifiers::SHIFT), "Shift+Delete");
         assert_eq!(name(&Event::Cut, Modifiers::CTRL), "Ctrl+X");
-        assert_eq!((pretty("Ctrl+Comma"), pretty("Up"), pretty("")), ("Ctrl+,".into(), "Up".into(), String::new()));
+        let keys = ["Ctrl+Comma", "Up", "", "Ctrl+Shift+Alt+Z"];
+        assert_eq!(keys.map(|k| shown(k, false)), ["Ctrl+,", "Up", "", "Ctrl+Shift+Alt+Z"]);
+        let (cmd, shift, option) = (icons::COMMAND, icons::ARROW_FAT_UP, icons::OPTION);
+        assert_eq!(keys.map(|k| shown(k, true)), [format!("{cmd},"), "Up".into(), String::new(), format!("{option}{shift}{cmd}Z")]);
+    }
+
+    #[test]
+    fn signs_of_a_mac_can_be_drawn() {
+        let ctx = Context::default();
+        crate::ui::theme::apply(&ctx);
+        ctx.run_ui(Default::default(), |_| ()).textures_delta.clear();
+        assert!(ctx.fonts_mut(|f| f.has_glyphs(&crate::ui::theme::BODY, &shown("Ctrl+Shift+Alt+Z", true))));
     }
 }

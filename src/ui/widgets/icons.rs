@@ -10,6 +10,7 @@ egui_phosphor::subset! {
             LIST_BULLETS, LOCK_SIMPLE, LOCK_SIMPLE_OPEN, MAGIC_WAND, MAGNET_STRAIGHT, MAGNIFYING_GLASS_MINUS, MAGNIFYING_GLASS_PLUS, PAUSE, PLAY, PLUS,
             POWER, PROHIBIT, SPARKLE, DOTS_SIX_VERTICAL, BOOKMARK_SIMPLE, SNOWFLAKE, SPEAKER_HIGH, SPEAKER_SLASH, SQUARES_FOUR, SQUARE_SPLIT_HORIZONTAL, TEXT_T, TIMER, TRASH, WAVEFORM, WIND, X,
             HEADPHONES, LASSO, MICROPHONE, PAINT_BRUSH, PALETTE, SWATCHES, SELECTION, EQUALIZER, FOLDER_OPEN, RECORD,
+            COMMAND, OPTION, ARROW_FAT_UP,
         };
         use fill::{
             CORNERS_IN, WIND, WAVEFORM, CROP, REWIND, FLIP_VERTICAL, SNOWFLAKE, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_B, TEXT_ITALIC, CURSOR, DIAMOND, EYE_SLASH, FILM_STRIP, FLIP_HORIZONTAL, KNIFE, LIST_BULLETS, LOCK_SIMPLE, PAUSE, PLAY,
@@ -28,6 +29,8 @@ pub fn add(fonts: &mut FontDefinitions) {
         // an icon that has no filled one stays as it is
         fonts.families.insert(FontFamily::Name(name.into()), vec![name.into(), "icons".into()]);
     }
+    // the signs of a Mac's keys stand in the middle of text
+    fonts.families.get_mut(&FontFamily::Proportional).unwrap().push("icons".into());
 }
 
 pub fn paint(paint: &Painter, c: Pos2, icon: &str, size: f32, color: Color32, filled: bool) {

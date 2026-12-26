@@ -131,6 +131,10 @@ fn words(e: &cpal::Error) -> String {
     let settings = "Open the Windows settings, Privacy & security, Microphone, and switch on \"Let desktop apps access your microphone\".";
     match e.kind() {
         PermissionDenied if cfg!(windows) => format!("Windows does not let rustcut use the microphone. {settings}"),
+        PermissionDenied if cfg!(target_os = "macos") => {
+            "macOS does not let rustcut use the microphone. Open System Settings, Privacy & Security, Microphone, and switch rustcut on."
+                .into()
+        }
         PermissionDenied => "The system does not let rustcut use the microphone.".into(),
         DeviceNotAvailable | StreamInvalidated => "The microphone can not be reached. Is it plugged in and switched on?".into(),
         DeviceBusy => "Another program uses this microphone alone. Close it and try again.".into(),

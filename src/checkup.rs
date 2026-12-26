@@ -1,4 +1,4 @@
-//! Tries what this PC can do for real: every decoder and encoder on the graphics card, a short playback and a
+//! Tries what this computer can do for real: every decoder and encoder on the graphics card, a short playback and a
 //! short export. For the page in the settings and `rustcut check`. The report names no person, file or folder.
 use crate::audio::Bank;
 use crate::export::{self, Format, Progress, Settings, encoder_name};
@@ -57,7 +57,7 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     let group = |name: &'static str| shared.lock().unwrap().groups.push((name, vec![]));
     let add = |l: Line| shared.lock().unwrap().groups.last_mut().unwrap().1.push(l);
 
-    begin("Looking at this PC");
+    begin("Looking at this computer");
     let mut about = vec![format!("rustcut {} on {}", env!("CARGO_PKG_VERSION"), system()), format!("Draws with {}", gpu.name)];
     about.extend(cards());
     about.push(format!("{} processor threads", std::thread::available_parallelism().map_or(0, |n| n.get())));
@@ -238,7 +238,7 @@ fn failed(what: String, said: String) -> Line {
         return Line { what, state: State::Bad, result: "Took too long".into(), said };
     }
     let here = !NOT_HERE.iter().any(|n| said.contains(n));
-    let (state, result) = if here { (State::Bad, "Does not work") } else { (State::NotHere, "Not in this PC") };
+    let (state, result) = if here { (State::Bad, "Does not work") } else { (State::NotHere, "Not in this computer") };
     Line { what, state, result: result.into(), said }
 }
 

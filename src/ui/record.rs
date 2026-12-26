@@ -448,6 +448,9 @@ fn meter(ed: &mut Editor, ui: &mut Ui) {
         _ if dead && cfg!(windows) => {
             ("Only silence comes in. Is it muted? Windows settings, Privacy, Microphone may block it too.", theme::KEY)
         }
+        _ if dead && cfg!(target_os = "macos") => {
+            ("Only silence comes in. Is it muted? System Settings, Privacy & Security, Microphone may block it too.", theme::KEY)
+        }
         _ if dead => ("Only silence comes in. Is there a switch on it that is off?", theme::KEY),
         _ if clipped => ("Too loud, turn the microphone down", theme::BAD),
         _ if s.needle.1 < 0.45 => ("Say something, the bar should go to about three quarters", theme::DIM),

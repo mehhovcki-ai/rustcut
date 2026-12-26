@@ -2,8 +2,20 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 pub fn cache_dir() -> PathBuf {
-    let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA") } else { std::env::var_os("XDG_CACHE_HOME") };
-    let base = base.map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")));
+    our_dir("LOCALAPPDATA", "Library/Caches", ("XDG_CACHE_HOME", ".cache"))
+}
+
+/// Where a system wants a program to keep things: Windows says it in a variable, a Mac has a fixed place in the home
+/// folder, Linux has both.
+pub fn our_dir(windows: &str, mac: &str, linux: (&str, &str)) -> PathBuf {
+    let (told, usual) = if cfg!(windows) {
+        (std::env::var_os(windows), linux.1)
+    } else if cfg!(target_os = "macos") {
+        (None, mac)
+    } else {
+        (std::env::var_os(linux.0), linux.1)
+    };
+    let base = told.map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(usual)));
     let dir = base.unwrap_or_else(std::env::temp_dir).join("rustcut");
     let _ = std::fs::create_dir_all(&dir);
     dir

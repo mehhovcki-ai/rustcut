@@ -87,7 +87,7 @@ impl Pick {
 /// where new projects and exports go: Videos, or the home folder where there is none
 pub fn videos() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map_or_else(std::env::temp_dir, PathBuf::from);
-    let v = home.join("Videos");
+    let v = home.join(if cfg!(target_os = "macos") { "Movies" } else { "Videos" });
     if v.is_dir() { v } else { home }
 }
 

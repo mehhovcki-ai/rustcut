@@ -59,8 +59,7 @@ impl Spec {
             let clock = inside(&self.path);
             let zero = clock.video + at;
             let seek = zero - clock.start - clock.early;
-            // on a Mac the first frame after a seek came out one too early, see frames_are_exact
-            if hwaccel && !self.alpha && !cfg!(target_os = "macos") {
+            if hwaccel && !self.alpha {
                 c.args(["-hwaccel", *hardware::KIND.lock().unwrap()]);
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {

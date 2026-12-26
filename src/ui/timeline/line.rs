@@ -3,7 +3,7 @@ use super::{Lanes, View};
 use crate::model::*;
 use crate::ui::mixer;
 use crate::ui::widgets::{elide, icons};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, keys, theme};
 use eframe::egui::{self, Align2, CursorIcon, Popup, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 pub(super) const HIGH: f32 = 46.0;
@@ -140,7 +140,7 @@ fn one(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut Ui, strip: usize, rect
         paint.line(live.points.iter().map(|(t, v)| pos2(l.x(*t), y(*v))).collect(), Stroke::new(2.0, theme::BAD));
     }
     if held.is_none() && under.is_some() {
-        r.on_hover_text_at_pointer("Drag it. A double click or Alt+click adds a key or takes it away");
+        r.on_hover_text_at_pointer(format!("Drag it. A double click or {}+click adds a key or takes it away", keys::ALT));
     }
 }
 

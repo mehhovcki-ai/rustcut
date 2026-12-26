@@ -118,11 +118,7 @@ impl Default for Settings {
 }
 
 pub fn config_dir() -> PathBuf {
-    let base = if cfg!(windows) { std::env::var_os("APPDATA") } else { std::env::var_os("XDG_CONFIG_HOME") };
-    let base = base.map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
-    let dir = base.unwrap_or_else(std::env::temp_dir).join("rustcut");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    crate::media::our_dir("APPDATA", "Library/Application Support", ("XDG_CONFIG_HOME", ".config"))
 }
 
 impl Settings {

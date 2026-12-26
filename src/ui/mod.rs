@@ -10,6 +10,8 @@ mod keyframes;
 mod keys;
 mod library;
 mod loudness;
+#[cfg(target_os = "macos")]
+mod mac;
 mod mark;
 mod mixer;
 mod music;

@@ -2,7 +2,7 @@ use super::View;
 use super::drag::{level, remove_key};
 use crate::model::*;
 use crate::ui::widgets::{icons, item, ring};
-use crate::ui::{Action, Ask, Editor, Swap, theme};
+use crate::ui::{Action, Ask, Editor, Swap, keys, theme};
 use eframe::egui::{self, Sense, vec2};
 
 /// right click on a clip, or on the empty timeline
@@ -101,7 +101,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     item(ed, ui, Action::MatchFrame, media);
     if ui
         .add_enabled(media, egui::Button::new("Replace file"))
-        .on_hover_text("Effects and keyframes stay. Or hold Alt and drop a file on the clip")
+        .on_hover_text(format!("Effects and keyframes stay. Or hold {} and drop a file on the clip", keys::ALT))
         .clicked()
     {
         ed.ask(Ask::Replace(Swap::Clip(c.id)));

@@ -8,17 +8,16 @@ use std::sync::{Arc, Mutex};
 const RELEASES: &str = "https://api.github.com/repos/rustcut/rustcut/releases?per_page=50";
 /// Only files signed with the other half of this key are installed, whoever gets hold of the download page.
 const KEY: &str = "RWTxXQkIoiBMjg4anwdhfPbGZGTEL0f6ySj3wtNTNWkjjlldiAunhvr7";
-// There are no releases for the Mac yet, so one built there finds nothing newer. Its tests use the files for Linux.
 const SYSTEM: &str = if cfg!(windows) {
     "windows"
-} else if cfg!(all(target_os = "macos", not(test))) {
-    "macos"
+} else if cfg!(target_os = "macos") {
+    if cfg!(target_arch = "aarch64") { "macos" } else { "macos-intel" }
 } else {
     "linux"
 };
 const PACKED: &str = if cfg!(windows) { "zip" } else { "tar.gz" };
-/// next to the program, so files can be moved into place in one go
-const FOLDER: &str = ".update";
+/// Next to the program, so files can be moved into place in one go. On a Mac that is where all programs are.
+const FOLDER: &str = if cfg!(target_os = "macos") { ".rustcut-update" } else { ".update" };
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub enum State {
@@ -246,7 +245,11 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     let version = &offer.version;
     let work = dir.join(FOLDER);
     let _ = std::fs::remove_dir_all(&work);
-    let blocked = |e| format!("Version {version} can not be installed, {} can not be written to: {e}", dir.display());
+    let blocked = |e| match dir.to_string_lossy().contains("/AppTranslocation/") {
+        // until it is moved by hand, a Mac runs a downloaded program from a place that can not be changed
+        true => format!("Version {version} can not be installed yet. Move rustcut into the Applications folder first, then start it there"),
+        false => format!("Version {version} can not be installed, {} can not be written to: {e}", dir.display()),
+    };
     std::fs::create_dir(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
         let packed = part(dir);
@@ -271,8 +274,22 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     Ok(Ready { version: version.clone(), dir: dir.into() })
 }
 
+/// the folder with everything that is replaced
 fn home() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.canonicalize().ok()?.parent()?.to_path_buf())
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    Some(bundle(&exe).unwrap_or(&exe).parent()?.to_path_buf())
+}
+
+/// the rustcut.app around the program on a Mac
+pub fn bundle(exe: &Path) -> Option<&Path> {
+    let app = exe.ancestors().nth(3)?;
+    (exe.parent()?.ends_with("Contents/MacOS") && app.extension()? == "app").then_some(app)
+}
+
+/// What is unpacked is called rustcut.app. Somebody may have given theirs another name, and that is the one to replace.
+fn rename_new(dir: &Path, app: &Path) -> std::io::Result<()> {
+    let new = dir.join(FOLDER).join("new");
+    std::fs::rename(new.join("rustcut.app"), new.join(app.file_name().unwrap_or_default()))
 }
 
 fn work(update: &Update, job: impl FnOnce() -> State + Send + 'static, done: impl FnOnce() + Send + 'static) {
@@ -318,7 +335,10 @@ pub fn accept(update: &Update, offer: Offer, done: impl FnOnce() + Send + 'stati
     *update.lock().unwrap() = State::Loading(offer.clone());
     let job =
         move || match home().ok_or("the program's folder is unknown".into()).and_then(|d| load(&d, &offer, &setting("RUSTCUT_KEY", KEY))) {
-            Ok(r) => State::Ready(r),
+            Ok(r) => match std::env::current_exe().ok().as_deref().and_then(bundle).map(|app| rename_new(&r.dir, app)) {
+                Some(Err(e)) => State::Failed(format!("The update could not be prepared: {e}")),
+                _ => State::Ready(r),
+            },
             Err(e) => State::Failed(e),
         };
     work(update, job, done);
@@ -364,14 +384,20 @@ pub fn clean() {
 mod tests {
     use super::*;
 
-    const EXE: &str = if cfg!(windows) { "rustcut.exe" } else { "rustcut" };
+    const EXE: &str = if cfg!(windows) {
+        "rustcut.exe"
+    } else if cfg!(target_os = "macos") {
+        "rustcut.app/Contents/MacOS/rustcut"
+    } else {
+        "rustcut"
+    };
 
     /// a folder with an old program, and a list of releases on disk with the signed files of tests/update
     fn setup(name: &str, tag: &str, change: impl Fn(&Path)) -> (PathBuf, String, String) {
         let d = crate::media::tests::dir(name).canonicalize().unwrap();
         let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/update");
         let app = d.join("app");
-        std::fs::create_dir(&app).unwrap();
+        std::fs::create_dir_all(app.join(EXE).parent().unwrap()).unwrap();
         std::fs::write(app.join(EXE), "old program").unwrap();
         std::fs::write(app.join("mine.txt"), "untouched").unwrap();
         let url =
@@ -442,6 +468,40 @@ mod tests {
         assert_eq!(read(app.join(EXE)), "old program");
         assert!(!app.join("extra.dll").exists());
         std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    /// the whole rustcut.app goes, with what the old version had in it, and the new one gets the name of the old
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_running_app_is_replaced() {
+        let (dir, list, key) = setup("bundle", "v9.9.9", |_| {});
+        let app = dir.join("my cutter.app");
+        std::fs::rename(dir.join("rustcut.app"), &app).unwrap();
+        // a program that really runs, from inside
+        let exe = app.join("Contents/MacOS/rustcut");
+        std::fs::copy("/bin/sleep", &exe).unwrap();
+        std::fs::write(app.join("Contents/old.txt"), "").unwrap();
+        let mut running = Command::new(&exe).arg("60").spawn().unwrap();
+        let r = load(&dir, &find(&list, "0.1.3", Channel::Release).unwrap().unwrap(), &key).unwrap();
+        rename_new(&dir, bundle(&exe).unwrap()).unwrap();
+        install(&r).unwrap();
+        assert!(running.try_wait().unwrap().is_none(), "the old one goes on until it ends by itself");
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert_eq!(read(exe.clone()), "new program");
+        // rights and links come through
+        let new = std::fs::metadata(&exe).unwrap();
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&new.permissions()) & 0o111, 0o111);
+        assert_eq!(std::fs::read_link(app.join("Contents/link")).unwrap(), Path::new("MacOS/rustcut"));
+        assert!(!app.join("Contents/old.txt").exists() && !dir.join("rustcut.app").exists());
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_app_around_a_program() {
+        let app = |p| bundle(Path::new(p)).map(|p| p.to_str().unwrap());
+        assert_eq!(app("/Applications/rustcut.app/Contents/MacOS/rustcut"), Some("/Applications/rustcut.app"));
+        assert_eq!([app("/usr/bin/rustcut"), app("/a/Contents/MacOS/rustcut"), app("rustcut")], [None; 3]);
     }
 
     #[test]

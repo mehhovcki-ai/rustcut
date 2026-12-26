@@ -1,5 +1,7 @@
 use crate::media::HWACCEL;
 use crate::render::{Gpu, Renderer};
+#[cfg(target_os = "macos")]
+use crate::ui::mac;
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
@@ -35,14 +37,18 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
     let name = found.name.clone();
     drop(found);
 
+    // on a Mac the Dock shows the icon of the package
+    let icon = if cfg!(target_os = "macos") { Default::default() } else { mark::window_icon() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("rustcut")
-            .with_icon(mark::window_icon())
+            .with_icon(icon)
             .with_inner_size([1440.0, 860.0])
             .with_min_inner_size([900.0, 560.0]),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: egui_wgpu::WgpuConfiguration { wgpu_setup: setup.into(), ..Default::default() },
+        #[cfg(target_os = "macos")]
+        event_loop_builder: Some(Box::new(|_| mac::prepare())),
         ..Default::default()
     };
     let make = move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
@@ -80,7 +86,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
 }
 
 /// Where the mouse is in the window and which keys are down, for the time in which nobody says so: while files are dragged in from another program.
-/// ponytail: only Windows tells it to whoever asks, elsewhere such files go to the library. winit 0.31 will report it everywhere
+/// ponytail: Linux tells it to nobody, there such files go to the library. winit 0.31 will report it everywhere
 fn mouse(ctx: &egui::Context, raw: &egui::RawInput) -> Option<(egui::Pos2, egui::Modifiers)> {
     #[cfg(windows)]
     {
@@ -96,7 +102,12 @@ fn mouse(ctx: &egui::Context, raw: &egui::RawInput) -> Option<(egui::Pos2, egui:
         let keys = egui::Modifiers { alt: down(0x12), shift: down(0x10), ..ctx.input(|i| i.modifiers) };
         known.then(|| (egui::pos2(at[0] as f32, at[1] as f32) / ctx.pixels_per_point() - window.to_vec2(), keys))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let window = raw.viewports.get(&raw.viewport_id)?.inner_rect?.min;
+        mac::mouse(ctx).map(|(at, keys)| (at - window.to_vec2(), keys))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (ctx, raw);
         None
@@ -105,6 +116,8 @@ fn mouse(ctx: &egui::Context, raw: &egui::RawInput) -> Option<(egui::Pos2, egui:
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "macos")]
+        mac::right_click(&mut raw.events);
         if raw.hovered_files.is_empty() && raw.dropped_files.is_empty() {
             if std::mem::take(&mut self.outside) {
                 // nobody tells when a key is let go while the other program has the keyboard
@@ -135,6 +148,9 @@ impl eframe::App for App {
                 && done
                 && let Ok(exe) = &self.exe
             {
+                #[cfg(target_os = "macos")]
+                mac::again(exe, self.ed.path.as_deref());
+                #[cfg(not(target_os = "macos"))]
                 let _ = std::process::Command::new(exe).args(&self.ed.path).spawn();
             }
         }
@@ -174,7 +190,10 @@ impl App {
             if starting { files::start_page(ed, ui) } else { self.space.show(ed, &mut self.screen, ui) }
         }
         // the timeline took those that were let go over it
-        let dropped = std::mem::take(&mut ed.dropped);
+        #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+        let mut dropped = std::mem::take(&mut ed.dropped);
+        #[cfg(target_os = "macos")]
+        dropped.extend(mac::frame(ed, &ctx));
         if !dropped.is_empty() {
             // into an empty project they go straight on the timeline
             let at = (ed.p.end() == 0).then_some(Drop { row: None, frame: 0 });
