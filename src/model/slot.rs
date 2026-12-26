@@ -95,6 +95,7 @@ impl Clip {
     pub fn anim_mut(&mut self, s: impl Into<Slot>) -> Option<&mut Anim> {
         match s.into() {
             Slot::Clip(p) => Some(self.anim(p)),
+            Slot::Effect(TRANS, v, part) => self.trans.as_mut()?.look.anim(v, part),
             Slot::Effect(id, v, part) => self.effects.iter_mut().find(|e| e.id == id)?.anim(v, part),
             Slot::Sound(id, v) => self.sound_effects.iter_mut().find(|e| e.id == id)?.line(v.key),
         }
@@ -124,6 +125,9 @@ impl Clip {
         self.sound_effects.iter().find(|e| e.id == id)
     }
     pub fn effect(&self, id: Id) -> Option<&VisualEffect> {
+        if id == TRANS {
+            return self.trans.as_ref().map(|t| &t.look);
+        }
         self.effects.iter().find(|e| e.id == id)
     }
     /// The slot that means here what `s` means on `from`: the same value of the first blur for one of the first blur.
@@ -145,6 +149,10 @@ impl Clip {
         fn all(c: &Clip) -> Vec<(Id, &str)> {
             c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect()
         }
+        if id == TRANS {
+            let kind = |c: &Clip| c.effect(TRANS).map(|e| e.kind.clone());
+            return (kind(self) == kind(from)).then_some(id);
+        }
         if self.id == from.id { Some(id) } else { nth(&all(from), &all(self), id) }
     }
     /// back to how it is on a new clip
@@ -159,6 +167,9 @@ impl Clip {
                 }
                 Slot::Sound(id, v) => {
                     self.sound_effects.iter_mut().filter(|e| e.id == id).for_each(|e| e.set_plain(v.key, v.default[0]));
+                }
+                Slot::Effect(TRANS, v, _) => {
+                    self.trans.iter_mut().for_each(|t| _ = t.look.values.remove(v.key));
                 }
                 Slot::Effect(id, v, _) => {
                     self.effects.iter_mut().filter(|e| e.id == id).for_each(|e| _ = e.values.remove(v.key));

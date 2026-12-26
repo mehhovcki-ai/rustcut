@@ -96,11 +96,12 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     }
     ui.menu_button("Transition", |ui| {
         // sound only knows one, a crossfade
-        let all = if kind == TrackKind::Video { &TransKind::ALL[..] } else { &[(TransKind::Dissolve, "Crossfade")] };
-        for (kind, name) in all {
-            if ui.selectable_label(c.trans.is_some_and(|t| t.kind == *kind), *name).clicked() {
-                let second = ed.p.fps.f64().round() as i64;
-                each(ed, |x| x.trans = Some(Trans { kind: *kind, len: x.trans.map_or(second, |t| t.len).clamp(1, x.len) }));
+        let sound = kind != TrackKind::Video;
+        let now = c.trans.as_ref().map(|t| t.kind().look.key);
+        for k in TransKind::all().take(if sound { 1 } else { usize::MAX }).map(|k| &k.look) {
+            if ui.selectable_label(now == Some(k.key), if sound { "Crossfade" } else { k.name }).clicked() {
+                let usual = ed.usual_turn();
+                each(ed, |x| x.turn_into(k.key, usual));
             }
         }
     });

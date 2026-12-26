@@ -44,6 +44,12 @@ const FAR: i64 = 1 << 40;
 
 /// set in the number of a clip for its second decoder
 const AGAIN: u64 = 1 << 63;
+/// set for the picture its transition goes by
+pub const GUIDE: u64 = 1 << 62;
+/// Set for the texture of an earlier picture of a clip, which number of it stands above `SLOT`. Such a clip has only one
+/// decoder, what it showed before is among the recent frames.
+pub const OLDER: u64 = 1 << 61;
+pub const SLOT: u32 = 48;
 
 /// Which decoder a frame comes from and its number there.
 struct Want {
@@ -301,6 +307,6 @@ impl Pool {
         }
     }
     pub fn keep_only(&mut self, clips: &HashSet<u64>) {
-        self.streams.retain(|id, _| clips.contains(&(id & !AGAIN)));
+        self.streams.retain(|id, _| clips.contains(&(id & !(AGAIN | GUIDE))));
     }
 }

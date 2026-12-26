@@ -159,7 +159,11 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                 match d.below(6) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
-                    2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
+                    2 => {
+                        let kind = TransKind::all().nth(d.below(TransKind::all().count())).unwrap();
+                        let t = Trans::new(kind.look.key, 1 + d.below(60) as i64);
+                        c.trans = Some(Trans { sits: Sits::ALL[d.below(3)].0, ..t });
+                    }
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => c.anim_loop = Some(Motion::new(MotionKind::LOOP[d.below(MotionKind::LOOP.len())], Fps { num: 30, den: 1 })),
                     _ => {

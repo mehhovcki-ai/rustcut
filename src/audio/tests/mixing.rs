@@ -517,3 +517,37 @@ fn playing_goes_on_with_other_speakers() {
         }
     }
 }
+
+/// how strong one tone is in a piece of sound, 1 for all of 0.4
+fn share(v: &[Frame], freq: f32, from: i64) -> f32 {
+    let part = |shift: f32| {
+        let wave = |i: usize| (TAU * freq * (from + i as i64) as f32 / SR as f32 + shift).sin();
+        v.iter().enumerate().map(|(i, x)| x[0] * wave(i)).sum::<f32>() * 2.0 / v.len() as f32
+    };
+    part(0.0).hypot(part(TAU / 4.0)) / 0.4
+}
+
+#[test]
+fn a_crossfade_lies_where_its_transition_does() {
+    let mut s = Studio::new("around");
+    let [a, b] = [500.0, 2000.0].map(|f| s.media(6.0, |i| 0.4 * (TAU * f * i / SR as f32).sin()));
+    s.clip(0, a, 0, 60, 10);
+    s.clip(0, b, 60, 60, 40);
+    // the length is 30 frames, so where it begins and which part of it has gone at a frame
+    for (sits, first) in [(Sits::After, 60), (Sits::Middle, 45), (Sits::Before, 30)] {
+        s.p.tracks[0].clips[1].trans = Some(Trans { sits, ..Trans::new("to_dissolve", 30) });
+        for at in [20, 35, 50, 59, 61, 70, 85, 100] {
+            let from = s.p.fps.sample(at);
+            let v = s.mix(from, 960, 480);
+            let x = ((at as f32 + 0.3 - first as f32) / 30.0).clamp(0.0, 1.0) * TAU / 4.0;
+            near(share(&v, 500.0, from), x.cos(), 0.02);
+            near(share(&v, 2000.0, from), x.sin(), 0.02);
+        }
+        assert!(jump(&s.mix(0, 4 * SR as usize, 1000)) < 0.15, "it clicks");
+    }
+    // Without anything before its start in the file it comes in at the cut, softly.
+    s.p.tracks[0].clips[1].src_in = 0.0;
+    let v = s.mix(s.p.fps.sample(50), 960, 480);
+    near(share(&v, 2000.0, s.p.fps.sample(50)), 0.0, 0.001);
+    assert!(jump(&s.mix(0, 4 * SR as usize, 1000)) < 0.15);
+}

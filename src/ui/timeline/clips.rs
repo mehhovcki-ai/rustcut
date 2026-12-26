@@ -43,6 +43,16 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
             };
             clip(ed, v, l, &paint, c, track.kind, rect, gone);
         }
+        // over the clips, they reach into both
+        for i in first..track.clips.len() {
+            let from = l.x(track.clips[i].start - track.lead(i));
+            if from > l.rect.right() {
+                break;
+            }
+            if track.clips[i].trans.is_some() {
+                turn(ed, l, &paint, track, i, lane);
+            }
+        }
     }
 }
 
@@ -124,19 +134,6 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         }
     }
 
-    // the clip before keeps playing under a transition
-    if let Some(t) = c.trans {
-        let r = below.with_max_x(l.x(c.start + t.len.min(c.len)));
-        paint.rect_filled(r, 0.0, theme::BACK.gamma_multiply(0.55));
-        paint.line_segment([r.left_bottom(), r.right_top()], Stroke::new(1.0, theme::DIM));
-        paint.vline(r.right(), r.y_range(), Stroke::new(1.0, theme::DIM));
-        if r.width() > 50.0 {
-            let name = TransKind::ALL.iter().find(|k| k.0 == t.kind).map_or("", |k| k.1);
-            let at = r.left_bottom() + vec2(5.0, -3.0);
-            paint.with_clip_rect(r.intersect(l.rect)).text(at, Align2::LEFT_BOTTOM, name, theme::SMALL, theme::TEXT);
-        }
-    }
-
     let shade = theme::BACK.gamma_multiply(0.5);
     for (len, from, to) in [(c.fade_in, rect.left(), l.x(c.start + c.fade_in)), (c.fade_out, rect.right(), l.x(c.end() - c.fade_out))] {
         if len > 0 {
@@ -203,6 +200,37 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         paint.rect_stroke(rect, round, Stroke::new(2.0, theme::TEXT), StrokeKind::Inside);
     } else if rect.width() > 3.0 {
         paint.rect_stroke(rect, round, Stroke::new(1.0, theme::BACK), StrokeKind::Inside);
+    }
+}
+
+/// A transition is a dark band over the cut that rises to the new clip. Where a picture has to stand still because its
+/// file has no more, it is striped.
+fn turn(ed: &Editor, l: &Lanes, paint: &Painter, track: &Track, i: usize, lane: Rect) {
+    let c = &track.clips[i];
+    let (before, after) = track.around(i);
+    let r = Rect::from_x_y_ranges(l.x(c.start - before)..=l.x(c.start + after), lane.top() + 1.0 + BAR..=lane.bottom() - 1.0);
+    if r.width() < 1.0 || r.height() < 4.0 {
+        return;
+    }
+    paint.rect_filled(r, 0.0, theme::BACK.gamma_multiply(0.55));
+    let line = Stroke::new(1.0, theme::DIM);
+    let (comes, goes) = ed.p.missing(track, i);
+    for (from, to) in [(c.start - before, c.start - before + comes), (c.start + after - goes, c.start + after)] {
+        let part = Rect::from_x_y_ranges(l.x(from)..=l.x(to), r.y_range()).intersect(l.rect);
+        let paint = paint.with_clip_rect(part);
+        let mut x = part.left() - r.height();
+        while part.width() > 0.5 && x < part.right() {
+            paint.line_segment([pos2(x, r.bottom()), pos2(x + r.height(), r.top())], Stroke::new(1.0, theme::KEY.gamma_multiply(0.5)));
+            x += 6.0;
+        }
+    }
+    paint.line_segment([r.left_bottom(), r.right_top()], line);
+    paint.vline(r.left(), r.y_range(), line);
+    paint.vline(r.right(), r.y_range(), line);
+    if r.width() > 50.0 {
+        let name = if track.kind == TrackKind::Audio { "Crossfade" } else { c.trans.as_ref().map_or("", |t| t.kind().look.name) };
+        let at = r.left_bottom() + vec2(5.0, -3.0);
+        paint.with_clip_rect(r.intersect(l.rect)).text(at, Align2::LEFT_BOTTOM, name, theme::SMALL, theme::TEXT);
     }
 }
 

@@ -95,6 +95,7 @@ pub struct Editor {
     pub renderer: Renderer,
     /// footage the effects in the library are shown on
     pub reel: crate::ui::library::effects::Reel,
+    pub cut: crate::ui::library::transitions::Cut,
     /// points of effects one can drag in the player, with their clip
     pub points: Vec<(Id, Slot)>,
     pub proxies: Proxies,
@@ -200,6 +201,7 @@ impl Editor {
             bank,
             renderer,
             reel: Default::default(),
+            cut: Default::default(),
             points: vec![],
             proxies: Proxies::default(),
             strips: HashMap::new(),
@@ -375,6 +377,10 @@ impl Editor {
     // playback
 
     /// The playhead. While playing it is where the sound is, at any speed, so the picture keeps to it.
+    /// frames of a new transition
+    pub fn usual_turn(&self) -> i64 {
+        (self.settings.transition * self.p.fps.f64()).round().max(1.0) as i64
+    }
     pub fn head(&self) -> i64 {
         if self.rate == 0.0 || self.held { self.at } else { self.player.frame().max(0) }
     }

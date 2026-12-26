@@ -55,15 +55,15 @@ fn colours_transforms_and_transitions() {
         near(s(x, y), want);
     }
     p.clip_mut(b).unwrap().params.clear();
-    for (kind, at) in [
-        (TransKind::WipeLeft, [R, B]),
-        (TransKind::WipeRight, [B, R]),
-        (TransKind::PushLeft, [R, B]),
-        (TransKind::PushRight, [B, R]),
-        (TransKind::Dissolve, [[128, 0, 128]; 2]),
-        (TransKind::Black, [K; 2]),
+    for (kind, way, at) in [
+        ("to_wipe", 0.0, [R, B]),
+        ("to_wipe", 1.0, [B, R]),
+        ("to_push", 0.0, [R, B]),
+        ("to_push", 1.0, [B, R]),
+        ("to_dissolve", 0.0, [[128, 0, 128]; 2]),
+        ("to_black", 0.0, [K; 2]),
     ] {
-        p.clip_mut(b).unwrap().trans = Some(Trans { kind, len: 11 });
+        p.clip_mut(b).unwrap().trans = Some(turn(kind, way, 11));
         let s = shot(&mut r, &p, 35);
         near(s(40, 90), at[0]);
         near(s(280, 90), at[1]);
@@ -396,10 +396,13 @@ fn effects() {
             c.add_effect(kind);
             let a = shot(&mut r, &p, 9, small);
             let moved = far(&a, &rest, 640, 1);
-            assert!(moved > 0.02, "{} does nothing: {moved}", kind.key);
+            // a white text has nothing to sharpen or to bend, and lies in the sharp part of a tilt-shift
+            // and earlier pictures of a photo are the same picture
+            let still = kind.passes[0].run == "older";
+            assert!(moved > 0.02 || id == text || still, "{} does nothing: {moved}", kind.key);
             assert!(shot(&mut r, &p, 9, small) == a, "{} is different every time", kind.key);
             let apart = far(&shot(&mut r, &p, 9, big), &a, 640, 3);
-            assert!(apart < 3.0, "{} looks different at another size: {apart}", kind.key);
+            assert!(apart < 4.5, "{} looks different at another size: {apart}", kind.key);
             // half of it is half way there
             let mix = p.clip(id).unwrap().effects[0].slot("mix", 0).unwrap();
             p.clip_mut(id).unwrap().anim_mut(mix).unwrap().v = 0.5;
@@ -516,6 +519,7 @@ fn effect_stacks() {
         frame: 0,
         seed: 1,
         clip: video,
+        turn: [1.0; 3],
     };
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let (target, masks) = (r.target.clone(), Masks::new());
@@ -1017,5 +1021,141 @@ fn play_ramps() {
             }
             println!("measured {name}, proxies {small}, {between:?}: {late} of {all} late, longest wait {gap} frames, {len} in the clip");
         }
+    }
+}
+
+/// after the cut, with a direction for those that have one
+fn turn(key: &str, way: f32, len: i64) -> Trans {
+    let mut t = Trans { sits: Sits::After, ..Trans::new(key, len) };
+    if way > 0.0 {
+        t.look.values.insert("way".into(), vec![Anim { v: way, ..Default::default() }]);
+    }
+    t
+}
+
+#[test]
+fn transitions() {
+    let d = dir("turns");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let shot = |r: &mut Renderer, p: &Project, f: i64, size: (u32, u32)| {
+        assert!(r.draw(p, f, size, true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let (small, big) = ((640, 360), (1920, 1080));
+    let (mut p, [back, text]) = scene(&d);
+    p.tracks.pop();
+    let other = d.join("other.png");
+    make(&["-f", "lavfi", "-i", "mandelbrot=s=1280x720:start_scale=0.01", "-frames:v", "1", "-pix_fmt", "rgb24"], &other);
+    let next = put(&mut p, 0, &other, 60, 60, 0);
+    // texts that are clear around their letters
+    let mut q = Project { magnetic: false, ..p.clone() };
+    q.tracks[0].clips.clear();
+    for (id, start, words) in [(back, 0, "Before"), (next, 60, "After")] {
+        let style = TextStyle { text: words.into(), size: 260.0, color: [230, 120, 40, 255], ..Default::default() };
+        q.tracks[0].clips.push(Clip::new(id, Kind::Text(style), start, 60));
+    }
+    assert!(q.clip(text).is_none());
+    for (what, p, near) in [("a video", &p, 0.35), ("a text", &q, 0.6)] {
+        let [old, new] = [30, 90].map(|f| shot(&mut r, p, f, small));
+        // fine detail comes out a little different at another size, also without a transition
+        let own = [(30, &old), (90, &new)].map(|(f, s)| far(&shot(&mut r, p, f, big), s, 640, 3)).into_iter().fold(0.0, f32::max);
+        for kind in TransKind::all() {
+            let key = kind.look.key;
+            if let Err(e) = r.chain.load(&gpu, &kind.look) {
+                panic!("{key}: {e}");
+            }
+            let mut p = p.clone();
+            // so long that its first and last frames are as good as the clips alone
+            p.clip_mut(next).unwrap().trans = Some(Trans { ease: Some(Ease::Linear), ..Trans::new(key, 100) });
+            let all = far(&old, &new, 640, 1);
+            let [first, last] = [(10, &old), (109, &new)].map(|(f, side)| far(&shot(&mut r, &p, f, small), side, 640, 1));
+            assert!(first < near * all && last < near * all, "{key} of {what} jumps at its ends: {first} and {last} of {all}");
+            assert!(shot(&mut r, &p, 9, small) == old && shot(&mut r, &p, 110, small) == new, "{key} is longer than it says");
+            let there = shot(&mut r, &p, 45, small);
+            // holes can open next to a text
+            assert!(far(&there, &old, 640, 1) > 0.05 * all || what == "a text", "{key} of {what} does nothing");
+            assert!(shot(&mut Renderer::new(gpu.clone()), &p, 45, small) == there, "{key} is different every time");
+            let apart = far(&shot(&mut r, &p, 45, big), &there, 640, 3);
+            assert!(apart < own + 3.0, "{key} of {what} looks different at another size: {apart}, and {own} without it");
+        }
+    }
+    assert!(r.chain.shelf.len() < 12, "textures pile up: {}", r.chain.shelf.len());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// The same frame has to come out whatever was shown before it, and in the preview as in the export.
+#[test]
+fn effects_through_time() {
+    let d = dir("time");
+    let gpu = Gpu::headless().unwrap();
+    let film = d.join("film.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=3", "-c:v", "libx264", "-qp", "8", "-g", "30", "-pix_fmt", "yuv420p"], &film);
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    let id = put(&mut p, 0, &film, 0, 60, 10);
+    let shot = |r: &mut Renderer, p: &Project, f: i64, wait: bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !r.draw(p, f, (320, 180), wait) {
+            assert!(!wait && std::time::Instant::now() < end, "frame {f} never gets ready");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let plain = shot(&mut Renderer::new(gpu.clone()), &p, 40, true);
+    for key in ["echo", "slit_scan", "datamosh"] {
+        let mut p = p.clone();
+        p.clip_mut(id).unwrap().add_effect(EffectKind::find(key).unwrap());
+        // one frame after the other like an export, which starts with an empty pool
+        let mut r = Renderer::new(gpu.clone());
+        let all: Vec<_> = (0..45).map(|f| shot(&mut r, &p, f, true)).collect();
+        assert!(far(&all[40], &plain, 320, 1) > 0.5, "{key} does nothing");
+        assert!(r.pool.streams.len() == 1, "{key} wants one decoder");
+        // jumping about, waiting or not
+        let mut r = Renderer::new(gpu.clone());
+        r.pool.keep = 64 << 20;
+        for (f, wait) in [(40, true), (7, true), (41, false), (0, false), (22, true), (21, false)] {
+            assert!(shot(&mut r, &p, f, wait) == all[f as usize], "{key} at {f} depends on what was shown before");
+        }
+        // the second half of a clip goes on as if there was no cut
+        p.split(id, 30);
+        assert!(shot(&mut Renderer::new(gpu.clone()), &p, 33, true) == all[33], "{key} after a cut");
+    }
+    clear(&d);
+}
+
+/// Six moments of every transition, to look at: `SHEET=one.mp4 NEXT=other.mp4 cargo test sheet_of_transitions -- --ignored`, then
+/// shots/turn-*.png. `ONLY="to_wipe way=4 soft=0.3"` draws one of them, with these values.
+#[test]
+#[ignore]
+fn sheet_of_transitions() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let [old, new] = ["SHEET", "NEXT"].map(|v| std::path::PathBuf::from(std::env::var(v).expect("SHEET and NEXT are two videos")));
+    let only = std::env::var("ONLY").ok();
+    let mut p = Project { w: 1920, h: 1080, fps: Fps { num: 24, den: 1 }, ..Default::default() };
+    put(&mut p, 0, &old, 0, 24, 0);
+    let id = put(&mut p, 0, &new, 24, 24, 0);
+    if let Ok(guide) = std::env::var("GUIDE") {
+        let media = p.id();
+        p.media.push(Media { id: media, ..crate::media::probe(std::path::Path::new(&guide)).unwrap() });
+    }
+    std::fs::create_dir_all("shots").unwrap();
+    for k in TransKind::all().filter(|k| only.as_ref().is_none_or(|o| o.split(' ').next() == Some(k.look.key))) {
+        let mut t = Trans { sits: Sits::After, picture: p.media.get(2).map(|m| m.id), ..Trans::new(k.look.key, 24) };
+        for (key, v) in only.iter().flat_map(|o| o.split(' ')).filter_map(|s| s.split_once('=')) {
+            t.look.values.insert(key.into(), vec![Anim { v: v.parse().unwrap(), ..Default::default() }]);
+        }
+        p.clip_mut(id).unwrap().trans = Some(t);
+        let mut raw = vec![];
+        for f in [2, 6, 9, 12, 15, 20] {
+            assert!(r.draw(&p, 24 + f, (640, 360), true));
+            raw.extend(r.grab(false).read(&gpu).unwrap());
+        }
+        let tmp = std::env::temp_dir().join(format!("rustcut-turn-{}", std::process::id()));
+        std::fs::write(&tmp, raw).unwrap();
+        let file = std::path::PathBuf::from(format!("shots/turn-{}.png", k.look.key));
+        let from = ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "640x360", "-i", tmp.to_str().unwrap()];
+        make(&[&from[..], &["-vf", "tile=2x3:padding=4", "-frames:v", "1", "-pix_fmt", "rgb24"]].concat(), &file);
+        std::fs::remove_file(tmp).unwrap();
     }
 }

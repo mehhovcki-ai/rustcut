@@ -5,7 +5,7 @@ use eframe::egui::{self, Ui};
 pub mod effects;
 pub mod media;
 mod text;
-mod transitions;
+pub mod transitions;
 mod visuals;
 
 pub use text::{pictures, styles, text_texture};

@@ -365,7 +365,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
     if row.name.on_hover_text("Double click to reset").double_clicked() {
         reset(ed, sel, &[s]);
     }
-    keys(ed, ui, rect, all, sel, &[s]);
+    // a transition moves by itself
+    if !matches!(s, Slot::Effect(TRANS, ..)) {
+        keys(ed, ui, rect, all, sel, &[s]);
+    }
 }
 
 /// Jump to the key before, add or remove one here, jump to the next, shape of the way out of this one. Only the key

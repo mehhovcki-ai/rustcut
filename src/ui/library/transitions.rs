@@ -1,53 +1,95 @@
+use crate::media::Frame;
 use crate::model::*;
-use crate::ui::widgets::{CARD_NAME, Card, grid, ring};
+use crate::ui::editor::Msg;
+use crate::ui::library::effects::{RATE, landscape};
+use crate::ui::widgets::{CARD_NAME, Card, empty, grid, ring};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Color32, Painter, Rect, TextureId, Ui, pos2, vec2};
+use eframe::egui::{self, Color32, ColorImage, DragValue, Painter, Rect, TextEdit, TextureHandle, Ui, pos2};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// files, and the second in them
+type Sides = [(PathBuf, i64); 2];
+
+/// Two pieces of the user's own footage, and what the transitions make of them.
+#[derive(Default)]
+pub struct Cut {
+    from: Option<Sides>,
+    frames: [Vec<Arc<Frame>>; 2],
+    cards: HashMap<&'static str, TextureHandle>,
+    /// the one under the mouse, and since when
+    moving: Option<(&'static str, TextureHandle, f64)>,
+}
 
 /// how one clip can turn into the next
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = egui::Id::unique("transition to add");
-    let mut picked: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
+    let (mut picked, mut word): (&'static str, String) = ui.data(|d| d.get_temp(id)).unwrap_or(("to_dissolve", String::new()));
     let all = cuts(&ed.p);
-    let (kind, name) = TransKind::ALL[picked];
+    ui.horizontal(|ui| {
+        let field = (ui.available_width() - 118.0).max(60.0);
+        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search transitions"));
+        ui.weak("Length");
+        let mut secs = ed.settings.transition;
+        let r = ui.add_sized([56.0, theme::ROW], DragValue::new(&mut secs).range(0.04..=10.0).speed(0.01).max_decimals(2).suffix(" s"));
+        let r = r.on_hover_text("Of every new transition, however it is added");
+        ed.settings.transition = secs;
+        if r.drag_stopped() || r.lost_focus() {
+            _ = ed.settings.save();
+        }
+    });
+    ui.add_space(2.0);
+    let name = TransKind::find(picked).map_or("", |k| k.look.name);
     let size = [ui.available_width() - 4.0, theme::BAR];
     let r = ui.add_enabled_ui(!all.is_empty(), |ui| ui.add_sized(size, egui::Button::new(format!("{name} on all cuts")))).inner;
     let r = r.on_disabled_hover_text(NO_CUT);
     if r.on_hover_text("Click a transition below to choose another one").clicked() {
-        put(ed, kind, &all.iter().map(|c| c.0).collect::<Vec<_>>());
+        put(ed, picked, &all.iter().map(|c| c.0).collect::<Vec<_>>());
     }
     ui.add_space(4.0);
 
-    let sides = sides(ed);
-    let mut add = None;
-    grid(ui, TransKind::ALL.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
-        let (kind, name) = TransKind::ALL[i];
-        let card = Card::new(ui, rect, name);
-        let mut x = 0.5;
-        if card.over {
-            // stands still for a moment at both ends
-            let t = ui.input(|i| i.time) % 1.8;
-            x = ((t - 0.3) / 1.0).clamp(0.0, 1.0) as f32;
-            ui.ctx().request_repaint();
-        }
-        draw(&ui.painter().with_clip_rect(card.pic.intersect(ui.clip_rect())), card.pic, kind, x, &sides);
-        if i == picked {
+    let kinds: Vec<&'static TransKind> = TransKind::all().filter(|k| k.look.found(&word)).collect();
+    if kinds.is_empty() {
+        let area = ui.available_rect_before_wrap();
+        empty(ui, area, "", "No transition with that name", "Try another word");
+    }
+    film(ed, &all);
+    let (mut add, mut over) = (None, false);
+    // a few each time, so opening the tab does not stop the window
+    let mut left = 3;
+    grid(ui, kinds.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
+        let kind = kinds[i];
+        let card = Card::new(ui, rect, kind.look.name);
+        over |= card.over;
+        let tex = if card.over { moving(ed, ui, kind) } else { still(ed, ui, kind, &mut left) };
+        let draw = |paint: &Painter, r: Rect| {
+            if let Some(t) = &tex {
+                paint.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        };
+        draw(ui.painter(), card.pic);
+        if kind.look.key == picked {
             ring(ui.painter(), card.pic, true);
         }
         if card.r.clicked() {
-            picked = i;
+            picked = kind.look.key;
         }
         if card.plus(ui, "Put it on the cut closest to the playhead") {
             add = Some(kind);
         }
-        card.drag(ui, kind, name, |paint, r| draw(paint, r, kind, 0.5, &sides));
+        card.drag(ui, kind, kind.look.name, draw);
     });
-    ui.data_mut(|d| d.insert_temp(id, picked));
+    if !over {
+        ed.cut.moving = None;
+    }
+    ui.data_mut(|d| d.insert_temp(id, (picked, word)));
 
     if let Some(kind) = add {
         let head = ed.head();
         match all.iter().min_by_key(|c| (c.1 - head).abs()) {
             Some(&(clip, _)) => {
-                put(ed, kind, &[clip]);
+                put(ed, kind.look.key, &[clip]);
                 ed.sel = [clip].into();
             }
             None => ed.say(NO_CUT),
@@ -63,73 +105,104 @@ fn cuts(p: &Project) -> Vec<(Id, i64)> {
     tracks.flat_map(|t| (0..t.clips.len()).filter(|&i| t.before(i).is_some()).map(|i| (t.clips[i].id, t.clips[i].start))).collect()
 }
 
-fn put(ed: &mut Editor, kind: TransKind, clips: &[Id]) {
+fn put(ed: &mut Editor, key: &str, clips: &[Id]) {
+    let usual = ed.usual_turn();
     let p = ed.edit();
-    let usual = (p.fps.f64() / 2.0).round() as i64;
     for id in clips {
         if let Some(c) = p.clip_mut(*id) {
-            // another kind keeps the length that was set before
-            c.trans = Some(Trans { kind, len: c.trans.map_or(usual, |t| t.len).clamp(1, c.len) });
+            c.turn_into(key, usual);
         }
     }
 }
 
-type Side = (Option<(TextureId, Rect)>, Color32);
-
-/// pictures of the first two files, flat colours while there are none
-fn sides(ed: &Editor) -> [Side; 2] {
-    let pictures = ed.p.media.iter().filter_map(|m| Some((m, ed.strips.get(&m.path)?.as_ref()?)));
-    let mut pictures = pictures.map(|(m, s)| (s.tex.id(), s.uv(m.dur * 0.1)));
-    match (pictures.next(), pictures.next()) {
-        (Some(a), Some(b)) => [(Some(a), Color32::WHITE), (Some(b), Color32::WHITE)],
-        _ => [(None, theme::VIDEO_CLIP), (None, theme::TEXT_CLIP)],
-    }
-}
-
-/// the same movements as in the renderer, which only draws whole projects
-fn draw(paint: &Painter, area: Rect, kind: TransKind, x: f32, sides: &[Side; 2]) {
-    let ease = x * x * (3.0 - 2.0 * x);
-    let (w, h) = (area.width(), area.height());
-    let side = |i: usize, rect: Rect, clip: Rect, alpha: f32| {
-        let (picture, color) = sides[i];
-        let paint = paint.with_clip_rect(clip.intersect(paint.clip_rect()));
-        match picture {
-            Some((t, uv)) => paint.image(t, rect, uv, color.gamma_multiply(alpha)),
-            None => paint.rect_filled(rect, 0.0, color.gamma_multiply(alpha)),
+/// Get what is around the selected cut. Without one the last pieces stay, or they are of the first cut or files there are.
+fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
+    let p = ed.p.clone();
+    let of = |id: Id| -> Option<Sides> {
+        let (t, i) = p.find(id)?;
+        let piece = |c: &Clip, at: f64| {
+            let m = p.media_of(c).filter(|m| m.video)?;
+            Some((m.path.clone(), if m.still { 0 } else { at.min(m.dur - 1.0).max(0.0) as i64 }))
         };
+        let (a, b) = (p.tracks[t].before(i)?, &p.tracks[t].clips[i]);
+        Some([piece(a, a.moment(a.len as f64, p.fps) - 1.0)?, piece(b, b.moment(0.0, p.fps))?])
     };
-    let push = |dx: f32, dy: f32| {
-        side(0, area.translate(vec2(dx * w, dy * h) * ease), area, 1.0);
-        side(1, area.translate(vec2(dx * w, dy * h) * (ease - 1.0)), area, 1.0);
+    let any = || {
+        let mut files = p.media.iter().filter(|m| m.video);
+        let a = files.next()?;
+        let middle = |m: &Media| if m.still { 0 } else { (m.dur / 2.0) as i64 };
+        Some([(a.path.clone(), 0), files.next().map_or((a.path.clone(), middle(a)), |b| (b.path.clone(), middle(b)))])
     };
-    let wipe = |clip: Rect| {
-        side(0, area, area, 1.0);
-        side(1, area, clip, 1.0);
-    };
-    match kind {
-        TransKind::PushLeft => push(-1.0, 0.0),
-        TransKind::PushRight => push(1.0, 0.0),
-        TransKind::PushUp => push(0.0, -1.0),
-        TransKind::PushDown => push(0.0, 1.0),
-        TransKind::WipeLeft => wipe(Rect::from_min_max(pos2(area.right() - w * x, area.top()), area.max)),
-        TransKind::WipeRight => wipe(Rect::from_min_max(area.min, pos2(area.left() + w * x, area.bottom()))),
-        TransKind::WipeUp => wipe(Rect::from_min_max(pos2(area.left(), area.bottom() - h * x), area.max)),
-        TransKind::WipeDown => wipe(Rect::from_min_max(area.min, pos2(area.right(), area.top() + h * x))),
-        TransKind::Dissolve => {
-            side(0, area, area, 1.0);
-            side(1, area, area, x);
+    let have = ed.cut.from.as_ref().is_some_and(|f| f.iter().all(|f| p.media.iter().any(|m| m.path == f.0)));
+    let chosen = ed.sel.iter().find_map(|id| of(*id));
+    let want = if have { chosen } else { chosen.or_else(|| cuts.iter().find_map(|c| of(c.0))).or_else(any) };
+    match want {
+        Some(sides) if ed.cut.from.as_ref() != Some(&sides) => {
+            ed.cut.from = Some(sides.clone());
+            ed.spawn(move || {
+                let read = |(path, at): &(PathBuf, i64)| {
+                    let m = p.media.iter().find(|m| m.path == *path)?;
+                    Some(crate::media::reel(m, *at as f64, RATE)).filter(|f| !f.is_empty())
+                };
+                let frames = sides.each_ref().map(|s| read(s).unwrap_or_else(|| vec![landscape(false)]));
+                Msg::Do(Box::new(move |ed| {
+                    // the mouse may have gone on to another cut
+                    if ed.cut.from.as_ref() == Some(&sides) {
+                        ed.cut.show(frames);
+                    }
+                }))
+            });
         }
-        TransKind::Black => {
-            // all black in the middle says nothing, so the still picture shows a moment later
-            let x = if x == 0.5 { 0.75 } else { x };
-            paint.rect_filled(area, 0.0, Color32::BLACK);
-            side((x >= 0.5) as usize, area, area, (2.0 * x - 1.0).abs());
+        None if !have && (ed.cut.from.is_some() || ed.cut.frames[0].is_empty()) => {
+            ed.cut.from = None;
+            ed.cut.show([vec![landscape(false)], vec![landscape(true)]]);
         }
-        TransKind::Zoom => {
-            side(0, Rect::from_center_size(area.center(), area.size() * (1.0 + ease)), area, 1.0);
-            side(1, Rect::from_center_size(area.center(), area.size() * (0.5 + ease * 0.5)), area, ease);
-        }
+        _ => {}
     }
+}
+
+impl Cut {
+    fn show(&mut self, frames: [Vec<Frame>; 2]) {
+        self.frames = frames.map(|f| f.into_iter().map(Arc::new).collect());
+        self.cards.clear();
+        self.moving = None;
+    }
+}
+
+/// how it looks when it is added
+fn picture(ed: &mut Editor, kind: &TransKind, x: f32, frame: usize) -> Option<ColorImage> {
+    let [a, b] = [0, 1].map(|i| ed.cut.frames[i].get(frame % ed.cut.frames[i].len().max(1)).cloned());
+    let f = ed.renderer.turn_picture([&a?, &b?], &Trans::new(kind.look.key, 1), x);
+    Some(ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data))
+}
+
+fn still(ed: &mut Editor, ui: &Ui, kind: &'static TransKind, left: &mut u32) -> Option<TextureHandle> {
+    let key = kind.look.key;
+    if !ed.cut.cards.contains_key(key) {
+        if *left == 0 {
+            ui.ctx().request_repaint();
+            return None;
+        }
+        *left -= 1;
+        let image = picture(ed, kind, kind.shown, 0)?;
+        ed.cut.cards.insert(key, ui.ctx().load_texture("transition", image, Default::default()));
+    }
+    ed.cut.cards.get(key).cloned()
+}
+
+/// Under the mouse it plays, and stands still for a moment at both ends.
+fn moving(ed: &mut Editor, ui: &Ui, kind: &'static TransKind) -> Option<TextureHandle> {
+    let (now, key) = (ui.input(|i| i.time), kind.look.key);
+    let since = ed.cut.moving.as_ref().filter(|m| m.0 == key).map_or(now, |m| m.2);
+    let t = now - since;
+    let x = ((t % 1.8 - 0.3) / 1.0).clamp(0.0, 1.0);
+    let image = picture(ed, kind, x as f32, (t % 1.8 * RATE) as usize)?;
+    ui.ctx().request_repaint();
+    match &mut ed.cut.moving {
+        Some((k, tex, _)) if *k == key => tex.set(image, Default::default()),
+        m => *m = Some((key, ui.ctx().load_texture("moving transition", image, Default::default()), since)),
+    }
+    ed.cut.moving.as_ref().map(|m| m.1.clone())
 }
 
 #[cfg(test)]

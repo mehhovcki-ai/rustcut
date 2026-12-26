@@ -115,14 +115,8 @@ fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
 }
 
-/// every word has to be somewhere in the name, the group or what else people call it
 fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
-    let words = words.to_lowercase();
-    let fits = |k: &&EffectKind| {
-        let all = format!("{} {} {}", k.name, k.group, k.search).to_lowercase();
-        (group.is_empty() || k.group == group) && words.split_whitespace().all(|w| all.contains(w))
-    };
-    EffectKind::all().filter(fits).collect()
+    EffectKind::all().filter(|k| (group.is_empty() || k.group == group) && k.found(words)).collect()
 }
 
 /// Get a piece of the selected clip. Without one the last piece stays, or it is of the first clip there is.
@@ -151,7 +145,7 @@ fn film(ed: &mut Editor) {
         }
         None if !have && (ed.reel.from.is_some() || ed.reel.frames.is_empty()) => {
             ed.reel.from = None;
-            ed.reel.put(vec![landscape()]);
+            ed.reel.put(vec![landscape(false)]);
         }
         None => {}
     }
@@ -197,21 +191,24 @@ fn moving(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) -> Option<Texture
     ed.reel.moving.as_ref().map(|m| m.1.clone())
 }
 
-/// something to look at while there is no footage: a sun over hills
-fn landscape() -> Frame {
+/// something to look at while there is no footage: a sun over hills, or the moon
+pub fn landscape(night: bool) -> Frame {
     let (w, h) = (320u32, 180u32);
     let mut data = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
+            let x = if night { w - 1 - x } else { x };
             let p = vec2(x as f32 / h as f32, y as f32 / h as f32);
             let hill = |far: f32, high: f32| p.y > high + 0.07 * (p.x * far).sin() + 0.03 * (p.x * far * 2.7).cos();
             let sun = (p - vec2(1.15, 0.4)).length();
-            let c = match () {
+            let c: [u8; 3] = match () {
                 _ if hill(5.0, 0.8) => [24, 44, 52],
                 _ if hill(3.0, 0.62) => [52, 88, 96],
                 _ if sun < 0.13 => [255, 244, 214],
                 _ => [0, 1, 2].map(|i| (([62.0, 116.0, 168.0][i] * (1.0 - p.y)) + [250.0, 172.0, 120.0][i] * p.y) as u8),
             };
+            // the same place later: darker, bluer, and turned around so the hills do not line up
+            let c = if night { [c[0] / 3, c[1] / 2, (c[2] as f32 * 0.7) as u8] } else { c };
             data.extend([c[0], c[1], c[2], 255]);
         }
     }

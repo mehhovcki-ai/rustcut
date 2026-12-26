@@ -25,7 +25,7 @@ src/
   render/    wgpu. Turns a project and a frame number into a picture
     layout   where a clip sits on the canvas     text  letters to pixels
     bake     a ready-made animation written as keyframes
-    renderer draws layers, transitions           grab  reads the picture back
+    renderer draws layers, transitions (transitions/, one shader each)    grab  reads the picture back
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
   audio/     pcm (decoded sound), bank (all of them), player, meter (levels for the ui), loudness (LUFS)
@@ -76,8 +76,9 @@ One entry in `model/effects/<group>.rs` and one shader in `render/effects/<key>.
 
 1. The source picture or text, flipped and cropped. A mask on the clip (`Renderer::masks`) cuts it here.
 2. Its effects, top to bottom. A clip with effects gets a texture of its own for this (`layout::sheet`), as sharp as it will be on the canvas, with room around it for the ones that spread.
-3. Position, scale, rotation, opacity and fades, then the ready-made animations, then the transition.
-4. The blend mode, against everything that was drawn below.
+3. Position, scale, rotation, opacity and fades, then the ready-made animations.
+4. In a transition both clips are drawn like that into a canvas of their own, and its shader makes one picture of the two (`Renderer::turns`, `Chain::turn`).
+5. The blend mode, against everything that was drawn below.
 
 So a blur softens what was cropped, a shadow follows the mask, and scaling a clip scales its effects with it. Lengths are parts of the canvas height at 100 % scale. A clip without effects skips step 2 and is drawn straight onto the canvas.
 

@@ -57,6 +57,8 @@ pub struct Settings {
     pub undo_steps: usize,
     /// a track goes when its last clip does
     pub drop_empty_tracks: bool,
+    /// seconds of a new transition
+    pub transition: f64,
     pub ui_scale: f32,
     pub accent: [u8; 3],
     /// security fixes are announced without it too
@@ -95,6 +97,7 @@ impl Default for Settings {
             cache_gb: 20,
             undo_steps: 200,
             drop_empty_tracks: true,
+            transition: 0.5,
             ui_scale: 1.0,
             accent: crate::ui::theme::ACCENTS[0].0,
             ask_update: true,
@@ -159,6 +162,7 @@ fn read(text: &str) -> (Settings, bool) {
     s.preview_height = s.preview_height.clamp(144, 4320);
     s.cache_gb = s.cache_gb.clamp(1, 2000);
     s.undo_steps = s.undo_steps.clamp(10, 10_000);
+    s.transition = s.transition.clamp(0.04, 10.0);
     s.ui_scale = s.ui_scale.clamp(0.5, 3.0);
     s.poll_minutes = s.poll_minutes.clamp(5, 1440); // GitHub allows 60 looks an hour for everyone behind one address
     (s, whole)

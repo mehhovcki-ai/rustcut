@@ -15,7 +15,7 @@ struct Env {
     solid: u32,     // 1: a full rectangle that keeps its edges, 0: it may spread
     last: u32,
     mix: f32,
-    none: vec3f,
+    turn: vec3f,    // for transitions, see transitions/header.wgsl
 }
 @group(0) @binding(0) var<uniform> e: Env;
 @group(0) @binding(1) var<uniform> v: Values;
@@ -62,6 +62,23 @@ fn in_picture(uv: vec2f) -> bool {
     return all(uv >= e.rect.xy) && all(uv <= e.rect.zw);
 }
 
+// there and back again at the edges, so the picture never ends
+fn fold(uv: vec2f) -> vec2f {
+    let size = e.rect.zw - e.rect.xy;
+    let x = (uv - e.rect.xy) / size * 0.5;
+    return e.rect.xy + (1.0 - abs(1.0 - 2.0 * fract(x))) * size;
+}
+// where a pixel is, seen from a point value, in canvas heights, and the way back
+fn seen_from(uv: vec2f, p: vec2f) -> vec2f {
+    return (uv - point(p)) * e.size / e.unit;
+}
+fn from_there(q: vec2f, p: vec2f) -> vec2f {
+    return point(p) + q * e.unit / e.size;
+}
+fn rotated(p: vec2f, a: f32) -> vec2f {
+    return vec2f(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a));
+}
+
 fn luma(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
@@ -72,6 +89,19 @@ fn pure(c: vec4f) -> vec3f {
 // top over under
 fn over(top: vec4f, under: vec4f) -> vec4f {
     return top + under * (1.0 - top.a);
+}
+// Too much light turns white. Cutting off every colour by itself would make orange yellow and yellow green.
+fn burnt(rgb: vec3f) -> vec3f {
+    let top = max(rgb.r, max(rgb.g, rgb.b));
+    if top <= 1.0 {
+        return rgb;
+    }
+    return mix(rgb / top, vec3f(1.0), 1.0 - 1.0 / top);
+}
+// Light on a picture. It adds up as light does, and stays inside of what is transparent.
+fn lit(c: vec4f, light: vec3f) -> vec4f {
+    let p = pure(c);
+    return vec4f(burnt(sqrt(max(p * p + light, vec3f(0.0)))) * c.a, c.a);
 }
 // weight in a blur that ends at 1
 fn bell(x: f32) -> f32 {
@@ -95,6 +125,14 @@ fn noise(p: vec2f, salt: u32) -> f32 {
     let top = mix(random(i, salt), random(i + vec2i(1, 0), salt), s.x);
     let low = mix(random(i + vec2i(0, 1), salt), random(i + vec2i(1, 1), salt), s.x);
     return mix(top, low, s.y);
+}
+// clouds of several sizes, about 0 to 1
+fn clouds(p: vec2f, salt: u32) -> f32 {
+    return (noise(p, salt) * 0.5 + noise(p * 2.03 + 7.1, salt) * 0.25 + noise(p * 4.1 + 3.7, salt) * 0.125 + noise(p * 8.3, salt) * 0.0625) / 0.9375;
+}
+// Another number between -0.5 and 0.5 for every pixel. Moves the samples of a long blur, else one sees single copies.
+fn shake(uv: vec2f) -> f32 {
+    return random(vec2i(uv * e.size), 9u) - 0.5;
 }
 // add to a colour with soft gradients, or they show steps
 fn dither(uv: vec2f) -> f32 {
