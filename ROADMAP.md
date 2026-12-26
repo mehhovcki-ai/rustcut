@@ -156,7 +156,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Layers**
 - [x] All common blend modes
 - [x] Adjustment layers
-- [ ] Compound clips you can still edit inside, and several timelines in one project
+- [ ] Compound clips you can still edit inside, and several timelines in one project. *So far: all of it is built and was tried in the window with a software renderer, nobody has used it on a real graphics card or on Windows. Slow motion of a compound clip repeats frames.*
 - [x] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video

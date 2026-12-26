@@ -46,6 +46,12 @@ pub enum Action {
     SeparateSides,
     Group,
     Ungroup,
+    MakeCompound,
+    TakeApart,
+    OpenCompound,
+    LeaveTimeline,
+    MakeIndependent,
+    NewTimeline,
     Rename,
     OnOff,
     AddText,
@@ -148,6 +154,12 @@ impl Action {
             SeparateSides,
             Group,
             Ungroup,
+            MakeCompound,
+            TakeApart,
+            OpenCompound,
+            LeaveTimeline,
+            MakeIndependent,
+            NewTimeline,
             Rename,
             OnOff,
             AddText,
@@ -250,6 +262,12 @@ impl Action {
             Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
             Action::Group => ("Group", "Ctrl+G"),
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
+            Action::MakeCompound => ("Make a compound clip", "Ctrl+Alt+G"),
+            Action::TakeApart => ("Take the compound clip apart", "Ctrl+Shift+Alt+G"),
+            Action::OpenCompound => ("Open the compound clip", "Alt+Down"),
+            Action::LeaveTimeline => ("Back to the timeline around this one", "Alt+Up"),
+            Action::MakeIndependent => ("Give the compound clip a timeline of its own", ""),
+            Action::NewTimeline => ("New timeline", ""),
             Action::Rename => ("Rename the clip", "F2"),
             Action::OnOff => ("Switch the clip off or on", "V"),
             Action::AddText => ("Add text", "Ctrl+T"),
@@ -441,6 +459,12 @@ impl Editor {
                     }
                 }
             }
+            Action::MakeCompound
+            | Action::TakeApart
+            | Action::OpenCompound
+            | Action::LeaveTimeline
+            | Action::MakeIndependent
+            | Action::NewTimeline => self.line_act(a),
             Action::Rename => {
                 if self.sel.is_empty() {
                     self.sel = self.under_head(head).into_iter().take(1).collect();

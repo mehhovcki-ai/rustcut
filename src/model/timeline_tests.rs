@@ -81,6 +81,14 @@ fn a_compound_clip_and_what_was_there_before() {
     all.sort_by_key(|t| t.0);
     assert_eq!(all, [(0, 1.0, 3), (0, 0.5, 1), (1, 1.0, 1)]);
 
+    // the way in from the clip before is there again, with and without a magnet
+    for magnetic in [true, false] {
+        let mut p = Project { magnetic, ..before.clone() };
+        let id = p.make_compound(&set(&[b, text])).unwrap().0;
+        p.take_apart(&set(&[id]));
+        assert_eq!(p.clip(b).unwrap().trans, before.clip(b).unwrap().trans, "{magnetic}");
+    }
+
     // a clip in the middle that is not selected can not be in the way
     let mut p = film.clone();
     assert!(p.make_compound(&set(&[a, c])).is_err() && p == film);

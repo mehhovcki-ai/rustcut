@@ -10,7 +10,9 @@ const CANVAS: [(&str, u32, u32); 5] =
 /// Shown while nothing is selected.
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover());
-    elide(ui.painter(), rect.left_center(), rect.width(), "Project", theme::strong(theme::TITLE), theme::TEXT);
+    // size and rate are those of the timeline one is in
+    let name = ed.p.media(ed.p.open).filter(|m| m.id != ed.p.main_line()).map_or("Project", |m| &m.name);
+    elide(ui.painter(), rect.left_center(), rect.width(), name, theme::strong(theme::TITLE), theme::TEXT);
     let old = (ed.p.w, ed.p.h);
     let mut new = shapes(ui, old).unwrap_or(old);
     ui.add_space(4.0);

@@ -141,6 +141,7 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     let id = egui::Id::unique("timeline");
     let mut v = ui.data_mut(|d| d.remove_temp::<View>(id)).unwrap_or_default();
     toolbar(ed, ui);
+    crate::ui::lines::line(ed, ui);
 
     let all = ui.available_rect_before_wrap();
     ui.allocate_rect(all, Sense::hover());

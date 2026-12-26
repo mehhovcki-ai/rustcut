@@ -1414,8 +1414,21 @@ impl Renderer {
     }
 
     /// The picture of a clip that is on the canvas right now, as it came out of its file.
-    pub fn source_picture(&self, id: Id) -> Option<Arc<Frame>> {
-        self.pictures.get(&id).map(|p| p.frame.clone()).filter(|f| !f.data.is_empty())
+    /// That of a compound clip was drawn, so it is read back.
+    pub fn source_picture(&mut self, id: Id) -> Option<Arc<Frame>> {
+        let p = self.pictures.get(&id)?;
+        if !p.frame.data.is_empty() {
+            return Some(p.frame.clone());
+        }
+        let (w, h, tex) = (p.frame.w, p.frame.h, p.tex[0].clone());
+        if tex.format() != wgpu::TextureFormat::Rgba8Unorm {
+            return None;
+        }
+        let mine = std::mem::replace(&mut self.target, tex);
+        let grab = self.grab(false);
+        self.target = mine;
+        let gpu = self.gpu.clone();
+        grab.read(&gpu).ok().map(|data| Arc::new(Frame { w, h, rgba: true, data }))
     }
 
     /// what a clip shows, before any effect

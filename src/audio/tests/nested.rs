@@ -150,12 +150,14 @@ fn a_change_inside_is_heard_outside() {
         }
         assert!(begin.elapsed().as_secs() < 30);
     }
-    assert!(s.bank.peek(&new, plain).is_some() && s.bank.peek(&old, plain).is_none(), "nobody needs the old one");
+    assert!(s.bank.peek(&new, plain).is_some());
     // whoever waits gets the right one at once
     s.p.open_line(line);
     s.p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.anim(Param::Volume).v = 0.25);
     s.p.open_line(main);
     near(s.level()[0], loud / 4.0, 1e-3);
+    // the one that was played when the second came had to stay until now
+    assert!([&old, &new].iter().all(|m| s.bank.peek(m, plain).is_none()), "nobody needs the old ones");
 }
 
 /// how long the mix of a long timeline takes: cargo test cost_of_a_mix -- --ignored --nocapture

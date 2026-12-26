@@ -9,6 +9,7 @@ mod inspector_animation;
 mod keyframes;
 mod keys;
 mod library;
+mod lines;
 mod loudness;
 mod mark;
 mod mixer;

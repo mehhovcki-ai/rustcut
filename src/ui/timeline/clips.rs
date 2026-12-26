@@ -168,7 +168,9 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
                 (Kind::Controller, _) => icons::ARROWS_OUT_CARDINAL,
                 (Kind::Material(_), _) => icons::SWATCHES,
                 (Kind::Adjust, _) => icons::CIRCLE_HALF,
-                (_, TrackKind::Audio) | (Kind::Visual(_), _) => icons::WAVEFORM,
+                (_, TrackKind::Audio) if media.is_none_or(|m| !m.is_line()) => icons::WAVEFORM,
+                (Kind::Visual(_), _) => icons::WAVEFORM,
+                _ if media.is_some_and(|m| m.is_line()) => icons::STACK,
                 _ if media.is_some_and(|m| m.still) => icons::IMAGE,
                 _ => icons::FILM_STRIP,
             };

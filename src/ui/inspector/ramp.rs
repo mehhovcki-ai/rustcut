@@ -316,7 +316,10 @@ fn editor(ed: &mut Editor, ui: &mut Ui, sel: &Sel, c: &Clip, now: &Ramp, bend: &
 
 /// What is seen when a moment lies between two frames of the footage.
 pub fn between(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
-    let Some(sel) = sel.only(|t, c, m| t.kind == TrackKind::Video && !c.freeze && m.is_some_and(|m| m.video && !m.still)) else { return };
+    let Some(sel) = sel.only(|t, c, m| t.kind == TrackKind::Video && !c.freeze && m.is_some_and(|m| m.video && !m.still && !m.is_line()))
+    else {
+        return;
+    };
     let (now, mixed) = sel.same(|c| c.between);
     if group(ui, "Slow motion", now != Between::Repeat || mixed) {
         sel.change(ed, |c| c.between = Between::Repeat);

@@ -261,6 +261,10 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
         }
         return;
     }
+    let line = |c: &Clip| ed.p.media_of(c).is_some_and(|m| m.is_line());
+    if let Some(id) = v.hover.filter(|id| area.double_clicked() && ed.p.clip(*id).is_some_and(line)) {
+        return ed.enter(id);
+    }
     if area.double_clicked() && v.hover.and_then(|id| ed.p.clip(id)).is_some_and(|c| matches!(c.kind, Kind::Text(_))) {
         ed.focus_text = true;
     }
@@ -792,7 +796,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     let m = ui.input(|i| i.modifiers);
     let reach = if ed.snap && !m.shift { (REACH / l.scale) as i64 } else { -1 };
     let base: Arc<Project> = ed.base.clone();
-    let mut new = None;
+    let (mut new, mut refused) = (None, None);
     v.snap = None;
     // Alt on a clip shows the file there instead of what it shows now
     if !ui.input(|i| i.pointer.any_released()) {
@@ -825,7 +829,11 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
             (_, Some(c)) => Some((c.0, Clip { id: p.id(), start: at.max(0), ..c.1.clone() })),
             _ => None,
         };
-        let Some((kind, mut c)) = made else { return };
+        let Some((kind, mut c)) = made else {
+            // a timeline that can not lie in this one
+            refused = file.as_ref().and_then(|f| p.refuses(**f));
+            return;
+        };
         new = Some(c.id);
         if let Some((d, line)) = p.snap(&[c.start, c.end()], &BTreeSet::new(), Some(v.head), reach).filter(|s| c.start + s.0 >= 0) {
             c.start += d;
@@ -852,6 +860,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
             v.snap = start;
         }
     });
+    v.note = refused.map(String::from);
     v.dropping = true;
     // asking for the wrong type would throw the payload away
     let released =

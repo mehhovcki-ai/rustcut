@@ -181,6 +181,7 @@ impl App {
             ed.import(dropped, at);
         }
         files::show(ed, &ctx);
+        crate::ui::lines::naming(ed);
         inspector::attributes::show(ed, &ctx);
         export::show(ed, &ctx);
         mixer::window(ed, &ctx);
@@ -285,6 +286,13 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 for a in [Split, Freeze, Capture, OnOff, Rename, DetachAudio, Group, Ungroup, AddText, AddAdjustment] {
                     item(ed, ui, a, true);
                 }
+                ui.separator();
+                ui.menu_button("Compound clip", |ui| {
+                    ui.set_min_width(330.0);
+                    for a in [MakeCompound, OpenCompound, LeaveTimeline, TakeApart, MakeIndependent, NewTimeline] {
+                        item(ed, ui, a, true);
+                    }
+                });
             });
             ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);

@@ -51,7 +51,7 @@ pub fn all() -> [(&'static str, Keys); 6] {
         (TrimEnd, "Alt+CloseBracket"),
         (Freeze, "Alt+F"),
         (MatchFrame, "Shift+F"),
-        (Group, "Alt+G"),
+        (MakeCompound, "Alt+G"),
         (RangeClear, "Alt+X"),
         (Fullscreen, "Ctrl+Shift+F"),
     ];

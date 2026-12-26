@@ -635,7 +635,7 @@ pub fn picture_part(
     painter: &Painter,
     tint: Color32,
 ) {
-    let Some(Some(strip)) = p.media_of(c).map(|m| ed.strips.get(&m.path).and_then(|s| s.as_ref())) else { return };
+    let Some(strip) = p.media_of(c).and_then(|m| ed.strip_of(m)) else { return };
     quad(u, [l, t0, r, b], strip.tex.id(), strip.uv(c.moment(t, p.fps)), (c.flip_h, c.flip_v), v, painter, tint);
 }
 
