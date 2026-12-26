@@ -258,8 +258,11 @@ fn trouble_is_named_and_cleaned_up() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         // the hard case: an encoder that hangs, and everything before it waits
+        // the number in its folder is ours: other checkouts may be running the same test
         #[cfg(target_os = "linux")]
-        let signal = |name: &str| std::process::Command::new("pkill").args([name, "-f", "cancel me"]).status().unwrap();
+        let mine = format!("{}.*cancel me", std::process::id());
+        #[cfg(target_os = "linux")]
+        let signal = |name: &str| std::process::Command::new("pkill").args([name, "-f", &mine]).status().unwrap();
         #[cfg(target_os = "linux")]
         {
             assert!(signal("-STOP").success());
@@ -282,7 +285,8 @@ fn trouble_is_named_and_cleaned_up() {
     #[cfg(target_os = "linux")]
     for e in std::fs::read_dir("/proc").unwrap().flatten() {
         let c = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
-        assert!(!String::from_utf8_lossy(&c).contains("cancel me"), "ffmpeg still runs");
+        let c = String::from_utf8_lossy(&c);
+        assert!(!(c.contains(&std::process::id().to_string()) && c.contains("cancel me")), "ffmpeg still runs");
     }
 
     std::fs::remove_file(&src).unwrap();

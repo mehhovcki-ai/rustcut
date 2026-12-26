@@ -1,4 +1,4 @@
-use super::Sel;
+use super::{Sel, drive};
 use crate::model::*;
 use crate::ui::widgets::{self, elide, icons, math, side, side_name};
 use crate::ui::{Editor, inspector_animation, theme};
@@ -316,6 +316,7 @@ pub fn cell(ed: &mut Editor, ui: &mut Ui, rect: Rect, sel: &Sel, prefix: &str, s
     if let Some(v) = number(ui, rect, prefix, now(ed, sel, s), &num(s)) {
         set(ed, sel, s, (v / s.info().show as f64) as f32);
     }
+    drive::right_click(ed, ui, sel, rect, s);
 }
 
 /// One value with everything it needs: slider, switch, list or colour, and its keys.
@@ -375,9 +376,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
     }
     let rect = row.keys;
     let all = row.name.rect.union(rect);
+    let place = row.name.rect.union(row.wide());
     if row.name.on_hover_text("Double click to reset").double_clicked() {
         reset(ed, sel, &[s]);
     }
+    // the diamond has a menu of its own
+    drive::right_click(ed, ui, sel, place, s);
     keys(ed, ui, rect, all, sel, &[s]);
 }
 
@@ -392,6 +396,7 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     if slots.iter().any(|s| matches!(s, Slot::Effect(TRANS, ..))) {
         return;
     }
+    drive::show(ed, ui, sel, &slots);
     let mine = |c: &Clip| -> Vec<Slot> { slots.iter().filter_map(|s| c.like(first, *s)).collect() };
     let anims = |c: &Clip| -> Vec<Anim> { mine(c).into_iter().filter_map(|s| c.anim_at(s)).cloned().collect() };
     let mut frames: Vec<i64> = vec![];

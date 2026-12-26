@@ -76,6 +76,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let edge = if d.yes() { near } else { at };
     let what = d.below(50);
     let few = d.small();
+    let other = d.pick(&clips).and_then(|id| p.clip(id)).map_or(0, |c| c.family());
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
     let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
     match what {
@@ -129,9 +130,13 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         25 => p.range = Some((at.max(0), at.max(0) + 1 + d.below(500) as i64)),
         26 => p.magnetic = !p.magnetic,
         27 => p.linked = !p.linked,
-        28 => {
+        28 if d.yes() => {
             let t = d.below(p.tracks.len());
             p.tracks[t].lock = !p.tracks[t].lock && d.yes();
+        }
+        28 if other != 0 && p.can_follow(id, other) => {
+            let f = Follow { to: other, place: true, size: d.yes(), turn: d.yes(), rest: [0.5, 0.5, 1.0, 0.0] };
+            p.clip_mut(id).unwrap().follow = Some(f);
         }
         29 => {
             let g = d.yes().then(|| p.id());
@@ -168,7 +173,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(10) {
+                match d.below(11) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
                     2 => {
@@ -191,6 +196,18 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                             }
                         }
                     }
+                    10 => {
+                        let by = [
+                            Source::Beat { hear: Hear::Mix, every: 2, fall: 0.3 },
+                            Source::Formula("value + time".into()),
+                            Source::Value(other, Address::Clip(Param::X)),
+                        ];
+                        c.set_drive(
+                            Param::X.into(),
+                            d.pick(&by).map(|by| Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: false }),
+                        );
+                    }
+                    8 if d.yes() => c.orient = !c.orient,
                     9 => c.matte = d.yes().then(|| Matte { track: d.below(9) as Id, luma: d.yes(), invert: d.yes() }),
                     8 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),

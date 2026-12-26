@@ -130,6 +130,7 @@ impl Project {
         let timing = std::mem::take(&mut left.timing).cut(d, left.len);
         let mut right = left.clone();
         right.id = new;
+        right.kin = left.family();
         right.shift_head(d, fps);
         right.start = at;
         right.trans = None;
@@ -280,6 +281,8 @@ impl Project {
         let mut a = c.clone();
         a.marks.clear();
         a.group = Some(group);
+        (a.follow, a.kin) = (None, 0);
+        a.drives.retain(|d| matches!(&d.what, Address::Clip(p) if Param::SOUND.contains(p)));
         a.muted = false;
         let mut parts = parts;
         if self.tracks[t].kind == TrackKind::Video {
@@ -331,6 +334,7 @@ impl Project {
             m.done += k;
             m.seed = if m.seed == 0 { c.id } else { m.seed };
         }
+        c.kin = c.family();
         c.id = self.id();
         let id = c.id;
         self.insert(t, c);

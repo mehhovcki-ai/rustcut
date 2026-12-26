@@ -71,8 +71,8 @@ struct Place {
 impl Place {
     fn new(ed: &mut Editor, p: &Project, c: &Clip, v: View) -> Place {
         let natural = ed.renderer.natural(p, c);
-        let h = p.h as f32;
-        Place { u: placed(p, c, v.head, natural), size: [natural.0 / h, natural.1 / h], v, t: v.head - c.start }
+        let (h, leads) = (p.h as f32, ed.renderer.leads(p, c));
+        Place { u: placed(p, c, v.head, natural, &leads), size: [natural.0 / h, natural.1 / h], v, t: v.head - c.start }
     }
     fn show(&self, [x, y]: [f32; 2]) -> Pos2 {
         self.v.show(self.u.at(0.5 + x / self.size[0], 0.5 + y / self.size[1]).into())

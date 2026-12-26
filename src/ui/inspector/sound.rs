@@ -97,6 +97,7 @@ fn volume(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let slid = row::slider(ui, take(&mut rest, wide), db, &n);
     let field = take(&mut rest, 64.0);
     let typed = number(ui, field, "", (db, mixed), &n);
+    super::drive::right_click(ed, ui, sel, field, Param::Volume.into());
     if let Some(db) = typed.or(slid) {
         // zero is easy to find again
         let db = if typed.is_none() && db.abs() < 0.8 { 0.0 } else { db };

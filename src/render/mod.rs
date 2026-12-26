@@ -4,6 +4,7 @@ mod bake;
 mod between;
 mod blur;
 mod chain;
+mod follow;
 #[cfg(test)]
 mod footage;
 mod gpu;
@@ -32,6 +33,7 @@ mod visual_tests;
 
 pub use bake::*;
 pub use chain::*;
+pub use follow::*;
 pub use gpu::*;
 pub use grab::*;
 pub use layout::*;
