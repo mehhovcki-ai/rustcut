@@ -1,7 +1,7 @@
 use super::shape::draw;
 use super::*;
 use crate::export::tests::put;
-use crate::media::tests::{clear, dir, make};
+use crate::media::tests::{clear, dir};
 use crate::model::*;
 
 fn clip(name: &str, change: &[(&str, f32)]) -> Clip {
