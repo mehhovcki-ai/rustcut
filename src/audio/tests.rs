@@ -879,3 +879,53 @@ fn cuts_and_directions_of_a_stretched_sound() {
         near(tone(&v[SR as usize * 9 / 4..][..SR as usize / 2]).0, if tape { 300.0 } else { 200.0 }, 2.0);
     }
 }
+
+/// A clip with repairs needs the sound as it was, and another clip of the same file wants just that at the same time.
+#[test]
+fn the_same_sound_decoded_twice_at_a_time() {
+    let mut s = Studio::new("twice");
+    let m = s.media(20.0, |i| 0.3 * (i * 0.05).sin());
+    let path = &s.p.media(m).unwrap().path;
+    let start = std::sync::Barrier::new(4);
+    let all: Vec<_> = std::thread::scope(|x| {
+        let one = || {
+            start.wait();
+            decode(path, Heard::plain(), 2, &[]).map(|p| p.samples().to_vec())
+        };
+        let jobs: Vec<_> = (0..4).map(|_| x.spawn(one)).collect();
+        jobs.into_iter().map(|j| j.join().unwrap()).collect()
+    });
+    let want: Vec<[i16; 2]> = (0..20 * SR).map(|i| [((0.3 * (i as f32 * 0.05).sin()) * 32767.0).round() as i16; 2]).collect();
+    for got in all {
+        let got = got.expect("every one gets the sound");
+        assert!(got == want, "{} samples instead of {}, or others", got.len(), want.len());
+    }
+}
+
+/// An export waits for its sounds, and somebody opens another project or changes a compound clip: what nobody holds yet is
+/// forgotten, maybe before the export has seen it.
+#[test]
+fn a_sound_that_was_forgotten_is_made_again_for_who_waits() {
+    let mut s = Studio::new("forgotten");
+    for t in 0..12 {
+        s.tone(t, 300.0 + t as f32, 0.1);
+    }
+    let stop = AtomicBool::new(false);
+    let begin = std::time::Instant::now();
+    let late = || begin.elapsed().as_secs() >= 40;
+    let got = std::thread::scope(|x| {
+        let all = x.spawn(|| s.bank.wait_all(&s.p, &stop));
+        for m in &s.p.media {
+            while s.bank.peek(m, Heard::plain()).is_none() && !all.is_finished() && !late() {
+                std::hint::spin_loop();
+            }
+            s.bank.keep_only(&Default::default());
+        }
+        while !all.is_finished() && !late() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        all.join().unwrap()
+    });
+    assert_eq!(got.map(|all| all.len()), Ok(12), "it waits for a sound that nobody makes any more");
+}

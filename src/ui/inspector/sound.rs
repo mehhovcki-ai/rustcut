@@ -229,7 +229,7 @@ fn loudness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     ];
     if let Some(i) = crate::ui::widgets::choice(&row.ui, row.all(), &items) {
         let (p, bank, ids) = (ed.p.clone(), ed.bank.clone(), sel.ids.iter().copied().collect::<Vec<_>>());
-        ed.spawn(move || Msg::Gains(even_out(&p, &bank, &ids, i == 1, &Default::default())));
+        ed.spawn_here(move || Msg::Gains(even_out(&p, &bank, &ids, i == 1, &Default::default())));
     }
 }
 

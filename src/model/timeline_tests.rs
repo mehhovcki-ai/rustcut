@@ -594,3 +594,63 @@ fn beats_and_markers_are_known_outside() {
     p.clip_mut(deep).unwrap().off = true;
     assert_eq!(p.chapters(0, 180), []);
 }
+
+#[test]
+fn two_clips_with_one_number_are_told_apart() {
+    let (mut p, [a, b, c, text, _]) = film();
+    p.clip_mut(text).unwrap().follow =
+        Some(Follow { to: a, place: true, size: false, turn: false, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
+    let there =
+        |p: &Project| p.tracks.iter().map(|t| t.clips.iter().map(|c| (c.start, c.len, c.kind.clone())).collect()).collect::<Vec<Vec<_>>>();
+    let unique = |p: &Project| {
+        let mut seen = BTreeSet::new();
+        p.tracks.iter().flat_map(|t| &t.clips).all(|c| seen.insert(c.id) && c.id < p.next_id)
+    };
+    let mut q = p.clone();
+    q.tracks[0].clips[1].id = a;
+    q.tracks[1].clips[0].id = a;
+    let before = there(&q);
+    q.check().unwrap();
+    assert!(unique(&q));
+    assert_eq!(there(&q), before, "all of them are still there");
+    assert_eq!((q.tracks[0].clips[0].id, q.clip(text).unwrap().follow.unwrap().to), (a, a), "the first keeps its number");
+    // the same in a timeline that is not open
+    let id = compound(&mut p, &[b, c]);
+    let inner = line(&p, id);
+    assert!(p.open_line(inner));
+    p.tracks[0].clips[1].id = b;
+    let main = p.main_line();
+    assert!(p.open_line(main));
+    p.check().unwrap();
+    assert!(p.open_line(inner) && unique(&p));
+    let again = p.clone();
+    p.check().unwrap();
+    assert_eq!(p, again, "once is enough");
+}
+
+#[test]
+fn two_files_with_one_number_do_not_make_a_project_unreadable() {
+    let (mut p, [_, b, c, _, _]) = film();
+    compound(&mut p, &[b, c]);
+    p.media.push(Media { id: 100, dur: 3.0, audio: true, name: "second".into(), ..Default::default() });
+    p.check().unwrap();
+    let files: Vec<_> = p.media.iter().map(|m| m.id).collect();
+    assert_eq!(files.iter().collect::<BTreeSet<_>>().len(), 5);
+    assert!(p.media(100).unwrap().name.is_empty() && p.media.iter().any(|m| m.name == "second"));
+}
+
+#[test]
+fn the_picture_a_transition_goes_by_is_needed() {
+    let (mut p, [_, b, c, _, _]) = film();
+    let guide = p.id();
+    p.media.push(Media { id: guide, video: true, still: true, w: 80, h: 60, ..Default::default() });
+    let needed = |p: &Project| p.needs().iter().any(|m| m.id == guide);
+    let turn = |p: &mut Project, key: &str| p.clip_mut(c).unwrap().trans = Some(Trans { picture: Some(guide), ..Trans::new(key, 8) });
+    assert!(!needed(&p));
+    turn(&mut p, "to_wipe");
+    assert!(!needed(&p), "this one does not look at a picture");
+    turn(&mut p, "to_luma");
+    assert!(needed(&p));
+    compound(&mut p, &[b, c]);
+    assert!(needed(&p), "also deep inside");
+}
