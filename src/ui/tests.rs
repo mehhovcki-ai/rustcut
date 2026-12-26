@@ -405,3 +405,20 @@ fn duplicate_is_about_the_selection_and_not_about_the_clipboard() {
     let lens: Vec<_> = ed.p.tracks[0].clips.iter().map(|c| (c.start, c.len)).collect();
     assert_eq!(lens, [(0, 30), (30, 20), (50, 20)]);
 }
+
+#[test]
+fn menus_only_offer_what_does_something() {
+    let mut ed = Editor::new(eframe::egui::Context::default(), Renderer::new(Gpu::headless().unwrap()));
+    let only_with_clips = [Action::Copy, Action::Paste, Action::Delete, Action::Group, Action::Ungroup, Action::Split, Action::Stand3D];
+    assert!(only_with_clips.iter().all(|a| !ed.can(*a)));
+    ed.act(Action::AddText);
+    ed.act(Action::AddText);
+    assert!(ed.can(Action::Copy) && ed.can(Action::Split) && !ed.can(Action::Group) && !ed.can(Action::Paste));
+    ed.act(Action::SelectAll);
+    assert!(ed.can(Action::Group) && !ed.can(Action::Ungroup) && !ed.can(Action::OpenCompound));
+    ed.act(Action::Group);
+    ed.act(Action::Copy);
+    assert!(ed.can(Action::Ungroup) && ed.can(Action::Paste) && ed.can(Action::PasteSettings));
+    ed.act(Action::Deselect);
+    assert!(!ed.can(Action::Copy) && !ed.can(Action::PasteSettings) && ed.can(Action::Paste));
+}

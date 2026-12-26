@@ -664,6 +664,37 @@ impl Editor {
         }
     }
 
+    /// Would this do anything now? For menus, a line that does nothing is grey. The key always works, some of them say what is missing.
+    pub fn can(&self, a: Action) -> bool {
+        let sel = || self.selected();
+        let line = |id: &Id| self.p.clip(*id).and_then(|c| self.p.media_of(c)).filter(|m| m.is_line()).map(|m| m.id);
+        match a {
+            Action::Cut
+            | Action::Copy
+            | Action::Duplicate
+            | Action::Delete
+            | Action::RippleDelete
+            | Action::Stand3D
+            | Action::MakeCompound => !self.sel.is_empty(),
+            Action::Paste => self.clipboard.is_some() || !self.keys.clipboard.is_empty(),
+            Action::PasteSettings => self.clipboard.is_some() && !self.sel.is_empty(),
+            Action::Lift | Action::Extract => self.p.range.is_some(),
+            Action::Group => sel().len() > 1,
+            Action::Ungroup => sel().iter().any(|id| self.p.clip(*id).is_some_and(|c| c.group.is_some())),
+            Action::OpenCompound | Action::TakeApart => sel().iter().any(|id| line(id).is_some()),
+            Action::LeaveTimeline => self.way().len() > 1,
+            Action::MakeIndependent => sel().iter().filter_map(line).any(|m| self.p.uses(m) > 1),
+            Action::Split
+            | Action::Freeze
+            | Action::OnOff
+            | Action::Rename
+            | Action::DetachAudio
+            | Action::CloseGaps
+            | Action::CloseAllGaps => self.p.tracks.iter().any(|t| !t.clips.is_empty()),
+            _ => true,
+        }
+    }
+
     /// The selected clips under the playhead. With none selected the main clip there and what is grouped
     /// to it, so music and titles are left alone, and only without one of those everything.
     fn under_head(&self, head: i64) -> Vec<Id> {

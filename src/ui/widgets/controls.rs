@@ -237,6 +237,17 @@ pub fn tip(ed: &Editor, a: Action) -> String {
     if key.is_empty() { a.info().0.into() } else { format!("{} ({key})", a.info().0) }
 }
 
+/// The lines of a long menu. On a low screen it scrolls, or nobody could reach the last ones.
+pub fn long_menu(ui: &mut Ui, lines: impl FnOnce(&mut Ui)) {
+    let room = ui.ctx().content_rect().height() - 60.0;
+    if room > 760.0 {
+        return lines(ui);
+    }
+    // the bar has a place of its own, or it would lie on the keys
+    ui.spacing_mut().scroll.floating_allocated_width = 8.0;
+    egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, lines);
+}
+
 /// a line in a menu that does `a`, with its key
 pub fn item(ed: &mut Editor, ui: &mut Ui, a: Action, on: bool) {
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));

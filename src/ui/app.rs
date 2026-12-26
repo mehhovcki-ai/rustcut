@@ -287,40 +287,47 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 return; // nothing to edit yet, and no panels
             }
             ui.menu_button("Edit", |ui| {
-                ui.set_min_width(220.0);
-                let (undo, redo) = (ed.can_undo(), ed.can_redo());
-                item(ed, ui, Action::Undo, undo);
-                item(ed, ui, Action::Redo, redo);
-                item(ed, ui, Action::ShowHistory, true);
-                use Action::*;
-                for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
-                    item(ed, ui, a, true);
-                }
-                ui.separator();
-                ui.menu_button("Select", |ui| {
-                    ui.set_min_width(290.0);
-                    for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
-                        item(ed, ui, a, true);
+                widgets::long_menu(ui, |ui| {
+                    ui.set_min_width(220.0);
+                    let (undo, redo) = (ed.can_undo(), ed.can_redo());
+                    item(ed, ui, Action::Undo, undo);
+                    item(ed, ui, Action::Redo, redo);
+                    item(ed, ui, Action::ShowHistory, true);
+                    use Action::*;
+                    for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
+                        item(ed, ui, a, ed.can(a));
                     }
-                });
-                let marked = ed.p.range.is_some();
-                for a in [Lift, Extract] {
-                    item(ed, ui, a, marked);
-                }
-                for a in [CloseGaps, CloseAllGaps] {
-                    item(ed, ui, a, true);
-                }
-                ui.separator();
-                for a in [Split, Freeze, Capture, OnOff, Rename, DetachAudio, Group, Ungroup, AddText, AddAdjustment, AddCamera, Stand3D] {
-                    item(ed, ui, a, true);
-                }
-                ui.separator();
-                ui.menu_button("Compound clip", |ui| {
-                    ui.set_min_width(330.0);
-                    for a in [MakeCompound, OpenCompound, LeaveTimeline, TakeApart, MakeIndependent, NewTimeline] {
-                        item(ed, ui, a, true);
+                    ui.separator();
+                    ui.menu_button("Select", |ui| {
+                        ui.set_min_width(290.0);
+                        for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
+                            item(ed, ui, a, true);
+                        }
+                    });
+                    ui.menu_button("Gaps and marked range", |ui| {
+                        ui.set_min_width(290.0);
+                        for a in [Lift, Extract, CloseGaps, CloseAllGaps] {
+                            item(ed, ui, a, ed.can(a));
+                        }
+                    });
+                    ui.menu_button("Add", |ui| {
+                        ui.set_min_width(230.0);
+                        for a in [AddText, AddAdjustment, AddCamera] {
+                            item(ed, ui, a, true);
+                        }
+                    });
+                    ui.separator();
+                    for a in [Split, Freeze, Capture, OnOff, Rename, DetachAudio, Group, Ungroup, Stand3D] {
+                        item(ed, ui, a, ed.can(a));
                     }
-                });
+                    ui.separator();
+                    ui.menu_button("Compound clip", |ui| {
+                        ui.set_min_width(330.0);
+                        for a in [MakeCompound, OpenCompound, LeaveTimeline, TakeApart, MakeIndependent, NewTimeline] {
+                            item(ed, ui, a, ed.can(a));
+                        }
+                    });
+                })
             });
             ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);
