@@ -76,8 +76,9 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             ui.separator();
             // the next track of the same kind, up on the screen is forwards for video and backwards for audio
             let same = p.of_kind(t.kind);
-            let at = same.iter().position(|x| *x == i).unwrap_or(0);
-            let (before, after) = (at.checked_sub(1).map(|x| same[x]), same.get(at + 1).copied());
+            // one for backgrounds has nowhere to go
+            let at = same.iter().position(|x| *x == i);
+            let (before, after) = (at.and_then(|x| Some(same[x.checked_sub(1)?])), at.and_then(|x| same.get(x + 1).copied()));
             let (up, down) = if t.kind == TrackKind::Video { (after, before) } else { (before, after) };
             for (text, to) in [("Move up", up), ("Move down", down)] {
                 if ui.add_enabled(to.is_some(), egui::Button::new(text)).clicked() {

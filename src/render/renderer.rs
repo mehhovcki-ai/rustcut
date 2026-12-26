@@ -225,6 +225,7 @@ impl Renderer {
         match &c.kind {
             Kind::Media(m) => p.media(*m).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32))),
             Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
+            Kind::Material(_) => (p.w as f32, p.h as f32),
             Kind::Text(_) => {
                 let k = p.h as f32 / 540.0;
                 let Some(s) = c.style((self.now - c.start) as f64) else { return (1.0, 1.0) };
@@ -315,6 +316,13 @@ impl Renderer {
                         ready &= self.visual(p, c.id, v, frame, (px(natural.0), px(natural.1)), wait);
                         (self.pictures.get(&c.id).map(|p| p.frame.clone()), natural)
                     }
+                    Kind::Material(_) => {
+                        let Some(now) = c.material_at(t) else { continue };
+                        let run = t as i64 + c.done;
+                        let px = material::size(canvas_px, detail(c), self.gpu.device.limits().max_texture_dimension_2d);
+                        self.material(c.id, &now, (p.fps.secs(run), run), px);
+                        (self.pictures.get(&c.id).map(|p| p.frame.clone()), canvas_px)
+                    }
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
                         let l = pick(p, c, m, size, frame - c.start);
@@ -338,6 +346,7 @@ impl Renderer {
                 };
                 let Some(pic) = pic else { continue };
                 let kind = match () {
+                    _ if c.material().is_some() => 3.0 - pic.rgba as u8 as f32,
                     _ if pic.rgba => 1.0,
                     // what was made of two video pictures has nothing transparent either
                     _ if between.is_some() => 3.0,
@@ -702,11 +711,44 @@ impl Renderer {
         // a texture that came from a file can not be drawn on
         let old = old.filter(|t| t.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT));
         let tex = self.visuals.draw(&self.gpu, v, &heights, p.fps.secs(frame), size, old);
+        self.drawn(id, tex, true);
+        ready
+    }
+
+    /// Draw a material as the picture of a clip. Without anything transparent it counts as a full one, like a video.
+    fn material(&mut self, id: Id, e: &EffectNow, run: (f64, i64), size: (u32, u32)) {
+        let old = self.pictures.remove(&id).map(|p| p.tex[0].clone());
+        if let Some(tex) = material::draw(&self.gpu, &mut self.chain, e, run, size, old) {
+            self.drawn(id, tex, see_through(e));
+        }
+    }
+
+    /// this texture is what a clip shows
+    fn drawn(&mut self, id: Id, tex: wgpu::Texture, rgba: bool) {
         let bind = self.bind([&tex.create_view(&Default::default()), &self.chain.white]);
         // `upload` leaves alone what is there already
-        let frame = Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] });
+        let frame = Arc::new(Frame { w: tex.width(), h: tex.height(), rgba, data: vec![] });
         self.pictures.insert(id, Picture { frame, tex: [tex.clone(), tex], bind });
-        ready
+    }
+
+    /// A small picture of a material, for cards and the timeline. What one can see through lies on grey.
+    pub fn material_picture(&mut self, e: &EffectNow, secs: f64, (w, h): (u32, u32)) -> Frame {
+        const CARD: Id = Id::MAX;
+        self.material(CARD, e, (secs, (secs * 30.0) as i64), (w, h));
+        let mut layers = vec![];
+        if self.pictures.contains_key(&CARD) {
+            let u = Uniform::sheet((w as f32, h as f32));
+            let ground = Uniform { fill: [0.3, 0.3, 0.3, 1.0], ..u };
+            layers.extend([ground, u].map(|u| Layer { clip: CARD, u, blend: Blend::Normal, from: From::Clip }));
+        }
+        let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, w, h, wgpu::TextureFormat::Rgba8Unorm));
+        let mine = std::mem::replace(&mut self.target, card);
+        self.compose(&mut layers, &[], &[], (w, h));
+        let gpu = self.gpu.clone();
+        let data = self.grab(false).read(&gpu).unwrap_or_else(|_| vec![0; (w * h * 4) as usize]);
+        self.card = Some(std::mem::replace(&mut self.target, mine));
+        self.pictures.remove(&CARD);
+        Frame { w, h, rgba: true, data }
     }
 
     /// what a clip shows, before any effect

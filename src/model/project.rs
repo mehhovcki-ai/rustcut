@@ -68,8 +68,9 @@ impl Project {
         self.tracks.len() - 1
     }
 
+    /// The tracks of a kind, of video the main one first. Those for backgrounds are only in `under`.
     pub fn of_kind(&self, kind: TrackKind) -> Vec<usize> {
-        (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind).collect()
+        (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind && !self.tracks[i].under).collect()
     }
 
     pub fn duration(&self) -> i64 {

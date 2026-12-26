@@ -7,6 +7,9 @@ mod footage;
 mod gpu;
 mod grab;
 mod layout;
+mod material;
+#[cfg(test)]
+mod material_tests;
 mod renderer;
 #[cfg(test)]
 pub mod tests;
@@ -20,6 +23,7 @@ pub use chain::*;
 pub use gpu::*;
 pub use grab::*;
 pub use layout::*;
+pub use material::see_through;
 pub use renderer::*;
 pub use text::*;
 

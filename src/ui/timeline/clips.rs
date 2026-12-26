@@ -52,6 +52,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         _ if gone => theme::MUTED,
         Kind::Text(_) => theme::TEXT_CLIP,
         Kind::Visual(_) => theme::AUDIO_CLIP,
+        Kind::Material(_) => theme::MATERIAL_CLIP,
         Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
         Kind::Media(_) => theme::VIDEO_CLIP,
     };
@@ -74,7 +75,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let mut pics = body;
             pics.max.y -= wave;
             body.min.y = pics.max.y;
-            if let Some(Some(strip)) = media.map(|m| ed.strips.get(&m.path).and_then(|s| s.as_ref())) {
+            if let Some(strip) = ed.strip(c).filter(|_| !gone) {
                 thumbs(paint, c, strip, pics, l.rect.x_range(), l.scale, ed.p.fps);
             }
         }
@@ -156,6 +157,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let icon = match (&c.kind, kind) {
                 _ if gone => icons::PROHIBIT,
                 (Kind::Text(_), _) => icons::TEXT_T,
+                (Kind::Material(_), _) => icons::SWATCHES,
                 (_, TrackKind::Audio) | (Kind::Visual(_), _) => icons::WAVEFORM,
                 _ if media.is_some_and(|m| m.still) => icons::IMAGE,
                 _ => icons::FILM_STRIP,
@@ -236,6 +238,7 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
     let mut s = match &c.kind {
         Kind::Text(t) => t.text.lines().next().unwrap_or("").to_string(),
         Kind::Visual(v) => v.name().into(),
+        Kind::Material(m) => m.material_name().into(),
         Kind::Media(_) => ed.p.media_of(c).map_or("?".into(), |m| m.name.clone()),
     };
     // separated parts of one sound would all have the same name

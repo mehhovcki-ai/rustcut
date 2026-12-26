@@ -403,7 +403,13 @@ fn edge(ed: &Editor, id: Id, start: bool, stretch: bool) -> Grip {
 /// position among the tracks of one kind. Outside of all tracks this is one more than there are.
 fn row_at(p: &Project, rows: &[Row], kind: TrackKind, y: f32) -> usize {
     let below = |r: &&Row| if kind == TrackKind::Video { r.top > y } else { r.bottom <= y };
-    rows.iter().filter(|r| p.tracks[r.t].kind == kind).filter(below).count()
+    rows.iter().filter(|r| p.tracks[r.t].kind == kind && !p.tracks[r.t].under).filter(below).count()
+}
+
+/// is this below the main track, where backgrounds go
+fn under_main(p: &Project, rows: &[Row], y: f32) -> bool {
+    let main = p.of_kind(TrackKind::Video).first().copied();
+    rows.iter().any(|r| Some(r.t) == main && y > r.bottom)
 }
 
 /// one step of the drag that is going on
@@ -515,10 +521,13 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             let first = all().map(|c| c.start).min().unwrap_or(0);
             let last = all().map(|c| c.end()).max().unwrap_or(0);
             let d = snapped(&[held.start, held.end(), first, last], &ed.sel).max(-first);
-            let from = base.of_kind(kind).iter().position(|x| *x == t).unwrap_or(0);
-            let to = row_at(&base, &l.rows(&base), kind, pos.y);
+            // -1 is below the main track
+            let from = base.of_kind(kind).iter().position(|x| *x == t).map_or(-1, |r| r as i32);
+            let rows = l.rows(&base);
+            let below = kind == TrackKind::Video && under_main(&base, &rows, pos.y);
+            let to = if below { -1 } else { row_at(&base, &rows, kind, pos.y) as i32 };
             let sel = ed.sel.clone();
-            ed.redo_drag(|p| p.move_clips(&sel, d, kind, to as i32 - from as i32));
+            ed.redo_drag(|p| p.move_clips(&sel, d, kind, to - from));
             // no line when the clips had to go somewhere else
             line = line.filter(|_| ed.p.clip(*id).is_some_and(|c| c.start == held.start + d));
         }
@@ -817,9 +826,14 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
             c.start += d;
             v.snap = Some(line);
         }
-        // text belongs on top of the picture, not into the main track
-        let lowest = c.kind.drawn() as usize;
-        let row = row_at(&base, &l.rows(&base), kind, pos.y).max(lowest);
+        // text belongs on top of the picture, not into the main track. A material can be anywhere.
+        let material = c.material().is_some();
+        let lowest = (c.kind.drawn() && !material) as usize;
+        let rows = l.rows(&base);
+        if material && under_main(&base, &rows, pos.y) {
+            return p.place_under(c);
+        }
+        let row = row_at(&base, &rows, kind, pos.y).max(lowest);
         let how = if m.command {
             Landing::Insert
         } else if m.alt {

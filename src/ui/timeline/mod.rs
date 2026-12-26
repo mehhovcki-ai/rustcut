@@ -93,7 +93,7 @@ impl Lanes {
     fn frame(&self, x: f32) -> f64 {
         self.scroll + ((x - self.rect.left()) / self.scale) as f64
     }
-    /// All tracks from top to bottom: the last video track first, the main track, then the audio tracks.
+    /// All tracks from top to bottom: the last video track first, the main track, those for backgrounds, then the audio tracks.
     fn rows(&self, p: &Project) -> Vec<Row> {
         let mut out = Vec::with_capacity(p.tracks.len());
         let mut top = self.main;
@@ -108,6 +108,10 @@ impl Lanes {
         if let Some(&t) = video.first() {
             out.push(Row { t, top: y, bottom: y + p.tracks[t].height + MAIN });
             y += p.tracks[t].height + MAIN + line::room(&p.tracks[t]);
+        }
+        for t in p.under() {
+            out.push(Row { t, top: y, bottom: y + p.tracks[t].height });
+            y += p.tracks[t].height + line::room(&p.tracks[t]);
         }
         y += GAP;
         for t in p.of_kind(TrackKind::Audio) {
@@ -165,6 +169,7 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     let l = Lanes::new(ed, &v, rect);
     headers::show(ed, &mut v, &l, ui, heads);
     ui.painter().rect_filled(rect, 0.0, theme::BACK);
+    crate::ui::library::materials::refresh(ed);
     clips::paint(ed, &v, &l, ui);
     line::heads(ed, &l, ui, heads);
     line::show(ed, &mut v, &l, ui);

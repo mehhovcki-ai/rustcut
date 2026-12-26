@@ -264,6 +264,23 @@ impl Chain {
         done
     }
 
+    /// A picture out of nothing, the first pass of `e`. In `scene` one canvas height is as many times the picture as `unit` says.
+    pub(super) fn paint(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        e: &EffectNow,
+        scene: Scene,
+        size: (u32, u32),
+    ) -> Option<wgpu::Texture> {
+        let pipe = self.pipe(gpu, e.kind, 0)?;
+        let white = self.white.clone();
+        let none = self.shelf.take(&gpu.device, 1, 1, DEEP);
+        let out = self.pass(gpu, enc, &pipe, [&none, &none], &white, (e, scene, false), size);
+        self.shelf.give(none);
+        Some(out)
+    }
+
     /// Multiply a picture with the mask of its clip.
     pub(super) fn cut(
         &mut self,

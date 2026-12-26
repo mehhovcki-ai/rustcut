@@ -72,6 +72,7 @@ pub const GOOD: Color32 = Color32::from_rgb(110, 190, 110);
 pub const VIDEO_CLIP: Color32 = Color32::from_rgb(36, 72, 98);
 pub const AUDIO_CLIP: Color32 = Color32::from_rgb(30, 80, 58);
 pub const TEXT_CLIP: Color32 = Color32::from_rgb(96, 56, 92);
+pub const MATERIAL_CLIP: Color32 = Color32::from_rgb(88, 68, 34);
 
 /// marker colours to pick from, they are saved in the project
 pub const MARKERS: [[u8; 3]; 6] = [[255, 214, 92], [240, 84, 92], [110, 190, 110], [90, 160, 220], [180, 120, 210], [232, 232, 232]];
@@ -215,7 +216,7 @@ mod tests {
 
     #[test]
     fn everything_can_be_read() {
-        let clips = [VIDEO_CLIP, AUDIO_CLIP, TEXT_CLIP];
+        let clips = [VIDEO_CLIP, AUDIO_CLIP, TEXT_CLIP, MATERIAL_CLIP];
         for on in [BACK, PANEL, RAISED, HOVER, ON, MUTED].into_iter().chain(clips).chain(clips.map(body)) {
             assert!(contrast(TEXT, on) >= 7.0, "text on {on:?}: {}", contrast(TEXT, on));
         }

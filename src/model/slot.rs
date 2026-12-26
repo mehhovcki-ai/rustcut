@@ -5,7 +5,7 @@ use crate::model::*;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Slot {
     Clip(Param),
-    /// id of the effect on its clip, which value, which part of it: x y of a point, r g b a of a colour
+    /// id of the effect on its clip, or `MATERIAL`, which value, which part of it: x y of a point, r g b a of a colour
     Effect(Id, &'static Value, u8),
     /// id of the effect on its sound, and which value
     Sound(Id, &'static Value),
@@ -95,7 +95,7 @@ impl Clip {
     pub fn anim_mut(&mut self, s: impl Into<Slot>) -> Option<&mut Anim> {
         match s.into() {
             Slot::Clip(p) => Some(self.anim(p)),
-            Slot::Effect(id, v, part) => self.effects.iter_mut().find(|e| e.id == id)?.anim(v, part),
+            Slot::Effect(id, v, part) => self.effect_mut(id)?.anim(v, part),
             Slot::Sound(id, v) => self.sound_effects.iter_mut().find(|e| e.id == id)?.line(v.key),
         }
     }
@@ -114,17 +114,24 @@ impl Clip {
     /// every number, whether it has keys or not
     pub fn anims(&self) -> impl Iterator<Item = &Anim> {
         let sound = self.sound_effects.iter().flat_map(|e| e.lines.values());
-        self.params.values().chain(self.effects.iter().flat_map(|e| e.values.values().flatten())).chain(sound)
+        self.params.values().chain(self.material().into_iter().chain(&self.effects).flat_map(|e| e.values.values().flatten())).chain(sound)
     }
     pub fn anims_mut(&mut self) -> impl Iterator<Item = &mut Anim> {
         let sound = self.sound_effects.iter_mut().flat_map(|e| e.lines.values_mut());
-        self.params.values_mut().chain(self.effects.iter_mut().flat_map(|e| e.values.values_mut().flatten())).chain(sound)
+        let own = if let Kind::Material(m) = &mut self.kind { Some(m) } else { None };
+        self.params.values_mut().chain(own.into_iter().chain(&mut self.effects).flat_map(|e| e.values.values_mut().flatten())).chain(sound)
     }
     pub fn sound_effect(&self, id: Id) -> Option<&Effect> {
         self.sound_effects.iter().find(|e| e.id == id)
     }
     pub fn effect(&self, id: Id) -> Option<&VisualEffect> {
-        self.effects.iter().find(|e| e.id == id)
+        if id == MATERIAL { self.material() } else { self.effects.iter().find(|e| e.id == id) }
+    }
+    fn effect_mut(&mut self, id: Id) -> Option<&mut VisualEffect> {
+        match &mut self.kind {
+            Kind::Material(m) if id == MATERIAL => Some(m),
+            _ => self.effects.iter_mut().find(|e| e.id == id),
+        }
     }
     /// The slot that means here what `s` means on `from`: the same value of the first blur for one of the first blur.
     pub fn like(&self, from: &Clip, s: Slot) -> Option<Slot> {
@@ -145,6 +152,10 @@ impl Clip {
         fn all(c: &Clip) -> Vec<(Id, &str)> {
             c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect()
         }
+        if id == MATERIAL {
+            let kind = |c: &Clip| c.material().map(|m| m.kind.clone());
+            return (kind(self) == kind(from)).then_some(id);
+        }
         if self.id == from.id { Some(id) } else { nth(&all(from), &all(self), id) }
     }
     /// back to how it is on a new clip
@@ -161,7 +172,7 @@ impl Clip {
                     self.sound_effects.iter_mut().filter(|e| e.id == id).for_each(|e| e.set_plain(v.key, v.default[0]));
                 }
                 Slot::Effect(id, v, _) => {
-                    self.effects.iter_mut().filter(|e| e.id == id).for_each(|e| _ = e.values.remove(v.key));
+                    self.effect_mut(id).into_iter().for_each(|e| _ = e.values.remove(v.key));
                 }
             }
         }

@@ -89,6 +89,7 @@ impl View {
                 add(What::Clip(match &c.kind {
                     Kind::Text(t) => t.text.lines().next().unwrap_or("Text").into(),
                     Kind::Visual(v) => v.name().into(),
+                    Kind::Material(m) => m.material_name().into(),
                     _ => p.media_of(c).map_or("Clip".into(), |m| m.name.clone()),
                 }));
             }
