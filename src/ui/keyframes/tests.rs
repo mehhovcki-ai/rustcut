@@ -26,6 +26,26 @@ fn moving_replaces_what_it_lands_on() {
 }
 
 #[test]
+fn keys_of_several_clips_one_after_the_other() {
+    let (mut p, mut sel) = project(&[(10, 0.0), (20, 0.1)]);
+    for (id, x) in [(8, -0.5), (9, 0.6)] {
+        let t = p.add_track(TrackKind::Video);
+        let mut c = Clip { id, ..p.clip(7).unwrap().clone() };
+        c.anim(Param::X).keys.iter_mut().for_each(|k| k.v += x);
+        p.tracks[t].clips.push(c);
+        sel.extend([10, 20].map(|t| (id, Slot::from(Param::X), t)));
+    }
+    let first = |p: &Project| [8, 7, 9].map(|id| p.clip(id).unwrap().params[&Param::X].keys[0].t);
+    let sel = stagger(&mut p, &sel, 4, Order::Left);
+    assert_eq!((first(&p), sel.len()), ([10, 14, 18], 6));
+    // another number starts over
+    let sel = stagger(&mut p, &sel, 2, Order::Right);
+    assert_eq!(first(&p), [14, 12, 10]);
+    stagger(&mut p, &sel, 0, Order::Left);
+    assert_eq!(first(&p), [10, 10, 10]);
+}
+
+#[test]
 fn locked_tracks_stay() {
     let (mut p, sel) = project(&[(0, 0.0), (10, 0.1)]);
     p.tracks[0].lock = true;

@@ -27,6 +27,7 @@ mod replace;
 mod slot;
 mod sound;
 mod sound_effect;
+mod stagger;
 mod sync;
 mod take;
 #[cfg(test)]
@@ -60,6 +61,7 @@ pub use repair::*;
 pub use slot::*;
 pub use sound::*;
 pub use sound_effect::*;
+pub use stagger::*;
 pub use sync::*;
 pub use take::*;
 pub use text_style::*;

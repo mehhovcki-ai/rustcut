@@ -5,6 +5,7 @@ use crate::ui::widgets::{choice, icon_button, icons, tip, under};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::containers::menu::{MenuConfig, SubMenuButton};
 use eframe::egui::{self, Align2, Button, Color32, DragValue, PopupCloseBehavior, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+use std::collections::BTreeSet;
 
 const COMMON: [(Ease, &str); 5] = [
     (Ease::Linear, "Linear: same speed all the way"),
@@ -166,6 +167,19 @@ impl View {
         }
         if item(ui, self.sel.len() > 1, "Reverse in time") {
             self.sel = ops::reverse(ed.edit(), &self.sel);
+        }
+        let clips: BTreeSet<Id> = self.sel.iter().map(|k| k.0).collect();
+        if clips.len() > 1 {
+            SubMenuButton::new("One clip after the other").config(stays()).ui(ui, |ui| {
+                let (mut by, mut order) = self.after;
+                ui.add(DragValue::new(&mut by).range(0..=1000).speed(0.1).suffix(" frames apart"));
+                ui.weak("Who begins");
+                Order::ALL.iter().for_each(|(o, name)| _ = ui.radio_value(&mut order, *o, *name));
+                if (by, order) != self.after {
+                    self.after = (by, order);
+                    self.sel = ops::stagger(ed.edit(), &self.sel, by, order);
+                }
+            });
         }
         if let Some(Ease::Bezier(..) | Ease::Steps(_) | Ease::Spring { .. }) = self.ease(&ed.p) {
             SubMenuButton::new("Numbers of the ease").config(stays()).ui(ui, |ui| self.numbers(ed, ui));

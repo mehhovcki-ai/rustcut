@@ -639,6 +639,55 @@ fn a_recorded_movement_becomes_few_smooth_keys() {
 }
 
 #[test]
+fn one_clip_after_the_other() {
+    let mut p = Project::default();
+    let fps = p.fps;
+    let ids: Vec<Id> = [0.2, -0.4, 0.4, 0.0, -0.2]
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let mut c = Clip::new(i as Id + 1, Kind::Text(TextStyle::default()), 0, 100);
+            c.anim(Param::X).v = *x;
+            c.add_motion(When::In, Motion { len: 10, ..Motion::new(MotionKind::Slide, fps) });
+            c.add_motion(When::Out, Motion { len: 10, ..Motion::new(MotionKind::Slide, fps) });
+            c.add_motion(When::Loop, Motion { len: 20, ..Motion::new(MotionKind::Pulse, fps) });
+            let t = if i == 0 { 0 } else { p.add_track(TrackKind::Video) };
+            p.tracks[t].clips.push(c);
+            i as Id + 1
+        })
+        .collect();
+    let all = set(&ids);
+    let line = |p: &Project, o| ids.iter().map(|id| p.in_line(&all, o)[id]).collect::<Vec<_>>();
+    assert_eq!(line(&p, Order::Left), [3, 0, 4, 2, 1]);
+    assert_eq!(line(&p, Order::Right), [1, 4, 0, 2, 3]);
+    assert_eq!(line(&p, Order::Middle), [1, 2, 2, 0, 1]);
+    let mut any = line(&p, Order::Random);
+    assert_ne!(any, line(&p, Order::Left));
+    any.sort();
+    assert_eq!(any, [0, 1, 2, 3, 4]);
+
+    for w in When::ALL {
+        p.stagger(&all, w, 0, 6, Order::Left);
+    }
+    // the second from the left: gone for 6 frames, there after 16
+    let c = p.clip(5).unwrap();
+    let travel = |t: i64| c.poses(t as f64, 0, fps)[1].travel;
+    assert!(travel(0) == 1.0 && travel(5) == 1.0 && travel(6) < 1.0 && travel(15) > 0.0 && travel(16) == 0.0);
+    // who came first leaves first, the last one goes with the end of the clip
+    let gone = |id| (50..100).find(|t| p.clip(id).unwrap().poses(*t as f64, 0, fps)[2].travel > 0.99).unwrap_or(100);
+    assert!(gone(2) < gone(5) && gone(5) < gone(3), "{} {} {}", gone(2), gone(5), gone(3));
+    assert_eq!((p.clip(2).unwrap().anim_out[0].wait, p.clip(3).unwrap().anim_out[0].wait), (24, 0));
+    // a loop runs behind
+    let pulse = |id, t: i64| p.clip(id).unwrap().poses(t as f64, 0, fps)[0].scale;
+    assert_eq!(pulse(5, 26), pulse(2, 20));
+    // again with nothing in between: all at once, as before
+    for w in When::ALL {
+        p.stagger(&all, w, 0, 0, Order::Middle);
+    }
+    assert!(ids.iter().all(|id| p.clip_mut(*id).unwrap().motions().all(|m| m.wait == 0)));
+}
+
+#[test]
 fn several_animations_at_once() {
     let fps = Fps { num: 30, den: 1 };
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);

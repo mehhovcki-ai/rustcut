@@ -160,7 +160,7 @@ fn animations_as_keys() {
         for when in if round { &[When::Loop][..] } else { &[When::In, When::Out] } {
             let mut p = Project::default();
             let mut c = Clip::new(5, Kind::Text(TextStyle::default()), 0, 90);
-            *c.moves_mut(*when) = vec![Motion { done: 7, ..Motion::new(kind, p.fps) }];
+            *c.moves_mut(*when) = vec![Motion { done: 7, wait: 5, ..Motion::new(kind, p.fps) }];
             c.anim(Param::Rotation).v = 20.0;
             c.anim(Param::AnchorX).v = 0.4;
             c.anim(Param::X).keys = vec![Key { t: 0, v: 0.0, ease: Ease::Linear }, Key { t: 80, v: 0.1, ease: Ease::Linear }];
