@@ -415,7 +415,7 @@ fn effects() {
             let moved = far(&a, &rest, 640, 1);
             // a white text has nothing to sharpen or to bend, and lies in the sharp part of a tilt-shift
             // and earlier pictures of a photo are the same picture
-            let still = kind.looks_back();
+            let still = kind.looks_back() || kind.knows_footage();
             assert!(moved > 0.02 || id == text || still, "{} does nothing: {moved}", kind.key);
             assert!(shot(&mut r, &p, 9, small) == a, "{} is different every time", kind.key);
             let apart = far(&shot(&mut r, &p, 9, big), &a, 640, 3);
@@ -543,7 +543,7 @@ fn effect_stacks() {
         frame: 0,
         seed: 1,
         clip: video,
-        turn: [1.0; 3],
+        turn: [1.0; 4],
     };
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let (target, masks) = (r.target.clone(), Masks::new());
