@@ -161,6 +161,102 @@ fn animations() {
 }
 
 #[test]
+fn clips_that_follow() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let mut p = Project::default();
+    let mut add = |kind, x: f32, y: f32| {
+        let (id, t) = (p.id(), p.add_track(TrackKind::Video));
+        let mut c = Clip::new(id, kind, 0, 100);
+        (c.anim(Param::X).v, c.anim(Param::Y).v) = (x, y);
+        p.tracks[t].clips.push(c);
+        id
+    };
+    let text = |s: &str| Kind::Text(TextStyle { text: s.into(), size: 120.0, ..Default::default() });
+    let (lead, child, last) = (add(Kind::Controller, 0.1, 0.0), add(text("ab"), 0.3, 0.1), add(text("c"), -0.2, -0.2));
+    let line = |a: f32, b: f32| [(0, a), (80, b)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).to_vec();
+    let at = |r: &mut Renderer, p: &Project, id, t| {
+        let c = p.clip(id).unwrap();
+        let (n, l) = (r.natural(p, c), r.leads(p, c));
+        placed(p, c, t, n, &l).corners()
+    };
+    let near = |a: [[f32; 2]; 4], b: [[f32; 2]; 4], what: &str| {
+        let far = a.iter().zip(b).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f32::max);
+        assert!(far < 0.1, "{what}: {far} pixels off");
+    };
+
+    // the one in front is on its way, turned and larger, and nothing jumps when somebody begins to follow
+    let c = p.clip_mut(lead).unwrap();
+    c.anim(Param::X).keys = line(0.0, 0.2);
+    c.anim(Param::Rotation).keys = line(10.0, 100.0);
+    c.anim(Param::Scale).keys = line(0.5, 2.0);
+    let alone = [child, last].map(|id| at(&mut r, &p, id, 40));
+    r.follow(&mut p, child, Some(lead), 40);
+    r.follow(&mut p, last, Some(child), 40);
+    r.follow(&mut p, lead, Some(last), 40);
+    assert!(p.clip(lead).unwrap().follow.is_none(), "that would be a circle");
+    near(at(&mut r, &p, child, 40), alone[0], "following begins");
+    near(at(&mut r, &p, last, 40), alone[1], "over another one");
+
+    // like on a stick: the way from the leader to the clip turns and grows with it
+    let anchor = |p: &Project, t: f64| [p.clip(lead).unwrap().get(Param::X, t) * 1920.0 + 960.0, 540.0];
+    let mid = |c: [[f32; 2]; 4]| [(c[0][0] + c[2][0]) / 2.0, (c[0][1] + c[2][1]) / 2.0];
+    let way = |a: [f32; 2], b: [f32; 2]| [b[0] - a[0], b[1] - a[1]];
+    let (w0, w1) = (way(anchor(&p, 40.0), mid(alone[0])), way(anchor(&p, 80.0), mid(at(&mut r, &p, child, 80))));
+    let turned = (w1[1].atan2(w1[0]) - w0[1].atan2(w0[0])).to_degrees();
+    let grown = w1[0].hypot(w1[1]) / w0[0].hypot(w0[1]);
+    assert!((turned - 45.0).abs() < 0.05 && (grown - 2.0 / 1.25).abs() < 1e-3, "{turned} degrees, {grown} times");
+
+    // only its place, or only its size
+    let part = |r: &mut Renderer, place, size, turn| {
+        let mut p = p.clone();
+        let f = p.clip_mut(child).unwrap().follow.as_mut().unwrap();
+        (f.place, f.size, f.turn) = (place, size, turn);
+        at(r, &p, child, 80)
+    };
+    let (went, was) = (mid(part(&mut r, true, false, false)), mid(alone[0]));
+    assert!((went[0] - was[0] - 0.1 * 1920.0).abs() < 0.1 && (went[1] - was[1]).abs() < 0.1, "{was:?} {went:?}");
+    let grown = part(&mut r, false, true, false);
+    assert!((mid(grown)[0] - was[0]).abs() < 0.1 && ((grown[1][0] - grown[0][0]) / (alone[0][1][0] - alone[0][0][0]) - 1.6).abs() < 1e-3);
+
+    // cutting the one in front shows nowhere
+    let whole: Vec<_> = (0..100).step_by(7).map(|t| at(&mut r, &p, last, t)).collect();
+    let mut q = p.clone();
+    q.split(lead, 33).unwrap();
+    q.split(child, 50).unwrap();
+    for (i, t) in (0..100).step_by(7).enumerate() {
+        near(at(&mut r, &q, last, t), whole[i], "a cut in front");
+    }
+    // taken away it leaves everybody where they were seen, with numbers of their own
+    for gone in [lead, child] {
+        let mut q = p.clone();
+        q.clip_mut(child).unwrap().anim(Param::X).keys = line(0.3, 0.3);
+        let seen = at(&mut r, &q, last, 60);
+        let before = q.clone();
+        q.delete(&[gone].into(), false);
+        r.orphans(&before, &mut q, 60);
+        near(at(&mut r, &q, last, 60), seen, "the one in front was deleted");
+        assert_eq!(q.clip(last).unwrap().follow.is_none(), gone == child);
+    }
+
+    // the same picture whatever was drawn before, and by another renderer as in the export
+    let c = p.clip_mut(lead).unwrap();
+    c.add_motion(When::Loop, Motion::new(MotionKind::Tilt, Fps { num: 30, den: 1 }));
+    p.clip_mut(child).unwrap().add_effect(EffectKind::find("glow").unwrap());
+    p.shutter = 180.0;
+    let shot = |r: &mut Renderer, p: &Project, f: i64, size: (u32, u32)| {
+        assert!(r.draw(p, f, size, true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let first = shot(&mut r, &p, 20, (640, 360));
+    for t in [70, 3, 55] {
+        shot(&mut r, &p, t, (640, 360));
+    }
+    assert!(shot(&mut r, &p, 20, (640, 360)) == first && shot(&mut Renderer::new(gpu.clone()), &p, 20, (640, 360)) == first);
+    assert!(shot(&mut r, &p, 70, (640, 360)) != first);
+}
+
+#[test]
 fn animations_as_keys() {
     let natural = (1200.0, 700.0);
     let mut baked = 0;

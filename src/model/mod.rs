@@ -10,6 +10,7 @@ mod edit;
 mod effect;
 mod effects;
 mod file;
+mod follow;
 #[cfg(test)]
 pub mod fuzz;
 mod gaps;
@@ -53,6 +54,7 @@ pub use drive::*;
 pub use ease::*;
 pub use effect::*;
 pub use file::*;
+pub use follow::*;
 pub use gesture::*;
 pub use keyframe::*;
 pub use marker::*;

@@ -78,7 +78,7 @@ impl Project {
             t.height = t.height.clamp(24.0, 400.0);
             top = top.max(t.id);
             for c in &mut t.clips {
-                top = top.max(c.id).max(c.group.unwrap_or(0));
+                top = top.max(c.id).max(c.kin).max(c.follow.map_or(0, |f| f.to)).max(c.group.unwrap_or(0));
                 if c.remapped() {
                     c.settle_source(); // earlier builds wrote these after a slip
                 }
@@ -111,6 +111,7 @@ impl Project {
         if bad {
             return Err("is damaged".into());
         }
+        p.tidy_follow();
         p.markers.retain(|m| (0..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
         p.range = p.range.filter(|&(a, b)| 0 <= a && a < b && b < FAR);
         p.next_id = p.next_id.max(top + 1);

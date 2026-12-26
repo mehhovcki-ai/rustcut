@@ -688,6 +688,66 @@ fn one_clip_after_the_other() {
 }
 
 #[test]
+fn who_follows_whom() {
+    let (mut p, id) = setup();
+    let [a, b, c] = id[..] else { panic!() };
+    let behind = |p: &mut Project, id, to| {
+        assert!(p.can_follow(id, to));
+        p.clip_mut(id).unwrap().follow = Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] });
+    };
+    behind(&mut p, b, a);
+    behind(&mut p, c, b);
+    assert!(!p.can_follow(a, a) && !p.can_follow(a, b) && !p.can_follow(a, c), "no circles, over others neither");
+    assert!(p.goes_with(c, &set(&[a])) && !p.goes_with(a, &set(&[c])));
+
+    // the one in front is cut twice: each moment has its piece, and none of them may go behind its own followers
+    let a2 = p.split(a, 30).unwrap();
+    let a3 = p.split(a2, 60).unwrap();
+    let lead = |p: &Project, t: f64| p.lead(a, t).map(|c| c.id);
+    assert_eq!([0.0, 29.9, 30.0, 75.0, 500.0].map(|t| lead(&p, t)), [Some(a), Some(a), Some(a2), Some(a3), Some(a3)]);
+    assert!(!p.can_follow(a3, b));
+    // without the first piece the others are still the one that is followed
+    p.delete(&set(&[a]), false);
+    assert_eq!([0.0, 45.0].map(|t| lead(&p, t)), [Some(a2); 2]);
+
+    // copies belong to each other, a copy of only the one behind stays with the same leader
+    let mut copies = vec![];
+    for old in [a2, a3, b] {
+        let new = p.id();
+        let mut c = Clip { id: new, ..p.clip(old).unwrap().clone() };
+        c.start += 1000;
+        p.tracks[0].clips.push(c);
+        copies.push((old, new));
+    }
+    p.rewire(&copies);
+    let (n2, n3, nb) = (copies[0].1, copies[1].1, copies[2].1);
+    assert_eq!((p.clip(n2).unwrap().family(), p.clip(n3).unwrap().family()), (n2, n2));
+    assert_eq!((p.clip(nb).unwrap().follow.unwrap().to, p.clip(b).unwrap().follow.unwrap().to), (n2, a));
+    let new = p.id();
+    let copy = Clip { id: new, start: 3000, ..p.clip(b).unwrap().clone() };
+    p.tracks[0].clips.push(copy);
+    p.rewire(&[(b, new)]);
+    assert_eq!(p.clip(new).unwrap().follow.unwrap().to, a);
+
+    // for another project only what comes along can be followed
+    let mut other = p.clone();
+    other.cut_loose(&set(&[b, c]));
+    assert_eq!((other.clip(b).unwrap().follow, other.clip(c).unwrap().follow.map(|f| f.to)), (None, Some(b)));
+
+    // a file with a circle and with broken numbers opens
+    for f in [
+        Follow { to: c, ..p.clip(b).unwrap().follow.unwrap() },
+        Follow { rest: [0.5, 0.5, 0.0, 0.0], ..p.clip(b).unwrap().follow.unwrap() },
+    ] {
+        let mut bad = p.clone();
+        bad.clip_mut(b).unwrap().follow = Some(f);
+        bad.check().unwrap();
+        assert!([b, c].iter().any(|id| bad.clip(*id).unwrap().follow.is_none()));
+        assert!([b, c].iter().all(|id| bad.clip(*id).unwrap().follow.is_none_or(|f| bad.can_follow(*id, f.to))));
+    }
+}
+
+#[test]
 fn turning_along_the_path() {
     let p = Project::default();
     let canvas = (p.w as f32, p.h as f32);

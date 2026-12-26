@@ -76,6 +76,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let edge = if d.yes() { near } else { at };
     let what = d.below(50);
     let few = d.small();
+    let other = d.pick(&clips).and_then(|id| p.clip(id)).map_or(0, |c| c.family());
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
     let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
     match what {
@@ -121,9 +122,13 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         25 => p.range = Some((at.max(0), at.max(0) + 1 + d.below(500) as i64)),
         26 => p.magnetic = !p.magnetic,
         27 => p.linked = !p.linked,
-        28 => {
+        28 if d.yes() => {
             let t = d.below(p.tracks.len());
             p.tracks[t].lock = !p.tracks[t].lock && d.yes();
+        }
+        28 if other != 0 && p.can_follow(id, other) => {
+            let f = Follow { to: other, place: true, size: d.yes(), turn: d.yes(), rest: [0.5, 0.5, 1.0, 0.0] };
+            p.clip_mut(id).unwrap().follow = Some(f);
         }
         29 => {
             let g = d.yes().then(|| p.id());

@@ -225,6 +225,7 @@ impl Renderer {
         match &c.kind {
             Kind::Media(m) => p.media(*m).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32))),
             Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
+            Kind::Controller => (p.h as f32 * 0.15, p.h as f32 * 0.15),
             Kind::Text(_) => {
                 let k = p.h as f32 / 540.0;
                 let Some(s) = c.style((self.now - c.start) as f64) else { return (1.0, 1.0) };
@@ -298,13 +299,14 @@ impl Renderer {
                 let t = (frame - c.start) as f64;
                 let tail = track.tail(i);
                 // ponytail: a text whose size or colour moves is painted anew for every frame, on the processor
+                let leads = self.leads(p, c);
                 let now = p.live(c, t);
                 let style = now.style(t);
                 let mut between = None;
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
                         let s = style.as_deref().unwrap_or(s);
-                        let sharp = detail(c).clamp(0.5, 4.0);
+                        let sharp = detail(p, c).clamp(0.5, 4.0);
                         let f = self.text_frame(c, s, size, sharp);
                         let n = (f.w as f32 / sharp, f.h as f32 / sharp);
                         (Some(f), n)
@@ -312,10 +314,11 @@ impl Renderer {
                     Kind::Visual(v) => {
                         let natural = v.size(canvas_px);
                         let limit = self.gpu.device.limits().max_texture_dimension_2d;
-                        let px = |x: f32| ((x * detail(c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
+                        let px = |x: f32| ((x * detail(p, c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
                         ready &= self.visual(p, c.id, v, frame, (px(natural.0), px(natural.1)), wait);
                         (self.pictures.get(&c.id).map(|p| p.frame.clone()), natural)
                     }
+                    Kind::Controller => continue,
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
                         let l = pick(p, c, m, size, frame - c.start);
@@ -345,10 +348,13 @@ impl Renderer {
                     _ => 0.0,
                 };
                 let texels = [pic.w as f32, pic.h as f32, 1.0, 0.0];
+                let k = canvas_px.1 / p.h as f32;
+                let carried = |t: f64| carry(p, c, (natural.0 / k, natural.1 / k), c.start as f64 + t, &leads);
                 // where it is at a moment, for motion blur also between two frames
                 let whole = |t: f64| {
                     let c = &*p.live(c, t);
                     let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, canvas_px);
+                    carried(t).into_iter().for_each(|m| m.put(&mut u, k));
                     u.more[0] *= if leaving && t >= c.len as f64 { 1.0 } else { c.fade(t + 0.5) };
                     u.more[1] = kind;
                     u.texel = texels;
@@ -385,7 +391,7 @@ impl Renderer {
                 let mut pic = pic;
                 let mut letters = None;
                 if let Some(s) = style.as_deref().filter(|_| c.moves_letters(t, tail)) {
-                    let sharp = detail(c).clamp(0.5, 4.0);
+                    let sharp = detail(p, c).clamp(0.5, 4.0);
                     let (w, h) = ((size.0 as f32 * sharp) as u32, (size.1 as f32 * sharp) as u32);
                     if self.letters.get(&c.id).is_none_or(|l| (&l.0, l.1, l.2) != (s, w, h)) {
                         let l = self.text.letters(s, w, h);
@@ -444,7 +450,14 @@ impl Renderer {
                     time: p.fps.secs(run) as f32,
                     frame: run as i32,
                 };
-                let Some(stack) = Stack::new(&whole(t), look, (sharpness(c, t), natural), (masks, effects), limit, |u| split(u, t)) else {
+                let Some(stack) = Stack::new(
+                    &whole(t),
+                    look,
+                    (sharpness(c, t) * carried(t).map_or(1.0, |m| m.size()), natural),
+                    (masks, effects),
+                    limit,
+                    |u| split(u, t),
+                ) else {
                     continue;
                 };
                 show(From::Stack(stacks.len()), samples(shutter, t, end, |t| vec![stack.sheet.place(&whole(t))]));

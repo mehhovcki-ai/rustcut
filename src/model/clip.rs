@@ -8,6 +8,8 @@ pub enum Kind {
     Text(TextStyle),
     /// moves with a sound
     Visual(Visual),
+    /// never seen, it is there for others to follow
+    Controller,
 }
 
 impl Kind {
@@ -48,6 +50,12 @@ pub struct Clip {
     /// what keys do when the clip gets longer or shorter
     #[serde(default)]
     pub timing: Timing,
+    /// goes where another clip goes
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<Follow>,
+    /// the clip it was cut from, see `family`
+    #[serde(default)]
+    pub kin: Id,
     /// turns to where it is going, its rotation counts on top
     #[serde(default)]
     pub orient: bool,
@@ -134,6 +142,8 @@ impl Clip {
             group: None,
             params: BTreeMap::new(),
             timing: Timing::Picture,
+            follow: None,
+            kin: 0,
             orient: false,
             tape: false,
             ramp: None,

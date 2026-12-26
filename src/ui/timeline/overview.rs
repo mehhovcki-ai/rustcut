@@ -87,6 +87,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 (_, None) if c.color.is_some() => paint.rect_filled(r, 0.0, theme::clip(c.color.unwrap())),
                 (Kind::Text(_), _) => paint.rect_filled(r, 0.0, theme::TEXT_CLIP),
                 (Kind::Visual(_), _) => paint.rect_filled(r, 0.0, theme::AUDIO_CLIP),
+                (Kind::Controller, _) => paint.rect_filled(r, 0.0, theme::CONTROLLER),
                 // the film in its own colours, so a scene is found by how it looks
                 (_, Some(s)) => {
                     let mut mesh = Mesh::default();

@@ -13,6 +13,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
     place::show(ed, ui, &sel);
     place::turn(ed, ui, &sel);
+    super::follow::show(ed, ui, &sel);
+    if sel.clips().all(|c| c.kind == Kind::Controller) {
+        return;
+    }
     place::crop(ed, ui, &sel);
     mask::show(ed, ui, &sel, 0);
 
