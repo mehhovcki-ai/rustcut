@@ -11565,8 +11565,8 @@ msgstr "Щёлкните по стилю, который вам нравится
 msgid "Double click a style you like."
 msgstr "Дважды щёлкните по стилю, который вам нравится."
 
-msgid "Type what it should say."
-msgstr "Напишите свой текст."
+msgid "Type what it should say. To change it later, double click it in the player."
+msgstr "Напишите свой текст. Чтобы изменить его потом, дважды щёлкните по нему в плеере."
 
 msgid "The balloon lies on top of the film as a picture of its own. Click it in the player."
 msgstr "Воздушный шар лежит поверх фильма отдельной картинкой. Щёлкните по нему в плеере."

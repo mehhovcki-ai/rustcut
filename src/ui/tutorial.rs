@@ -196,7 +196,7 @@ impl Tour {
                     return None;
                 }
                 let here = if ed.sel.contains(&id) { Named("words") } else { Clip(id) };
-                say(t!("Type what it should say."), here, &[Panel::Details, Panel::Player])
+                say(t!("Type what it should say. To change it later, double click it in the player."), here, &[Panel::Details, Panel::Player])
             }
             Step::Frame => {
                 let before = &self.found[self.step];
