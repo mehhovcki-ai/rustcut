@@ -9,6 +9,7 @@ pub mod space;
 #[cfg(test)]
 mod tests;
 pub mod trace;
+pub mod typing;
 
 use crate::model::{Id, Project};
 use crate::ui::widgets::{self, big, drop_frame, icons};
@@ -209,15 +210,24 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     crate::ui::tutorial::spot(ui, "picture", view.canvas.intersect(area));
 
     let picking = pipette::edit(ed, &r, view, ui) || trace::edit(ed, &r, view, ui);
-    let drawing = !picking && draw::edit(ed, &r, view, ui);
+    let writing = !picking && typing::edit(ed, &r, view, ui);
+    let drawing = !picking && !writing && draw::edit(ed, &r, view, ui);
     draw::whole(ed);
     let around = ed.p.globe && ed.overlay.around;
     let filming = !picking
+        && !writing
         && !drawing
         && (around && screen.look.moved(&r, view, ui)
             || space::film(ed, &mut screen.film, &r, view, ui)
             || globe::look(ed, &mut screen.globe, &r, view, ui));
-    if !picking && !drawing && !filming && !around && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
+    if !picking
+        && !writing
+        && !drawing
+        && !filming
+        && !around
+        && !mask::edit(ed, &r, view, ui)
+        && handles::edit(ed, &mut screen.drag, &r, view, ui)
+    {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
     }
     let head = shown(ed);
@@ -243,6 +253,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     let marking = ed.tracing.open.is_some_and(|o| ed.sel.contains(&o.0)) || ed.tracing.pick.is_some();
     if !around && !marking && (ed.skim.is_none() || ed.rate != 0.0) && !mask::paint(ed, view, area, ui, &painter) {
         handles::paint(ed, &screen.drag, view, area, ui, &painter);
+        typing::paint(ed, view, ui, &painter);
         space::hint(ed, area, &painter);
     }
 

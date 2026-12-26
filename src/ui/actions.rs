@@ -527,6 +527,7 @@ impl Editor {
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
             Action::Deselect if self.alike_close() => {}
+            Action::Deselect if self.typing.take().is_some() => {}
             Action::Deselect if self.files.start.open => self.leave_start(),
             Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {

@@ -95,6 +95,12 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
     out
 }
 
+/// Where the picture of a clip is on the screen, clockwise from its top left.
+pub(super) fn corners(ed: &mut Editor, v: View, id: Id) -> Option<[Pos2; 4]> {
+    let p = ed.p.clone();
+    seen(&mut ed.renderer, &p, v).into_iter().find(|s| s.id == id && !s.lock).map(|s| s.quad.map(|q| v.show(q)))
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Grab {
     Move,
@@ -382,8 +388,12 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             }
             Some(id) => {
                 ed.clicked = true;
+                let again = ed.sel == BTreeSet::from([id]);
                 ed.sel = [id].into();
-                ed.focus_text |= r.double_clicked() && matches!(p.clip(id), Some(Clip { kind: Kind::Text(_), .. }));
+                let quad = seen.iter().find(|s| s.id == id).map(|s| s.quad.map(|q| v.show(q)));
+                if let Some(quad) = quad.filter(|_| again || r.double_clicked()) {
+                    ed.type_at(id, quad, at, r.double_clicked());
+                }
             }
             None => {
                 ed.sel.clear();

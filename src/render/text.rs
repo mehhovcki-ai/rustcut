@@ -10,6 +10,16 @@ use std::sync::{Arc, LazyLock};
 /// how much larger a word gets while it is said
 const POP: f32 = 0.14;
 
+/// A place for the cursor in a text: before which byte, in which line as it is drawn, and where in the picture, from 0 to 1.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Caret {
+    pub byte: usize,
+    pub line: usize,
+    pub x: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
 /// a text ready to be moved letter by letter
 pub struct Letters {
     /// after the rgba pixels come two bytes for each pixel: the number of its letter, from 1
@@ -18,6 +28,7 @@ pub struct Letters {
     pub boxes: Vec<[f32; 4]>,
     /// font size in pixels of the frame
     pub size: f32,
+    pub places: Vec<Caret>,
 }
 
 pub struct Text {
@@ -110,6 +121,11 @@ impl Text {
         self.paint(s, w, h, true)
     }
 
+    /// Where the cursor can stand, in reading order. Nothing for a text that shows nothing.
+    pub fn places(&mut self, s: &TextStyle, w: u32, h: u32) -> Vec<Caret> {
+        self.paint(s, w, h, false).places
+    }
+
     fn paint(&mut self, s: &TextStyle, w: u32, h: u32, split: bool) -> Letters {
         let k = h as f32 / 1080.0;
         let size = (s.size * k).max(1.0);
@@ -138,6 +154,7 @@ impl Text {
             b.shape_until_scroll(&mut self.fonts, false);
         }
 
+        let long_line = w as f32 * s.wide.unwrap_or(0.9);
         let mut dots = vec![];
         let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         for run in b.layout_runs() {
@@ -192,7 +209,7 @@ impl Text {
             }
         }
         if dots.is_empty() {
-            return Letters { frame: Frame { w: 2, h: 2, rgba: true, data: vec![0; 16] }, boxes: vec![], size };
+            return Letters { frame: Frame { w: 2, h: 2, rgba: true, data: vec![0; 16] }, boxes: vec![], size, places: vec![] };
         }
 
         if let Some(wide) = s.wide {
@@ -204,6 +221,29 @@ impl Text {
         // an odd size keeps the middle of the ink on a pixel, so it is not drawn softer
         let long = |ink: i32, canvas: u32| ((ink + pad * 2) + ((ink ^ canvas as i32) & 1)).min(8192) as usize;
         let (w, h) = (long(x1 - x0, w), long(y1 - y0, h));
+        let mut places = vec![];
+        for (line, run) in b.layout_runs().enumerate() {
+            let from = starts.get(run.line_i).copied().unwrap_or(0);
+            let (top, bottom) = (run.line_top, run.line_top + run.line_height);
+            let mut put = |byte: usize, x: f32| {
+                let (x, y) = ((x - x0 as f32 + pad as f32) / w as f32, |y: f32| (y - y0 as f32 + pad as f32) / h as f32);
+                places.push(Caret { byte: from + byte, line, x, top: y(top), bottom: y(bottom) });
+            };
+            for g in run.glyphs {
+                let part = &run.text[g.start..g.end];
+                let all = part.chars().count().max(1) as f32;
+                for (i, (at, _)) in part.char_indices().enumerate() {
+                    let along = i as f32 / all;
+                    put(g.start + at, g.x + g.w * if g.level.is_rtl() { 1.0 - along } else { along });
+                }
+            }
+            match run.glyphs.iter().max_by_key(|g| g.end) {
+                Some(g) => put(g.end, if g.level.is_rtl() { g.x } else { g.x + g.w }),
+                None => put(0, long_line * (s.align.clamp(-1, 1) + 1) as f32 / 2.0),
+            }
+        }
+        places.sort_by_key(|p| (p.line, p.byte));
+        places.dedup_by_key(|p| (p.line, p.byte));
         // premultiplied, 0..1
         let mut ink = vec![[0f32; 4]; w * h];
         let mut owner = vec![(u32::MAX, 0u8); if split { w * h } else { 0 }];
@@ -284,7 +324,7 @@ impl Text {
             let (w, h) = (w as f32, h as f32);
             boxes.iter_mut().for_each(|b| *b = [b[0] / w, b[1] / h, b[2] / w, b[3] / h]);
         }
-        Letters { frame: Frame { w: w as u32, h: h as u32, rgba: true, data }, boxes, size }
+        Letters { frame: Frame { w: w as u32, h: h as u32, rgba: true, data }, boxes, size, places }
     }
 }
 
@@ -501,5 +541,23 @@ mod tests {
         assert!(count > 1800, "{count}");
         let f = t.draw(&TextStyle { text: "ab \u{1f525}".into(), ..Default::default() }, 1080, 1080);
         assert!(f.data.chunks(4).filter(|p| p[3] > 250 && p[0] > 200 && p[2] < 90).count() > 100);
+    }
+
+    #[test]
+    fn the_cursor_has_a_place_before_every_letter() {
+        let mut t = Text::default();
+        let style = |text: &str, align: i8| TextStyle { text: text.into(), align, ..Default::default() };
+        let of = |t: &mut Text, s: &TextStyle| t.places(s, 960, 540).into_iter().map(|p| (p.byte, p.line)).collect::<Vec<_>>();
+        assert_eq!(of(&mut t, &style("ab\n\nж!", 0)), [(0, 0), (1, 0), (2, 0), (3, 1), (4, 2), (6, 2), (7, 2)]);
+        assert_eq!(of(&mut t, &style("ab\n", 0)).last(), Some(&(3, 1)), "the empty line at the end");
+        // letters that are drawn as one, and a line that is too long
+        assert_eq!(of(&mut t, &style("office", 0)).len(), 7);
+        let long = "word ".repeat(30);
+        let places = t.places(&style(&long, -1), 960, 540);
+        assert!(places.last().unwrap().line > 1 && places.iter().all(|p| p.top < p.bottom));
+        for s in [style("abc", -1), style("abc", 1)] {
+            let p = t.places(&s, 960, 540);
+            assert!(p.windows(2).all(|p| p[0].x < p[1].x) && p[0].x >= 0.0 && p[3].x < 1.05, "{p:?}");
+        }
     }
 }

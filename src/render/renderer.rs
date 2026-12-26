@@ -587,6 +587,12 @@ impl Renderer {
         }
     }
 
+    /// Where the cursor can stand in the words of a clip, in parts of its picture.
+    pub fn places(&mut self, p: &Project, c: &Clip) -> Vec<Caret> {
+        let Some(s) = c.style((self.now - c.start) as f64) else { return vec![] };
+        self.text.places(&s, (p.w as f32 / p.h as f32 * 540.0) as u32, 540)
+    }
+
     /// How far down in its picture a clip ends, as a part of its height: below the letters of a text there is empty room.
     pub fn ground(&mut self, p: &Project, c: &Clip) -> f32 {
         let Some(s) = c.style((self.now - c.start) as f64) else { return 1.0 };
