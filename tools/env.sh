@@ -14,3 +14,8 @@ export RUST_TEST_THREADS=5
 
 # cargo waits in line, see tools/queue/cargo
 export PATH=$PWD/tools/queue:$PATH
+
+# The machine has other jobs, and once a broken program of ours took all of its memory until nobody could get in any more.
+# None of ours may have more than 32 GB, and when memory runs out the system ends ours before the others.
+ulimit -v 32000000
+echo 1000 > /proc/self/oom_score_adj

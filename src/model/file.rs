@@ -45,7 +45,9 @@ impl Project {
         let hears = self.all_tracks().flat_map(|t| &t.clips).any(hears);
         let says = |c: &Clip| !c.said.is_empty() || matches!(&c.kind, Kind::Text(s) if s.say.is_some());
         let says = self.all_tracks().flat_map(|t| &t.clips).any(says);
+        let sounds = ["\"Isolate\""].iter().any(|fx| text.contains(&format!("\"fx\":{{{fx}")));
         let needs = match () {
+            _ if sounds => VERSION,
             _ if self.all_tracks().flat_map(|t| &t.clips).any(|c| c.stretches()) => VERSION,
             _ if says || self.media.iter().any(|m| !m.traces.is_empty()) => TRACED,
             _ if self.media.iter().any(|m| m.credit.as_ref().is_some_and(|c| c.licence != Licence::Zero)) => TRACED,

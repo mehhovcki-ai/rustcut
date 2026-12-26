@@ -1,5 +1,5 @@
 //! Short sounds to listen to, and a project to look at: `cargo test examples -- --ignored --nocapture`. They land in shots/.
-use super::effects::{noise_like, snr_heard};
+use super::effects::{noise_like, snr_heard, taught};
 use super::*;
 
 fn write(name: &str, v: &[Frame]) {
@@ -52,14 +52,7 @@ fn examples() {
     let voice = [&gap[..], &her, &gap, &him, &gap].concat();
     write("ex-00-voice", &voice);
 
-    // taught as in the program
-    let teach = |sound: &[Frame], fx: Fx| {
-        let mut s = Studio::new("examples");
-        let m = s.media(sound.len() as f32 / SR as f32, |i| sound.get(i as usize).map_or(0.0, |v| v[0].clamp(-1.0, 1.0)));
-        s.clip(0, m, 0, sound.len() as i64 * 30 / SR, 0).sound_effects = vec![Effect::new(fx)];
-        let id = s.p.tracks[0].clips[0].id;
-        learn(&s.p, &s.bank, Whose::Clip(id), 0, None, &AtomicBool::new(false)).unwrap()
-    };
+    let teach = |sound: &[Frame], fx: Fx| taught("examples", sound, fx, None);
     let n = voice.len();
     let hiss = apply(&Fx::Eq(Eq::with(&[(1, 200.0, 8.0), (4, 5000.0, -8.0)])), &noise_like(n, 3, 0.02));
     let hum: Vec<Frame> =
@@ -195,4 +188,20 @@ fn examples() {
     p.save(&here.join("sound-full.rustcut")).unwrap();
     p.speakers = Speakers::Five;
     p.save(&here.join("sound-wide.rustcut")).unwrap();
+}
+
+/// Both ways to take out noise, for each `*.noisy.wav` in the folder NOISY: `noise.wav` and `isolate.wav` beside them.
+#[test]
+#[ignore = "needs recordings"]
+fn noise_two_ways() {
+    let dir = PathBuf::from(std::env::var("NOISY").expect("NOISY=folder"));
+    for f in std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()) {
+        let Some(name) = f.to_str().unwrap().strip_suffix(".noisy.wav") else { continue };
+        let sound = read(&["-i", f.to_str().unwrap(), "-af", "pan=stereo|c0=c0|c1=c0"]);
+        for (way, fx) in
+            [("noise", taught("two-ways", &sound, Fx::Noise(Noise::default()), None)), ("isolate", Fx::Isolate(Isolate::default()))]
+        {
+            std::fs::write(format!("{name}.{way}.f32"), bytemuck::cast_slice(&apply(&fx, &sound))).unwrap();
+        }
+    }
 }

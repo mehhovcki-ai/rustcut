@@ -251,6 +251,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Reverb, delay, chorus, flanger, phaser, distortion and telephone
 - [x] Pitch, time stretch and voice changer presets
 - [x] Remove noise, hum, clicks, echo and wind
+- [x] Isolate a voice: keys and traffic get far quieter too. *Barking, other people and short dry clicks mostly stay.*
 - [x] Repair recordings that were too loud
 - [x] One-click voice enhancement
 

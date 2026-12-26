@@ -347,9 +347,9 @@ fn spiky(v: &[Frame]) -> f32 {
 }
 
 /// the project around one sound, to let an effect learn from it as it does in the program
-fn taught(name: &str, sound: &[Frame], fx: Fx, range: Option<(i64, i64)>) -> Fx {
+pub fn taught(name: &str, sound: &[Frame], fx: Fx, range: Option<(i64, i64)>) -> Fx {
     let mut s = Studio::new(name);
-    let m = s.media(sound.len() as f32 / SR as f32, |i| sound.get(i as usize).map_or(0.0, |v| v[0]));
+    let m = s.media(sound.len() as f32 / SR as f32, |i| sound.get(i as usize).map_or(0.0, |v| v[0].clamp(-1.0, 1.0)));
     let len = sound.len() as i64 * 30 / SR;
     s.clip(0, m, 0, len, 0).sound_effects = vec![Effect::new(fx)];
     let id = s.p.tracks[0].clips[0].id;
@@ -557,4 +557,64 @@ fn voices_differ_and_are_equally_loud() {
         heard.push((name, out));
     }
     assert!(voices().count() >= 15 && bad.is_empty(), "{bad:?}");
+}
+
+/// Ours is RNNoise written anew, so it has to do what the one in ffmpeg does with the same weights.
+#[test]
+fn isolate_is_rnnoise() {
+    let clean = speech(6.0, 130.0, 0.1);
+    let mixed = plus(&clean, &noise_like(clean.len(), 5, 0.02));
+    let d = dir("isolate");
+    // the weights as ffmpeg wants them: sizes and sort of each layer, then its numbers
+    let mut all = include_bytes!("../../../assets/rnnoise.bin").iter().map(|b| (*b as i8).to_string());
+    let mut text = String::from("rnnoise-nu model file version 1\n");
+    for (inputs, cells, sort, gates) in [(42, 24, 0, 1), (24, 24, 2, 3), (90, 48, 2, 3), (114, 96, 2, 3), (96, 22, 1, 1), (24, 1, 1, 1)] {
+        text += &format!("{inputs} {cells} {sort}\n");
+        let own = if gates == 3 { cells * cells * 3 } else { 0 };
+        for n in [inputs * cells * gates, own, cells * gates].into_iter().filter(|n| *n > 0) {
+            text += &all.by_ref().take(n).collect::<Vec<_>>().join(" ");
+            text += "\n";
+        }
+    }
+    assert!(all.next().is_none());
+    std::fs::write(d.join("voice.rnnn"), text).unwrap();
+    std::fs::write(d.join("in.f32"), bytemuck::cast_slice(&mixed)).unwrap();
+    let raw = ["-f", "f32le", "-ar", "48000", "-ac", "2"];
+    let o = ffmpeg()
+        .current_dir(&d)
+        .args(raw)
+        .args(["-i", "in.f32", "-af", "arnndn=m=voice.rnnn"])
+        .args(raw)
+        .arg("-")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let theirs: Vec<Frame> =
+        o.stdout.chunks_exact(8).map(|b| [0, 4].map(|i| f32::from_le_bytes(b[i..i + 4].try_into().unwrap()))).collect();
+    let ours = run(Fx::Isolate(Isolate { amount: 200.0 }), &mixed);
+    let (best, at) = (0..=960)
+        .step_by(480)
+        .map(|k| (snr(&theirs[k + 4800..200000], &ours[4800..200000]), k))
+        .fold((-99.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+    println!("as ffmpeg does it: {best:.1} dB, {at} samples later there");
+    assert!(best > 30.0);
+}
+
+/// Where playing begins must not be heard, though the network remembers. And it does nothing when it is asked for nothing.
+#[test]
+fn isolate_starts_anywhere() {
+    let mixed = plus(&speech(8.0, 130.0, 0.1), &noise_like(8 * SR as usize, 5, 0.02));
+    let mut s = Studio::new("isolate-anywhere");
+    let m = s.media(8.0, |i| mixed[i as usize][0]);
+    s.clip(0, m, 0, 240, 0).sound_effects = vec![Effect::new(Fx::Isolate(Isolate::default()))];
+    let all = s.mix(0, 7 * SR as usize, 1000);
+    let worst = [50_003, 100_100, 171_717, 240_000]
+        .map(|at| snr(&all[at..at + 48000], &s.mix(at as i64, 48000, 700)))
+        .into_iter()
+        .fold(99.0, f32::min);
+    let still = snr_heard(&mixed[9600..], &run(Fx::Isolate(Isolate { amount: 0.0 }), &mixed)[9600..]);
+    println!("begun in the middle: {worst:.1} dB alike, taking nothing off: {still:.1} dB");
+    assert!(worst > 15.0 && still > 25.0);
 }
