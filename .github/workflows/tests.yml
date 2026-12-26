@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "tests/**", "Cargo.*", ".github/workflows/tests.yml"]
+    paths: ["src/**", "tests/**", "Cargo.*", "tools/ffmpeg.sh", ".github/workflows/tests.yml"]
 concurrency: # a newer push makes the older run pointless
   group: tests
   cancel-in-progress: true
