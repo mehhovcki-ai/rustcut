@@ -4,11 +4,29 @@ fn made(uv: vec2f) -> vec4f {
     let salt = n * 32u;
     // the film does not run quite still
     let shake = (vec2f(random(vec2i(1, 0), salt), random(vec2i(2, 0), salt)) - 0.5) * 0.004 * v.worn;
-    let p = (spot(uv) + shake) / small;
+    let p = (spot(uv) + select(shake, vec2f(0.0), v.style == 1u)) / small;
     let px = 1.0 / small;
     let gone = floor(e.time + 0.001);
     let left = i32(max(v.start - gone, 0.0));
     let part = select(0.0, fract(e.time + 0.001), left > 0);
+
+    let two = left > 9;
+    let high = select(0.42, 0.34, two);
+    let q = p / high;
+    var d = 9.0;
+    if two {
+        d = min(digit(q + vec2f(0.36, 0.0), left / 10, v.face), digit(q - vec2f(0.36, 0.0), left % 10, v.face));
+    } else {
+        d = digit(q, left, v.face);
+    }
+    let numeral = cover((d - 0.075) * high * small);
+    if v.style == 1u {
+        let edge = cover((abs(length(p) - 0.42) - 0.014) * small);
+        let sweep_d = bow(p, vec2f(0.0), 0.42, 90.0 + part * 180.0, 180.0 * (1.0 - part));
+        let sweep = select(0.0, cover((sweep_d - 0.014) * small), left > 0);
+        let front = ink(v.colour, max(numeral, max(sweep, edge * 0.22)));
+        return over(front, ink(v.ground, 1.0));
+    }
 
     let r = length(p);
     var a = atan2(p.x, -p.y) / 6.2831853;
@@ -27,16 +45,7 @@ fn made(uv: vec2f) -> vec4f {
     }
     c = mix(c, v.colour, ink_of);
 
-    let two = left > 9;
-    let high = select(0.42, 0.34, two);
-    let q = p / high;
-    var d = 9.0;
-    if two {
-        d = min(figure(q + vec2f(0.36, 0.0), left / 10), figure(q - vec2f(0.36, 0.0), left % 10));
-    } else {
-        d = figure(q, left);
-    }
-    c = mix(c, v.colour, cover((d - 0.075) * high * small));
+    c = mix(c, v.colour, numeral);
 
     // specks and grain of a print that was shown often
     if v.worn > 0.0 {

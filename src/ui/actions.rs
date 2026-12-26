@@ -13,6 +13,7 @@ pub enum Action {
     Save,
     SaveAs,
     Import,
+    CopyCard,
     Export,
     Settings,
     Undo,
@@ -35,6 +36,7 @@ pub enum Action {
     Lift,
     Extract,
     Split,
+    FindScenes,
     TrimStart,
     TrimEnd,
     Freeze,
@@ -71,6 +73,7 @@ pub enum Action {
     RangeOut,
     RangeClear,
     Loop,
+    ReviewCut,
     ZoomIn,
     ZoomOut,
     ZoomFit,
@@ -104,6 +107,14 @@ pub enum Action {
     ShowTones,
     ShowLoudness,
     ShowHistory,
+    Commands,
+    RecordMacro,
+    ReplayMacro,
+    FindTimeline,
+    SameFile,
+    SameColour,
+    SameEffect,
+    NextTake,
     ScrubSound,
     FillRoom,
     ShowPrompter,
@@ -122,6 +133,7 @@ impl Action {
             Save,
             SaveAs,
             Import,
+            CopyCard,
             Export,
             Settings,
             Undo,
@@ -144,6 +156,7 @@ impl Action {
             Lift,
             Extract,
             Split,
+            FindScenes,
             TrimStart,
             TrimEnd,
             Freeze,
@@ -180,6 +193,7 @@ impl Action {
             RangeOut,
             RangeClear,
             Loop,
+            ReviewCut,
             ZoomIn,
             ZoomOut,
             ZoomFit,
@@ -213,6 +227,14 @@ impl Action {
             ShowTones,
             ShowLoudness,
             ShowHistory,
+            Commands,
+            RecordMacro,
+            ReplayMacro,
+            FindTimeline,
+            SameFile,
+            SameColour,
+            SameEffect,
+            NextTake,
             ScrubSound,
             FillRoom,
             ShowPrompter,
@@ -231,6 +253,7 @@ impl Action {
             Action::Save => ("Save", "Ctrl+S"),
             Action::SaveAs => ("Save as", "Ctrl+Alt+S"),
             Action::Import => ("Import media", "Ctrl+I"),
+            Action::CopyCard => ("Copy from camera card", ""),
             Action::Export => ("Export", "Ctrl+E"),
             Action::Settings => ("Settings", "Ctrl+Comma"),
             Action::Undo => ("Undo", "Ctrl+Z"),
@@ -253,6 +276,7 @@ impl Action {
             Action::Lift => ("Take out the range, leave a gap", "Semicolon"),
             Action::Extract => ("Take out the range and close the gap", "Quote"),
             Action::Split => ("Split at playhead", "Ctrl+B"),
+            Action::FindScenes => ("Find scene changes", ""),
             Action::TrimStart => ("Trim start to playhead", "Q"),
             Action::TrimEnd => ("Trim end to playhead", "W"),
             Action::Freeze => ("Freeze frame", "Shift+F"),
@@ -289,6 +313,7 @@ impl Action {
             Action::RangeOut => ("Range ends here", "O"),
             Action::RangeClear => ("Clear range", "Shift+X"),
             Action::Loop => ("Loop playback", "Ctrl+L"),
+            Action::ReviewCut => ("Loop around the nearest cut", "Alt+L"),
             Action::ZoomIn => ("Zoom in", "Ctrl+Equals"),
             Action::ZoomOut => ("Zoom out", "Ctrl+Minus"),
             Action::ZoomFit => ("Fit the timeline", "Shift+Z"),
@@ -321,6 +346,14 @@ impl Action {
             Action::FitMusic => ("Fit the music to a length", ""),
             Action::ShowTones => ("Tones: look at the sound and repair it", ""),
             Action::ShowLoudness => ("Loudness over time", ""),
+            Action::RecordMacro => ("Start or finish recording a macro", ""),
+            Action::ReplayMacro => ("Replay the recorded macro", ""),
+            Action::Commands => ("Command palette", "Ctrl+Shift+P"),
+            Action::FindTimeline => ("Find on timeline", "Ctrl+Alt+F"),
+            Action::SameFile => ("Select clips from the same file", ""),
+            Action::SameColour => ("Select clips with the same colour", ""),
+            Action::SameEffect => ("Select clips sharing an effect", ""),
+            Action::NextTake => ("Switch to the next take", "Alt+Down"),
             Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
             Action::ScrubSound => ("Hear the sound while moving the playhead", "Shift+S"),
             Action::FillRoom => ("Fill with the quiet of the room", "Alt+R"),
@@ -337,15 +370,52 @@ impl Editor {
         if self.source_focus && self.source_act(a) || self.keys_act(a) || self.mask_act(a) {
             return;
         }
+        self.macros.remember(a);
+        self.timeline_action(a);
+    }
+
+    pub(super) fn timeline_action(&mut self, a: Action) {
         let head = self.head();
         let second = self.p.fps.f64().round() as i64;
         match a {
+            Action::RecordMacro => self.toggle_macro(),
+            Action::ReplayMacro => self.replay_macro(),
+            Action::Commands | Action::FindTimeline => self.search = Some(crate::ui::search::Search::new(a == Action::Commands)),
+            Action::SameFile | Action::SameColour | Action::SameEffect => {
+                let hits = crate::ui::search::similar(&self.p, &self.sel, a);
+                if hits.is_empty() {
+                    self.say("Select a clip with that property on an unlocked track");
+                } else {
+                    self.sel = hits;
+                }
+            }
+            Action::NextTake => {
+                let ids = if self.sel.is_empty() { self.under_head(head) } else { self.sel.iter().copied().collect() };
+                let mut changed = 0;
+                for id in ids {
+                    if let Some((t, i)) = self.p.find(id) {
+                        let c = &self.p.tracks[t].clips[i];
+                        if !self.p.tracks[t].lock
+                            && c.takes.len() > 1
+                            && let Some(n) = c.take()
+                        {
+                            let next = (n + 1) % c.takes.len();
+                            self.edit().choose_take(id, next);
+                            changed += 1;
+                        }
+                    }
+                }
+                if changed == 0 {
+                    self.say("Choose a clip with several recorded takes");
+                }
+            }
             Action::New => self.new_project(),
             Action::Open => self.ask(Ask::Open),
             Action::Projects => self.all_projects(),
             Action::Save => self.save(),
             Action::SaveAs => self.ask(Ask::SaveAs),
             Action::Import => self.ask(Ask::Import),
+            Action::CopyCard => self.copy_card(),
             Action::Export => self.show_export = true,
             Action::Settings => self.show_settings = true,
             Action::Undo => self.undo(),
@@ -359,6 +429,10 @@ impl Editor {
             Action::Paste => self.paste(head),
             Action::PasteSettings => crate::ui::inspector::attributes::ask(self),
             Action::Duplicate => {
+                // A failed copy leaves the old clipboard intact. Never duplicate that by accident.
+                if self.selected().is_empty() {
+                    return;
+                }
                 self.copy();
                 let end = self.selected().iter().filter_map(|id| self.p.clip(*id)).map(|c| c.end()).max();
                 self.paste(end.unwrap_or(head));
@@ -371,6 +445,7 @@ impl Editor {
             }
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
+            Action::Deselect if self.scenes.is_some() => self.scenes = None,
             Action::Deselect if self.files.start.open => self.leave_start(),
             Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {
@@ -409,6 +484,7 @@ impl Editor {
                 }
                 self.seek(range.0);
             }
+            Action::FindScenes => self.find_scenes(),
             Action::Split => {
                 for id in self.under_head(head) {
                     self.edit().split(id, head);
@@ -551,7 +627,11 @@ impl Editor {
                 self.edit().range = Some((start.min(head), head + 1));
             }
             Action::RangeClear => self.edit().range = None,
-            Action::Loop => self.looping = !self.looping,
+            Action::Loop => {
+                self.review = None;
+                self.looping = !self.looping;
+            }
+            Action::ReviewCut => self.review_cut(),
             Action::ZoomIn => self.zoom(1.4),
             Action::ZoomOut => self.zoom(1.0 / 1.4),
             Action::ZoomFit => self.zoom_fit = true,

@@ -17,6 +17,12 @@ pub struct Copied {
     key: Key,
 }
 
+impl Copied {
+    pub fn can_add(&self) -> bool {
+        self.slot != Slot::Clip(Param::Time) && matches!(self.slot.kind(), ValueKind::Number | ValueKind::Angle | ValueKind::Point)
+    }
+}
+
 /// a clip that may be changed
 pub fn open(p: &mut Project, id: Id) -> Option<&mut Clip> {
     let (t, i) = p.find(id)?;
@@ -44,7 +50,8 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
     let time = p.media_of(c).filter(|m| !m.still).map(|_| Param::Time);
     let heard = c.sound_effects.iter().filter(|_| sound).flat_map(|e| e.slots());
     let sound = Param::SOUND.into_iter().filter(|_| sound);
-    own.chain(time).chain(sound).map(Slot::Clip).chain(effects).chain(heard).collect()
+    let visual = Param::VISUAL_ROWS.into_iter().filter(|_| matches!(c.kind, Kind::Visual(_)));
+    own.chain(visual).chain(time).chain(sound).map(Slot::Clip).chain(effects).chain(heard).collect()
 }
 
 /// Take the `old` frames out and put `new` in. A new key replaces the one that stood on its frame.
@@ -215,8 +222,9 @@ pub fn copy(p: &Project, clips: &[Id], sel: &Sel) -> Vec<Copied> {
 }
 
 /// Keys of one clip go into all of `clips`, keys of several clips into the same number of them.
-/// Those of an effect go to the same effect, when there is one.
-pub fn paste(p: &mut Project, clips: &[Id], from: &[Copied], head: i64) -> Sel {
+/// Those of an effect go to the same effect, when there is one. When adding, each key is an offset from
+/// the value on its destination frame. Read them all before inserting any keys into that curve.
+pub fn paste(p: &mut Project, clips: &[Id], from: &[Copied], head: i64, add: bool) -> Sel {
     let one = from.iter().all(|k| k.nth == 0);
     let mut out = Sel::new();
     for (i, &id) in clips.iter().enumerate() {
@@ -225,8 +233,21 @@ pub fn paste(p: &mut Project, clips: &[Id], from: &[Copied], head: i64) -> Sel {
         for slot in can {
             for part in slot.parts() {
                 let mine = from.iter().filter(|k| k.nth == if one { 0 } else { i } && c.like(&k.from, k.slot) == Some(part));
-                let keys: Vec<Key> = mine.map(|k| Key { t: k.key.t + head - c.start, ..k.key }).collect();
-                if let Some(a) = c.anim_mut(part).filter(|_| !keys.is_empty()) {
+                let keys: Vec<Key> = mine
+                    .map(|k| {
+                        let t = k.key.t + head - c.start;
+                        let mut v = k.key.v;
+                        if add && k.can_add() {
+                            let info = part.info();
+                            v = (v + c.get(part, t as f64)).clamp(info.min, info.max);
+                        }
+                        Key { t, v, ..k.key }
+                    })
+                    .collect();
+                // anim_mut creates a value. In particular an empty source-time curve used to block Reverse.
+                if !keys.is_empty()
+                    && let Some(a) = c.anim_mut(part)
+                {
                     out.extend(keys.iter().map(|k| (id, slot, k.t)));
                     replace(a, &BTreeSet::new(), &keys);
                 }
@@ -358,6 +379,9 @@ pub fn bend(a: &mut Anim, i: usize, out: bool, t: f64, v: f32, alone: bool) {
 pub fn echoes(a: &Anim, from: i64, to: i64) -> Vec<i64> {
     let [first, .., last] = &a.keys[..] else { return vec![] };
     let len = last.t - first.t;
+    if len <= 0 {
+        return vec![];
+    }
     let rounds = match a.after {
         After::Loop | After::PingPong => i64::MAX,
         After::Times(n) => n as i64 - 1,

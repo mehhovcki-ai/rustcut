@@ -48,6 +48,21 @@ fn visualisers_show_the_sound() {
     let (low, high) = (at(&loud, 190), at(&loud, 100));
     assert!(low[0] > 200 && high[2] > low[2] + 80, "{low:?} {high:?}");
 
+    // At the same loud frame an animated style must give the same pixels as setting it by hand.
+    let mut keys = p.clone();
+    let c = &mut keys.tracks[0].clips[0];
+    for (param, start, end) in
+        [(Param::VisualR, 1.0, 0.0), (Param::VisualG, 0.0, 1.0), (Param::VisualHigh, 1.0, 0.5), (Param::VisualSides, 0.0, 1.0)]
+    {
+        c.anim(param).key(40, start);
+        c.anim(param).key(60, end);
+    }
+    let changed = set(&p, Visual { color: [0, 255, 0, 255], high: 0.5, sides: true, ..v.clone() });
+    let expected = shot(&mut r, &changed, 60, small);
+    assert!(expected != loud);
+    assert!(shot(&mut r, &keys, 60, small) == expected);
+    assert!(shot(&mut r, &keys, 40, small) == shot(&mut r, &p, 40, small));
+
     // the other looks grow with the sound too
     for shown in [Shown::Line, Shown::Wave, Shown::Circle, Shown::Dots] {
         let q = set(&p, Visual { shown, count: if shown == Shown::Wave { 200 } else { 24 }, ..v.clone() });

@@ -1,5 +1,5 @@
 use super::drag::{Drag, Grip};
-use super::{Lanes, View, tag, timecode};
+use super::{Lanes, View, display_time, tag};
 use crate::model::*;
 use crate::ui::widgets::ring;
 use crate::ui::{Action, Editor, theme};
@@ -45,14 +45,14 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
     if v.marker.is_some() || v.drag.is_some() {
         return bar;
     }
-    bar.on_hover_cursor(CursorIcon::Grab).on_hover_ui_at_pointer(|ui| about(ui, &m, m.t, ed.p.fps))
+    bar.on_hover_cursor(CursorIcon::Grab).on_hover_ui_at_pointer(|ui| about(ui, &m, m.t, ed))
 }
 
 /// what a marker says while the mouse is on it
-pub(super) fn about(ui: &mut egui::Ui, m: &Marker, at: i64, fps: Fps) {
+pub(super) fn about(ui: &mut egui::Ui, m: &Marker, at: i64, ed: &Editor) {
     ui.label(if m.name.is_empty() { "Marker" } else { &m.name });
-    let until = if m.len > 0 { format!(" to {}", timecode(fps, at + m.len)) } else { String::new() };
-    ui.weak(timecode(fps, at) + &until);
+    let until = if m.len > 0 { format!(" to {}", display_time(ed, at + m.len)) } else { String::new() };
+    ui.weak(display_time(ed, at) + &until);
     if !m.note.is_empty() {
         ui.label(&m.note);
     }
@@ -154,7 +154,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 f += small;
                 continue;
             }
-            paint.text(at, Align2::LEFT_TOP, timecode(ed.p.fps, f), theme::SMALL, theme::DIM);
+            paint.text(at, Align2::LEFT_TOP, display_time(ed, f), theme::SMALL, theme::DIM);
         }
         f += small;
     }

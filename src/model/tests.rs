@@ -196,6 +196,106 @@ fn insert_overwrite_speed_fps() {
 }
 
 #[test]
+fn timecodes_there_and_back() {
+    let code = Timecode::new(Fps { num: 30000, den: 1001 }, false);
+    assert_eq!(code.format(30 * 3661 + 7), "01:01:01:07");
+    for (text, want) in [("1512", 462), ("7", 7), ("2:05", 65), (" 1:00:00 ", 1800), ("1;00;00;00", 108_000), ("1.00.00.00", 108_000)] {
+        assert_eq!(code.parse(text), Some(want), "{text}");
+    }
+    assert_eq!(Timecode::new(Fps { num: 240, den: 1 }, false).parse("1200"), Some(240 + 200));
+    for fps in Fps::usual() {
+        for drop_frame in [false, true] {
+            let code = Timecode::new(fps, drop_frame);
+            for f in [0, 29, 30, 1799, 107_892, 5_000_000, i64::MAX] {
+                assert_eq!(code.parse(&code.format(f)), Some(f), "{fps:?} {drop_frame} {f}");
+            }
+        }
+    }
+}
+
+#[test]
+fn timecode_drop_frame_boundaries() {
+    for (num, frame, text) in [
+        (30000, 0, "00:00:00;00"),
+        (30000, 1799, "00:00:59;29"),
+        (30000, 1800, "00:01:00;02"),
+        (30000, 3598, "00:02:00;02"),
+        (30000, 17_981, "00:09:59;29"),
+        (30000, 17_982, "00:10:00;00"),
+        (30000, 19_782, "00:11:00;02"),
+        (30000, 107_891, "00:59:59;29"),
+        (30000, 107_892, "01:00:00;00"),
+        (30000, 2_589_408, "24:00:00;00"),
+        (60000, 3599, "00:00:59;59"),
+        (60000, 3600, "00:01:00;04"),
+        (60000, 7196, "00:02:00;04"),
+        (60000, 35_963, "00:09:59;59"),
+        (60000, 35_964, "00:10:00;00"),
+        (60000, 215_783, "00:59:59;59"),
+        (60000, 215_784, "01:00:00;00"),
+    ] {
+        let fps = Fps { num, den: 1001 };
+        let code = Timecode::new(fps, true);
+        assert_eq!(code.format(frame), text);
+        assert_eq!(code.parse(text), Some(frame));
+        assert_eq!(Timecode::new(fps, false).parse(text), Some(frame));
+    }
+}
+
+#[test]
+fn timecode_entry_respects_the_rate_and_separator() {
+    let fps = Fps { num: 60000, den: 2002 }; // same as 30000/1001
+    let drop = Timecode::new(fps, true);
+    assert_eq!(drop.parse("01000000"), Some(107_892));
+    assert_eq!(drop.parse("01:00:00:00"), Some(108_000));
+    assert_eq!(Timecode::new(fps, false).parse("01000000"), Some(108_000));
+    for num in [24, 25, 30, 50, 60, 120, 240] {
+        let code = Timecode::new(Fps { num, den: 1 }, true);
+        assert!(!code.can_drop());
+        assert_eq!(code.format(i64::from(num) * 60), "00:01:00:00");
+        assert_eq!(code.parse("00:01:00:00"), Some(i64::from(num) * 60));
+        assert_eq!(code.parse("00:01:00;02"), None);
+    }
+    assert!(!Timecode::new(Fps { num: 24000, den: 1001 }, true).can_drop());
+}
+
+#[test]
+fn timecode_rejects_bad_fields_and_skipped_numbers() {
+    let code = Timecode::new(Fps { num: 30000, den: 1001 }, true);
+    for bad in [
+        "",
+        "a",
+        "1:2:3:4:5",
+        "-5",
+        "+5",
+        "1::2",
+        "99999999999999",
+        "9223372036854775807:00:00:00",
+        "00:60:00:00",
+        "00:00:60:00",
+        "00:00:00:30",
+        "00:00:00;30",
+        "00:01;00:02",
+        "00:01.00:02",
+        "00:01:00;00",
+        "00:01:00;01",
+        "00:11:00;01",
+        "010001",
+    ] {
+        assert_eq!(code.parse(bad), None, "{bad}");
+    }
+    let code = Timecode::new(Fps { num: 60000, den: 1001 }, true);
+    for bad in ["00:01:00;00", "00:01:00;01", "00:01:00;02", "00:01:00;03", "00:10:00;60"] {
+        assert_eq!(code.parse(bad), None, "{bad}");
+    }
+    for fps in [Fps { num: 0, den: 1 }, Fps { num: 30, den: 0 }] {
+        let code = Timecode::new(fps, true);
+        assert_eq!(code.parse("00:00:00:00"), None);
+        assert_eq!(code.format(0), "--:--:--:--");
+    }
+}
+
+#[test]
 fn files() {
     let dir = std::env::temp_dir().join(format!("rustcut-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -1395,6 +1495,37 @@ fn unknown_effects_survive() {
     let e = &p.tracks[0].clips[0].effects;
     assert_ne!(e[0].id, e[1].id);
     crate::media::tests::clear(&d);
+}
+
+#[test]
+fn title_line_spacing_in_projects() {
+    let mut p = Project::default();
+    let id = p.id();
+    p.tracks[0].clips.push(Clip::new(id, Kind::Text(TextStyle::default()), 0, 30));
+    let mut old = serde_json::to_value(&p).unwrap();
+    let style = &mut old["tracks"][0]["clips"][0]["kind"]["Text"];
+    style.as_object_mut().unwrap().remove("line_spacing").unwrap();
+    let mut loaded: Project = serde_json::from_value(old.clone()).unwrap();
+    loaded.check().unwrap();
+    assert_eq!(loaded, p);
+    old["tracks"][0]["clips"][0]["kind"]["Text"]["line_spacing"] = (-5).into();
+    let mut bad: Project = serde_json::from_value(old).unwrap();
+    bad.check().unwrap();
+    assert_eq!(bad.clip(id).unwrap().style(0.0).unwrap().line_spacing, 0.5);
+
+    let c = p.clip_mut(id).unwrap();
+    let spacing = Param::LineSpacing;
+    c.anim(spacing).set(0, 1.5);
+    c.tidy_text();
+    assert_eq!(c.get(spacing, 0.0), 1.5);
+    assert!(c.anim_at(spacing).is_none());
+    c.anim(spacing).keys = vec![Key { t: 0, v: 1.5, ease: Ease::Linear }, Key { t: 10, v: 2.5, ease: Ease::Linear }];
+    let mut saved: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    saved.check().unwrap();
+    let c = saved.clip_mut(id).unwrap();
+    assert_eq!(c.style(5.0).unwrap().line_spacing, 2.0);
+    c.reset(spacing.into());
+    assert_eq!(c.style(5.0).unwrap().line_spacing, 1.2);
 }
 
 #[test]

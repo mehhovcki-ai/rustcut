@@ -1,8 +1,12 @@
+pub(crate) mod captions;
 mod encoders;
 mod errors;
 mod estimate;
 mod format;
+mod mezzanine;
+pub mod otio;
 mod run;
+mod sequence;
 mod settings;
 #[cfg(test)]
 pub mod tests;

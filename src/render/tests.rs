@@ -3,6 +3,8 @@ use crate::export::tests::put;
 use crate::media::tests::{clear, counter, dir, make, proxies, proxy_file};
 use crate::model::*;
 
+mod grading;
+
 #[test]
 fn colours_transforms_and_transitions() {
     let d = dir("look");
@@ -588,10 +590,23 @@ fn effects() {
             let mut p = p.clone();
             let c = p.clip_mut(id).unwrap();
             c.add_effect(kind);
-            if kind.key == "colour" {
-                // the only one that does nothing until something is set
-                let slot = c.effects[0].slot("temperature", 0).unwrap();
-                c.anim_mut(slot).unwrap().v = 0.8;
+            // Corrections start neutral. Exercise them on the same scenes as the other effects.
+            if kind.key == LUT {
+                let inverted = (0..8).map(|i| [1, 2, 4].map(|bit| f32::from(i & bit == 0))).collect();
+                c.effects[0].cube = Some(std::sync::Arc::new(Cube::new(2, inverted).unwrap()));
+            }
+            let change = match kind.key {
+                "colour" => Some(("temperature", 0.8)),
+                "balance" => Some(("neutral", 0.5)),
+                "wheels" => Some(("offset_xy", 0.6)),
+                "log_wheels" => Some(("midtones", 0.7)),
+                "selective" => Some(("saturation", -1.0)),
+                "curves" => Some(("k0", 0.2)),
+                _ => None,
+            };
+            if let Some((key, value)) = change {
+                let slot = c.effects[0].slot(key, 0).unwrap();
+                c.anim_mut(slot).unwrap().v = value;
             }
             let a = shot(&mut r, &p, 9, small);
             let moved = far(&a, &rest, 640, 1);
@@ -860,7 +875,7 @@ fn colour_in_numbers() {
     assert!(ends.iter().all(|(x, want)| grey(&two, *x).iter().zip(want).all(|(a, b)| a.abs_diff(*b) <= 2)));
 
     // no slider turns a gradient around, or tears it
-    for key in ["contrast", "highlights", "shadows", "exposure", "fade", "tone_dark", "tone_light"] {
+    for key in ["contrast", "highlights", "shadows", "whites", "blacks", "exposure", "fade", "tone_dark", "tone_light"] {
         for v in [-1.0, -0.5, 0.5, 1.0] {
             let d = draw(&[(key, v)]);
             let l: Vec<f32> =
@@ -869,6 +884,16 @@ fn colour_in_numbers() {
             assert!(l[8..].windows(2).all(|w| w[1] < w[0] + 9.0), "{key} at {v} has a step");
         }
     }
+
+    // The endpoints move independently. Moving the black point up and the white point down
+    // together leaves middle grey alone, and moving them the other way clips the ends.
+    let narrow = draw(&[("blacks", 1.0), ("whites", -1.0)]);
+    for (x, want) in [(0, 51), (100, 100), (128, 128), (156, 156), (255, 204)] {
+        assert!(grey(&narrow, x)[0].abs_diff(want) <= 2, "{x} became {:?}", grey(&narrow, x));
+    }
+    let wide = draw(&[("blacks", -1.0), ("whites", 1.0)]);
+    assert_eq!(grey(&wide, 12), [0; 3]);
+    assert_eq!(grey(&wide, 243), [255; 3]);
 
     // White letters on nothing: what only changes dark tones must not see their soft edges or the emptiness as dark.
     let mut p = Project::default();
@@ -881,7 +906,7 @@ fn colour_in_numbers() {
     let before = shot(&p);
     assert!(before.chunks(4).any(|p| (60..200).contains(&p[0])), "there are soft edges");
     let c = &mut p.tracks[0].clips[0];
-    for (key, v) in [("fade", 1.0), ("tone_dark", 1.0), ("contrast", 0.8), ("shadows", 1.0)] {
+    for (key, v) in [("fade", 1.0), ("tone_dark", 1.0), ("contrast", 0.8), ("shadows", 1.0), ("blacks", 1.0)] {
         let slot = c.effect(id).unwrap().slot(key, 0).unwrap();
         c.anim_mut(slot).unwrap().v = v;
     }

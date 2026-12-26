@@ -12,7 +12,7 @@ pub use drag::Level;
 pub use menu::colors;
 
 use crate::model::*;
-use crate::ui::transport::timecode;
+use crate::ui::transport::display_time;
 use crate::ui::widgets::{self, icon_button, icons, item, tip};
 use crate::ui::{Action, Editor, theme};
 use drag::Drag;
@@ -412,7 +412,7 @@ fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
     if ruler.expand(2.0).x_range().contains(x) {
         let r = tag(ruler, x);
         ui.painter().rect_filled(r, theme::ROUND, theme::accent());
-        let time = timecode(ed.p.fps, v.head);
+        let time = display_time(ed, v.head);
         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, time, theme::strong(theme::SMALL.size), theme::BACK);
     }
     if let Some((text, pos)) = v.note.clone().zip(ui.input(|i| i.pointer.latest_pos())) {

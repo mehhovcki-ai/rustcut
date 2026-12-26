@@ -28,6 +28,10 @@ const TABS: [(&str, &str, Show); 6] = [
     ("Transitions", icons::FLIP_HORIZONTAL, transitions::show),
 ];
 
+pub(super) fn tab_index(name: &str) -> usize {
+    TABS.iter().position(|t| t.0 == name).unwrap_or(0)
+}
+
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let all = ui.max_rect();
     let id = egui::Id::unique("library tab");

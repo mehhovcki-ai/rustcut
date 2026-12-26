@@ -11,12 +11,56 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{TrySendError, sync_channel};
 use std::time::Duration;
 
+/// Keep temporary media together, away from other jobs and from the user's own files.
+pub(crate) struct WorkDir(PathBuf);
+
+impl WorkDir {
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+    pub fn new(folder: &Path) -> std::io::Result<Self> {
+        let builder = &mut std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+        for n in 0u64.. {
+            let path = folder.join(format!(".rustcut-{}-{n}.part", std::process::id()));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Runs to the end on the calling thread. `gpu` can be shared with the window.
 pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress) {
-    // written next to the target and renamed at the end, so a failed export never eats an older file
-    let ext = set.path.extension().map_or(set.format.ext().into(), |e| e.to_string_lossy().into_owned());
-    let part = set.path.with_extension(format!("part.{ext}"));
-    let sound = set.path.with_extension("part.sound");
+    if set.format == Format::PngSequence {
+        let result = super::sequence::write(&set.path, prog, |folder| work(project, set, gpu, bank, prog, folder, folder));
+        *prog.end.lock().unwrap() = Some(result);
+        return;
+    }
+    // The destination and work files need to be on the same drive to publish in one step.
+    let folder = set.path.parent().unwrap_or(Path::new(""));
+    let dir = match WorkDir::new(folder) {
+        Ok(dir) => dir,
+        Err(e) => {
+            *prog.end.lock().unwrap() = Some(Err(format!("could not write to {}: {}", folder.display(), plain(&e))));
+            return;
+        }
+    };
+    let mut part = dir.path().join(set.path.file_name().unwrap_or_else(|| std::ffi::OsStr::new("video")));
+    if part.extension().is_none() {
+        part.set_extension(set.format.ext());
+    }
+    let sound = dir.path().join("mix.sound");
     let job = |set: &Settings| {
         let job = std::panic::AssertUnwindSafe(|| work(project, set, gpu.clone(), bank, prog, &part, &sound));
         std::panic::catch_unwind(job).unwrap_or_else(|_| Err("rustcut hit a bug while exporting".into()))
@@ -25,7 +69,11 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     // Graphics cards say yes to a short test and give up on the real thing: too many exports at a time, a size
     // they do not take, a driver that crashes. The processor can always do it.
     let (enc, said) = (prog.encoder.lock().unwrap().clone(), std::mem::take(&mut *prog.said.lock().unwrap()));
-    let slow = set.format.encoders().last().filter(|_| r.is_err() && !said.is_empty() && !enc.starts_with("lib") && is_encoder(&said));
+    let slow = set
+        .format
+        .encoders()
+        .last()
+        .filter(|_| r.is_err() && !said.is_empty() && !set.format.professional() && !enc.starts_with("lib") && is_encoder(&said));
     if let Some(slow) = slow.filter(|_| !prog.stop.load(Ordering::Relaxed)) {
         let name = encoder_name(&enc);
         *prog.note.lock().unwrap() =
@@ -33,34 +81,53 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
         prog.done.store(0, Ordering::Relaxed);
         r = job(&Settings { encoder: slow.to_string(), ..set.clone() });
     }
-    let _ = std::fs::remove_file(&sound);
-    let _ = std::fs::remove_file(sound.with_extension("chapters"));
-    let r = match r {
-        Ok(()) => put(&part, &set.path, set.replace),
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
-        }
-    };
+    let r = r.and_then(|()| put(&part, &set.path, set.replace));
+    drop(dir);
     *prog.end.lock().unwrap() = Some(r);
 }
 
-/// the first name with a number that nobody has
-pub fn free_name(path: &Path) -> Option<PathBuf> {
-    let (stem, ext) = (path.file_stem()?.to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
-    (2..1000).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists())
+fn numbered(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    (2u64..).map(move |n| path.with_file_name(format!("{stem} {n}.{ext}")))
 }
 
-/// Give the finished file its name. It gets a number when there is a file that may not be replaced, also one
-/// that came during the export, or that Windows does not let go of because a player has it open.
+/// A suggestion for the dialogue. At the end of the export we claim the name again.
+pub fn free_name(path: &Path) -> Option<PathBuf> {
+    path.file_stem()?;
+    numbered(path).find(|p| p.symlink_metadata().is_err())
+}
+
+fn keep(part: &Path, path: &Path) -> std::io::Result<()> {
+    // Two windows can finish an export at the same time. A hard link publishes the complete
+    // file only if the name is still free. Cleaning the private work folder removes the old link.
+    match std::fs::hard_link(part, path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+        // Some drives, e.g. exFAT, have no links. Reserve a new name before the rename.
+        Err(_) => {
+            std::fs::File::create_new(path)?;
+            std::fs::rename(part, path).inspect_err(|_| {
+                let _ = std::fs::remove_file(path);
+            })
+        }
+    }
+}
+
+/// A player can hold a file open on Windows. Keep both in that case too.
 fn put(part: &Path, path: &Path, replace: bool) -> Result<PathBuf, String> {
-    let taken = !replace && path.exists();
-    let r = if taken { Ok(()) } else { std::fs::rename(part, path) };
-    if !taken && r.is_ok() {
+    let result = if replace { std::fs::rename(part, path) } else { keep(part, path) };
+    if result.is_ok() {
         return Ok(path.into());
     }
-    let why = r.err().map_or("there is a file with this name".into(), |e| plain(&e));
-    free_name(path).filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {why}", path.display()))
+    for next in numbered(path) {
+        match keep(part, &next) {
+            Ok(()) => return Ok(next),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("could not write {}: {}", path.display(), plain(&e))),
+        }
+    }
+    Err(format!("could not find a free name for {}", path.display()))
 }
 
 /// chapters the way ffmpeg reads them
@@ -87,11 +154,26 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if to <= from {
         return Err("there is nothing to export".into());
     }
-    let p = p;
+    if set.format.professional() {
+        if !set.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mov")) {
+            return Err("Choose a .mov file for ProRes or DNxHR".into());
+        }
+        let encoder = set.format.encoders()[0];
+        if !set.encoder.is_empty() && set.encoder != encoder {
+            return Err(format!("This format needs the {encoder} encoder"));
+        }
+        if set.format == Format::DnxHr && (set.w < 256 || set.h < 120) {
+            return Err("DNxHR needs at least 256 × 120 pixels".into());
+        }
+    }
+    if !set.captions.is_empty() && !set.format.video() {
+        return Err("Only a video can have a subtitle track".into());
+    }
     if let Some(m) = p.needs().into_iter().find(|m| !m.path.exists()) {
         return Err(format!("{} is missing. File > Find missing files helps to find it again", m.name));
     }
-    if let Ok(target) = set.path.canonicalize()
+    if set.replace
+        && let Ok(target) = set.path.canonicalize()
         && let Some(m) = p.media.iter().filter(|m| !m.is_line()).find(|m| m.path.canonicalize().is_ok_and(|p| p == target))
     {
         return Err(format!("this would replace {}, a file the project uses. Choose another name", m.name));
@@ -103,11 +185,13 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);
     let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
-    std::fs::File::create(part).map_err(file_error)?; // find out now, not after an hour of work
+    if set.format != Format::PngSequence {
+        std::fs::File::create(part).map_err(file_error)?; // find out now, not after an hour of work
+    }
 
     let has_sound = p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
     let picture = !set.format.sound_only();
-    let wants_sound = !matches!(set.format, Format::Gif | Format::Png);
+    let wants_sound = !matches!(set.format, Format::Gif | Format::Png | Format::PngSequence);
     // mp3 knows no more than two
     let speakers = if p.speakers.wide() && (set.stereo || set.format == Format::Mp3) { Speakers::Stereo } else { p.speakers };
     let channels = speakers.channels();
@@ -138,10 +222,11 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let rate = SR.to_string();
     let mut c = ffmpeg();
     let (w, h) = (set.w / 2 * 2, set.h / 2 * 2);
+    let nv12 = set.format.video() && !set.format.professional();
     if picture {
-        let fmt = if set.format.video() { "nv12" } else { "rgba" };
+        let fmt = if nv12 { "nv12" } else { "rgba" };
         c.args(["-f", "rawvideo", "-pix_fmt", fmt, "-s", &format!("{w}x{h}"), "-framerate", &format!("{}/{}", set.fps.num, set.fps.den)]);
-        if set.format.video() {
+        if nv12 {
             c.args(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
         }
         c.args(["-i", "pipe:0"]).stdin(Stdio::piped());
@@ -152,12 +237,43 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         return Err("there is no sound to export".into());
     }
     let chapters = if set.chapters && set.format.video() { p.chapters(from, to) } else { vec![] };
+    let after_media = 1 + usize::from(has_sound);
     if !chapters.is_empty() {
         let file = sound.with_extension("chapters");
         std::fs::write(&file, chapter_file(&chapters, to - from, p.fps)).map_err(file_error)?;
-        let n = if has_sound { "2" } else { "1" };
-        c.args(["-f", "ffmetadata", "-i"]).arg(input(&file)).args(["-map_chapters", n]);
+        c.args(["-f", "ffmetadata", "-i"]).arg(input(&file));
     }
+    if !set.captions.is_empty() {
+        let first = after_media + usize::from(!chapters.is_empty());
+        for (i, &track) in set.captions.iter().enumerate() {
+            if set.captions[..i].contains(&track) {
+                return Err("Choose each subtitle track just once".into());
+            }
+            let file = sound.with_extension(format!("{i}.srt"));
+            std::fs::write(&file, captions::stream(&p, track, from, to)?).map_err(file_error)?;
+            c.args(["-f", "srt", "-i"]).arg(input(&file));
+        }
+        // Once one stream is explicitly mapped, ffmpeg no longer chooses the other ones.
+        c.args(["-map", "0:v:0"]);
+        if has_sound {
+            c.args(["-map", "1:a:0"]);
+        }
+        for (i, &track) in set.captions.iter().enumerate() {
+            let name = &p.tracks[track].name;
+            c.args(["-map", &format!("{}:s:0", first + i)]);
+            for key in ["title", "handler_name"] {
+                c.args([&format!("-metadata:s:s:{i}"), &format!("{key}={name}")]);
+            }
+            c.args([&format!("-disposition:s:{i}"), "0"]);
+        }
+        let mkv = set.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mkv"));
+        c.args(["-c:s", if mkv { "copy" } else { "mov_text" }]);
+        captions::separate(&mut p, &set.captions);
+    }
+    if !chapters.is_empty() {
+        c.args(["-map_chapters", &after_media.to_string()]);
+    }
+    let mut output = part;
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
             let enc = if set.encoder.is_empty() {
@@ -175,12 +291,17 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             }
             c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate as usize * channels.max(2) / 2), "-movflags", "+faststart"]);
         }
+        Format::ProRes | Format::ProResAlpha | Format::DnxHr => {
+            *prog.encoder.lock().unwrap() = set.format.encoders()[0].into();
+            mezzanine::configure(&mut c, set.format);
+        }
         Format::Gif => {
             c.args(["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"]);
         }
         Format::Png => {
             c.args(["-frames:v", "1", "-update", "1", "-pix_fmt", "rgb24"]);
         }
+        Format::PngSequence => output = super::sequence::output(&mut c, part),
         Format::Mp3 => {
             c.args(["-b:a", &format!("{}k", set.sound_bitrate.min(320))]);
         }
@@ -192,7 +313,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         }
     }
     let mut child = c
-        .arg(input(part))
+        .arg(input(output))
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
@@ -208,11 +329,16 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         let mut pipe = child.stdin.take().unwrap();
         let mut r = Renderer::new(gpu.clone());
         r.sound = bank.clone();
+        let transparent = set.format == Format::ProResAlpha;
+        r.transparent = transparent;
         std::thread::scope(|s| {
             // draw, read back and write overlap: three frames are on the way at any time
             let (tx, rx) = sync_channel::<Vec<u8>>(4);
             let writer = s.spawn(move || {
-                for f in rx {
+                for mut f in rx {
+                    if transparent {
+                        mezzanine::unpremultiply(&mut f);
+                    }
                     if pipe.write_all(&f).is_err() {
                         return; // ffmpeg quit, its own message says why
                     }
@@ -229,13 +355,16 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                 std::thread::sleep(Duration::from_millis(1));
             };
             let mut grabs = VecDeque::new();
-            let nv12 = set.format.video();
             for f in from..to {
                 if stopped() {
                     break;
                 }
                 if !r.draw(&p, f, (w, h), true) {
-                    failed = Some(format!("a picture at frame {f} could not be decoded in time"));
+                    failed = Some(if r.nested_over_budget() {
+                        format!("Too many compound layers at frame {f}. Reduce the export size or simplify the overlapping clips.")
+                    } else {
+                        format!("a picture at frame {f} could not be decoded in time")
+                    });
                     break;
                 }
                 if f % 60 == 0 {
@@ -294,4 +423,31 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         return Err(explain(&errors));
     }
     Ok(())
+}
+
+#[test]
+fn queues_finishing_at_the_same_time_keep_every_output() {
+    let dir = crate::media::tests::dir("queue-claim");
+    let target = dir.join("same.mp4");
+    std::fs::write(&target, b"old").unwrap();
+    let barrier = std::sync::Barrier::new(8);
+    let all = std::thread::scope(|s| {
+        let writers: Vec<_> = (0..8)
+            .map(|i| {
+                let part = dir.join(format!("pending-{i}"));
+                std::fs::write(&part, [i]).unwrap();
+                let (target, barrier) = (&target, &barrier);
+                s.spawn(move || {
+                    barrier.wait();
+                    put(&part, target, false).unwrap()
+                })
+            })
+            .collect();
+        writers.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>()
+    });
+    for (i, path) in all.iter().enumerate() {
+        assert_eq!(std::fs::read(path).unwrap(), [i as u8]);
+    }
+    assert_eq!(std::fs::read(&target).unwrap(), b"old");
+    crate::media::tests::clear(&dir);
 }

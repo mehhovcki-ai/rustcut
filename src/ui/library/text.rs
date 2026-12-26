@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::widgets::{CARD_NAME, Card, grid};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, captions, theme, widgets};
 use eframe::egui::{self, Color32, Painter, Rect, TextureHandle, Ui, pos2, vec2};
 use std::collections::BTreeMap;
 
@@ -59,6 +59,16 @@ pub fn text_texture(ed: &mut Editor, ui: &Ui, slot: egui::Id, look: &TextStyle) 
 
 /// ready text styles
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
+    let id = egui::Id::unique("text library");
+    let mut list = ui.data(|d| d.get_temp(id)).unwrap_or(false);
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), theme::BAR));
+    if let Some(i) = widgets::choice(ui, rect, &[("Styles", "", !list), ("Captions", "Import, edit and export subtitles", list)]) {
+        list = i == 1;
+        ui.data_mut(|d| d.insert_temp(id, list));
+    }
+    if list {
+        return captions::show(ed, ui);
+    }
     let (styles, pictures) = (styles(), pictures(ed, ui));
     let mut add = None;
     grid(ui, styles.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {

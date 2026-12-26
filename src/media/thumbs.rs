@@ -37,10 +37,27 @@ pub fn reel(m: &Media, at: f64, rate: f64) -> Vec<Frame> {
     if !m.still {
         c.args(["-ss", &at.to_string(), "-t", "2"]);
     }
-    c.arg("-i").arg(input(&m.path));
+    open(&mut c, &m.path);
     let rate = if m.still { String::new() } else { format!("fps={rate},") };
     let fit = format!("{rate}scale={w}:{h}:force_original_aspect_ratio=increase:flags=area,crop={w}:{h},format=rgba");
     c.args(["-map", "0:V:0", "-vf", &fit, "-frames:v", if m.still { "1" } else { "48" }]);
     let Ok(out) = c.args(["-f", "rawvideo", "pipe:1"]).stdout(Stdio::piped()).output() else { return vec![] };
     out.stdout.chunks_exact((w * h * 4) as usize).map(|f| Frame { w, h, rgba: true, data: f.to_vec() }).collect()
+}
+
+#[test]
+fn effect_reels_use_the_literal_still_name_even_next_to_a_matching_sequence() {
+    use crate::media::tests::{clear, dir, make};
+    let d = dir("literal-reels");
+    let still = d.join("100%d.png");
+    let blue = d.join("ordinary.png");
+    make(&["-f", "lavfi", "-i", "color=blue:s=64x64", "-frames:v", "1", "-update", "1"], &blue);
+    std::fs::rename(blue, &still).unwrap();
+    make(&["-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", "-update", "1"], &d.join("1001.png"));
+    let m = probe(&still).unwrap();
+    let frames = reel(&m, 0.0, 12.0);
+    assert_eq!(frames.len(), 1);
+    let pixel = &frames[0].data[..4];
+    assert!(pixel[0] < 10 && pixel[2] > 240, "expected the blue still, got {pixel:?}");
+    clear(&d);
 }

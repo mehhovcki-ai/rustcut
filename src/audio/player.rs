@@ -151,7 +151,7 @@ pub(super) fn mix_at(m: &mut Mixer, p: &Project, bank: &Bank, at: i64, speed: i6
 
 /// Plays the project. The position comes from what the sound card has taken, and the picture follows it.
 #[derive(Clone)]
-pub struct Player(Arc<Mutex<Play>>, Arc<Meters>);
+pub struct Player(Arc<Mutex<Play>>, Arc<Meters>, Option<Arc<()>>);
 
 impl Player {
     pub fn new(bank: Bank) -> Player {
@@ -174,8 +174,11 @@ impl Player {
             since_start: 0,
             lump: 0,
         };
-        let p = Player(Arc::new(Mutex::new(play)), Arc::default());
-        let me = p.clone();
+        // The worker and the device callback must not keep each other alive after the last editor drops.
+        let clients = Arc::new(());
+        let p = Player(Arc::new(Mutex::new(play)), Arc::default(), Some(clients));
+        let alive = Arc::downgrade(p.2.as_ref().unwrap());
+        let me = Player(p.0.clone(), p.1.clone(), None);
         std::thread::spawn(move || {
             let broken = Arc::new(AtomicBool::new(false));
             let mut device = me.open(&broken);
@@ -185,7 +188,7 @@ impl Player {
             let mut mixer = Mixer::new(Some(me.1.clone()));
             let mut wide = vec![];
             let mut tap = Tap::open();
-            loop {
+            while alive.strong_count() > 0 {
                 if broken.swap(false, Ordering::Relaxed) {
                     device = None;
                 }
@@ -426,4 +429,16 @@ fn going_around_leaves_no_gap() {
     let mut p = play(1, 10, Some((10, 13)));
     (0..5).for_each(|_| p.put(&vec![Wide::default(); p.room(16)]));
     assert_eq!((0..7).map(|i| p.place(i)).collect::<Vec<_>>(), [10, 11, 12, 10, 11, 12, 10]);
+}
+
+#[test]
+fn a_closed_player_releases_its_project() {
+    let player = Player::new(Bank::default());
+    let state = Arc::downgrade(&player.0);
+    drop(player);
+    let start = Instant::now();
+    while state.strong_count() > 0 && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(state.strong_count(), 0);
 }

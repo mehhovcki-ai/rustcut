@@ -35,7 +35,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let mut word: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let wide = ui.available_width() - 4.0;
-    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search backgrounds, patterns, countdown"));
+    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search backgrounds, timers and title plates"));
     ui.add_space(4.0);
     let all: Vec<&'static MaterialPreset> = MATERIAL_PRESETS.iter().filter(|p| p.found(&word)).collect();
     // no picture of its own, but people look for it among the things to insert

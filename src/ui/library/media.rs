@@ -2,7 +2,7 @@ use crate::model::*;
 use crate::ui::widgets::{self, big, chip, choice, clock, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring};
 use crate::ui::{Action, Ask, Editor, Swap, theme};
 use eframe::egui::{self, Align2, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ enum Sort {
     Name,
     Kind,
     Length,
+    Rating,
 }
 
 /// how the bin looks at the files, nothing of this belongs to the project
@@ -22,6 +23,8 @@ struct View {
     list: bool,
     sort: Sort,
     filter: String,
+    bin: Bin,
+    duplicates: Option<Scan>,
     details: Option<Id>,
     remove: Option<Id>,
     missing: Arc<Mutex<HashSet<PathBuf>>>,
@@ -105,6 +108,7 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
         if ui.button("Import").on_hover_text("Add files to the project").clicked() {
             ed.act(Action::Import);
         }
+        bins(ed, ui, view);
         let end = ui.available_rect_before_wrap();
         let rect = Rect::from_min_size(pos2(end.right() - 64.0, end.top()), vec2(60.0, theme::ROW));
         ui.allocate_rect(rect, Sense::hover());
@@ -119,13 +123,14 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
             Sort::Name => "Name",
             Sort::Kind => "Type",
             Sort::Length => "Length",
+            Sort::Rating => "Rating",
         };
         dropdown("sort", 80.0, name(view.sort)).show_ui(ui, |ui| {
-            for s in [Sort::Added, Sort::Name, Sort::Kind, Sort::Length] {
+            for s in [Sort::Added, Sort::Name, Sort::Kind, Sort::Length, Sort::Rating] {
                 ui.selectable_value(&mut view.sort, s, name(s));
             }
         });
-        ui.add(TextEdit::singleline(&mut view.filter).hint_text("Filter").desired_width(f32::INFINITY));
+        ui.add(TextEdit::singleline(&mut view.filter).hint_text("Name, tags, notes").desired_width(f32::INFINITY));
     });
 }
 
@@ -147,17 +152,48 @@ fn empty(ed: &mut Editor, ui: &mut Ui) {
 
 fn items(ed: &Editor, ui: &mut Ui, view: &View) -> Option<Do> {
     let word = view.filter.trim().to_lowercase();
-    let mut files: Vec<&Media> = ed.p.media.iter().filter(|m| m.name.to_lowercase().contains(&word)).collect();
+    let missing = view.missing.lock().unwrap();
+    let used = if view.bin == Bin::Unused { in_use(&ed.p) } else { HashSet::new() };
+    let scan = view.duplicates.as_ref().map(|s| s.result.lock().unwrap());
+    let mut files: Vec<&Media> =
+        ed.p.media
+            .iter()
+            .filter(|m| {
+                if m.is_line() || !matches_filter(m, &word) {
+                    return false;
+                }
+                match &view.bin {
+                    Bin::All => true,
+                    Bin::Named(name) => m.catalogue.bin.trim() == name,
+                    Bin::Unused => !used.contains(&m.id),
+                    Bin::Missing => missing.contains(&m.path),
+                    Bin::Best => m.catalogue.rating >= 4,
+                    Bin::Duplicates => scan.as_deref().and_then(|s| s.as_ref()).is_some_and(|s| s.files.contains(&m.path)),
+                }
+            })
+            .collect();
     match view.sort {
         Sort::Added => {}
         Sort::Name => files.sort_by_cached_key(|m| m.name.to_lowercase()),
         Sort::Kind => files.sort_by_cached_key(|m| (kind(m), m.name.to_lowercase())),
         Sort::Length => files.sort_by(|a, b| length(a).total_cmp(&length(b))),
+        Sort::Rating => files.sort_by_key(|m| std::cmp::Reverse(m.catalogue.rating)),
+    }
+    if view.bin == Bin::Duplicates {
+        let Some(done) = scan.as_deref().and_then(|s| s.as_ref()) else {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("Comparing files…");
+            });
+            return None;
+        };
+        if done.skipped > 0 {
+            ui.weak(format!("{} files could not be compared", done.skipped));
+        }
     }
     if files.is_empty() {
-        ui.label(RichText::new("No file with that name").weak());
+        ui.weak("No files match");
     }
-    let missing = view.missing.lock().unwrap();
     let mut run = None;
     let mut add = |ui: &mut Ui, i: usize, rect: Rect| {
         let m: &Media = files[i];
@@ -265,7 +301,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
             ("Next use on the timeline", Do::Next(m.id)),
             ("Replace everywhere", Do::Swap(m.id)),
             ("Find file", Do::Find(m.id)),
-            ("Show details", Do::Details(m.id)),
+            ("Details, bin and tags", Do::Details(m.id)),
             ("Remove from project", Do::Remove(m.id)),
         ] {
             let can = !matches!(what, Do::Next(_) | Do::Swap(_)) || uses(&ed.p, m.id) > 0;
@@ -350,14 +386,12 @@ fn next(p: &Project, media: Id, head: i64) -> Option<(i64, Id)> {
 }
 
 fn uses(p: &Project, media: Id) -> usize {
-    let takes = |c: &Clip| c.takes.iter().any(|t| t.media == media);
-    p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media) || takes(c)).count()
+    p.uses(media)
 }
 
-/// also from locked tracks, a clip without its file would make the project unreadable
+/// Keep references on closed timelines valid, too.
 fn remove(p: &mut Project, media: Id) {
-    p.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.kind != Kind::Media(media)));
-    p.media.retain(|m| m.id != media);
+    p.remove_media(media);
 }
 
 fn confirm(ed: &mut Editor, view: &mut View) {
@@ -365,14 +399,20 @@ fn confirm(ed: &mut Editor, view: &mut View) {
         view.remove = None;
         return;
     };
-    let n = uses(&ed.p, m.id);
-    let clips = if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
+    let removed = ed.p.all_tracks().flat_map(|t| &t.clips).filter(|c| c.media() == Some(m.id)).count();
+    let kept = uses(&ed.p, m.id) - removed;
+    let clips = |n| if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
     let r = modal(&ed.ctx.clone(), "remove media", 300.0, |ui| {
         ui.heading(format!("Remove {}?", m.name));
-        ui.weak(format!("{clips} on the timeline will be removed with it."));
+        if removed > 0 {
+            ui.weak(format!("This removes {} from the project's timelines.", clips(removed)));
+        }
+        if kept > 0 {
+            ui.weak(format!("This clears alternate takes or transition pictures that use this file on {}.", clips(kept)));
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add(main(&format!("Remove file and {clips}"))).clicked() {
+            if ui.add(main("Remove from project")).clicked() {
                 remove(ed.edit(), m.id);
                 ui.close();
             }
@@ -386,7 +426,7 @@ fn confirm(ed: &mut Editor, view: &mut View) {
     }
 }
 
-fn details(ed: &Editor, view: &mut View) {
+fn details(ed: &mut Editor, view: &mut View) {
     let Some(m) = view.details.and_then(|id| ed.p.media(id)) else {
         view.details = None;
         return;
@@ -409,21 +449,45 @@ fn details(ed: &Editor, view: &mut View) {
     let n = uses(&ed.p, m.id);
     lines.push(("Used", if n == 1 { "once".into() } else { format!("{n} times") }));
     lines.push(("File", m.path.display().to_string()));
+    let mut info = m.catalogue.clone();
     let r = modal(&ed.ctx, "media details", 360.0, |ui| {
         ui.add(egui::Label::new(RichText::new(&m.name).heading()).truncate());
         ui.add_space(4.0);
-        egui::Grid::new("details").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-            for (name, value) in lines {
-                ui.weak(name);
-                ui.add(egui::Label::new(value).wrap().selectable(true));
-                ui.end_row();
-            }
+        egui::Grid::new("catalogue").num_columns(2).show(ui, |ui| {
+            ui.label("Bin");
+            ui.add(TextEdit::singleline(&mut info.bin).hint_text("Choose a name").char_limit(100));
+            ui.end_row();
+            ui.label("Tags");
+            ui.add(TextEdit::singleline(&mut info.tags).hint_text("Night, wide, take 2").char_limit(500));
+            ui.end_row();
+            ui.label("Rating");
+            ui.add(egui::Slider::new(&mut info.rating, 0..=5).suffix(" / 5"));
+            ui.end_row();
+            ui.label("Notes");
+            ui.add(TextEdit::multiline(&mut info.notes).desired_rows(2).char_limit(4096));
+            ui.end_row();
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().max_height(190.0).show(ui, |ui| {
+            egui::Grid::new("details").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                for (name, value) in lines {
+                    ui.weak(name);
+                    ui.add(egui::Label::new(value).wrap().selectable(true));
+                    ui.end_row();
+                }
+            });
         });
         ui.add_space(8.0);
         if ui.add(big("Close")).clicked() {
             ui.close();
         }
     });
+    if info != m.catalogue {
+        let id = m.id;
+        if let Some(m) = ed.edit().media.iter_mut().find(|m| m.id == id) {
+            m.catalogue = info;
+        }
+    }
     if r.should_close() {
         view.details = None;
     }
@@ -480,4 +544,190 @@ mod tests {
         p.tracks[0].clips.clear();
         assert_eq!(gap(&p.tracks[0], 70, &sel), 0);
     }
+}
+
+#[derive(Clone, Default, PartialEq)]
+enum Bin {
+    #[default]
+    All,
+    Named(String),
+    Unused,
+    Missing,
+    Best,
+    Duplicates,
+}
+
+impl Bin {
+    fn title(&self) -> &str {
+        match self {
+            Bin::All => "All files",
+            Bin::Unused => "Unused",
+            Bin::Missing => "Missing",
+            Bin::Best => "4–5 stars",
+            Bin::Duplicates => "Duplicates",
+            Bin::Named(name) => name,
+        }
+    }
+}
+
+fn in_use(p: &Project) -> HashSet<Id> {
+    let mut ids = HashSet::new();
+    for c in p.all_tracks().flat_map(|t| &t.clips) {
+        if let Kind::Media(m) = c.kind {
+            ids.insert(m);
+        }
+        ids.extend(c.takes.iter().map(|t| t.media));
+        ids.extend(c.trans.iter().filter_map(|tr| tr.picture));
+    }
+    ids
+}
+
+fn matches_filter(m: &Media, word: &str) -> bool {
+    if word.is_empty() {
+        return true;
+    }
+    let cat = &m.catalogue;
+    let fields = format!("{} {} {} {} {}", m.name, cat.bin, cat.tags, cat.notes, kind(m)).to_lowercase();
+    word.split_whitespace().all(|w| fields.contains(w))
+}
+
+#[derive(Clone)]
+struct Scan {
+    sources: Vec<PathBuf>,
+    result: Arc<Mutex<Option<Duplicates>>>,
+}
+
+#[derive(Default)]
+struct Duplicates {
+    files: HashSet<PathBuf>,
+    skipped: usize,
+}
+
+fn bins(ed: &Editor, ui: &mut Ui, view: &mut View) {
+    let names: BTreeSet<_> = ed.p.media.iter().map(|m| m.catalogue.bin.trim()).filter(|s| !s.is_empty()).collect();
+    if let Bin::Named(name) = &view.bin
+        && !names.contains(name.as_str())
+    {
+        view.bin = Bin::All;
+    }
+    let mut refresh = false;
+    dropdown("bin", (ui.available_width() - 78.0).clamp(72.0, 140.0), view.bin.title().to_string()).show_ui(ui, |ui| {
+        for bin in [Bin::All, Bin::Unused, Bin::Missing, Bin::Best, Bin::Duplicates] {
+            if ui.selectable_label(view.bin == bin, bin.title()).clicked() {
+                refresh = bin == Bin::Duplicates;
+                view.bin = bin;
+            }
+        }
+        ui.separator();
+        for name in names {
+            ui.selectable_value(&mut view.bin, Bin::Named(name.into()), name);
+        }
+        ui.weak("Right click a file to edit its bin and tags");
+    });
+    if view.bin != Bin::Duplicates {
+        return;
+    }
+    let files = || ed.p.media.iter().filter(|m| !m.is_line()).map(|m| &m.path);
+    if let Some(scan) = &view.duplicates
+        && scan.sources.iter().eq(files())
+        && (!refresh || scan.result.lock().unwrap().is_none())
+    {
+        return;
+    }
+    let sources: Vec<_> = files().cloned().collect();
+    let result = Arc::new(Mutex::new(None));
+    view.duplicates = Some(Scan { sources: sources.clone(), result: result.clone() });
+    let ctx = ed.ctx.clone();
+    std::thread::spawn(move || {
+        let found = duplicates(&sources, || Arc::strong_count(&result) == 1);
+        *result.lock().unwrap() = Some(found);
+        ctx.request_repaint();
+    });
+}
+
+/// Compare equal-size files in bounded chunks, never reporting a match based just on a name or sample.
+fn duplicates(files: &[PathBuf], cancelled: impl Fn() -> bool) -> Duplicates {
+    use std::fs::File;
+    use std::io::Read;
+    let mut left = vec![0u8; 128 * 1024];
+    let mut right = left.clone();
+    let mut same = |a: &PathBuf, b: &PathBuf, mut bytes: u64| -> std::io::Result<bool> {
+        let (mut a, mut b) = (File::open(a)?, File::open(b)?);
+        while bytes > 0 {
+            if cancelled() {
+                return Ok(false);
+            }
+            let n = bytes.min(left.len() as u64) as usize;
+            a.read_exact(&mut left[..n])?;
+            b.read_exact(&mut right[..n])?;
+            if left[..n] != right[..n] {
+                return Ok(false);
+            }
+            bytes -= n as u64;
+        }
+        Ok(a.read(&mut left[..1])? == 0 && b.read(&mut right[..1])? == 0)
+    };
+    let mut result = Duplicates::default();
+    let mut by_size: HashMap<u64, Vec<&PathBuf>> = HashMap::new();
+    for path in files {
+        if cancelled() {
+            break;
+        }
+        let Some(len) = path.metadata().ok().filter(|m| m.is_file()).map(|m| m.len()) else {
+            result.skipped += 1;
+            continue;
+        };
+        let group = by_size.entry(len).or_default();
+        let mut matched = false;
+        let mut error = false;
+        for other in group.iter() {
+            if cancelled() {
+                return result;
+            }
+            match same(path, other, len) {
+                Ok(true) => {
+                    result.files.extend([path.clone(), (*other).clone()]);
+                    matched = true;
+                    break;
+                }
+                Ok(false) => {}
+                Err(_) => error = true,
+            }
+        }
+        if !matched {
+            if error {
+                result.skipped += 1;
+            }
+            group.push(path);
+        }
+    }
+    result
+}
+
+#[test]
+fn bin_filters_keep_alternate_takes_and_read_full_files() {
+    let mut p = Project::default();
+    let mut c = Clip::new(4, Kind::Media(1), 0, 5);
+    c.takes = vec![Recorded { media: 2, at: 0.0 }];
+    p.tracks[0].clips.push(c);
+    assert_eq!(in_use(&p), [1, 2].into());
+    remove(&mut p, 2);
+    assert_eq!(in_use(&p), [1].into());
+    let mut m = Media { name: "One".into(), ..Default::default() };
+    m.catalogue.tags = "Night".into();
+    m.catalogue.notes = "Zażółć".into();
+    assert!(matches_filter(&m, "one night zażółć"));
+    let dir = crate::media::tests::dir("bin-duplicates");
+    let paths = ["first", "copy", "other", "missing"].map(|s| dir.join(s));
+    let mut bytes = vec![0; 140000];
+    for file in &paths[..2] {
+        std::fs::write(file, &bytes).unwrap();
+    }
+    bytes[139999] = 9;
+    std::fs::write(&paths[2], &bytes).unwrap();
+    let found = duplicates(&paths, || false);
+    assert_eq!(found.files, paths[..2].iter().cloned().collect());
+    assert_eq!(found.skipped, 1);
+    assert!(duplicates(&paths, || true).files.is_empty());
+    crate::media::tests::clear(&dir);
 }

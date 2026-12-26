@@ -61,6 +61,7 @@ fn random_commands_can_be_undone() {
         Save,
         SaveAs,
         Import,
+        CopyCard,
         Export,
         Settings,
         Undo,
@@ -69,6 +70,9 @@ fn random_commands_can_be_undone() {
         SourceOverwrite,
         SourceEnd,
         Fullscreen,
+        FindScenes,
+        RecordMacro,
+        ReplayMacro,
         ScrubSound,
         FillRoom,
     ];
@@ -216,6 +220,38 @@ fn a_folder_lines_up_and_files_are_replaced() {
     assert_eq!(shown(&ed, 0)[0], want(&[("1 long.mp4", 0, 90)])[0]);
     drop(ed);
     clear(&d);
+}
+
+#[test]
+fn commands_do_not_duplicate_a_stale_clipboard_and_can_cycle_takes() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let mut p = Project::default();
+    for id in [5, 6] {
+        p.media.push(Media { id, dur: 10.0, audio: true, ..Default::default() });
+    }
+    let mut c = Clip::new(7, Kind::Media(5), 10, 30);
+    c.takes = [5, 6].map(|media| Recorded { media, at: 0.0 }).into();
+    p.tracks[1].clips.push(c);
+    p.next_id = 8;
+    ed.replace_project(p, None);
+    ed.sel.insert(7);
+    ed.act(Action::Copy);
+    ed.sel.clear();
+    let before = ed.p.clone();
+    ed.act(Action::Duplicate);
+    assert_eq!(ed.p, before);
+    ed.seek(20);
+    ed.act(Action::NextTake);
+    assert_eq!(ed.p.clip(7).unwrap().kind, Kind::Media(6));
+    ed.settle();
+    ed.act(Action::Undo);
+    assert_eq!(ed.p.clip(7).unwrap().kind, Kind::Media(5));
+    ed.act(Action::Redo);
+    ed.act(Action::NextTake);
+    assert_eq!(ed.p.clip(7).unwrap().kind, Kind::Media(5));
+    ed.edit().tracks[1].lock = true;
+    ed.act(Action::NextTake);
+    assert_eq!(ed.p.clip(7).unwrap().kind, Kind::Media(5));
 }
 
 /// Numbers mean other things in another project: a track that cuts, a file a transition goes by.

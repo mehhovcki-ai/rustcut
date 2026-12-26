@@ -58,6 +58,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
 
     // what nearly everyone needs stands here, the rest is one step further by what it is about
     item(ed, ui, Action::Split, true);
+    item(ed, ui, Action::FindScenes, media && kind == TrackKind::Video && ed.sel.len() == 1 && ed.sel.contains(&c.id));
     for a in [Action::Cut, Action::Copy] {
         item(ed, ui, a, true);
     }

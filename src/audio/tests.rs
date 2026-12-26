@@ -1,6 +1,7 @@
 use super::*;
 mod curves;
 mod declip;
+mod duck;
 mod effects;
 mod examples;
 mod files;
@@ -348,7 +349,7 @@ fn ducking_goes_down_and_comes_back() {
     let voice = s.media(1.0, |i| 0.3 * (i * 0.05).sin());
     s.clip(1, voice, 45, 30, 0);
     let id = s.p.track_id(1);
-    s.p.tracks[0].duck = Duck { by: vec![id], how: Ducking { amount: -12.0, down: 0.1, up: 0.2 } };
+    s.p.tracks[0].duck = Duck { by: vec![id], how: Ducking { amount: -12.0, down: 0.1, up: 0.2, ..Default::default() } };
     let out = s.mix(0, 4 * SR as usize, 512);
     let at = |ms: usize| to_db(rms(&out[ms * 48..(ms + 20) * 48])[0] * 2f32.sqrt() / 0.2);
     near(at(1000), 0.0, 0.05);

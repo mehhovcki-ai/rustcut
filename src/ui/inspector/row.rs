@@ -221,7 +221,12 @@ pub fn num(s: impl Into<Slot>) -> Num {
     let i = s.info();
     let show = i.show as f64;
     let (min, max) = (i.min as f64 * show, i.max as f64 * show);
+    let visual = |step, decimals, log| Num { min, max, slide: (min, max), log, step, decimals, unit: i.unit };
     let slide = match s {
+        Slot::Clip(Param::VisualFrom | Param::VisualTo) => return visual(5.0, 0, true),
+        Slot::Clip(Param::VisualSmooth) => return visual(0.01, 2, false),
+        Slot::Clip(Param::VisualCount) => return visual(0.3, 0, true),
+        Slot::Clip(Param::VisualStrength) => (0.0, 300.0),
         Slot::Clip(Param::Scale) => (10.0, 1000.0),
         Slot::Clip(Param::Rotation) => (-180.0, 180.0),
         Slot::Clip(Param::TextSize) => (10.0, 500.0),
@@ -331,7 +336,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
             if let Some(c) = row.color(rect, c) {
                 set_colour(ed, sel, s, c);
             }
-            let first = sel.clips().next().filter(|c| matches!((s, &c.kind), (Slot::Effect(..), Kind::Media(_))));
+            let first = sel.clips().next().filter(|c| matches!(s, Slot::Effect(..)) && crate::ui::preview::pipette::can_sample(&sel.p, c));
             if let Some(id) = first.map(|c| c.id) {
                 let at = Rect::from_min_size(rect.right_top() + vec2(GAP, 0.0), vec2(26.0, rect.height()));
                 let on = ed.pipette == Some((id, s));

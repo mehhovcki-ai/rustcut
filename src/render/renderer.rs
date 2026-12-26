@@ -315,6 +315,8 @@ pub struct Renderer {
     chroma: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     pub target: wgpu::Texture,
+    /// Keep a transparent background for exports with an alpha channel.
+    pub transparent: bool,
     /// takes the place of `target` for `effect_picture`
     card: Option<wgpu::Texture>,
     nv12: Option<[wgpu::Texture; 2]>,
@@ -401,6 +403,7 @@ impl Renderer {
             chroma,
             sampler,
             target,
+            transparent: false,
             card: None,
             nv12: None,
             sound: Bank::default(),
@@ -455,7 +458,7 @@ impl Renderer {
     pub fn natural(&mut self, p: &Project, c: &Clip) -> (f32, f32) {
         match &c.kind {
             Kind::Media(_) => fit_of(p, c, (p.w as f32, p.h as f32)),
-            Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
+            Kind::Visual(v) => v.at(c, (self.now - c.start) as f64).size((p.w as f32, p.h as f32)),
             Kind::Controller => (p.h as f32 * 0.15, p.h as f32 * 0.15),
             Kind::Material(_) => (p.w as f32, p.h as f32),
             Kind::Shape(_) => {
@@ -474,7 +477,16 @@ impl Renderer {
 
     /// Draw one frame of the project into `target`. False when some pictures were not ready.
     pub fn draw(&mut self, p: &Project, frame: i64, size: (u32, u32), wait: bool) -> bool {
-        (self.now, self.inside, self.room) = (frame, 0, (ROOM, 256));
+        self.draw_with_room(p, frame, size, wait, ROOM)
+    }
+
+    /// The nested timelines together needed more pixels than one frame allows.
+    pub(crate) fn nested_over_budget(&self) -> bool {
+        self.room.0 < 0
+    }
+
+    pub(super) fn draw_with_room(&mut self, p: &Project, frame: i64, size: (u32, u32), wait: bool, room: i64) -> bool {
+        (self.now, self.inside, self.room) = (frame, 0, (room, 256));
         self.seen.clear();
         let ready = self.scene(p, frame, size, wait);
         // textures and text of clips that left the screen
@@ -487,7 +499,9 @@ impl Renderer {
         if self.texts.len() > 200 {
             self.texts.retain(|t, _| seen(&t.0));
         }
-        ready
+        // The preview may skip oversized layers. A complete frame, including any earlier
+        // pictures needed by effects, must never be reported ready with a missing layer.
+        ready && (!wait || !self.nested_over_budget())
     }
 
     /// The picture of a compound clip: what its timeline shows at frame `k` of the clip, on a clear canvas as large as the clip
@@ -675,9 +689,10 @@ impl Renderer {
                         (Some(f), n)
                     }
                     Kind::Visual(v) => {
+                        let v = v.at(&now, t);
                         let natural = v.size(canvas_px);
                         let px = |x: f32| ((x * detail(p, c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
-                        ready &= self.visual(p, key, v, frame, (px(natural.0), px(natural.1)), wait);
+                        ready &= self.visual(p, key, &v, frame, (px(natural.0), px(natural.1)), wait);
                         (self.pictures.get(&key).map(|p| p.frame.clone()), natural)
                     }
                     Kind::Controller => continue,
@@ -948,8 +963,19 @@ impl Renderer {
             self.target = canvas(d, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
             self.nv12 = None;
         }
+        let clear = self.inside != 0 || self.transparent;
         for l in layers.iter_mut() {
             l.u.fx[3] = l.blend as u32 as f32;
+            // Keep the new canvas and the matte coverage separate until adjust_f can
+            // replace the old canvas. Drawing the result over it would increase alpha.
+            if clear
+                && let From::Matte(n) = l.from
+                && let [inner] = &mut matted[n].layers[0][..]
+                && matches!(inner.from, From::Below(_))
+            {
+                inner.u.more[1] = 5.0; // the transformed coverage of the adjustment
+                l.u.more[1] = 4.0; // finished canvas and mask
+            }
         }
         let parts = stacks.iter().flat_map(|s| &s.sheet.parts);
         let samples = moving.iter().flat_map(|m| m.samples.iter().flatten());
@@ -984,8 +1010,7 @@ impl Renderer {
         let first = layers.len() + stacks.iter().map(|s| s.sheet.parts.len()).sum::<usize>();
         let blurred = self.moving(&mut enc, &uniforms, first, moving, &made, size);
         // Something that takes the place of the canvas, and one can see through that: laying it on top would make it thicker.
-        let clear = self.inside != 0;
-        let changes = |l: &Layer| clear && matches!(l.from, From::Below(_));
+        let changes = |l: &Layer| clear && (matches!(l.from, From::Below(_)) || (matches!(l.from, From::Matte(_)) && l.u.more[1] == 4.0));
         let mixes = |l: &Layer| l.blend != Blend::Normal || changes(l);
         if layers.iter().any(mixes) {
             self.blender();
@@ -1186,6 +1211,25 @@ impl Renderer {
             From::Below(n) => return Some(self.adjust(enc, &r.adjusts[n])),
             From::Matte(n) => {
                 let m = &r.matted[n];
+                if let [inner] = &m.layers[0][..]
+                    && inner.u.more[1] == 5.0
+                    && let From::Below(index) = inner.from
+                {
+                    let (out, adjusted) = self.adjust(enc, &r.adjusts[index]);
+                    let coverage = self.chain.shelf.take(&gpu.device, r.size.0, r.size.1, DEEP);
+                    {
+                        let view = coverage.create_view(&Default::default());
+                        let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+                        pass.set_pipeline(&self.deep());
+                        pass.set_bind_group(0, r.uniforms, &[m.at[0] as u32 * 256]);
+                        pass.set_bind_group(1, &adjusted, &[]);
+                        pass.draw(0..4, 0..1);
+                    }
+                    let by = self.flat(enc, r, &m.layers[1], m.at[1]);
+                    let mask = self.chain.matte(&gpu, enc, coverage, by, m.how);
+                    let bind = self.bind([&out.create_view(&Default::default()), &mask.create_view(&Default::default())]);
+                    return Some((out, bind));
+                }
                 let [own, by] = [0, 1].map(|i| self.flat(enc, r, &m.layers[i], m.at[i]));
                 self.chain.matte(&gpu, enc, own, by, m.how)
             }

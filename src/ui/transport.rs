@@ -1,5 +1,5 @@
 use crate::export;
-use crate::model::{Fps, Project};
+use crate::model::{Fps, Project, Timecode};
 use crate::ui::editor::Msg;
 use crate::ui::settings::UseProxies;
 use crate::ui::widgets::{self, icons};
@@ -97,8 +97,19 @@ fn view(ed: &mut Editor, ui: &mut Ui, room: Room) {
     ui.checkbox(&mut o.thirds, "Grid of thirds");
     ui.checkbox(&mut o.safe, "Safe areas").on_hover_text("Keep action inside the outer frame and titles inside the inner one");
     ui.checkbox(&mut o.tall, "9:16 guide").on_hover_text("What a phone would show of this video");
+    ui.menu_button("Vertical safe zones", |ui| o.vertical.menu(ui))
+        .response
+        .on_hover_text("Keep important details inside the yellow line, away from app controls and text");
     ui.separator();
     ui.checkbox(&mut o.meter, "Sound level");
+    let mut review = ed.review.is_some();
+    if ui
+        .checkbox(&mut review, format!("Loop around cut   {}", keys::bound(&ed.settings.keys, Action::ReviewCut)))
+        .on_hover_text("Two seconds either side of the nearest selected edge. Follows trims and keeps your marked range")
+        .changed()
+    {
+        ed.act(Action::ReviewCut);
+    }
     let mut looping = ed.looping;
     if ui.checkbox(&mut looping, format!("Loop   {}", keys::bound(&ed.settings.keys, Action::Loop))).changed() {
         ed.act(Action::Loop);
@@ -163,7 +174,7 @@ fn snapshot(ed: &mut Editor) {
     let pictures = Some(home.join("Pictures")).filter(|p| p.is_dir()).unwrap_or(home);
     let dir = ed.path.as_ref().and_then(|p| p.parent()).map_or(pictures, |p| p.to_path_buf());
     let name = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("snapshot".into(), |n| n.to_string_lossy().into_owned());
-    let name = format!("{name} {}", timecode(ed.p.fps, frame).replace(':', "-"));
+    let name = format!("{name} {}", display_time(ed, frame).replace([':', ';'], "-"));
     let free = (1..).map(|n| if n == 1 { format!("{name}.png") } else { format!("{name} ({n}).png") }).map(|n| dir.join(n));
     let path = free.into_iter().find(|p| !p.exists()).unwrap();
     let (p, gpu) = (ed.p.clone(), ed.renderer.gpu.clone());
@@ -180,6 +191,7 @@ fn snapshot(ed: &mut Editor) {
             bitrate: None,
             sound_bitrate: 256,
             chapters: false,
+            captions: vec![],
             stereo: false,
             range: Some((frame, frame + 1)),
         };
@@ -208,7 +220,7 @@ fn shape(p: &Project) -> String {
 
 fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
     let id = egui::Id::unique("timecode");
-    let now = timecode(ed.p.fps, ed.head());
+    let now = display_time(ed, ed.head());
     // what is being typed, the time goes on under it
     let typing = ui.memory(|m| m.has_focus(id));
     let back = if typing { theme::BACK } else { theme::PANEL };
@@ -220,48 +232,63 @@ fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
         out.state.cursor.set_char_range(Some(all));
         out.state.store(ui.ctx(), id);
     }
-    let r = out.response.response.on_hover_text("Type a time and press Enter to go there. 1512 is 15 seconds and 12 frames.");
+    let tip = if Timecode::new(ed.p.fps, ed.settings.drop_frame).can_drop() {
+        "Type a time and press Enter. Use 01:00:00;00 for drop-frame or 01:00:00:00 for non-drop. Digits alone follow Settings."
+    } else {
+        "Type a time and press Enter to go there. 1512 is 15 seconds and 12 frames."
+    };
+    let r = out.response.response.on_hover_text(tip);
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        match parse(ed.p.fps, &text) {
+        match read_time(ed.p.fps, &text, ed.settings.drop_frame) {
             Some(f) => ed.seek(f.min(ed.p.duration())),
             None => ed.complain(format!("{text} is not a time")),
         }
     }
     ui.data_mut(|d| d.insert_temp(id, text));
     if total {
-        ui.label(RichText::new(format!("/ {}", timecode(ed.p.fps, ed.p.duration()))).weak()).on_hover_text("Length of the project");
+        ui.label(RichText::new(format!("/ {}", display_time(ed, ed.p.duration()))).weak()).on_hover_text("Length of the project");
     }
     if ed.rate != 0.0 && ed.rate != 1.0 {
         ui.label(RichText::new(format!("{}x", ed.rate)).font(theme::strong(theme::BODY.size)));
     }
 }
 
-/// HH:MM:SS:FF, counting whole frames, so at 29.97 it runs a little behind the clock like everywhere else
-pub fn timecode(fps: Fps, frame: i64) -> String {
-    let base = fps.f64().round().max(1.0) as i64;
-    let s = frame / base;
-    format!("{:02}:{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60, frame % base)
+pub fn display_time(ed: &Editor, frame: i64) -> String {
+    Timecode::new(ed.p.fps, ed.settings.drop_frame).format(frame)
 }
 
-/// The other way. Fields count from the right, and without colons every two digits are one.
-pub fn parse(fps: Fps, text: &str) -> Option<i64> {
-    let base = fps.f64().round().max(1.0) as i64;
-    let text = text.trim();
-    let fields: Vec<i64> = if text.contains([':', ';', '.']) {
-        text.split([':', ';', '.']).map(|f| f.trim().parse::<u32>().ok().map(i64::from)).collect::<Option<_>>()?
-    } else {
-        let mut n = text.parse::<u32>().ok()? as i64;
-        let mut cut = |by: i64| (n % by, n /= by).0;
-        let (f, s, m) = (cut(if base > 100 { 1000 } else { 100 }), cut(100), cut(100));
-        vec![n, m, s, f]
-    };
-    let units = [1, base, base * 60, base * 3600];
-    (fields.len() <= 4).then(|| fields.iter().rev().zip(units).map(|(f, u)| f * u).sum())
+fn read_time(fps: Fps, text: &str, drop: bool) -> Option<i64> {
+    Timecode::new(fps, drop).parse(text)
+}
+
+/// Non-drop labels for callers without a display preference.
+pub fn timecode(fps: Fps, frame: i64) -> String {
+    Timecode::new(fps, false).format(frame)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(fps: Fps, text: &str) -> Option<i64> {
+        read_time(fps, text, false)
+    }
+
+    fn drop_time(fps: Fps, frame: i64) -> String {
+        Timecode::new(fps, true).format(frame)
+    }
+
+    #[test]
+    fn entry_accepts_explicit_modes_in_either_display_setting() {
+        let fps = Fps { num: 30_000, den: 1001 };
+        for drop in [false, true] {
+            assert_eq!(read_time(fps, "01:00:00;00", drop), Some(107_892));
+            assert_eq!(read_time(fps, "01:00:00:00", drop), Some(108_000));
+            assert_eq!(read_time(fps, "01000000", drop), Some(if drop { 107_892 } else { 108_000 }));
+            assert_eq!(read_time(fps, "00:01:00;00", drop), None);
+            assert_eq!(read_time(fps, "00:00:00:30", drop), None);
+        }
+    }
 
     #[test]
     fn timecodes_there_and_back() {
@@ -279,6 +306,24 @@ mod tests {
             assert_eq!(parse(fps, bad), None, "{bad}");
         }
         assert_eq!(parse(Fps { num: 240, den: 1 }, "1200"), Some(240 + 200));
+    }
+
+    #[test]
+    fn drop_frame_round_trip_includes_minute_and_hour_boundaries() {
+        for (rate, scale) in [(30000, 1), (60000, 2)] {
+            let fps = Fps { num: rate, den: 1001 };
+            assert_eq!(drop_time(fps, 1800 * scale), format!("00:01:00;{:02}", 2 * scale));
+            assert_eq!(drop_time(fps, 17982 * scale), "00:10:00;00");
+            assert_eq!(drop_time(fps, 107892 * scale), "01:00:00;00");
+            assert_eq!(read_time(fps, "00:01:00;00", true), None);
+            assert_eq!(read_time(fps, "00:01:00;01", true), None);
+            for f in (0..215784 * scale).step_by(67).chain([0, 1799 * scale, 1800 * scale, 17982 * scale]) {
+                assert_eq!(read_time(fps, &drop_time(fps, f), true), Some(f));
+            }
+        }
+        let fps = Fps { num: 24, den: 1 };
+        assert_eq!(drop_time(fps, 1440), "00:01:00:00");
+        assert_eq!(read_time(fps, "00:01:00:00", true), Some(1440));
     }
 
     #[test]

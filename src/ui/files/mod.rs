@@ -1,3 +1,4 @@
+mod card;
 mod drafts;
 mod saver;
 mod start;
@@ -40,6 +41,9 @@ struct Naming {
 
 #[derive(Default)]
 pub struct State {
+    pub collecting: bool,
+    used_only: bool,
+    copying: bool,
     saver: Option<Saver>,
     /// the project as the saver last got it
     sent: Option<Arc<Project>>,
@@ -52,6 +56,7 @@ pub struct State {
     pub start: start::Start,
     lost: Vec<Lost>,
     naming: Option<Naming>,
+    card: Option<card::Dialog>,
     pick: Pick,
     /// files that were gone when the project was opened, with the place they were expected at
     missing: Vec<(Id, PathBuf)>,
@@ -61,6 +66,21 @@ pub struct State {
     stopping: bool,
     /// the name while it is being typed in the top bar
     renaming: Option<String>,
+}
+
+#[cfg(test)]
+impl State {
+    /// Each offscreen editor has its own draft directory. Never display a real recovery prompt
+    /// or let a slow test leave drafts for a later instance. The worker owns its folder until exit.
+    pub(super) fn isolate_drafts(&mut self, ctx: &egui::Context) {
+        let temp = crate::export::WorkDir::new(&std::env::temp_dir()).unwrap();
+        let ctx = ctx.clone();
+        self.looked = true;
+        self.saver = Some(Saver::new(temp.path().to_owned(), move || {
+            let _keep_alive = &temp;
+            ctx.request_repaint();
+        }));
+    }
 }
 
 /// A folder or file dialog in its own thread, so the window goes on. Nothing is reported after a cancel.
@@ -304,6 +324,9 @@ impl Editor {
 
     /// do `then`, after asking when work would be lost
     fn leave_for(&mut self, then: Then) {
+        if self.files.card.as_ref().is_some_and(card::Dialog::running) {
+            return self.complain("Wait for the camera card copy to finish or stop it first");
+        }
         if self.path.is_some() {
             if self.write_now() { self.go(then) } else { self.ask_name(Some(then), self.files.trouble.clone().unwrap_or_default()) }
         } else if self.unsaved() {
@@ -404,6 +427,42 @@ impl Editor {
 
 /// Once per frame: saving, and every window about project files.
 pub fn show(ed: &mut Editor, ctx: &egui::Context) {
+    if ed.files.collecting {
+        let r = modal(ctx, "collect", 390.0, |ui| {
+            ui.heading("Collect project and media");
+            ui.label(format!(
+                "Make a new folder with this project and complete copies of its {} source files. Your originals stay in place.",
+                ed.p.media.len()
+            ));
+            ui.checkbox(&mut ed.files.used_only, "Only files used on the timeline, including alternate takes");
+            ui.weak("Check the media list before sharing a collection. Untrimmed files can include footage outside your edit.");
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!ed.files.copying, big("Choose folder…")).clicked() {
+                    let project = ed.p.clone();
+                    let used_only = ed.files.used_only;
+                    ed.files.copying = true;
+                    ed.spawn(move || {
+                        let result = rfd::FileDialog::new().pick_folder().map(|dir| project.collect(&dir, used_only));
+                        crate::ui::Msg::Do(Box::new(move |ed| {
+                            ed.files.copying = false;
+                            match result {
+                                Some(Ok(path)) => ed.say(format!("Collected in {}", path.display())),
+                                Some(Err(e)) => ed.complain(e),
+                                None => {}
+                            }
+                        }))
+                    });
+                    ui.close();
+                }
+                if ui.button("Cancel").clicked() {
+                    ui.close();
+                }
+            });
+        });
+        if r.should_close() {
+            ed.files.collecting = false;
+        }
+    }
     if !ed.files.looked {
         ed.files.looked = true;
         ed.files.lost = lost(&config_dir().join("autosave"));
@@ -427,6 +486,8 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         naming(ed, ctx);
     } else if !ed.files.lost.is_empty() && !ed.files.start.open {
         drafts(ed, ctx);
+    } else {
+        card::show(ed, ctx);
     }
     if ed.files.show_missing {
         missing(ed, ctx);

@@ -74,6 +74,22 @@ fn film(d: &Path) -> (Project, BTreeSet<Id>) {
 }
 
 #[test]
+fn an_export_rejects_a_frame_that_dropped_a_compound_layer() {
+    let mut p = Project { w: 640, h: 360, magnetic: false, ..Default::default() };
+    let id = p.id();
+    p.place_on_top(Clip::new(id, Kind::Text(TextStyle { text: "Inside".into(), ..Default::default() }), 0, LEN));
+    p.make_compound(&BTreeSet::from([id])).unwrap();
+    // Exercise the real render path without allocating a gigabyte of textures.
+    let mut r = Screen::new().1;
+    assert!(r.draw_with_room(&p, 0, SIZE, false, 1));
+    assert!(r.nested_over_budget());
+    assert!(!r.draw_with_room(&p, 0, SIZE, true, 1));
+    assert!(r.nested_over_budget());
+    assert!(r.draw(&p, 0, SIZE, true));
+    assert!(!r.nested_over_budget());
+}
+
+#[test]
 fn a_compound_clip_looks_like_its_clips() {
     let d = dir("nested");
     let mut s = Screen::new();

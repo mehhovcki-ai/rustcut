@@ -422,7 +422,8 @@ impl ClipChains {
             quiet
         };
         let warm = chain_warm(effects) as i64;
-        if found.is_none() && warm > 0 {
+        // Bypassed effects still delay the dry sound, even when nothing needs to warm up.
+        if found.is_none() {
             (-(late + warm)..0).for_each(|k| _ = one(k, false));
         }
         let mut done = one(0, true);

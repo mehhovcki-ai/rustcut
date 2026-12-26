@@ -45,6 +45,31 @@ fn compound(p: &mut Project, ids: &[Id]) -> Id {
 }
 
 #[test]
+fn transition_guides_are_needed_inside_compounds_but_not_on_an_unrelated_timeline() {
+    let (mut p, [_, b, c, _, _]) = film();
+    let guide = p.id();
+    p.media.push(Media { id: guide, video: true, still: true, w: 80, h: 60, ..Default::default() });
+    p.clip_mut(c).unwrap().trans = Some(Trans { picture: Some(guide), ..Trans::new("to_luma", 8) });
+    let needed = |p: &Project| p.needs().iter().any(|m| m.id == guide);
+    assert!(needed(&p));
+    p.clip_mut(c).unwrap().off = true;
+    assert!(!needed(&p));
+    assert_eq!(p.uses(guide), 1);
+    p.clip_mut(c).unwrap().off = false;
+    let clip = compound(&mut p, &[b, c]);
+    let inner = line(&p, clip);
+    assert!(needed(&p));
+    let blank = p.new_line();
+    assert!(p.open_line(blank));
+    assert!(!needed(&p));
+    assert_eq!(p.uses(guide), 1);
+    p.remove_media(guide);
+    assert!(p.open_line(inner));
+    assert_eq!(p.uses(guide), 0);
+    assert_eq!(p.clip(c).unwrap().trans.as_ref().unwrap().picture, None);
+}
+
+#[test]
 fn a_compound_clip_and_what_was_there_before() {
     let (film, [a, b, c, text, music]) = film();
     let mut p = film.clone();

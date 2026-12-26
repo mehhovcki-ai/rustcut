@@ -27,6 +27,8 @@ pub struct Settings {
     pub range: Option<(i64, i64)>,
     /// markers become chapters of the video
     pub chapters: bool,
+    /// Text tracks exported as subtitle streams instead of being drawn, by zero-based project track index.
+    pub captions: Vec<usize>,
 }
 
 #[derive(Default)]

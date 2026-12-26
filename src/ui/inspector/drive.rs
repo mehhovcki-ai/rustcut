@@ -88,7 +88,8 @@ fn others(p: &Project, sel: &Sel, s: Slot) -> Vec<(Id, Address)> {
 /// what can be followed on a clip, a point as x and y
 fn values(c: &Clip) -> Vec<Slot> {
     let text = matches!(c.kind, Kind::Text(_)).then_some(Param::TextSize);
-    let own = Param::PICTURE.into_iter().chain(text).map(Slot::Clip);
+    let visual = Param::VISUAL_ROWS.into_iter().filter(|_| matches!(c.kind, Kind::Visual(_)));
+    let own = Param::PICTURE.into_iter().chain(text).chain(visual).map(Slot::Clip);
     own.chain(c.picture_slots()).filter(|s| s.address().is_some()).collect()
 }
 

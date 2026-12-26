@@ -137,7 +137,7 @@ impl View {
             }
             Action::Paste => {
                 let head = ed.head();
-                self.sel = ops::paste(ed.edit(), &self.clips, &self.clipboard, head);
+                self.sel = ops::paste(ed.edit(), &self.clips, &self.clipboard, head, false);
                 // the new keys are selected now, so Delete has to mean them and not the clip
                 self.focus = true;
             }

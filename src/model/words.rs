@@ -20,6 +20,12 @@ enum Did {
 /// The words for a step from `a` to `b`. `mine` are the selected clips: when others only made room for them, they
 /// are not worth a word.
 pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
+    if a.open != b.open
+        && let Some(m) = b.media(b.open).filter(|m| m.is_line())
+        && a.media(b.open).is_some()
+    {
+        return format!("Opened {}", short(&m.name));
+    }
     let (old, new) = (clips(a), clips(b));
     if a.fps != b.fps && !old.is_empty() {
         let n = |f: Fps| (f.f64() * 100.0).round() / 100.0;
@@ -414,6 +420,7 @@ fn rest(a: &Project, b: &Project) -> Option<String> {
     if let Some((x, y)) = a.media.iter().zip(&b.media).filter(|m| !m.0.is_line()).find(|(x, y)| x != y) {
         return Some(match () {
             _ if x.path != y.path => format!("Found {}", short(&y.name)),
+            _ if x.catalogue != y.catalogue => format!("Changed details of {}", short(&y.name)),
             _ if x.beats != y.beats => format!("Changed the beats of {}", short(&y.name)),
             _ => format!("Changed the kept parts of {}", short(&y.name)),
         });

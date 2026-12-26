@@ -1,3 +1,5 @@
+mod title;
+
 use super::row::{self, Row, group};
 use super::{Sel, picture};
 use crate::model::*;
@@ -17,6 +19,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(m) = first.material() else { return };
     ui.add_space(8.0);
     choose(ed, ui, &sel);
+    if sel.ids.len() == 1 {
+        title::show(ed, ui, &first);
+    }
     let Some(kind) = m.kind() else {
         ui.weak("This version does not know this material. It stays in the project for one that does.");
         return;
@@ -26,6 +31,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         kind.values.iter().find(|v| v.key == key).map_or(0.0, |v| row::now(ed, &sel, Slot::Effect(MATERIAL, v, 0)).0)
     };
     let (shape, count) = (now(ed, "shape"), now(ed, "count"));
+    let paint = now(ed, "paint");
+    let style = now(ed, "style");
+    let vertices = now(ed, "vertices").round() as usize;
+    let line = shape >= 4.0 || kind.key == "mat_path" && (vertices < 3 || now(ed, "closed") == 0.0);
     // only what does something at the moment
     let idle = |key: &str| match (kind.key, key) {
         ("mat_gradient", "three") => count < 1.0,
@@ -33,9 +42,29 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ("mat_gradient", "angle") => shape == 1.0,
         ("mat_gradient", "centre") => shape == 0.0,
         ("mat_pattern", "thick") => shape == 3.0,
+        ("mat_leader", "worn") => style != 0.0,
+        // Material plates keep their geometry. New shapes are created in Elements.
+        ("mat_shape", "shape") => true,
+        ("mat_shape", "centre") => shape >= 4.0,
+        ("mat_shape", "wide" | "high" | "frame_size") => shape >= 2.0,
+        ("mat_shape", "rounded") => shape != 0.0,
+        ("mat_shape", "sides" | "diameter") => shape != 2.0 && shape != 3.0,
+        ("mat_shape", "inner") => shape != 3.0,
+        ("mat_shape", "tail" | "tip") => shape < 4.0,
+        ("mat_shape", "head") => shape != 5.0,
+        ("mat_shape" | "mat_path", "paint") => line,
+        ("mat_shape" | "mat_path", "colour") => line || paint == 3.0,
+        ("mat_shape" | "mat_path", "second") => line || paint == 0.0 || paint == 3.0,
+        ("mat_shape" | "mat_path", "angle") => line || paint != 1.0,
+        ("mat_path", key) => key.strip_prefix('p').and_then(|i| i.parse::<usize>().ok()).is_some_and(|i| i > vertices),
         _ => false,
     };
-    for s in m.slots() {
+    let mut slots = m.slots();
+    if kind.key == "mat_path" {
+        ui.weak("Move the points in the player or set their positions below.");
+        slots.sort_by_key(|s| matches!(s, Slot::Effect(_, value, _) if value.kind == ValueKind::Point));
+    }
+    for s in slots {
         match s {
             Slot::Effect(_, v, _) if idle(v.key) => {}
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {

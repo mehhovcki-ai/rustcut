@@ -1,5 +1,10 @@
 //! What a clip was given, for other clips: copied with the clip itself, pasted as a whole or only what is ticked.
-use super::{Sel, picture, sound, speed, text};
+mod stack;
+#[cfg(test)]
+mod stack_tests;
+pub(super) use stack::EffectStack;
+
+use super::{Sel, picture, sound, speed, text, visual};
 use crate::model::*;
 use crate::ui::widgets::{big, icon_at, icons, main};
 use crate::ui::{Action, Editor, theme};
@@ -18,6 +23,7 @@ enum Part {
     Effects,
     Animation,
     Text,
+    Visualiser,
     Fades,
     Sound,
     SoundEffects,
@@ -28,7 +34,7 @@ const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB
 
 impl Part {
     // speed first, it moves the keyframes that are there
-    const ALL: [(Part, &'static str); 12] = [
+    const ALL: [(Part, &'static str); 13] = [
         (Part::Speed, "Speed, changes the length"),
         (Part::Place, "Position, size and turn"),
         (Part::Crop, "Crop"),
@@ -38,6 +44,7 @@ impl Part {
         (Part::Effects, "Effects"),
         (Part::Animation, "Animation"),
         (Part::Text, "Text style"),
+        (Part::Visualiser, "Visualiser style"),
         (Part::Fades, "Fades"),
         (Part::Sound, "Volume and pan"),
         (Part::SoundEffects, "Sound effects"),
@@ -50,26 +57,28 @@ impl Part {
             Part::Fades => sel.only(|t, c, m| picture::fits(t, c, m) || sound::fits(t, c, m)),
             Part::Sound | Part::SoundEffects => sel.only(sound::fits),
             Part::Text => sel.only(text::fits),
+            Part::Visualiser => sel.only(visual::fits),
         }
     }
 
-    /// is this value a part of it, for what else moves it
+    /// Settings copied here also carry their drives. EffectStack handles effects and their masks together.
     fn has(self, a: &Address) -> bool {
         match (self, a) {
             (Part::Place, Address::Clip(p)) => PLACE.contains(p),
             (Part::Crop, Address::Clip(p)) => CROP.contains(p),
             (Part::Look, Address::Clip(p)) => *p == Param::Opacity,
             (Part::Text, Address::Clip(p)) => Param::TEXT.contains(p),
+            (Part::Visualiser, Address::Clip(p)) => p.visual(),
             (Part::Sound, Address::Clip(p)) => Param::SOUND.contains(p),
             (Part::Mask, Address::Mask((of, _), ..)) => *of == 0,
-            (Part::Effects, Address::Mask((of, _), ..)) => *of != 0,
-            (Part::Effects, Address::Effect(of, ..)) => *of != MATERIAL,
             _ => false,
         }
     }
 
     fn put(self, p: &mut Project, from: &Clip, to: &Sel) {
         let Some(to) = self.of(to) else { return };
+        // The whole-clip clipboard has already converted the source to the destination frame rate.
+        let stack = (self == Part::Effects).then(|| EffectStack::copy(from, &to.p));
         for id in &to.ids {
             if self == Part::Speed {
                 // the shape of a curve fits any clip, keyframes of the time only their own
@@ -124,7 +133,19 @@ impl Part {
                     // what its keys do when it gets shorter
                     c.timing = from.timing.fit(c.len);
                 }
-                Part::Effects => c.effects = from.effects.clone(),
+                Part::Effects => {
+                    stack.as_ref().unwrap().replace(c, &to.p);
+                    continue;
+                }
+                Part::Visualiser => {
+                    if let Kind::Visual(old) = &mut c.kind {
+                        // Keep the destination sound, even when the style came from a different project.
+                        let new = if let Kind::Visual(v) = &from.kind { v.clone() } else { Visual::default() };
+                        *old = Visual { hear: old.hear, ..new };
+                        c.params.retain(|p, _| !p.visual());
+                        c.params.extend(from.params.iter().filter(|(p, _)| p.visual()).map(|(p, a)| (*p, a.clone())));
+                    }
+                }
                 Part::Text => {
                     if let (Kind::Text(new), Kind::Text(old)) = (&from.kind, &mut c.kind) {
                         *old = TextStyle { text: std::mem::take(&mut old.text), ..new.clone() };
@@ -134,12 +155,7 @@ impl Part {
             }
             c.drives.retain(|d| !self.has(&d.what));
             for mut d in from.drives.iter().filter(|d| self.has(&d.what)).cloned() {
-                // what followed another value of its own clip still does
-                if let Source::Value(of, _) = &mut d.by
-                    && *of == from.family()
-                {
-                    *of = c.family();
-                }
+                stack::redirect(&mut d.by, from.family(), c.family());
                 c.drives.push(d);
             }
         }
@@ -162,7 +178,11 @@ impl Part {
 
 /// a clip of this kind that nobody touched
 fn plain(like: &Clip) -> Clip {
-    let kind = if matches!(like.kind, Kind::Text(_)) { Kind::Text(TextStyle::default()) } else { like.kind.clone() };
+    let kind = match &like.kind {
+        Kind::Text(_) => Kind::Text(TextStyle::default()),
+        Kind::Visual(_) => Kind::Visual(Visual::default()),
+        kind => kind.clone(),
+    };
     Clip::new(0, kind, 0, 1)
 }
 
@@ -227,12 +247,26 @@ pub fn ask(ed: &mut Editor) {
     if from.fps != ed.p.fps {
         Arc::make_mut(&mut from).set_fps(ed.p.fps);
     }
-    from = Arc::new(Project { tracks: from.tracks.iter().map(|t| Track { lock: false, ..t.clone() }).collect(), ..(*from).clone() });
+    // A copy from a locked track can still give its settings to an unlocked clip.
+    if from.tracks.iter().any(|t| t.lock && t.clips.iter().any(|c| ids.contains(&c.id))) {
+        Arc::make_mut(&mut from).tracks.iter_mut().for_each(|t| t.lock = false);
+    }
     let new = Paste::new(&ed.p, Sel::new(&from, &ids, |_, _, _| true), to);
     if new.parts.is_empty() {
         return ed.say("These clips have no settings in common");
     }
     ed.pasting = Some(new);
+}
+
+/// A new project can reuse the same clip and track numbers for entirely different things.
+pub(crate) fn detach_stack(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        let id = EffectStack::key();
+        if let Some(mut stack) = d.get_temp::<Arc<EffectStack>>(id) {
+            Arc::make_mut(&mut stack).detach();
+            d.insert_temp(id, stack);
+        }
+    });
 }
 
 /// The window with the ticks. It stands at the side, the player already shows what will come out.
@@ -300,6 +334,32 @@ mod tests {
     }
 
     #[test]
+    fn visual_styles_include_keys_but_keep_the_chosen_sound() {
+        let mut p = Project::default();
+        let mut c = Clip::new(1, Kind::Visual(Visual { sides: true, ..Default::default() }), 0, 50);
+        c.anim(Param::VisualHigh).key(20, 0.7);
+        c.drives.push(Drive {
+            what: Address::Clip(Param::VisualHigh),
+            by: Source::Value(1, Address::Clip(Param::Opacity)),
+            factor: 1.0,
+            offset: 0.0,
+            replace: false,
+        });
+        let hear = Hear::Track(42);
+        let plain = Clip::new(2, Kind::Visual(Visual { hear, ..Default::default() }), 50, 50);
+        p.tracks[0].clips = vec![c, plain.clone()];
+        let (from, to) = (all(&p, &[1]), all(&p, &[2]));
+        assert!(Part::Visualiser.changed(&from));
+        paste(&mut p, &[Part::Visualiser], &from, &to);
+        let c = p.clip(2).unwrap();
+        let Kind::Visual(v) = &c.kind else { panic!() };
+        assert_eq!(v.at(c, 20.0), Visual { sides: true, high: 0.7, hear, ..Default::default() });
+        assert_eq!(c.drive(Param::VisualHigh.into()).unwrap().by, Source::Value(2, Address::Clip(Param::Opacity)));
+        reset(&mut p, &to);
+        assert_eq!(p.clip(2), Some(&plain));
+    }
+
+    #[test]
     fn paste_and_reset_leave_words_and_place_alone() {
         let text = |s: &str, size| Kind::Text(TextStyle { text: s.into(), size, ..Default::default() });
         let mut p = Project::default();
@@ -340,6 +400,24 @@ mod tests {
         assert_eq!(p.clip(2).unwrap().drive(Param::X.into()).unwrap().by, Source::Value(2, Address::Clip(Param::Y)));
         reset(&mut p, &sel);
         assert_eq!(p.clip(2).unwrap().drives, []);
+    }
+
+    #[test]
+    fn copying_effect_settings_keeps_one_self_linked_beat_drive() {
+        let mut p = Project::default();
+        let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 100);
+        let e = c.add_effect(EffectKind::find("glow").unwrap());
+        let glow = c.effect(e).unwrap().slots()[0];
+        let beat = |id| Source::Beat { hear: Hear::Clip(id), every: 2, fall: 0.4 };
+        c.drives.push(Drive { what: glow.address().unwrap(), by: beat(1), factor: 1.0, offset: 0.0, replace: true });
+        p.tracks[0].clips = vec![c, Clip::new(2, Kind::Text(TextStyle::default()), 100, 50)];
+        let (from, to) = (all(&p, &[1]), all(&p, &[2]));
+        for _ in 0..2 {
+            paste(&mut p, &[Part::Effects], &from, &to);
+            let pasted = p.clip(2).unwrap();
+            assert_eq!(pasted.drives.len(), 1);
+            assert_eq!(pasted.drive(glow).unwrap().by, beat(2));
+        }
     }
 
     #[test]

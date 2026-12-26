@@ -29,7 +29,7 @@ pub enum After {
 impl After {
     pub const ALL: [(After, &'static str); 6] = [
         (After::Hold, "Hold"),
-        (After::Start, "Back to the start value"),
+        (After::Start, "Reset to the first key"),
         (After::Loop, "Loop"),
         (After::PingPong, "Ping-pong"),
         (After::Times(2), "Repeat"),
@@ -59,6 +59,9 @@ impl Anim {
     fn walk(&self, t: f64, step: bool) -> f32 {
         let [first, .., last] = &self.keys[..] else { return self.keys.first().map_or(self.v, |k| k.v) };
         let (from, len) = (first.t as f64, (last.t - first.t) as f64);
+        if len <= 0.0 {
+            return last.v;
+        }
         let over = t - from;
         if over < len {
             return self.between(t, step);
@@ -93,6 +96,9 @@ impl Anim {
 
     /// numbers from a file may be anything and come in any order
     pub(super) fn tidy(&mut self) {
+        if let After::Times(n) = &mut self.after {
+            *n = (*n).clamp(1, 1000);
+        }
         self.keys.retain(|k| k.v.is_finite() && (-FAR..FAR).contains(&k.t));
         self.keys.iter_mut().for_each(|k| k.ease.tidy());
         self.keys.sort_by_key(|k| k.t);
@@ -112,5 +118,35 @@ impl Anim {
             Ok(i) => self.keys[i].v = v,
             Err(i) => self.keys.insert(i, Key { t, v, ease: Ease::InOut }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_keeps_the_last_frame_then_returns_to_the_first_value() {
+        let mut a = Anim { v: 50.0, after: After::Start, ..Default::default() };
+        a.key(-5, 2.0);
+        a.key(4, 7.0);
+        assert_eq!([4.0, 4.99, 5.0, 100.0].map(|t| a.at(t)), [7.0, 7.0, 2.0, 2.0]);
+        assert_eq!([4.0, 5.0].map(|t| a.step(t)), [7.0, 2.0]);
+    }
+
+    #[test]
+    fn extreme_key_times_and_repeat_counts_do_not_overflow_the_timeline() {
+        let mut a = Anim { after: After::Times(u32::MAX), ..Default::default() };
+        a.key(i64::MIN, 0.0);
+        a.key(-5, 0.0);
+        a.key(5, 1.0);
+        a.key(FAR, 0.0);
+        a.key(i64::MAX, 1.0);
+        a.tidy();
+        assert_eq!(a.after, After::Times(1000));
+        assert_eq!(a.keys.iter().map(|k| k.t).collect::<Vec<_>>(), [-5, 5]);
+        assert_eq!(a.at(0.0), 0.5);
+        assert_eq!(a.at(5.0), 0.0);
+        assert_eq!(a.at(FAR as f64), 1.0);
     }
 }

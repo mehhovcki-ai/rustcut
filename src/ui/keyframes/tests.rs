@@ -51,7 +51,8 @@ fn locked_tracks_stay() {
     p.tracks[0].lock = true;
     let old = p.clone();
     delete(&mut p, &sel);
-    paste(&mut p, &[7], &copy(&old, &[7], &sel), 150);
+    paste(&mut p, &[7], &copy(&old, &[7], &sel), 150, false);
+    paste(&mut p, &[7], &copy(&old, &[7], &sel), 150, true);
     assert_eq!(p, old);
 }
 
@@ -94,12 +95,67 @@ fn paste_goes_to_the_playhead_of_another_clip() {
     let (mut p, sel) = project(&[(5, 0.0), (15, 0.1)]);
     let from = copy(&p, &[7], &sel);
     p.tracks[0].clips.push(Clip::new(8, Kind::Text(TextStyle::default()), 300, 50));
-    let new = paste(&mut p, &[8], &from, 320);
+    let new = paste(&mut p, &[8], &from, 320, false);
     assert_eq!(new, [(8, Param::X.into(), 20), (8, Param::X.into(), 30)].into());
     // two clips get the same keys on the same frames of the timeline
-    paste(&mut p, &[7, 8], &from, 300);
+    paste(&mut p, &[7, 8], &from, 300, false);
     assert_eq!(keys(&p), [(5, 0.0), (15, 0.1), (200, 0.0), (210, 0.1)]);
     assert_eq!(p.clip(8).unwrap().params[&Param::X].keys.len(), 4);
+}
+
+#[test]
+fn paste_adds_to_the_existing_curve_and_does_not_change_other_params() {
+    let (mut p, sel) = project(&[(0, 0.25), (10, -0.125), (20, 2.0)]);
+    let from = copy(&p, &[7], &sel);
+    p.media.push(Media { id: 20, dur: 30.0, video: true, w: 160, h: 90, ..Default::default() });
+    let mut c = Clip::new(8, Kind::Media(20), 300, 100);
+    c.anim(Param::X).keys = [0, 40].map(|t| Key { t, v: t as f32 / 40.0, ease: Ease::Linear }).into();
+    p.tracks[0].clips.push(c);
+    let added = paste(&mut p, &[8], &from, 310, true);
+    assert_eq!(added.len(), 3);
+    let c = p.clip_mut(8).unwrap();
+    assert_eq!([0, 10, 20, 30, 40].map(|t| c.get(Param::X, t as f64)), [0.0, 0.5, 0.375, 2.0, 1.0]);
+    assert_eq!(c.params.len(), 1);
+    c.turn_around();
+    assert!(c.reverse);
+    paste(&mut p, &[8], &from, 310, false);
+    let c = p.clip_mut(8).unwrap();
+    assert_eq!([10, 20, 30].map(|t| c.get(Param::X, t as f64)), [0.25, -0.125, 2.0]);
+    assert_eq!(c.params.len(), 1);
+}
+
+#[test]
+fn reverse_works_after_removing_the_last_source_time_key() {
+    let mut c = Clip::new(1, Kind::Media(7), 0, 100);
+    let s = Slot::Clip(Param::Time);
+    key(&mut c, s, 0, true);
+    key(&mut c, s, 0, false);
+    assert!(!c.remapped());
+    c.turn_around();
+    assert!(c.reverse);
+    c.turn_around();
+    assert!(!c.reverse);
+}
+
+#[test]
+fn visualiser_colours_copy_as_one_and_stay_on_visualisers() {
+    let (mut p, _) = project(&[]);
+    let mut c = Clip::new(8, Kind::Visual(Visual::default()), 300, 50);
+    let colour = Slot::Clip(Param::VisualTopR);
+    watch(&mut c, colour, 0);
+    for (s, v) in colour.parts().into_iter().zip([0.0, 0.25, 0.5, 0.75]) {
+        put(&mut c, s, 10, v);
+    }
+    p.tracks[0].clips.extend([c, Clip::new(9, Kind::Visual(Visual::default()), 350, 50)]);
+    let copied = copy(&p, &[8], &[(8, colour, 0), (8, colour, 10)].into());
+    assert_eq!(copied.len(), 8);
+    let before = p.clip(7).unwrap().clone();
+    let keys = paste(&mut p, &[7, 9], &copied, 355, false);
+    assert_eq!(keys, [(9, colour, 5), (9, colour, 15)].into());
+    assert_eq!(p.clip(7), Some(&before));
+    let c = p.clip(9).unwrap();
+    assert_eq!(Visual::default().at(c, 15.0).color2, [0, 64, 128, 191]);
+    assert_eq!(c.params.len(), 4);
 }
 
 #[test]
@@ -198,7 +254,7 @@ fn effects_and_colours_are_values_like_any_other() {
     assert_eq!((frames(&p, 7, tint), sel.len()), (vec![vec![15, 25]; 4], 2));
 
     let from = copy(&p, &[7], &sel);
-    let new = paste(&mut p, &[8], &from, 310);
+    let new = paste(&mut p, &[8], &from, 310, false);
     let there = p.clip(8).unwrap().effect(a).unwrap().slot("tint", 0).unwrap();
     assert_eq!(new, [(8, there, 10), (8, there, 20)].into());
     assert_eq!(frames(&p, 8, there), vec![vec![10, 20]; 4]);

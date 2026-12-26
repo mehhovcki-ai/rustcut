@@ -92,6 +92,37 @@ impl Project {
         self.music(ids).into_iter().flat_map(of).collect()
     }
 
+    /// Beat-driven animation asks on every frame, sometimes once for each motion blur sample.
+    /// Search the sorted source beats directly unless the clip can visit the same moment twice.
+    pub(super) fn neighbouring_beats(&self, c: &Clip, b: &Beats, every: usize, t: f64) -> [Option<i64>; 2] {
+        let t = t + 1e-6;
+        if c.remapped() {
+            let (mut last, mut next) = (None, None);
+            for (i, frame) in self.numbered(c, b) {
+                if b.nth(i, every) {
+                    if frame as f64 <= t {
+                        last = Some(frame);
+                    } else {
+                        next = Some(frame);
+                        break;
+                    }
+                }
+            }
+            return [last, next];
+        }
+        let frame = |at| c.frame_at(at, self.fps).unwrap_or_default().round() as i64;
+        // Even before or after this clip the closest beat has to be in the part of it still on the timeline.
+        let here = (t - c.start as f64).clamp(-1.0, (c.len - 1) as f64);
+        let split = b.at.partition_point(|at| (frame(*at) as f64 <= here) != c.reverse);
+        let left = (0..split).rev().find(|&i| b.nth(i, every));
+        let right = (split..b.at.len()).find(|&i| b.nth(i, every));
+        let pair = if c.reverse { [right, left] } else { [left, right] };
+        pair.map(|i| {
+            let k = frame(b.at[i?]);
+            (0..c.len).contains(&k).then(|| c.start + k)
+        })
+    }
+
     /// Cut the selected clips at every `n`th beat. With only the music selected, the main track. Returns the number of cuts.
     pub fn cut_at_beats(&mut self, ids: &BTreeSet<Id>, n: usize) -> usize {
         let beats = self.beat_frames(ids, n);

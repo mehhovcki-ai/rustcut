@@ -53,11 +53,16 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         let state = cc.wgpu_render_state.clone().ok_or("no graphics")?;
         let gpu = Gpu { device: state.device.clone(), queue: state.queue.clone(), backend: state.adapter.get_info().backend, name };
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
-        ed.renderer.pool.keep = 512 << 20;
+
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
         theme::set_accent(ed.settings.accent);
         let _ = crate::update::set_proxy(&ed.settings.proxy); // the settings say when it is wrong
         cc.egui_ctx.set_zoom_factor(ed.settings.ui_scale.clamp(0.5, 3.0));
+        if let Some(parent) = &ed.settings.cache_parent
+            && let Err(e) = crate::media::use_cache(parent)
+        {
+            ed.complain(format!("{e}. Using the default cache folder"));
+        }
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));
         crate::update::clean();
@@ -123,6 +128,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.ed.stop_transcription();
         self.space.save();
         self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one, before an update replaces it
         let ready = match &*self.ed.update.lock().unwrap() {
@@ -157,6 +163,7 @@ impl App {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ed = &mut self.ed;
+        ed.renderer.pool.keep = if ed.settings.low_memory { 96 << 20 } else { 512 << 20 };
         ed.tick();
         for a in keys::pressed(&ctx, &ed.settings.keys) {
             ed.act(a);
@@ -183,10 +190,13 @@ impl App {
             ed.import(dropped, at);
         }
         files::show(ed, &ctx);
+        super::video_scenes::show(ed, &ctx);
         inspector::attributes::show(ed, &ctx);
         export::show(ed, &ctx);
         mixer::window(ed, &ctx);
         settings::show(ed, &ctx);
+        crate::ui::search::show(ed, &ctx);
+        crate::ui::review::show(ed, &ctx);
         music::show(ed, &ctx);
         updating::ask(ed, &ctx);
         prompter::window(ed, &ctx);
@@ -209,7 +219,8 @@ impl App {
         ed.renderer.pool.close_unused(std::time::Duration::from_secs(3));
 
         let file = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |s| s.to_string_lossy().into_owned());
-        let title = format!("{}{file} - rustcut", if ed.path.is_none() && ed.unsaved() { "* " } else { "" });
+        let line = ed.p.media(ed.p.open).filter(|m| m.is_line()).map_or(String::new(), |m| format!(" · {}", m.name));
+        let title = format!("{}{file}{line} - rustcut", if ed.path.is_none() && ed.unsaved() { "* " } else { "" });
         // sent once, every command to the window makes it draw again
         if self.title != title {
             self.title = title.clone();
@@ -236,10 +247,15 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     Action::Save,
                     Action::SaveAs,
                     Action::Import,
+                    Action::CopyCard,
                     Action::Export,
                     Action::Settings,
                 ] {
                     item(ed, ui, a, true);
+                }
+                if !ed.files.start.open && ui.button("Collect project and media…").clicked() {
+                    ed.files.collecting = true;
+                    ui.close();
                 }
                 ui.menu_button("Recent projects", |ui| {
                     for p in ed.settings.recent.clone() {
@@ -266,6 +282,8 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 item(ed, ui, Action::Undo, undo);
                 item(ed, ui, Action::Redo, redo);
                 item(ed, ui, Action::ShowHistory, true);
+                item(ed, ui, Action::Commands, true);
+                item(ed, ui, Action::FindTimeline, true);
                 use Action::*;
                 for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
                     item(ed, ui, a, true);
@@ -273,7 +291,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 ui.separator();
                 ui.menu_button("Select", |ui| {
                     ui.set_min_width(290.0);
-                    for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
+                    for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere, SameFile, SameColour, SameEffect] {
                         item(ed, ui, a, true);
                     }
                 });
@@ -289,12 +307,20 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
             });
+            super::timelines::menu(ed, ui);
             ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [Record, ShowPrompter, SyncSound, FillRoom] {
+                crate::ui::macros::menu(ed, ui);
+                if ui.button("Timeline report…").clicked() {
+                    ed.report.open = true;
+                    ui.close();
+                }
+                for a in [Record, ShowPrompter, NextTake, SyncSound, FillRoom] {
                     item(ed, ui, a, true);
                 }
+                ui.separator();
+                item(ed, ui, FindScenes, true);
                 ui.separator();
                 for a in [FindBeats, TapBeat, CutBeats, CutBeats2, CutBeats4, PlaceBeats, PlaceBeats2, PlaceBeats4] {
                     item(ed, ui, a, true);
@@ -305,6 +331,9 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 }
             });
             ui.menu_button("View", |ui| space.menu(ui));
+            if ed.macros.active() && ui.button(RichText::new("Finish macro").color(theme::KEY)).clicked() {
+                ed.act(Action::RecordMacro);
+            }
             ui.add_space(20.0);
             space.pages(ui);
         });
@@ -345,3 +374,6 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
         });
     });
 }
+
+#[cfg(test)]
+mod tests;

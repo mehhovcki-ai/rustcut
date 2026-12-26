@@ -12,7 +12,9 @@ key=${RUSTCUT_SIGN_KEY:-~/.config/rustcut-release/minisign.key}
 repo=${RUSTCUT_RELEASE_REPO:-rustcut/rustcut}
 host=${RUSTCUT_HOST:-vpnbox}
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-grep -q "$(tail -1 "${key%.key}.pub")" src/update.rs || { echo "this key is not the one in src/update.rs"; exit 1; }
+public=$(tail -n 1 "${key%.key}.pub")
+public=${public%$'\r'}
+grep -Fxq "const KEY: &str = \"$public\";" src/update.rs || { echo "this key is not the one in src/update.rs"; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first"; exit 1; }
 git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse '@{u}')" ] || { echo "push first"; exit 1; }
 notes=$(cat)

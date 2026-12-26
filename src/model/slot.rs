@@ -36,7 +36,9 @@ impl Slot {
     /// what kind of thing it is, decides how it is shown
     pub fn kind(self) -> ValueKind {
         match self {
-            Slot::Clip(p) if Param::COLOURS.iter().any(|c| c.contains(&p)) => ValueKind::Colour,
+            Slot::Clip(p) if Param::COLOURS.iter().chain(&Param::VISUAL_COLOURS).any(|c| c.contains(&p)) => ValueKind::Colour,
+            Slot::Clip(Param::VisualShape) => ValueKind::Choice(&Shown::NAMES),
+            Slot::Clip(Param::VisualSides | Param::VisualBoth) => ValueKind::Switch,
             Slot::Clip(_) => ValueKind::Number,
             Slot::Effect(_, v, _) | Slot::Sound(_, v) | Slot::Mask(_, v, _) => v.kind,
             Slot::Path(..) => ValueKind::Path,
@@ -61,7 +63,7 @@ impl Slot {
         match self {
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Colour => (0..4).map(|i| Slot::Effect(id, v, i)).collect(),
             Slot::Path(at, n, _) => (0..n * 6).map(|i| Slot::Path(at, n, i)).collect(),
-            Slot::Clip(p) => match Param::COLOURS.iter().find(|c| c[0] == p) {
+            Slot::Clip(p) => match Param::COLOURS.iter().chain(&Param::VISUAL_COLOURS).find(|c| c[0] == p) {
                 Some(c) => c.map(Slot::Clip).into(),
                 None => vec![self],
             },
@@ -122,6 +124,7 @@ impl Clip {
         match (s.into(), &self.kind) {
             (Slot::Sound(id, v), _) => self.sound_effect(id).and_then(|e| e.plain(v.key)).unwrap_or(v.default[0]),
             (Slot::Clip(p), Kind::Text(t)) => t.get(p).unwrap_or(p.info().default),
+            (Slot::Clip(p), Kind::Visual(v)) => v.get(p).unwrap_or(p.info().default),
             (s, _) => s.info().default,
         }
     }
@@ -179,6 +182,7 @@ impl Clip {
             return Some(s);
         }
         match s {
+            Slot::Clip(p) if p.visual() && !matches!(self.kind, Kind::Visual(_)) => None,
             Slot::Clip(_) => Some(s),
             Slot::Effect(id, v, part) => Some(Slot::Effect(self.twin(from, id)?, v, part)),
             Slot::Sound(id, v) => {
@@ -221,6 +225,9 @@ impl Clip {
                     self.params.remove(&p);
                     if let Kind::Text(t) = &mut self.kind {
                         t.set(p, p.info().default);
+                    }
+                    if let Kind::Visual(v) = &mut self.kind {
+                        v.set(p, p.info().default);
                     }
                 }
                 Slot::Sound(id, v) => {

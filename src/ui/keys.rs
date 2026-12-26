@@ -47,6 +47,24 @@ pub fn bound(custom: &BTreeMap<Action, String>, a: Action) -> &str {
     custom.get(&a).map_or(a.info().1, |s| s.as_str())
 }
 
+/// Plain text keeps the printable list usable without any particular office software.
+pub fn key_map(custom: &BTreeMap<Action, String>) -> String {
+    let mut list = String::from("rustcut keyboard shortcuts\n\n");
+    for &a in Action::ALL {
+        let shortcut = pretty(bound(custom, a));
+        let shortcut = if shortcut.is_empty() { "—" } else { &shortcut };
+        list.push_str(&format!("{shortcut:<22} {}\n", a.info().0));
+    }
+    list
+}
+
+#[test]
+fn printable_map_follows_custom_keys() {
+    let map = key_map(&[(Action::Split, "Alt+S".into())].into());
+    assert_eq!(map.lines().count(), Action::ALL.len() + 2);
+    assert!(map.lines().any(|l| l.starts_with("Alt+S ") && l.ends_with(Action::Split.info().0)));
+}
+
 /// The key that an event stands for, named by where it sits: Shift+/ and not Shift+?
 pub fn typed(e: &Event, now: Modifiers) -> Option<(Modifiers, Key)> {
     Some(match e {

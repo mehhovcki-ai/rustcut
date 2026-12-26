@@ -49,7 +49,7 @@ fn every_preset_draws_the_same_picture_every_time() {
     }
     let small = (320, 180);
     // these stand still
-    let still = ["mat_solid", "mat_gradient", "mat_paper", "mat_pattern", "mat_bars"];
+    let still = ["mat_solid", "mat_gradient", "mat_paper", "mat_pattern", "mat_bars", "mat_shape", "mat_path"];
     for m in &MATERIAL_PRESETS {
         let p = only(m, small);
         let now = shot(&mut r, &p, 40, small);
@@ -99,6 +99,47 @@ fn one_can_look_through_what_belongs_on_top() {
     }
     p.trim_end(7, 300, false);
     assert!((orange(&shot(&mut r, &p, 150, size)) - 0.47).abs() < 0.02, "a longer clip fills it more slowly");
+}
+
+#[test]
+fn title_plates_keep_clear_edges_and_editable_fills() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    let size = (320, 180);
+    let at = |px: &[u8], x: usize, y: usize| [0, 1, 2].map(|i| px[(y * 320 + x) * 4 + i]);
+    let mut p = only(preset("White"), size);
+    p.place_on_top(Clip { id: 8, ..preset("Lower third").clip(p.fps, 0) });
+    let px = shot(&mut r, &p, 5, size);
+    assert_eq!(at(&px, 5, 5), [255; 3]);
+    assert!(at(&px, 90, 150)[0] < 80);
+
+    let c = p.clip_mut(8).unwrap();
+    preset("Chat bubble").put(c);
+    let red = c.material().unwrap().slot("colour", 0).unwrap();
+    c.anim_mut(red).unwrap().keys = [(0, 1.0), (30, 0.0)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).into();
+    let q: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    let px = shot(&mut r, &q, 30, size);
+    assert_eq!(at(&px, 160, 90), [0, 255, 255]);
+    assert_eq!(at(&px, 5, 5), [255; 3]);
+}
+
+#[test]
+fn clock_faces_and_ring_respond_to_their_controls() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    let size = (320, 180);
+    for name in ["Digital timer", "Ring countdown"] {
+        let mut p = only(preset(name), size);
+        let digits = shot(&mut r, &p, 33, size);
+        let c = p.clip_mut(7).unwrap();
+        let face = c.material().unwrap().slot("face", 0).unwrap();
+        c.anim_mut(face).unwrap().v = 0.0;
+        let rounded = shot(&mut r, &p, 33, size);
+        let changed = digits.iter().zip(rounded).filter(|(a, b)| a.abs_diff(*b) > 25).count();
+        assert!(changed > 100, "{name}");
+    }
+    let p = only(preset("Progress ring"), size);
+    let half = shot(&mut r, &p, 75, size);
+    let green = |x: usize| half[(90 * 320 + x) * 4 + 1];
+    assert!(green(206) > 200 && green(113) < 100);
 }
 
 /// `cargo test material_sheet -- --ignored` draws all presets into shots/materials.png, and each at full size in both formats

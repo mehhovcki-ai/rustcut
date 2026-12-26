@@ -8,7 +8,7 @@ use eframe::egui::{Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Resp
 use std::sync::Arc;
 
 /// red, green and blue of a pixel, the same way the shader does it
-fn pixel(f: &Frame, x: i64, y: i64) -> [f32; 3] {
+pub(crate) fn pixel(f: &Frame, x: i64, y: i64) -> [f32; 3] {
     let (w, h) = (f.w as usize, f.h as usize);
     let (x, y) = (x.clamp(0, w as i64 - 1) as usize, y.clamp(0, h as i64 - 1) as usize);
     if f.rgba {
@@ -28,15 +28,42 @@ fn around(f: &Frame, x: i64, y: i64) -> [f32; 3] {
     [0, 1, 2].map(|k| all.iter().map(|c| c[k]).sum::<f32>() / all.len() as f32)
 }
 
-/// While a colour is taken the clip is shown without the effect the colour is for, and nothing covers it.
+/// Only decoded video and stills have source pixels. A compound clip lives on the GPU.
+pub(crate) fn can_sample(p: &Project, c: &Clip) -> bool {
+    !c.off
+        && p.media_of(c).is_some_and(|m| m.video && !m.is_line())
+        && p.find(c.id).is_some_and(|(t, _)| {
+            let track = &p.tracks[t];
+            track.kind == TrackKind::Video && !track.hide && !track.lock
+        })
+}
+
+fn source(p: &Project, id: Id, slot: Slot, head: i64) -> Option<(usize, usize)> {
+    let (t, i) = p.find(id)?;
+    let c = &p.tracks[t].clips[i];
+    let Slot::Effect(e, v, part) = slot else { return None };
+    (can_sample(p, c) && (c.start..c.end()).contains(&head) && c.effect(e)?.slot(v.key, part) == Some(slot)).then_some((t, i))
+}
+
+fn apply(ed: &mut Editor, first: &Clip, slot: Slot, head: i64, new: [f32; 3]) {
+    // The selection can include locked or audio clips that the inspector skips.
+    for id in crate::ui::inspector::effects::targets(ed) {
+        let Some(c) = ed.edit().clip_mut(id) else { continue };
+        let at = (head - c.start).clamp(0, c.len - 1);
+        let Some(slot) = c.like(first, slot) else { continue };
+        for (part, v) in slot.parts().into_iter().zip(new) {
+            c.anim_mut(part).into_iter().for_each(|a| a.set(at, v));
+        }
+    }
+}
+
+/// While a colour is taken show the original source without earlier effects that
+/// would change the colour of the pixel or move it away from the mouse.
 /// True while that goes on.
 pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
     let Some((id, slot)) = ed.pipette else { return false };
     let p = ed.p.clone();
-    let place = p.find(id).filter(|&(t, i)| {
-        let c = &p.tracks[t].clips[i];
-        ed.sel.contains(&id) && matches!(slot, Slot::Effect(e, ..) if c.effect(e).is_some()) && (c.start..c.end()).contains(&v.head)
-    });
+    let place = source(&p, id, slot, v.head).filter(|_| ed.sel.contains(&id));
     let Some((t, i)) = place else {
         ed.pipette = None;
         return false;
@@ -45,11 +72,7 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
         ed.play(0.0);
     }
     let mut bare = (*p).clone();
-    if let Slot::Effect(effect, ..) = slot {
-        let effects = &mut bare.tracks[t].clips[i].effects;
-        let at = effects.iter().position(|e| e.id == effect).unwrap_or(0);
-        effects.truncate(at);
-    }
+    bare.tracks[t].clips[i].effects.clear();
     bare.tracks.iter_mut().skip(t + 1).filter(|t| t.kind == TrackKind::Video).for_each(|t| t.hide = true);
     ed.trial = Some(Arc::new(bare));
     if r.hovered() {
@@ -59,16 +82,8 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
         && let Some((f, x, y)) = r.interact_pointer_pos().and_then(|at| under(ed, v, at))
     {
         let new = around(&f, x, y);
-        let first = p.tracks[t].clips[i].clone();
-        for c in ed.sel.clone() {
-            let head = v.head;
-            let Some(c) = ed.edit().clip_mut(c) else { continue };
-            let at = (head - c.start).clamp(0, c.len - 1);
-            let Some(slot) = c.like(&first, slot) else { continue };
-            for (part, v) in slot.parts().into_iter().zip(new) {
-                c.anim_mut(part).into_iter().for_each(|a| a.set(at, v));
-            }
-        }
+        let first = &p.tracks[t].clips[i];
+        apply(ed, first, slot, v.head, new);
         ed.pipette = None;
         let grey = new.iter().copied().fold(0.0, f32::max) - new.iter().copied().fold(1.0, f32::min) < 0.12;
         if grey && matches!(slot, Slot::Effect(id, ..) if first.effect(id).is_some_and(|e| e.kind == "chroma_key")) {
@@ -126,6 +141,9 @@ pub fn first_guess(ed: &mut Editor) {
     let p = ed.p.clone();
     for c in p.tracks.iter().filter_map(|t| Some(&t.clips[t.at(head)?])) {
         for e in c.effects.iter().filter(|e| e.kind == "chroma_key" && !e.values.contains_key("colour")) {
+            if !can_sample(&p, c) {
+                continue;
+            }
             let Some(f) = ed.renderer.source_picture(c.id) else { continue };
             let (Some(slot), Some(new)) = (e.slot("colour", 0), guess(&f)) else { continue };
             ed.quietly(|p| {
@@ -162,6 +180,82 @@ fn guess(f: &Frame) -> Option<[f32; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn footage() -> (Project, Slot) {
+        let mut p = Project { magnetic: false, next_id: 100, ..Default::default() };
+        p.media.push(Media { id: 80, video: true, w: 128, h: 72, dur: 1.0, fps: 30., ..Default::default() });
+        let mut c = Clip::new(1, Kind::Media(80), 0, 30);
+        c.add_effect(EffectKind::find("colour").unwrap());
+        let e = c.add_effect(EffectKind::find("balance").unwrap());
+        let slot = c.effect(e).unwrap().slot("neutral", 0).unwrap();
+        p.tracks[0].clips.push(c);
+        (p, slot)
+    }
+
+    #[test]
+    fn a_picker_requires_the_original_visible_decoded_source_and_value() {
+        let (mut p, slot) = footage();
+        assert_eq!(source(&p, 1, slot, 0), Some((0, 0)));
+        assert!(source(&p, 1, slot, 30).is_none());
+        p.tracks[0].hide = true;
+        assert!(source(&p, 1, slot, 0).is_none());
+        p.tracks[0].hide = false;
+        p.tracks[0].clips[0].off = true;
+        assert!(source(&p, 1, slot, 0).is_none());
+        p.tracks[0].clips[0].off = false;
+        let stack = p.tracks[0].clips[0].effects.clone();
+        p.tracks[0].clips[0].effects[1].kind = "blur".into();
+        assert!(source(&p, 1, slot, 0).is_none(), "effect ID reused after a change");
+        let id = p.make_compound(&[1].into()).unwrap().0;
+        p.clip_mut(id).unwrap().effects = stack;
+        assert!(p.media_of(p.clip(id).unwrap()).unwrap().is_line());
+        assert!(source(&p, id, slot, 0).is_none());
+    }
+
+    #[test]
+    fn sampling_previews_the_raw_source_and_skips_locked_and_audio_tracks() {
+        use crate::render::{Gpu, Renderer};
+        use eframe::egui::{Context, Sense};
+
+        let (mut p, slot) = footage();
+        let first = p.clip(1).unwrap().clone();
+        let locked = p.add_track(TrackKind::Video);
+        p.tracks[locked].lock = true;
+        p.tracks[locked].clips.push(Clip { id: 2, ..first.clone() });
+        p.tracks[1].clips.push(Clip { id: 3, ..first.clone() });
+        p.tracks[0].clips.push(Clip { id: 4, start: 30, ..first.clone() });
+        let ctx = Context::default();
+        let mut ed = Editor::new(ctx.clone(), Renderer::new(Gpu::headless().unwrap()));
+        ed.replace_project(p, None);
+        ed.sel = [1, 2, 3, 4].into();
+        let mut start = |id| {
+            ed.pipette = Some((id, slot));
+            ed.trial = None;
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let (canvas, r) = ui.allocate_exact_size(vec2(128., 72.), Sense::click());
+                let active = edit(&mut ed, &r, View { canvas, k: 1.0, head: 0, pick: false }, ui);
+                assert_eq!(active, id == 1);
+            });
+            out.textures_delta.clear();
+            assert_eq!(ed.pipette.is_some(), id == 1);
+            assert_eq!(ed.trial.is_some(), id == 1);
+        };
+        start(2);
+        start(3);
+        start(1);
+        assert!(ed.trial.as_ref().unwrap().clip(1).unwrap().effects.is_empty());
+        assert_eq!(ed.p.clip(1).unwrap().effects.len(), 2);
+        let rgb = [0.2, 0.6, 0.9];
+        apply(&mut ed, &first, slot, 0, rgb);
+        for id in [1, 4] {
+            let c = ed.p.clip(id).unwrap();
+            let values: Vec<_> = slot.parts().into_iter().map(|s| c.get(s, 0.)).collect();
+            assert_eq!(values, [rgb[0], rgb[1], rgb[2], 1.0], "picking a colour keeps the original alpha");
+        }
+        for id in [2, 3] {
+            assert_eq!(ed.p.clip(id).unwrap().effects, first.effects);
+        }
+    }
 
     #[test]
     fn a_screen_is_found_by_itself() {

@@ -4,6 +4,9 @@
 use crate::audio::*;
 use crate::model::*;
 
+mod cameras;
+pub use cameras::sync_cameras;
+
 /// samples per step of the rough comparison, 10 ms
 const HOP: usize = SR as usize / 100;
 /// steps in one stretch that is looked for in the other recording, 5 minutes. Short enough that clocks which
@@ -13,6 +16,7 @@ const PIECE: usize = 30_000;
 const EXACT: usize = 1 << 16;
 /// clocks that are further off than this do not exist, parts per million
 const WORST: f64 = 500.0;
+const SURE: f32 = 0.5;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Match {
@@ -22,6 +26,19 @@ pub struct Match {
     pub drift: f64,
     /// 0 to 1, how well the places agree. Do not trust anything below 0.5
     pub sure: f32,
+    /// Index in the other cameras when a third recording linked the two.
+    pub via: Option<usize>,
+}
+
+impl Match {
+    /// Which second of the first recording is heard at this second of the second.
+    pub fn at(self, second: f64) -> f64 {
+        self.offset + second / (1.0 + self.drift * 1e-6)
+    }
+
+    fn agrees(self, other: Self, end: f64, tolerance: f64) -> bool {
+        (self.offset - other.offset).abs() <= tolerance && (self.at(end) - other.at(end)).abs() <= tolerance
+    }
 }
 
 /// How loud it gets every 10 ms, without how loud it is in general.
@@ -50,12 +67,19 @@ fn shape(s: &[[i16; 2]]) -> Vec<f32> {
         .collect()
 }
 
-/// `b` is found in `a`. None when they have nothing in common or are too short.
+/// `b` is found in `a`. None when there is no single trustworthy answer.
 pub fn sync(a: &[[i16; 2]], b: &[[i16; 2]]) -> Option<Match> {
-    let (x, y) = (shape(a), shape(b));
-    if x.len().min(y.len()) < 100 {
-        return None;
+    compare(a, b).ok().flatten()
+}
+
+/// Another camera can help with a missing overlap, but must not break a tie.
+struct Ambiguous;
+
+fn compare(a: &[[i16; 2]], b: &[[i16; 2]]) -> Result<Option<Match>, Ambiguous> {
+    if a.len().min(b.len()) < SR as usize {
+        return Ok(None);
     }
+    let (x, y) = (shape(a), shape(b));
     // up to 8 pieces, evenly over the recording
     let len = y.len().min(PIECE);
     let count = y.len().div_ceil(PIECE).clamp(1, 8);
@@ -86,7 +110,7 @@ pub fn sync(a: &[[i16; 2]], b: &[[i16; 2]]) -> Option<Match> {
             let share = (hi - lo) as f64 / len as f64;
             let v = v / (under * size).sqrt().max(1e-9) as f32 / (share.sqrt() as f32);
             match peaks.last_mut() {
-                Some(p) if lag - p.0 < 50 => {
+                Some(p) if lag - p.0 < 10 => {
                     if v > p.1 {
                         *p = (lag, v);
                     }
@@ -107,8 +131,20 @@ pub fn sync(a: &[[i16; 2]], b: &[[i16; 2]]) -> Option<Match> {
         }
     }
     places.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let close: Vec<Match> = places.iter().take(4).filter_map(|p| exact(a, b, &found, p.0)).collect();
-    close.into_iter().max_by(|a, b| a.sure.total_cmp(&b.sure))
+    let mut best: Option<Match> = None;
+    for m in places.iter().take(4).filter_map(|p| exact(a, b, &found, p.0)).filter(|m| m.sure >= SURE) {
+        // Two copies of the same take can both be nearly 100% sure.
+        if let Some(old) = best {
+            if !old.agrees(m, b.len() as f64 / SR as f64, 0.002) {
+                return Err(Ambiguous);
+            }
+            if old.sure >= m.sure {
+                continue;
+            }
+        }
+        best = Some(m);
+    }
+    Ok(best)
 }
 
 /// the same place, sample by sample. `rough` holds what the pieces said, in steps
@@ -162,6 +198,10 @@ fn exact(a: &[[i16; 2]], b: &[[i16; 2]], rough: &[(f64, f32)], at: f64) -> Optio
         if top == 0 || top + 1 >= r.len() || (r[top][0] as f64) < 6.0 * noise {
             continue; // silence here, or something only one of them heard
         }
+        // A short loop can have several equally good answers inside one rough peak.
+        if r.iter().enumerate().any(|(i, v)| i.abs_diff(top) > SR as usize / 200 && v[0] >= 0.9 * r[top][0]) {
+            continue;
+        }
         let (l, m, h) = (r[top - 1][0] as f64, r[top][0] as f64, r[top + 1][0] as f64);
         let part = if l - 2.0 * m + h < 0.0 { 0.5 * (l - h) / (l - 2.0 * m + h) } else { 0.0 };
         points.push((mid as f64, start as f64 + top as f64 + part - slack as f64));
@@ -191,5 +231,5 @@ fn exact(a: &[[i16; 2]], b: &[[i16; 2]], rough: &[(f64, f32)], at: f64) -> Optio
     // nothing it was too noisy, that alone is no reason for doubt
     let sure = (n / count as f64 * 4.0).min(1.0 - 0.7f64.powf(n - 2.0)).clamp(0.0, 1.0) as f32;
     // a.time = zero + slope * b.time + b.time, so b has to run at 1 / (1 + slope)
-    Some(Match { offset: (my - slope * mx) / SR as f64, drift: (1.0 / (1.0 + slope) - 1.0) * 1e6, sure })
+    Some(Match { offset: (my - slope * mx) / SR as f64, drift: (1.0 / (1.0 + slope) - 1.0) * 1e6, sure, via: None })
 }

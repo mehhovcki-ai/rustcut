@@ -8,7 +8,7 @@
 
 No watermark, no "Pro" button on the export, no account, no upload. Your files stay on your PC.
 
-[**Download**](https://github.com/rustcut/rustcut/releases) · [Roadmap](ROADMAP.md) · [Report a problem](https://github.com/rustcut/rustcut/issues)
+[**Download**](https://github.com/rustcut/rustcut/releases) · [Roadmap](ROADMAP.md) · [Editor guide](docs/EDITOR_CHANGES.md) · [Report a problem](https://github.com/rustcut/rustcut/issues)
 
 ![The rustcut window: effects on the left, the player in the middle, details on the right, the timeline below](docs/rustcut.webp)
 

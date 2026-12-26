@@ -96,14 +96,18 @@ pub fn list(ed: &mut Editor, ui: &mut Ui, rect: Rect, whose: Whose) {
             }
         }
         if let Whose::Strip(t) = whose
-            && ed.p.strip(t).is_some_and(|t| !t.duck.by.is_empty())
+            && let Some(tr) = ed.p.strip(t).filter(|tr| !tr.duck.by.is_empty())
         {
-            let r = row(ui, usize::MAX, "Lowered", true, ed.mixer.open == Some(Open::Duck(t)));
-            if r.main.clicked() {
+            let label = if tr.duck.how.speech { "Under speech" } else { "Lowered" };
+            let on = !tr.duck.how.off;
+            let r = row(ui, usize::MAX, label, on, ed.mixer.open == Some(Open::Duck(t)));
+            if r.remove {
+                ed.edit().strip_mut(t).unwrap().duck = Duck::default();
+                ed.mixer.open = None;
+            } else if r.power {
+                ed.edit().strip_mut(t).unwrap().duck.how.off = on;
+            } else if r.main.clicked() {
                 ed.mixer.open = Some(Open::Duck(t));
-            }
-            if r.remove || r.power {
-                ed.edit().strip_mut(t).unwrap().duck.by.clear();
             }
         }
         add(ed, ui, whose);
@@ -205,13 +209,20 @@ fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
                 for name in names {
                     if ui.button(*name).clicked() {
                         change(ed, whose, |l| *l = preset(name));
+                        ed.mixer.open = None;
                         if let (Whose::Strip(t), "Music under voice") = (whose, *name) {
+                            // Only guess when there is a single possible voice track.
                             let others = others(ed, t);
                             let p = ed.edit();
-                            let by: Vec<Id> = others.into_iter().map(|o| p.track_id(o)).collect();
-                            p.strip_mut(t).unwrap().duck.by = by;
+                            if let [o] = others.as_slice() {
+                                let id = p.track_id(*o);
+                                p.strip_mut(t).unwrap().duck.by = vec![id];
+                            }
+                            let how = &mut p.strip_mut(t).unwrap().duck.how;
+                            how.speech = true;
+                            how.off = false;
+                            ed.mixer.open = Some(Open::Duck(t));
                         }
-                        ed.mixer.open = None;
                         ui.close();
                     }
                 }

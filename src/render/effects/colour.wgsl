@@ -38,6 +38,15 @@ fn grade(uv: vec2f) -> vec4f {
         c = mix(c, vec3f(0.45), -0.8 * v.contrast);
     }
 
+    // Both ends have their own shoulder. The steepest slope of smoothstep on 0.35
+    // is 1.5 / 0.35, so even a full move of 0.2 keeps a grey ramp in order.
+    if v.blacks != 0.0 || v.whites != 0.0 {
+        let y = luma(c);
+        let black = 1.0 - smoothstep(0.0, 0.35, y);
+        let white = smoothstep(0.65, 1.0, y);
+        c = clamp(c + 0.2 * (v.blacks * black + v.whites * white), vec3f(0.0), vec3f(1.0));
+    }
+
     // vibrance leaves alone what is colourful already
     let calm = 1.0 - (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)));
     c = mix(vec3f(luma(c)), c, (1.0 + v.saturation) * (1.0 + v.vibrance * calm * calm));

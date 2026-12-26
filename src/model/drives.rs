@@ -75,6 +75,7 @@ impl Slot {
 impl Clip {
     pub fn slot(&self, a: &Address) -> Option<Slot> {
         let s = match a {
+            Address::Clip(p) if p.visual() && !matches!(self.kind, Kind::Visual(_)) => None,
             Address::Clip(p) => Some(Slot::Clip(*p)),
             Address::Effect(id, key, part) => self.effect(*id)?.slot(key, *part),
             Address::Mask(at, key, part) => {
@@ -173,7 +174,6 @@ impl<'a> Asked<'a> {
 impl Project {
     /// Frames since the last beat and until the next, for sounds that `hear` means. Endless before the first and after
     /// the last one, None when no beats are known.
-    /// ponytail: looks at all beats of every song that fits, keep them by project if there are ever dozens of songs
     pub fn beat_around(&self, hear: Hear, every: u32, t: f64) -> Option<(f64, f64)> {
         let (mut last, mut next) = (None, None);
         for track in &self.tracks {
@@ -183,16 +183,14 @@ impl Project {
                     Hear::Track(id) => track.id == id && id != 0,
                     Hear::Clip(id) => c.family() == id || c.id == id,
                 };
-                if !fits || c.freeze || self.media_of(c).is_none_or(|m| m.beats.at.is_empty()) {
+                if !fits || c.freeze {
                     continue;
                 }
-                for b in self.beat_frames(&[c.id].into(), every as usize) {
-                    // a push starts on the frame where a cut on this beat would be
-                    if b as f64 <= t + 1e-6 {
-                        last = last.max(Some(b));
-                    } else {
-                        next = Some(next.map_or(b, |n: i64| n.min(b)));
-                    }
+                let Some(m) = self.media_of(c).filter(|m| !m.beats.at.is_empty()) else { continue };
+                let [before, after] = self.neighbouring_beats(c, &m.beats, every as usize, t);
+                last = last.max(before);
+                if let Some(b) = after {
+                    next = Some(next.map_or(b, |n: i64| n.min(b)));
                 }
             }
         }
@@ -309,6 +307,43 @@ impl Project {
             if let Source::Value(of, _) | Source::Sound { hear: Hear::Clip(of), .. } | Source::Beat { hear: Hear::Clip(of), .. } = &mut d.by
             {
                 *of = families.get(of).copied().unwrap_or(*of);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pulse_agrees_with_cut_marks_on_a_trimmed_reversed_or_remapped_song() {
+        let mut p = Project::default();
+        let beats = Beats { at: (0..100).map(|i| i as f64 * 0.13).collect(), bar: 4, first: 2 };
+        p.media.push(Media { id: 1, dur: 20.0, audio: true, beats, ..Default::default() });
+        let mut song = Clip::new(2, Kind::Media(1), 35, 122);
+        song.src_in = 1.17;
+        song.speed = 1.25;
+        for n in 0..4 {
+            let mut c = song.clone();
+            c.reverse = n == 1;
+            if n == 2 {
+                c.ramp = Some(Ramp::new(&vec![(0.0, 0.7, Ease::InOut), (1.0, 1.9, Ease::InOut)], (1.0, 5.0), false));
+            } else if n == 3 {
+                for (t, v) in [(0, 0.0), (50, 3.0), (100, 1.0)] {
+                    c.anim(Param::Time).key(t, v);
+                }
+            }
+            p.tracks[1].clips = vec![c];
+            for every in [1, 2, 4, 8] {
+                let cuts = p.beat_frames(&[2].into(), every);
+                for t in (0..190).step_by(3).flat_map(|k| [k as f64, k as f64 + 0.7]) {
+                    let last = cuts.iter().rev().find(|k| **k as f64 <= t);
+                    let next = cuts.iter().find(|k| **k as f64 > t);
+                    let want = (!cuts.is_empty())
+                        .then(|| (last.map_or(f64::INFINITY, |k| t - *k as f64), next.map_or(f64::INFINITY, |b| *b as f64 - t)));
+                    assert_eq!(p.beat_around(Hear::Mix, every as u32, t), want, "case {n}, every {every}, frame {t}");
+                }
             }
         }
     }

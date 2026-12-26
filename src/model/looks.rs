@@ -109,6 +109,18 @@ impl Look {
             ],
         },
         Look {
+            key: "night_stock",
+            name: "Night stock",
+            group: FILM,
+            search: "cinema film analogue analog halation red glow bloom grain night lights",
+            effects: &[
+                ("colour", &[("contrast", &[0.2]), ("blacks", &[0.12]), ("temperature", &[-0.12])]),
+                ("halation", &[("amount", &[0.85]), ("radius", &[0.025])]),
+                ("bloom", &[("amount", &[0.15]), ("radius", &[0.12]), ("above", &[0.8]), ("haze", &[0.07])]),
+                ("grain", &[("amount", &[0.22])]),
+            ],
+        },
+        Look {
             key: "faded",
             name: "Faded",
             group: FILM,

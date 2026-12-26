@@ -14,24 +14,39 @@ jobs=12
 mkdir -p "$work" "$out"
 cd "$work"
 
+# A failed job may already be gone from jobs -p by the time the last one starts.
+pids=()
+start() { "$@" & pids+=("$!"); }
+wait_all() {
+    local pid failed=0
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    pids=()
+    return "$failed"
+}
+
 get() { # folder, address, tag
     [ -d "$1" ] || git -c advice.detachedHead=false clone -q --depth 1 -b "$3" --recurse-submodules --shallow-submodules "$2" "$1"
 }
-get zlib https://github.com/madler/zlib.git v1.4 &
-get x264 https://code.videolan.org/videolan/x264.git stable &
-get x265 https://bitbucket.org/multicoreware/x265_git.git 4.2 &
-get svt https://gitlab.com/AOMediaCodec/SVT-AV1.git v4.3.0 &
-get dav1d https://code.videolan.org/videolan/dav1d.git 1.5.5 &
-get vpx https://github.com/webmproject/libvpx.git v1.17.0 &
-get zimg https://github.com/sekrit-twc/zimg.git release-3.0.6 &
-get vpl https://github.com/intel/libvpl.git v2.18.0 &
-get amf https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git v1.5.2 &
+start get zlib https://github.com/madler/zlib.git v1.4
+start get x264 https://code.videolan.org/videolan/x264.git stable
+start get x265 https://bitbucket.org/multicoreware/x265_git.git 4.2
+start get svt https://gitlab.com/AOMediaCodec/SVT-AV1.git v4.3.0
+start get dav1d https://code.videolan.org/videolan/dav1d.git 1.5.5
+start get vpx https://github.com/webmproject/libvpx.git v1.17.0
+start get zimg https://github.com/sekrit-twc/zimg.git release-3.0.6
+start get vpl https://github.com/intel/libvpl.git v2.18.0
+start get amf https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git v1.5.2
 # newer headers would ask for newer NVIDIA drivers, these work from driver 522 (2022) on
-get nv https://github.com/FFmpeg/nv-codec-headers.git n12.0.16.1 &
-get ffmpeg https://github.com/FFmpeg/FFmpeg.git n9.1 &
-[ -d lame ] || { curl -sSfL https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz -o lame.tgz &&
-    echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  lame.tgz" | sha256sum -c --quiet && mkdir lame && tar xzf lame.tgz -C lame --strip-components 1; } &
-wait
+start get nv https://github.com/FFmpeg/nv-codec-headers.git n12.0.16.1
+start get ffmpeg https://github.com/FFmpeg/FFmpeg.git n9.1
+get_lame() {
+    [ -d lame ] && return
+    curl -sSfL https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz -o lame.tgz &&
+        echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  lame.tgz" | sha256sum -c --quiet &&
+        mkdir lame && tar xzf lame.tgz -C lame --strip-components 1
+}
+start get_lame
+wait_all
 
 export PKG_CONFIG_LIBDIR=$out/lib/pkgconfig PKG_CONFIG_PATH=
 export CC=$host-clang CXX=$host-clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip NM=llvm-nm
@@ -84,10 +99,8 @@ b_lame() { cd lame && ./configure --host=$host --prefix="$out" --enable-static -
 b_vpl() { cm vpl vpl/b -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF -DINSTALL_EXAMPLE_CODE=OFF -DUSE_MSVC_STATIC_RUNTIME=OFF && sed -i 's/-lstdc++/-lc++/g' "$out/lib/pkgconfig/vpl.pc"; }
 b_headers() { make -C nv PREFIX="$out" install && mkdir -p "$out/include/AMF" && cp -r amf/amf/public/include/* "$out/include/AMF/"; }
 step headers b_headers
-fail=0
-for l in zlib x264 x265 svt dav1d vpx zimg lame vpl; do (step $l b_$l) & done
-for job in $(jobs -p); do wait $job || fail=1; done
-[ $fail = 0 ] || exit 1
+for l in zlib x264 x265 svt dav1d vpx zimg lame vpl; do start step "$l" "b_$l"; done
+wait_all
 
 all() { local flag=$1; shift; for x in "$@"; do printf -- '--enable-%s=%s ' "$flag" "$x"; done; }
 b_ffmpeg() {
@@ -102,7 +115,7 @@ b_ffmpeg() {
         --disable-encoders --disable-muxers --disable-filters --disable-protocols --disable-indevs --disable-outdevs \
         $(all protocol file pipe) $(all indev lavfi) \
         $(all encoder h264_nvenc hevc_nvenc av1_nvenc h264_amf hevc_amf av1_amf h264_qsv hevc_qsv av1_qsv h264_mf hevc_mf libx264 libx265 libsvtav1 \
-            aac libmp3lame pcm_s16le pcm_s24le pcm_f32le flac gif png mjpeg rawvideo prores_ks wrapped_avframe ass srt mov_text) \
+            aac libmp3lame pcm_s16le pcm_s24le pcm_f32le flac gif png mjpeg rawvideo prores_ks dnxhd wrapped_avframe ass srt mov_text) \
         $(all muxer mp4 mov matroska webm gif mp3 wav flac rawvideo pcm_s16le pcm_f32le image2 image2pipe mjpeg null srt webvtt adts) \
         $(all filter aresample aformat atempo asetpts atrim anull anullsink anullsrc abuffer abuffersink aevalsrc sine volume loudnorm ebur128 highpass lowpass \
             afftdn arnndn silencedetect amix apad areverse channelmap pan asplit \

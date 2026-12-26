@@ -218,9 +218,11 @@ impl Clip {
     }
     /// frames taken off the front compared to `was`, 0 for a slip or when the source can not tell
     pub(super) fn cut_since(&self, was: &Clip, fps: Fps) -> i64 {
-        if let (Some(a), Some(b)) = (self.params.get(&Param::Time), was.params.get(&Param::Time)) {
+        if let (Some(a), Some(b)) =
+            (self.params.get(&Param::Time).and_then(|a| a.keys.first()), was.params.get(&Param::Time).and_then(|a| a.keys.first()))
+        {
             // the keys stay on their pictures
-            return a.keys.first().zip(b.keys.first()).map_or(0, |(a, b)| b.t - a.t);
+            return b.t - a.t;
         }
         if self.len == was.len || self.reverse || self.freeze || self.speed != was.speed || self.ramp != was.ramp {
             return 0;

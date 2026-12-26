@@ -9,8 +9,7 @@ use std::sync::Arc;
 pub const CHUNK: usize = 256;
 const STEP: i64 = CHUNK as i64;
 
-/// a level that counts as sounding, for ducking
-const HEARD: f32 = 0.008;
+mod duck;
 
 /// The way from a strip to the main mix or to a bus. Its sound waits here for others that take longer.
 struct Way {
@@ -36,10 +35,8 @@ struct Strip {
     ways: Vec<Way>,
     /// goes to 0 and back while the effects are exchanged
     fade: Glide,
-    /// dB taken off by ducking
-    duck: f32,
-    /// samples since the tracks it ducks under were heard
-    calm: i64,
+    speech: duck::Speech,
+    duck: duck::Envelope,
     /// samples since anything came out
     quiet: usize,
     peak: f32,
@@ -63,8 +60,8 @@ impl Default for Strip {
             placer: Placer::default(),
             ways: vec![],
             fade: Glide(1.0),
-            duck: f32::NAN,
-            calm: i64::MAX / 2,
+            speech: Default::default(),
+            duck: Default::default(),
             quiet: usize::MAX / 2,
             peak: 0.0,
             fresh: true,
@@ -321,6 +318,7 @@ impl Mixer {
                 any
             });
             s.clips = clips;
+            s.listen(p, t);
         }
         for i in 0..tracks {
             self.pass(p, i, shown, meters);
@@ -339,6 +337,7 @@ impl Mixer {
                 buf[..pairs].copy_from_slice(&input[..pairs]);
                 fed
             });
+            s.listen(p, t);
             self.pass(p, tracks + b, shown, meters);
         }
         ready
@@ -347,10 +346,9 @@ impl Mixer {
     /// Duck a strip, then hand its sound to where it goes.
     fn pass(&mut self, p: &Project, i: usize, at: i64, meters: Option<&Meters>) {
         let t = p.strip(i).unwrap();
-        let heard =
-            !t.duck.by.is_empty() && p.strips().zip(&self.strips).any(|(k, s)| k.id != 0 && s.peak > HEARD && t.duck.by.contains(&k.id));
+        let heard = duck::heard(p, &self.strips, &t.duck);
         let s = &mut self.strips[i];
-        let duck = s.ducked(&t.duck, heard);
+        let duck = s.duck.gain(&t.duck, heard);
         if s.peak > 0.0 {
             let some = if duck == (1.0, 1.0) { 0 } else { s.pairs };
             for b in &mut s.buf[..some] {
@@ -511,20 +509,5 @@ impl Strip {
                 self.ways.push(Way { to, gain: Glide(0.0), waits: VecDeque::new() });
             }
         }
-    }
-
-    /// gain at both ends of this chunk
-    fn ducked(&mut self, d: &Duck, heard: bool) -> (f32, f32) {
-        self.calm = if heard { 0 } else { self.calm + STEP };
-        // stay down between two words
-        let to = if !d.by.is_empty() && self.calm < SR / 4 { -d.how.amount } else { 0.0 };
-        let from = if self.duck.is_nan() { to } else { self.duck };
-        let time = if to > from { d.how.down } else { d.how.up };
-        // three times the constant is where the ear takes it as done
-        self.duck = to + (from - to) * (-(CHUNK as f32) * 3.0 / (time * SR as f32)).exp();
-        if (self.duck - to).abs() < 0.01 {
-            self.duck = to;
-        }
-        (from_db(-from), from_db(-self.duck))
     }
 }

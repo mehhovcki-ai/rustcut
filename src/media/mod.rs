@@ -1,4 +1,5 @@
 mod cache;
+pub mod card;
 #[cfg(test)]
 mod formats;
 mod frame;
@@ -8,7 +9,9 @@ mod inside;
 mod pool;
 mod probe;
 mod proxy;
+pub mod quality;
 mod reader;
+mod scenes;
 mod spec;
 mod steady;
 mod stream;
@@ -24,6 +27,7 @@ pub use inside::*;
 pub use pool::*;
 pub use probe::*;
 pub use proxy::*;
+pub use scenes::*;
 pub use spec::*;
 pub use steady::*;
 pub use stream::*;

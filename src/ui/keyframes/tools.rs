@@ -161,8 +161,17 @@ impl View {
                 self.act(ed, a);
             }
         }
-        ui.separator();
         let head = ed.head();
+        if self.clipboard.iter().any(ops::Copied::can_add)
+            && ui
+                .button("Paste and add to current values")
+                .on_hover_text("Add each number or point to its value on that frame. Other keys paste as usual.")
+                .clicked()
+        {
+            self.sel = ops::paste(ed.edit(), &self.clips, &self.clipboard, head, true);
+            self.focus = true;
+        }
+        ui.separator();
         if item(ui, some, "Move to the playhead") {
             self.sel = ops::align(ed.edit(), &self.sel, head);
         }

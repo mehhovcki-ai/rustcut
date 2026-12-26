@@ -361,21 +361,39 @@ fn duck(ed: &mut Editor, ui: &mut Ui, t: usize) {
     let p = ed.p.clone();
     let Some(tr) = p.strip(t) else { return };
     let mut d = tr.duck.clone();
-    ui.label("Lower this track while these sound:");
-    for (o, other) in p.strips().enumerate() {
-        if o == t || (o < p.tracks.len() && !audible(&p, other)) {
-            continue;
+    ui.horizontal(|ui| {
+        let mut on = !d.how.off;
+        ui.checkbox(&mut on, "On");
+        d.how.off = !on;
+        ui.checkbox(&mut d.how.speech, "Focus on speech")
+            .on_hover_text("Listen to speech frequencies and ignore brief clicks. Choose tracks with a separate voice recording.");
+        if ui.button("Reset").clicked() {
+            d.how = Ducking { speech: d.how.speech, ..Default::default() };
         }
-        let mut on = other.id != 0 && d.by.contains(&other.id);
-        if ui.checkbox(&mut on, &other.name).changed() {
-            let id = ed.edit().track_id(o);
-            d.by.retain(|k| *k != id);
-            if on {
-                d.by.push(id);
+    });
+    ui.label(if d.how.speech { "Choose the voice tracks" } else { "Lower this track while these sound" });
+    egui::ScrollArea::vertical().max_height(5.0 * theme::ROW).show(ui, |ui| {
+        let mut any = false;
+        for (o, other) in p.strips().enumerate() {
+            if o == t || (o < p.tracks.len() && !audible(&p, other)) {
+                continue;
+            }
+            any = true;
+            let mut on = other.id != 0 && d.by.contains(&other.id);
+            if ui.checkbox(&mut on, &other.name).changed() {
+                let id = ed.edit().track_id(o);
+                d.by.retain(|k| *k != id);
+                if on {
+                    d.by.push(id);
+                }
             }
         }
-    }
-    knobs(ed, ui, d.how.knobs(), None);
+        if !any {
+            ui.weak("Add another track with sound to get started.");
+        }
+    });
+    let speech = d.how.speech;
+    knobs(ed, ui, d.how.knobs().into_iter().filter(|k| speech || k.key != "threshold").collect(), None);
     if d != tr.duck {
         ed.edit().strip_mut(t).unwrap().duck = d;
     }

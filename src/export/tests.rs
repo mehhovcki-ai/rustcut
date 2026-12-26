@@ -39,6 +39,7 @@ fn settings(p: &Project) -> Settings {
         stereo: false,
         range: None,
         chapters: false,
+        captions: vec![],
     }
 }
 fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
@@ -247,6 +248,7 @@ fn trouble_is_named_and_cleaned_up() {
         bitrate: None,
         sound_bitrate: 256,
         chapters: false,
+        captions: vec![],
         stereo: false,
         range: None,
     };
@@ -309,6 +311,7 @@ fn estimates_and_explanations() {
         bitrate,
         sound_bitrate: 256,
         chapters: false,
+        captions: vec![],
         stereo: false,
         range: None,
     };
@@ -658,4 +661,39 @@ fn an_export_right_after_a_change_inside_of_a_compound_clip() {
     // the beeps of the full seconds come half a second earlier now, at half their level
     assert!((loud(0.52) - 0.25).abs() < 0.03 && loud(0.1) < 0.01 && loud(1.1) < 0.01, "{} {} {}", loud(0.52), loud(0.1), loud(1.1));
     crate::media::tests::clear(&d);
+}
+
+#[test]
+fn png_sequence_writes_only_the_marked_frames_in_order() {
+    let d = dir("png-sequence");
+    let parent = d.join("a take %03d");
+    std::fs::create_dir(&parent).unwrap();
+    let out = parent.join("50% ready, 日本語");
+    let mut p = Project { w: 64, h: 36, fps: Fps { num: 30000, den: 1001 }, ..Default::default() };
+    for (i, name) in ["White", "Black", "Green screen", "White", "Grey"].into_iter().enumerate() {
+        let solid = MATERIAL_PRESETS.iter().find(|m| m.name == name).unwrap().make();
+        let id = p.id();
+        p.tracks[0].clips.push(Clip::new(id, Kind::Material(solid), i as i64, 1));
+    }
+    let export = || go(&p, &out, |s| (s.format, s.range) = (Format::PngSequence, Some((1, 4))));
+    assert_eq!(export().unwrap(), out);
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 3);
+    for (i, rgb) in [[0, 0, 0], [0, 177, 64], [255, 255, 255]].into_iter().enumerate() {
+        let name = format!("frame-{:08}.png", i + 1);
+        let got = ffmpeg()
+            .current_dir(&out)
+            .args(["-i", &name, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .stdout(Stdio::piped())
+            .output()
+            .unwrap();
+        assert!(got.status.success());
+        assert_eq!(got.stdout.len(), 64 * 36 * 3);
+        assert!(got.stdout.chunks_exact(3).all(|p| p == rgb), "{name}");
+    }
+    let previous = out.join("frame-00000001.png");
+    std::fs::write(&previous, "mine").unwrap();
+    assert!(export().is_err()); // even a single-file replace flag must not erase a sequence
+    assert_eq!(std::fs::read(previous).unwrap(), b"mine");
+    assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 1);
+    clear(&d);
 }

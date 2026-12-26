@@ -119,25 +119,84 @@ impl Bank {
             for c in t.clips.iter().filter(|c| p.sounds(c)) {
                 let Some(m) = p.media_of(c).filter(|m| m.audio) else { continue };
                 let how = Heard::mixed(p, m, c);
-                self.start(p, m, how, &c.repairs);
                 let key = (m.path.clone(), how);
-                let mut slots = self.0.0.lock().unwrap();
-                loop {
-                    if stop.load(Ordering::Relaxed) {
-                        return Err("cancelled".into());
-                    }
-                    match slots.get(&key).and_then(|s| s.got.as_ref()) {
-                        Some(Ok(pcm)) => break all.push(pcm.clone()),
-                        Some(Err(e)) => return Err(format!("sound of {}: {e}", m.name)),
-                        None => slots = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap().0,
-                    }
-                }
+                all.push(self.wait_for(&key, &m.name, stop, || self.start(p, m, how, &c.repairs))?);
             }
         }
         Ok(all)
     }
 
+    fn wait_for(&self, key: &Key, name: &str, stop: &AtomicBool, mut start: impl FnMut() -> Option<Arc<Pcm>>) -> Result<Arc<Pcm>, String> {
+        let mut slots = self.0.0.lock().unwrap();
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return Err("cancelled".into());
+            }
+            match slots.get(key) {
+                Some(Slot { got: Some(got), .. }) => return got.clone().map_err(|e| format!("sound of {name}: {e}")),
+                Some(_) => slots = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap().0,
+                None => {
+                    // A newer mix of the same timeline can finish and evict this one before
+                    // the waiter wakes up. An absent slot has no decoder left to notify us.
+                    drop(slots);
+                    if let Some(pcm) = start() {
+                        return Ok(pcm);
+                    }
+                    slots = self.0.0.lock().unwrap();
+                }
+            }
+        }
+    }
+
     pub fn error(&self, m: &Media, how: Heard) -> Option<String> {
         self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.got.as_ref()?.as_ref().err().cloned()
     }
+}
+
+#[test]
+fn wait_for_a_compound_mix_restarts_an_evicted_slot_and_holds_the_result() {
+    let dir = crate::media::tests::dir("wait-evicted-compound");
+    let file = dir.join("mix.pcm");
+    std::fs::write(&file, [1, 0, 2, 0]).unwrap();
+    let bank = Bank::default();
+    let key = (file.clone(), Heard::plain());
+    let mut starts = 0;
+    let pcm = bank
+        .wait_for(&key, "nested", &AtomicBool::new(false), || {
+            starts += 1;
+            assert!(starts <= 2);
+            let got = Some(Ok(Arc::new(Pcm::load(&file, 2).unwrap())));
+            let mut slots = bank.0.0.lock().unwrap();
+            slots.insert(key.clone(), Slot { n: starts, got });
+            if starts == 1 {
+                // Complete and evict it before the waiter reacquires the lock.
+                slots.remove(&key);
+            }
+            None
+        })
+        .unwrap();
+    assert_eq!(starts, 2);
+    assert_eq!(pcm.samples().len(), 1);
+    assert_eq!(Arc::strong_count(&pcm), 2);
+    drop((pcm, bank));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn wait_for_a_compound_mix_returns_failure_and_cancellation_without_restarting() {
+    let bank = Bank::default();
+    let key = (PathBuf::from("compound"), Heard::plain());
+    let stop = AtomicBool::new(false);
+    let result = bank.wait_for(&key, "nested", &stop, || {
+        assert!(bank.0.0.lock().unwrap().insert(key.clone(), Slot { n: 1, got: Some(Err("decode failed".into())) }).is_none());
+        None
+    });
+    assert_eq!(result.err().as_deref(), Some("sound of nested: decode failed"));
+    bank.0.0.lock().unwrap().clear();
+    let result = bank.wait_for(&key, "nested", &stop, || {
+        assert!(!stop.swap(true, Ordering::Relaxed));
+        None
+    });
+    assert_eq!(result.err().as_deref(), Some("cancelled"));
+    assert!(bank.wait_for(&key, "nested", &stop, || panic!("already cancelled")).is_err());
 }

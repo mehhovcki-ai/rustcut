@@ -10,8 +10,8 @@ use crate::update::{self, Channel, Offer, Update};
 use eframe::egui;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 /// a file dialog, and what happens with its answer
@@ -42,9 +42,9 @@ pub struct Drop {
 }
 
 pub enum Msg {
-    Imported(Vec<Result<Media, String>>, Option<Drop>),
+    Imported(Weak<()>, Option<u64>, Vec<Result<Media, String>>, Option<Drop>),
     Replaced(Swap, Result<Media, String>),
-    AllImported,
+    AllImported(Weak<()>),
     /// a file that was lost is here
     Found(Id, Result<Media, String>),
     Thumbs(PathBuf, Option<Thumbs>),
@@ -97,6 +97,9 @@ pub struct Editor {
     /// it plays, but the mouse holds the playhead: silence, and nothing moves until the button is let go
     held: bool,
     pub looping: bool,
+    /// The clip and edge to audition. The user's marked export range stays untouched.
+    pub review: Option<(Id, bool)>,
+    pub report: crate::ui::review::Report,
     /// a few seconds of a clip are played to try something: where the playhead was, and where it stops
     listen: Option<(i64, i64)>,
     /// the playhead while standing still, ask `head()`
@@ -119,6 +122,7 @@ pub struct Editor {
     pub export: crate::ui::export::State,
     pub settings_view: crate::ui::settings::View,
     pub music: crate::ui::music::State,
+    pub scenes: Option<crate::ui::video_scenes::Review>,
     pub record: crate::ui::record::State,
     pub prompter: crate::ui::prompter::State,
     pub spectrum: crate::ui::spectrum::State,
@@ -176,9 +180,13 @@ pub struct Editor {
     pub overlay: Overlay,
     pub show_export: bool,
     pub show_settings: bool,
+    pub search: Option<crate::ui::search::Search>,
+    pub macros: crate::ui::macros::Macros,
     /// messages at the bottom, with the time they came up
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
+    /// There is exactly one owner. Probes from an earlier project see their weak reference expire.
+    imports: Arc<()>,
     /// held by the thread of an open file dialog
     asking: Arc<()>,
     /// thumbnails being made
@@ -226,6 +234,8 @@ impl Editor {
             rate: 0.0,
             held: false,
             looping: false,
+            review: None,
+            report: Default::default(),
             listen: None,
             at: 0,
             player: Player::new(bank.clone()),
@@ -242,6 +252,7 @@ impl Editor {
             export: Default::default(),
             settings_view: Default::default(),
             music: Default::default(),
+            scenes: None,
             record: Default::default(),
             prompter: Default::default(),
             spectrum: Default::default(),
@@ -277,8 +288,11 @@ impl Editor {
             overlay: Overlay::default(),
             show_export: false,
             show_settings: false,
+            search: None,
+            macros: Default::default(),
             toasts: vec![],
             importing: 0,
+            imports: Arc::default(),
             asking: Arc::default(),
             strips_open: 0,
             update: Update::default(),
@@ -367,7 +381,7 @@ impl Editor {
             p.follow_main(&base);
             let head = self.head();
             self.renderer.orphans(&base, Arc::make_mut(&mut self.p), head);
-            if self.settings.drop_empty_tracks {
+            if self.settings.drop_empty_tracks && self.p.open == base.open {
                 self.edit().drop_emptied(&base);
             }
             self.edit().settle_lines();
@@ -389,6 +403,9 @@ impl Editor {
     pub fn undo(&mut self) {
         if let Some(Step { p, words }) = self.undo.pop_back() {
             self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words });
+            if self.base.open != self.p.open {
+                self.changed_timeline();
+            }
             self.base = self.p.clone();
             self.after_swap();
         }
@@ -396,6 +413,9 @@ impl Editor {
     pub fn redo(&mut self) {
         if let Some(Step { p, words }) = self.redo.pop() {
             self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words });
+            if self.base.open != self.p.open {
+                self.changed_timeline();
+            }
             self.base = self.p.clone();
             self.after_swap();
         }
@@ -437,9 +457,13 @@ impl Editor {
     /// load another project, with a clean history
     pub fn replace_project(&mut self, p: Project, path: Option<PathBuf>) {
         self.play(0.0);
+        self.imports = Arc::default();
+        self.importing = 0;
+        crate::ui::inspector::attributes::detach_stack(&self.ctx);
         if let Some((from, ids)) = &mut self.clipboard {
             Arc::make_mut(from).cut_loose(ids);
         }
+        self.report = Default::default();
         self.p = Arc::new(p);
         self.base = self.p.clone();
         self.saved = self.p.clone();
@@ -447,6 +471,7 @@ impl Editor {
         self.forgotten = false;
         self.redo.clear();
         self.sel.clear();
+        self.scenes = None;
         (self.source, self.lit, self.pasting) = (None, None, None);
         self.viewer.expect = None;
         self.path = path;
@@ -536,6 +561,7 @@ impl Editor {
         }
         self.rate = rate;
         if rate == 0.0 {
+            self.review = None;
             self.player.pause();
         }
         self.seek(self.at);
@@ -549,11 +575,43 @@ impl Editor {
         self.player.play(p, self.at, 1);
     }
 
+    pub fn review_cut(&mut self) {
+        if self.review.is_some() {
+            return self.play(0.0);
+        }
+        if self.recording() {
+            return self.say("Stop recording before reviewing a cut");
+        }
+        let (head, end) = (self.head(), self.p.duration());
+        let edge = self
+            .p
+            .tracks
+            .iter()
+            .flat_map(|t| &t.clips)
+            .filter(|c| !c.off && (self.sel.is_empty() || self.sel.contains(&c.id)))
+            .flat_map(|c| [(c.start, c.id, false), (c.end(), c.id, true)])
+            .filter(|(at, _, _)| *at > 0 && *at < end)
+            .min_by_key(|(at, _, _)| (at - head).abs());
+        let Some((_, id, right)) = edge else { return self.say("Select a clip with a cut inside the timeline") };
+        self.review = Some((id, right));
+        self.seek(self.span().0);
+        self.play(1.0);
+    }
+
+    fn review_span(&self) -> Option<(i64, i64)> {
+        let (id, right) = self.review?;
+        let c = self.p.clip(id)?;
+        let at = if right { c.end() } else { c.start };
+        let radius = (self.p.fps.f64() * 2.0).round() as i64;
+        let span = ((at - radius).max(0), (at + radius).min(self.p.duration()));
+        (span.1 > span.0 && !c.off).then_some(span)
+    }
+
     /// first and last frame of what plays, a recording goes on after the last clip
     fn span(&self) -> (i64, i64) {
         match self.recording() {
             true => (0, i64::MAX),
-            false => self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration())),
+            false => self.review_span().or_else(|| self.p.range.filter(|_| self.looping)).unwrap_or((0, self.p.duration())),
         }
     }
 
@@ -574,8 +632,12 @@ impl Editor {
         }
         // a microphone and faders are not recorded at the same time
         let p = if self.recording() { self.heard() } else { self.recorded() };
+        if self.review.is_some() && self.review_span().is_none() {
+            self.play(0.0);
+            return;
+        }
         let (from, to) = self.span();
-        let round = Some((from, to)).filter(|_| self.looping && !self.recording() && to > from);
+        let round = Some((from, to)).filter(|_| (self.review.is_some() || self.looping) && !self.recording() && to > from);
         self.player.update(&p, round);
         self.renderer.round = round;
         let head = self.head();
@@ -674,22 +736,36 @@ impl Editor {
         });
     }
 
+    pub(super) fn import_session(&self) -> Weak<()> {
+        Arc::downgrade(&self.imports)
+    }
+
     /// Files come in one after the other in this order, a few are looked at together. Folders give what is in them.
     pub fn import(&mut self, paths: Vec<PathBuf>, at: Option<Drop>) {
-        let (projects, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "rustcut"));
+        let (projects, paths): (Vec<_>, Vec<_>) =
+            paths.into_iter().partition(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rustcut")));
         if let Some(p) = projects.first() {
             self.open(p);
+        }
+        let (captions, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| crate::ui::captions::supported(p));
+        for path in captions {
+            crate::ui::captions::import(self, path, at.map_or(0, |d| d.frame));
         }
         if paths.is_empty() {
             return;
         }
         self.importing += 1;
+        let session = self.import_session();
+        let timeline = self.p.media(self.p.open).map(|m| m.born);
         let known = self.p.media.clone();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
             let look = |p: &PathBuf| known.iter().find(|m| m.path == *p).cloned().map_or_else(|| probe(p), Ok);
             let mut all = vec![];
             for some in unfold(paths).chunks(4) {
+                if session.strong_count() == 0 {
+                    return;
+                }
                 let found: Vec<_> = std::thread::scope(|s| {
                     let jobs: Vec<_> = some.iter().map(|p| s.spawn(|| look(p))).collect();
                     jobs.into_iter().map(|j| j.join().unwrap_or(Err("rustcut hit a bug with this file".into()))).collect()
@@ -697,12 +773,12 @@ impl Editor {
                 all.extend(found);
                 // the library fills up bit by bit, on the timeline they arrive together
                 if at.is_none() {
-                    let _ = tx.send(Msg::Imported(std::mem::take(&mut all), None));
+                    let _ = tx.send(Msg::Imported(session.clone(), timeline, std::mem::take(&mut all), None));
                     ctx.request_repaint();
                 }
             }
-            let _ = tx.send(Msg::Imported(all, at));
-            let _ = tx.send(Msg::AllImported);
+            let _ = tx.send(Msg::Imported(session.clone(), timeline, all, at));
+            let _ = tx.send(Msg::AllImported(session));
             ctx.request_repaint();
         });
     }
@@ -800,7 +876,11 @@ impl Editor {
             Msg::Do(f) => f(self),
             Msg::Said(Ok(text)) => self.say(text),
             Msg::Said(Err(e)) => self.complain(e),
-            Msg::AllImported => self.importing = self.importing.saturating_sub(1),
+            Msg::AllImported(session) => {
+                if session.strong_count() > 0 {
+                    self.importing = self.importing.saturating_sub(1);
+                }
+            }
             Msg::Reel(from, frames) => {
                 // the mouse may have gone on to another clip
                 if self.reel.from == from {
@@ -814,7 +894,14 @@ impl Editor {
                 strip.iter_mut().for_each(|s| s.round = round);
                 self.strips.insert(path, strip);
             }
-            Msg::Imported(all, at) => {
+            Msg::Imported(session, timeline, all, at) => {
+                // This batch can already be in the queue when the user opens a different project.
+                if session.strong_count() == 0 {
+                    return;
+                }
+                // Undo can return to a different timeline while the files are being probed.
+                let same = self.p.media(self.p.open).map(|m| m.born) == timeline;
+                let at = at.filter(|_| same);
                 // sounds line up below while pictures do on their track
                 let mut next = at.map_or([0; 2], |d| [d.frame; 2]);
                 let mut sel = BTreeSet::new();
@@ -831,7 +918,7 @@ impl Editor {
                         self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
-                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.end() == 0 {
+                    if same && m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.end() == 0 {
                         // a new project takes the shape of its first video
                         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
                         p.fps = Fps::nearest(m.fps);
@@ -914,10 +1001,6 @@ impl Editor {
 
 /// the files in these folders and the folders in them, by name, everything else as it is
 fn unfold(paths: Vec<PathBuf>) -> Vec<PathBuf> {
-    const KNOWN: &str = " mp4 m4v mov mkv webm avi gif ts mts m2ts flv wmv asf 3gp 3g2 mpg mpeg vob mxf ogv dv \
-        mp3 m4a aac flac ogg oga opus wma aif aiff wav mka ac3 caf wv \
-        jpg jpeg png apng webp bmp tif tiff tga avif heic heif hif ";
-    let known = |p: &Path| p.extension().is_some_and(|e| KNOWN.contains(&format!(" {} ", e.to_string_lossy().to_lowercase())));
     fn walk(dir: &Path, deep: usize, out: &mut Vec<PathBuf>, known: &dyn Fn(&Path) -> bool) {
         let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
         all.sort();
@@ -932,9 +1015,37 @@ fn unfold(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     }
     let mut out = vec![];
     for p in paths {
-        if p.is_dir() { walk(&p, 0, &mut out, &known) } else { out.push(p) }
+        if p.is_dir() { walk(&p, 0, &mut out, &crate::media::card::media_file) } else { out.push(p) }
     }
     out
+}
+
+#[test]
+fn import_batches_stay_with_the_project_that_started_them() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(crate::render::Gpu::headless().unwrap()));
+    let old = ed.import_session();
+    ed.importing = 2;
+    ed.replace_project(Project::default(), None);
+    assert_eq!(ed.importing, 0);
+    let current = ed.import_session();
+    ed.importing = 1;
+    let file = |name: &str| Ok(Media { path: name.into(), audio: true, dur: 1.0, ..Default::default() });
+    for at in [None, Some(Drop { row: None, frame: 0 })] {
+        ed.receive(Msg::Imported(old.clone(), None, vec![file("old.wav")], at));
+        ed.receive(Msg::AllImported(old.clone()));
+    }
+    assert!(ed.p.media.is_empty() && ed.p.end() == 0);
+    assert_eq!(ed.importing, 1);
+    ed.receive(Msg::Imported(current.clone(), None, vec![file("new.wav")], None));
+    ed.receive(Msg::AllImported(current.clone()));
+    assert_eq!(ed.importing, 0);
+    assert_eq!(ed.p.media.len(), 1);
+    assert_eq!(ed.p.media[0].path, Path::new("new.wav"));
+    let other = ed.edit().new_line();
+    assert!(ed.edit().open_line(other));
+    ed.receive(Msg::Imported(current, None, vec![file("other.wav")], Some(Drop { row: None, frame: 0 })));
+    assert!(ed.p.media.iter().any(|m| m.path == Path::new("other.wav")));
+    assert_eq!(ed.p.end(), 0, "an older drop changed a different timeline");
 }
 
 #[test]
@@ -949,4 +1060,23 @@ fn folders_give_the_files_in_them() {
     let want: Vec<_> = ["1.jpg", "2.MP4", "b/3.wav", "b/ü 日本/4.mkv"].iter().map(|f| d.join(f)).collect();
     assert_eq!(got, [vec![lone], want].concat());
     crate::media::tests::clear(&d);
+}
+
+#[test]
+fn review_follows_trims_without_moving_the_export_range() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(crate::render::Gpu::headless().unwrap()));
+    let mut p = Project { range: Some((3, 26)), magnetic: false, ..Default::default() };
+    p.tracks[0].clips = vec![Clip::new(1, Kind::Text(Default::default()), 0, 100), Clip::new(2, Kind::Text(Default::default()), 100, 120)];
+    ed.replace_project(p, None);
+    ed.looping = true;
+    ed.sel.insert(1);
+    ed.seek(105);
+    ed.review_cut();
+    assert_eq!(ed.span(), (40, 160));
+    ed.edit().trim_end(1, 85, false);
+    assert_eq!(ed.span(), (25, 145));
+    ed.review_cut();
+    assert_eq!(ed.span(), (3, 26));
+    assert_eq!(ed.p.range, Some((3, 26)));
+    assert!(ed.looping && ed.rate == 0.0);
 }

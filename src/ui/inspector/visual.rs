@@ -1,122 +1,74 @@
-use super::Sel;
-use super::row::{self, GAP, Num, Row, group, line, take};
+use super::row::{self, GAP, Row, group, line};
+use super::{Sel, drive};
 use crate::model::*;
-use crate::ui::widgets::{choice, dropdown, icons, toggle};
+use crate::ui::widgets::{choice, dropdown};
 use crate::ui::{Editor, theme};
-use eframe::egui::{Rect, Ui, UiBuilder, vec2};
+use eframe::egui::{Ui, UiBuilder};
 
 pub fn fits(_: &Track, c: &Clip, _: Option<&Media>) -> bool {
     matches!(c.kind, Kind::Visual(_))
 }
 
-fn look<T: PartialEq>(sel: &Sel, get: impl Fn(&Visual) -> T) -> (T, bool) {
-    sel.same(|c| match &c.kind {
-        Kind::Visual(v) => get(v),
-        _ => unreachable!("only visualisers are in here"),
-    })
-}
-
-fn change(ed: &mut Editor, sel: &Sel, f: impl Fn(&mut Visual)) {
-    sel.change(ed, |c| {
-        if let Kind::Visual(v) = &mut c.kind {
-            f(v);
-            v.tidy();
-        }
-    });
-}
-
 /// what moves with the sound: which sound, and how it looks
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
-    let new = Visual::default();
     group(ui, "Shape", false);
-    let (shown, mixed) = look(&sel, |v| v.shown);
+    let (shown, mixed) = row::now(ed, &sel, Param::VisualShape);
+    let shown = Shown::ALL[shown.round() as usize];
     let area = line(ui, theme::BAR);
-    let all = [("Bars", Shown::Bars), ("Line", Shown::Line), ("Wave", Shown::Wave), ("Circle", Shown::Circle), ("Dots", Shown::Dots)];
-    if let Some(i) = choice(ui, area.with_max_x(area.right().min(area.left() + 400.0)), &all.map(|(n, s)| (n, "", !mixed && s == shown))) {
-        change(ed, &sel, |v| {
-            // a wave needs many points, bars that thin would be a carpet
-            if (all[i].1 == Shown::Wave) != (v.shown == Shown::Wave) {
-                v.count = if all[i].1 == Shown::Wave { 220 } else { 48 };
+    let width = if area.width() < 300.0 { 18.0 } else { 60.0 };
+    let buttons = area.with_max_x((area.right() - width - GAP).min(area.left() + 400.0));
+    let keys = area.with_min_x(buttons.right() + GAP).with_max_x(buttons.right() + GAP + width);
+    let labels = Shown::ALL.map(|s| (Shown::NAMES[s as usize], "", !mixed && s == shown));
+    if let Some(i) = choice(ui, buttons, &labels) {
+        row::each(ed, &sel, Param::VisualShape.into(), |c, s, t| {
+            // A wave needs many points. Leave the count alone when a shape or count is animated.
+            let fixed = |p| c.anim_at(p).is_none_or(|a| a.keys.is_empty()) && c.drive(p).is_none();
+            let wave = Shown::ALL[i] == Shown::Wave;
+            if fixed(s) && fixed(Param::VisualCount.into()) && wave != (c.get(s, t as f64) == Shown::Wave as u8 as f32) {
+                c.anim(Param::VisualCount).v = if wave { 220.0 } else { 48.0 };
             }
-            v.shown = all[i].1;
+            c.anim(Param::VisualShape).set(t, i as f32);
         });
     }
-    if shown != Shown::Wave {
-        let mut rest = line(ui, theme::BAR);
-        let w = ((rest.width() - GAP) / 2.0).min(140.0);
-        let (sides, both) = (look(&sel, |v| v.sides).0, look(&sel, |v| v.both).0);
-        let hint = "The deep tones in the middle, the same to both sides";
-        if toggle(ui, take(&mut rest, w), icons::FLIP_HORIZONTAL, "Mirrored", sides).on_hover_text(hint).clicked() {
-            change(ed, &sel, |v| v.sides = !sides);
-        }
-        if shown != Shown::Dots
-            && toggle(ui, take(&mut rest, w), icons::FLIP_VERTICAL, "Both ways", both)
-                .on_hover_text("Up and down from the middle")
-                .clicked()
-        {
-            change(ed, &sel, |v| v.both = !both);
+    drive::right_click(ed, ui, &sel, buttons, Param::VisualShape.into());
+    row::keys(ed, ui, keys, area, &sel, &[Param::VisualShape]);
+    if shown != Shown::Wave || mixed {
+        row::show(ed, ui, &sel, "Mirrored", Param::VisualSides);
+        if shown != Shown::Dots || mixed {
+            row::show(ed, ui, &sel, "Both ways", Param::VisualBoth);
         }
     }
 
     group(ui, "Moves with", false);
     source(ed, ui, &sel);
-    let n = |max: f64, step: f64, unit| Num { min: 0.0, max, slide: (0.0, max), log: false, step, decimals: 2, unit };
-    let num = |get: fn(&Visual) -> f32, k: f64| {
-        let (v, m) = look(&sel, get);
-        ((v as f64 * k * 100.0).round() / 100.0, m)
-    };
-    if let Some(v) = row::plain(ui, "Strength", num(|v| v.strength, 100.0), &Num { decimals: 0, ..n(300.0, 1.0, "%") }, 100.0) {
-        change(ed, &sel, |x| x.strength = v as f32 / 100.0);
-    }
-    if shown != Shown::Wave {
-        if let Some(v) = row::plain(ui, "Falls in", num(|v| v.smooth, 1.0), &n(2.0, 0.01, " s"), new.smooth as f64) {
-            change(ed, &sel, |x| x.smooth = v as f32);
-        }
-        let tones = Num { min: 30.0, max: 16000.0, slide: (30.0, 16000.0), log: true, step: 5.0, decimals: 0, unit: " Hz" };
-        if let Some(v) = row::plain(ui, "From", num(|v| v.from, 1.0), &tones, new.from as f64) {
-            change(ed, &sel, |x| x.from = (v as f32).min(x.to));
-        }
-        if let Some(v) = row::plain(ui, "To", num(|v| v.to, 1.0), &tones, new.to as f64) {
-            change(ed, &sel, |x| x.to = (v as f32).max(x.from));
-        }
+    row::show(ed, ui, &sel, "Strength", Param::VisualStrength);
+    if shown != Shown::Wave || mixed {
+        row::show(ed, ui, &sel, "Falls in", Param::VisualSmooth);
+        row::show(ed, ui, &sel, "From", Param::VisualFrom);
+        row::show(ed, ui, &sel, "To", Param::VisualTo);
     }
 
-    let looks = |v: &Visual| (v.color, v.color2, v.high, v.thick);
-    if group(ui, "Look", look(&sel, looks) != (looks(&new), false)) {
-        change(ed, &sel, |v| (v.color, v.color2, v.high, v.thick) = ([255; 4], [255; 4], 0.4, 0.6));
+    let look = [Param::VisualR, Param::VisualTopR, Param::VisualCount, Param::VisualThick, Param::VisualHigh];
+    if group(ui, "Look", row::changed(&sel, &look)) {
+        row::reset(ed, &sel, &look);
     }
-    let mut row = Row::new(ui, "Colours");
-    let swatch = |x: f32, r: Rect| Rect::from_min_size(r.min + vec2(x, 0.0), vec2(40.0, theme::ROW));
-    let area = row.control;
-    if let Some(c) = row.color(swatch(0.0, area), look(&sel, |v| v.color).0) {
-        change(ed, &sel, |v| v.color = c);
-    }
-    if let Some(c) = row.color(swatch(44.0, area), look(&sel, |v| v.color2).0) {
-        change(ed, &sel, |v| v.color2 = c);
-    }
-    let count = Num { min: 4.0, max: Visual::MOST as f64, slide: (4.0, Visual::MOST as f64), log: true, step: 0.3, decimals: 0, unit: "" };
-    let name = match shown {
+    let count = match shown {
         Shown::Bars | Shown::Circle => "Bars",
         Shown::Dots => "Columns",
         _ => "Points",
     };
-    if let Some(v) = row::plain(ui, name, num(|v| v.count as f32, 1.0), &count, if shown == Shown::Wave { 220.0 } else { 48.0 }) {
-        change(ed, &sel, |x| x.count = v.round() as u32);
-    }
-    if let Some(v) = row::plain(ui, "Thickness", num(|v| v.thick, 100.0), &Num { min: 2.0, decimals: 0, ..n(100.0, 0.5, "%") }, 60.0) {
-        change(ed, &sel, |x| x.thick = v as f32 / 100.0);
-    }
-    if let Some(v) =
-        row::plain(ui, "Height", num(|v| v.high, 100.0), &Num { min: 2.0, decimals: 0, max: 200.0, ..n(100.0, 0.5, "%") }, 40.0)
-    {
-        change(ed, &sel, |x| x.high = v as f32 / 100.0);
+    for p in look {
+        row::show(ed, ui, &sel, if p == Param::VisualCount { count } else { p.info().name }, p);
     }
 }
 
 /// the whole mix or one track, also a muted one
 fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
-    let (hear, mixed) = look(sel, |v| v.hear);
+    let (hear, mixed) = sel.same(|c| match &c.kind {
+        Kind::Visual(v) => v.hear,
+        _ => unreachable!("only visualisers are in here"),
+    });
     let p = ed.p.clone();
     let sounding = |t: &&Track| t.clips.iter().any(|c| p.media_of(c).is_some_and(|m| m.audio));
     let name = match hear {
@@ -146,6 +98,68 @@ fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     });
     if let Some(p) = pick {
         let hear = p.map_or(Hear::Mix, |i| Hear::Track(ed.edit().track_id(i)));
-        change(ed, sel, |v| v.hear = hear);
+        sel.change(ed, |c| {
+            if let Kind::Visual(v) = &mut c.kind {
+                v.hear = hear;
+            }
+        });
     }
+}
+
+#[test]
+fn visualiser_inspector_records_a_shape_change_and_undoes_it() {
+    use crate::render::{Gpu, Renderer};
+    use eframe::egui::{Context, Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape, vec2};
+
+    let ctx = Context::default();
+    theme::apply(&ctx);
+    let mut ed = Editor::new(ctx.clone(), Renderer::new(Gpu::headless().unwrap()));
+    let mut p = Project::default();
+    p.tracks[0].clips.push(Clip::new(1, Kind::Visual(Visual::default()), 0, 100));
+    ed.replace_project(p, None);
+    ed.sel.insert(1);
+    let frame = |ed: &mut Editor, events| {
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(380.0, 820.0)));
+        let mut out = ctx.run_ui(RawInput { screen_rect, events, ..Default::default() }, |ui| super::show(ed, ui));
+        out.textures_delta.clear();
+        out
+    };
+    let label = |out: &FullOutput, name: &str| {
+        out.shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == name => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {name}"))
+    };
+    let click = |ed: &mut Editor, pos| {
+        frame(ed, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(ed, vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
+        }
+        ed.settle();
+    };
+    // Hover the row first, as the diamond is only there when the pointer is over it.
+    let out = frame(&mut ed, vec![]);
+    let dots = label(&out, "Dots");
+    let w = dots.x - label(&out, "Circle").x;
+    click(&mut ed, dots + vec2(w / 2.0 + GAP + 22.5, 0.0));
+    let value = |ed: &Editor, t| ed.p.clip(1).unwrap().get(Param::VisualShape, t);
+    assert_eq!(ed.p.clip(1).unwrap().anim_at(Param::VisualShape).unwrap().keys.len(), 1);
+    ed.seek(20);
+    click(&mut ed, label(&out, "Circle"));
+    assert_eq!(value(&ed, 19.0), Shown::Bars as u8 as f32);
+    assert_eq!(value(&ed, 20.0), Shown::Circle as u8 as f32);
+    ed.undo();
+    assert_eq!(value(&ed, 20.0), Shown::Bars as u8 as f32);
+    ed.redo();
+    assert_eq!(value(&ed, 20.0), Shown::Circle as u8 as f32);
+
+    click(&mut ed, label(&out, "Animation"));
+    let out = frame(&mut ed, vec![]);
+    click(&mut ed, label(&out, "Loop"));
+    let out = frame(&mut ed, vec![]);
+    click(&mut ed, label(&out, "Beat"));
+    assert!(ed.p.clip(1).unwrap().anim_loop.iter().any(|m| m.kind == MotionKind::Beat && m.beat == 1));
 }

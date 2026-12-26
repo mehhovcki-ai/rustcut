@@ -82,6 +82,36 @@ fn rotated(p: vec2f, a: f32) -> vec2f {
 fn luma(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
+
+// HSL in turns. A grey has no hue, so callers should not use it to pick a hue.
+fn to_hsl(c: vec3f) -> vec3f {
+    let top = max(max(c.r, c.g), c.b);
+    let bottom = min(min(c.r, c.g), c.b);
+    let l = (top + bottom) * 0.5;
+    let d = top - bottom;
+    if d < 1e-5 {
+        return vec3f(0.0, 0.0, l);
+    }
+    var h = (c.g - c.b) / d;
+    if top != c.r {
+        h = select(4.0 + (c.r - c.g) / d, 2.0 + (c.b - c.r) / d, top == c.g);
+    }
+    return vec3f(fract(h / 6.0), d / max(1.0 - abs(2.0 * l - 1.0), 1e-5), l);
+}
+fn from_hsl(h: f32, s: f32, l: f32) -> vec3f {
+    let wave = abs(fract(vec3f(h) + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    let rgb = clamp(wave - 1.0, vec3f(0.0), vec3f(1.0));
+    let chroma = (1.0 - abs(2.0 * l - 1.0)) * s;
+    return (rgb - 0.5) * chroma + l;
+}
+
+// Red to the right, green top left, blue bottom left. Moving the wheel changes
+// colour and its slider changes brightness. Also clamp points entered by hand.
+fn wheel_tint(xy: vec2f) -> vec3f {
+    let p = xy / max(length(xy), 1.0);
+    let rgb = vec3f(p.x, -0.5 * p.x - 0.8660254 * p.y, -0.5 * p.x + 0.8660254 * p.y);
+    return rgb - luma(rgb);
+}
 // the colour without its alpha
 fn pure(c: vec4f) -> vec3f {
     return c.rgb / max(c.a, 1e-5);

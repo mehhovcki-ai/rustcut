@@ -217,6 +217,16 @@ impl Project {
                     todo.extend(self.media(m).and_then(|m| m.line.as_ref()).map(|l| &l.0.tracks));
                 }
             }
+            // A luma wipe can use an image or movie that is never placed on a track.
+            let video = tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide);
+            for tr in video.flat_map(|t| &t.clips).filter(|c| !c.off).filter_map(|c| c.trans.as_ref()) {
+                if let Some(id) = tr.picture
+                    && tr.kind().picture
+                    && self.media(id).is_some_and(|m| m.video && !m.is_line())
+                {
+                    seen.insert(id);
+                }
+            }
         }
         self.media.iter().filter(|m| !m.is_line() && seen.contains(&m.id)).collect()
     }
@@ -847,10 +857,16 @@ impl Project {
         any
     }
 
-    /// how many clips of all timelines show this
+    /// Clips that use this across all timelines, counting each clip only once.
     pub fn uses(&self, media: Id) -> usize {
-        let takes = |c: &Clip| c.takes.iter().any(|t| t.media == media);
-        self.all_tracks().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media) || takes(c)).count()
+        self.all_tracks()
+            .flat_map(|t| &t.clips)
+            .filter(|c| {
+                c.media() == Some(media)
+                    || c.takes.iter().any(|t| t.media == media)
+                    || c.trans.as_ref().is_some_and(|tr| tr.picture == Some(media))
+            })
+            .count()
     }
 
     /// Take a file or a timeline out of the project with all clips that show it, also from locked tracks: a clip without its
@@ -862,6 +878,14 @@ impl Project {
         self.in_all_lines(|p| {
             let before = p.clone();
             p.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.kind != Kind::Media(media)));
+            for c in p.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+                c.takes.retain(|t| t.media != media);
+                if let Some(tr) = &mut c.trans
+                    && tr.picture == Some(media)
+                {
+                    tr.picture = None;
+                }
+            }
             p.pack_main();
             p.follow_main(&before);
         });

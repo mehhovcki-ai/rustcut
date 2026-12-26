@@ -54,14 +54,18 @@ pub enum Page {
     Assemble,
     Animate,
     Sound,
+    Colour,
+    Captions,
 }
 
 impl Page {
-    pub const ALL: [(Page, &'static str, &'static str); 4] = [
+    pub const ALL: [(Page, &'static str, &'static str); 6] = [
         (Page::Cut, "Cut", "Library, player, details and timeline"),
         (Page::Assemble, "Assemble", "Source next to the player, to pick the good parts of long footage"),
         (Page::Animate, "Animate", "Keyframes and curves of the selected clip under the timeline"),
         (Page::Sound, "Sound", "Mixer with faders and meters beside the player"),
+        (Page::Colour, "Colour", "Looks, large player and grading controls beside a short timeline"),
+        (Page::Captions, "Captions", "The caption list, the player and text styles over a short timeline"),
     ];
 
     /// `cut` is how the first page looks now. Pages that only add a panel start from it, so nothing jumps
@@ -75,7 +79,7 @@ impl Page {
         match self {
             Page::Animate => return with(Panel::Keyframes, Panel::Timeline, Some(0.55)),
             Page::Sound => return with(Panel::Mixer, Panel::Details, None),
-            Page::Cut | Page::Assemble => {}
+            Page::Cut | Page::Assemble | Page::Colour | Page::Captions => {}
         }
         let mut t = Tiles::default();
         let row = |t: &mut Tiles<Panel>, dir: LinearDir, parts: &[(TileId, f32)]| {
@@ -93,8 +97,13 @@ impl Page {
             let low = row(&mut t, h, &[(side, 0.25), (timeline, 0.75)]);
             row(&mut t, v, &[(top, 0.52), (low, 0.48)])
         } else {
-            let top = row(&mut t, h, &[(library, 0.24), (player, 0.53), (details, 0.23)]);
-            row(&mut t, v, &[(top, 0.6), (timeline, 0.4)])
+            let (left, centre, right, height) = match self {
+                Page::Colour => (0.18, 0.49, 0.33, 0.74),
+                Page::Captions => (0.34, 0.41, 0.25, 0.70),
+                _ => (0.24, 0.53, 0.23, 0.60),
+            };
+            let top = row(&mut t, h, &[(library, left), (player, centre), (details, right)]);
+            row(&mut t, v, &[(top, height), (timeline, 1.0 - height)])
         };
         Tree::new(egui::Id::unique("workspace"), root, t)
     }
@@ -150,11 +159,17 @@ pub struct Workspace {
     /// headers on every panel, to drag them around
     #[serde(skip)]
     pub arranging: bool,
+    #[serde(skip)]
+    previous: Option<Page>,
+    #[serde(skip)]
+    restore: Option<(usize, bool, &'static str)>,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
-        Workspace { tabs: Page::ALL.map(|p| p.0.tab()).into(), at: 0, arranging: false }
+        // The extra layouts are available from + or View without crowding small laptop screens.
+        let tabs = [Page::Cut, Page::Assemble, Page::Animate, Page::Sound].map(Page::tab).into();
+        Workspace { tabs, at: 0, arranging: false, previous: None, restore: None }
     }
 }
 
@@ -223,10 +238,44 @@ impl Workspace {
         self.save();
     }
 
+    fn activate(&mut self, page: Page) {
+        self.at = self.tabs.iter().position(|tab| tab.base == Some(page)).unwrap_or_else(|| {
+            self.tabs.push(page.tab());
+            self.tabs.len() - 1
+        });
+    }
+
+    fn enter_page(&mut self, ctx: &egui::Context) {
+        let page = self.tabs[self.at].base;
+        if page == self.previous {
+            return;
+        }
+        self.previous = page;
+        let library = egui::Id::unique("library tab");
+        let text = egui::Id::unique("text library");
+        let details = egui::Id::unique("inspector tab");
+        ctx.data_mut(|d| {
+            let previous = self.restore.take().unwrap_or_else(|| {
+                (d.get_temp(library).unwrap_or_default(), d.get_temp(text).unwrap_or_default(), d.get_temp(details).unwrap_or(""))
+            });
+            let target = match page {
+                Some(Page::Captions) => Some((library::tab_index("Text"), true, "Text")),
+                Some(Page::Colour) => Some((library::tab_index("Looks"), false, inspector::effects::TAB)),
+                _ => None,
+            };
+            self.restore = target.map(|_| previous);
+            let (l, c, t) = target.unwrap_or(previous);
+            d.insert_temp(library, l);
+            d.insert_temp(text, c);
+            d.insert_temp(details, t);
+        });
+    }
+
     pub fn show(&mut self, ed: &mut Editor, screen: &mut Screen, ui: &mut Ui) {
         if std::mem::take(&mut ed.show_keys) {
             self.show_keys();
         }
+        self.enter_page(ui.ctx());
         let mut panes = Panes { ed, screen, arranging: self.arranging };
         self.tree().ui(&mut panes, ui);
         if ui.data_mut(|d| d.remove_temp::<bool>(move_mixer())).is_some() {
@@ -386,6 +435,15 @@ impl Workspace {
 
     /// the View menu: panels on and off, moving them, back to the original layout
     pub fn menu(&mut self, ui: &mut Ui) {
+        ui.menu_button("Workspaces", |ui| {
+            for (page, name, hint) in Page::ALL {
+                if ui.selectable_label(self.tabs[self.at].base == Some(page), name).on_hover_text(hint).clicked() {
+                    self.activate(page);
+                    self.save();
+                    ui.close();
+                }
+            }
+        });
         for (panel, name) in Panel::ALL {
             let tree = self.tree();
             let id = tree.tiles.find_pane(&panel);
@@ -413,7 +471,7 @@ impl Workspace {
             ui.close();
         }
         if ui.button("Reset all pages").on_hover_text("Brings back the four pages rustcut comes with, your own ones go").clicked() {
-            *self = Workspace::default();
+            *self = Workspace { previous: self.previous, restore: self.restore.take(), ..Workspace::default() };
             self.save();
             ui.close();
         }
@@ -524,4 +582,31 @@ fn pages() {
     // the last page stays
     (0..9).for_each(|_| w.change(0, Change::Remove));
     assert!(w.tabs.len() == 1 && !w.tree().is_empty());
+}
+
+#[test]
+fn colour_and_captions_remember_layouts_and_restore_cut_tabs() {
+    let mut w = Workspace::default();
+    let ctx = egui::Context::default();
+    let tab = egui::Id::unique("library tab");
+    let inspector = egui::Id::unique("inspector tab");
+    ctx.data_mut(|d| d.insert_temp(tab, library::tab_index("Elements")));
+    w.enter_page(&ctx);
+    for (page, lib, details) in [(Page::Captions, "Text", "Text"), (Page::Colour, "Looks", "Effects"), (Page::Cut, "Elements", "")] {
+        w.activate(page);
+        w.enter_page(&ctx);
+        assert_eq!(ctx.data(|d| d.get_temp::<usize>(tab)), Some(library::tab_index(lib)));
+        assert_eq!(ctx.data(|d| d.get_temp::<&'static str>(inspector)), Some(details));
+        let tree = w.tree();
+        assert!(tree.tiles.find_pane(&Panel::Player).is_some());
+        if page == Page::Colour {
+            let id = tree.tiles.find_pane(&Panel::Timeline).unwrap();
+            tree.tiles.set_visible(id, false);
+        }
+    }
+    let mut w: Workspace = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
+    w.activate(Page::Colour);
+    assert_eq!(w.tabs.len(), 6);
+    let id = w.tree().tiles.find_pane(&Panel::Timeline).unwrap();
+    assert!(!w.tree().tiles.is_visible(id));
 }

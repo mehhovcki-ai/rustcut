@@ -1,5 +1,5 @@
 //! Commands that listen to the music: beats, lining recordings up by their sound, fitting a song to a length.
-use crate::audio::{Bank, Match, Onsets, Pcm, find_beats, remix, sync, tapped};
+use crate::audio::{Bank, Match, Onsets, Pcm, find_beats, remix, sync_cameras, tapped};
 use crate::model::*;
 use crate::ui::editor::Msg;
 use crate::ui::widgets::{clock, math, tip, window};
@@ -261,23 +261,29 @@ impl Editor {
         // the first picture stays where it is, the others come to it
         let place = |c: &&Clip| p.find(c.id).map(|(t, _)| (p.tracks[t].kind != TrackKind::Video, t, c.start));
         clips.sort_by_key(place);
+        let zero = clips[0].moment(-(clips[0].start as f64), p.fps);
         let of = |c: &Clip| (c.id, p.media_of(c).unwrap().clone(), c.sound);
         let (base, others) = (of(clips[0]), clips[1..].iter().map(|c| of(c)).collect::<Vec<_>>());
         let (bank, before) = (self.bank.clone(), p.clone());
         self.say("Comparing the sounds");
         self.spawn(move || {
             let a = whole(&bank, &before, &base.1, base.2);
-            let found = others.into_iter().map(|(id, m, sound)| {
-                let b = whole(&bank, &before, &m, sound);
-                let r = a.as_ref().zip(b).and_then(|(a, b)| sync(a.samples(), b.samples()));
-                (id, m.name, r)
+            let sounds: Vec<_> = others.iter().map(|(_, m, sound)| whole(&bank, &before, m, *sound)).collect();
+            let samples: Vec<_> = sounds.iter().map(|s| s.as_deref().map(Pcm::samples).unwrap_or_default()).collect();
+            let results = sync_cameras(a.as_deref().map(Pcm::samples).unwrap_or_default(), &samples);
+            let found = others.into_iter().zip(results).map(|((id, media, _), result)| {
+                // An earlier camera may have stopped before the timeline even starts.
+                let last = before.clip(id).unwrap().part(before.fps).1;
+                (id, media.name, result.filter(|m| m.at(last) > zero))
             });
             let found = found.collect();
             let l = Lined { after: before.clone(), before, base: base.0, name: base.1.name, found };
             Msg::Do(Box::new(move |ed| {
                 ed.music.lining = false;
-                // someone went on working, so start from what is there now
-                ed.music.lined = Some(Lined { before: ed.p.clone(), after: ed.p.clone(), ..l });
+                if ed.p != l.before {
+                    return ed.say("The project changed while comparing the sounds. Select the recordings and try again");
+                }
+                ed.music.lined = Some(l);
                 ed.put_together();
             }))
         });
@@ -405,7 +411,7 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
     let l = ed.music.lined.as_ref().unwrap();
     let s = &mut ed.settings.tools;
     window(ctx, "Lined up by sound", "lined up", &mut open, 380.0, None, |ui| {
-        ui.weak(format!("{} stays, the others were moved to it", l.name));
+        ui.weak(format!("Using {} as the reference", l.name));
         ui.add_space(6.0);
         let any = l.found.iter().any(|f| f.2.is_some_and(|m| m.sure >= SURE));
         for (_, name, m) in &l.found {
@@ -419,9 +425,12 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
                         format!(". Its clock is off by {:.0} ms per hour", m.drift.abs() * 3.6)
                     };
                     ui.weak(format!("Began {:.3} s {way}, {:.0}% sure{drift}", m.offset.abs(), m.sure * 100.0));
+                    if let Some(i) = m.via {
+                        ui.weak(format!("Matched through {}", l.found[i].1));
+                    }
                 }
                 _ => {
-                    ui.label(RichText::new("Not moved, its sound could not be found in the other one for certain").color(theme::KEY));
+                    ui.label(RichText::new("Left in place. No clear match on this timeline").color(theme::KEY));
                 }
             }
             ui.add_space(4.0);

@@ -3,7 +3,7 @@ use super::row::{self, GAP, Row, changed, color, group, line, reset, take};
 use crate::model::*;
 use crate::ui::library::{pictures, styles, text_texture};
 use crate::ui::widgets::{icon_at, icons, ring, toggle};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, saved, theme, widgets};
 use eframe::egui::text::CCursorRange;
 use eframe::egui::{self, Color32, Popup, PopupCloseBehavior, Rect, Sense, TextEdit, Ui, pos2, vec2};
 use std::sync::Arc;
@@ -52,20 +52,66 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
 }
 
+impl saved::Saved for TextStyle {
+    const FOLDER: &'static str = "text";
+    const WHAT: &'static str = "a saved text style";
+
+    fn check(&mut self) -> Result<(), String> {
+        self.text.clear();
+        self.size = self.size.clamp(4.0, 2000.0);
+        self.set(Param::LineSpacing, self.line_spacing);
+        self.outline = self.outline.clamp(0.0, 40.0);
+        self.shadow = self.shadow.clamp(0.0, 100.0);
+        self.align = self.align.clamp(-1, 1);
+        Ok(())
+    }
+}
+
+fn apply(c: &mut Clip, look: &TextStyle) {
+    if let Kind::Text(s) = &mut c.kind {
+        c.params.retain(|p, _| !Param::TEXT.contains(p));
+        *s = TextStyle { text: std::mem::take(&mut s.text), ..look.clone() };
+    }
+}
+
+fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let first = sel.clips().next().unwrap();
+    let mut look = first.style(row::inside(first, ed.head()) as f64).unwrap().into_owned();
+    // Saving a look must never put the words themselves into a shared file.
+    look.text.clear();
+    saved::field(ui, Some(&look));
+    for item in saved::all::<TextStyle>(ui.ctx()).iter() {
+        let rect = line(ui, theme::BAR);
+        let dots = rect.with_min_x(rect.right() - 26.0);
+        let r = ui
+            .put(rect.with_max_x(dots.left() - GAP), egui::Button::new(&item.name).truncate())
+            .on_hover_text("Use this style on all selected texts, replacing size, spacing and colour keys");
+        if r.clicked() {
+            sel.change(ed, |c| apply(c, &item.what));
+        } else if r.hovered() {
+            ed.try_on(&sel.ids, |c| apply(c, &item.what));
+        }
+        saved::menu(ui, dots, &r, item);
+    }
+}
+
 /// what is written, and with which letters
 fn letters(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     ui.add_space(8.0);
     words(ed, ui, sel);
     ready(ed, ui, sel);
+    widgets::fold(ui, "Saved text styles", "text presets", |ui| presets(ed, ui, sel));
 
+    const METRICS: [Param; 2] = [Param::TextSize, Param::LineSpacing];
     let new = TextStyle::default();
     let letters = |s: &TextStyle| (s.font.clone(), s.bold, s.italic, s.align);
-    if group(ui, "Letters", look(sel, letters) != (letters(&new), false) || changed(sel, &[Param::TextSize])) {
+    if group(ui, "Letters", look(sel, letters) != (letters(&new), false) || changed(sel, &METRICS)) {
         style(ed, sel, |s| (s.font, s.bold, s.italic, s.align) = letters(&new));
-        reset(ed, sel, &[Param::TextSize]);
+        reset(ed, sel, &METRICS);
     }
     font(ed, ui, sel);
     row::show(ed, ui, sel, "Size", Param::TextSize);
+    row::show(ed, ui, sel, "Line spacing", Param::LineSpacing);
     shape(ed, ui, sel);
 
     if group(ui, "Colour", changed(sel, &[Param::TextR])) {
@@ -306,4 +352,26 @@ fn sample(ed: &mut Editor, ui: &Ui, rect: Rect, font: &str) {
     let size = size * (rect.width() / size.x).min((rect.height() + 6.0) / size.y).min(1.0);
     let at = Rect::from_min_size(pos2(rect.left(), rect.center().y - size.y / 2.0), size);
     ui.painter().image(tex.id(), at, WHOLE, Color32::WHITE);
+}
+
+#[test]
+fn captions_saved_style_keeps_the_words_and_position() {
+    use crate::ui::saved::Saved;
+    let mut look = TextStyle { text: "Not a caption".into(), font: "Sans".into(), size: 5000.0, align: -2, ..Default::default() };
+    look.line_spacing = 8.0;
+    look.check().unwrap();
+    assert!(look.text.is_empty());
+    assert_eq!((look.size, look.align, look.line_spacing), (2000.0, -1, 3.0));
+    let mut c = Clip::new(1, Kind::Text(TextStyle { text: "Old words".into(), ..Default::default() }), 40, 30);
+    c.anim(Param::Y).v = 0.3;
+    c.anim(Param::TextSize).v = 100.0;
+    c.anim(Param::LineSpacing).key(0, 1.6);
+    apply(&mut c, &look);
+    let s = c.style(0.0).unwrap();
+    assert_eq!(s.text, "Old words");
+    assert_eq!(s.font, "Sans");
+    assert_eq!(s.size, 2000.0);
+    assert_eq!(s.line_spacing, 3.0);
+    assert!(c.anim_at(Param::LineSpacing).is_none());
+    assert_eq!(c.get(Param::Y, 0.0), 0.3);
 }

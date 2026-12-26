@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Pool {
     pub(crate) streams: HashMap<u64, Stream>,
+    /// The same still can be layered repeatedly, often alternating preview and output sizes.
+    /// Keep a small, bounded set even when no video frames are being cached.
+    stills: VecDeque<(Spec, std::time::SystemTime, u64, Arc<Frame>)>,
     /// by source and frame number in the source, so both directions share them
     pub(super) recent: HashMap<(u64, i64), Arc<Frame>>,
     order: VecDeque<(u64, i64)>,
@@ -109,8 +112,13 @@ impl Pool {
     pub fn get(&mut self, clip: u64, spec: &Spec, k: i64, wait: bool) -> (Option<Arc<Frame>>, bool) {
         let proxy = if wait { None } else { self.proxies.as_ref().and_then(|p| p.find(spec, k)) };
         let Some((proxy, i)) = proxy else {
+            if wait && spec.still && spec.hold && self.keep == 0 {
+                return self.still(clip, spec);
+            }
             let (f, right) = self.exact(clip, spec, k, wait);
-            return (f.map(|f| f.1), right);
+            // End of input without a single decoded frame is not a successful export.
+            let ready = right && (!wait || f.is_some());
+            return (f.map(|f| f.1), ready);
         };
         let w = self.want(spec, k);
         if self.enough(spec) {
@@ -165,6 +173,41 @@ impl Pool {
             Some(p) => (Some(p.0), false),
             None => (f.map(|f| f.1), false),
         }
+    }
+
+    /// Reuse a decoded image with the same dimensions, pixel format and source metadata.
+    fn still(&mut self, clip: u64, spec: &Spec) -> (Option<Arc<Frame>>, bool) {
+        const LIMIT: usize = 16 << 20;
+        if spec.frame_bytes() > LIMIT {
+            let (frame, ready) = self.exact(clip, spec, 0, true);
+            let ok = ready && frame.is_some();
+            return (frame.map(|f| f.1), ok);
+        }
+        let Ok(meta) = spec.path.metadata() else { return (None, false) };
+        let stamp = meta.modified().ok();
+        if let Some(i) = self.stills.iter().position(|(s, _, _, _)| s == spec) {
+            let cached = self.stills.remove(i).unwrap();
+            if Some(cached.1) == stamp && cached.2 == meta.len() {
+                let frame = cached.3.clone();
+                self.stills.push_back(cached);
+                return (Some(frame), true);
+            }
+        }
+        // A still has no useful future frames. Don't keep an obsolete decoder or
+        // take a stale frame from a stream after an image has changed on disk.
+        self.streams.remove(&clip);
+        let (f, ready) = self.exact(clip, spec, 0, true);
+        self.streams.remove(&clip);
+        let Some((_, frame)) = f else { return (None, false) };
+        if ready && let Some(modified) = stamp {
+            let mut used = self.stills.iter().map(|s| s.3.data.len()).sum::<usize>() + frame.data.len();
+            while used > LIMIT || self.stills.len() >= 8 {
+                let Some(old) = self.stills.pop_front() else { break };
+                used -= old.3.data.len();
+            }
+            self.stills.push_back((spec.clone(), modified, meta.len(), frame.clone()));
+        }
+        (Some(frame), ready)
     }
 
     /// The picture from the source itself with its number, or the closest one while it is still being decoded.
@@ -309,4 +352,28 @@ impl Pool {
     pub fn keep_only(&mut self, clips: &HashSet<u64>) {
         self.streams.retain(|id, _| clips.contains(&(id & !(AGAIN | GUIDE))));
     }
+}
+
+#[test]
+fn export_reuses_identical_stills_but_rejects_broken_replacements() {
+    use crate::media::tests::{clear, dir, make, spec};
+    let d = dir("still-reuse");
+    let path = d.join("card.png");
+    make(&["-f", "lavfi", "-i", "color=blue:s=320x180", "-frames:v", "1", "-update", "1"], &path);
+    let s = spec(&probe(&path).unwrap(), crate::model::Fps::nearest(30.0));
+    let mut pool = Pool::default();
+    let (a, true) = pool.get(1, &s, 0, true) else { panic!("first decode failed") };
+    let big = Spec { w: 320, h: 180, ..s.clone() };
+    let (b, true) = pool.get(2, &big, 0, true) else { panic!("resized decode failed") };
+    assert_eq!(b.unwrap().w, 320);
+    let (c, true) = pool.get(3, &s, 45, true) else { panic!("repeat failed") };
+    assert!(Arc::ptr_eq(&a.unwrap(), &c.unwrap()));
+    assert!(pool.streams.is_empty());
+    assert_eq!(pool.stills.len(), 2);
+    std::fs::write(&path, b"broken").unwrap();
+    let (f, ready) = pool.get(3, &s, 45, true);
+    assert!(!ready && f.is_none());
+    std::fs::remove_file(&path).unwrap();
+    assert!(!pool.get(2, &big, 0, true).1);
+    clear(&d);
 }

@@ -50,12 +50,16 @@ pub struct Settings {
     /// a crash costs at most this much work
     pub autosave_secs: u64,
     pub hwaccel: bool,
+    pub drop_frame: bool,
+    pub adaptive_preview: bool,
+    pub low_memory: bool,
     /// lines of the preview picture, lower is faster
     pub preview_height: u32,
     pub proxies: UseProxies,
     /// moving the playhead by hand plays what is there
     pub scrub_sound: bool,
     pub cache_gb: u64,
+    pub cache_parent: Option<PathBuf>,
     pub undo_steps: usize,
     /// a track goes when its last clip does
     pub drop_empty_tracks: bool,
@@ -97,10 +101,14 @@ impl Default for Settings {
             keys: BTreeMap::new(),
             autosave_secs: 5,
             hwaccel: true,
+            drop_frame: false,
+            adaptive_preview: true,
+            low_memory: false,
             preview_height: 720,
             proxies: UseProxies::Auto,
             scrub_sound: true,
             cache_gb: 20,
+            cache_parent: None,
             undo_steps: 200,
             drop_empty_tracks: true,
             transition: 0.5,

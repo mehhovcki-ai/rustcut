@@ -112,3 +112,28 @@ fn figure(at: vec2f, n: i32) -> f32 {
         default: { return 9.0; }
     }
 }
+
+// Seven segments, starting at the top, going clockwise, and finally the crossbar.
+// The two faces share the colon and decimal point, and occupy the same space.
+fn digit(p: vec2f, n: i32, face: u32) -> f32 {
+    if face == 0u || n < 0 || n > 9 {
+        return figure(p, n);
+    }
+    let codes = array(0x3fu, 0x06u, 0x5bu, 0x4fu, 0x66u, 0x6du, 0x7du, 0x07u, 0x7fu, 0x6fu);
+    let code = codes[n];
+    var d = 9.0;
+    for (var i = 0u; i < 7u; i++) {
+        if (code & (1u << i)) == 0u {
+            continue;
+        }
+        if i % 3u == 0u {
+            let y = select(select(0.5, 0.0, i == 6u), -0.5, i == 0u);
+            d = min(d, soft_line(p, vec2f(-0.175, y), vec2f(0.175, y)));
+        } else {
+            let x = select(-0.25, 0.25, i <= 2u);
+            let y = select(-0.25, 0.25, i == 2u || i == 4u);
+            d = min(d, soft_line(p, vec2f(x, y - 0.175), vec2f(x, y + 0.175)));
+        }
+    }
+    return d;
+}

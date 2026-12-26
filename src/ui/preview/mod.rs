@@ -5,6 +5,7 @@ mod meter;
 pub mod pipette;
 #[cfg(test)]
 mod tests;
+mod vertical;
 
 use crate::model::Id;
 use crate::ui::widgets::{self, big, drop_frame, icons};
@@ -20,6 +21,7 @@ pub struct Overlay {
     pub safe: bool,
     /// what a phone would show of it
     pub tall: bool,
+    pub vertical: vertical::Zones,
     /// the sound level at the right edge
     pub meter: bool,
 }
@@ -36,21 +38,39 @@ pub struct Screen {
     level: [meter::Level; 2],
     /// what the window was last told
     full: bool,
+    quality: PlaybackQuality,
 }
 
 impl Screen {
     pub fn new(state: egui_wgpu::RenderState) -> Screen {
-        Screen { state, id: None, size: (0, 0), zoom: 1.0, pan: Vec2::ZERO, drag: None, level: Default::default(), full: false }
+        Screen {
+            state,
+            id: None,
+            size: (0, 0),
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            drag: None,
+            level: Default::default(),
+            full: false,
+            quality: Default::default(),
+        }
     }
 
     /// draw frame `head` and return the texture that shows it
     pub fn draw(&mut self, ed: &mut Editor, head: i64) -> egui::TextureId {
-        let h = ed.settings.preview_height.clamp(144, 4320).min(ed.p.h);
+        let wanted = ed.settings.preview_height.clamp(144, 4320).min(ed.p.h);
+        let limit = if ed.settings.low_memory && ed.rate != 0.0 { wanted.min(360) } else { wanted };
+        let adaptive = ed.settings.adaptive_preview && ed.rate == 1.0;
+        let (h, changed) = self.quality.observe(limit, adaptive.then_some(head), ed.p.fps.f64());
+        if changed {
+            ed.say(format!("Playback fell behind. Preview lowered to {h}p until you pause"));
+        }
         let size = ((ed.p.w * h / ed.p.h).max(2) / 2 * 2, h / 2 * 2);
         let trial = ed.trial.take();
         ed.tried = trial.is_some();
         let p = trial.unwrap_or(ed.p.clone());
-        if !ed.renderer.draw(&p, head, size, false) {
+        let ready = ed.renderer.draw(&p, head, size, false);
+        if !ready {
             ed.ctx.request_repaint_after(std::time::Duration::from_millis(8)); // a decoder is still busy
         }
         if self.id.is_none() || self.size != size {
@@ -62,6 +82,8 @@ impl Screen {
             self.id = Some(r.register_native_texture(&self.state.device, &view, wgpu::FilterMode::Linear));
             self.size = size;
         }
+        crate::ui::inspector::effects::update_scopes(ed, &self.state);
+        crate::ui::inspector::effects::update_gallery(ed, &self.state, head, ready);
         self.id.unwrap()
     }
 }
@@ -124,6 +146,9 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     let head = shown(ed);
     let tex = screen.draw(ed, head);
     picture(&painter, tex, view.canvas);
+    if !drawing && !picking && ed.masking.on.is_none() && !ed.cropping {
+        crate::ui::inspector::effects::comparison(ed, &painter, view.canvas);
+    }
     handles::overlays(ed.overlay, view.canvas, &painter);
     pipette::first_guess(ed);
     draw::dropped(ed, &r, view, &painter);
@@ -204,4 +229,60 @@ fn fullscreen_bar(ed: &mut Editor, ui: &mut egui::Ui, area: Rect) {
     ui.ctx().request_repaint_after_secs(STAY - idle.min(STAY) + 0.05);
     ui.painter().rect_filled(bar, 0.0, theme::PANEL);
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 2.0))), |ui| transport::show(ed, ui));
+}
+
+/// Compare distinct frames that reached the preview with the advancing audio clock. Extra repaints
+/// of the same frame do not count as successful playback. Seeking starts a new measurement.
+#[derive(Default)]
+struct PlaybackQuality {
+    last: Option<i64>,
+    elapsed: i64,
+    shown: i64,
+    height: u32,
+    requested: u32,
+}
+
+impl PlaybackQuality {
+    fn observe(&mut self, requested: u32, at: Option<i64>, fps: f64) -> (u32, bool) {
+        let before = self.height;
+        let delta = at.zip(self.last).map(|(a, b)| a - b);
+        self.last = at;
+        if requested != self.requested || delta.is_none_or(|d| d < 0 || d as f64 > fps.max(5.0)) {
+            self.requested = requested;
+            self.height = requested;
+            self.shown = 0;
+            self.elapsed = 0;
+        } else if let Some(d) = delta
+            && d > 0
+        {
+            self.elapsed += d;
+            self.shown += 1;
+            if self.elapsed as f64 >= fps.max(12.0) {
+                if self.shown * 5 < self.elapsed * 4 {
+                    self.height = [1080, 720, 540, 360, 240].into_iter().find(|&v| v < self.height).unwrap_or(self.height);
+                }
+                self.elapsed = 0;
+                self.shown = 0;
+            }
+        }
+        (self.height, before > self.height && self.height < requested)
+    }
+}
+
+#[test]
+fn preview_quality_recovers_at_rest_and_ignores_duplicate_paints() {
+    let mut q = PlaybackQuality::default();
+    for f in 0..=30 {
+        assert_eq!(q.observe(720, Some(f), 30.0), (720, false));
+    }
+    for f in (33..60).step_by(3) {
+        for _ in 0..3 {
+            assert_eq!(q.observe(720, Some(f), 30.0), (720, false));
+        }
+    }
+    assert_eq!(q.observe(720, Some(60), 30.0), (540, true));
+    assert_eq!(q.observe(720, Some(61), 30.0), (540, false));
+    assert_eq!(q.observe(720, None, 30.0), (720, false));
+    assert_eq!(q.observe(360, Some(1), 30.0), (360, false));
+    assert_eq!(q.observe(360, Some(5000), 30.0), (360, false));
 }

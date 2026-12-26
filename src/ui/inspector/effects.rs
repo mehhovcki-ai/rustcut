@@ -1,3 +1,4 @@
+use super::attributes::EffectStack;
 use super::row::{self, GAP, line, take};
 use super::{Sel, mask, picture};
 use crate::model::*;
@@ -6,6 +7,16 @@ use crate::ui::{Editor, saved, theme};
 use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
+
+mod destinations;
+mod gallery;
+mod grading;
+mod lut;
+mod scopes;
+pub(crate) use gallery::{comparison, update_gallery};
+#[cfg(test)]
+pub(crate) use scopes::scope_texture;
+pub(crate) use scopes::update_scopes;
 
 /// name of the tab
 pub const TAB: &str = "Effects";
@@ -27,6 +38,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(first) = sel.clips().next().cloned() else { return };
     ui.add_space(8.0);
     bar(ed, ui, &sel, &first);
+    fold(ui, "Colour scopes", "Colour scopes", |ui| scopes::show(ed, ui));
+    fold(ui, "Still gallery", "Still gallery", |ui| gallery::show(ed, ui));
     if first.effects.is_empty() {
         let area = line(ui, 120.0);
         empty(ui, area, icons::SPARKLE, "No effects yet", "Add one here, or drag one onto the clip");
@@ -103,10 +116,16 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
     }
     r.context_menu(|ui| {
         if ui.button("Double").clicked() {
+            let mut skipped = 0;
             each(ed, sel, first, e.id, |c, i| {
+                if !c.room_for_effects(1) {
+                    skipped += 1;
+                    return;
+                }
                 let id = c.effects.iter().map(|e| e.id).max().unwrap_or(0) + 1;
                 c.effects.insert(i + 1, VisualEffect { id, ..c.effects[i].clone() });
             });
+            report_full(ed, skipped);
         }
         if ui.button("Reset").clicked() {
             each(ed, sel, first, e.id, |c, i| c.effects[i].values.clear());
@@ -122,21 +141,35 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         footage(ed, ui, first);
     }
     ui.push_id(id, |ui| {
+        let wheels = matches!(e.kind.as_str(), "wheels" | "log_wheels");
+        if wheels {
+            grading::wheels(ed, ui, sel, e);
+        } else if e.kind == "balance" {
+            grading::balance(ed, ui, sel, first, e);
+        } else if e.kind == LUT {
+            lut::show(ed, ui, sel, first, e);
+        }
         let show = |ui: &mut Ui, ed: &mut Editor, s: Slot| match s {
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
                 let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
-                picture::pair(ed, ui, sel, v.name, both, true);
-                if !e.off {
+                ui.push_id(s, |ui| picture::pair(ed, ui, sel, v.name, both, true));
+                if !wheels && !e.off {
                     ed.points.push((first.id, s));
                 }
             }
             Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
-            _ => row::show(ed, ui, sel, &s.name(), s),
+            _ => {
+                row::show(ed, ui, sel, &s.name(), s);
+                if e.kind == "curves" && Some(s) == e.slot("channel", 0) {
+                    grading::curve(ed, ui, sel, e);
+                }
+            }
         };
-        let (rare, usual): (Vec<Slot>, Vec<Slot>) = e.slots().into_iter().partition(|s| matches!(s, Slot::Effect(_, v, _) if v.more));
+        let slots = e.slots().into_iter().filter(|s| grading::visible(ed, sel, e, *s));
+        let (rare, usual): (Vec<Slot>, Vec<Slot>) = slots.partition(|s| matches!(s, Slot::Effect(_, v, _) if v.more));
         usual.into_iter().for_each(|s| show(ui, ed, s));
         if !rare.is_empty() {
-            fold(ui, "More", &format!("effect {}", e.kind), |ui| rare.into_iter().for_each(|s| show(ui, ed, s)));
+            fold(ui, "More", &format!("effect {} {}", first.id, e.id), |ui| rare.into_iter().for_each(|s| show(ui, ed, s)));
         }
         mask::show(ed, ui, sel, e.id);
     });
@@ -159,7 +192,7 @@ fn footage(ed: &Editor, ui: &mut Ui, c: &Clip) {
 }
 
 /// Change the effect `id` of `first`, and the same one on the other selected clips. `f` gets its place in the stack.
-fn each(ed: &mut Editor, sel: &Sel, first: &Clip, id: Id, f: impl Fn(&mut Clip, usize)) {
+fn each(ed: &mut Editor, sel: &Sel, first: &Clip, id: Id, mut f: impl FnMut(&mut Clip, usize)) {
     sel.change(ed, |c| {
         let Some(id) = c.twin(first, id) else { return };
         if let Some(i) = c.effects.iter().position(|e| e.id == id) {
@@ -168,55 +201,87 @@ fn each(ed: &mut Editor, sel: &Sel, first: &Clip, id: Id, f: impl Fn(&mut Clip, 
     });
 }
 
-/// put a copied or saved stack below what is there
-fn append(c: &mut Clip, stack: &[VisualEffect]) {
+fn report_full(ed: &mut Editor, skipped: usize) {
+    if skipped > 0 {
+        let noun = if skipped == 1 { "clip" } else { "clips" };
+        ed.say(format!("Skipped {skipped} {noun}. Each clip holds up to {MAX_EFFECTS} effects."));
+    }
+}
+
+fn paste(ed: &mut Editor, sel: &Sel, apply: impl Fn(&mut Clip) -> bool) {
+    let mut skipped = 0;
+    sel.change(ed, |c| {
+        if !apply(c) {
+            skipped += 1;
+        }
+    });
+    report_full(ed, skipped);
+}
+
+fn add(c: &mut Clip, kind: &EffectKind) -> bool {
+    if !c.room_for_effects(1) {
+        return false;
+    }
+    c.add_effect(kind);
+    true
+}
+
+/// Put a saved stack below what is there.
+fn append(c: &mut Clip, stack: &[VisualEffect]) -> bool {
+    if !c.room_for_effects(stack.len()) {
+        return false;
+    }
     for e in stack {
         let id = c.effects.iter().map(|e| e.id).max().unwrap_or(0) + 1;
         c.effects.push(VisualEffect { id, ..e.clone() });
     }
+    true
 }
 
 /// add, copy, paste, and the saved stacks
 fn bar(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     let mut rest = line(ui, theme::BAR);
     let id = ui.scope_id();
-    let add = ui.put(take(&mut rest, 104.0), Button::new("Add effect"));
+    let menu = ui.put(take(&mut rest, 104.0), Button::new("Add effect"));
     let mut pick = None;
-    Popup::menu(&add).show(|ui| {
+    Popup::menu(&menu).show(|ui| {
         let all: Vec<&'static EffectKind> = EffectKind::all().collect();
         for group in all.chunk_by(|a, b| a.group == b.group) {
             ui.menu_button(group[0].group, |ui| {
                 for k in group {
                     let r = ui.button(k.name);
                     if r.hovered() {
-                        ed.try_on(&sel.ids, |c| _ = c.add_effect(k));
+                        ed.try_on(&sel.ids, |c| _ = add(c, k));
                     }
                     if r.clicked() {
                         pick = Some(*k);
                     }
                 }
+                if group[0].group == "Colour" {
+                    destinations::show(ed, ui, first);
+                }
             });
         }
     });
     if let Some(k) = pick {
-        sel.change(ed, |c| _ = c.add_effect(k));
+        paste(ed, sel, |c| add(c, k));
     }
     rest.min.x = rest.max.x - 3.0 * 30.0;
-    let clip = egui::Id::unique("copied effects");
-    let copied: Option<Arc<Vec<VisualEffect>>> = ui.data(|d| d.get_temp(clip));
+    let clip = EffectStack::key();
+    let copied: Option<Arc<EffectStack>> = ui.data(|d| d.get_temp(clip));
     let mut button = |ui: &mut Ui, sign: &str, on: bool, name: &str| {
         let rect = take(&mut rest, 30.0 - GAP);
         ui.add_enabled_ui(on, |ui| icon_at(ui, rect, id.with(name), sign, None, name).on_hover_text(name)).inner
     };
     let some = !first.effects.is_empty();
     if button(ui, icons::COPY, some, "Copy all effects of this clip").clicked() {
-        ui.data_mut(|d| d.insert_temp(clip, Arc::new(first.effects.clone())));
+        ui.data_mut(|d| d.insert_temp(clip, Arc::new(EffectStack::copy(first, &sel.p))));
         ed.say("copied, now select other clips and paste");
     }
     if button(ui, icons::CLIPBOARD, copied.is_some(), "Paste the copied effects below these").clicked()
         && let Some(stack) = copied
     {
-        sel.change(ed, |c| append(c, &stack));
+        paste(ed, sel, |c| stack.append(c, &sel.p));
     }
     let saved = button(ui, icons::BOOKMARK_SIMPLE, true, "Saved effects");
     Popup::menu(&saved).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| presets(ed, ui, sel, first));
@@ -236,10 +301,10 @@ fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &item.name));
             elide(ui.painter(), rect.left_center() + vec2(8.0, 0.0), rect.width() - 12.0, &item.name, theme::BODY, theme::TEXT);
             if r.clicked() {
-                sel.change(ed, |c| append(c, &item.what));
+                paste(ed, sel, |c| append(c, &item.what));
                 ui.close();
             } else if r.hovered() {
-                ed.try_on(&sel.ids, |c| append(c, &item.what));
+                ed.try_on(&sel.ids, |c| _ = append(c, &item.what));
             }
             saved::menu(ui, dots, &r, item);
         }
@@ -249,6 +314,10 @@ fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     }
     ui.separator();
     saved::field(ui, Some(&first.effects).filter(|e| !e.is_empty()));
+    if first.effects.iter().any(|e| e.kind().is_some_and(|k| k.group == "Colour")) {
+        ui.separator();
+        lut::export_button(ed, ui, first);
+    }
 }
 
 /// where a point of an effect is drawn in the player
@@ -284,5 +353,13 @@ mod tests {
             c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect::<Vec<_>>(),
             [(1, "blur"), (2, "glow"), (3, "blur"), (4, "glow")]
         );
+        let blur = EffectKind::find("blur").unwrap();
+        while c.effects.len() < MAX_EFFECTS - 1 {
+            assert!(add(&mut c, blur));
+        }
+        assert!(!append(&mut c, &stack));
+        assert!(add(&mut c, blur));
+        assert!(!add(&mut c, blur));
+        assert_eq!(c.effects.len(), MAX_EFFECTS);
     }
 }

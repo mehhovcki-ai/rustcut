@@ -311,6 +311,39 @@ fn recordings_find_each_other() {
 }
 
 #[test]
+fn repeated_sounds_do_not_choose_a_camera_offset() {
+    let take = recorded(0.0, 8.0, 0.0, 0.9, 0.008, 1);
+    let other = recorded(0.0, 8.0, 0.0, 0.6, 0.012, 2);
+    assert!(sync(&take.repeat(2), &other).is_none());
+    // Both inside one fine search and several rough peaks apart.
+    for ms in [37, 240] {
+        let repeated = take[..ms * 48].repeat(9000 / ms + 1);
+        assert!(sync(&repeated, &repeated[137..]).is_none(), "{ms} ms");
+    }
+}
+
+#[test]
+fn cameras_with_no_overlap_share_a_recorder() {
+    let first = recorded(0.0, 12.0, 0.0, 0.8, 0.01, 11);
+    let recorder = recorded(5.123, 19.0, 0.0, 0.8, 0.01, 12);
+    let last = recorded(15.2345, 10.0, 0.0, 0.8, 0.01, 13);
+    assert!(sync(&first, &last).is_none());
+    let found = sync_cameras(&first, &[&last, &recorder, &[]]);
+    let m = found[0].unwrap();
+    assert_eq!(m.via, Some(1));
+    assert!((m.offset - 15.2345).abs() < 0.0005 && m.sure >= 0.5, "{m:?}");
+    assert_eq!(found[1].unwrap().via, None);
+    assert_eq!(found[2], None);
+
+    // A second recorder with an extra second inserted between the cameras disagrees.
+    let mut broken = recorder.clone();
+    broken.splice(7 * SR as usize..7 * SR as usize, vec![[0; 2]; SR as usize]);
+    let conflict = sync_cameras(&first, &[&recorder, &broken, &last]);
+    assert!(conflict[0].is_some() && conflict[1].is_some());
+    assert_eq!(conflict[2], None);
+}
+
+#[test]
 fn music_gets_the_length_it_should() {
     // 96 beats of 0.5 s, the chords repeat every 16
     let song = Song::new(49.0, 4, 0.5, |_| 120.0);

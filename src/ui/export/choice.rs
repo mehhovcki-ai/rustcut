@@ -106,6 +106,7 @@ impl Choice {
             stereo: self.stereo,
             range,
             chapters: self.chapters,
+            captions: vec![],
         }
     }
 }

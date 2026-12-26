@@ -38,7 +38,13 @@ settings!(
         amount = -12.0, "By", -40.0, 0.0, " dB";
         /// seconds
         down = 0.15, "Goes down in", 0.01, 2.0, " s", log;
+        hold = 0.25, "Stay down for", 0.0, 1.0, " s";
         up = 0.6, "Comes back in", 0.05, 5.0, " s", log;
+        threshold = -36.0, "Speech above", -60.0, -6.0, " dB";
+    } and {
+        /// Old projects listen to peaks, including very short sounds.
+        speech: bool = false,
+        off: bool = false,
     }
 );
 
@@ -49,6 +55,12 @@ pub struct Duck {
     pub by: Vec<Id>,
     #[serde(flatten)]
     pub how: Ducking,
+}
+
+impl Duck {
+    pub fn active(&self) -> bool {
+        !self.by.is_empty() && !self.how.off && self.how.amount != 0.0
+    }
 }
 
 /// numbers from a file may be anything

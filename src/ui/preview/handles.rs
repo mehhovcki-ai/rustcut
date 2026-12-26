@@ -4,7 +4,7 @@ use crate::ui::inspector::effects::point;
 use crate::ui::{Editor, layouts, theme};
 use eframe::egui::epaint::Vertex;
 use eframe::egui::{
-    Color32, CursorIcon, Mesh, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
+    Color32, CursorIcon, Mesh, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, vec2,
 };
 use std::collections::BTreeSet;
 
@@ -705,20 +705,7 @@ fn path(p: &Project, c: &Clip, s: &Seen, canvas: Vec2, v: View, painter: &Painte
 pub fn overlays(o: super::Overlay, canvas: Rect, painter: &Painter) {
     let line = |a: f32| Stroke::new(1.0, theme::TEXT.gamma_multiply(a));
     let part = |x: f32, y: f32| canvas.min + canvas.size() * vec2(x, y);
-    if o.tall {
-        let (w, h) = (canvas.width(), canvas.height());
-        let r = Rect::from_center_size(canvas.center(), vec2(w.min(h * 9.0 / 16.0), h.min(w * 16.0 / 9.0)));
-        let shade: Color32 = theme::BACK.gamma_multiply(0.6);
-        for side in [
-            Rect::from_min_max(canvas.min, pos2(r.min.x, canvas.max.y)),
-            Rect::from_min_max(pos2(r.max.x, canvas.min.y), canvas.max),
-            Rect::from_min_max(canvas.min, pos2(canvas.max.x, r.min.y)),
-            Rect::from_min_max(pos2(canvas.min.x, r.max.y), canvas.max),
-        ] {
-            painter.rect_filled(side, 0.0, shade);
-        }
-        painter.rect_stroke(r, 0.0, line(0.6), StrokeKind::Middle);
-    }
+    o.vertical.paint(canvas, o.tall, painter);
     if o.thirds {
         for i in [1.0 / 3.0, 2.0 / 3.0] {
             painter.vline(part(i, 0.0).x, canvas.y_range(), line(0.45));

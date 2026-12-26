@@ -19,6 +19,7 @@ pub enum Param {
     Time,
     // of a text, what its `TextStyle` says counts until one of these is there
     TextSize,
+    LineSpacing,
     TextR,
     TextG,
     TextB,
@@ -33,6 +34,25 @@ pub enum Param {
     BackG,
     BackB,
     BackA,
+    // of a visualiser, with the original Visual as its starting values
+    VisualShape,
+    VisualSides,
+    VisualBoth,
+    VisualStrength,
+    VisualSmooth,
+    VisualFrom,
+    VisualTo,
+    VisualCount,
+    VisualThick,
+    VisualHigh,
+    VisualR,
+    VisualG,
+    VisualB,
+    VisualA,
+    VisualTopR,
+    VisualTopG,
+    VisualTopB,
+    VisualTopA,
 }
 
 pub struct ParamInfo {
@@ -67,9 +87,11 @@ impl Param {
         [Param::BackR, Param::BackG, Param::BackB, Param::BackA],
     ];
     /// what a list shows of a text, one for each colour
-    pub const TEXT_ROWS: [Param; 6] = [Param::TextSize, Param::TextR, Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR];
-    pub const TEXT: [Param; 15] = [
+    pub const TEXT_ROWS: [Param; 7] =
+        [Param::TextSize, Param::TextR, Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR, Param::LineSpacing];
+    pub const TEXT: [Param; 16] = [
         Param::TextSize,
+        Param::LineSpacing,
         Param::TextR,
         Param::TextG,
         Param::TextB,
@@ -85,6 +107,28 @@ impl Param {
         Param::BackB,
         Param::BackA,
     ];
+    pub const VISUAL_COLOURS: [[Param; 4]; 2] = [
+        [Param::VisualR, Param::VisualG, Param::VisualB, Param::VisualA],
+        [Param::VisualTopR, Param::VisualTopG, Param::VisualTopB, Param::VisualTopA],
+    ];
+    pub const VISUAL_ROWS: [Param; 12] = [
+        Param::VisualShape,
+        Param::VisualSides,
+        Param::VisualBoth,
+        Param::VisualStrength,
+        Param::VisualSmooth,
+        Param::VisualFrom,
+        Param::VisualTo,
+        Param::VisualR,
+        Param::VisualTopR,
+        Param::VisualCount,
+        Param::VisualThick,
+        Param::VisualHigh,
+    ];
+
+    pub fn visual(self) -> bool {
+        Self::VISUAL_ROWS.contains(&self) || Self::VISUAL_COLOURS.iter().any(|c| c.contains(&self))
+    }
 
     pub fn info(self) -> ParamInfo {
         let (name, min, max, default, unit, show) = match self {
@@ -103,6 +147,7 @@ impl Param {
             Param::Time => ("Source time", -1e6, 1e6, 0.0, "s", 1.0),
             Param::Pan => ("Pan", -1.0, 1.0, 0.0, "%", 100.0),
             Param::TextSize => ("Size", 4.0, 2000.0, 96.0, "", 1.0),
+            Param::LineSpacing => ("Line spacing", 0.5, 3.0, 1.2, "%", 100.0),
             Param::Outline => ("Outline", 0.0, 40.0, 0.0, "", 1.0),
             Param::Shadow => ("Shadow", 0.0, 100.0, 0.0, "", 1.0),
             // the names are those of the whole colour, one part is never shown alone
@@ -111,6 +156,18 @@ impl Param {
             Param::OutlineR | Param::OutlineG | Param::OutlineB => ("Outline colour", 0.0, 1.0, 0.0, "%", 100.0),
             Param::BackA => ("Box", 0.0, 1.0, 160.0 / 255.0, "%", 100.0),
             Param::BackR | Param::BackG | Param::BackB => ("Box", 0.0, 1.0, 0.0, "%", 100.0),
+            Param::VisualShape => ("Shape", 0.0, 4.0, 0.0, "", 1.0),
+            Param::VisualSides => ("Mirrored", 0.0, 1.0, 0.0, "", 1.0),
+            Param::VisualBoth => ("Both ways", 0.0, 1.0, 0.0, "", 1.0),
+            Param::VisualStrength => ("Strength", 0.0, 5.0, 1.0, "%", 100.0),
+            Param::VisualSmooth => ("Falls in", 0.0, 2.0, 0.15, " s", 1.0),
+            Param::VisualFrom => ("From", super::Tones::LOWEST, super::Tones::HIGHEST, 40.0, " Hz", 1.0),
+            Param::VisualTo => ("To", super::Tones::LOWEST, super::Tones::HIGHEST, 12000.0, " Hz", 1.0),
+            Param::VisualCount => ("Count", 4.0, super::Visual::MOST as f32, 48.0, "", 1.0),
+            Param::VisualThick => ("Thickness", 0.02, 1.0, 0.6, "%", 100.0),
+            Param::VisualHigh => ("Height", 0.02, 2.0, 0.4, "%", 100.0),
+            Param::VisualR | Param::VisualG | Param::VisualB | Param::VisualA => ("Base colour", 0.0, 1.0, 1.0, "%", 100.0),
+            Param::VisualTopR | Param::VisualTopG | Param::VisualTopB | Param::VisualTopA => ("Tip colour", 0.0, 1.0, 1.0, "%", 100.0),
         };
         ParamInfo { name, min, max, default, unit, show }
     }

@@ -3,6 +3,10 @@
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+mod lut;
+pub use lut::{Cube, LUT};
 
 /// An effect on a clip. Its kind may be unknown, from a newer version or a plugin that is missing: then it does nothing,
 /// but stays in the project.
@@ -24,6 +28,9 @@ pub struct VisualEffect {
     /// where the effect is seen
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<Mask>,
+    /// Self-contained table shared by copied clips and undo steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cube: Option<Arc<Cube>>,
 }
 
 /// one entry of the tables
@@ -228,6 +235,7 @@ pub struct EffectNow {
     pub values: Vec<[f32; 4]>,
     pub mix: f32,
     pub masks: Vec<MaskNow>,
+    pub cube: Option<Arc<Cube>>,
     /// What is known about the footage at this moment, for the few that need it. See render/steady.rs
     pub turn: [f32; 4],
 }
@@ -251,10 +259,16 @@ impl EffectNow {
 
 impl VisualEffect {
     pub fn new(id: Id, kind: &EffectKind) -> VisualEffect {
-        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), look: String::new(), masks: vec![] }
+        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), look: String::new(), masks: vec![], cube: None }
     }
     pub fn kind(&self) -> Option<&'static EffectKind> {
-        if self.id == TRANS { TransKind::find(&self.kind).map(|k| &k.look) } else { EffectKind::find(&self.kind) }
+        match self.id {
+            TRANS => TransKind::find(&self.kind).map(|k| &k.look),
+            // A project must not supply a picture effect such as a LUT in place
+            // of a generator. It would have no source texture or table.
+            MATERIAL => MATERIALS.iter().find(|k| k.key == self.kind),
+            _ => EffectKind::find(&self.kind),
+        }
     }
     /// the address of a value, None for a key the kind does not have
     pub fn slot(&self, key: &str, part: u8) -> Option<Slot> {
@@ -277,6 +291,7 @@ impl VisualEffect {
             values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
             mix,
             masks: vec![],
+            cube: self.cube.clone(),
             turn: [1.0; 4],
         }
     }
@@ -295,11 +310,14 @@ pub(super) fn own_anim<'a>(values: &'a mut BTreeMap<String, Vec<Anim>>, v: &'sta
     all.get_mut(part as usize)
 }
 
+/// The maximum visual stack that survives loading a clip or preset.
+pub const MAX_EFFECTS: usize = 64;
+
 /// Effects come from projects and presets of strangers. Repairs what can be repaired.
 pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
     const TOP: Id = 1 << 40;
     // a clip needs far fewer, more would only be there to hang the graphics card
-    all.truncate(64);
+    all.truncate(MAX_EFFECTS);
     let mut seen = std::collections::BTreeSet::new();
     let mut free = all.iter().map(|e| e.id).filter(|id| *id < TOP).max().unwrap_or(0);
     for e in all {
@@ -315,6 +333,10 @@ pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
 }
 
 impl Clip {
+    pub fn room_for_effects(&self, n: usize) -> bool {
+        self.effects.len().saturating_add(n) <= MAX_EFFECTS
+    }
+
     /// Put a new effect at the end of the stack.
     pub fn add_effect(&mut self, kind: &EffectKind) -> Id {
         let id = self.effects.iter().map(|e| e.id).max().unwrap_or(0) + 1;
@@ -326,6 +348,9 @@ impl Clip {
         let mut out = vec![];
         for e in self.effects.iter().filter(|e| !e.off) {
             let Some(kind) = e.kind() else { continue };
+            if kind.key == LUT && e.cube.is_none() {
+                continue;
+            }
             let mix = self.get(Slot::Effect(e.id, &MIX, 0), t);
             if mix > 0.0 {
                 out.push(EffectNow { masks: masks_now(&e.masks, t), ..e.now(kind, mix, |s| self.get(s, t)) });

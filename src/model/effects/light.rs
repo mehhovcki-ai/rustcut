@@ -36,6 +36,21 @@ pub static ALL: &[EffectKind] = &[
         shader: include_str!("../../render/effects/bloom.wgsl"),
     },
     EffectKind {
+        key: "halation",
+        name: "Halation",
+        group: GROUP,
+        search: "film negative glow halo red orange edges bright light analog cinema",
+        values: &[
+            Value::share("amount", "Strength", 0.55).upto(2.0),
+            Value::length("radius", "Radius", 0.15, 0.018),
+            Value::share("above", "Threshold", 0.7),
+            Value::colour("tint", "Tint", [1.0, 0.14, 0.02, 1.0]),
+        ],
+        passes: &[by("bright", "radius"), by("across", "radius"), by("down", "radius"), full("add")],
+        room: Room::No,
+        shader: include_str!("../../render/effects/halation.wgsl"),
+    },
+    EffectKind {
         key: "rays",
         name: "Light rays",
         group: GROUP,

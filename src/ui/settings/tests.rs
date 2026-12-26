@@ -49,3 +49,15 @@ fn presets_have_no_double_keys() {
     presets::bind(&mut k, Action::Play, "Space");
     assert!(k.is_empty(), "{k:?}");
 }
+
+#[test]
+fn older_settings_keep_the_system_cache_and_custom_choices_round_trip() {
+    let (mut settings, whole) = read(r#"{"cache_gb":42,"proxies":"Always"}"#);
+    assert!(whole);
+    assert_eq!((settings.cache_parent.as_ref(), settings.cache_gb, settings.proxies), (None, 42, UseProxies::Always));
+    settings.cache_parent = Some(std::env::temp_dir().join("Cache ą"));
+    assert_eq!(read(&serde_json::to_string(&settings).unwrap()), (settings, true));
+    let (settings, whole) = read(r#"{"cache_parent":42,"cache_gb":7}"#);
+    assert!(!whole);
+    assert_eq!((settings.cache_parent, settings.cache_gb), (None, 7));
+}

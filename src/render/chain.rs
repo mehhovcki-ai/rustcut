@@ -5,6 +5,10 @@ use eframe::wgpu;
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
+mod lut;
+mod scopes;
+pub use scopes::{Scope, Scopes};
+
 pub(super) const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Finished masks by clip and effect, effect 0 is the picture itself. Each is as large as the texture that goes in, its red
@@ -127,6 +131,7 @@ pub struct Chain {
     values: wgpu::BindGroupLayout,
     pictures: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    tables: lut::Tables,
     /// one white pixel, the mask of everything without one
     pub(super) white: wgpu::TextureView,
 }
@@ -164,6 +169,7 @@ impl Chain {
             values: group(&[entry(0, uniform), entry(1, uniform)]),
             pictures: group(&[entry(0, texture), entry(1, texture), entry(2, smp), entry(3, texture)]),
             sampler,
+            tables: lut::Tables::new(d),
             white: white.create_view(&Default::default()),
         }
     }
@@ -210,9 +216,10 @@ impl Chain {
         let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader =
             d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(kind.key), source: wgpu::ShaderSource::Wgsl(text.into()) });
+        let groups = [Some(&self.values), Some(&self.pictures), Some(&self.tables.layout)];
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&self.values), Some(&self.pictures)],
+            bind_group_layouts: &groups[..if kind.key == LUT { 3 } else { 2 }],
             immediate_size: 0,
         });
         let pipe = |p: &Pass| {
@@ -384,7 +391,7 @@ impl Chain {
         mask: &wgpu::TextureView,
     ) -> wgpu::Texture {
         let Some(pipe) = self.pipe(gpu, &OWN, CUT) else { return input };
-        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![], turn: [1.0; 4] };
+        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![], cube: None, turn: [1.0; 4] };
         let size = (input.width(), input.height());
         let out = self.pass(gpu, enc, &pipe, [&input, &input], mask, (&none, scene, false), size);
         self.shelf.give(input);
@@ -408,6 +415,7 @@ impl Chain {
             values: vec![],
             mix: m.luma as u8 as f32 + 2.0 * m.invert as u8 as f32,
             masks: vec![],
+            cube: None,
             turn: [1.0; 4],
         };
         let size = (input.width(), input.height());
@@ -483,6 +491,12 @@ impl Chain {
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, &values, &[]);
         pass.set_bind_group(1, &pictures, &[]);
+        if e.kind.key == LUT
+            && let Some(cube) = &e.cube
+        {
+            let table = self.tables.get(gpu, cube);
+            pass.set_bind_group(2, &table, &[]);
+        }
         pass.draw(0..3, 0..1);
         drop(pass);
         out

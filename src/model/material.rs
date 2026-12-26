@@ -6,6 +6,9 @@ use crate::model::*;
 /// the number of the material of a clip, where its effects count from 1
 pub const MATERIAL: Id = 0;
 
+/// Each handle is independently editable and can have keyframes. See render/materials/path.wgsl.
+const PATH_POINTS: usize = 32;
+
 /// a material as it is offered: a kind with values
 pub struct MaterialPreset {
     pub name: &'static str,
@@ -53,8 +56,29 @@ const fn speed(default: f32) -> Value {
 /// Random things look the same every time, and different with another number.
 const LOOK: Value = Value::number("variation", "Variation", 0.0, 99.0, 0.0);
 
+// The same paint controls apply to all drawings. The outline can animate independently of the fill.
+macro_rules! drawing {
+    ($key:literal, $name:literal, $shader:literal, $($value:expr),+ $(,)?) => {
+        kind($key, $name, OPEN, &[
+            $($value,)+
+            Value::choice("paint", "Fill", &["Solid", "Linear", "Radial", "None"]),
+            colour("colour", "Colour", 0xffc64a),
+            colour("second", "Second", 0xfa506e),
+            Value::angle("angle", "Angle", 35.0),
+            colour("stroke", "Stroke", 0xffffff),
+            Value::length("weight", "Thickness", 0.25, 0.009),
+            Value::share("begin", "Trim start", 0.0),
+            Value::share("end_at", "Trim end", 1.0),
+        ], concat!(
+            include_str!("../render/materials/common.wgsl"),
+            include_str!("../render/materials/drawing.wgsl"),
+            include_str!(concat!("../render/materials/", $shader, ".wgsl"))
+        ))
+    };
+}
+
 /// Keys start with "mat_", they share their names with those of effects.
-pub static MATERIALS: [EffectKind; 14] = [
+pub static MATERIALS: [EffectKind; 16] = [
     kind("mat_solid", "Solid colour", FULL, &[colour("colour", "Colour", 0xffffff)], shader!("solid")),
     kind(
         "mat_gradient",
@@ -200,6 +224,8 @@ pub static MATERIALS: [EffectKind; 14] = [
             colour("colour", "Ink", 0x1c1a18),
             colour("ground", "Ground", 0xcfc9bc),
             Value::share("worn", "Wear", 0.5),
+            Value::choice("style", "Style", &["Film", "Ring"]),
+            Value::choice("face", "Typeface", &["Rounded", "Digital"]),
         ],
         shader!("leader"),
     ),
@@ -231,8 +257,65 @@ pub static MATERIALS: [EffectKind; 14] = [
             Value::point("centre", "Place"),
             Value::length("size", "Size", 1.0, 0.2),
             Value::share("thick", "Thickness", 0.4),
+            Value::choice("face", "Typeface", &["Rounded", "Digital"]),
         ],
         shader!("timer"),
+    ),
+    drawing!(
+        "mat_shape",
+        "Shape",
+        "shape",
+        Value::choice("shape", "Shape", &["Rectangle", "Ellipse", "Polygon", "Star", "Line", "Arrow"]),
+        Value::point("centre", "Centre"),
+        Value::switch("frame_size", "Size to frame", false),
+        Value::length("wide", "Width", 2.0, 0.60),
+        Value::length("high", "Height", 2.0, 0.35),
+        Value::share("rounded", "Corners", 0.16),
+        Value::number("sides", "Points", 3.0, 32.0, 5.0),
+        Value::length("diameter", "Diameter", 2.0, 0.60),
+        Value::share("inner", "Inner radius", 0.47),
+        Value::point("tail", "Start").at(-0.2, 0.1),
+        Value::point("tip", "End").at(0.2, -0.1),
+        Value::length("head", "Arrow head", 0.50, 0.065),
+    ),
+    drawing!(
+        "mat_path",
+        "Free path",
+        "path",
+        Value::number("vertices", "Points", 2.0, PATH_POINTS as f32, 3.0),
+        Value::switch("closed", "Join ends", false),
+        Value::point("p01", "Point 1").at(-0.2, 0.0),
+        Value::point("p02", "Point 2").at(-0.08, 0.13),
+        Value::point("p03", "Point 3").at(0.20, -0.15),
+        Value::point("p04", "Point 4"),
+        Value::point("p05", "Point 5"),
+        Value::point("p06", "Point 6"),
+        Value::point("p07", "Point 7"),
+        Value::point("p08", "Point 8"),
+        Value::point("p09", "Point 9"),
+        Value::point("p10", "Point 10"),
+        Value::point("p11", "Point 11"),
+        Value::point("p12", "Point 12"),
+        Value::point("p13", "Point 13"),
+        Value::point("p14", "Point 14"),
+        Value::point("p15", "Point 15"),
+        Value::point("p16", "Point 16"),
+        Value::point("p17", "Point 17"),
+        Value::point("p18", "Point 18"),
+        Value::point("p19", "Point 19"),
+        Value::point("p20", "Point 20"),
+        Value::point("p21", "Point 21"),
+        Value::point("p22", "Point 22"),
+        Value::point("p23", "Point 23"),
+        Value::point("p24", "Point 24"),
+        Value::point("p25", "Point 25"),
+        Value::point("p26", "Point 26"),
+        Value::point("p27", "Point 27"),
+        Value::point("p28", "Point 28"),
+        Value::point("p29", "Point 29"),
+        Value::point("p30", "Point 30"),
+        Value::point("p31", "Point 31"),
+        Value::point("p32", "Point 32"),
     ),
 ];
 
@@ -252,7 +335,7 @@ const fn top(name: &'static str, kind: &'static str, search: &'static str, value
 }
 
 /// in the order of the library, what is used most comes first
-pub static MATERIAL_PRESETS: [MaterialPreset; 38] = [
+pub static MATERIAL_PRESETS: [MaterialPreset; 43] = [
     solid("White", "solid blank empty background fon colour", &[]),
     solid("Black", "solid blank empty background fon colour dark", &[("colour", hex(0x000000))]),
     solid("Grey", "gray solid background fon colour neutral", &[("colour", hex(0x808080))]),
@@ -401,6 +484,57 @@ pub static MATERIAL_PRESETS: [MaterialPreset; 38] = [
     top("Sunbeams", "mat_beams", "light rays sun god rays overlay", &[]),
     top("Progress bar", "mat_progress", "line time left watch overlay", &[]),
     top("Timer", "mat_timer", "clock stopwatch seconds minutes count time overlay", &[]),
+    top(
+        "Digital timer",
+        "mat_timer",
+        "clock stopwatch race seconds tenths time overlay",
+        &[("face", n(1.0)), ("tenths", n(1.0)), ("colour", hex(0x7dffb3)), ("ground", clear(0x101c22, 0.92))],
+    ),
+    top(
+        "Ring countdown",
+        "mat_leader",
+        "intro digital seconds start circle",
+        &[("style", n(1.0)), ("face", n(1.0)), ("colour", hex(0x8fffe7)), ("ground", hex(0x122336))],
+    ),
+    top(
+        "Progress ring",
+        "mat_progress",
+        "time circle watch overlay",
+        &[("shape", n(1.0)), ("centre", [0.0; 4]), ("size", n(0.55)), ("thick", n(0.034)), ("colour", hex(0x55ded3))],
+    ),
+    top(
+        "Lower third",
+        "mat_shape",
+        "title bar banner name plate text background overlay",
+        &[
+            ("frame_size", n(1.0)),
+            ("wide", n(0.58)),
+            ("high", n(0.13)),
+            ("centre", [-0.16, 0.34, 0.0, 0.0]),
+            ("weight", n(0.0)),
+            ("paint", n(1.0)),
+            ("colour", clear(0x0d182d, 0.95)),
+            ("second", clear(0x165278, 0.9)),
+        ],
+    ),
+    top(
+        "Chat bubble",
+        "mat_path",
+        "speech callout comic text box overlay shape",
+        &[
+            ("closed", n(1.0)),
+            ("vertices", n(7.0)),
+            ("colour", hex(0xffffff)),
+            ("stroke", hex(0x18223d)),
+            ("p01", [-0.24, -0.14, 0.0, 0.0]),
+            ("p02", [0.24, -0.14, 0.0, 0.0]),
+            ("p03", [0.24, 0.11, 0.0, 0.0]),
+            ("p04", [-0.06, 0.11, 0.0, 0.0]),
+            ("p05", [-0.17, 0.22, 0.0, 0.0]),
+            ("p06", [-0.14, 0.11, 0.0, 0.0]),
+            ("p07", [-0.24, 0.11, 0.0, 0.0]),
+        ],
+    ),
 ];
 
 impl MaterialPreset {

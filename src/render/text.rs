@@ -1,5 +1,9 @@
+#[cfg(test)]
+#[path = "text/tests.rs"]
+mod spacing_tests;
+
 use crate::media::Frame;
-use crate::model::{EMOJI, TextStyle};
+use crate::model::{EMOJI, Param, TextStyle};
 use cosmic_text::fontdb::FaceInfo;
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping, Style, SwashCache, Weight,
@@ -72,7 +76,10 @@ impl Text {
     fn paint(&mut self, s: &TextStyle, w: u32, h: u32, split: bool) -> Letters {
         let k = h as f32 / 1080.0;
         let size = (s.size * k).max(1.0);
-        let mut b = Buffer::new(&mut self.fonts, Metrics::new(size, size * 1.2));
+        // Add space between lines only, so a single line and the padding of a box stay the same.
+        let height = size * Param::LineSpacing.info().default;
+        let extra = size * s.line_spacing - height;
+        let mut b = Buffer::new(&mut self.fonts, Metrics::new(size, height));
         b.set_size(Some(w as f32 * 0.9), None);
         let family = if s.font.is_empty() { Family::SansSerif } else { Family::Name(&s.font) };
         let attrs = Attrs::new().family(family).weight(if s.bold { Weight::BOLD } else { Weight::NORMAL }).style(if s.italic {
@@ -86,20 +93,19 @@ impl Text {
 
         let mut dots = vec![];
         let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-        for run in b.layout_runs() {
-            // keep the full line height, so the text does not jump when letters change
-            y0 = y0.min(run.line_top as i32);
-            y1 = y1.max((run.line_top + run.line_height) as i32);
-        }
         // glyphs that make up one character count as one letter, in reading order
         let mut names: Vec<_> = b.layout_runs().enumerate().flat_map(|(i, r)| r.glyphs.iter().map(move |g| (i, g.start))).collect();
         names.sort();
         names.dedup();
         let [r, g, bl, a] = s.color;
         for (i, run) in b.layout_runs().enumerate() {
+            let shift = i as f32 * extra;
+            // Keep the full line height, so the text does not jump when letters change.
+            y0 = y0.min((run.line_top + shift) as i32);
+            y1 = y1.max((run.line_top + run.line_height + shift) as i32);
             for glyph in run.glyphs {
                 let n = names.binary_search(&(i, glyph.start)).unwrap_or(0) as u32;
-                let at = glyph.physical((0.0, run.line_y), 1.0);
+                let at = glyph.physical((0.0, run.line_y + shift), 1.0);
                 self.cache.with_pixels(&mut self.fonts, at.cache_key, Color::rgba(r, g, bl, 255), |x, y, c| {
                     if c.a() == 0 {
                         return;
@@ -118,7 +124,14 @@ impl Text {
         let outline = s.outline * k;
         let shadow = s.shadow * k;
         let pad = (outline + shadow * 2.0 + if s.back.is_some() { size * 0.3 } else { 0.0 }).ceil() as i32 + 2;
-        let (w, h) = (((x1 - x0 + pad * 2).min(8192)) as usize, ((y1 - y0 + pad * 2).min(8192)) as usize);
+        // A centred bitmap whose width or height differs in parity from the canvas falls
+        // halfway between texels. Linear filtering then softens even a stationary 1:1 title.
+        // Leave an extra transparent pixel on the far edge when necessary.
+        let extent = |ink: i32, canvas: u32| {
+            let n = (ink + pad * 2) as usize;
+            (n + ((n ^ canvas as usize) & 1)).min(8192)
+        };
+        let (w, h) = (extent(x1 - x0, w), extent(y1 - y0, h));
         // premultiplied, 0..1
         let mut ink = vec![[0f32; 4]; w * h];
         // letter number and how much of the pixel it covers
@@ -294,6 +307,21 @@ fn blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
         run(h, w, &|l, i| i * w + l);
     }
     a
+}
+
+#[test]
+fn centred_titles_land_on_the_pixel_grid() {
+    let mut painter = Text::default();
+    for (w, h) in [(320, 180), (321, 181)] {
+        for t in ["Hey, привет", "W", "i", "Title", "0123"] {
+            let s = TextStyle { text: t.into(), size: 300.0, outline: 12.0, ..Default::default() };
+            let f = painter.draw(&s, w, h);
+            assert_eq!((f.w % 2, f.h % 2), (w % 2, h % 2), "{t}");
+            let split = painter.letters(&s, w, h);
+            assert_eq!((split.frame.w, split.frame.h), (f.w, f.h));
+            assert_eq!(&split.frame.data[..f.data.len()], f.data);
+        }
+    }
 }
 
 #[cfg(test)]

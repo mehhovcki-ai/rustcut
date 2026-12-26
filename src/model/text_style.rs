@@ -1,4 +1,4 @@
-use crate::model::Param;
+use crate::model::{Param, Slot};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -7,6 +7,9 @@ pub struct TextStyle {
     pub font: String,
     /// pixels on a canvas 1080 high
     pub size: f32,
+    /// distance between baselines in multiples of the font size
+    #[serde(default = "default_line_spacing")]
+    pub line_spacing: f32,
     pub color: [u8; 4],
     pub bold: bool,
     pub italic: bool,
@@ -17,12 +20,17 @@ pub struct TextStyle {
     pub back: Option<[u8; 4]>,
 }
 
+fn default_line_spacing() -> f32 {
+    Param::LineSpacing.info().default
+}
+
 impl Default for TextStyle {
     fn default() -> Self {
         TextStyle {
             text: "Text".into(),
             font: String::new(),
             size: 96.0,
+            line_spacing: default_line_spacing(),
             color: [255; 4],
             bold: true,
             italic: false,
@@ -40,6 +48,7 @@ impl TextStyle {
     pub fn get(&self, p: Param) -> Option<f32> {
         Some(match p {
             Param::TextSize => self.size,
+            Param::LineSpacing => self.line_spacing,
             Param::Outline => self.outline,
             Param::Shadow => self.shadow,
             p => {
@@ -52,6 +61,7 @@ impl TextStyle {
     pub fn set(&mut self, p: Param, v: f32) {
         match p {
             Param::TextSize => self.size = v,
+            Param::LineSpacing => self.line_spacing = Slot::Clip(p).limit(v),
             Param::Outline => self.outline = v,
             Param::Shadow => self.shadow = v,
             p => {

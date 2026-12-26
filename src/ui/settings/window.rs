@@ -274,6 +274,21 @@ fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
         let all = [(360, "360p, fastest"), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "2160p, sharpest")];
         pick(ui, "preview", &mut s.preview_height, &all);
     });
+    row(ui, words, "Adaptive preview", "Reduce preview quality if playback falls behind. Pause to restore it", |ui| {
+        ui.checkbox(&mut s.adaptive_preview, "Adapt during playback");
+    });
+    row(ui, words, "Low memory mode", "Limit playback to 360p and use a smaller picture cache. Exports keep their full size", |ui| {
+        ui.checkbox(&mut s.low_memory, "Use less memory");
+    });
+    row(
+        ui,
+        words,
+        "Drop-frame timecode",
+        "At 29.97 or 59.94 fps, skip frame numbers to keep the clock accurate. No pictures are dropped",
+        |ui| {
+            ui.checkbox(&mut s.drop_frame, "");
+        },
+    );
     row(ui, words, "Proxies", "Small copies of your videos, so moving through them is instant. Exports never use them", |ui| {
         let all = [(UseProxies::Auto, "Automatic"), (UseProxies::Always, "Always play them"), (UseProxies::Never, "Off")];
         pick(ui, "proxies", &mut s.proxies, &all);
@@ -310,9 +325,25 @@ fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
     row(ui, words, "Use at most", "What was not used for longest is deleted first", |ui| {
         ui.add(DragValue::new(&mut ed.settings.cache_gb).range(1..=2000).suffix(" GB"));
     });
-    row(ui, words, "Folder", &cache_dir().display().to_string(), |ui| {
+    row(ui, words, "Active folder", &cache_dir().display().to_string(), |ui| {
         if ui.button("Show folder").clicked() {
             export::open_with_system(&cache_dir());
+        }
+    });
+    let parent = ed.settings.cache_parent.as_ref();
+    let next = parent.map_or("System default".into(), |p| p.join("rustcut-cache").display().to_string());
+    row(ui, words, "Cache folder after restart", &format!("{next}. Old files stay where they are"), |ui| {
+        if ui.button("Choose…").clicked() {
+            ed.spawn(|| {
+                let Some(dir) = rfd::FileDialog::new().pick_folder() else { return crate::ui::Msg::Do(Box::new(|_| {})) };
+                match crate::media::chosen_cache(&dir) {
+                    Err(e) => crate::ui::Msg::Said(Err(format!("Cannot use that cache folder. {e}"))),
+                    Ok(_) => crate::ui::Msg::Do(Box::new(move |ed| ed.settings.cache_parent = Some(dir))),
+                }
+            });
+        }
+        if ed.settings.cache_parent.is_some() && ui.button("Reset").clicked() {
+            ed.settings.cache_parent = None;
         }
     });
 }
@@ -337,6 +368,9 @@ fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
+                if ui.button("Copy key map").on_hover_text("Paste into a document to print").clicked() {
+                    ui.ctx().copy_text(keys::key_map(keys));
+                }
                 if ui.add_enabled(!keys.is_empty(), egui::Button::new("Reset all")).clicked() {
                     keys.clear();
                     v.conflict = None;

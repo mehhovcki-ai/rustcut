@@ -37,7 +37,7 @@ fn made(uv: vec2f) -> vec4f {
     for (var i = 0; i < 10; i++) {
         let own = select(select(0.74, 0.36, all[i] > 9), 0.0, all[i] == 12);
         if own > 0.0 && abs(p.x - x - own * 0.5) < 0.8 {
-            d = min(d, figure(p - vec2f(x + own * 0.5, 0.0), all[i]) - pen * select(1.0, 1.25, all[i] > 9));
+            d = min(d, digit(p - vec2f(x + own * 0.5, 0.0), all[i], v.face) - pen * select(1.0, 1.25, all[i] > 9));
         }
         x += own;
     }

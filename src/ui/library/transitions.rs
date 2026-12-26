@@ -1,3 +1,5 @@
+mod cuts;
+
 use crate::media::Frame;
 use crate::model::*;
 use crate::ui::editor::Msg;
@@ -15,6 +17,7 @@ type Sides = [(PathBuf, i64); 2];
 /// Two pieces of the user's own footage, and what the transitions make of them.
 #[derive(Default)]
 pub struct Cut {
+    selected_tracks: bool,
     from: Option<Sides>,
     frames: [Vec<Arc<Frame>>; 2],
     cards: HashMap<&'static str, TextureHandle>,
@@ -26,7 +29,7 @@ pub struct Cut {
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = egui::Id::unique("transition to add");
     let (mut picked, mut word): (&'static str, String) = ui.data(|d| d.get_temp(id)).unwrap_or(("to_dissolve", String::new()));
-    let all = cuts(&ed.p);
+    let all = cuts::list(&ed.p, &ed.sel);
     ui.horizontal(|ui| {
         let field = (ui.available_width() - 118.0).max(60.0);
         ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search transitions"));
@@ -40,13 +43,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         }
     });
     ui.add_space(2.0);
-    let name = TransKind::find(picked).map_or("", |k| k.look.name);
-    let size = [ui.available_width() - 4.0, theme::BAR];
-    let r = ui.add_enabled_ui(!all.is_empty(), |ui| ui.add_sized(size, egui::Button::new(format!("{name} on all cuts")))).inner;
-    let r = r.on_disabled_hover_text(NO_CUT);
-    if r.on_hover_text("Click a transition below to choose another one").clicked() {
-        put(ed, picked, &all.iter().map(|c| c.0).collect::<Vec<_>>());
-    }
+    cuts::button(ed, ui, picked, &all);
     ui.add_space(4.0);
 
     let kinds: Vec<&'static TransKind> = TransKind::all().filter(|k| k.look.found(&word)).collect();
@@ -86,24 +83,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     ui.data_mut(|d| d.insert_temp(id, (picked, word)));
 
     if let Some(kind) = add {
-        let head = ed.head();
-        match all.iter().min_by_key(|c| (!ed.sel.contains(&c.0), (c.1 - head).abs())) {
-            Some(&(clip, _)) => {
-                put(ed, kind.look.key, &[clip]);
+        match cuts::nearest(ed, kind.look.key, &all) {
+            Some(clip) => {
                 ed.sel = [clip].into();
                 show_details(ed, ui);
             }
-            None => ed.say(NO_CUT),
+            None => ed.say(cuts::NO_CUT),
         }
     }
-}
-
-const NO_CUT: &str = "A transition goes between two clips that touch. Split a clip or add another one.";
-
-/// every clip that touches the one before it, and where. The main track comes first.
-fn cuts(p: &Project) -> Vec<(Id, i64)> {
-    let tracks = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.lock);
-    tracks.flat_map(|t| (0..t.clips.len()).filter(|&i| t.before(i).is_some()).map(|i| (t.clips[i].id, t.clips[i].start))).collect()
 }
 
 /// Open the tab of the details that has the transition of the selected clip.
@@ -118,21 +105,10 @@ pub fn show_details(ed: &Editor, ui: &Ui) {
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), tab));
 }
 
-fn put(ed: &mut Editor, key: &str, clips: &[Id]) {
-    let usual = ed.usual_turn();
-    let p = ed.edit();
-    for id in clips {
-        if let Some(c) = p.clip_mut(*id) {
-            c.turn_into(key, usual);
-        }
-    }
-}
-
 /// Get what is around the selected cut. Without one the last pieces stay, or they are of the first cut or files there are.
-fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
+fn film(ed: &mut Editor, cuts: &[cuts::At]) {
     let p = ed.p.clone();
-    let of = |id: Id| -> Option<Sides> {
-        let (t, i) = p.find(id)?;
+    let of = |(t, i): (usize, usize)| -> Option<Sides> {
         let piece = |c: &Clip, at: f64| {
             let m = p.media_of(c).filter(|m| m.video && !m.is_line())?;
             Some((m.path.clone(), if m.still { 0 } else { at.min(m.dur - 1.0).max(0.0) as i64 }))
@@ -147,8 +123,8 @@ fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
         Some([(a.path.clone(), 0), files.next().map_or((a.path.clone(), middle(a)), |b| (b.path.clone(), middle(b)))])
     };
     let have = ed.cut.from.as_ref().is_some_and(|f| f.iter().all(|f| p.media.iter().any(|m| m.path == f.0)));
-    let chosen = ed.sel.iter().find_map(|id| of(*id));
-    let want = if have { chosen } else { chosen.or_else(|| cuts.iter().find_map(|c| of(c.0))).or_else(any) };
+    let chosen = ed.sel.iter().filter_map(|id| p.find(*id)).find_map(of);
+    let want = if have { chosen } else { chosen.or_else(|| cuts.iter().find_map(|c| of((c.track, c.clip)))).or_else(any) };
     match want {
         Some(sides) if ed.cut.from.as_ref() != Some(&sides) => {
             ed.cut.from = Some(sides.clone());
@@ -216,20 +192,4 @@ fn moving(ed: &mut Editor, ui: &Ui, kind: &'static TransKind) -> Option<TextureH
         m => *m = Some((key, ui.ctx().load_texture("moving transition", image, Default::default()), since)),
     }
     ed.cut.moving.as_ref().map(|m| m.1.clone())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_clips_that_touch_have_a_cut() {
-        let mut p = Project::default();
-        for (id, start) in [(1, 0), (2, 10), (3, 25), (4, 35)] {
-            p.tracks[0].clips.push(Clip::new(id, Kind::Text(TextStyle::default()), start, 10));
-        }
-        assert_eq!(cuts(&p), [(2, 10), (4, 35)]);
-        p.tracks[0].lock = true;
-        assert_eq!(cuts(&p), []);
-    }
 }

@@ -151,22 +151,47 @@ fn cached(of: (&Path, &[Stamp]), how: Heard, channels: u8, make: impl FnOnce(&Pa
         all => (2, of.0, all, how, channels).hash(&mut h),
     }
     let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
-    let count = channels.max(2) as usize;
-    if let Ok(p) = Pcm::load(&file, count) {
+    cache_file(&file, channels.max(2) as usize, make)
+}
+
+fn cache_file(file: &Path, count: usize, make: impl FnOnce(&Path, usize) -> Result<f32, String>) -> Result<Pcm, String> {
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicU64;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    static PUBLISH: Mutex<()> = Mutex::new(());
+
+    if let Ok(p) = Pcm::load(file, count) {
         return Ok(p);
     }
-    let part = file.with_extension(format!("{}.part", std::process::id()));
-    let made = make(&part, count).and_then(|gain| {
-        if gain != 1.0 {
-            std::fs::write(file.with_extension("gain"), gain.to_le_bytes()).map_err(|e| e.to_string())?;
+    // A repair may request the original sound at the same time as another decoder in this process.
+    let part = loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let part = file.with_extension(format!("{}-{n}.part", std::process::id()));
+        match std::fs::File::create_new(&part) {
+            Ok(_) => break part,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
         }
-        std::fs::rename(&part, &file).map_err(|e| e.to_string())
+    };
+    let made = make(&part, count).and_then(|gain| {
+        // Only serialize publication. Making a repair or a compound mix can itself need the cache.
+        let _lock = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
+        if file.try_exists().map_err(|e| e.to_string())? {
+            // Another worker's complete samples and their gain belong together.
+            return std::fs::remove_file(&part).map_err(|e| e.to_string());
+        }
+        let level = file.with_extension("gain");
+        // An interrupted earlier publication can leave its level behind without a sound.
+        if gain != 1.0 || level.try_exists().map_err(|e| e.to_string())? {
+            replace_file(&level, &gain.to_le_bytes()).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&part, file).map_err(|e| e.to_string())
     });
     if let Err(e) = made {
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    Pcm::load(&file, count).map_err(|e| e.to_string())
+    Pcm::load(file, count).map_err(|e| e.to_string())
 }
 
 fn repaired(
@@ -203,4 +228,64 @@ fn convert(c: &mut std::process::Command, af: &str, count: usize, to: &Path) -> 
         .output()
         .map_err(|e| format!("could not start ffmpeg: {e}"))?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+#[test]
+fn concurrent_pcm_writers_keep_the_first_complete_samples_and_gain() {
+    let dir = crate::media::tests::dir("pcm-publication");
+    let file = dir.join("mix.pcm");
+    let old = file.with_extension(format!("{}.part", std::process::id()));
+    std::fs::write(&old, b"keep").unwrap();
+    // Force the second decode to finish after the first has written its samples but before it publishes them.
+    let pcm = cache_file(&file, 2, |part, _| {
+        std::fs::write(part, [1; 4]).unwrap();
+        let other = std::thread::scope(|s| {
+            s.spawn(|| {
+                cache_file(&file, 2, |second, _| {
+                    assert_ne!(part, second);
+                    std::fs::write(second, [2; 4]).unwrap();
+                    Ok(2.0)
+                })
+            })
+            .join()
+            .unwrap()
+            .unwrap()
+        });
+        assert_eq!(other.samples(), &[[514, 514]]);
+        assert_eq!(other.gain, 2.0);
+        assert_eq!(std::fs::read(part).unwrap(), [1; 4]);
+        Ok(3.0)
+    })
+    .unwrap();
+    assert_eq!(pcm.samples(), &[[514, 514]]);
+    assert_eq!(pcm.gain, 2.0);
+    assert_eq!(std::fs::read(&old).unwrap(), b"keep");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+    drop(pcm);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_failed_pcm_decode_only_removes_its_own_work_file() {
+    let dir = crate::media::tests::dir("pcm-work-failure");
+    let file = dir.join("mix.pcm");
+    std::fs::write(file.with_extension("gain"), 4.0f32.to_le_bytes()).unwrap();
+    let pcm = cache_file(&file, 2, |part, _| {
+        std::fs::write(part, [3; 4]).unwrap();
+        let failed = cache_file(&file, 2, |second, _| {
+            assert_ne!(part, second);
+            std::fs::write(second, [4; 4]).unwrap();
+            Err("interrupted".to_owned())
+        });
+        assert_eq!(failed.err().as_deref(), Some("interrupted"));
+        assert!(!file.exists());
+        assert_eq!(std::fs::read(part).unwrap(), [3; 4]);
+        Ok(1.0)
+    })
+    .unwrap();
+    assert_eq!(pcm.samples(), &[[771, 771]]);
+    assert_eq!(pcm.gain, 1.0);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    drop(pcm);
+    std::fs::remove_dir_all(dir).unwrap();
 }

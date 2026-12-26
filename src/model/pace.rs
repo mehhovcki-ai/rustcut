@@ -313,7 +313,7 @@ impl Clip {
 
     /// change the direction
     pub fn turn_around(&mut self) {
-        match self.params.get_mut(&Param::Time) {
+        match self.params.get_mut(&Param::Time).filter(|a| !a.keys.is_empty()) {
             Some(a) => {
                 let len = self.len;
                 // each way between two keys is walked backwards, so its curve is turned too

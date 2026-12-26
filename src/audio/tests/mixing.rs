@@ -98,6 +98,17 @@ fn sends_before_and_after_the_fader() {
 }
 
 #[test]
+fn bypassed_clip_effects_keep_the_first_samples_after_a_seek() {
+    let mut s = Studio::new("drydelay");
+    s.tone(0, 743.0, 0.6);
+    let dry = s.mix(4097, 3 * CHUNK, 71);
+    let mut click = effect(Fx::Clicks(Clicks::default()));
+    click.off = true;
+    s.p.tracks[0].clips[0].sound_effects.push(click);
+    alike(&s.mix(4097, 3 * CHUNK, 71), &dry, 0.0);
+}
+
+#[test]
 fn effects_that_wait_keep_everything_in_time() {
     // the same click on two tracks and through a send, with effects of different delays in every place
     let mut s = Studio::new("late");
