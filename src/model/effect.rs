@@ -379,8 +379,7 @@ pub(super) fn own_anim<'a>(values: &'a mut BTreeMap<String, Vec<Anim>>, v: &'sta
 /// Effects come from projects and presets of strangers. Repairs what can be repaired.
 pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
     const TOP: Id = 1 << 40;
-    // a clip needs far fewer, more would only be there to hang the graphics card
-    all.truncate(64);
+    all.truncate(EFFECTS_MOST.most);
     let mut seen = std::collections::BTreeSet::new();
     let mut free = all.iter().map(|e| e.id).filter(|id| *id < TOP).max().unwrap_or(0);
     for e in all {

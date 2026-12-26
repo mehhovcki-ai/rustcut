@@ -312,11 +312,19 @@ pub fn sound(p: &Project) -> Result<(), String> {
     if back != *p {
         return Err("comes back different from its file".into());
     }
-    back.check().map_err(|e| {
+    back.as_saved().map_err(|e| {
         let clips = p.all_tracks().flat_map(|t| &t.clips).map(|c| (c.id, c.start, c.len, c.src_in, c.speed, c.done, c.sound, c.media()));
         let media: Vec<_> = p.media.iter().map(|m| (m.id, &m.name, m.dur, m.w, m.h)).collect();
         format!("can not be opened again: it {e}\n{} is open, {media:?}\n{:?}", p.open, clips.collect::<Vec<_>>())
-    })
+    })?;
+    // the window has this done after every step, and then opening it changes nothing any more
+    let clips = |p: &Project| p.all_tracks().flat_map(|t| t.clips.clone()).collect::<Vec<_>>();
+    if let Some((a, b)) = clips(p).iter().zip(clips(&back)).find(|(a, b)| *a != b) {
+        return Err(format!("opening it changes a clip:\n{a:?}\n{b:?}"));
+    }
+    let mut again = back.clone();
+    again.as_saved()?;
+    if again == back && clips(p).len() == clips(&back).len() { Ok(()) } else { Err("opening it twice is not the same".into()) }
 }
 
 /// the same for one timeline

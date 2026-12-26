@@ -16,7 +16,7 @@ pub struct Beats {
 impl Beats {
     pub fn tidy(&mut self) {
         self.at.retain(|t| t.is_finite() && (0.0..1e7).contains(t));
-        self.at.truncate(200_000);
+        self.at.truncate(BEATS_MOST.most);
         self.at.sort_by(f64::total_cmp);
         self.at.dedup_by(|b, a| *b - *a < 0.05);
         if self.bar > 32 || self.first >= self.bar {

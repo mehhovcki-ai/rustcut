@@ -437,6 +437,13 @@ impl Editor {
                 self.edit().drop_emptied(&base);
             }
             self.edit().settle_lines();
+            // one that was not right before must not stop all work
+            if let Err(why) = self.edit().as_saved()
+                && (*self.base).clone().as_saved().is_ok()
+            {
+                self.p = self.base.clone();
+                self.complain(why);
+            }
             // a clip that found no room went home, and the track it was offered is gone again
             if !nothing(self) {
                 let mine = self.selected();
@@ -518,13 +525,6 @@ impl Editor {
         self.sel.retain(|id| p.find(*id).is_some());
     }
 
-    /// load another project, with a clean history
-    pub fn replace_project(&mut self, p: Project, path: Option<PathBuf>) {
-        self.play(0.0);
-        if let Some((from, ids)) = &mut self.clipboard {
-            Arc::make_mut(from).cut_loose(ids);
-        }
-        // what belongs to projects before this one goes, or it would pile up all day. Those of the last one stay for going back.
     /// Everything of the window that is about the project it had open begins anew: jobs, numbers of clips and files, what is shown of
     /// them. There is no `..`, so a new field has to be put on one of the two sides.
     fn leave_project(&mut self) {
@@ -558,9 +558,17 @@ impl Editor {
         spectrum.forget();
     }
 
+    /// load another project, with a clean history
+    pub fn replace_project(&mut self, p: Project, path: Option<PathBuf>) {
+        self.play(0.0);
+        if let Some((from, ids)) = &mut self.clipboard {
+            Arc::make_mut(from).cut_loose(ids);
+        }
+        // what belongs to projects before this one goes, or it would pile up all day. Those of the last one stay for going back.
         let files: BTreeSet<&Path> = p.media.iter().chain(&self.p.media).map(|m| m.path.as_path()).collect();
         self.strips.retain(|path, s| s.is_none() || files.contains(path.as_path()));
         self.bank.keep_only(&files);
+        self.try_again(false);
         self.renderer.pool.forget();
         self.p = Arc::new(p);
         self.base = self.p.clone();
@@ -598,7 +606,6 @@ impl Editor {
         if self.rate == 0.0 || self.held { self.at } else { self.player.frame().max(0) }
     }
 
-        self.try_again(false);
     pub fn seek(&mut self, frame: i64) {
         self.at = frame.max(0);
         // a drag jumps with every frame, and each jump would play the same bit of sound again
@@ -845,6 +852,14 @@ impl Editor {
 
     // files and background work
 
+    /// Forget everything that did not work with files. `back`: some of them were away and are there again.
+    pub(super) fn try_again(&mut self, back: bool) {
+        self.strips.retain(|_, s| s.is_some());
+        self.bank.forget_failures(back);
+        self.mixer.listen_again();
+        crate::media::forget_failures();
+    }
+
     pub fn say(&mut self, text: impl Into<String>) {
         self.toasts.push((t!(&text.into()).into(), false, Instant::now()));
     }
@@ -882,14 +897,6 @@ impl Editor {
     /// which project this is, of all that were open in this window
     pub fn opened(&self) -> usize {
         self.opened
-    /// Forget everything that did not work with files. `back`: some of them were away and are there again.
-    pub(super) fn try_again(&mut self, back: bool) {
-        self.strips.retain(|_, s| s.is_some());
-        self.bank.forget_failures(back);
-        self.mixer.listen_again();
-        crate::media::forget_failures();
-    }
-
     }
 
     /// The same for a result with numbers of clips and files in it: in another project they are other ones.
@@ -1038,6 +1045,7 @@ impl Editor {
         if let Some(n) = crate::media::hardware_news() {
             self.say(n);
         }
+        self.watch_files();
         self.lines_tick();
         self.record_tick();
         self.prompter_tick();
@@ -1075,7 +1083,6 @@ impl Editor {
                 self.strips.insert(path, strip);
             }
             Msg::Imported(all, at) => {
-        self.watch_files();
                 // sounds line up below while pictures do on their track
                 let mut next = at.map_or([0; 2], |d| [d.frame; 2]);
                 let mut sel = BTreeSet::new();

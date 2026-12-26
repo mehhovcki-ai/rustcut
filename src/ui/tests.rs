@@ -423,3 +423,143 @@ fn menus_only_offer_what_does_something() {
     ed.act(Action::Deselect);
     assert!(!ed.can(Action::Copy) && !ed.can(Action::PasteSettings) && ed.can(Action::Paste));
 }
+
+#[test]
+fn nothing_about_one_project_reaches_the_next() {
+    let d = dir("nextproject");
+    let f = d.join("a.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=30", "-pix_fmt", "yuv420p"], &f);
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let mut p = Project::default();
+    let clip = crate::export::tests::put(&mut p, 0, &f, 0, 600, 0);
+    ed.replace_project(p.clone(), None);
+    let at = [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]];
+    let trace = ed.mark_thing(clip, at, false, crate::ui::tracing::Then::Nothing).unwrap();
+    let watch = ed.tracing.watch(trace).unwrap().clone();
+    ed.mixer.open_effect(0, 0);
+    (ed.skim, ed.cropping, ed.pipette, ed.capture) = (Some(3), true, Some((clip, Param::X.into())), true);
+    ed.replace_project(p, None);
+    assert!(ed.tracing.progress(trace).is_none() && ed.tracing.open.is_none() && watch.stopped());
+    assert!(!ed.mixer.is_open() && ed.skim.is_none() && !ed.cropping && ed.pipette.is_none() && !ed.capture);
+    drop(ed);
+    clear(&d);
+}
+
+/// Fills every list to its limit and one more, in the way the window does it. The one more is refused with a reason, and what is there
+/// comes out of the file as it went in.
+#[test]
+fn nothing_that_can_be_made_is_lost_in_a_file() {
+    let d = dir("limits");
+    let file = d.join("full.rustcut");
+    type Add = fn(&mut Project, usize);
+    fn clip(p: &mut Project) -> &mut Clip {
+        &mut p.tracks[0].clips[0]
+    }
+    let adds: [(&Limit, Add); 17] = [
+        (&EFFECTS_MOST, |p, _| _ = clip(p).add_effect(EffectKind::find("glow").unwrap())),
+        (&MASKS_MOST, |p, _| _ = clip(p).add_mask(0, Form::Ellipse, [1.6, 1.0])),
+        (&CORNERS_MOST, |p, _| {
+            let c = clip(p);
+            if c.masks.is_empty() {
+                c.add_mask(0, Form::Path, [1.6, 1.0]);
+                c.masks[0].path.clear();
+            }
+            c.masks[0].path.push(std::array::from_fn(|_| Anim { v: 0.1, ..Default::default() }));
+        }),
+        (&MOTIONS_MOST, |p, _| clip(p).add_motion(When::Loop, Motion::new(MotionKind::Handheld, Fps { num: 30, den: 1 }))),
+        (&DRIVES_MOST, |p, i| {
+            let c = clip(p);
+            let e = if i % 4 == 0 { c.add_effect(EffectKind::find("hide").unwrap()) } else { c.effects.last().unwrap().id };
+            let slot = c.effect(e).unwrap().slots()[i % 4];
+            let by = Source::Formula("1".into());
+            c.set_drive(slot, Some(Drive { what: slot.address().unwrap(), by, factor: 1.0, offset: 0.0, replace: false }));
+        }),
+        (&SOUND_EFFECTS_MOST, |p, _| p.tracks[1].effects.push(Effect::new(Fx::by_name("Reverb").unwrap()))),
+        (&SENDS_MOST, |p, i| {
+            let to = p.add_bus("Room");
+            let level = Anim { v: 0.5, ..Default::default() };
+            p.tracks[1].sends.push(Feed { to, level, pre: false });
+            assert_eq!(p.tracks[1].sends.len(), i + 1);
+        }),
+        (&BUSES_MOST, |p, _| _ = p.add_bus("Group")),
+        (&REPAIRS_MOST, |p, i| {
+            clip(p).repairs.push(Repair { area: Area::Box([i as f64, 100.0], [i as f64 + 1.0, 200.0]), cure: Cure::Fill })
+        }),
+        (&TAKES_MOST, |p, i| clip(p).takes.push(Recorded { media: 1, at: i as f64 })),
+        (&STROKES_MOST, |p, _| {
+            if clip(p).shape().is_none() {
+                clip(p).kind = Kind::Shape(Figure::drawing());
+            }
+            let Kind::Shape(f) = &mut clip(p).kind else { return };
+            f.strokes.push(Arc::new(Ink { colour: [255; 4], width: 0.01, erase: false, flat: false, points: vec![[0.1, 0.1, 1.0]; 2] }));
+        }),
+        (&STROKE_POINTS_MOST, |p, i| {
+            if i == 0 {
+                clip(p).kind = Kind::Shape(Figure {
+                    strokes: vec![Arc::new(Ink { colour: [255; 4], width: 0.01, erase: false, flat: false, points: vec![] })],
+                    ..Figure::drawing()
+                });
+            }
+            let Kind::Shape(f) = &mut clip(p).kind else { return };
+            Arc::make_mut(&mut f.strokes[0]).points.push([0.1, 0.1, 1.0]);
+        }),
+        (&MARKS_MOST, |p, i| clip(p).marks.push(Marker { t: i as i64, ..Default::default() })),
+        (&TRACES_MOST, |p, _| {
+            let id = p.id();
+            let at = [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]];
+            let trail = Arc::new(Trail { fps: p.fps, first: 0, spots: vec![Sight { at, sure: 1.0 }] });
+            p.media[0].traces.push(Trace { id, name: "Thing".into(), flat: false, smooth: 0.0, hand: Default::default(), trail });
+        }),
+        (&SPEEDS_MOST, |p, i| {
+            let points = &mut clip(p).ramp.get_or_insert_with(|| Ramp { points: vec![], keep: true }).points;
+            points.push(Point { at: i as f64 * 0.01, v: 1.0, ease: Ease::InOut });
+        }),
+        (&BEATS_MOST, |p, i| p.media[0].beats.at.push(i as f64 * 0.1)),
+        (&LETTERS_MOST, |p, _| p.script.push('ж')),
+    ];
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    for (limit, add) in adds {
+        let mut p = Project { next_id: 10, ..Default::default() };
+        p.media.push(Media {
+            id: 1,
+            path: d.join("a.mp4"),
+            dur: 1e5,
+            w: 64,
+            h: 36,
+            fps: 30.0,
+            video: true,
+            audio: true,
+            ..Default::default()
+        });
+        p.media[0].sounds = vec![Sound { name: "Track 1".into(), channels: 2 }];
+        p.tracks[0].clips.push(Clip::new(2, Kind::Media(1), 0, 300_000));
+        ed.replace_project(p, None);
+        (0..limit.most).for_each(|i| add(ed.edit(), i));
+        ed.toasts.clear();
+        ed.settle();
+        assert!(ed.toasts.is_empty(), "{}: {:?}", limit.says, ed.toasts);
+        let full = ed.p.clone();
+        assert!(*full != *ed.step(0).unwrap(), "{}: nothing was added", limit.says);
+        add(ed.edit(), limit.most);
+        ed.settle();
+        assert!(ed.toasts.iter().any(|t| t.0 == limit.says), "{}: {:?}", limit.says, ed.toasts);
+        assert!(*ed.p == *full, "{}", limit.says);
+        full.save(&file).unwrap();
+        let (mut back, lost) = Project::load_and_tell(&file).unwrap();
+        (back.version, back.next_id) = (full.version, full.next_id);
+        assert!(lost.is_empty() && back == *full, "{}: {lost:?}", limit.says);
+        // a file from an older version with more in it says so, and is not written over
+        let mut more = (*full).clone();
+        add(&mut more, limit.most);
+        more.save(&file).unwrap();
+        assert!(Project::load_and_tell(&file).unwrap().1[0].starts_with(limit.says));
+        let text = std::fs::read(&file).unwrap();
+        ed.replace_project(Project::default(), None);
+        ed.open(&file);
+        assert!(ed.path.is_none() && ed.toasts.iter().any(|t| t.0.contains("stays as it was")));
+        ed.tick();
+        assert!(std::fs::read(&file).unwrap() == text);
+    }
+    drop(ed);
+    clear(&d);
+}

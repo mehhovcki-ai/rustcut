@@ -116,7 +116,7 @@ impl Clip {
             Area::Lasso(p) => p.len() > 2 && p.len() <= 10_000 && p.iter().all(good),
             Area::Brush(p, r) => !p.is_empty() && p.len() <= 10_000 && p.iter().all(good) && good(r) && r[0] < 60.0 && r[1] < 20.0,
         });
-        self.repairs.truncate(1000);
+        self.repairs.truncate(REPAIRS_MOST.most);
         for r in &mut self.repairs {
             if let Cure::Lower(db) = &mut r.cure {
                 *db = if db.is_finite() { db.clamp(-60.0, 24.0) } else { 0.0 };

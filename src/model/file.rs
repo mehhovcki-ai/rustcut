@@ -65,6 +65,11 @@ impl Project {
     }
 
     pub fn load(path: &Path) -> Result<Project, String> {
+        Project::load_and_tell(path).map(|r| r.0)
+    }
+
+    /// The project in a file, and what had to be left out of it.
+    pub fn load_and_tell(path: &Path) -> Result<(Project, Vec<String>), String> {
         let text = std::fs::read_to_string(path).map_err(|e| tf!("could not open {}: {e}", path.display()))?;
         let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > VERSION as u64);
         let mut p: Project = serde_json::from_str(&text).map_err(|e| {
@@ -73,13 +78,13 @@ impl Project {
             }
             tf!("{} is not a rustcut project: {e}", path.display())
         })?;
-        p.check().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
+        let lost = p.check_and_tell().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
         // more is only written for older versions, see `save`
         p.version = if p.open == 0 { 1 } else { LINES };
         if let Some(dir) = path.parent() {
             p.relink(dir);
         }
-        Ok(p)
+        Ok((p, lost))
     }
 
     /// Projects come from strangers. Repair what can be repaired, refuse the rest.
@@ -132,7 +137,7 @@ impl Project {
         let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
         let mut top = 0;
         p.master.limit();
-        if let Some((most, _)) = p.script.char_indices().nth(200_000) {
+        if let Some((most, _)) = p.script.char_indices().nth(LETTERS_MOST.most) {
             p.script.truncate(most);
         }
         p.shutter = p.shutter.clamp(0.0, 360.0);
@@ -195,7 +200,7 @@ impl Project {
                 c.tidy_takes(files);
                 bad |= !(-FAR..FAR).contains(&c.done);
                 c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
-                c.marks.truncate(200_000);
+                c.marks.truncate(MARKS_MOST.most);
                 c.tidy_said();
                 tidy_effects(&mut c.effects);
                 tidy_masks(&mut c.masks);

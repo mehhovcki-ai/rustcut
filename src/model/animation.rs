@@ -716,9 +716,6 @@ impl When {
     pub const ALL: [When; 3] = [When::Loop, When::In, When::Out];
 }
 
-/// more at once than anybody can follow, a file with thousands would only be there to hang the program
-const MOST: usize = 16;
-
 /// Lists of animations in project files. There used to be one or none, and that is still how those are written,
 /// so older versions open them.
 pub(super) mod one_or_many {
@@ -765,12 +762,10 @@ impl Clip {
     /// One more on top of those that are there.
     pub fn add_motion(&mut self, w: When, m: Motion) {
         let n = self.moves(w).len();
-        if n < MOST {
-            // two random ones must not shake the same way
-            let seed = if n == 0 { 0 } else { (if self.seed == 0 { self.id } else { self.seed }) ^ (n as Id) << 40 };
-            let m = self.fitted(m);
-            self.moves_mut(w).push(Motion { seed, ..m });
-        }
+        // two random ones must not shake the same way
+        let seed = if n == 0 { 0 } else { (if self.seed == 0 { self.id } else { self.seed }) ^ (n as Id) << 40 };
+        let m = self.fitted(m);
+        self.moves_mut(w).push(Motion { seed, ..m });
     }
     /// one that goes over the whole clip gets its length
     pub fn fitted(&self, m: Motion) -> Motion {
@@ -780,7 +775,7 @@ impl Clip {
         self.anim_loop.iter_mut().filter(|m| m.kind.whole())
     }
     pub(super) fn tidy_motions(&mut self) {
-        When::ALL.iter().for_each(|w| self.moves_mut(*w).truncate(MOST));
+        When::ALL.iter().for_each(|w| self.moves_mut(*w).truncate(MOTIONS_MOST.most));
         self.motions().for_each(|m| m.tidy());
     }
 

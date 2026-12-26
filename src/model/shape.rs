@@ -397,12 +397,12 @@ impl Figure {
         self.look.values.values_mut().for_each(|v| v.truncate(16));
         self.look.masks.truncate(1);
         tidy_masks(&mut self.look.masks);
-        self.strokes.truncate(20_000);
+        self.strokes.truncate(STROKES_MOST.most);
         for s in &mut self.strokes {
             let ok = |p: &[f32; 3]| p.iter().all(|v| v.is_finite() && v.abs() <= 100.0) && p[2] >= 0.0;
-            if !s.points.iter().all(ok) || s.points.len() > 100_000 || !(0.0..=2.0).contains(&s.width) {
+            if !s.points.iter().all(ok) || s.points.len() > STROKE_POINTS_MOST.most || !(0.0..=2.0).contains(&s.width) {
                 let s = Arc::make_mut(s);
-                s.points.truncate(100_000);
+                s.points.truncate(STROKE_POINTS_MOST.most);
                 s.points.retain(ok);
                 s.width = if s.width.is_finite() { s.width.clamp(0.0, 2.0) } else { 0.01 };
             }

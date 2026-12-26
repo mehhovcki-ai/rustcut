@@ -620,10 +620,10 @@ impl Mask {
 
 /// Masks come from strangers too.
 pub(super) fn tidy_masks(all: &mut Vec<Mask>) {
-    all.truncate(32);
+    all.truncate(MASKS_MOST.most);
     let mut seen = std::collections::BTreeSet::new();
     for m in all.iter_mut() {
-        m.path.truncate(2000);
+        m.path.truncate(CORNERS_MOST.most);
         m.stick = m.stick.filter(|s| s.sane());
         m.values.values_mut().for_each(|v| v.truncate(4));
         while m.id == 0 || !seen.insert(m.id) {

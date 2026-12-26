@@ -108,7 +108,7 @@ impl Clip {
         self.drives = all;
     }
     pub(super) fn check_drives(&mut self) {
-        self.drives.truncate(64);
+        self.drives.truncate(DRIVES_MOST.most);
         for d in &mut self.drives {
             let fix = |v: &mut f32, lo: f32, hi: f32, or: f32| *v = if v.is_finite() { v.clamp(lo, hi) } else { or };
             fix(&mut d.factor, -1e5, 1e5, 1.0);

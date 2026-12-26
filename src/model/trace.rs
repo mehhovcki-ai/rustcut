@@ -494,7 +494,7 @@ impl Project {
     pub(super) fn tidy_traces(&mut self) {
         let mut ids = BTreeSet::new();
         for m in &mut self.media {
-            m.traces.truncate(200);
+            m.traces.truncate(TRACES_MOST.most);
             for t in &mut m.traces {
                 t.name = t.name.chars().filter(|c| !c.is_control()).take(120).collect();
                 t.smooth = if t.smooth.is_finite() { t.smooth.clamp(0.0, 1.0) } else { 0.0 };

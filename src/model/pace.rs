@@ -117,7 +117,7 @@ impl Ramp {
         self.points.retain(|p| p.at.is_finite() && p.at.abs() <= 1e7 && p.v.is_finite());
         self.points.sort_by(|a, b| a.at.total_cmp(&b.at));
         self.points.dedup_by(|b, a| b.at - a.at < 1e-4);
-        self.points.truncate(1000);
+        self.points.truncate(SPEEDS_MOST.most);
         for p in &mut self.points {
             p.v = p.v.clamp(SLOWEST, FASTEST);
             if !matches!(p.ease, Ease::Linear | Ease::Hold) {

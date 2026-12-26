@@ -16,7 +16,7 @@ impl Clip {
     }
     pub(super) fn tidy_takes(&mut self, media: &std::collections::BTreeSet<Id>) {
         self.takes.retain(|t| media.contains(&t.media) && t.at.is_finite() && t.at.abs() < 1e7);
-        self.takes.truncate(500);
+        self.takes.truncate(TAKES_MOST.most);
     }
 }
 

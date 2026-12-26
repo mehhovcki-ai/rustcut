@@ -127,7 +127,7 @@ impl Speakers {
 }
 
 fn limit_effects(list: &mut Vec<Effect>) {
-    list.truncate(32);
+    list.truncate(SOUND_EFFECTS_MOST.most);
     list.iter_mut().for_each(Effect::limit);
 }
 
@@ -187,7 +187,7 @@ impl Track {
         }
         limit_effects(&mut self.effects);
         self.duck.how.knobs().into_iter().for_each(|k| limit(k.v, k.min, k.max));
-        self.sends.truncate(16);
+        self.sends.truncate(SENDS_MOST.most);
         for s in &mut self.sends {
             limit(&mut s.level.v, 0.0, LOUDEST);
         }
@@ -253,7 +253,7 @@ impl Project {
     }
     /// drop ways that lead nowhere or in a circle
     pub(super) fn limit_buses(&mut self) {
-        self.buses.truncate(64);
+        self.buses.truncate(BUSES_MOST.most);
         for b in &mut self.buses {
             b.clips.clear();
         }
