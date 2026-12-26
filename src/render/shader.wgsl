@@ -104,6 +104,11 @@ fn look(at: vec2f, px: vec2f) -> vec4f {
     var uv = at;
     var size = 1.0 / px;
     var n = i32(l.texel.z);
+    if n > 1 && any(l.depth.xy != vec2f(0.0)) {
+        // that many are for its far end, close by a pixel has less of the picture in it
+        let steps = l.texel.xy / px;
+        n = clamp(i32(ceil(max(steps.x, steps.y) - 0.01)), 1, n);
+    }
     if l.fx.x > 1.0 {
         size = l.fx.x / px;
         uv = l.iris.xy + (floor((at - l.iris.xy) / size) + 0.5) * size;

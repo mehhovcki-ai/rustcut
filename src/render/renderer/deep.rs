@@ -375,6 +375,11 @@ impl Renderer {
         deeps
     }
 
+    /// How many pixels one of the picture of shadows is wide. They are soft, and while something moves nobody counts them.
+    fn shady(&self) -> u32 {
+        1 + self.quick as u32
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn deepen(
         &self,
@@ -471,7 +476,7 @@ impl Renderer {
                         // it is above the plane, or some of it at least
                         let above = solid.corners().iter().any(|p| dot(n, less(*p, on)) > 0.05);
                         if up > 1e-6 && above && dark > 0.0 {
-                            casts.push((solid.clone(), solid.cast(eye, l.now(), line, dark, area, room)));
+                            casts.push((solid.clone(), solid.cast(eye, l.now(), line, dark, area, room, self.shady())));
                         }
                         continue;
                     }
@@ -502,7 +507,7 @@ impl Renderer {
         how.normal = f(n, s.space.shine as f64);
         how.place = [area[0] as f32 - room as f32, area[1] as f32 - room as f32, if self.quick { 32.0 } else { 96.0 }, 1.0];
         how.more = [room as f32, lamps.len() as f32, cuts.len() as f32, (s.space.takes == Takes::Shadows) as u8 as f32];
-        how.lens = [-eye.blur as f32, (eye.blur * eye.focus) as f32, blurred as f32, h as f32];
+        how.lens = [-eye.blur as f32, (eye.blur * eye.focus) as f32, blurred as f32, self.shady() as f32];
         for (to, c) in how.cuts.iter_mut().zip(&cuts) {
             *to = f(c.line, c.under as u8 as f64);
         }
@@ -533,10 +538,11 @@ impl Renderer {
         let done = (d.area[2], d.area[3]);
         // what is blurred comes from around it
         let size = outer(d.area, d.room);
+        let small = (size.0.div_ceil(self.shady()), size.1.div_ceil(self.shady()));
         let mask = (!d.lists[1].is_empty() || !d.casts.is_empty()).then(|| {
             // those that only are there once everything around them is drawn
             let made: Vec<Option<Made>> = d.lists[1].iter().map(|l| self.late(enc, r, l.from)).collect();
-            let t = self.chain.shelf.take(g, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
+            let t = self.chain.shelf.take(g, small.0, small.1, wgpu::TextureFormat::Rgba8Unorm);
             let view = t.create_view(&Default::default());
             let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::WHITE));
             pass.set_pipeline(&stage.shade);

@@ -11,7 +11,7 @@ struct How {
     line: vec4f,            // a canvas pixel times this is 1 / distance. Then the light that is everywhere
     normal: vec4f,          // of the plane, on the side of the camera. Then how much it shines
     more: vec4f,            // px of room around the canvas, how many lights and cuts, 1 when only shadows are seen
-    lens: vec4f,            // blurred by x + y / distance px, z at most. Then the height of the canvas
+    lens: vec4f,            // blurred by x + y / distance px, z at most. Then how many px one of the picture of shadows is wide
     place: vec4f,           // where the picture with the room around it begins on the canvas. Then how many looks a blur takes, and of how many
                             // canvas pixels a pixel of it is as wide
     cuts: array<vec4f, 8>,  // a canvas pixel times this is how far inside it is. Then 1 when the other half is drawn later
@@ -57,7 +57,7 @@ fn cut(c: vec4f, p: vec2f) -> vec4f {
         let way = vec3f(dot(e.ray[0].xyz, px), dot(e.ray[1].xyz, px), dot(e.ray[2].xyz, px));
         let at = eye + way / max(dot(e.line.xyz, px), 1e-6);
         // where there is no shadow the picture is one white pixel
-        let shade = textureLoad(t1, min(vec2i(pos.xy), vec2i(textureDimensions(t1)) - 1), 0);
+        let shade = textureSampleLevel(t1, smp, pos.xy / e.lens.w / vec2f(textureDimensions(t1)), 0.0);
         var all = vec3f(0.0);
         var open = vec3f(0.0);
         var shine = vec3f(0.0);

@@ -747,7 +747,13 @@ impl Renderer {
                     Kind::Material(_) => {
                         let Some(now) = now.material_at(t) else { continue };
                         let run = t as i64 + c.done;
-                        let px = material::size(canvas_px, detail(p, c), self.gpu.device.limits().max_texture_dimension_2d);
+                        // One colour is the same however large it is, and a floor in space is five times as large as the canvas. A flat
+                        // one stays as it always was, to the bit
+                        let px = if c.space.is_some() && now.kind.key == "mat_solid" {
+                            (16, 16)
+                        } else {
+                            material::size(canvas_px, detail(p, c), self.gpu.device.limits().max_texture_dimension_2d)
+                        };
                         self.material(key, &now, (p.fps.secs(run), run), px);
                         (self.pictures.get(&key).map(|p| p.frame.clone()), canvas_px)
                     }
@@ -932,11 +938,15 @@ impl Renderer {
                     continue;
                 }
                 let plain = effects.is_empty() && older.is_empty() && masks.is_empty() && letters.is_none() && between.is_none();
+                // a floor of one colour that ends softly has nothing in it that needs many pixels, and it can be very large
+                let soft = !masks.is_empty() && masks.iter().all(|m| m.feather >= 0.1);
+                let plenty = soft && effects.is_empty() && body.is_none() && c.material().is_some_and(|m| m.kind == "mat_solid");
                 let Some(mut stack) = Stack::new(
                     &whole(t),
                     look,
                     (
                         sharpness(c, &now, t)
+                            * if plenty { 0.05 } else { 1.0 }
                             * if c.space.is_some() {
                                 close(&whole(t), natural, now.get(Param::Scale, t))
                             } else {

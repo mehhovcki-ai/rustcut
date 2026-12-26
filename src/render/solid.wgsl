@@ -18,8 +18,9 @@ struct Body {
     front: vec4f,               // colour, then 1 when it counts and not the picture
     side: vec4f,
     more: vec4f,                // polish, how much it shines, the light that is everywhere, how many lights
-    rest: vec4f,                // glow, how many cuts, canvas size
-    line: vec4f,                // for a shadow: a canvas pixel times this is 1 / distance of what it falls on. Then how dark
+    rest: vec4f,                // glow, how many cuts, canvas size. For a shadow the last one is how many px one of it is wide
+    line: vec4f,                // for a shadow: a canvas pixel times this is 1 / distance of what it falls on. Then how dark, and for
+                                // the thing itself how many px one of the picture of shadows is wide
     cuts: array<vec4f, 8>,      // planes in the world, what is above 0 is seen
     lights: array<Lamp, 8>,
     moments: array<vec4f, 48>,  // a canvas pixel times three of these is the way in the sheet. Then where the camera is there
@@ -172,17 +173,17 @@ const KEY = vec3f(-0.3112, -0.5446, -0.7779);
 fn turned(d: vec3f) -> vec3f {
     return normalize(vec3f(dot(b.round[0].xyz, d), dot(b.round[1].xyz, d), dot(b.round[2].xyz, d)));
 }
-fn open_at(at: vec2i, l: Lamp) -> f32 {
+fn open_at(at: vec2f, l: Lamp) -> f32 {
     if l.more.y < -0.5 {
         return 1.0;
     }
-    let s = textureLoad(shade, clamp(at, vec2i(0), vec2i(textureDimensions(shade)) - 1), 0);
+    let s = textureSampleLevel(shade, smp, at / b.line.w / vec2f(textureDimensions(shade)), 0.0);
     let c = select(select(select(s.w, s.z, l.more.y < 2.5), s.y, l.more.y < 1.5), s.x, l.more.y < 0.5);
     return 1.0 - l.more.x * (1.0 - c);
 }
 
 // colour and how dense it is, of the place `p` in the sheet, `at` in the world
-fn seen(p: vec3f, at: vec3f, view: vec3f, pos: vec2i, canvas: vec2f) -> vec4f {
+fn seen(p: vec3f, at: vec3f, view: vec3f, pos: vec2f, canvas: vec2f) -> vec4f {
     let u = outline(p.xy);
     let w = abs(p.z) - b.form.x;
     let e = b.form.y;
@@ -364,7 +365,7 @@ fn row(i: i32, x: f32) -> vec4f {
             }
             if hit {
                 let view = -normalize(way);
-                c = seen(o + d * t, eye + way * t, view, vec2i(pos.xy), px);
+                c = seen(o + d * t, eye + way * t, view, pos.xy, px);
             }
             // what is no thing lies around the middle of it: the light and the shadow that effects draw, a box half as dense. On the
             // front it would lie over what is turned away
@@ -401,7 +402,7 @@ fn row(i: i32, x: f32) -> vec4f {
 
 // The shadow of it on the plane of another layer: from every place there a line to the light, and how close it comes by.
 @fragment fn cast_f(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let here = vec3f(pos.xy + b.place.xy, 1.0);
+    let here = vec3f(pos.xy * b.rest.w + b.place.xy, 1.0);
     let near = dot(b.line.xyz, here);
     if near <= 1e-6 {
         return vec4f(1.0);

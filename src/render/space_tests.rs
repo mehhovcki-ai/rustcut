@@ -757,4 +757,29 @@ fn cost_of_space() {
     time("out of focus", &mut s);
     s.p.clip_mut(sun).unwrap().off = false;
     time("all of it", &mut s);
+    // a title that fills most of the picture
+    s.p.tracks.clear();
+    let gold = SOLID_PRESETS.iter().find(|w| w.name == "Gold").unwrap();
+    let mut c = gold.title(&s.p);
+    c.stand(true);
+    let id = s.add(c);
+    let keys = std::mem::take(&mut s.p.clip_mut(id).unwrap().anim(Param::TurnY).keys);
+    time("a gold title that stands still", &mut s);
+    s.p.clip_mut(id).unwrap().anim(Param::TurnY).keys = keys;
+    time("a gold title that turns", &mut s);
+    s.p.shutter = 180.0;
+    time("with motion blur", &mut s);
+    s.p.shutter = 0.0;
+    let ids = [id].into();
+    let room = SPACE_PRESETS.iter().find(|w| w.name == "Title in a room").unwrap();
+    s.p.put_in_space(room, &ids, 0, 0.1);
+    time("in a room", &mut s);
+    s.p.clip_mut(id).unwrap().thicken(false);
+    time("a flat title in a room", &mut s);
+    let all: Vec<Id> = s.p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.light().is_some()).map(|c| c.id).collect();
+    all.into_iter().for_each(|id| s.p.clip_mut(id).unwrap().off = true);
+    time("and without light", &mut s);
+    let floor = s.p.tracks.iter().flat_map(|t| &t.clips).find(|c| c.is_floor()).unwrap().id;
+    s.p.clip_mut(floor).unwrap().masks.clear();
+    time("and the floor without its soft edge", &mut s);
 }

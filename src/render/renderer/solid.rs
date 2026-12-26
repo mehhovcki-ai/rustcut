@@ -234,13 +234,15 @@ impl Solid {
         };
         (b.more[2], b.more[3]) = (fill, lights.len() as f32);
         (b.rest[1], b.rest[2], b.rest[3]) = (cuts.len().min(8) as f32, size.0 as f32, size.1 as f32);
+        b.line[3] = 1.0 + quick as u8 as f32;
         b.cuts.iter_mut().zip(cuts).for_each(|(to, c)| *to = c.map(|x| x as f32));
         b.lights.iter_mut().zip(lights).for_each(|(to, l)| *to = *l);
         b
     }
     /// its shadow from one light on a plane that is seen at 1 / `line`
-    pub fn cast(&self, eye: &Eye, light: LampNow, line: V3, dark: f32, area: Area, room: u32) -> Body {
-        let mut b = self.draw(eye, &[light], 0.0, &[], area, room, (1, 1), false);
+    #[allow(clippy::too_many_arguments)]
+    pub fn cast(&self, eye: &Eye, light: LampNow, line: V3, dark: f32, area: Area, room: u32, wide: u32) -> Body {
+        let mut b = self.draw(eye, &[light], 0.0, &[], area, room, (1, wide), false);
         let back = self.mid().1.undo();
         b.moments[..3].copy_from_slice(&rows(&back));
         b.line = [line[0] as f32, line[1] as f32, line[2] as f32, dark];
