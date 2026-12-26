@@ -295,6 +295,8 @@ impl Mattes {
 pub struct Renderer {
     pub gpu: Gpu,
     pub pool: Pool,
+    /// it moves right now: shadows and what is out of focus may be a little rough. Never for an export
+    pub quick: bool,
     /// playing goes around between these frames, so the other end has to be ready in time
     pub round: Option<(i64, i64)>,
     text: Text,
@@ -396,6 +398,7 @@ impl Renderer {
         let target = canvas(d, 16, 16, wgpu::TextureFormat::Rgba8Unorm);
         Renderer {
             pool: Pool::default(),
+            quick: false,
             round: None,
             text: Text::default(),
             texts: HashMap::new(),
@@ -1305,13 +1308,13 @@ impl Renderer {
             }
             From::Matte(n) => {
                 let m = &r.matted[n];
-                let [own, by] = [0, 1].map(|i| self.flat(enc, r, &m.layers[i], m.at[i], r.size, None));
+                let [own, by] = [0, 1].map(|i| self.flat(enc, r, &m.layers[i], m.at[i], r.size));
                 self.chain.matte(&gpu, enc, own, by, m.how)
             }
             From::Turn(n) => {
                 let t = &r.turns[n];
-                let [old, new] = [0, 1].map(|i| self.flat(enc, r, &t.sides[i], t.at[i], r.size, None));
-                let guide = (!t.sides[2].is_empty()).then(|| self.flat(enc, r, &t.sides[2], t.at[2], r.size, None));
+                let [old, new] = [0, 1].map(|i| self.flat(enc, r, &t.sides[i], t.at[i], r.size));
+                let guide = (!t.sides[2].is_empty()).then(|| self.flat(enc, r, &t.sides[2], t.at[2], r.size));
                 let scene = Scene { solid: guide.is_some(), ..t.scene };
                 let done = self.chain.turn(&gpu, enc, [&old, &new], guide.as_ref(), (&t.look, scene));
                 // a broken shader makes a plain cut
@@ -1325,28 +1328,18 @@ impl Renderer {
         Some((out, bind))
     }
 
-    /// These layers on a clear picture, with everything that is inside of them. Their uniforms begin at `at`. Only `part` of it is
-    /// drawn, when somebody needs no more.
-    #[allow(clippy::too_many_arguments)]
-    fn flat(
-        &mut self,
-        enc: &mut wgpu::CommandEncoder,
-        r: &Ready,
-        layers: &[Layer],
-        at: usize,
-        size: (u32, u32),
-        part: Option<deep::Area>,
-    ) -> wgpu::Texture {
+    /// These layers on a clear picture, with everything that is inside of them. Their uniforms begin at `at`.
+    fn flat(&mut self, enc: &mut wgpu::CommandEncoder, r: &Ready, layers: &[Layer], at: usize, size: (u32, u32)) -> wgpu::Texture {
         let deep = self.deep();
         let t = self.chain.shelf.take(&self.gpu.device, size.0, size.1, DEEP);
         let view = t.create_view(&Default::default());
-        begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+        let mut load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        if layers.is_empty() {
+            begin(enc, &view, load);
+        }
         for (i, l) in layers.iter().enumerate() {
             let late = self.late(enc, r, l.from);
-            let mut pass = begin(enc, &view, wgpu::LoadOp::Load);
-            if let Some([x, y, w, h]) = part {
-                pass.set_scissor_rect(x, y, w, h);
-            }
+            let mut pass = begin(enc, &view, std::mem::replace(&mut load, wgpu::LoadOp::Load));
             pass.set_pipeline(&deep);
             pass.set_bind_group(0, r.uniforms, &[(at + i) as u32 * 256]);
             pass.set_bind_group(1, self.look(l, r, late.as_ref()), &[]);

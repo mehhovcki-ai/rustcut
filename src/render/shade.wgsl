@@ -2,7 +2,7 @@
 // The shadow of a layer on the plane of another one: the layer itself, seen as it falls there. shader.wgsl is in front of
 // this, but some of its values mean something else here:
 // blur: how far the light reaches around an edge for a pixel of height, in uv. Then 1 / the height of the lamp, and which light it is
-// fill: uv times this is the height above the plane, iris: divided by uv times this
+// fill: uv times this is the height above the plane, iris: divided by uv times this. Then how many looks a pixel takes at most
 // neighbours are as far apart as they can be
 const ORDER = vec4u(0xa280u, 0x6e4cu, 0x91b3u, 0x5d7fu);
 
@@ -41,12 +41,15 @@ fn covers(uv: vec2f) -> f32 {
         return vec4f(1.0);
     }
     let r = max(l.blur.xy * h, pixel);
+    if any(v.uv + r < l.crop.xy) || any(v.uv - r > l.crop.zw) {
+        return vec4f(1.0);
+    }
     // Turned from pixel to pixel in a pattern of 4 x 4, or one would see copies of the edge. It is too fine to be seen itself.
     let spot = vec2u(v.pos.xy) & vec2u(3u);
     let turn = f32((ORDER[spot.y] >> (spot.x * 4u)) & 15u) / 16.0 * 6.2831853;
     // a hard edge needs few looks, a soft one many
     let wide = max(r.x / max(pixel.x, 1e-9), r.y / max(pixel.y, 1e-9));
-    let n = clamp(i32(wide * 6.0), 8, 64);
+    let n = min(clamp(i32(wide * 6.0), 8, 64), i32(l.iris.w));
     var a = 0.0;
     for (var i = 0; i < n; i++) {
         let way = f32(i) * 2.3999632 + turn;

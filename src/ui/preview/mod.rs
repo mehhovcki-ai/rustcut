@@ -7,12 +7,13 @@ pub mod space;
 #[cfg(test)]
 mod tests;
 
-use crate::model::Id;
+use crate::model::{Id, Project};
 use crate::ui::widgets::{self, big, drop_frame, icons};
 use crate::ui::{Action, Editor, library, theme, transport};
 use eframe::egui::{self, Color32, CursorIcon, PointerButton, Rect, Sense, Vec2, ViewportCommand, pos2, vec2};
 use eframe::{egui_wgpu, wgpu};
 use handles::{Drag, View};
+use std::sync::Arc;
 
 /// what the view menu puts over the picture
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -29,6 +30,8 @@ pub struct Overlay {
 pub struct Screen {
     pub state: egui_wgpu::RenderState,
     id: Option<egui::TextureId>,
+    /// what the texture shows, once nothing of it is on its way any more: project, frame, size, speed and whether it was quick
+    shown: Option<(Arc<Project>, i64, (u32, u32), i64, bool)>,
     size: (u32, u32),
     /// 1 fits the space there is
     zoom: f32,
@@ -43,7 +46,18 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(state: egui_wgpu::RenderState) -> Screen {
-        Screen { state, id: None, size: (0, 0), zoom: 1.0, pan: Vec2::ZERO, drag: None, film: None, level: Default::default(), full: false }
+        Screen {
+            state,
+            id: None,
+            shown: None,
+            size: (0, 0),
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            drag: None,
+            film: None,
+            level: Default::default(),
+            full: false,
+        }
     }
 
     /// draw frame `head` and return the texture that shows it
@@ -53,8 +67,19 @@ impl Screen {
         let trial = ed.trial.take();
         ed.tried = trial.is_some();
         let p = trial.unwrap_or(ed.p.clone());
-        if !ed.renderer.draw(&p, head, size, false) {
-            ed.ctx.request_repaint_after(std::time::Duration::from_millis(8)); // a decoder is still busy
+        let quick = ed.rate != 0.0 || ed.ctx.input(|i| i.pointer.is_decidedly_dragging());
+        let now = (p, head, size, ed.renderer.pool.step, quick);
+        // The window is drawn whenever the mouse moves over it. The picture stays the same, and it can be a lot of work
+        let same = |s: &(Arc<Project>, i64, (u32, u32), i64, bool)| {
+            Arc::ptr_eq(&s.0, &now.0) && (s.1, s.2, s.3, s.4) == (now.1, now.2, now.3, now.4)
+        };
+        if !self.shown.as_ref().is_some_and(same) {
+            ed.renderer.quick = quick;
+            let ready = ed.renderer.draw(&now.0, head, size, false);
+            self.shown = ready.then_some(now);
+            if !ready {
+                ed.ctx.request_repaint_after(std::time::Duration::from_millis(8)); // a decoder is still busy
+            }
         }
         if self.id.is_none() || self.size != size {
             let view = ed.renderer.target.create_view(&Default::default());
