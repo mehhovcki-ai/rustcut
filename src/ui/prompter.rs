@@ -1,6 +1,6 @@
 //! The words somebody reads while recording. They run at the speed of speech, in a panel or in a window of their own
 //! that can stand right under the camera.
-use crate::ui::widgets::{choice, clock, icon_button, icons, slider, tip};
+use crate::ui::widgets::{choice, clock, from_right, icon_button, icons, leftwards, seen, slider, tip};
 use crate::ui::workspace::Panel;
 use crate::ui::{Action, Editor, keys, theme};
 use eframe::egui::{
@@ -386,6 +386,7 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
         s.pos = script.until[c.index.0.min(script.until.len() - 1)];
     }
 
+    let (g, left) = shown(&paint, g, &ed.p.script, theme::strong(size), left, column);
     let origin = pos2(left, top);
     // what was said is dark, so one finds the place again after looking away
     let edge = top + lines.top(s.shown) as f32;
@@ -410,6 +411,27 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
             theme::DIM,
         );
     }
+}
+
+/// The same lines with their words in the order they are read in, for scripts that go from right to left, and where they stand.
+/// egui only wraps from left to right, so the place in the text is counted in the ones it made.
+fn shown(paint: &egui::Painter, g: Arc<Galley>, text: &str, font: egui::FontId, left: f32, column: f32) -> (Arc<Galley>, f32) {
+    if !text.chars().any(leftwards) {
+        return (g, left);
+    }
+    let mut letters = text.chars();
+    let mut line = |r: &egui::epaint::text::PlacedRow| {
+        let line: String = letters.by_ref().take(r.glyphs.len()).collect();
+        letters.by_ref().take(r.ends_with_newline as usize).for_each(drop);
+        seen(line.trim_end()).into_owned()
+    };
+    let lines: Vec<String> = g.rows.iter().map(&mut line).collect();
+    let right = from_right(text);
+    let mut job = egui::text::LayoutJob::simple(lines.join("\n"), font, Color32::PLACEHOLDER, f32::INFINITY);
+    if right {
+        job.halign = egui::Align::RIGHT;
+    }
+    (paint.layout_job(job), if right { left + column } else { left })
 }
 
 /// The letters as a mirror shows them: the same triangles, on the other side of `middle`.
