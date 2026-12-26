@@ -1,38 +1,19 @@
-# All tests on a real Windows, mac.yml does the same on a Mac. Wine and Linux let things pass that those do not, file locks
-# for example. Started by tools/try-windows.sh, which has built the tests already: building them here took longer than running
-# them, on every machine anew.
 name: tests
 on:
   workflow_dispatch:
     inputs:
       program:
-        description: the tests, a file of the release "tests"
-        required: true
-concurrency: # a newer one makes the older pointless
-  group: tests
-  cancel-in-progress: true
+        required: false
 permissions:
   contents: read
 jobs:
-  test:
+  try:
     strategy:
-      fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    name: windows ${{ matrix.part }}
+        part: [0]
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: the tests, and the ffmpeg that we ship
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PROGRAM: ${{ inputs.program }}
-        run: |
-          gh release download tests -p "$PROGRAM" -O tests.zip & gh release download ffmpeg-small -p ffmpeg-small.zip & wait
-          mkdir ffmpeg-small && 7z x -offmpeg-small ffmpeg-small.zip > /dev/null && 7z x tests.zip > /dev/null
-          echo "$(cygpath -w "$PWD/ffmpeg-small")" >> "$GITHUB_PATH"
       # one of these died once without a word, exit code 0x87D. From now on Windows writes down why
       - name: keep what is left of a crash
         shell: pwsh
@@ -41,17 +22,12 @@ jobs:
           New-Item $key -Force | Out-Null
           New-ItemProperty $key DumpFolder -Value "$pwd\dumps" -PropertyType ExpandString -Force | Out-Null
           New-ItemProperty $key DumpType -Value 1 -PropertyType DWord -Force | Out-Null
-      - name: every twelfth test
-        shell: bash
+      - name: die like it
+        shell: pwsh
         run: |
-          ./tests.exe --list --format terse 2> /dev/null | tr -d '\r' | sed -n 's/: test$//p' > list.txt
-          # these take one to three minutes each, so every machine gets one of them
-          heavy='render::tests::(effects_.|transitions_.|effect_stacks|animations)|checkup::the_check_runs_to_the_end|ui::app::walk::everything_is_translated|export::tests::sound_and_picture_stay_together_in_ramps|render::together_tests::everything_at_once|render::space_tests::everything_that_works_flat_works_in_space|render::nested_tests::compound_clips_take_effects_like_a_video|render::steady_tests::a_shaking_camera_becomes_calm'
-          { grep -xE "$heavy" list.txt; grep -vxE "$heavy" list.txt; } > all.txt
-          mapfile -t mine < <(awk 'NR % 12 == ${{ matrix.part }}' all.txt)
-          echo "${#mine[@]} of $(wc -l < all.txt)"
-          [ ${#mine[@]} -gt 20 ]
-          ./tests.exe --exact "${mine[@]}"
+          $py = (Get-Command python).Source; $me = Join-Path (Split-Path $py) 'tests.exe'; Copy-Item $py $me
+          & $me -c "import ctypes; ctypes.windll.kernel32.RaiseException(0x87D, 1, 0, None)"
+          "exit code $LASTEXITCODE"; exit 1
       - name: why it died
         if: failure()
         shell: pwsh
