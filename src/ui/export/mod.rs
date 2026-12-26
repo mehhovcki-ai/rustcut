@@ -290,6 +290,22 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
                 RichText::new("The real size depends on what is in the video.").color(theme::DIM)
             };
             ui.label(note);
+            let (picture, sound) = p.ends();
+            if trouble.is_none() && c.format.video() && set.range.is_none() && picture > 0 && sound - picture > p.fps.f64() as i64 {
+                ui.label(
+                    RichText::new(format!(
+                        "The last {} are black, the music is longer than the video.",
+                        clock(p.fps.secs(sound - picture))
+                    ))
+                    .color(theme::KEY),
+                );
+                // from inside of a compound clip one looks at a timeline that is not open
+                if p.open == ed.p.open
+                    && ui.button("End the music with the video").on_hover_text("It fades out in the last second").clicked()
+                {
+                    ed.edit().end_sound(picture);
+                }
+            }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let b = widgets::export("Export").min_size(vec2(160.0, 38.0));

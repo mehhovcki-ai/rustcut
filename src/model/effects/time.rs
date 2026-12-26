@@ -13,7 +13,7 @@ pub static ALL: &[EffectKind] = &[
         search: "trails ghost after image motion light painting long exposure",
         values: &[
             Value::number("copies", "Copies", 1.0, 24.0, 6.0),
-            Value::number("gap", "Between them", 0.01, 0.5, 0.08).unit(" s"),
+            Value::number("gap", "Time apart", 0.01, 0.5, 0.08).unit(" s"),
             Value::share("stay", "Stays", 0.8),
             Value::choice("kind", "Shows", &["Everything", "What is bright", "What is dark"]),
         ],
@@ -28,7 +28,7 @@ pub static ALL: &[EffectKind] = &[
         search: "slit scan displacement delay rolling shutter warp",
         values: &[
             Value::number("delay", "Delay", 0.05, 2.0, 0.8).unit(" s"),
-            Value::choice("kind", "Latest at the", &["Top", "Bottom", "Left", "Right", "Middle", "Clouds"]),
+            Value::choice("kind", "Newest at", &["Top", "Bottom", "Left", "Right", "Middle", "Clouds"]),
         ],
         passes: &[full("older"), full("done")],
         room: Room::No,

@@ -404,7 +404,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Language of the system by default, changed in the settings without a restart
 - [ ] English and Russian first, then German, Spanish, Portuguese, French, Polish, Ukrainian, Turkish, Chinese, Japanese and Korean
 - [ ] Plural forms, numbers, dates and units as each language has them
-- [ ] Room for longer words, fonts for every script, and a mirrored layout for right-to-left languages *So far: letters of every script are drawn with fonts of the system, names from right to left are in order. Not yet: right to left inside of text fields, where egui puts words from left to right.*
+- [ ] Room for longer words, fonts for every script, and a mirrored layout for right-to-left languages *So far: letters of every script are drawn with fonts of the system, names from right to left are in order. Not yet: text fields, where egui puts words from left to right and the caret a few letters beside its place.*
 - [ ] Search finds commands and settings in the own language and in English
 - [ ] Translations anyone can correct on a website, checked before they come into a release
 - [ ] Guide, templates and release notes in those languages too

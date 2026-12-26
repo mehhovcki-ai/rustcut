@@ -133,8 +133,13 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View, sound: bool, none: bool)
         if ui.button("Import").on_hover_text("Add files to the project").clicked() {
             ed.act(Action::Import);
         }
-        if sound && ui.button("Record voice").on_hover_text("Record the microphone while the video plays").clicked() {
-            ed.show_panel = Some(Panel::Record);
+        if sound {
+            let record = "Record voice";
+            let wide = ui.available_width() > 170.0;
+            let r = if wide { ui.button(record) } else { widgets::icon_button(ui, icons::MICROPHONE, None, record) };
+            if r.on_hover_text("Record the microphone while the video plays").clicked() {
+                ed.show_panel = Some(Panel::Record);
+            }
         }
         if none {
             return;

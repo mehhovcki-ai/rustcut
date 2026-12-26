@@ -152,6 +152,11 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<u
     if narrow {
         widths.iter_mut().enumerate().filter(|(i, _)| *i != open).for_each(|(_, w)| *w = 20.0);
     }
+    // the last one must not be cut off, then the open one has only its sign too
+    let tight = narrow && widths.iter().sum::<f32>() + 4.0 * tabs.len() as f32 > area.width();
+    if tight {
+        widths.fill((area.width() / tabs.len() as f32 - 4.0).min(20.0));
+    }
     let pad = ((area.width() - widths.iter().sum::<f32>()) / tabs.len().max(1) as f32).clamp(4.0, 20.0);
     let mut hit = None;
     // the first word stands over the left edge of what is below
@@ -161,9 +166,13 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<u
         let r = ui.interact(rect, ui.scope_id().with(("tab", name)), Sense::click());
         r.widget_info(|| WidgetInfo::selected(Role::Tab, true, i == open, *name));
         match icon {
-            Some(icon) if narrow && i != open => {
-                let color = if r.hovered() || r.has_focus() { theme::TEXT } else { theme::DIM };
-                icons::paint(ui.painter(), rect.center(), icon, 18.0, color, false);
+            Some(icon) if narrow && (tight || i != open) => {
+                let on = i == open;
+                let color = if on || r.hovered() || r.has_focus() { theme::TEXT } else { theme::DIM };
+                icons::paint(ui.painter(), rect.center(), icon, 18.0, color, on);
+                if on {
+                    ui.painter().hline(rect.shrink2(vec2(2.0, 0.0)).x_range(), rect.bottom() - 1.0, Stroke::new(2.0, theme::TEXT));
+                }
                 r.clone().on_hover_text(*name);
             }
             _ => tab(ui.painter(), rect, &r, name, icon.filter(|_| icons), i == open),

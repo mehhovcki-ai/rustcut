@@ -4,7 +4,7 @@ use crate::model::*;
 /// the way things move, the last four go into the corners
 const WAYS: &[&str] = &["Left", "Right", "Up", "Down", "Up left", "Up right", "Down left", "Down right"];
 /// See `cross_or_lay` in the header of the shaders.
-const STAY: Value = Value::switch("stay", "Old picture stays", false);
+const STAY: Value = Value::choice("stay", "Old picture", &["Goes", "Stays"]);
 const STRAIGHT: &[&str] = &["Left", "Right", "Up", "Down"];
 
 /// The first one is what an unknown one looks like. No `Room`, a transition has the whole canvas.
@@ -130,7 +130,7 @@ pub static ALL: &[TransKind] = &[
             search: "cover over move in",
             values: &[
                 Value::choice("way", "Direction", WAYS),
-                Value::share("along", "Old one follows", 0.25),
+                Value::share("along", "Old moves", 0.25),
                 Value::share("shade", "Shadow", 0.5),
             ],
             passes: &[full("slide")],

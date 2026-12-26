@@ -1,6 +1,6 @@
 //! The words somebody reads while recording. They run at the speed of speech, in a panel or in a window of their own
 //! that can stand right under the camera.
-use crate::ui::widgets::{choice, clock, from_right, icon_button, icons, leftwards, seen, slider, tip};
+use crate::ui::widgets::{choice, clock, from_right, icon_button, icons, leftwards, ordered, slider, tip};
 use crate::ui::workspace::Panel;
 use crate::ui::{Action, Editor, keys, theme};
 use eframe::egui::{
@@ -103,12 +103,13 @@ impl Script {
 struct Lines(Vec<[f64; 4]>);
 
 impl Lines {
-    fn new(g: &Galley, s: &Script) -> Lines {
+    /// `count` letters are in each row
+    fn new(g: &Galley, count: &[usize], s: &Script) -> Lines {
         let mut at = 0;
         let mut all = vec![];
-        for r in &g.rows {
+        for (r, n) in g.rows.iter().zip(count) {
             let from = at;
-            at = (at + r.glyphs.len() + r.ends_with_newline as usize).min(s.until.len() - 1);
+            at = (at + n).min(s.until.len() - 1);
             all.push([r.pos.y as f64, r.size.y as f64, s.until[from], s.until[at]]);
         }
         Lines(all)
@@ -123,6 +124,10 @@ impl Lines {
     fn top(&self, pos: f64) -> f64 {
         let i = self.0.partition_point(|l| l[3] <= pos).min(self.0.len().saturating_sub(1));
         self.0.get(i).map_or(0.0, |l| l[0])
+    }
+    /// where the line at a height begins
+    fn from(&self, y: f64) -> f64 {
+        self.0.iter().take_while(|l| l[0] <= y).last().map_or(0.0, |l| l[2])
     }
     fn pos(&self, y: f64) -> f64 {
         let i = self.0.partition_point(|l| l[0] + l[1] <= y).min(self.0.len().saturating_sub(1));
@@ -353,9 +358,24 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
     // Short lines keep the eyes on the camera, but one long word has to fit.
     let size = choice.size.min((area.width() - 56.0) / 6.0).max(12.0);
     let column = (area.width() - 56.0).min(size * 14.0);
-    let g = paint.layout(ed.p.script.clone(), theme::strong(size), Color32::PLACEHOLDER, column);
     let script = Script::new(&ed.p.script);
-    let lines = Lines::new(&g, &script);
+    let font = theme::strong(size);
+    let from_right = from_right(&ed.p.script);
+    let own = ed.p.script.chars().any(leftwards);
+    let (g, count): (_, Vec<usize>) = match own.then(|| broken(&paint, &ed.p.script, &font, column)) {
+        None => {
+            let g = paint.layout(ed.p.script.clone(), font, Color32::PLACEHOLDER, column);
+            let count = g.rows.iter().map(|r| r.glyphs.len() + r.ends_with_newline as usize).collect();
+            (g, count)
+        }
+        Some(rows) => {
+            let (text, count): (Vec<_>, _) = rows.into_iter().unzip();
+            let mut job = egui::text::LayoutJob::simple(text.join("\n"), font, Color32::PLACEHOLDER, f32::INFINITY);
+            job.halign = if from_right { egui::Align::RIGHT } else { egui::Align::LEFT };
+            (paint.layout_job(job), count)
+        }
+    };
+    let lines = Lines::new(&g, &count, &script);
     let all = script.all();
 
     let r = ui.interact(area, ui.scope_id().with("words"), Sense::click_and_drag());
@@ -382,12 +402,15 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
         && let Some(at) = r.interact_pointer_pos()
     {
         let x = if choice.mirror { 2.0 * area.center().x - at.x } else { at.x };
-        let c = g.cursor_from_pos(vec2(x - left, at.y - top));
-        s.pos = script.until[c.index.0.min(script.until.len() - 1)];
+        // among words from right to left egui does not know which letter it is, the line has to do
+        s.pos = if own {
+            lines.from((at.y - top) as f64)
+        } else {
+            script.until[g.cursor_from_pos(vec2(x - left, at.y - top)).index.0.min(script.until.len() - 1)]
+        };
     }
 
-    let (g, left) = shown(&paint, g, &ed.p.script, theme::strong(size), left, column);
-    let origin = pos2(left, top);
+    let origin = pos2(if own && from_right { left + column } else { left }, top);
     // what was said is dark, so one finds the place again after looking away
     let edge = top + lines.top(s.shown) as f32;
     for (part, color) in [(area.with_max_y(edge), theme::ON), (area.with_min_y(edge), theme::TEXT)] {
@@ -413,25 +436,28 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
     }
 }
 
-/// The same lines with their words in the order they are read in, for scripts that go from right to left, and where they stand.
-/// egui only wraps from left to right, so the place in the text is counted in the ones it made.
-fn shown(paint: &egui::Painter, g: Arc<Galley>, text: &str, font: egui::FontId, left: f32, column: f32) -> (Arc<Galley>, f32) {
-    if !text.chars().any(leftwards) {
-        return (g, left);
+/// Lines of a text with words from right to left, as egui has to be given them, and how many letters of the text each has.
+/// egui can not break such lines: it counts the letters of these words twice.
+/// ponytail: measures every word in every frame, from the cache of egui. Keep the lines if a script of an hour gets slow
+fn broken(paint: &egui::Painter, text: &str, font: &egui::FontId, column: f32) -> Vec<(String, usize)> {
+    let wide = |t: &str| paint.layout_no_wrap(t.into(), font.clone(), Color32::PLACEHOLDER).size().x;
+    let mut out = vec![];
+    for part in text.split_inclusive('\n') {
+        let right = from_right(part);
+        let mut line = |l: &str| out.push((ordered(l.trim_end(), right).into_owned(), l.chars().count()));
+        let (mut from, mut at, mut x) = (0, 0, 0.0);
+        for word in part.split_inclusive(char::is_whitespace) {
+            let w = wide(word.trim_end());
+            if at > from && x + w > column {
+                line(&part[from..at]);
+                (from, x) = (at, 0.0);
+            }
+            at += word.len();
+            x += wide(word.trim_end_matches('\n'));
+        }
+        line(&part[from..]);
     }
-    let mut letters = text.chars();
-    let mut line = |r: &egui::epaint::text::PlacedRow| {
-        let line: String = letters.by_ref().take(r.glyphs.len()).collect();
-        letters.by_ref().take(r.ends_with_newline as usize).for_each(drop);
-        seen(line.trim_end()).into_owned()
-    };
-    let lines: Vec<String> = g.rows.iter().map(&mut line).collect();
-    let right = from_right(text);
-    let mut job = egui::text::LayoutJob::simple(lines.join("\n"), font, Color32::PLACEHOLDER, f32::INFINITY);
-    if right {
-        job.halign = egui::Align::RIGHT;
-    }
-    (paint.layout_job(job), if right { left + column } else { left })
+    out
 }
 
 /// The letters as a mirror shows them: the same triangles, on the other side of `middle`.
@@ -499,6 +525,28 @@ mod tests {
         let minutes = Script::new(&text).all() / WORD / 140.0;
         println!("{words} words take {:.1} s at 140 words per minute", minutes * 60.0);
         assert!((words / minutes / 140.0 - 1.0).abs() < 0.15);
+    }
+
+    #[test]
+    fn lines_from_right_to_left_break_between_words() {
+        let ctx = Context::default();
+        theme::apply(&ctx);
+        let text = "שלום לכולם וברוכים הבאים לסרטון (חלק ב) של 2026.\n\nمرحبا بكم جميعا في هذا الفيديو.\nabc def";
+        let mut found = (0, 0);
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let font = theme::strong(40.0);
+            let lines = broken(ui.painter(), text, &font, 300.0);
+            // all of the text is in them, and none is wider than there is room
+            assert_eq!(lines.iter().map(|l| l.1).sum::<usize>(), text.chars().count());
+            for (l, _) in &lines {
+                let wide = ui.painter().layout_no_wrap(l.clone(), font.clone(), Color32::WHITE).size().x;
+                assert!(wide <= 300.0, "{l}: {wide}");
+            }
+            assert!(lines.iter().any(|l| l.0 == "abc def") && lines.iter().any(|l| l.0.contains(".2026")), "{lines:?}");
+            found = (lines.len(), lines.iter().filter(|l| l.0.is_empty()).count());
+        });
+        out.textures_delta.clear();
+        assert!(found.0 > 5 && found.1 == 1, "{found:?}");
     }
 
     #[test]

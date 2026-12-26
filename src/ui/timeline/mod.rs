@@ -46,6 +46,8 @@ struct View {
     rate: f64,
     /// zoom one frame ago
     scale: f32,
+    /// how long everything was when no button was down the last time, and whether all of it was in view
+    all: (i64, bool),
     drag: Option<Drag>,
     /// where the snap line goes
     snap: Option<i64>,
@@ -332,6 +334,16 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
             ed.scroll -= (wheel.x / ed.scale) as f64;
         }
         v.y -= wheel.y;
+    }
+    // Whoever saw everything still does when something is added at the end: it would lie outside, as if nothing had happened.
+    if !ui.input(|i| i.pointer.any_down()) {
+        let end = ed.p.end();
+        let seen = |ed: &Editor| ed.scroll < 1.0 && end as f64 <= (rect.width() / ed.scale) as f64;
+        if v.all.1 && end > v.all.0 && !seen(ed) {
+            ed.zoom_fit = true;
+            ed.ctx.request_repaint();
+        }
+        v.all = (end, end > 0 && (seen(ed) || ed.zoom_fit));
     }
     ed.scroll = ed.scroll.clamp(0.0, furthest(len, (rect.width() / ed.scale) as f64));
     v.scale = ed.scale;

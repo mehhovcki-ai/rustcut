@@ -54,7 +54,7 @@ pub static SHAPES: [EffectKind; 2] = [
         &[
             Value::choice("fill", "Fill", &["None", "Colour", "Gradient", "Round gradient"]),
             Value::colour("colour", "Fill colour", WHITE),
-            Value::colour("second", "Second colour", RED),
+            Value::colour("second", "Colour 2", RED),
             Value::angle("angle", "Direction", 90.0),
             Value::colour("ink", "Line colour", RED),
             Value::length("thick", "Line width", 0.5, 0.012),

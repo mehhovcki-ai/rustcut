@@ -78,5 +78,10 @@ mod tests {
         let all = layouts.chain(looks).chain(visuals).chain(materials).map(|n| (n, 104.0));
         let long: Vec<_> = all.chain(SHAPE_PRESETS.iter().map(|s| (s.name, 88.0))).filter(|(n, w)| wide(n) > *w).collect();
         assert!(long.is_empty(), "{long:?}");
+        // and next to their sliders
+        let kinds = EffectKind::all().chain(TransKind::all().map(|k| &k.look)).chain(&SHAPES);
+        let long: Vec<_> =
+            kinds.flat_map(|k| k.values).filter(|v| wide(v.name) > crate::ui::inspector::row::LABEL).map(|v| v.name).collect();
+        assert!(long.is_empty(), "{long:?}");
     }
 }

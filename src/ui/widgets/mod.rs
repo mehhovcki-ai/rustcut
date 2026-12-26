@@ -9,7 +9,7 @@ pub use controls::*;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{Color32, FontId, Painter, Pos2, vec2};
 use std::borrow::Cow;
-use unicode_bidi::BidiInfo;
+use unicode_bidi::{BidiInfo, Level};
 
 /// a number, or a sum like 1920/2 or 50+10
 pub fn math(s: &str) -> Option<f64> {
@@ -69,10 +69,15 @@ pub fn from_right(line: &str) -> bool {
 /// One line as it has to be handed to egui, for text that is only shown. egui draws each word of Hebrew or Arabic from
 /// right to left, but puts the words next to each other from left to right. So they are handed over the other way round.
 pub fn seen(line: &str) -> Cow<'_, str> {
-    if !line.chars().any(leftwards) {
+    ordered(line, from_right(line))
+}
+
+/// the same for a line out of a text whose direction is known
+pub fn ordered(line: &str, right: bool) -> Cow<'_, str> {
+    if !right && !line.chars().any(leftwards) {
         return line.into();
     }
-    let info = BidiInfo::new(line, None);
+    let info = BidiInfo::new(line, Some(if right { Level::rtl() } else { Level::ltr() }));
     let mut out = String::with_capacity(line.len());
     for p in &info.paragraphs {
         let (levels, runs) = info.visual_runs(p, p.range.clone());
@@ -165,6 +170,8 @@ mod tests {
         ] {
             assert_eq!(seen(line), shown, "{line}");
         }
+        // the last line of such a text has no letter of its own
+        assert_eq!((&*ordered("2026.", true), &*ordered("2026.", false)), (".2026", "2026."));
         assert!(from_right("2026 שלום") && !from_right("clip שלום") && !from_right("12"));
         // the same letters, or the teleprompter would lose its place
         let long = "‏شكراً، يا أصدقاء! (abc 12) — نهاية";

@@ -51,7 +51,7 @@ fn looks(ed: &mut Editor, ui: &mut Ui) {
     }
     // where small pictures go
     let mut rest = row::line(ui, theme::BAR);
-    let label = if rest.width() < 300.0 { 62.0 } else { 72.0 };
+    let label = row::label(rest.width());
     row::take(&mut rest, label);
     for (i, name) in ["Top left", "Top right", "Bottom left", "Bottom right"].into_iter().enumerate() {
         let rect = row::take(&mut rest, 32.0);
