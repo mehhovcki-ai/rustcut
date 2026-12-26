@@ -30,7 +30,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 27 | 2 | 29 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 12 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 2 | 8 | 28 |
 | 0.5 | Mix, clean up and record sound | 19 | 3 | 22 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 2 | 10 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 127 of 306 done, 65 started.
+**Until production:** 128 of 307 done, 65 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
