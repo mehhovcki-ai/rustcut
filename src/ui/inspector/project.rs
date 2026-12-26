@@ -1,7 +1,7 @@
 use super::row::{self, Num, Row, number};
 use crate::model::*;
 use crate::ui::widgets::{self, big, clock, dropdown, elide, fold, icons, under};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, theme, transport};
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2};
 
 /// the last one shows everything around
@@ -17,8 +17,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     elide(ui.painter(), rect.left_center(), rect.width(), name, theme::strong(theme::TITLE), theme::TEXT);
     let old = (ed.p.w, ed.p.h);
     let mut new = old;
-    if let Some((size, globe)) = shapes(ui, old, ed.p.globe) {
-        ed.edit().go_around(globe, size);
+    if let Some((size, globe)) = shapes(ui, &ed.p.clone()) {
+        transport::shape_to(ed, globe, size);
         new = size;
     }
     ui.add_space(4.0);
@@ -43,7 +43,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
 }
 
-fn shapes(ui: &mut Ui, now: (u32, u32), globe: bool) -> Option<((u32, u32), bool)> {
+fn shapes(ui: &mut Ui, p: &Project) -> Option<((u32, u32), bool)> {
+    let (now, globe) = ((p.w, p.h), p.globe);
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::hover());
     let w = (area.width() + 4.0) / CANVAS.len() as f32;
     let mut new = None;
@@ -52,7 +53,7 @@ fn shapes(ui: &mut Ui, now: (u32, u32), globe: bool) -> Option<((u32, u32), bool
         let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
         // any size of the same shape counts
         let around = name == AROUND;
-        let on = around == globe && (globe || pw * now.1 == ph * now.0 || (pw, ph) == now);
+        let on = around == globe && (globe || ((pw * now.1) as f32 / (ph * now.0) as f32 - 1.0).abs() < 0.02);
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
         let color = under(ui.painter(), rect, &r, on, theme::BACK);
         let k = 28.0 / pw.max(ph) as f32;
@@ -60,8 +61,10 @@ fn shapes(ui: &mut Ui, now: (u32, u32), globe: bool) -> Option<((u32, u32), bool
         ui.painter().rect_stroke(shape, 1.0, Stroke::new(1.0, color), StrokeKind::Middle);
         ui.painter().text(rect.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_CENTER, name, theme::SMALL, color);
         let what = if around { ", players let people look around. YouTube knows it as such" } else { "" };
-        if r.on_hover_text(format!("{pw} x {ph}{what}")).clicked() {
-            new = Some(((pw, ph), around));
+        // the same size as from the menu below the player
+        let (w, h) = if around { (pw, ph) } else { transport::shaped(p, pw, ph) };
+        if r.on_hover_text(format!("{w} x {h}{what}")).clicked() {
+            new = Some(((w, h), around));
         }
     }
     new
