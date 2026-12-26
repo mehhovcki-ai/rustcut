@@ -48,8 +48,8 @@ pub struct Stream {
 
 impl Stream {
     /// Decode from frame `first` on, and show nothing new before `from`. `wait` rather begins late than without the
-    /// graphics card.
-    pub fn open(spec: Spec, first: i64, from: i64, ahead: usize, wait: bool) -> Stream {
+    /// graphics card, `lean` takes less memory.
+    pub fn open(spec: Spec, first: i64, from: i64, ahead: usize, wait: bool, lean: bool) -> Stream {
         let (tx, rx) = sync_channel(ahead);
         let child = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
@@ -61,7 +61,7 @@ impl Stream {
             let bytes = s.frame_bytes();
             // how many pictures came, and whether ffmpeg was happy at the end
             let run = |first: i64, count: Option<usize>, hwaccel: bool, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
-                let Ok(mut c) = s.command(first, count, hwaccel).spawn() else { return (0, false) };
+                let Ok(mut c) = s.command(first, count, hwaccel, lean).spawn() else { return (0, false) };
                 let mut pipe = BufReader::with_capacity(1 << 20, c.stdout.take().unwrap());
                 {
                     let mut slot = slot.lock().unwrap();

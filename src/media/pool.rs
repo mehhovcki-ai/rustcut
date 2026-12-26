@@ -16,6 +16,8 @@ pub struct Pool {
     /// bytes of recent frames to keep, 0 for exports
     pub keep: usize,
     pub ahead: usize,
+    /// decoders take less memory
+    pub lean: bool,
     /// How far each picture is from the one before while playing: 1 forwards, -1 backwards, 4 shows every
     /// fourth. 0 stands still.
     pub step: i64,
@@ -89,7 +91,12 @@ impl Pool {
     }
 
     fn open(&self, spec: &Spec, first: i64, from: i64) -> Stream {
-        let mut s = Stream::open(spec.clone(), first, from, if self.ahead == 0 { 8 } else { self.ahead }, self.proxies.is_none());
+        let ahead = match self.ahead {
+            0 if self.lean => 3,
+            0 => 8,
+            n => n,
+        };
+        let mut s = Stream::open(spec.clone(), first, from, ahead, self.proxies.is_none(), self.lean);
         s.picture = self.picture;
         s
     }

@@ -24,6 +24,28 @@ pub fn working(format: Format) -> Vec<&'static str> {
     })
 }
 
+/// Whether an export of this size has to save memory, with so many bytes `free`. An encoder of `lib` needs the most of it.
+pub fn short_of_memory(encoder: &str, (w, h): (u32, u32), free: Option<u64>) -> bool {
+    // measured with 1080p on four cores
+    let per_pixel = match encoder {
+        "libx264" => 220,
+        "libx265" => 420,
+        "libsvtav1" => 850,
+        _ => 0,
+    };
+    free.is_some_and(|f| f < (3 << 29) + w as u64 * h as u64 * per_pixel)
+}
+
+/// Arguments that let an encoder take much less memory and somewhat longer, to stand after those of `rate_args`.
+pub fn lean_args(encoder: &str) -> &'static [&'static str] {
+    match encoder {
+        "libx264" => &["-threads", "4", "-rc-lookahead", "10"],
+        "libx265" => &["-x265-params", "log-level=error:frame-threads=1:rc-lookahead=10"],
+        "libsvtav1" => &["-svtav1-params", "lp=2"],
+        _ => &[],
+    }
+}
+
 /// what an encoder wants to be fed, the ones on graphics cards all take nv12
 pub fn pixels(encoder: &str) -> &'static str {
     if encoder.starts_with("lib") { "yuv420p" } else { "nv12" }

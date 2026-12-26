@@ -35,10 +35,14 @@ impl Spec {
         -(self.src_in * self.fps.f64() / self.speed + 0.01).floor() as i64
     }
 
-    /// ffmpeg that writes frames `first..` of the clip, always going forward in the source
-    pub(super) fn command(&self, first: i64, count: Option<usize>, hwaccel: bool) -> Command {
+    /// ffmpeg that writes frames `first..` of the clip, always going forward in the source. `lean` takes less memory.
+    pub(super) fn command(&self, first: i64, count: Option<usize>, hwaccel: bool, lean: bool) -> Command {
         let (to, out) = if self.alpha { (None, ",format=rgba") } else { (Some("bt709"), ":out_range=tv,format=nv12") };
-        let mut c = self.filtered(ffmpeg(), first, hwaccel, to, out);
+        let mut c = ffmpeg();
+        if lean {
+            c.args(["-threads", "2"]);
+        }
+        let mut c = self.filtered(c, first, hwaccel, to, out);
         if let Some(n) = count {
             c.args(["-frames:v", &n.to_string()]);
         }

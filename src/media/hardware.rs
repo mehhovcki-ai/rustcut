@@ -119,7 +119,7 @@ const APART: f64 = 3.0;
 fn picture(s: &Spec, at: f64, card: bool, until: Instant) -> Option<Vec<u8>> {
     let one = Spec { src_in: at, speed: 1.0, reverse: None, hold: true, w: SMALL.0, h: SMALL.1, ..s.clone() };
     let left = until.saturating_duration_since(Instant::now());
-    let data = within(gentle(one.command(0, Some(1), card)), left).ok()?.stdout;
+    let data = within(gentle(one.command(0, Some(1), card, false)), left).ok()?.stdout;
     (data.len() == one.frame_bytes()).then_some(data)
 }
 

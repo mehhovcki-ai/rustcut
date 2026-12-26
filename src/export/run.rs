@@ -1,6 +1,6 @@
 use crate::audio::{Bank, Mixer, matched};
 use crate::export::*;
-use crate::media::{ffmpeg, input, no_start, people_finish, people_going, people_ready};
+use crate::media::{ffmpeg, free_memory, input, no_start, people_finish, people_going, people_ready};
 use crate::model::*;
 use crate::render::{Gpu, Renderer, people_in};
 use std::collections::VecDeque;
@@ -310,6 +310,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if !chapters.is_empty() {
         c.args(["-map_chapters", if has_sound { "2" } else { "1" }]); // after the last input
     }
+    let mut lean = false;
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
             let enc = if set.encoder.is_empty() {
@@ -322,6 +323,10 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             };
             *prog.encoder.lock().unwrap() = enc.clone();
             c.args(["-c:v", &enc]).args(rate_args(&enc, set.quality, set.bitrate));
+            lean = short_of_memory(&enc, (w, h), free_memory());
+            if lean {
+                c.args(lean_args(&enc));
+            }
             c.args(["-pix_fmt", pixels(&enc)]);
             c.args(["-g", &((set.fps.f64() * 2.0).round() as u32).to_string()]);
             c.args(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
@@ -376,9 +381,10 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         let mut r = Renderer::new(gpu.clone());
         r.sound = bank.clone();
         r.clear = clear;
+        r.pool.lean = lean;
         std::thread::scope(|s| {
             // draw, read back and write overlap: three frames are on the way at any time
-            let (tx, rx) = sync_channel::<Vec<u8>>(4);
+            let (tx, rx) = sync_channel::<Vec<u8>>(if lean { 1 } else { 4 });
             let writer = s.spawn(move || {
                 for mut f in rx {
                     if clear {

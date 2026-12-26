@@ -37,30 +37,41 @@ pub fn gentle(mut c: Command) -> Command {
 
 /// Bytes of memory in this computer. One that does not say counts as a large one.
 pub fn memory() -> u64 {
-    static ALL: LazyLock<u64> = LazyLock::new(|| found().filter(|b| *b > 0).unwrap_or(16 << 30));
-    #[cfg(windows)]
-    fn found() -> Option<u64> {
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn GlobalMemoryStatusEx(all: *mut [u64; 8]) -> i32;
-        }
-        // its size and the load in the first eight bytes, then what there is
-        let mut all = [0u64; 8];
-        all[0] = size_of_val(&all) as u64;
-        (unsafe { GlobalMemoryStatusEx(&mut all) } != 0).then_some(all[1])
-    }
-    #[cfg(target_os = "macos")]
-    fn found() -> Option<u64> {
-        let out = Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().ok()?;
-        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    fn found() -> Option<u64> {
-        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let line = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
-        Some(line.split_whitespace().next()?.parse::<u64>().ok()? * 1024)
-    }
+    static ALL: LazyLock<u64> = LazyLock::new(|| found("MemTotal:", 1).filter(|b| *b > 0).unwrap_or(16 << 30));
     *ALL
+}
+
+/// Bytes that programs can still take right now, None when the system does not say. RUSTCUT_FREE in MB for a debug build.
+pub fn free_memory() -> Option<u64> {
+    if cfg!(debug_assertions)
+        && let Some(mb) = std::env::var("RUSTCUT_FREE").ok().and_then(|v| v.parse::<u64>().ok())
+    {
+        return Some(mb << 20);
+    }
+    if cfg!(target_os = "macos") { None } else { found("MemAvailable:", 2) }
+}
+
+#[cfg(windows)]
+fn found(_: &str, place: usize) -> Option<u64> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(all: *mut [u64; 8]) -> i32;
+    }
+    // its size and the load in the first eight bytes, then what there is, then what is free
+    let mut all = [0u64; 8];
+    all[0] = size_of_val(&all) as u64;
+    (unsafe { GlobalMemoryStatusEx(&mut all) } != 0).then_some(all[place])
+}
+#[cfg(target_os = "macos")]
+fn found(_: &str, _: usize) -> Option<u64> {
+    let out = Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+#[cfg(not(any(windows, target_os = "macos")))]
+fn found(name: &str, _: usize) -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = text.lines().find_map(|l| l.strip_prefix(name))?;
+    Some(line.split_whitespace().next()?.parse::<u64>().ok()? * 1024)
 }
 
 /// How many bytes of pictures that were shown stay, so that going back a little is quick: 512 MB, half of it with 8 GB of memory.
@@ -72,6 +83,7 @@ pub fn room_for_pictures(memory: u64) -> usize {
 fn a_small_computer_keeps_fewer_pictures() {
     println!("this one has {:.1} GB", memory() as f64 / 1e9);
     assert!((1 << 28..1 << 50).contains(&memory()));
+    assert!(free_memory().is_none_or(|b| b > 0 && b < memory()));
     // what is told is less than what is in there, the graphics take some
     let of = |gb: f64| room_for_pictures((gb * (1u64 << 30) as f64) as u64) >> 20;
     assert_eq!((of(2.0), of(16.0), of(15.2), of(64.0)), (128, 512, 512, 512));

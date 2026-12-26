@@ -943,3 +943,26 @@ fn what_is_empty_stays_transparent() {
     assert_eq!(leftovers(&d), Vec::<String>::new());
     clear(&d);
 }
+
+#[test]
+fn a_small_computer_saves_memory() {
+    let gb = |x: f64| Some((x * (1u64 << 30) as f64) as u64);
+    let hd = (1920, 1080);
+    assert!(
+        short_of_memory("libx264", hd, gb(1.5)) && short_of_memory("libsvtav1", hd, gb(3.0)) && short_of_memory("h264_nvenc", hd, gb(1.2))
+    );
+    assert!(
+        !short_of_memory("libx264", hd, gb(2.5))
+            && !short_of_memory("libsvtav1", (3840, 2160), gb(10.0))
+            && !short_of_memory("libx264", hd, None)
+    );
+    // the encoders take these words
+    for e in ["libx264", "libx265", "libsvtav1"] {
+        let mut c = ffmpeg();
+        c.args(["-f", "lavfi", "-i", "color=red:s=320x180:r=30", "-frames:v", "20", "-pix_fmt", "yuv420p", "-c:v", e]);
+        c.args(rate_args(e, 70, None)).args(lean_args(e)).args(["-f", "null", "-"]);
+        let o = c.stderr(Stdio::piped()).output().unwrap();
+        let said = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success() && !said.contains("Error parsing option") && !said.contains("Unknown option"), "{e}: {said}");
+    }
+}
