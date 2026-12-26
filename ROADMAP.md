@@ -337,7 +337,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Exchange and delivery**
 - [ ] EDL, FCPXML, AAF and OpenTimelineIO
 - [ ] Import of Premiere, Resolve and CapCut projects, as far as their formats allow
-- [ ] Export queue, presets, and several formats from one export. *So far: presets.*
+- [ ] Export queue, presets, and several formats from one export. *So far: presets, and a queue: what is exported while an export runs waits its turn, in the state the project had then. Each format is its own entry. Closing rustcut forgets those that wait, it says so first.*
 - [ ] Export without re-encoding where a clip was only cut
 - [ ] ProRes, DNxHR, transparent video, image sequences and separate audio stems
 - [ ] Chapters, metadata, cover image and several audio tracks. *So far: chapters from markers.*

@@ -343,8 +343,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let page = ed.files.start.open;
-            let text = ed.export.progress().map_or("Export".into(), |p| format!("Exporting {:.0}%", (p * 100.0).floor()));
-            if !page && ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), widgets::export(&text)).clicked() {
+            if !page && ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), widgets::export(&ed.export.title())).clicked() {
                 ed.act(Action::Export);
             }
             if ed.importing > 0 {

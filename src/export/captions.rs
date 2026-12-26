@@ -542,22 +542,9 @@ mod tests {
             c.output().unwrap().stdout.iter().filter(|&&v| v > 180).count()
         };
         let go = |out: &Path, names: &[&str], range| {
-            let set = Settings {
-                replace: true,
-                path: out.into(),
-                format: Format::H264,
-                w: 320,
-                h: 180,
-                fps: p.fps,
-                encoder: "libx264".into(),
-                quality: 70,
-                bitrate: None,
-                sound_bitrate: 128,
-                stereo: false,
-                range,
-                chapters: true,
-                captions: names.iter().map(|n| n.to_string()).collect(),
-            };
+            let captions = names.iter().map(|n| n.to_string()).collect();
+            let new = Settings::new(&p, out.into(), Format::H264);
+            let set = Settings { replace: true, encoder: "libx264".into(), range, chapters: true, captions, ..new };
             let progress = Progress::default();
             export::run(&p, &set, gpu.clone(), &Bank::default(), &progress);
             progress.end.lock().unwrap().take().unwrap().unwrap();

@@ -55,6 +55,7 @@ src/
     mix      Mixer: tracks, groups and sends into the sound of player and export
     clips    the clips of a track: speed, fades, gain, effects of their own
     stretch  another speed at the same pitch
+    stems    the mix in parts, for each track or group, all at once and in sum the mix
     stage    one effect with its memory, and chains of them, late ones included
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
     spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    room  more of the quiet of a recording    learn  effects that listen first
@@ -64,6 +65,7 @@ src/
   export/    format, encoders, settings, run, captions (caption files, read and written)
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
     captions  the list of captions, all of it works from the keyboard
+    export/  the export window, queue: the exports that wait, each with the project as it was
     scopes   the panel for them
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
