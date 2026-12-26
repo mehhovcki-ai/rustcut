@@ -66,7 +66,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 
     if !sound {
         if !mixed {
-            // with a file to go by there is no pattern
             let idle = |s: &Slot| {
                 first.picture.is_some() && kind.picture && matches!(s, Slot::Effect(_, v, _) if ["kind", "size"].contains(&v.key))
             };
@@ -94,7 +93,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ui.add_space(6.0);
     }
 
-    // what one would wonder about otherwise
     let around = |c: &Clip| place(c).map_or((0, 0), |(t, i)| t.around(i));
     let missing = |c: &Clip| place(c).map_or((0, 0), |(t, i)| p.missing(t, i));
     if unknown {

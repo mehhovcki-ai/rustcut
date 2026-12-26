@@ -135,12 +135,10 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 new = Some(Box::new(move |_| v));
             }
         }
-        // A film without sound has no pitch and nothing that could echo.
         if heard(sel) || tape {
             // always in the same three places, also while there is no pitch to talk about
             let mut rest = line(ui, theme::BAR);
             let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
-            // the reverb and the bass that belong to a style, on the clips that sound
             let echo = tape && sel.clips().any(|c| style(c).is_some());
             for (name, v, hint) in STYLES {
                 let rect = take(&mut rest, w);

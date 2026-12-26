@@ -1,7 +1,9 @@
-//! The screen: choose it, see what will be in the video, and record it with the microphone and the sound of the computer.
-//! What records is in src/capture and goes on by itself, this only shows it and puts the files on the timeline.
+//! The screen and the webcam: choose them, see what will be in the video, and record them with the microphone and the sound
+//! of the computer. Recording itself is in src/capture, this shows it and puts the files on the timeline.
 use super::*;
-use crate::capture::{Combo, Plan, SMALL, Screen, Session, Shoot, State as Now, Taken, free_space, screens};
+use crate::capture::{
+    Combo, Lens, Plan, Role, SMALL, Screen, Session, Shoot, State as Now, Taken, Webcam, free_space, screens, webcams, windows,
+};
 use crate::ui::export::size_name;
 use crate::ui::keys;
 use eframe::egui::{ColorImage, Context, TextureHandle, ViewportBuilder, ViewportCommand, ViewportId};
@@ -10,11 +12,18 @@ use eframe::egui::{ColorImage, Context, TextureHandle, ViewportBuilder, Viewport
 pub struct State {
     /// None until somebody asked for them
     screens: Option<Result<Vec<Screen>, String>>,
+    windows: Vec<Screen>,
+    webcams: Option<Vec<Webcam>>,
+    /// a window, only until rustcut is closed: the next one with this name is another one
+    window: Option<Screen>,
+    from: Option<egui::Pos2>,
     looking: bool,
-    /// what the chosen screen looked like when it was chosen, that picture is never written anywhere
-    look: Option<(Screen, Arc<Vec<u8>>)>,
+    /// what the screen and the webcam showed when they were chosen, those pictures are never written anywhere
+    look: [Option<(Lens, Arc<Vec<u8>>)>; 2],
+    /// why one of them showed nothing
+    blind: [Option<String>; 2],
     session: Option<Running>,
-    shown: Option<(Arc<Vec<u8>>, TextureHandle)>,
+    shown: [Option<(Arc<Vec<u8>>, TextureHandle)>; 2],
     /// of the disk with this folder, and when it was asked
     free: Option<(PathBuf, Option<u64>, Instant)>,
 }
@@ -52,7 +61,17 @@ impl Editor {
 
     fn film_start(&mut self) {
         let c = self.settings.record.clone();
-        let Some(screen) = chosen(self) else { return self.find_screens() };
+        let (screen, webcam) = (chosen(self).filter(|_| c.desktop), camera(self).filter(|_| c.webcam));
+        if c.desktop && screen.is_none() {
+            let why = self.record.screen.screens.as_ref().and_then(|s| s.as_ref().err().cloned());
+            return self.complain(why.unwrap_or(t!("The screens are not found yet, try again in a moment.").into()));
+        }
+        if c.webcam && webcam.is_none() {
+            return self.complain("No webcam was found. Plug one in and look again.");
+        }
+        if !(c.desktop || c.webcam || c.voice || c.computer) {
+            return self.say("Switch on what you want to record");
+        }
         if c.voice && self.record.open.is_none() {
             let why = self.record.trouble.clone().unwrap_or(t!("The microphone is not ready yet.").into());
             return self.complain(tf!("{why} Switch it off to record without it."));
@@ -60,7 +79,8 @@ impl Editor {
         self.play(0.0);
         let plan = Plan {
             dir: self.recordings(),
-            screen: Some(screen),
+            screen: screen.map(|s| if s.window { s } else { s.part(c.part) }),
+            webcam,
             mic: c.voice.then(|| self.record.tape.clone()),
             computer: c.computer,
             fps: c.fps,
@@ -111,11 +131,17 @@ impl Editor {
             p.take_after(&f.media);
         }
         let parts: Vec<_> = t.parts.into_iter().map(|p| (p.role, self.adopt(p.media), p.src, p.side)).collect();
+        let looks = self.layouts.looks.clone();
         let p = self.edit();
         let (made, at) = p.add_recording(&parts.iter().map(|p| (p.0, p.1, p.2)).collect::<Vec<_>>(), at, t.secs);
+        let both = [Role::Screen, Role::Webcam].iter().all(|r| parts.iter().any(|p| p.0 == *r));
         for id in &made {
             let Some(c) = p.clip_mut(*id) else { continue };
-            c.side = parts.iter().find(|p| c.kind == Kind::Media(p.1)).map_or(Channel::Both, |p| p.3);
+            let Some(part) = parts.iter().find(|p| c.kind == Kind::Media(p.1)) else { continue };
+            c.side = part.3;
+            if part.0 == Role::Webcam && both {
+                crate::ui::layouts::in_the_corner(p, &looks, *id);
+            }
         }
         if made.is_empty() {
             return self.say(tf!("That was too short. The files are in {}", self.recordings().display()));
@@ -128,37 +154,59 @@ impl Editor {
         if std::mem::replace(&mut self.record.screen.looking, true) {
             return;
         }
-        self.record.screen.look = None;
+        self.record.screen.look = [None, None];
         self.spawn(|| {
-            let all = screens();
-            Msg::Do(Box::new(|ed| (ed.record.screen.screens, ed.record.screen.looking) = (Some(all), false)))
+            let (all, open, cams) = (screens(), windows(), webcams());
+            Msg::Do(Box::new(|ed| {
+                let s = &mut ed.record.screen;
+                // it may have been closed, or have another size now
+                s.window = s.window.take().and_then(|w| open.iter().find(|o| o.handle == w.handle).cloned());
+                (s.screens, s.windows, s.webcams, s.looking) = (Some(all), open, Some(cams), false);
+            }))
         });
     }
 
-    /// what the chosen screen shows, once
-    fn look_at_screen(&mut self, screen: &Screen) {
-        if self.record.screen.look.as_ref().is_some_and(|l| l.0 == *screen) {
+    /// what the chosen one shows, once
+    fn look_at(&mut self, n: usize, lens: Option<Lens>) {
+        let look = &mut self.record.screen.look[n];
+        if look.as_ref().map(|l| &l.0) == lens.as_ref() {
             return;
         }
-        self.record.screen.look = Some((screen.clone(), Arc::default()));
-        let (s, cursor) = (screen.clone(), self.settings.record.cursor);
+        *look = lens.clone().map(|l| (l, Arc::default()));
+        self.record.screen.blind[n] = None;
+        let (Some(lens), cursor) = (lens, self.settings.record.cursor) else { return };
         self.spawn(move || {
-            let picture = Shoot::peek(&s, cursor);
+            let picture = Shoot::peek(lens.clone(), cursor);
             // so that it is known when the button is pressed
             crate::capture::encoder();
             Msg::Do(Box::new(move |ed| {
-                if let Some(l) = ed.record.screen.look.as_mut().filter(|l| l.0 == s) {
-                    l.1 = Arc::new(picture);
+                let s = &mut ed.record.screen;
+                if let Some(l) = s.look[n].as_mut().filter(|l| l.0 == lens) {
+                    match picture {
+                        Ok(p) => l.1 = Arc::new(p),
+                        Err(e) => s.blind[n] = Some(e),
+                    }
                 }
             }))
         });
     }
 }
 
-/// the one that was chosen the last time, or the main one
+/// all of a screen
+pub const ALL: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// the window or the screen that was chosen the last time, or the main one
 fn chosen(ed: &Editor) -> Option<Screen> {
+    if let Some(w) = &ed.record.screen.window {
+        return Some(w.clone());
+    }
     let all = ed.record.screen.screens.as_ref()?.as_ref().ok()?;
     all.iter().find(|s| s.name == ed.settings.record.screen).or(all.first()).cloned()
+}
+
+fn camera(ed: &Editor) -> Option<Webcam> {
+    let all = ed.record.screen.webcams.as_ref()?;
+    all.iter().find(|w| w.id == ed.settings.record.camera).or(all.first()).cloned()
 }
 
 fn called(n: usize, s: &Screen) -> String {
@@ -166,10 +214,12 @@ fn called(n: usize, s: &Screen) -> String {
     if s.main { tf!("Screen {n}, {w} x {h}, the main one") } else { tf!("Screen {n}, {w} x {h}") }
 }
 
-/// About how many bytes a second of all files has with a game on the screen. A page that somebody reads takes a tenth of it,
-/// measured with x264 at 1080p60: a film at double speed 13 Mbit, a test picture with noise 19, rustcut itself 3.
-fn rate(screen: &Screen, c: &Choice) -> f64 {
-    let pixels = screen.size[0] as f64 * screen.size[1] as f64 * c.fps as f64;
+/// About how many bytes a second of all files has with a game on the screen.
+fn rate(screen: Option<Screen>, c: &Choice) -> f64 {
+    let area = |[w, h]: [u32; 2]| w as f64 * h as f64;
+    // a face in 1080p, and most cameras give 30 pictures a second
+    let pixels = screen.map_or(0.0, |s| area(if s.window { s } else { s.part(c.part) }.seen()) * c.fps as f64)
+        + if c.webcam { area([1920, 1080]) * 15.0 } else { 0.0 };
     let sound = |on: bool, wide: f64| if on { 48000.0 * wide } else { 0.0 };
     pixels * BITS / 8.0 + sound(c.voice, 3.0) + sound(c.computer, 6.0)
 }
@@ -181,67 +231,152 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, dir: &std::path::Path) {
     }
     let running = ed.record.screen.session.as_ref().map(|r| r.session.state());
     let on = running.is_some();
-    match ed.record.screen.screens.clone() {
-        None => _ = ui.weak(t!("Looking for screens")),
-        Some(Err(e)) => _ = ui.add(egui::Label::new(RichText::new(e).color(theme::KEY)).wrap()),
-        Some(Ok(all)) => {
-            let now = chosen(ed).unwrap_or_default();
-            ui.add_enabled_ui(!on, |ui| choose(ed, ui, &all, &now));
-            if !on {
-                ed.look_at_screen(&now);
-            }
-            let picture = match &running {
-                Some(s) => s.picture.clone(),
-                None => ed.record.screen.look.as_ref().map(|l| l.1.clone()).unwrap_or_default(),
-            };
-            film(ed, ui, picture, on);
-            ui.add_space(4.0);
-            ui.add_enabled_ui(!on, |ui| sounds(ed, ui));
-            if ed.settings.record.voice {
-                ui.add_enabled_ui(!on, |ui| microphone(ed, ui));
-                meter(ed, ui);
-            }
-            button(ed, ui, &running);
-            space(ed, ui, &now, dir, &running);
-            ui.add_enabled_ui(!on, |ui| options(ed, ui, dir));
+    let c = ed.settings.record.clone();
+    let (screen, webcam) = (chosen(ed).filter(|_| c.desktop), camera(ed).filter(|_| c.webcam));
+    if !on {
+        ed.look_at(0, screen.clone().map(Lens::Screen));
+        ed.look_at(1, webcam.clone().map(Lens::Webcam));
+    }
+    let pictures = [Role::Screen, Role::Webcam].map(|role| match &running {
+        Some(s) => s.pictures.iter().find(|p| p.0 == role).map(|p| p.1.clone()),
+        None => ed.record.screen.look[(role == Role::Webcam) as usize].as_ref().map(|l| l.1.clone()),
+    });
+    film(ed, ui, pictures, on);
+    ui.add_space(4.0);
+    ui.add_enabled_ui(!on, |ui| {
+        switches(ed, ui);
+        if c.desktop {
+            choose_screen(ed, ui, screen.as_ref());
         }
+        if c.webcam {
+            choose_webcam(ed, ui, webcam.as_ref());
+        }
+        if c.voice {
+            microphone(ed, ui);
+        }
+    });
+    if c.voice {
+        meter(ed, ui);
+    }
+    button(ed, ui, &running);
+    space(ed, ui, screen, dir, &running);
+    ui.add_enabled_ui(!on, |ui| options(ed, ui, dir));
+}
+
+fn choose_screen(ed: &mut Editor, ui: &mut Ui, now: Option<&Screen>) {
+    let all = match &ed.record.screen.screens {
+        None => {
+            ui.weak(t!("Looking for screens"));
+            return;
+        }
+        Some(Err(e)) => {
+            said(ui, e);
+            return;
+        }
+        Some(Ok(all)) => all.clone(),
+    };
+    let mut names = all.iter().enumerate().map(|(i, s)| (called(i + 1, s), Some(s) == now)).collect::<Vec<_>>();
+    let open = ed.record.screen.windows.clone();
+    names.extend(open.iter().map(|w| (w.name.clone(), Some(w) == now)));
+    if let Some(i) = list(ed, ui, "screen", (&names, all.len()), t!("Look at the screens and windows again")) {
+        ed.record.screen.window = i.checked_sub(all.len()).map(|i| open[i].clone());
+        if let Some(s) = all.get(i) {
+            ed.settings.record.screen = s.name.clone();
+            ed.settings.record.part = ALL;
+        }
+    }
+    if let Some(e) = &ed.record.screen.blind[0] {
+        said(ui, e);
+    }
+    let part = ed.settings.record.part;
+    if let Some(s) = now.filter(|s| !s.window && part != ALL) {
+        let [w, h] = s.clone().part(part).seen();
+        ui.horizontal(|ui| {
+            ui.label(tf!("Only {w} x {h} of it"));
+            if ui.button(t!("All of it")).clicked() {
+                ed.settings.record.part = ALL;
+            }
+        });
     }
 }
 
-fn choose(ed: &mut Editor, ui: &mut Ui, all: &[Screen], now: &Screen) {
+fn choose_webcam(ed: &mut Editor, ui: &mut Ui, now: Option<&Webcam>) {
+    let Some(all) = ed.record.screen.webcams.clone() else {
+        ui.weak(t!("Looking for webcams"));
+        return;
+    };
+    if cfg!(target_os = "macos") {
+        ui.weak(t!("rustcut can not record the webcam of a Mac yet."));
+        return;
+    }
+    if all.is_empty() {
+        said(ui, t!("No webcam was found. Plug one in and look again."));
+    }
+    let names = all.iter().map(|w| (w.name.clone(), Some(w) == now)).collect::<Vec<_>>();
+    if let Some(i) = list(ed, ui, "webcam", (&names, 0), t!("Look for webcams again, and through this one")) {
+        ed.settings.record.camera = all[i].id.clone();
+    }
+    if let Some(e) = &ed.record.screen.blind[1] {
+        said(ui, e);
+    }
+}
+
+/// what keeps something from being recorded
+fn said(ui: &mut Ui, text: &str) {
+    ui.add(egui::Label::new(RichText::new(text).color(theme::KEY)).wrap());
+}
+
+/// one of several with a line before the `line`-th, and a button that looks for them anew
+fn list(ed: &mut Editor, ui: &mut Ui, id: &str, (all, line): (&[(String, bool)], usize), again: &str) -> Option<usize> {
+    let mut hit = None;
     ui.horizontal(|ui| {
-        let name = all.iter().position(|s| s == now).map_or(String::new(), |i| called(i + 1, now));
-        dropdown("screen", (ui.available_width() - 40.0).max(120.0), name).show_ui(ui, |ui| {
-            for (i, s) in all.iter().enumerate() {
-                if ui.selectable_label(s == now, called(i + 1, s)).clicked() {
-                    ed.settings.record.screen = s.name.clone();
+        let name = all.iter().find(|a| a.1).map_or(t!("None was found"), |a| &a.0);
+        dropdown(id, (ui.available_width() - 40.0).max(120.0), name).show_ui(ui, |ui| {
+            for (i, (name, on)) in all.iter().enumerate() {
+                if i == line && i > 0 {
+                    ui.separator();
+                }
+                if ui.selectable_label(*on, crate::ui::widgets::seen(name)).clicked() {
+                    hit = Some(i);
                 }
             }
         });
-        if icon_button(ui, icons::ARROW_CLOCKWISE, None, "Look again").on_hover_text(t!("Look at the screens again")).clicked() {
+        if icon_button(ui, icons::ARROW_CLOCKWISE, None, "Look again").on_hover_text(again).clicked() {
             ed.find_screens();
         }
     });
+    hit
 }
 
-/// what is recorded, or would be
-fn film(ed: &mut Editor, ui: &mut Ui, picture: Arc<Vec<u8>>, on: bool) {
+/// What is recorded, or would be. The webcam lies in the corner, as it does in the video afterwards.
+fn film(ed: &mut Editor, ui: &mut Ui, pictures: [Option<Arc<Vec<u8>>>; 2], on: bool) {
     let wide = ui.available_width().min(SMALL[0] as f32);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), wide * 9.0 / 16.0), Sense::hover());
+    let (row, r) = ui.allocate_exact_size(vec2(ui.available_width(), wide * 9.0 / 16.0), Sense::click_and_drag());
     let rect = Rect::from_center_size(row.center(), vec2(wide, row.height()));
     ui.painter().rect_filled(rect, theme::ROUND, theme::BACK);
-    if picture.len() != SMALL[0] * SMALL[1] * 3 {
-        ed.record.screen.shown = None;
-        return;
+    if !(ed.settings.record.desktop || ed.settings.record.webcam) {
+        let word = t!("Only sound");
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, word, theme::BODY, theme::DIM);
     }
-    if !ed.record.screen.shown.as_ref().is_some_and(|s| Arc::ptr_eq(&s.0, &picture)) {
-        let image = ColorImage::from_rgb(SMALL, &picture);
-        let tex = ui.ctx().load_texture("screen", image, Default::default());
-        ed.record.screen.shown = Some((picture, tex));
+    let small = Rect::from_min_max(rect.min + rect.size() * 0.66, rect.max - vec2(6.0, 6.0));
+    let both = pictures.iter().all(|p| p.is_some());
+    for (n, picture) in pictures.into_iter().enumerate() {
+        let shown = &mut ed.record.screen.shown[n];
+        let Some(picture) = picture.filter(|p| p.len() == SMALL[0] * SMALL[1] * 3) else {
+            *shown = None;
+            continue;
+        };
+        if !shown.as_ref().is_some_and(|s| Arc::ptr_eq(&s.0, &picture)) {
+            let image = ColorImage::from_rgb(SMALL, &picture);
+            *shown = Some((picture, ui.ctx().load_texture("screen", image, Default::default())));
+        }
+        if let Some((_, tex)) = shown {
+            let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            ui.painter().image(tex.id(), if both && n == 1 { small } else { rect }, all, egui::Color32::WHITE);
+        }
     }
-    if let Some((_, tex)) = &ed.record.screen.shown {
-        let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        ui.painter().image(tex.id(), rect, all, egui::Color32::WHITE);
+    if !on && ed.settings.record.desktop {
+        part(ed, ui, rect, r);
     }
     if on {
         ui.painter().rect_stroke(rect, theme::ROUND, Stroke::new(2.0, theme::BAD), StrokeKind::Inside);
@@ -249,17 +384,57 @@ fn film(ed: &mut Editor, ui: &mut Ui, picture: Arc<Vec<u8>>, on: bool) {
     }
 }
 
-fn sounds(ed: &mut Editor, ui: &mut Ui) {
-    let rect = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover()).0;
-    let half = rect.width() / 2.0 - 2.0;
-    let s = &mut ed.settings.record;
-    let hint = t!("Record what you say, on a track of its own");
-    if toggle(ui, rect.with_max_x(rect.left() + half), icons::MICROPHONE, "Microphone", s.voice).on_hover_text(hint).clicked() {
-        s.voice = !s.voice;
+/// Dragged over the picture of a screen: only this part of it is recorded. A double click takes all of it again.
+fn part(ed: &mut Editor, ui: &Ui, rect: Rect, r: egui::Response) {
+    let Some(screen) = chosen(ed).filter(|s| !s.window) else { return };
+    // the picture has black beside it when it has another shape
+    let size = vec2(screen.size[0] as f32, screen.size[1] as f32);
+    let picture = Rect::from_center_size(rect.center(), size * (rect.width() / size.x).min(rect.height() / size.y));
+    let place = |p: egui::Pos2| (picture.clamp(p) - picture.min) / picture.size();
+    let c = &mut ed.settings.record;
+    if r.drag_started() {
+        ed.record.screen.from = ui.input(|i| i.pointer.press_origin());
     }
-    let hint = t!("Record what comes out of the speakers, on a track of its own");
-    if toggle(ui, rect.with_min_x(rect.right() - half), icons::SPEAKER_HIGH, "Computer", s.computer).on_hover_text(hint).clicked() {
-        s.computer = !s.computer;
+    if let (Some(a), Some(b)) = (ed.record.screen.from.filter(|_| r.dragged()), r.interact_pointer_pos()) {
+        let drawn = Rect::from_two_pos(place(a).to_pos2(), place(b).to_pos2());
+        c.part = [drawn.left(), drawn.top(), drawn.right(), drawn.bottom()];
+    }
+    if r.double_clicked() || r.drag_stopped() && (c.part[2] - c.part[0]).min(c.part[3] - c.part[1]) < 0.03 {
+        c.part = ALL;
+    }
+    if c.part != ALL {
+        let at = |x: f32, y: f32| picture.min + vec2(x, y) * picture.size();
+        let kept = Rect::from_min_max(at(c.part[0], c.part[1]), at(c.part[2], c.part[3]));
+        let dark = theme::BACK.gamma_multiply(0.7);
+        for side in [
+            picture.with_max_y(kept.top()),
+            picture.with_min_y(kept.bottom()),
+            Rect::from_x_y_ranges(picture.left()..=kept.left(), kept.y_range()),
+            Rect::from_x_y_ranges(kept.right()..=picture.right(), kept.y_range()),
+        ] {
+            ui.painter().rect_filled(side, 0.0, dark);
+        }
+        ui.painter().rect_stroke(kept, 0.0, Stroke::new(1.5, theme::accent()), StrokeKind::Inside);
+    }
+    r.on_hover_cursor(egui::CursorIcon::Crosshair)
+        .on_hover_text(t!("Drag over the picture to record only a part of the screen, a double click takes all of it"));
+}
+
+fn switches(ed: &mut Editor, ui: &mut Ui) {
+    let s = &mut ed.settings.record;
+    let all = [
+        (icons::MONITOR, t!("Screen"), t!("Record a screen, a window or a part of the screen"), &mut s.desktop),
+        (icons::WEBCAM, t!("Webcam"), t!("Record yourself, in a corner over the screen"), &mut s.webcam),
+        (icons::MICROPHONE, t!("Microphone"), t!("Record what you say, on a track of its own"), &mut s.voice),
+        (icons::SPEAKER_HIGH, t!("Computer"), t!("Record what comes out of the speakers, on a track of its own"), &mut s.computer),
+    ];
+    let row = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR * 2.0 + 4.0), Sense::hover()).0;
+    let cell = vec2(row.width() / 2.0 - 2.0, theme::BAR);
+    for (i, (icon, name, hint, on)) in all.into_iter().enumerate() {
+        let at = row.min + vec2((i % 2) as f32 * (cell.x + 4.0), (i / 2) as f32 * (cell.y + 4.0));
+        if toggle(ui, Rect::from_min_size(at, cell), icon, name, *on).on_hover_text(hint).clicked() {
+            *on = !*on;
+        }
     }
 }
 
@@ -299,7 +474,7 @@ fn key_of(ed: &Editor) -> String {
 }
 
 /// how much it takes, and for how long there is room
-fn space(ed: &mut Editor, ui: &mut Ui, screen: &Screen, dir: &std::path::Path, running: &Option<Now>) {
+fn space(ed: &mut Editor, ui: &mut Ui, screen: Option<Screen>, dir: &std::path::Path, running: &Option<Now>) {
     let old = |f: &(PathBuf, Option<u64>, Instant)| f.0 != dir || f.2.elapsed() > Duration::from_secs(10);
     if running.is_none() && ed.record.screen.free.as_ref().is_none_or(old) {
         let last = ed.record.screen.free.take().and_then(|f| f.1);
@@ -311,6 +486,10 @@ fn space(ed: &mut Editor, ui: &mut Ui, screen: &Screen, dir: &std::path::Path, r
         });
     }
     let most = rate(screen, &ed.settings.record);
+    if most == 0.0 {
+        return;
+    }
+    let film = ed.settings.record.desktop || ed.settings.record.webcam;
     let (free, rate, text) = match running {
         Some(Now { since: Some(t), bytes, free, .. }) if t.elapsed().as_secs() >= 5 => {
             let now = *bytes as f64 / t.elapsed().as_secs_f64();
@@ -318,10 +497,14 @@ fn space(ed: &mut Editor, ui: &mut Ui, screen: &Screen, dir: &std::path::Path, r
         }
         _ => {
             let free = ed.record.screen.free.as_ref().and_then(|f| f.1);
-            (free, most, tf!("A game takes about {} a minute, a calm screen much less", size_name((most * 60.0) as u64)))
+            let size = size_name((most * 60.0) as u64);
+            (free, most, if film { tf!("A game takes about {size} a minute") } else { tf!("{size} a minute") })
         }
     };
-    ui.weak(text);
+    let r = ui.weak(text);
+    if film {
+        r.on_hover_text(t!("A calm screen takes a tenth of that"));
+    }
     if let Some(free) = free {
         let secs = free.saturating_sub(300 << 20) as f64 / rate.max(1.0);
         let color = if secs < 600.0 { theme::KEY } else { theme::DIM };
@@ -369,7 +552,9 @@ pub fn badge(ed: &Editor, ctx: &Context) {
         .with_taskbar(false)
         .with_active(false)
         .with_always_on_top();
-    if let Some(s) = chosen(ed) {
+    // on the main screen when a window is recorded, not on the window
+    let main = || ed.record.screen.screens.as_ref()?.as_ref().ok()?.first().cloned();
+    if let Some(s) = chosen(ed).filter(|s| !s.window).or_else(main) {
         let end = vec2(s.at[0] as f32 + s.size[0] as f32, s.at[1] as f32 + s.size[1] as f32) / ctx.pixels_per_point();
         look = look.with_position((end - size - vec2(24.0, 64.0)).to_pos2());
     }

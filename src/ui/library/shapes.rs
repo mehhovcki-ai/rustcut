@@ -9,8 +9,6 @@ use std::collections::HashMap;
 
 const CARD: (u32, u32) = (320, 180);
 
-/// A click adds a shape, the pencil takes it into the hand, then it is drawn in the player. Where a click only selects, it does
-/// that too.
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let mut word: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
@@ -57,7 +55,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
 }
 
-/// onto the video at the playhead, where all of it is seen at once
 pub fn put(ed: &mut Editor, mut c: Clip) {
     let head = ed.head();
     let p = ed.edit();
@@ -69,7 +66,6 @@ pub fn put(ed: &mut Editor, mut c: Clip) {
     ed.draw.put(id, head);
 }
 
-/// the pen
 fn own(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
     let card = Card::new(ui, rect, t!("Pen"));
     let on = matches!(ed.draw.tool, Some(Tool::Pen));
@@ -96,7 +92,6 @@ pub fn picture(ed: &Editor, ui: &Ui, what: &'static ShapePreset, over: bool) -> 
     if over {
         let now = ui.input(|i| i.time);
         let from: f64 = ui.data_mut(|d| *d.get_temp_mut_or(since, now));
-        // it stands a second before it begins again
         let t = ((now - from) * 30.0) % (c.drawn_in().unwrap_or(0) as f64 + 36.0);
         ui.ctx().request_repaint();
         let mut tex = all.get("").cloned().unwrap_or_else(|| ui.ctx().load_texture("moving shape", make(t), Default::default()));
@@ -116,7 +111,6 @@ pub fn picture(ed: &Editor, ui: &Ui, what: &'static ShapePreset, over: bool) -> 
     tex
 }
 
-/// drawing by hand
 pub fn draw(ed: &mut Editor, ui: &mut Ui) {
     let on = ed.draw.brushing();
     let rect = ui.allocate_exact_size(vec2(ui.available_width() - 4.0, theme::BAR), Sense::hover()).0;
@@ -150,13 +144,11 @@ const COLOURS: [[u8; 3]; 10] = [
     [28, 28, 30],
 ];
 
-/// which brush, how thick and which colour
 pub fn brushes(ed: &mut Editor, ui: &mut Ui) {
     let area = row::line(ui, theme::BAR);
     let area = area.with_max_x(area.left() + area.width().min(320.0));
     if let Some(i) = choice(ui, area, &BRUSHES.map(|(b, sign, name)| (sign, name, b == ed.draw.brush))) {
         ed.draw.brush = BRUSHES[i].0;
-        // whoever takes a brush wants to draw
         ed.draw.tool = Some(Tool::Brush);
     }
     ui.add_space(4.0);
@@ -181,7 +173,6 @@ pub fn brushes(ed: &mut Editor, ui: &mut Ui) {
         let line = if now[..3] == [r, g, b] { Stroke::new(2.0, theme::TEXT) } else { Stroke::new(1.0, theme::LINE) };
         ui.painter().rect(rect, theme::ROUND, theme::rgb([r, g, b]), line, StrokeKind::Outside);
         if hit.clicked() {
-            // how much one sees through it stays
             ed.draw.style().colour = [r, g, b, now[3]];
         }
     }

@@ -56,7 +56,6 @@ fn one_sees_where_one_looks() {
     let mut s = Around::new(&d, (640, 360));
     let px = s.shot();
     near(s.way(&px, 320, 180), [0.0, 0.0], "straight on");
-    // a lens of 90 degrees over the longer side, and as many pixels to the side are as many degrees up
     near(s.way(&px, 639, 180), [45.0, 0.0], "the right edge");
     near(s.way(&px, 0, 180), [-45.0, 0.0], "the left edge");
     near(s.way(&px, 320, 0), [0.0, (180.0f32 / 320.0).atan().to_degrees()], "the upper edge");
@@ -66,17 +65,14 @@ fn one_sees_where_one_looks() {
     s.set(&[("turn", 0.0), ("tilt", 30.0)]);
     let px = s.shot();
     near(s.way(&px, 320, 180), [0.0, 30.0], "up");
-    // behind, where both ends of the picture meet, there is no line
     s.set(&[("turn", 180.0), ("tilt", 0.0), ("angle", 60.0)]);
     let px = s.shot();
     near(s.way(&px, 640 * 3 / 4, 180), [180.0 + 0.5f32.atan2(3f32.sqrt()).to_degrees(), 0.0], "right of what is behind");
     let green: Vec<u8> = (300..340).map(|x| px[(180 * 640 + x) * 4 + 1]).collect();
     assert!(green.iter().all(|g| g.abs_diff(127) <= 2), "{green:?}");
-    // level: turned clockwise by a quarter, what was up is on the right
     s.set(&[("turn", 0.0), ("angle", 90.0), ("roll", 90.0)]);
     let px = s.shot();
     near(s.way(&px, 639, 180), [0.0, 45.0], "rolled");
-    // a narrower lens is closer
     s.set(&[("roll", 0.0), ("angle", 30.0)]);
     let px = s.shot();
     near(s.way(&px, 639, 180), [15.0, 0.0], "a long lens");
@@ -91,13 +87,11 @@ fn a_small_planet_has_the_ground_in_its_middle() {
     let px = s.shot();
     let [_, up] = s.way(&px, 180, 180);
     assert!(up < -87.0, "straight down in the middle: {up}");
-    // the horizon is a circle: as far in every direction, and further out there is sky
     let horizon =
         |s: &Around, dx: i32, dy: i32| (0..180).find(|r| s.way(&px, (180 + dx * r) as u32, (180 + dy * r) as u32)[1] > 0.0).unwrap();
     let all = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(x, y)| horizon(&s, x, y));
     assert!(all.iter().all(|r| (r - all[0]).abs() <= 2), "{all:?}");
     assert!((all[0] as f32 - 180.0 / 1.35).abs() < 2.0, "{all:?}");
-    // what is in front is at the top
     near([s.way(&px, 180, 180 - all[0] as u32)[0], 0.0], [0.0, 0.0], "front");
     s.set(&[("size", 0.5)]);
     let px = s.shot();
@@ -118,13 +112,11 @@ fn a_timeline_that_is_all_around_keeps_all_of_it() {
         let want = [(x as f32 / 719.0 - 0.5) * 360.0, (0.5 - y as f32 / 359.0) * 180.0];
         near(s.way(&px, x, y), want, &format!("at {x} {y}"));
     }
-    // turned to the right the front is further left
     s.set(&[("turn", 90.0)]);
     let px = s.shot();
     near(s.way(&px, 360, 180), [90.0, 0.0], "turned");
     near(s.way(&px, 180, 180), [0.0, 0.0], "the front");
 
-    // Something flat that stands there looks flat to somebody who looks at it. A square of 60 px, a quarter around and 30 degrees up.
     let mut c = ShapePreset::find("Rectangle").unwrap().clip(s.p.fps);
     c.draws_itself(None);
     let mut plain = Around { gpu: s.gpu.clone(), r: Renderer::new(s.gpu.clone()), p: s.p.clone(), id: s.id };
@@ -134,17 +126,14 @@ fn a_timeline_that_is_all_around_keeps_all_of_it() {
     let without = s.shot();
     s.p.place_on_top(c);
     let with = s.shot();
-    // where it is, in degrees around and up
     let hit =
         |x: u32, y: u32| (0..3).any(|i| without[((y * 720 + x) * 4 + i) as usize].abs_diff(with[((y * 720 + x) * 4 + i) as usize]) > 30);
     assert!(hit(540, 120), "it is where it was put");
-    // its lower edge is nearly straight there, on the sphere higher up it gets wider
     let wide = |y: u32| (400..700).filter(|x| hit(*x, y)).count();
     let rows: Vec<usize> = (60..180).map(wide).collect();
     let first = rows.iter().position(|w| *w > 0).unwrap();
     let last = rows.iter().rposition(|w| *w > 0).unwrap();
     assert!(rows[first + 10] > rows[last - 10] + 5, "bent as it has to be: {rows:?}");
-    // looked at straight on it is a rectangle again
     let mut e = VisualEffect::new(GLOBE, &VIEW);
     for (key, v) in [("turn", 90.0), ("tilt", 30.0), ("angle", 60.0)] {
         let s = e.slot(key, 0).unwrap();

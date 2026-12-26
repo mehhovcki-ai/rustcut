@@ -1,9 +1,5 @@
-//! Layers that stand in space. Neighbours among them are one group: it is sorted by depth, and where two go through each other
-//! they are cut into pieces. Nothing else is needed for most of them, they are drawn like any layer.
-//!
-//! One that is cut, lit, out of focus or blurred by movement gets a picture of its own first, as large as it is seen. What
-//! happens to it then only depends on the pixel and on the plane it lies on. A shadow is the layer itself, drawn once more
-//! as it falls from the light onto the plane of another one, so it has the exact shape of letters and holes.
+//! Layers that stand in space: neighbours among them are sorted by depth, and where two go through each other they are cut into pieces.
+//! A cut, lit or blurred layer first gets a picture of its own, and a shadow is the layer drawn again as it falls onto another plane.
 use super::solid::{Body, Solid};
 use super::*;
 use crate::render::follow::carry_in_space;
@@ -179,8 +175,7 @@ fn apply(u: &mut Uniform, m: Mat) {
     u.put(mul(m, u.mat()));
 }
 
-/// How large the picture of a part of the canvas is with room around it. The smaller ones a blur looks at are a quarter and a
-/// sixteenth of that, and would not lie where they should with half a pixel at the end.
+/// How large the picture of a part of the canvas is with room around it, rounded to 16 so the smaller blur pictures line up.
 fn outer([_, _, w, h]: Area, room: u32) -> (u32, u32) {
     if room == 0 { (w, h) } else { ((w + 2 * room).next_multiple_of(16), (h + 2 * room).next_multiple_of(16)) }
 }
@@ -243,7 +238,6 @@ fn shadow(l: &Lamp, (on, n): (V3, V3), eye: &Eye, s: &Stand, b: &Uniform, channe
 }
 
 impl Lamp {
-    /// for the shaders
     fn now(&self) -> LampNow {
         let kind = if self.soft_light { 2.0 } else { self.far as u8 as f32 };
         LampNow {
@@ -435,7 +429,6 @@ impl Renderer {
         }
 
         let room = if blurred > 0.0 { blurred.ceil() as u32 + 2 } else { 0 };
-        // nothing outside of it has to be worked out, most layers are much smaller than the canvas
         let spread = me.layers.iter().map(|l| l.u.blur.iter().fold(l.u.fx[1], |a, b| a + b.abs())).fold(0.0, f32::max) as f64;
         let late = me.solid.is_none() && me.layers.iter().any(|l| l.from.is_late());
         let area = match &me.solid {
@@ -453,7 +446,6 @@ impl Renderer {
             }
             l.blend = Blend::Normal;
             if let From::Blur(i) = l.from {
-                // it is made when its turn has come: when the camera moves all of them are blurred, and nobody has the memory
                 let m = &mut moving[i];
                 if !m.alone {
                     m.alone = true;
@@ -625,7 +617,6 @@ impl Renderer {
             let quarter = |n: u32| (size.0.div_ceil(n), size.1.div_ceil(n));
             let one = run(self, enc, &stage.small, &d.how, [&view(&t), &white, &white], quarter(4));
             let two = run(self, enc, &stage.small, &d.how, [&view(&one), &white, &white], quarter(16));
-            // What is far out of focus has nothing small in it. The layer is drawn from fewer pixels then, and nobody can tell.
             let n = d.coarse(self.quick);
             let mut how = d.how;
             how.place[3] = n as f32;

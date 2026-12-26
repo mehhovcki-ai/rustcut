@@ -24,7 +24,6 @@ fn noise(x: f64, y: f64, seed: u32) -> f32 {
     let line = |j: i32| dice(i, j, seed) * (1.0 - u) + dice(i + 1, j, seed) * u;
     line(j) * (1.0 - v) + line(j + 1) * v
 }
-/// something like the surface of a stone
 fn stone(x: f64, y: f64, seed: u32) -> f32 {
     let of = |size: f64, seed| noise(x / size, y / size, seed);
     40.0 + 170.0 * (0.5 * of(24.0, seed) + 0.3 * of(9.0, seed + 1) + 0.2 * of(3.5, seed + 2))
@@ -40,9 +39,7 @@ struct Shot {
     noise: f32,
     /// a post in front of it: its middle and how far it goes to both sides
     post: Option<(f64, f64)>,
-    /// how far the shutter smears it, in pixels
     smear: f64,
-    /// where the background is
     back: f64,
 }
 impl Shot {
@@ -108,7 +105,7 @@ fn follow(name: &str, flat: bool, n: usize, shot: impl Fn(f64) -> Shot) -> Found
         }
         all.sure = all.sure.min(seen.sure);
         if seen.sure < 0.45 {
-            continue; // the job takes those back when it is lost soon after
+            continue;
         }
         let (a, b) = (corners(&seen.m), corners(&s.thing));
         let off = (0..4).map(|k| (a[k][0] - b[k][0]).hypot(a[k][1] - b[k][1])).fold(0.0, f64::max);
@@ -126,7 +123,6 @@ fn follow(name: &str, flat: bool, n: usize, shot: impl Fn(f64) -> Shot) -> Found
     all
 }
 
-/// on its way over the picture
 fn on(i: f64) -> [f64; 2] {
     [130.0 + i * 2.5, 135.0 + (i * 0.12).sin() * 30.0]
 }
@@ -144,7 +140,6 @@ fn a_thing_is_followed_to_a_part_of_a_pixel() {
     good(follow("light", false, 50, |i| Shot { light: dark(i), ..Shot::plain(thing(on(i), 1.0, 0.0), i) }), 0.2, 0.6);
     good(follow("noise", false, 50, |i| Shot { noise: 40.0, ..Shot::plain(thing(on(i), 1.0, i * 0.5), i) }), 1.0, 2.5);
     good(follow("fast", false, 14, |i| Shot::plain(thing([70.0 + i * 24.0, 135.0], 1.0, 0.0), i)), 0.2, 0.6);
-    // from standing still to 20 pixels a picture and back, as smeared as with an open shutter
     let run = |i: f64| [80.0 + 10.0 * (i - (i * 0.3).sin() / 0.3), 135.0];
     let smeared = |i: f64| Shot { smear: 10.0 * (1.0 - (i * 0.3).cos()), ..Shot::plain(thing(run(i), 1.0, 0.0), i) };
     good(follow("smeared", false, 26, smeared), 0.6, 1.8);
@@ -152,7 +147,6 @@ fn a_thing_is_followed_to_a_part_of_a_pixel() {
 
 #[test]
 fn what_is_hidden_is_missed_and_found_again() {
-    // a post of 140 pixels, the thing has 80 and goes 6 in each picture: ten pictures without any of it
     let post = |i: f64| Shot { post: Some((250.0, 70.0)), ..Shot::plain(thing([100.0 + i * 6.0, 135.0], 1.0, 0.0), 0.0) };
     let r = follow("hidden", false, 50, post);
     assert!((20..=30).all(|i| r.lost.contains(&i)), "{:?}", r.lost);
@@ -161,7 +155,6 @@ fn what_is_hidden_is_missed_and_found_again() {
 
     let gone = |i: f64| if i < 20.0 { Shot::plain(thing(on(i), 1.0, 0.0), i) } else { Shot::plain(thing([-900.0, 0.0], 1.0, 0.0), i) };
     let r = follow("gone", false, 50, gone);
-    // the job takes back what it was unsure about before that
     assert!((32..50).all(|i| r.lost.contains(&i)) && r.lost[0] >= 20, "{:?}", r.lost);
 }
 
@@ -176,7 +169,6 @@ fn four_corners_of_a_surface() {
     assert!(r.lost.is_empty() && r.mean < 0.15 && r.worst < 0.4, "{} {}", r.mean, r.worst);
     let r = follow("noisy", true, 40, |i| Shot { noise: 25.0, ..tilted(i, [200.0 + i, 135.0]) });
     assert!(r.lost.is_empty() && r.mean < 1.5 && r.worst < 4.0, "{} {}", r.mean, r.worst);
-    // a stripe goes over a third of it
     let r = follow("covered", true, 90, |i| Shot { post: Some((240.0, 25.0)), ..tilted(i, [140.0 + i * 2.0, 135.0]) });
     assert!(r.lost.is_empty() && r.mean < 0.5 && r.worst < 2.5, "{} {}", r.mean, r.worst);
 }
@@ -215,7 +207,6 @@ fn a_file_is_followed_both_ways_and_put_right() {
     };
     let mark = |n: i64, by: f32| Marked { n, at: quad(&shot(n as f64).thing).map(|[x, y]| [x + by, y]) };
 
-    // from the middle of its way, before the post
     let (t, looked) = go(mark(4, 0.0), 0..60, None);
     assert_eq!((t.first, looked), (0, 60));
     assert!(t.end() > 50, "{}", t.end());
@@ -224,14 +215,11 @@ fn a_file_is_followed_both_ways_and_put_right() {
     for n in (0..t.end()).filter(|n| !lost.contains(n)) {
         assert!(off(&t, n) < 2.0, "picture {n} is off by {}", off(&t, n));
     }
-    // while nobody sees it, it goes on evenly
     assert!((20..=30).all(|n| off(&t, n) < 12.0), "{:?}", (20..=30).map(|n| off(&t, n)).collect::<Vec<_>>());
 
-    // only what is asked for
     let (part, _) = go(mark(4, 0.0), 2..12, None);
     assert_eq!((part.first, part.end()), (2, 12));
 
-    // It went wrong at 40, and somebody puts it right at 45: before that it is right again soon, and everything after it is new.
     let mut bad = t.clone();
     (40..t.end()).for_each(|n| bad.spots[n as usize].at.iter_mut().for_each(|p| p[0] -= 0.1));
     let old = Some((Arc::new(bad.clone()), [4].into()));
@@ -241,13 +229,10 @@ fn a_file_is_followed_both_ways_and_put_right() {
         "{:?}",
         (0..right.end()).map(|n| off(&right, n)).collect::<Vec<_>>()
     );
-    // behind the post it meets what was right
     assert!(looked < 56, "{looked} pictures were looked at again");
-    // a place somebody marked is not touched, nor what is behind it
     let old = Some((Arc::new(bad), [4, 50].into()));
     let (right, _) = go(mark(45, 0.0), 0..60, old);
     assert!((45..50).all(|n| off(&right, n) < 2.0) && off(&right, 50) > 40.0);
-    // one that is a little beside it all the time stays so
     let (beside, _) = go(mark(6, 0.03), 0..60, Some((Arc::new(t), [4].into())));
     assert!((5..10).all(|n| (off(&beside, n) - 0.03 * W as f32).abs() < 2.0));
 

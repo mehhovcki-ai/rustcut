@@ -4,25 +4,21 @@ use crate::model::*;
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, CursorIcon, Mesh, Rect, Response, Stroke, StrokeKind, pos2, vec2};
 
-/// frames per point of the strip, with a little room after the last clip
 pub(super) fn step(p: &Project, rect: Rect) -> f64 {
     p.end().max(1) as f64 * 1.02 / rect.width() as f64
 }
 
-/// The strip is a map for projects longer than the lanes. When everything is in view it would only repeat
-/// the timeline at another scale, so it stays empty.
+/// The strip is only a map for projects longer than the lanes, otherwise it stays empty.
 fn needless(ed: &Editor, l: &Lanes) -> bool {
     ed.p.end() as f64 <= (l.rect.width() / l.scale) as f64
 }
 
-/// the part of the strip that the lanes show
 fn window(ed: &Editor, l: &Lanes, rect: Rect) -> Rect {
     let x = |f: f64| (rect.left() + (f / step(&ed.p, rect)) as f32).clamp(rect.left(), rect.right());
     let (a, b) = (x(l.scroll), x(l.frame(l.rect.right())));
     Rect::from_x_y_ranges(a.min(rect.right() - 6.0)..=b.max(a + 6.0), rect.y_range())
 }
 
-/// Drag the window to scroll, its ends to zoom. A click goes to that place.
 pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar: &Response) {
     let Some(pos) = bar.hover_pos().filter(|_| !needless(ed, l)) else { return };
     let w = window(ed, l, bar.rect);
@@ -90,7 +86,6 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 (Kind::Visual(_), _) => paint.rect_filled(r, 0.0, theme::AUDIO_CLIP),
                 (Kind::Controller | Kind::Camera(_) | Kind::Light(_), _) => paint.rect_filled(r, 0.0, theme::CONTROLLER),
                 (Kind::Material(_) | Kind::Shape(_), None) => paint.rect_filled(r, 0.0, theme::MATERIAL_CLIP),
-                // the film in its own colours, so a scene is found by how it looks
                 (_, Some(s)) => {
                     let mut mesh = Mesh::default();
                     for i in 0..(r.width() / 3.0).ceil() as usize {

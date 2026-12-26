@@ -43,7 +43,6 @@ impl Fft {
     }
 }
 
-/// halves first: small pieces stay in the processor's cache, transforms of a whole recording are huge
 fn step(a: &mut [C], turn: &[C], skip: usize) {
     if a.len() == 2 {
         let [x, y] = [a[0], a[1]];
@@ -113,7 +112,6 @@ pub fn each<T: Send>(count: usize, size: usize, make: impl Fn(&mut Looker, usize
 /// the ear. `time` in seconds, `hz` from the lowest to the highest tone.
 pub fn spectrogram(s: &[[i16; 2]], time: (f64, f64), hz: (f32, f32), w: usize, h: usize) -> Vec<u8> {
     let step = (time.1 - time.0) / w.max(1) as f64 * SR as f64;
-    // Long windows tell tones apart, short ones moments. Close up the moments matter.
     let size = match step {
         s if s < 60.0 => 1024,
         s if s < 250.0 => 2048,
@@ -124,7 +122,6 @@ pub fn spectrogram(s: &[[i16; 2]], time: (f64, f64), hz: (f32, f32), w: usize, h
     let columns = each(w, size, |l, x| {
         let mut m = vec![0f32; size / 2 + 1];
         let mut most = m.clone();
-        // far out a column stands for more than one window sees, look at a few places in it
         let looks = ((step / size as f64).ceil() as usize).clamp(1, 4);
         for i in 0..looks {
             let mid = time.0 * SR as f64 + (x as f64 + (i as f64 + 0.5) / looks as f64) * step;

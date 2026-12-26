@@ -23,7 +23,6 @@ fn say(text: &str, voice: &str) -> Vec<Frame> {
 fn mix(a: &[Frame], b: &[Frame], k: f32) -> Vec<Frame> {
     a.iter().zip(b).map(|(a, b)| [a[0] + b[0] * k, a[1] + b[1] * k]).collect()
 }
-/// four chords with a bass and a beat
 pub fn music(secs: f32) -> Vec<Frame> {
     let chords = [[220.0, 261.6, 329.6], [174.6, 220.0, 261.6], [130.8, 164.8, 196.0], [196.0, 246.9, 293.7]];
     let n = (secs * SR as f32) as usize;
@@ -127,7 +126,6 @@ fn examples() {
     p.tracks[1].clips.push(Clip::new(c, Kind::Media(id), 0, voice.len() as i64 * 30 / SR));
     p.save(&std::env::current_dir().unwrap().join("shots/sound-too-loud.rustcut")).unwrap();
 
-    // two sentences in a room, first with a hole between them, then with the room in it
     let noisy = mix(&voice, &hiss, 0.5);
     let mut s = Studio::new("examples-room");
     let file = write_sound(&noisy, &std::env::current_dir().unwrap().join("shots"), "demo-room").unwrap();
@@ -144,7 +142,6 @@ fn examples() {
     s.p.fill_hole(&h, id).unwrap();
     write("ex-50-hole-after", &s.mix(0, 9 * SR as usize, 1000));
 
-    // the playhead moved by hand over a voice and over music: slowly, as fast as playing, quickly, back, frame by frame
     for (name, sound) in [("voice", &voice), ("music", &song)] {
         let mut s = Studio::new("examples-scrub");
         let m = s.media(8.0, |i| sound[i as usize][0]);
@@ -157,7 +154,6 @@ fn examples() {
         write(&format!("ex-60-scrub-{name}-5-frame-by-frame"), &super::scrub::heard(&s, 3500, |t| 30 + t / 300));
     }
 
-    // a project that has something of everything, for pictures
     let mut p = Project { w: 1280, h: 720, ..Default::default() };
     let here = std::env::current_dir().unwrap().join("shots");
     let long = |v: &[Frame]| v.iter().cycle().take(20 * SR as usize).copied().collect::<Vec<_>>();

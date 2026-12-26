@@ -59,7 +59,6 @@ impl Studio {
 #[test]
 fn a_box_has_exact_edges() {
     let mut s = Studio::white("mask-box");
-    // 180 x 90 pixels, 64 to the right of the middle: 294 to 474 and 135 to 225
     let at = s.mask(Form::Rectangle, &[("width", 0, 0.5), ("height", 0, 0.25), ("centre", 0, 0.1)]);
     let px = s.seen();
     for (x, y, want) in [(293, 180, 0.0), (294, 180, 1.0), (473, 180, 1.0), (474, 180, 0.0), (300, 134, 0.0), (300, 135, 1.0)] {
@@ -69,7 +68,6 @@ fn a_box_has_exact_edges() {
     (0..360 * 640).for_each(|i| all += px(i % 640, i / 640));
     // what Windows draws with when there is no card is a hair off
     assert!((all - 180.0 * 90.0).abs() < 0.1, "{all}");
-    // an edge through the middle of a pixel, and the picture is all there again without the mask
     s.clip().mask_mut(at).unwrap().values.get_mut("height").unwrap()[0].v = 91.0 / 360.0;
     assert!((s.seen()(300, 134) - 0.5).abs() < 0.01);
     s.clip().mask_mut(at).unwrap().invert = true;
@@ -91,7 +89,6 @@ fn disc(x: usize, y: usize, c: [f32; 2], r: f32) -> f32 {
 #[test]
 fn masks_add_up_as_they_say() {
     let mut s = Studio::white("mask-join");
-    // two circles of 80 pixels, 64 apart, and the second one grown by expanding a smaller one
     let a = s.mask(Form::Ellipse, &[("width", 0, 160.0 / 360.0), ("height", 0, 160.0 / 360.0)]);
     let b = s.mask(Form::Ellipse, &[("width", 0, 0.25), ("height", 0, 0.25), ("expand", 0, 35.0 / 360.0), ("centre", 0, 0.1)]);
     type How = fn(f32, f32) -> f32;
@@ -115,7 +112,6 @@ fn masks_add_up_as_they_say() {
             worst = worst.max((px(x, y) - want).abs());
             all += px(x, y) - want;
         }
-        // a pixel says how far its middle is from the edge, which is close to how much of it is covered
         assert!(worst < 0.08 && all.abs() < 32.0, "{second:?} is off by {worst}, {all} pixels in all");
     }
 }
@@ -123,14 +119,12 @@ fn masks_add_up_as_they_say() {
 #[test]
 fn a_soft_edge_is_as_wide_as_it_says() {
     let mut s = Studio::white("mask-soft");
-    // sharp steps of this size: the edge is at 320 and 72 pixels wide
     let at = s.mask(Form::Half, &[("feather", 0, 0.2)]);
     let px = s.seen();
     let line: Vec<f32> = (0..640).map(|x| px(x, 100)).collect();
     assert!(line.windows(2).all(|w| w[1] <= w[0]), "it goes one way");
     assert!((line[319] + line[320] - 1.0).abs() < 0.01 && line[320] > 0.4, "half way at the line: {} {}", line[319], line[320]);
     assert!(line[282] > 0.995 && line[300] < 0.95 && line[340] > 0.05 && line[357] < 0.005);
-    // the edge of the picture is soft too when the mask ends there
     s.clip().masks.clear();
     s.mask(Form::Rectangle, &[("width", 0, SIZE[0]), ("height", 0, 1.0), ("feather", 0, 0.2)]);
     let px = s.seen();
@@ -188,12 +182,10 @@ fn paths_keep_their_shape_when_they_get_points() {
         s.shot(0, (640, 360))
     };
     assert!(far(&open, &vec![255; 640 * 360 * 4], 640, 1) > 50.0);
-    // closing changes the numbers and not the shape, new points change neither
     let c = s.clip();
     let m = c.mask_mut(at).unwrap();
     m.close(SIZE);
     assert!(m.path.iter().all(|p| p[0].v.abs() < 0.51 && p[1].v.abs() < 0.51));
-    // one point moves, with keys
     m.path[1].iter_mut().enumerate().for_each(|(i, a)| {
         a.keys = [(0, a.v), (20, a.v + 0.1 * i as f32)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).into();
     });
@@ -206,10 +198,8 @@ fn paths_keep_their_shape_when_they_get_points() {
     assert_eq!(s.clip().mask(at).unwrap().path.len(), 7);
     for (f, was) in [0, 7, 20].into_iter().zip(&was) {
         let now = s.shot(f, (640, 360));
-        // between keys the new point goes straight where the old curve bent a little
         assert!(near(&now, was) < if f == 7 { 0.15 } else { 0.03 }, "frame {f}: {}", near(&now, was));
     }
-    // cut in two, both halves show what was there
     let right = s.p.split(s.clip, 10).unwrap();
     assert_eq!(s.p.clip(right).unwrap().masks[0].path[0].len(), 6);
     let now = s.shot(20, (640, 360));
@@ -219,7 +209,6 @@ fn paths_keep_their_shape_when_they_get_points() {
 #[test]
 fn a_path_that_crosses_itself_has_a_hole() {
     let mut s = Studio::white("mask-eight");
-    // two squares in one line, the smaller one inside the larger
     let ring = [
         [-0.3, -0.3],
         [0.3, -0.3],
@@ -261,7 +250,6 @@ fn a_mask_goes_along_with_its_picture() {
         s.clip().flip(over);
         assert!(far(&s.shot(0, (640, 360)), &was, 640, 1) < 0.01);
     }
-    // a crop takes away from the picture and leaves the mask where it is
     s.clip().anim(Param::CropL).v = 0.25;
     let now = s.shot(0, (640, 360));
     let off = |x: usize| (0..360 * 3).map(|i| (i / 3 * 640 + x) * 4 + i % 3).map(|i| now[i].abs_diff(was[i])).max().unwrap();
@@ -276,7 +264,6 @@ fn a_mask_that_stands_still_is_drawn_once() {
     let shelf = s.r.chain.shelf.len();
     assert!(s.shot(1, (640, 360)) == a);
     let _ = shelf;
-    // another shape at the same size is not the old one
     s.clip().masks[0].shape = Form::Ellipse;
     assert!(s.shot(2, (640, 360)) != a);
 }

@@ -72,11 +72,12 @@ fn cleaning_leaves_what_is_in_use() {
     };
     let used = std::fs::File::open(d.join("a.pcm")).unwrap();
     used.try_lock_shared().unwrap();
-    clean(&d, 400); // the oldest is in use, so the next one goes
+    clean(&d, 400);
     assert_eq!(left(), "a.pcm c.pcm new.part note.txt old.part");
     clean(&d, 0);
     assert_eq!(left(), "a.pcm new.part note.txt");
-    used.unlock().unwrap(); // closing it is not enough while another test starts a process and that still holds a copy
+    // unlock, closing is not enough: another test process holds a copy
+    used.unlock().unwrap();
     clean(&d, 0);
     assert_eq!(left(), "new.part note.txt");
     crate::media::tests::clear(&d);

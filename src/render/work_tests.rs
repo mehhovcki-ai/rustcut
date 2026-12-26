@@ -9,11 +9,8 @@ use std::time::Instant;
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Work {
     pub passes: usize,
-    /// of the textures that were drawn on
     pub pixels: usize,
-    /// bytes to the graphics card
     pub sent: usize,
-    /// made anew
     pub textures: usize,
 }
 

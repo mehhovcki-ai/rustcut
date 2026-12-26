@@ -1,5 +1,4 @@
-//! What a loop listens to: parts of the sound with plain names, a small equaliser to draw the part in, and the line a hit has to
-//! reach. Below it the seconds around the playhead, so one sees what starts the movement before it plays.
+//! What a loop listens to: a part of the sound, drawn as a small equaliser with the line a hit has to reach.
 use crate::model::*;
 use crate::ui::editor::Msg;
 use crate::ui::inspector::drive;
@@ -53,7 +52,6 @@ pub fn start(ed: &mut Editor, m: &mut Motion, ids: &BTreeSet<Id>) {
 fn look(ed: &mut Editor, m: &Motion, ids: &BTreeSet<Id>, hear: Hear) {
     let p = ed.p.clone();
     let clips = || ids.iter().filter_map(|id| p.clip(*id));
-    // a short clip alone would say little about the song
     let more = (p.fps.f64() * 15.0) as i64;
     let Some(from) = clips().map(|c| c.start - more).min() else { return };
     let to = clips().map(|c| c.end() + more).max().unwrap_or(from).min(p.duration());
@@ -149,8 +147,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, m: &mut Motion, ids: &BTreeSet<Id>) ->
     chosen
 }
 
-/// The sound at the playhead from deep to high, with the part that counts and the line a hit has to reach. All of it can be
-/// dragged.
+/// The sound at the playhead from deep to high, with the part that counts and where a hit has to reach.
 fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
     let (all, r) = ui.allocate_exact_size(vec2(ui.available_width(), 112.0), Sense::click_and_drag());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, t!("Part of the sound")));
@@ -174,7 +171,6 @@ fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
 
     let (from, to) = l.tones.hz();
     let part = Rect::from_x_y_ranges(x(from)..=x(to), rect.y_range());
-    // it lights up with a hit
     let lit = if l.level { 0.0 } else { (1.0 - heard.since / 0.25).clamp(0.0, 1.0) };
     paint.rect_filled(part, 0.0, theme::RAISED);
     paint.rect_filled(part, 0.0, theme::KEY.gamma_multiply(0.35 * lit));
@@ -194,7 +190,6 @@ fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
         paint.vline(x.clamp(rect.left() + 1.0, rect.right() - 1.0), rect.y_range(), Stroke::new(2.0, theme::TEXT));
     }
 
-    // what is coming and what was
     if let Ok(around) = ed.bank.hits_around(&p, l.hear, l.tones, l.rise, t, SECS) {
         let at = |i: usize| strip.left() + i as f32 / (around.len() - 1).max(1) as f32 * strip.width();
         let wave = |get: &dyn Fn(&(f32, f32, bool)) -> f32| around.iter().enumerate().map(|(i, v)| pos2(at(i), y(strip, get(v)))).collect();
@@ -210,7 +205,6 @@ fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
         paint.vline(strip.center().x, strip.y_range(), Stroke::new(1.5, theme::accent()));
     }
 
-    // the mouse
     let id = r.id.with("grip");
     let mouse = r.interact_pointer_pos().or(r.hover_pos()).filter(|m| r.dragged() || m.y <= rect.bottom());
     let Some(mouse) = mouse else { return };
@@ -250,7 +244,6 @@ fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
         Grip::New(a) if now > a * LEAST || now < a / LEAST => Some((a.min(now), a.max(now))),
         Grip::New(_) => None,
         Grip::Range(at, a, b) => {
-            // it stops at both ends and keeps its width
             let by = (now / at).clamp(Tones::LOWEST / a, Tones::HIGHEST / b);
             Some((a * by, b * by))
         }

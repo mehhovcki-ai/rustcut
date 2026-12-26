@@ -7,7 +7,6 @@ use std::process::{Command, Stdio};
 pub struct Lacks {
     pub why: String,
     pub what_to_do: String,
-    /// for the terminal
     pub command: Option<&'static str>,
 }
 
@@ -78,7 +77,6 @@ fn a_missing_ffmpeg_is_told_with_what_helps() {
     let e = starts(Command::new("rustcut-has-no-such-program")).unwrap_err();
     let text = no_start("ffprobe", e);
     assert!(text.starts_with("ffprobe is missing.") && !text.contains("os error"), "{text}");
-    // one that is there and falls over is not missing
     #[cfg(unix)]
     assert!(no_start("ffmpeg", starts(Command::new("false")).unwrap_err()).contains("does not start: exit"));
 
@@ -87,7 +85,6 @@ fn a_missing_ffmpeg_is_told_with_what_helps() {
     assert_eq!(installs("ID=fedora\n"), Some("sudo dnf install ffmpeg-free"));
     assert_eq!(installs("ID=endeavouros\nID_LIKE=arch\n"), Some("sudo pacman -S ffmpeg"));
     assert_eq!(installs("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n"), Some("sudo zypper install ffmpeg"));
-    // these have none in what they come with, and nothing is better than a line that fails
     assert_eq!(installs("ID=\"rhel\"\nID_LIKE=\"fedora\"\n"), None);
     assert_eq!((installs("ID=nixos\n"), installs("")), (None, None));
 }

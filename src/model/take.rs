@@ -1,7 +1,7 @@
+//! Several recordings of one moment (takes), and how the files of a recording go onto tracks.
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 
-/// One of several recordings of the same moment. A clip shows one of its takes, the others wait under it.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Recorded {
     pub media: Id,
@@ -10,7 +10,6 @@ pub struct Recorded {
 }
 
 impl Clip {
-    /// number of the take that is heard
     pub fn take(&self) -> Option<usize> {
         self.takes.iter().position(|t| self.kind == Kind::Media(t.media))
     }
@@ -21,7 +20,6 @@ impl Clip {
 }
 
 impl Project {
-    /// Let another take be heard, at the same moment. A cut clip can have another take in each half.
     pub fn choose_take(&mut self, id: Id, n: usize) {
         let Some((t, i)) = self.edit(id) else { return };
         let c = &self.tracks[t].clips[i];
@@ -34,7 +32,6 @@ impl Project {
         c.kind = Kind::Media(new.media);
     }
 
-    /// Forget a take, the file stays. The last one can not go.
     pub fn drop_take(&mut self, id: Id, n: usize) {
         let Some((t, i)) = self.edit(id).filter(|&(t, i)| n < self.tracks[t].clips[i].takes.len()) else { return };
         let (now, count) = (self.tracks[t].clips[i].take(), self.tracks[t].clips[i].takes.len());
@@ -47,10 +44,8 @@ impl Project {
         self.tracks[t].clips[i].takes.remove(n);
     }
 
-    /// Put a new recording on the timeline, `src` is the second in it that belongs to frame `start`. Where a
-    /// recording lies on that track already it becomes another take of it: with `punch` only from `start` on
-    /// for `len` frames, the rest stays as it was. Elsewhere it goes on the track, or on a new one when there
-    /// is no room. Returns the clip and its track.
+    /// Puts a recording on the track as another take of a clip already there, else as a clip on it, or on a new track when there is no room.
+    /// `src` is the second at frame `start`; with `punch` only `len` frames from `start` change. Returns the clip and its track.
     pub fn add_take(&mut self, track: Option<usize>, media: Id, src: f64, (start, len): (i64, i64), punch: bool) -> Option<(Id, usize)> {
         let (_, mut new) = self.clip_from(media, start)?;
         (new.src_in, new.len) = (src.max(0.0), len.max(1));
@@ -90,21 +85,24 @@ impl Project {
     }
 }
 
-/// what a file of a recording of the screen holds
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
     Screen,
+    Webcam,
     Voice,
     Computer,
 }
 
 impl Role {
-    pub const ALL: [Role; 3] = [Role::Screen, Role::Voice, Role::Computer];
-    /// the name of its files, and of a track that is made for it
+    pub const ALL: [Role; 4] = [Role::Screen, Role::Webcam, Role::Voice, Role::Computer];
+    pub fn ending(self) -> &'static str {
+        if matches!(self, Role::Screen | Role::Webcam) { "mkv" } else { "wav" }
+    }
     // stays English
     pub fn file(self) -> &'static str {
         match self {
             Role::Screen => "Screen",
+            Role::Webcam => "Webcam",
             Role::Voice => "Voice",
             Role::Computer => "Computer",
         }
@@ -112,31 +110,28 @@ impl Role {
 }
 
 impl Project {
-    /// A project without a video takes the shape and the frame rate of its first one.
     pub fn take_after(&mut self, m: &Media) {
         let first = m.video && !m.still && !self.media.iter().any(|m| m.video && !m.still && !m.is_line()) && self.only_captions();
         if !first {
             return;
         }
-        // Of a 360° one a part is seen, like of any other. Whoever wants all of it chooses that shape
         if !m.globe {
             (self.w, self.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
         }
         self.set_fps(Fps::nearest(m.fps));
     }
 
-    /// Put the files of one recording at frame `at`, each on a track of its own and grouped, so nobody tears them apart. With
-    /// each comes the second at which the recording begins in it. The screen goes on the main track when nothing of that
-    /// comes later, or over everything else. Returns the clips, and where they begin.
+    /// Puts the files of one recording at frame `at`, each on its own track and grouped. Returns the clips and where they begin.
+    /// The first picture goes on the main track when nothing comes later, otherwise on top; the next one goes on top of it.
     pub fn add_recording(&mut self, parts: &[(Role, Id, f64)], at: i64, secs: f64) -> (Vec<Id>, i64) {
         let main = self.of_kind(TrackKind::Video).first().copied().filter(|t| !self.tracks[*t].lock);
-        let screen = parts.iter().any(|p| p.0 == Role::Screen);
-        let last = main.map(|t| self.tracks[t].clips.last().map_or(0, |c| c.end())).filter(|e| screen && *e <= at);
-        // the magnet would move it there anyway, and its sounds would stay behind
+        let film = parts.iter().any(|p| p.0.ending() == "mkv");
+        let last = main.map(|t| self.tracks[t].clips.last().map_or(0, |c| c.end())).filter(|e| film && *e <= at);
+        // with the magnet on, the clips move there anyway; their sounds would stay behind
         let at = last.filter(|_| self.magnetic).unwrap_or(at);
         let len = (secs * self.fps.f64()).round() as i64;
         let group = Some(self.id()).filter(|_| parts.len() > 1);
-        let mut made = vec![];
+        let (mut made, mut on_main) = (vec![], last.is_some());
         for &(role, media, src) in parts {
             let Some((kind, mut c)) = self.clip_from(media, at) else { continue };
             let there = self.media(media).map_or(0.0, |m| m.dur) - src.max(0.0);
@@ -146,7 +141,7 @@ impl Project {
             }
             made.push(c.id);
             if kind == TrackKind::Video {
-                match main.filter(|_| last.is_some()) {
+                match main.filter(|_| std::mem::take(&mut on_main)) {
                     Some(t) => self.tracks[t].clips.push(c),
                     None => self.place_on_top(c),
                 }
@@ -184,18 +179,14 @@ fn a_recording_gets_tracks_of_its_own() {
     p.media.extend([media(1, true), media(2, false), media(3, false)]);
     p.next_id = 10;
     let parts = [(Role::Screen, 1, 3.5), (Role::Voice, 2, 3.49), (Role::Computer, 3, 15.0)];
-    // the playhead is somewhere behind the end, the magnet takes it to the start
     let (ids, at) = p.add_recording(&parts, 50, 10.0);
     let on = |p: &Project, id: Id| (p.tracks[p.find(id).unwrap().0].name.clone(), p.clip(id).unwrap().clone());
     let all: Vec<_> = ids.iter().map(|id| on(&p, *id)).collect();
     assert_eq!((at, all.iter().map(|c| c.0.as_str()).collect::<Vec<_>>()), (0, vec!["Video 1", "Voice", "Computer"]));
-    // one that ended before the others is shorter, and none begins elsewhere
     assert_eq!(all.iter().map(|c| (c.1.start, c.1.len, c.1.src_in)).collect::<Vec<_>>(), [(0, 600, 3.5), (0, 600, 3.49), (0, 300, 15.0)]);
     assert!(all.iter().all(|c| c.1.group.is_some() && c.1.group == all[0].1.group));
-    // the next one goes behind it, on the same tracks
     let (ids, at) = p.add_recording(&parts, 600, 10.0);
     assert_eq!((at, p.tracks.len(), on(&p, ids[1]).0.as_str(), on(&p, ids[1]).1.start), (600, 3, "Voice", 600));
-    // and one in the middle over what is there
     let (ids, at) = p.add_recording(&parts, 100, 10.0);
     assert_eq!((at, on(&p, ids[0]).0.as_str(), on(&p, ids[0]).1.start, p.tracks.len()), (100, "Video 2", 100, 6));
     assert_eq!(p.of_kind(TrackKind::Video).len(), 2);

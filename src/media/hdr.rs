@@ -3,13 +3,11 @@ use crate::model::replace_file;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-/// HDR white, paper in the sun is brighter. SDR white stands for the same (ITU-R BT.2408).
+/// HDR white, the same as SDR white (ITU-R BT.2408).
 const WHITE: f64 = 203.0;
-/// points along each side of the table: 33 are 12 steps off in dark reds, 65 take 0.1 s longer to read
 const SIDE: usize = 49;
 
-/// A table for ffmpeg's lut3d filter that turns BT.2020 pictures in PQ or HLG into Rec.709. ffmpeg's own filters
-/// do the same slower, and make the colours of HLG too strong, as they do not know its curve works on brightness.
+/// A table for ffmpeg's lut3d that turns BT.2020 pictures in PQ or HLG into Rec.709.
 pub(super) fn table(hlg: bool) -> &'static str {
     static FILES: [LazyLock<String>; 2] = [LazyLock::new(|| write(false)), LazyLock::new(|| write(true))];
     &FILES[hlg as usize]
@@ -56,7 +54,6 @@ fn convert(v: [f64; 3], hlg: bool) -> [f64; 3] {
         -0.124_550 * r + 1.132_900 * g - 0.008_349 * b,
         -0.018_151 * r - 0.100_579 * g + 1.118_730 * b,
     ];
-    // The brightest of the three decides, so colours keep their tone.
     let top = rgb.iter().copied().fold(1e-9, f64::max);
     rgb.map(|v| (v * roll(top) / top).clamp(0.0, 1.0).powf(1.0 / 2.4))
 }
@@ -76,7 +73,7 @@ fn roll(v: f64) -> f64 {
 #[test]
 fn a_folder_can_have_any_name() {
     use crate::media::{ffmpeg, tests::dir};
-    let d = dir("cube").join("Анна's [x], b; 50%"); // more is not possible on Windows
+    let d = dir("cube").join("Анна's [x], b; 50%");
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("t.cube"), "LUT_3D_SIZE 2\n".to_string() + &"1 0 0\n".repeat(8)).unwrap();
     let filter = format!("lut3d={},format=rgb24", escape(&d.join("t.cube")));

@@ -12,16 +12,13 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-/// the group of what people saved themselves
 const YOURS: &str = "Yours";
 
-/// one card, without effects it takes the look off
 struct Choice {
     /// `VisualEffect::look`
     key: String,
     name: String,
     effects: Vec<VisualEffect>,
-    /// where it is in the list of saved ones
     saved: Option<usize>,
     /// of a LUT, its table is read when its card is seen
     file: Option<PathBuf>,
@@ -113,12 +110,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let table = look.file.as_ref().and_then(|f| luts::table(ed, f));
         look.effects.extend(table.map(|t| luts::effect(&look.name, t)));
         let look = &all[i];
-        // the three dots of a saved one stand at the right of its name
         let dots = Rect::from_min_max(pos2(rect.right() - 22.0, rect.bottom() - CARD_NAME), rect.max);
         let id = ("look", &look.key);
         let card = ui.push_id(id, |ui| Card::new(ui, rect, &look.name)).inner;
         let name = format!("look {}", look.key);
-        // not read yet
         let blank = look.file.is_some() && look.effects.is_empty();
         let mut tex = if blank { None } else { still(ed, ui, &name, &look.effects, &mut left) };
         if card.over && tex.is_some() {
@@ -238,7 +233,6 @@ mod tests {
         p.next_id = 10;
         ed.replace_project(p, None);
 
-        // nothing selected: the footage and not the title over it
         assert_eq!(clips(&ed), [1].into());
         ed.sel = [3].into();
         assert_eq!(clips(&ed), [3].into());

@@ -1,3 +1,4 @@
+//! The level meter at the right edge of the player, with its loudest moment held for a while.
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Rect, Sense, Stroke, Ui, pos2, vec2};
 

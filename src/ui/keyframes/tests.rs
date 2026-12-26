@@ -1,7 +1,6 @@
 use super::ops::*;
 use crate::model::*;
 
-/// one text clip from frame 100 to 300, with these keys on X
 fn project(keys: &[(i64, f32)]) -> (Project, Sel) {
     let mut p = Project::default();
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 100, 200);
@@ -38,7 +37,6 @@ fn keys_of_several_clips_one_after_the_other() {
     let first = |p: &Project| [8, 7, 9].map(|id| p.clip(id).unwrap().params[&Param::X].keys[0].t);
     let sel = stagger(&mut p, &sel, 4, Order::Left);
     assert_eq!((first(&p), sel.len()), ([10, 14, 18], 6));
-    // another number starts over
     let sel = stagger(&mut p, &sel, 2, Order::Right);
     assert_eq!(first(&p), [14, 12, 10]);
     stagger(&mut p, &sel, 0, Order::Left);
@@ -62,7 +60,6 @@ fn stretching_keeps_every_key() {
     assert_eq!(keys(&p), [(0, 0.0), (20, 0.1), (40, 0.2)]);
     let sel = stretch(&mut p, &sel, true, 120);
     assert_eq!(keys(&p), [(20, 0.0), (30, 0.1), (40, 0.2)]);
-    // past the other edge: as short as it gets
     stretch(&mut p, &sel, true, 900);
     assert_eq!(keys(&p), [(38, 0.0), (39, 0.1), (40, 0.2)]);
     let (mut p, sel) = project(&[(0, 0.0), (1, 0.1), (2, 0.2), (90, 0.3)]);
@@ -96,7 +93,6 @@ fn paste_goes_to_the_playhead_of_another_clip() {
     p.tracks[0].clips.push(Clip::new(8, Kind::Text(TextStyle::default()), 300, 50));
     let new = paste(&mut p, &[8], &from, 320);
     assert_eq!(new, [(8, Param::X.into(), 20), (8, Param::X.into(), 30)].into());
-    // two clips get the same keys on the same frames of the timeline
     paste(&mut p, &[7, 8], &from, 300);
     assert_eq!(keys(&p), [(5, 0.0), (15, 0.1), (200, 0.0), (210, 0.1)]);
     assert_eq!(p.clip(8).unwrap().params[&Param::X].keys.len(), 4);
@@ -133,7 +129,6 @@ fn bezier_stands_in_for_plain_eases() {
 fn handles_in_line_stay_in_line() {
     let (mut p, _) = project(&[(0, 0.0), (10, 1.0), (30, 3.0)]);
     let a = p.clip_mut(7).unwrap().anim(Param::X);
-    // the first drag turns the ease into a Bezier and leaves the other side alone
     bend(a, 1, true, 15.0, 1.5, false);
     assert!(matches!(a.keys[1].ease, Ease::Bezier(..)));
     assert_eq!(a.keys[0].ease, Ease::Linear);
@@ -179,7 +174,6 @@ fn effects_and_colours_are_values_like_any_other() {
     let shadow = c.add_effect(EffectKind::find("shadow").unwrap());
     let tint = c.effect(glow).unwrap().slot("tint", 0).unwrap();
     let mut d = Clip { id: 8, start: 300, effects: vec![], ..c.clone() };
-    // the same effects in another order
     let (b, a) = (d.add_effect(EffectKind::find("shadow").unwrap()), d.add_effect(EffectKind::find("glow").unwrap()));
     assert_eq!((shadow, b, a), (2, 1, 2));
     p.tracks[0].clips = vec![c, d];

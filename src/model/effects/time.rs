@@ -1,10 +1,10 @@
+//! Effects that look back at earlier pictures of the clip: echo and time slices.
 use super::full;
 use crate::model::*;
 
 const GROUP: &str = "Time";
 
-/// These also get earlier pictures of the clip, straight from its file and before any other effect. `EffectNow::earlier` says
-/// which, the pass `older` runs once for each.
+/// These also get earlier pictures of the clip, see `EffectNow::earlier`.
 pub static ALL: &[EffectKind] = &[
     EffectKind {
         key: "echo",
@@ -40,7 +40,6 @@ pub static ALL: &[EffectKind] = &[
 const MOST: i64 = 32;
 
 impl EffectKind {
-    /// shows earlier pictures too, see `EffectNow::earlier`
     pub fn looks_back(&self) -> bool {
         self.group == GROUP
     }

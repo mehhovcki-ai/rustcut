@@ -1,0 +1,19 @@
+# Known security holes in the libraries we ship, asked anew every day: most are found after a release. When one turns up the
+# run is red, and GitHub writes to whoever looks after the repository.
+name: holes
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["Cargo.lock", "tools/ffmpeg.sh", "tools/speech.sh", "tools/holes.py", ".github/workflows/holes.yml"]
+permissions:
+  contents: read
+jobs:
+  holes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: tools/holes.py

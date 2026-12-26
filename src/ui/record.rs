@@ -21,23 +21,23 @@ pub mod screen;
 pub struct Choice {
     /// empty: the one the system prefers
     pub mic: String,
-    /// seconds
     pub countdown: u8,
-    /// hear the video meanwhile
     pub sound: bool,
-    /// hear yourself
     pub monitor: bool,
     /// ms between playing and recording. None: what the sound system says
     pub delay: Option<f32>,
     /// the screen and not only the voice, then the rest counts too
     pub film: bool,
-    /// what the system calls the screen, empty: the main one
+    /// which pictures, then what the system calls them. Empty: the main screen, the first camera
+    pub desktop: bool,
+    pub webcam: bool,
     pub screen: String,
+    pub camera: String,
+    /// only this part of the screen: left, top, right and bottom, from 0 to 1
+    pub part: [f32; 4],
     pub voice: bool,
-    /// what the computer plays
     pub computer: bool,
     pub fps: u32,
-    /// the mouse is seen
     pub cursor: bool,
     /// this window goes out of the way
     pub away: bool,
@@ -54,7 +54,11 @@ impl Default for Choice {
             monitor: false,
             delay: None,
             film: false,
+            desktop: true,
+            webcam: false,
             screen: String::new(),
+            camera: String::new(),
+            part: screen::ALL,
             voice: true,
             computer: true,
             fps: 60,
@@ -70,7 +74,6 @@ pub struct State {
     /// None until somebody asked for them
     mics: Option<Vec<Mic>>,
     looking: bool,
-    /// the microphone that is open, by its id
     open: Option<(String, Open)>,
     opening: bool,
     tape: Tape,
@@ -98,7 +101,6 @@ pub struct State {
     screen: screen::State,
 }
 
-/// an `Instant` with a default
 #[derive(Default, Clone, Copy)]
 struct Instant2(Option<Instant>);
 
@@ -112,19 +114,16 @@ struct Job {
 }
 
 impl State {
-    /// the panel is on screen
     pub fn shown(&self) -> bool {
         self.seen.is_some_and(|s| s.elapsed() < Duration::from_millis(500))
     }
 }
 
 impl Editor {
-    /// recording or counting down
     pub fn recording(&self) -> bool {
         self.record.job.is_some()
     }
 
-    /// the countdown is over and every word counts
     pub fn speaking(&self) -> bool {
         self.recording() && counting(self).is_none()
     }
@@ -155,7 +154,6 @@ impl Editor {
         made
     }
 
-    /// the record key: starts, or ends what goes on
     pub fn record_act(&mut self) {
         if self.record.job.is_some() {
             return self.record_stop(false);
@@ -232,7 +230,6 @@ impl Editor {
         self.ctx.request_repaint();
     }
 
-    /// before another timeline or project is on screen
     pub fn end_recording(&mut self) {
         if self.recording() {
             self.record_stop(false);
@@ -304,7 +301,6 @@ impl Editor {
         });
     }
 
-    /// once per frame
     pub fn record_tick(&mut self) {
         let now = Instant::now();
         let head = self.head();
@@ -366,7 +362,6 @@ impl Editor {
     }
 }
 
-/// the panel
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let s = &mut ed.record;
     s.seen = Some(Instant::now());
@@ -397,7 +392,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             let rect = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover()).0;
             let all = [
                 ("Voice", t!("The microphone, while the video plays"), !film),
-                (t!("Screen"), t!("The screen, with or without sound"), film),
+                (t!("Screen and webcam"), t!("What you do on the computer, and you, with or without sound"), film),
             ];
             if let Some(i) = choice(ui, rect, &all) {
                 ed.settings.record.film = i == 1;
@@ -482,7 +477,6 @@ fn microphone(ed: &mut Editor, ui: &mut Ui) {
     });
 }
 
-/// where a level stands on the meter, 0 to 1
 fn place(v: f32) -> f32 {
     ((to_db(v) + 60.0) / 60.0).clamp(0.0, 1.0)
 }
@@ -511,7 +505,6 @@ fn meter(ed: &mut Editor, ui: &mut Ui) {
     }
     let clipped = s.needle.2.0.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
     let x = |v: f32| rect.left() + rect.width() * v;
-    // good, loud, too loud
     for (from, to, color) in [(0.0, 0.8, theme::GOOD), (0.8, 0.95, theme::KEY), (0.95, 1.0, theme::BAD)] {
         let part = Rect::from_x_y_ranges(x(from)..=x(s.needle.0.min(to)).max(x(from)), rect.y_range());
         if s.needle.0 > from {

@@ -23,7 +23,6 @@ pub struct Letters {
 pub struct Text {
     fonts: FontSystem,
     cache: SwashCache,
-    /// the font of our emoji
     emoji: Vec<ID>,
     /// a font of this computer for figures that the wished one does not have
     figures: String,
@@ -81,7 +80,6 @@ pub type FontFile = (String, Arc<dyn AsRef<[u8]> + Send + Sync>, u32);
 impl Text {
     pub fn fonts(&self) -> Vec<String> {
         let mut names: Vec<String> = self.fonts.db().faces().filter_map(|f| Some(f.families.first()?.0.clone())).collect();
-        // nobody writes with it, its signs are in every other font too
         names.retain(|n| n != EMOJI);
         names.sort();
         names.dedup();
@@ -89,7 +87,6 @@ impl Text {
     }
 
     /// The font a sign is drawn with that the usual ones do not have, the same one as in the picture. None: nobody has it.
-    /// The file is mapped, so a large one takes no memory but for the letters that are used.
     pub fn font_for(&mut self, sign: &str) -> Option<FontFile> {
         let mut b = Buffer::new(&mut self.fonts, Metrics::new(16.0, 20.0));
         b.set_text(sign, &Attrs::new(), Shaping::Advanced, None);
@@ -153,7 +150,6 @@ impl Text {
         names.sort();
         names.dedup();
         let [r, g, bl, a] = s.color;
-        // the word that is being said: its glyphs count from the start of their line
         let lit = s.say.zip(s.lit.as_ref());
         let starts: Vec<usize> = std::iter::once(0).chain(s.text.match_indices('\n').map(|(i, _)| i + 1)).collect();
         let mut boxes_behind: Vec<[f32; 4]> = vec![];
@@ -186,7 +182,6 @@ impl Text {
                     }
                 });
                 if let Some(k) = pop {
-                    // around the middle of the word, and about the middle of its small letters
                     let at = glyph.physical(((left + right) / 2.0 * (1.0 - k), run.line_y + size * 0.3 * (k - 1.0)), k);
                     self.cache.with_pixels(&mut self.fonts, at.cache_key, Color::rgba(r, g, bl, 255), |x, y, c| {
                         if c.a() > 0 {
@@ -201,19 +196,16 @@ impl Text {
         }
 
         if let Some(wide) = s.wide {
-            // all of the box, so its sides are where they were pulled to
             (x0, x1) = (x0.min(0), x1.max((w as f32 * wide).round() as i32));
         }
         let outline = s.outline * k;
         let shadow = s.shadow * k;
         let (pad, more) = room_around(s, h as f32);
-        // Odd on an even canvas its middle would lie between two pixels, and all of it would be drawn softer. One more on the far
-        // side is empty.
+        // an odd size keeps the middle of the ink on a pixel, so it is not drawn softer
         let long = |ink: i32, canvas: u32| ((ink + pad * 2) + ((ink ^ canvas as i32) & 1)).min(8192) as usize;
         let (w, h) = (long(x1 - x0, w), long(y1 - y0, h));
         // premultiplied, 0..1
         let mut ink = vec![[0f32; 4]; w * h];
-        // letter number and how much of the pixel it covers
         let mut owner = vec![(u32::MAX, 0u8); if split { w * h } else { 0 }];
         for (x, y, c, n) in dots {
             let (x, y) = ((x - x0 + pad) as usize, (y - y0 + pad) as usize); // far too large when it is left of all
@@ -245,7 +237,6 @@ impl Text {
             let round = size * 0.14;
             for y in (t.max(0.0) as usize)..(b.ceil() as usize).min(h) {
                 for x in (l.max(0.0) as usize)..(r.ceil() as usize).min(w) {
-                    // how far outside of a box with round corners
                     let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
                     let dx = (l + round - px).max(px - r + round).max(0.0);
                     let dy = (t + round - py).max(py - b + round).max(0.0);
@@ -297,12 +288,10 @@ impl Text {
     }
 }
 
-/// How many pixels the picture of a text goes on around its letters on a canvas this high, and how many of them are outside of its
-/// background.
+/// How many pixels the text picture goes on around its letters, and how many are outside its background.
 pub fn room_around(s: &TextStyle, h: f32) -> (i32, i32) {
     let k = h / 1080.0;
     let size = (s.size * k).max(1.0);
-    // room for the word that is said, also while none is
     let more = if s.say.is_some() { (size * 0.4).ceil() as i32 } else { 0 };
     let back = if s.back.is_some() { size * 0.3 } else { 0.0 };
     ((s.outline * k + s.shadow * k * 2.0 + back).ceil() as i32 + 2 + more, more)
@@ -431,7 +420,6 @@ mod tests {
                 assert!(f.data.chunks(4).filter(|p| p[3] > 127).count() > 100, "{text} in {font:?}");
             }
         }
-        // next to emoji too, and those with a figure in them stay whole: black letters, everything else is a picture
         let wide = |t: &mut Text, text: &str| {
             let f =
                 t.draw(&TextStyle { text: text.into(), size: 100.0, shadow: 0.0, color: [0, 0, 0, 255], ..Default::default() }, 1920, 1080);
@@ -461,7 +449,6 @@ mod tests {
         let is = |f: &Frame, c: [u8; 4]| -> Vec<(i32, i32)> {
             let near = |p: &[u8]| p[3] > 200 && p.iter().zip(c).all(|(a, b)| a.abs_diff(b) < 6);
             let all = f.data.chunks(4).enumerate().filter(|(_, p)| near(p));
-            // from the middle, where it lies on the canvas
             all.map(|(i, _)| (i as i32 % f.w as i32 - f.w as i32 / 2, i as i32 / f.w as i32 - f.h as i32 / 2)).collect()
         };
         let plain = is(&draw(None, None), [255; 4]);
@@ -474,7 +461,6 @@ mod tests {
                 assert_eq!((f.w, f.h), (quiet.w, quiet.h), "{how:?} {word}");
                 let (lit, rest) = (is(&f, red), is(&f, [255; 4]));
                 assert!(lit.len() > 400, "{how:?} {word}: {}", lit.len());
-                // all others stay where they are, and in a box its word stays too
                 let gone = plain.iter().filter(|p| !rest.contains(p)).count();
                 let share = gone as f32 / plain.len() as f32;
                 assert!(if how == How::Box { share == 0.0 } else { (0.1..0.45).contains(&share) }, "{how:?} {word}: {share}");
@@ -486,10 +472,8 @@ mod tests {
             assert!(found[1].1 < 0.0 && found[2].1 > 0.0, "and the second line below the first: {found:?}");
         }
         let mut count = |how| is(&draw(Some(how), Some("three")), red).len() as f32;
-        // a tenth wider and higher
         let more = count(How::Pop) / count(How::Colour);
         assert!((1.12..1.45).contains(&more), "{more}");
-        // and there is still a gap on both sides of a long one
         let text = "a photographically b";
         let long = Lit { at: 2..18, grown: 4 };
         let say = Some(Say { how: How::Pop, color: red });
@@ -510,13 +494,11 @@ mod tests {
         let mut count = 0;
         for e in emoji() {
             let f = t.draw(&TextStyle { size: 64.0, ..Emoji::style(e.sign) }, 1080, 1080);
-            // one sign, about as wide as it is high, and not the box for a missing one
             let seen = f.data.chunks(4).filter(|p| p[3] > 127).count();
             assert!(f.w < 110 && seen > 250, "{} {}: {} wide, {seen} pixels", e.sign, e.name, f.w);
             count += 1;
         }
         assert!(count > 1800, "{count}");
-        // in a text of any font too, in colour
         let f = t.draw(&TextStyle { text: "ab \u{1f525}".into(), ..Default::default() }, 1080, 1080);
         assert!(f.data.chunks(4).filter(|p| p[3] > 250 && p[0] > 200 && p[2] < 90).count() > 100);
     }

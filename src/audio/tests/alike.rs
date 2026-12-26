@@ -25,7 +25,6 @@ fn band(secs: f32, seed: u32) -> (Vec<f32>, [Vec<f64>; 3]) {
         let from = (t * rate) as usize;
         x.iter_mut().skip(from).take((len * rate) as usize).enumerate().for_each(|(i, v)| *v += wave(i as f32 / rate));
     };
-    // two kinds of bars, with hits that fall together and some that do not
     const BARS: [[&[u8; 16]; 3]; 2] =
         [[b"x..x..x.x.....x.", b"....x.......x..x", b"x.x.x.x.x.x.x.x."], [b"x.......x.x.....", b"....x.......x...", b"xxxxx.xxxxx.xxxx"]];
     let step = 60.0 / 112.0 / 4.0;
@@ -69,7 +68,6 @@ fn band(secs: f32, seed: u32) -> (Vec<f32>, [Vec<f64>; 3]) {
         }
         t += step * 2.0;
     }
-    // syllables, each with its own pitch and vowel
     let mut t = 0.5;
     while t < secs - 1.0 {
         let (long, hz, vowel) = (d.between(0.12, 0.5), d.between(120.0, 320.0), d.between(400.0, 2500.0));
@@ -86,7 +84,6 @@ fn band(secs: f32, seed: u32) -> (Vec<f32>, [Vec<f64>; 3]) {
     (x, hits)
 }
 
-/// how many of `real` are among `found`, how many are wrong, and how far off the right ones are
 fn count(found: &[f64], real: &[f64], by: f64) -> (usize, usize, Vec<f64>) {
     let mut left: Vec<f64> = found.to_vec();
     let mut off = vec![];
@@ -103,13 +100,11 @@ fn above(hits: &[Hit], least: f32) -> Vec<f64> {
     hits.iter().filter(|h| h.like >= least).map(|h| h.at).collect()
 }
 
-/// both kinds of mistakes in one number, 1 is without any
 fn score(found: &[f64], real: &[f64], by: f64) -> f64 {
     let (good, wrong, _) = count(found, real, by);
     2.0 * good as f64 / (good + wrong + real.len()).max(1) as f64
 }
 
-/// the best place for the slider
 fn best(hits: &[Hit], real: &[f64], by: f64) -> (f64, f32) {
     let all = (30..100).map(|i| i as f32 / 100.0).map(|least| (score(&above(hits, least), real, by), least));
     all.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
@@ -130,7 +125,6 @@ fn hits_like_an_example_are_found() {
         let mut s = Studio::new(&format!("alike{seed}"));
         let a = listen(&mut s, 60.0, |i| x[i as usize]);
         for (kind, own) in real.iter().enumerate() {
-            // somebody clicks beside a hit that one hears alone, as people do
             let alone = |t: &&f64| real.iter().flatten().filter(|o| (**o - **t).abs() < 0.06).count() == 1;
             let clear: Vec<f64> = own.iter().filter(alone).copied().collect();
             let clear = if clear.len() < 6 { own.clone() } else { clear };
@@ -172,7 +166,6 @@ fn hits_like_an_example_are_found() {
 #[test]
 fn an_example_snaps_to_where_its_sound_starts() {
     let mut s = Studio::new("snap");
-    // clicks at 1, 2 and 2.2 s, the last one quiet
     let a = listen(&mut s, 4.0, |i| {
         let t = i / SR as f32;
         let hit = |at: f32, loud: f32| if t < at { 0.0 } else { loud * noise(i) * (-(t - at) / 0.03).exp() };
@@ -187,9 +180,7 @@ fn an_example_snaps_to_where_its_sound_starts() {
     assert_eq!(a.find(&[], &[], (0.0, 4.0)), vec![], "no example, no hits");
     assert_eq!(a.find(&[1.0], &[], (5.0, 9.0)), vec![], "behind the end");
     let all = a.find(&[snap(1.0, 0.05).unwrap()], &[], (0.0, 4.0));
-    // also when it is 12 dB quieter
     assert_eq!(all.iter().filter(|h| h.like > 0.8).count(), 3, "{all:?}");
-    // outside of the part nothing is found, the example may lie there
     let part = a.find(&[1.0], &[], (1.5, 2.1));
     assert!(part.len() == 1 && (part[0].at - 2.0).abs() < 0.01, "{part:?}");
 }
@@ -264,7 +255,6 @@ fn real_drums() {
                 let two = find(&[yes[0], snap(clear[(pick * 2 + 2) * (clear.len() - 1) / 9])], &[]);
                 sum[2] += score(&above(&two, border(&two)), own, 0.04) / 4.0;
                 sum[3] += best(&two, own, 0.04).0 / 4.0;
-                // three times the first wrong one is taken away, and the first missing one added
                 let (mut no, mut hits) = (vec![], one);
                 for _ in 0..3 {
                     let here = above(&hits, border(&hits));

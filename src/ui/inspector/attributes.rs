@@ -113,12 +113,10 @@ impl Part {
                     params(c, &PLACE);
                     c.orient = from.orient;
                     (c.space, c.body) = (from.space, from.body.clone());
-                    // the view of a 360° clip means nothing to another one
                     if c.is_globe() && from.is_globe() {
                         c.globe = from.globe.clone();
                     }
                     c.stand(from.space.is_some());
-                    // what was cropped away stays away, so without the crop only the picture turns over
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
                 }
                 Part::Crop => params(c, &CROP),
@@ -135,12 +133,10 @@ impl Part {
                 }
                 Part::SoundEffects => c.sound_effects = from.sound_effects.clone(),
                 Part::Animation => {
-                    // letters only move in text
                     let text = matches!(c.kind, Kind::Text(_));
                     for w in When::ALL {
                         *c.moves_mut(w) = from.moves(w).iter().filter(|m| text || !m.kind.info().letters).cloned().collect();
                     }
-                    // what its keys do when it gets shorter
                     c.timing = from.timing.fit(c.len);
                 }
                 Part::Effects => c.effects = from.effects.clone(),
@@ -153,7 +149,6 @@ impl Part {
             }
             c.drives.retain(|d| !self.has(&d.what));
             for mut d in from.drives.iter().filter(|d| self.has(&d.what)).cloned() {
-                // what followed another value of its own clip still does
                 if let Source::Value(of, _) = &mut d.by
                     && *of == from.family()
                 {
@@ -229,7 +224,6 @@ impl Paste {
     fn new(p: &Arc<Project>, copied: Sel, to: Sel) -> Paste {
         let fits = Part::ALL.iter().filter(|x| x.0.of(&copied).is_some() && x.0.of(&to).is_some());
         let parts: Vec<_> = fits.map(|x| (x.0, x.1, x.0.changed(&copied))).collect();
-        // what was changed is what one wants. Another length has to be asked for
         let on = parts.iter().filter(|x| x.2 && x.0 != Part::Speed).map(|x| x.0).collect();
         Paste { copied, to: Sel { p: p.clone(), ids: to.ids }, parts, on }
     }
@@ -377,7 +371,6 @@ mod tests {
         p.tracks[0].clips = vec![a.clone(), Clip::new(2, Kind::Media(100), 100, 60), Clip::new(3, Kind::Media(100), 160, 60)];
         p.tracks[1].clips = vec![Clip::new(4, Kind::Media(101), 0, 60)];
         let w = Paste::new(&Arc::new(p.clone()), all(&p, &[1]), all(&p, &[2, 3, 4]));
-        // ticked at first is what was changed, but no other length. There is no text among them
         use Part::*;
         assert_eq!(w.on, [Place, Crop, Look, Effects, Fades, Sound]);
         assert_eq!(w.parts.iter().filter(|x| !x.2).map(|x| x.0).collect::<Vec<_>>(), [Mask, Blur, Animation, SoundEffects]);
@@ -389,12 +382,9 @@ mod tests {
             want.params.remove(&Param::Scale);
             assert_eq!(q.clip(id).unwrap(), &want);
         }
-        // a sound takes what a sound has
         assert_eq!(q.clip(4).unwrap().params.keys().collect::<Vec<_>>(), [&Param::Volume]);
-        // twice as fast is half as long, the magnet closes the gap later
         paste(&mut q, &[Speed], &w.copied, &w.to);
         assert_eq!([2, 3, 4].map(|id| (q.clip(id).unwrap().speed, q.clip(id).unwrap().len)), [(2.0, 30); 3]);
-        // with the animation comes what keys do when the clip gets shorter, inside of its own length
         let mut b = a.clone();
         (b.timing, b.anim_in) = (Timing::Ends { intro: 50, outro: 40 }, vec![Motion::new(MotionKind::IN[0], p.fps)]);
         p.tracks[0].clips[0] = b.clone();
@@ -402,7 +392,6 @@ mod tests {
         paste(&mut q, &[Animation], &all(&p, &[1]), &all(&p, &[2]));
         let c = q.clip(2).unwrap();
         assert!(c.anim_in == b.anim_in && c.timing == b.timing.fit(60) && c.params.is_empty(), "{:?}", c.timing);
-        // from a picture and its separated sound each gives its part
         p.clip_mut(4).unwrap().anim(Param::Volume).v = 0.7;
         p.clip_mut(4).unwrap().start = 0;
         p.clip_mut(1).unwrap().params.clear();

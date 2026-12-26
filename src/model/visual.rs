@@ -5,12 +5,9 @@ use serde::{Deserialize, Serialize};
 pub enum Shown {
     #[default]
     Bars,
-    /// the spectrum as one line
     Line,
-    /// the sound itself, as an oscilloscope shows it
     Wave,
     Circle,
-    /// dots that rise as high as their tone is loud
     Dots,
 }
 
@@ -24,21 +21,14 @@ pub struct Visual {
     pub color: [u8; 4],
     /// at the top, or outside
     pub color2: [u8; 4],
-    /// bars, dots next to each other, points of a line
     pub count: u32,
-    /// share of the canvas it is high
     pub high: f32,
-    /// 0 to 1, how much of its place a bar fills or how thick a line is
     pub thick: f32,
-    /// how far it goes for the same sound
     pub strength: f32,
     /// seconds it takes to fall
     pub smooth: f32,
-    /// the deep tones in the middle and the same to both sides
     pub sides: bool,
-    /// from the middle up and down
     pub both: bool,
-    /// in Hz
     pub from: f32,
     pub to: f32,
 }

@@ -31,14 +31,14 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 27 | 2 | 29 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 12 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 6 | 10 | 28 |
-| 0.5 | Mix, clean up and record sound | 19 | 4 | 23 |
+| 0.5 | Mix, clean up and record sound | 21 | 4 | 25 |
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
-| 0.8 | Background removal, tracking and other smart tools | 2 | 3 | 18 |
-| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 7 | 12 | 44 |
+| 0.8 | Background removal, tracking and other smart tools | 2 | 4 | 18 |
+| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 7 | 13 | 44 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 139 of 309 done, 73 started.
+**Until production:** 141 of 311 done, 75 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -430,7 +430,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Brand kits: logo, colours, fonts and intro in one place
 
 **Capture and sharing**
-- [ ] Record the screen, a window, a game, the webcam and each sound source separately
+- [ ] Record the screen, a window, a game, the webcam and each sound source separately. *So far: all of it on Windows and on Linux with X11, seen working on a virtual X11 screen only. Nobody has tried a real webcam, the sound of the computer or Windows. No Wayland and no Mac.*
 - [ ] Show key presses, highlight the cursor and zoom on clicks
 - [ ] Safe zones for TikTok, Reels and Shorts. *So far: general safe areas and a 9:16 guide.*
 - [ ] Optional upload to YouTube, TikTok and other sites, using your own account
@@ -471,7 +471,7 @@ rustcut counts as production ready when every box above and below is ticked.
 - [ ] Double click on a project opens it, and videos offer "Open with rustcut". *So far: on a Mac.*
 
 **It is ready to hand out**
-- [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 22 MB, not signed.*
+- [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 49 MB with ffmpeg and speech inside, not signed.*
 - [ ] Updates inside the app, with stable and beta channels and a way back. *So far: asks, checks a signature and installs, with release, staging, beta and alpha channels. There is no way back yet.*
 - [ ] Crash reports you can read first and choose to send, and no tracking
 - [ ] A page that shows everything rustcut ever sends or fetches, with a switch for each

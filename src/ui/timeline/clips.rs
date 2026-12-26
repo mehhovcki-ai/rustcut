@@ -3,7 +3,7 @@ use super::speed::Speed;
 use super::{Lanes, View};
 use crate::audio::{Heard, PEAK, Pcm};
 use crate::model::*;
-use crate::ui::thumbs::Strip;
+use crate::ui::thumbs::Tiles;
 use crate::ui::widgets::{elide, icons};
 use crate::ui::{Editor, theme, tutorial};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Mesh, Painter, Rangef, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
@@ -98,8 +98,8 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let mut pics = body;
             pics.max.y -= wave;
             body.min.y = pics.max.y;
-            if let Some(strip) = ed.strip(c).filter(|_| !gone) {
-                thumbs(paint, c, strip, pics, l.rect.x_range(), l.scale, ed.p.fps);
+            if let Some(tiles) = ed.tiles(c).filter(|_| !gone) {
+                thumbs(paint, &tiles, pics, l.rect.x_range(), l.scale);
             }
         }
         if let Some(m) = sound.filter(|_| body.height() > 4.0) {
@@ -338,12 +338,11 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
 }
 
 /// the pictures of a clip next to each other in `rect`, where it is `scale` points a frame wide
-pub fn thumbs(paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, seen: Rangef, scale: f32, fps: Fps) {
-    let wide = rect.height() * strip.aspect;
+pub fn thumbs(paint: &Painter, tiles: &Tiles, rect: Rect, seen: Rangef, scale: f32) {
+    let wide = rect.height() * tiles.strip.aspect;
     if wide < 1.0 {
         return; // no room, and the steps below would never get to the end
     }
-    let mut mesh = Mesh::with_texture(strip.tex.id());
     let mut i = ((seen.min - rect.left()) / wide).floor().max(0.0);
     let end = rect.right().min(seen.max);
     loop {
@@ -351,14 +350,13 @@ pub fn thumbs(paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, seen: Rangef
         if x >= end {
             break;
         }
-        let k = (i * wide / scale) as f64;
-        let mut uv = strip.uv(c.moment(k, fps));
+        let k = |i: f32| (i * wide / scale) as f64;
         let to = (x + wide).min(rect.right());
+        let (tex, mut uv) = tiles.at(k(i), k(i + 1.0), to.min(seen.max) - x.max(seen.min));
         uv.max.x = uv.min.x + uv.width() * (to - x) / wide;
-        mesh.add_rect_with_uv(Rect::from_min_max(pos2(x, rect.top()), pos2(to, rect.bottom())), uv, Color32::WHITE);
+        paint.image(tex, Rect::from_min_max(pos2(x, rect.top()), pos2(to, rect.bottom())), uv, Color32::WHITE);
         i += 1.0;
     }
-    paint.add(mesh);
 }
 
 /// Loudness from the bottom up, one column per point.

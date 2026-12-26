@@ -23,7 +23,6 @@ impl Beats {
             (self.bar, self.first) = (0, 0);
         }
     }
-    /// does a bar start with this one
     pub fn down(&self, i: usize) -> bool {
         self.bar > 0 && i % self.bar as usize == self.first as usize
     }
@@ -97,7 +96,6 @@ impl Project {
         for &at in frames {
             let fresh = self.next_id;
             for id in cut.clone() {
-                // a piece of a single frame is of no use to anybody
                 let fits = self.clip(id).is_some_and(|c| c.start + 1 < at && at < c.end() - 1);
                 count += (fits && self.split(id, at).is_some()) as usize;
             }
@@ -118,7 +116,7 @@ impl Project {
         }
         let video = |id: &Id| self.find(*id).is_some_and(|(t, _)| self.tracks[t].kind == TrackKind::Video);
         if ids.iter().any(video) {
-            return ids.clone(); // the music is in the video itself
+            return ids.clone();
         }
         self.of_kind(TrackKind::Video).first().map_or(BTreeSet::new(), |&t| self.tracks[t].clips.iter().map(|c| c.id).collect())
     }
@@ -150,9 +148,7 @@ impl Project {
         for &id in &order {
             let c = before.clip(id).unwrap();
             let most = at + c.len + before.room(c).1;
-            // the first one may start anywhere, but it should not flash by
             let next = beats.iter().copied().find(|b| *b >= at + (gap / 2).max(1));
-            // a clip that is too short for that ends on an earlier beat
             let end = next.map(|b| if b <= most { b } else { every.range(at + 1..=most).next_back().copied().unwrap_or(most) });
             done += end.is_some() as usize;
             let end = end.unwrap_or(at + c.len);
@@ -169,7 +165,6 @@ impl Project {
                 c.start += start - was.start;
             }
         }
-        // whoever is in the way now makes room
         self.tracks.iter_mut().for_each(Track::make_room);
         done
     }

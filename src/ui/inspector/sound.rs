@@ -15,7 +15,6 @@ pub fn fits(_: &Track, c: &Clip, m: Option<&Media>) -> bool {
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
     let fades = sel.clips().any(|c| c.fade_in > 0 || c.fade_out > 0);
-    // pictures fade together with their sound
     if group(ui, "Volume and fade", changed(&sel, &[Param::Volume]) || fades || sel.clips().any(|c| c.muted)) {
         sel.change(ed, |c| {
             c.params.remove(&Param::Volume);
@@ -61,7 +60,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     row::show(ed, ui, &sel, "Balance", Param::Pan);
     source(ed, ui, &sel);
-    // pictures have theirs in the video tab
     if let Some(sound) = sel.only(|t, _, _| t.kind == TrackKind::Audio) {
         transition::show(ed, ui, &sound);
     }
@@ -76,7 +74,6 @@ fn lengths(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     strip::length(ed, ui, right, sel, false);
     let words = [t!("fade in"), t!("fade out")].map(|w| paint.layout_no_wrap(w.into(), theme::SMALL, theme::DIM));
     let size = [words[0].size(), words[1].size()];
-    // they stand below the corners they are about, that has to do where there is no room for both words
     if size[0].x + size[1].x + 20.0 < right.left() - left.right() {
         let [one, two] = words;
         paint.galley(left.right_center() + vec2(6.0, -size[0].y / 2.0), one, theme::DIM);
@@ -303,7 +300,6 @@ fn route(ed: &mut Editor, ui: &mut Ui, sel: &Sel, channels: usize) {
             dropdown(("route", i), area.width(), shown).show_ui(ui, |ui| {
                 for c in 0..=channels as u8 {
                     if ui.selectable_label(!plain && now[i] == c, text(c)).clicked() {
-                        // the others keep what they had
                         let mut all = if plain {
                             (1..=names.len() as u8).map(|c| if c as usize <= channels { c } else { 0 }).collect()
                         } else {

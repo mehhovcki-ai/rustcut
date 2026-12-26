@@ -123,6 +123,7 @@ pub struct Editor {
     /// where to look for people first
     people_from: i64,
     pub strips: HashMap<PathBuf, Option<Strip>>,
+    pub(super) exact: std::cell::RefCell<crate::ui::thumbs::Exact>,
     pub settings: Settings,
     pub files: crate::ui::files::State,
     pub export: crate::ui::export::State,
@@ -268,6 +269,7 @@ impl Editor {
             proxies: Proxies::default(),
             people_from: 0,
             strips: HashMap::new(),
+            exact: Default::default(),
             settings: Settings::load(),
             files: Default::default(),
             export: Default::default(),
@@ -543,6 +545,7 @@ impl Editor {
             self.say("The files that were still coming in belong to the other project, so they are left out");
         }
         self.lines = Default::default();
+        self.exact.get_mut().forget_all();
         self.music = Default::default(); // what is still being looked for belongs to the other one
         (self.source, self.lit, self.pasting) = (None, None, None);
         self.viewer.expect = None;
@@ -1002,6 +1005,7 @@ impl Editor {
             self.say(n);
         }
         self.lines_tick();
+        self.thumbs_tick();
         self.record_tick();
         self.prompter_tick();
         self.music_tick();

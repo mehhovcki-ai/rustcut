@@ -8,7 +8,6 @@ use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, RichText, Sens
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// name of the tab
 pub const TAB: &str = "Effects";
 
 /// Clips an effect from the library goes to: the selected ones, or the top one at the playhead.
@@ -153,7 +152,6 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
                 }
             }
             Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
-            // exact numbers for the wheels, which are drawn above like the curves
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Tint => {
                 let both = [0, 1].map(|i| ([t!("Blue "), t!("Red ")][i as usize], Slot::Effect(id, v, i)));
                 picture::pair(ed, ui, sel, v.name, both, true);
@@ -309,7 +307,6 @@ fn bar(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
 
 fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     ui.set_width(260.0);
-    // menus take the air out of everything in them
     ui.spacing_mut().button_padding = vec2(8.0, 4.0);
     let all = saved::all::<Vec<VisualEffect>>(ui.ctx());
     egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {

@@ -8,7 +8,7 @@ impl Awake {
     /// The screen may go dark, unless it is what is recorded.
     pub fn new(screen: bool) -> Awake {
         windows(true, screen);
-        // Both keep it awake as long as the program they start runs. `cat` does until the pipe is closed, also by a crash.
+        // the inhibitor runs as long as `cat` does, and `cat` ends when the pipe closes
         let why = if screen { "--why=Recording the screen" } else { "--why=Exporting a video" };
         let words: &[&str] = match std::env::consts::OS {
             _ if cfg!(test) => return Awake(None),

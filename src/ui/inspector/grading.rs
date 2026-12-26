@@ -30,7 +30,6 @@ pub fn lut(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffe
     let open = row.opener(field, name);
     let inside = field.shrink2(vec2(8.0, 0.0)).with_max_x(field.right() - 22.0);
     elide(row.ui.painter(), inside.left_center(), inside.width(), name, theme::BODY, theme::TEXT);
-    // a table put into this very effect, the clip can have a look besides
     let put = |c: &mut Clip, i: usize, t: &std::sync::Arc<Cube>| c.effects[i].lut = Some(t.clone().into());
     Popup::menu(&open).close_behavior(PopupCloseBehavior::CloseOnClick).show(|ui| {
         ui.set_width(220.0);
@@ -61,7 +60,6 @@ pub fn lut(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffe
         });
     });
     let folder = area.with_min_x(area.right() - 26.0);
-    // a file that is chosen here goes right into this effect
     let (sel, first, id) = (Sel { p: sel.p.clone(), ids: sel.ids.clone() }, first.clone(), e.id);
     luts::button(ed, &row.ui, folder, Some(Box::new(move |ed, _, t| each(ed, &sel, &first, id, |c, i| put(c, i, &t)))));
     if e.lut.is_some() && table.is_none() {
@@ -69,7 +67,6 @@ pub fn lut(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffe
     }
 }
 
-/// Everything that only changes colours becomes a table that other programs can read too.
 pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
     let hint = t!("The colour effects of this clip at the playhead as a .cube file, for other clips and other programs");
     if !ui.button(t!("Save the colours as a LUT")).on_hover_text(hint).clicked() {
@@ -94,7 +91,7 @@ pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
             return Msg::Do(Box::new(|_| {}));
         };
         if !luts::is_lut(&to) {
-            // nobody was asked about the file with this name
+            // a file that is not a .cube gets the ending, and an existing file is not replaced
             to.as_mut_os_string().push(".cube");
             if to.exists() {
                 return Msg::Said(Err(tf!("not saved: there already is a file {}", to.display())));
@@ -112,11 +109,9 @@ pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
     });
 }
 
-/// and what they are for
 const WHEELS: [(&str, &str); 4] =
     [("lift", "The dark tones"), ("gamma", "The tones in the middle"), ("gain", "The bright tones"), ("offset", "All tones alike")];
 
-/// Four wheels, each with the brightness of the same tones below it.
 pub fn wheels(ed: &mut Editor, ui: &mut Ui, sel: &Sel, e: &VisualEffect) {
     let gap = 16.0;
     let width = ui.available_width().max(NARROW);
@@ -137,7 +132,6 @@ fn wheel(ed: &mut Editor, ui: &mut Ui, sel: &Sel, e: &VisualEffect, (name, hint)
     let (Some(tint), Some(much)) = (e.slot(&format!("{name}_tint"), 0), e.slot(name, 0)) else { return };
     let mut head = all.with_max_y(all.top() + theme::ROW);
     let title = take(&mut head, all.width() - 54.0 - GAP);
-    // the corner beside the wheel is free
     let key = Rect::from_min_size(pos2(all.right() - 18.0, head.bottom() + 2.0), Vec2::splat(18.0));
     let id = ui.scope_id().with(name);
     let heading = ui.interact(title, id.with("name"), Sense::CLICK).on_hover_text(tf!("{hint}. Double click to reset"));
@@ -174,7 +168,6 @@ fn wheel(ed: &mut Editor, ui: &mut Ui, sel: &Sel, e: &VisualEffect, (name, hint)
         let fine = ui.input(|i| i.modifiers.shift);
         let mut p = before + (to - from) / radius * if fine { 0.2 } else { 1.0 };
         p /= p.length().max(1.0);
-        // the middle holds on a little
         if p.length() < 0.04 && !fine {
             p = Vec2::ZERO;
         }
@@ -215,17 +208,14 @@ fn wheel(ed: &mut Editor, ui: &mut Ui, sel: &Sel, e: &VisualEffect, (name, hint)
     row::keys(ed, ui, key, all, sel, &[tint, much]);
 }
 
-/// A point of a curve while the mouse has it.
 #[derive(Clone, Copy)]
 struct Held {
     slot: Slot,
     i: usize,
     from: Pos2,
-    /// it was made with this press, at this place
     new: Option<f32>,
 }
 
-/// One graph for all curves of the effect. A click on the line makes a point.
 pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect) {
     let Some(kind) = e.kind() else { return };
     let shown: Vec<&'static Value> = kind.values.iter().filter(|v| v.kind == ValueKind::Curve).collect();
@@ -258,7 +248,6 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
     let press = ui.input(|i| i.pointer.press_origin());
     let place = |at: Pos2| ((at.x - graph.left()) / graph.width()).clamp(0.0, 1.0);
 
-    // which point the mouse took, or makes
     let mut held: Option<Held> = ui.data(|d| d.get_temp(id.with("held")));
     if r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
         held = press.and_then(|at| match near(at) {
@@ -279,7 +268,6 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
     {
         let fine = if ui.input(|i| i.modifiers.shift) { 0.2 } else { 1.0 };
         let by = (at - h.from) / graph.size() * fine;
-        // a click that shook a little does not move anything
         let still = (at - h.from).length() < 3.0;
         let (head, ids) = (ed.head(), sel.ids.clone());
         ed.redo_drag(|p| {
@@ -307,7 +295,6 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
         Some(h) => _ = d.insert_temp(id.with("held"), h),
         None => d.remove::<Held>(id.with("held")),
     });
-    // an end goes back to its corner, any other point goes
     let drop = |ed: &mut Editor, i: usize| {
         let last = points.len() - 1;
         row::each(ed, sel, slot, |c, s, t| match i {
@@ -382,15 +369,13 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
     row::keys(ed, ui, key, bar.union(all), sel, &[slot]);
 }
 
-/// What makes the picture neutral on average. Bright places say more about the light than dark ones, and what is burnt says nothing
-/// (Shades of Grey, Finlayson and Trezzi 2004).
+/// Light of the picture from its bright places, which say more than dark ones (Finlayson and Trezzi 2004).
 fn light_of(all: &[[f32; 3]]) -> Option<[f32; 3]> {
     let good: Vec<_> = all.iter().filter(|c| c.iter().all(|v| (0.02..0.98).contains(v))).collect();
     let mean = |i: usize| (good.iter().map(|c| c[i].powi(6)).sum::<f32>() / good.len() as f32).powf(1.0 / 6.0);
     (good.len() >= 16).then(|| std::array::from_fn(mean))
 }
 
-/// The pipette is in the row of the colour, this finds a colour by itself.
 pub fn balance(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect) {
     let Some(slot) = e.slot("grey", 0).filter(|_| matches!(first.kind, Kind::Media(_))) else { return };
     ui.weak(t!("Take the pipette and click on something that should be grey or white."));
@@ -406,7 +391,6 @@ pub fn balance(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &Visual
     }
 }
 
-/// colours in the order people know them, and skin
 const PICKS: [(&str, [u8; 3]); 9] = [
     ("Red", [214, 40, 40]),
     ("Orange", [230, 125, 35]),
@@ -419,7 +403,6 @@ const PICKS: [(&str, [u8; 3]); 9] = [
     ("Skin", [205, 150, 120]),
 ];
 
-/// The colours to choose from, and a look at what is chosen.
 pub fn selective(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect) {
     let Some(slot) = e.slot("colour", 0) else { return };
     let now = row::colour(ed, sel, slot).0;
@@ -464,7 +447,6 @@ mod tests {
     use crate::render::{Gpu, Renderer};
     use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput};
 
-    /// With the mouse, in a narrow panel, on two clips.
     #[test]
     fn a_drag_on_a_wheel_or_curve_is_one_undo_for_all_clips() {
         let ctx = Context::default();

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-/// A decoded sound: 48 kHz i16, stereo unless all channels were asked for, mapped from a cache file so length does not cost memory.
+/// A decoded sound: 48 kHz i16, mapped from a cache file so length does not cost memory.
 /// ponytail: i16 clips sources louder than 0 dB, switch the cache to f32 if that is ever heard
 pub struct Pcm {
     map: Option<Mmap>,
@@ -59,7 +59,6 @@ impl Pcm {
         let _ = std::fs::remove_file(&self.path);
         let _ = std::fs::remove_file(self.path.with_extension("gain"));
     }
-    /// a stereo sound
     pub fn samples(&self) -> &[[i16; 2]] {
         let all = self.all();
         bytemuck::cast_slice(&all[..all.len() / 2 * 2])
@@ -85,14 +84,14 @@ impl Pcm {
     }
 }
 
-/// The sound of a file, decoded and repaired. Every step is a file in the cache. From one channel two are made.
+/// The sound of a file, decoded and repaired. Every step is a file in the cache.
 pub fn decode(path: &Path, how: Heard, channels: u8, repairs: &[Repair]) -> Result<Pcm, String> {
     let of = stamp(path)?;
     if how.repairs != 0 {
         return repaired((path, &[of]), how, channels, repairs, &|| decode(path, Heard { repairs: 0, ..how }, channels, &[]));
     }
     cached((path, &[of]), how, channels, |part, count| {
-        // the clock of the file and not the one of this sound, which may start later than the picture
+        // the clock of the file, not of this sound, which may start later than the picture
         let mut af = format!("asetpts=PTS-({:.6})/TB,aresample=48000:async=1:first_pts=0", inside(path).start);
         if channels == 1 {
             // ffmpeg would make it 3 dB quieter on its way to two speakers
@@ -105,7 +104,6 @@ pub fn decode(path: &Path, how: Heard, channels: u8, repairs: &[Repair]) -> Resu
 
 /// The mix of a timeline that lies in another one. `path` says what is heard in there, `q` is that timeline.
 pub(super) fn mixed(bank: &Bank, q: &Project, path: &Path, how: Heard, channels: u8, repairs: &[Repair]) -> Result<Pcm, String> {
-    // the files could be others than the last time
     let files: Vec<Stamp> = q.media.iter().filter(|m| !m.is_line()).filter_map(|m| stamp(&m.path).ok()).collect();
     let plain = Heard { repairs: 0, ..how };
     if how.repairs != 0 {
@@ -120,7 +118,7 @@ pub(super) fn mixed(bank: &Bank, q: &Project, path: &Path, how: Heard, channels:
         let q = &q;
         let _all = bank.wait_all(q, &AtomicBool::new(false))?;
         let say = |e: std::io::Error| crate::model::plain(&e);
-        // A picture far behind the last sound is no reason to write hours of silence. Echoes of tracks need a while to end.
+        // 60 s after the last heard sound, so echoes can end
         let heard = q.tracks.iter().filter(|t| q.hears(t)).flat_map(|t| &t.clips).filter(|c| q.sounds(c)).map(|c| c.end()).max();
         let end = q.fps.sample(q.length()).min(q.fps.sample(heard.unwrap_or(0)) + 60 * SR);
         if end > 24 * 3600 * SR {
@@ -173,7 +171,6 @@ fn cached(of: (&Path, &[Stamp]), how: Heard, channels: u8, make: impl FnOnce(&Pa
     if let Ok(p) = Pcm::load(&file, count) {
         return Ok(p);
     }
-    // A clip with repairs needs the sound without them, which another thread can be making right now.
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let part = file.with_extension(format!("{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let made = make(&part, count).and_then(|gain| {

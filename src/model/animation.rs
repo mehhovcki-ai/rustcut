@@ -33,7 +33,6 @@ impl Side {
 /// The ready-made animations. Saved by name, so a name never changes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum MotionKind {
-    // in and out
     Fade,
     Rise,
     Slide,
@@ -59,12 +58,10 @@ pub enum MotionKind {
     Glitch,
     Shake,
     Flicker,
-    // in and out, letter by letter
     Typewriter,
     LettersRise,
     LettersPop,
     LettersGather,
-    // loops
     Pulse,
     Float,
     Wiggle,
@@ -80,14 +77,11 @@ pub enum MotionKind {
     Breathe,
     Neon,
     Static,
-    // loops, letter by letter
     Wave,
     Jitter,
-    // once over the whole clip
     SlowIn,
     SlowOut,
     Pan,
-    // more loops
     Beat,
     Walk,
     Quake,
@@ -95,7 +89,6 @@ pub enum MotionKind {
 
 pub struct MotionInfo {
     pub name: &'static str,
-    /// usual length in seconds
     pub secs: f64,
     pub ease: Ease,
     /// the first one is the default, empty when there is no direction
@@ -154,7 +147,7 @@ impl MotionKind {
         ]
     };
 
-    /// Goes over the clip once from its start to its end, `Motion::len` is as long as the clip was before it was cut.
+    /// Goes over the clip once, from its start to its end.
     pub fn whole(self) -> bool {
         matches!(self, MotionKind::SlowIn | MotionKind::SlowOut | MotionKind::Pan)
     }
@@ -170,7 +163,6 @@ impl MotionKind {
         const CLOCK: &[Side] = &[Right, Left];
         const ASIDE: &[Side] = &[Right, Left, Up, Down];
         const AXIS: &[Side] = &[Left, Up];
-        // name, seconds, easing, sides, strength
         let (name, secs, ease, sides, strong) = match self {
             MotionKind::Fade => ("Fade", 0.5, SOFT, NONE, false),
             MotionKind::Rise => ("Rise", 0.7, OUT(Quint), BELOW, true),
@@ -242,7 +234,7 @@ pub struct Motion {
     /// 1 is the normal look, 0 to 2
     pub strength: f32,
     pub side: Side,
-    /// frames a loop has already done when the clip starts, so a cut does not make it jump
+    /// frames a loop has already done when the clip starts
     #[serde(default)]
     pub done: i64,
     /// what random motion comes from, 0 takes the id of the clip
@@ -318,11 +310,8 @@ pub struct Pose {
     pub soft: f32,
     // the rest is in canvas heights
     pub blur: [f32; 2],
-    /// how far red and blue move apart
     pub split: [f32; 2],
-    /// size of the squares of a mosaic
     pub block: f32,
-    /// how far strips of the picture jump sideways
     pub slice: f32,
     pub seed: f32,
 }
@@ -426,7 +415,6 @@ impl Motion {
                 let fall = (t / HIT).min(1.0);
                 let far = 1.0 - fall.powf(2.5);
                 let calm = ((1.0 - t) / (1.0 - HIT)).min(1.0).powi(3) * (t >= HIT) as u8 as f32;
-                // lands a little too big, so the shaking does not show the edges of a full picture
                 let big = if t < HIT { 1.0 } else { calm };
                 p.scale = [1.0 + 2.0 * s * far + 0.05 * s * big; 2];
                 p.shift = [0, 1].map(|n| 0.022 * s * calm * noise(seed, n, t, &[7.0, 11.0]));
@@ -445,7 +433,6 @@ impl Motion {
             }
             MotionKind::Drop => {
                 p.travel = 1.0 - bounce(t);
-                // flat for a moment at each of the three landings
                 let hit = [(1.0, 1.0), (2.0, 0.5), (2.5, 0.25)].map(|(at, k)| k * (-((t - at / 2.75) / 0.035f32).powi(2)).exp());
                 let k = 0.16 * s * hit.iter().sum::<f32>();
                 p.scale = if self.side.flat() { [1.0 - k, 1.0 + k * 0.6] } else { [1.0 + k * 0.6, 1.0 - k] };
@@ -466,7 +453,6 @@ impl Motion {
                 p.alpha = ramp(x, 0.12);
             }
             MotionKind::Unfold => {
-                // the far edge comes from behind, towards the viewer it would leave the canvas
                 p.tilt = if self.side.flat() { [-turn * 88.0 * left, 0.0] } else { [0.0, -turn * 88.0 * left] };
                 p.pivot = Some([0.5 + dx * 0.5, 0.5 + dy * 0.5]);
                 p.alpha = ramp(x, 0.12);
@@ -492,7 +478,6 @@ impl Motion {
                 p.iris = e * (1.0 + p.soft) - p.soft / 2.0;
             }
             MotionKind::SwitchOn => {
-                // a bright line first, then it opens, like an old screen
                 let line = self.ease.at(x / 0.45);
                 let open = self.ease.at((x - 0.4) / 0.6);
                 p.scale = [line, 0.03 + 0.97 * open];
@@ -503,7 +488,6 @@ impl Motion {
                 p.alpha = ramp(x, 0.4);
             }
             MotionKind::Pixels => {
-                // halves in steps, squares that shrink slowly only shimmer
                 p.block = 0.16 * s * 0.5f32.powf((t * 6.0).floor());
                 p.alpha = ramp(x, 0.25);
             }
@@ -517,7 +501,6 @@ impl Motion {
                 p.alpha = ramp(x, 0.15);
             }
             MotionKind::Flicker => {
-                // like a lamp that catches: first short flashes, then longer ones
                 let slot = (t * (secs * 18.0).round().max(6.0)) as i64;
                 let on = random(seed, slot) < 0.2 + 0.9 * t;
                 p.alpha = if on { 0.6 + 0.4 * t } else { 0.12 * t };
@@ -532,23 +515,19 @@ impl Motion {
         let mut p = Pose { side: self.side, ..Pose::REST };
         let u = if self.kind.whole() { u.clamp(0.0, 1.0) } else { u.rem_euclid(1.0) } as f32;
         let s = self.strength;
-        // away from rest and back, and to both sides of it
         let one = self.ease.at(there_and_back(u));
         let both = 2.0 * self.ease.at(there_and_back(u + 0.25)) - 1.0;
         let [dx, dy] = self.side.vec();
         match self.kind {
-            // the same part more in every moment, that looks even
             MotionKind::SlowIn => p.scale = [(1.0 + 0.25 * s).powf(self.ease.at(u)); 2],
             MotionKind::SlowOut => p.scale = [(1.0 + 0.25 * s).powf(1.0 - self.ease.at(u)); 2],
             MotionKind::Pan => {
-                // as far as the zoom hides the edges of a full picture
                 let far = 0.1 * s;
                 p.scale = [1.0 + 2.0 * far; 2];
                 p.shift = [dx, dy].map(|d| d * far * 0.98 * (1.0 - 2.0 * self.ease.at(u)));
             }
             MotionKind::Beat => p.scale = [1.0 + 0.15 * s * (1.0 - u / 0.7).max(0.0).powi(2); 2],
             MotionKind::Walk => {
-                // two steps a round, the weight goes from side to side
                 p.shift = [0.008 * s * (TAU * u).sin(), 0.014 * s * (TAU * u).sin().abs()];
                 p.turn = 0.5 * s * (TAU * u).sin();
                 p.scale = [1.0 + 0.05 * s; 2];
@@ -570,7 +549,6 @@ impl Motion {
                 p.turn = 5.0 * s * noise(seed, 2, u, &waves);
             }
             MotionKind::Handheld => {
-                // slow drift of the arms, quick small steps on top, and enough zoom to hide the edges
                 let waves = [2.0, 3.0, 5.0, 11.0, 17.0];
                 p.shift = [0.014 * s * noise(seed, 0, u, &waves), 0.018 * s * noise(seed, 1, u, &waves)];
                 p.turn = 0.7 * s * noise(seed, 2, u, &waves[..3]);
@@ -618,7 +596,6 @@ impl Motion {
                 p.alpha = (1.0 - s * if r < 0.16 { 0.75 } else { 0.12 * r }).max(0.0);
             }
             MotionKind::Static => {
-                // two short bursts, calm in between
                 let near = |from: f32, len: f32| if (from..from + len).contains(&u) { 1.0 } else { 0.0 };
                 let k = near(0.1, 0.12) + 0.6 * near(0.62, 0.07);
                 if k > 0.0 {
@@ -656,7 +633,6 @@ impl Motion {
             p.alpha = (self.ease.at(x) * (n as f32 + 0.5) > i as f32 + 0.5) as u8 as f32;
             return p;
         }
-        // each letter takes part of the time, the last one ends with the animation
         const PART: f32 = 0.45;
         let x = ((x - at * (1.0 - PART)) / PART).clamp(0.0, 1.0);
         let s = self.strength;
@@ -690,7 +666,6 @@ impl Motion {
         match self.kind {
             MotionKind::Wave => p.shift = [0.0, -0.14 * s * (TAU * (u - i as f32 * 0.09)).sin()],
             MotionKind::Jitter => {
-                // drawn anew a few times a second, like animation on paper
                 let slots = (secs * 8.0).round().max(2.0);
                 let j = |n| jump(seed ^ (i as u64) << 32, (u * slots) as i64 * 4 + n);
                 p.shift = [0.035 * s * j(0), 0.045 * s * j(1)];
@@ -716,11 +691,10 @@ impl When {
     pub const ALL: [When; 3] = [When::Loop, When::In, When::Out];
 }
 
-/// more at once than anybody can follow, a file with thousands would only be there to hang the program
+/// most animations kept on one clip.
 const MOST: usize = 16;
 
-/// Lists of animations in project files. There used to be one or none, and that is still how those are written,
-/// so older versions open them.
+/// Lists of animations, saved as one when there is only one, so older versions open them.
 pub(super) mod one_or_many {
     use super::Motion;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -762,7 +736,6 @@ impl Clip {
             When::Loop => &mut self.anim_loop,
         }
     }
-    /// One more on top of those that are there.
     pub fn add_motion(&mut self, w: When, m: Motion) {
         let n = self.moves(w).len();
         if n < MOST {
@@ -784,8 +757,7 @@ impl Clip {
         self.motions().for_each(|m| m.tidy());
     }
 
-    /// How far an in or out animation is at frame `t`, from 0, gone, to 1. When the clip is too short for both ends they
-    /// share it. `tail`: frames the clip goes on under the transition of the next one.
+    /// How far an in or out animation is at frame `t`, from 0, gone, to 1.
     fn progress(&self, m: &Motion, out: bool, t: f64, tail: i64) -> f32 {
         let all = (self.len + tail) as f64;
         let long = |l: &[Motion]| l.iter().map(|m| m.len + m.wait).max().unwrap_or(0) as f64;

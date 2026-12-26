@@ -22,7 +22,6 @@ impl State {
     }
 }
 
-/// after the single ones
 const EACH: usize = Scope::ALL.len();
 
 pub fn show(ed: &mut Editor, screen: &Screen, ui: &mut Ui) {

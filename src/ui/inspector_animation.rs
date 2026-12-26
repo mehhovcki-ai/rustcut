@@ -9,11 +9,9 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, Default)]
 struct View {
     tab: When,
-    /// which of several animations the settings are for
     nth: usize,
     /// the animations saved by the user are open instead of `tab`
     saved: bool,
-    /// who goes first when several clips are animated one after the other
     order: Order,
     /// changes to in or out go to both
     both: bool,
@@ -31,7 +29,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             ed.seek(rest);
             view.once = None;
         } else if ed.rate != 1.0 {
-            view.once = None; // stopped by hand
+            view.once = None;
         }
     }
 
@@ -98,13 +96,11 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     let mut picked = None;
     let mut added = None;
     ui.add_space(2.0);
-    // the grid scrolls on its own, so the length below it stays in sight
     let tall = (ui.clip_rect().height() * 0.5).clamp(80.0, 330.0);
     egui::ScrollArea::vertical().id_salt(("animation grid", tab as u8)).max_height(tall).show(ui, |ui| {
         let columns = ((ui.available_width() / (76.0 * crate::lang::now().room)) as usize)
             .clamp(if crate::lang::now().room > 1.2 { 2 } else { 3 }, 12);
         let gap = 6.0;
-        // the scroll bar gets its own space
         let w = (ui.available_width() - 8.0 - gap * (columns - 1) as f32) / columns as f32;
         ui.spacing_mut().item_spacing = vec2(gap, gap);
         for row in tiles.collect::<Vec<_>>().chunks(columns) {
@@ -134,10 +130,8 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             (None, _) => change(ed, both, &|c| c.moves_mut(tab).clear()),
             (_, Some(i)) if i == nth => gone = Some(i),
             (_, Some(i)) => view.nth = i,
-            // in place of the one whose settings are shown, the others stay
             (Some(kind), None) => {
                 let mut new = Motion::new(kind, p.fps);
-                // without known beats it would only run by itself, the music tells more
                 if new.beat > 0 && p.beat_around(Hear::Mix, 1, p.duration() as f64).is_none() && super::listen::hears(&p, &ids) {
                     super::listen::start(ed, &mut new, &ids);
                 }
@@ -185,7 +179,6 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         let info = m.kind.info();
         let before = m.clone();
         ui.add_space(4.0);
-        // the clip or the music says how long the others take
         if !(m.kind.whole() || m.beat > 0 && m.listen.is_none()) {
             ui.horizontal(|ui| {
                 ui.weak(if edges { t!("Length") } else { t!("One round") });
@@ -299,9 +292,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     if play && let Some(c) = ed.p.clip(id).cloned() {
         let tail = ed.p.find(id).map_or(0, |(t, i)| ed.p.tracks[t].tail(i));
         let end = c.end() + tail;
-        // until the last of the selected clips is done
         let all = ids.iter().filter_map(|id| ed.p.clip(*id)).flat_map(|c| c.moves(tab));
-        // long enough to see it go with the music
         let some = (p.fps.f64() * 4.0) as i64;
         let len = all.map(|m| if m.listen.is_some() { some } else { m.len + m.wait }).max().unwrap_or(0).min(end - c.start);
         let (from, stop) = match tab {
@@ -328,7 +319,6 @@ fn on_the_beat(ed: &mut Editor, ui: &mut egui::Ui, m: &mut Motion, ids: &BTreeSe
     let listens = m.listen.is_some();
     let beat = |n: u8, name, hint| (name, hint, n == m.beat && !listens);
     let mut all = vec![beat(0, t!("Free"), t!("At its own pace"))];
-    // letters have a round of their own
     if !m.kind.info().letters {
         all.extend([beat(1, t!("Every beat"), ""), beat(2, "2nd", t!("Every second beat")), beat(4, "4th", t!("Every fourth beat"))]);
     }
@@ -430,7 +420,6 @@ fn yours(ed: &mut Editor, ui: &mut egui::Ui, ids: &BTreeSet<Id>, first: &Clip) {
     });
     ui.add_space(4.0);
     ui.weak(t!("Save the animation of this clip"));
-    // made anew for every frame, but only while this tab is open
     saved::field(ui, ed.p.moves_of(first.id).as_ref());
 }
 
@@ -445,7 +434,6 @@ fn moving_picture(ui: &egui::Ui, r: &egui::Response, rect: Rect, c: &Clip, fps: 
         (now - since) * fps.f64() % c.len as f64
     } else {
         ui.data_mut(|d| d.remove::<f64>(since));
-        // on the way from the first key to the next, or early in a ready-made one
         let mut t: Vec<i64> = c.anims().flat_map(|a| &a.keys).map(|k| k.t).collect();
         t.sort();
         t.dedup();
@@ -496,7 +484,6 @@ fn tile(
     };
 
     let m = Motion { wait: 0, ..now.unwrap_or_else(|| Motion::new(kind, fps)) };
-    // a clip as the renderer would get it: the animation, and a moment of rest next to it
     let pause = (fps.f64() * 0.6) as i64;
     let mut c = Clip::new(kind as Id + 2, Kind::Text(TextStyle::default()), 0, if tab == When::Loop { m.len } else { m.len + pause });
     c.moves_mut(tab).push(m.clone());
@@ -508,7 +495,6 @@ fn tile(
         (now - since) * fps.f64() % c.len as f64
     } else {
         ui.data_mut(|d| d.remove::<f64>(time));
-        // a moment that shows what it is about
         let half = matches!(kind, MotionKind::Wipe | MotionKind::Curtain | MotionKind::Iris | MotionKind::SwitchOn | MotionKind::Pixels);
         let part = m.len as f64 * if half { 0.55 } else { 0.2 };
         if tab == When::Out { c.len as f64 - part } else { part }
@@ -541,7 +527,6 @@ fn example(painter: &egui::Painter, rect: Rect, c: &Clip, t: f64, fps: Fps, stil
         for (i, lines) in [T, E, X, T].iter().enumerate() {
             let part = [i as f32 / 4.0, 0.0, (i + 1) as f32 / 4.0, 1.0];
             let l = u.letter(i, part, &c.letter(t, 0, fps, i, 4), frame, size);
-            // letters that are not there yet stay away, or it would not read as one by one
             let color = theme::TEXT.gamma_multiply(l.more[0]);
             for [x0, y0, x1, y1] in *lines {
                 let at = |x: f32, y: f32| to(l.at((i as f32 + 0.1 + x * 0.8) / 4.0, y));
@@ -557,7 +542,6 @@ fn example(painter: &egui::Painter, rect: Rect, c: &Clip, t: f64, fps: Fps, stil
     let blur = [u.blur[0], u.blur[1]];
     let split = u.blur[2];
     if split != 0.0 {
-        // added up they are white again
         for (d, [r, g, b]) in [(-split, [200, 0, 0]), (0.0, [0, 200, 0]), (split, [0, 0, 200])] {
             let k = |v: u8| (v as f32 * a) as u8;
             square(painter, &to, &u, [d, 0.0], Color32::from_rgba_premultiplied(k(r), k(g), k(b), 0));
@@ -572,13 +556,11 @@ fn example(painter: &egui::Painter, rect: Rect, c: &Clip, t: f64, fps: Fps, stil
     }
     let soft = blur[0].max(blur[1]) / size;
     let ink = theme::BACK.gamma_multiply(a * (1.0 - soft * 4.0).clamp(0.0, 1.0));
-    // the letter in short pieces, so a wipe can cut it
     for [x0, y0, x1, y1] in A {
         let n = if u.fx != [0.0; 4] || u.mask[2] - u.mask[0] < 9.0 || u.mask[3] - u.mask[1] < 9.0 || u.iris[2] < size { 6 } else { 1 };
         let at = |i: usize| {
             let k = i as f32 / n as f32;
             let (x, y) = (x0 + (x1 - x0) * k, y0 + (y1 - y0) * k);
-            // squares: the corners of the letter snap to them
             let b = (u.fx[0] / size).min(0.34);
             if b > 0.02 { (((x / b).floor() + 0.5) * b, ((y / b).floor() + 0.5) * b) } else { (x, y) }
         };
@@ -628,7 +610,6 @@ fn arrow(ui: &mut egui::Ui, side: Side, on: bool) -> egui::Response {
 }
 
 fn curve(painter: &egui::Painter, rect: Rect, e: Ease, stroke: Stroke) {
-    // room above and below for the curves that overshoot
     let r = rect.shrink2(vec2(rect.width() * 0.12, rect.height() * 0.24));
     let points = (0..=48).map(|i| i as f32 / 48.0).map(|x| pos2(r.left() + x * r.width(), r.bottom() - e.at(x) * r.height()));
     painter.with_clip_rect(rect.intersect(painter.clip_rect())).add(Shape::line(points.collect(), stroke));
@@ -679,7 +660,6 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
                         }
                     });
                 }
-                // the list comes in threes: in, out, both
                 for row in Ease::all().chunks(3) {
                     ui.horizontal(|ui| {
                         for e in row {

@@ -23,7 +23,6 @@ fn a_shaking_camera_becomes_calm() {
     let still = d.join("still.png");
     make(&["-f", "lavfi", "-i", "mandelbrot=s=2560x1440:start_scale=0.02:start_x=-0.743643:start_y=-0.131825", "-frames:v", "1"], &still);
     let film = d.join("film.mp4");
-    // cut out of a large picture, 720 lines that become 360, so half pixels are there too
     let x = "(iw-ow)/2+720*(0.0016*n+0.022*sin(n*1.9)+0.014*sin(n*2.9+1))-90";
     let y = "(ih-oh)/2+720*(0.018*sin(n*2.3)+0.012*sin(n*1.3+2))";
     let vf = format!("format=gbrp,rotate=a='0.008*sin(n*1.7)',crop=1280:720:'{x}':'{y}':exact=1,scale=640:360,format=yuv420p");
@@ -39,7 +38,6 @@ fn a_shaking_camera_becomes_calm() {
     let id = put(&mut p, video, &film, 0, 90, 0);
     let m = p.media.last().unwrap().clone();
 
-    // what is left when the repair is laid over the true way
     let way = crate::media::camera_way(&m, true).unwrap();
     for axis in 0..3 {
         let truth = |n: usize| {
@@ -56,7 +54,6 @@ fn a_shaking_camera_becomes_calm() {
     let (zoom, part) = way.crop(0.0, 3.0, 0.5, 1.5, 16.0 / 9.0);
     println!("{:.1} % larger", (zoom - 1.0) * 100.0);
     assert!(part == 1.0 && zoom > 1.03 && zoom < 1.25);
-    // with less room it repairs less, and does not cut more than it may
     let (zoom, part) = way.crop(0.0, 3.0, 0.5, 1.03, 16.0 / 9.0);
     assert!(zoom <= 1.0301 && part > 0.05 && part < 0.9, "{zoom} {part}");
 
@@ -77,7 +74,6 @@ fn a_shaking_camera_becomes_calm() {
     let calm = run(&p);
     println!("from one frame to the next: {shaky:.2} before, {:.2} after", apart(&calm));
     assert!(apart(&calm) < 0.5 * shaky);
-    // nothing of the green below shows at the edges
     for px in &calm {
         let at = |x: usize, y: usize| &px[(y * 640 + x) * 4..][..3];
         let edge = (0..640).flat_map(|x| [(x, 0), (x, 359)]).chain((0..360).flat_map(|y| [(0, y), (639, y)]));
@@ -91,7 +87,6 @@ fn flickering_light_gets_even() {
     let d = dir("flicker");
     let gpu = Gpu::headless().unwrap();
     let film = d.join("film.mp4");
-    // a lamp that pumps, and light that slowly gets brighter, which has to stay
     let light =
         "geq=r='r(X,Y)*(0.6+0.002*N+0.12*sin(N*2.4))':g='g(X,Y)*(0.6+0.002*N+0.12*sin(N*2.4))':b='b(X,Y)*(0.6+0.002*N+0.12*sin(N*2.4))'";
     let vf = format!("format=gbrp,{light},format=yuv420p");
@@ -121,7 +116,6 @@ fn flickering_light_gets_even() {
 fn light_is_not_evened_out_over_a_cut() {
     let d = dir("lightcut");
     let film = d.join("film.mp4");
-    // a dark shot for 20 frames, then a bright one
     let two = ["-f", "lavfi", "-i", "mandelbrot=s=320x180:r=30:start_scale=0.3", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30"];
     let vf = "[0:v]geq=r='r(X,Y)*0.3':g='g(X,Y)*0.3':b='b(X,Y)*0.3',format=yuv420p[a];[a][1:v]overlay=enable='gte(n,20)',format=yuv420p";
     make(&[&two[..], &["-filter_complex", vf, "-frames:v", "40", "-c:v", "libx264", "-qp", "8"]].concat(), &film);
@@ -130,7 +124,6 @@ fn light_is_not_evened_out_over_a_cut() {
         let gain = way.even_light(f as f64 / 30.0);
         assert!((gain - 1.0).abs() < 0.1, "frame {f} gets {gain} times as bright");
     }
-    // and nothing jumps at the cut because of the camera of the shot before
     assert!(way.fix(20.0 / 30.0, 0.5).iter().all(|v| v.abs() < 0.02));
     clear(&d);
 }
