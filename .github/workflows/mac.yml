@@ -11,11 +11,24 @@ concurrency: # not "tests", a release waits for that one
 permissions:
   contents: read
 jobs:
-  app: # one job for everything, machines with Apple's chips are rare
-    runs-on: macos-latest
-    timeout-minutes: 90
+  mac: # the package and the tests have nothing to do with each other
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app, tests]
+    name: ${{ matrix.part }}
+    # GitHub has few of these machines. The variable of the repository MAC_RUNNER names others, without it these are used
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-latest' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # a disk that is still there the next time, only those machines have it
+      - uses: namespacelabs/nscloud-cache-action@v1
+        if: vars.MAC_RUNNER
+        with:
+          path: |
+            ~/.cargo/registry
+            target
       - uses: actions/cache@v4
         id: have
         with:
@@ -36,45 +49,53 @@ jobs:
           tools/speech.sh
       - uses: actions/cache/restore@v4
         id: built
+        if: ${{ !vars.MAC_RUNNER }}
         with:
           path: |
             ~/.cargo/registry
             target
-          key: mac-app-${{ hashFiles('Cargo.lock') }}
-          restore-keys: mac-app-
+          key: mac-${{ matrix.part }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-${{ matrix.part }}-
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - name: minisign 0.12, newer ones write signatures that rustcut can not read
+      - if: matrix.part == 'app'
+        name: minisign 0.12, newer ones write signatures that rustcut can not read
         run: |
           brew install cliclick displayplacer libsodium > /dev/null 2>&1
           git clone -q --depth 1 -b 0.12 https://github.com/jedisct1/minisign.git ~/minisign
           cmake -S ~/minisign -B ~/minisign/b -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > /dev/null && cmake --build ~/minisign/b
           ~/minisign/b/minisign -v
-      - run: tools/package-mac.sh
-      - uses: actions/upload-artifact@v4
+      - if: matrix.part == 'app'
+        run: tools/package-mac.sh
+      - if: matrix.part == 'app'
+        uses: actions/upload-artifact@v4
         with:
           name: package
           path: |
             dist/*.tar.gz
             dist/sha256-*.txt
-      - run: cargo build && cargo test --no-run
+      - if: matrix.part == 'app'
+        run: cargo build
+      - if: matrix.part == 'tests'
+        run: cargo test --no-run
       - uses: actions/cache/save@v4
-        if: steps.built.outputs.cache-hit != 'true'
+        if: ${{ !vars.MAC_RUNNER && steps.built.outputs.cache-hit != 'true' }}
         with:
           path: |
             ~/.cargo/registry
             target
-          key: mac-app-${{ hashFiles('Cargo.lock') }}
-      - name: use it like a person
+          key: mac-${{ matrix.part }}-${{ hashFiles('Cargo.lock') }}
+      - if: matrix.part == 'app'
+        name: use it like a person
         run: |
           displayplacer "id:$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -1) res:1920x1080"
           PATH=~/minisign/b:$PATH tools/try-mac.sh dist/rustcut-*-macos.tar.gz target/debug/rustcut
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.part == 'app'
         with:
           name: shots
           path: shots
       - name: all tests, with the ffmpeg of the package
-        if: always()
+        if: matrix.part == 'tests'
         run: |
           export PATH=~/rustcut/ffmpeg-small/bin:$PATH
           cargo test --no-fail-fast & t=$!
