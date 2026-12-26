@@ -153,7 +153,7 @@ impl Bank {
                 let gain = match what {
                     Hear::Clip(id) if c.id != id => continue,
                     Hear::Clip(_) => 1.0,
-                    _ if c.muted => continue,
+                    _ if c.muted || c.off => continue,
                     _ => volume * share * c.get(Param::Volume, t - c.start as f64) * c.fade((t - c.start as f64).min(c.len as f64)),
                 };
                 let Some(m) = p.media_of(c).filter(|m| m.audio && !c.freeze) else { continue };

@@ -6,7 +6,12 @@ mod chain;
 mod footage;
 mod gpu;
 mod grab;
+#[cfg(test)]
+mod key_tests;
 mod layout;
+mod mask;
+#[cfg(test)]
+mod mask_tests;
 mod renderer;
 #[cfg(test)]
 pub mod tests;

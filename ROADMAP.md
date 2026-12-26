@@ -29,9 +29,9 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
-| 0.1 | Cut a real video and export it | 38 | 3 | 45 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 12 | 8 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 2 | 4 | 36 |
+| 0.1 | Cut a real video and export it | 42 | 3 | 47 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 17 | 6 | 28 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 6 | 4 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 20 |
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 73 of 291 done, 52 started.
+**Until production:** 86 of 293 done, 50 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -74,8 +74,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Markers with names, colours and notes
 - [x] Audio waveforms and video thumbnails on clips
 - [x] Smooth zoom and scroll
-- [ ] Name, colour and switch off single clips
-- [ ] Select everything before or after the playhead, and close all gaps at once
+- [x] Name, colour and switch off single clips
+- [x] Select everything before or after the playhead, and close all gaps at once
+- [x] Take a marked range out of all tracks, with or without a gap
+- [x] Match frame: from a clip to the same picture of its file, and back to where it is used
 
 **Picture and sound basics**
 - [x] Position, scale, rotation, anchor point, flip, crop and opacity
@@ -86,7 +88,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Dissolve, fade through black, wipe, push and zoom transitions
 - [x] Volume, pan, fades and crossfades
 - [x] Detach audio from video
-- [x] Copy the settings of a clip and paste them onto others
+- [x] Copy the settings of a clip and paste them onto others, all or only the chosen ones
 - [x] Separate the sound tracks of a recording, and its left and right channel
 
 **Export**
@@ -121,20 +123,20 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Full easing set: sine, quad, cubic, quart, quint, expo, circ, back, elastic and bounce, each as in, out and in-out
 - [x] Spring motion with stiffness, damping and mass
 - [x] Stepped motion for a low frame rate look
-- [ ] Save your own curves and reuse them
+- [x] Save your own curves and reuse them
 - [ ] Stagger: offset one animation across many clips, letters or layers. *So far: letters of a text.*
 
 **Keyframe behaviour**
 - [x] Loop, ping-pong, repeat a set number of times, play in reverse
 - [ ] Hold, reset or continue after the last keyframe. *So far: hold and continue.*
 - [ ] Add to the current value or replace it
-- [ ] Stretch with the clip or keep the original timing
-- [ ] Pin the intro and outro so trimming the middle leaves them alone. *So far: ready-made animations stay where they are, own keyframes do not.*
+- [x] Stretch with the clip or keep the original timing
+- [x] Pin the intro and outro so trimming the middle leaves them alone
 
 **Ready-made animation**
 - [x] In, out, in and out, and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
-- [ ] Combine several animations on one clip. *So far: one in, one out and one loop at a time.*
-- [ ] Save an animation as a preset and share it as a file
+- [x] Combine several animations on one clip
+- [x] Save an animation as a preset and share it as a file
 - [ ] Camera shake, handheld, pan and zoom, and beat pulse. *So far: handheld, shake, drift, pulse, without the beat.*
 
 **Linked animation**
@@ -165,10 +167,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Node view for complex compositing
 
 **Masks and keying**
-- [ ] Shape and pen masks with feather, expand, invert and combine
-- [ ] Animated masks and frame-by-frame rotoscoping
-- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask
-- [ ] Removal by brightness or by any colour
+- [x] Shape and pen masks with feather, expand, invert and combine
+- [x] Animated masks and frame-by-frame rotoscoping
+- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, blue leaves some colour in the edges. Not tried with real footage.*
+- [x] Removal by brightness or by any colour
 
 **Effects**
 - [ ] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
@@ -183,7 +185,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Echo, trails and time displacement
 - [ ] Blurred background fill in one click
 - [ ] Hide an area by blur, pixels or a colour, moved by hand
-- [ ] Effect order, on/off switch, mix amount and mask for every effect. *So far: all but the mask.*
+- [x] Effect order, on/off switch, mix amount and mask for every effect
 - [ ] Save effect stacks, and copy them between clips. *So far: saving and applying works, copying was not tried.*
 
 **Transitions**
