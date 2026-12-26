@@ -1,62 +1,61 @@
-<div align="center">
-
-<img src="assets/icon/rustcut.svg" width="130" alt="Ferris the crab with scissors for arms">
+<img src="assets/icon/rustcut.svg" width="96" align="right" alt="Ferris the crab with scissors for arms">
 
 # rustcut
 
-**A free video editor that will never charge you a single dollar.**
+A video editor for Windows, Linux and Mac. It is free and it stays free: no watermark, no account, no "Pro" on the export button.
 
-🚫 No watermark &nbsp;·&nbsp; 🙅 No account &nbsp;·&nbsp; 🔒 Your files stay on your PC &nbsp;·&nbsp; 🦀 Written in Rust
+**[Download it](https://github.com/rustcut/rustcut/releases)** or [come say hi on Discord](https://discord.gg/5M2BxscqTw).
 
-### [⬇️ Download](https://github.com/rustcut/rustcut/releases) &nbsp;·&nbsp; [💬 Discord](https://discord.gg/5M2BxscqTw) &nbsp;·&nbsp; [🗺️ Roadmap](ROADMAP.md)
+![Recorded in rustcut: a desert turns black and white, then into an old photo, then warm. A title is put into it, typed, and becomes gold. It stands in the sand and throws a shadow](docs/rustcut-moving.webp)
 
-<img src="docs/rustcut.webp" alt="The rustcut window: a golden 3D title over a desert, ready 3D looks on the left, the timeline below">
+That is one take. Three looks, then a 3D title that stands in the sand of a filmed desert.
 
-</div>
+## Why
 
-> 🧪 **Early test version.** It works, and it has bugs. Projects save themselves, but do not bet a deadline on it yet.
+Editors that are easy keep putting things behind a subscription, up to the export. The ones that can do everything take weeks to learn. We got tired of both and started writing our own, from zero, in Rust.
 
-## ✨ What it does
+## What you get
 
-<table>
-<tr>
-<td width="33%"><img src="docs/cards.webp" alt="Effects and transitions, shown on your own footage"><br><b>🎨 Effects and transitions</b><br>Over 50 effects, shown on your own clip before you pick one</td>
-<td width="33%"><img src="docs/follow.webp" alt="A face that is followed and blurred"><br><b>🎯 Follow anything</b><br>Blur a face, or let a name and an emoji go along</td>
-<td width="33%"><img src="docs/speech.webp" alt="A caption under a picture of the desert"><br><b>💬 Captions from speech</b><br>Written on your own computer, without a limit</td>
-</tr>
-<tr>
-<td><img src="docs/wheels.webp" alt="Colour wheels"><br><b>🌈 Colour</b><br>28 looks in one click, or wheels, curves and LUTs</td>
-<td><img src="docs/beat.webp" alt="An animation that listens to the kick drum"><br><b>🥁 Moves with the music</b><br>Animations that hear the kick, cuts on the beat</td>
-<td><img src="docs/upright.webp" alt="A wide film made upright, the face stays in view"><br><b>📱 Wide to upright</b><br>One click, and the person stays in view</td>
-</tr>
-</table>
+Cutting, titles, transitions, effects, colour, sound. You know what an editor does. These are the parts we like most:
 
-🧊 3D titles &nbsp;·&nbsp; 🟩 green screen &nbsp;·&nbsp; 🎭 masks &nbsp;·&nbsp; 🎚️ mixer and voice effects &nbsp;·&nbsp; 🎙️ voice recording &nbsp;·&nbsp; ✏️ drawing, shapes, 1,913 emoji &nbsp;·&nbsp; 🌍 360° video &nbsp;·&nbsp; ⌨️ shortcuts of Premiere, CapCut and others &nbsp;·&nbsp; 🇬🇧 🇷🇺
+<img src="docs/speech.webp" width="46%" align="right" alt="A caption under a picture of the desert">
 
-**Not yet:** 🚧 removing a background without a green screen, several cameras at once, templates, plugins.
+**It writes your captions.** rustcut listens on your own computer, so nothing is uploaded and there is no limit. You correct the words in a list, and one style changes all of them.
+
+<br clear="right">
+
+<img src="docs/follow.webp" width="46%" align="right" alt="A box follows a face, and the face is blurred">
+
+**A blurred face stays blurred.** Draw a box around it once and it is followed through the clip. A name, an emoji or another video can go along the same way.
+
+<br clear="right">
+
+<img src="docs/beat.webp" width="46%" align="right" alt="An animation set to listen to the kick drum">
+
+**It hears the music.** Click one kick drum and it finds the others. Cut on them, or let a title jump on every one.
+
+<br clear="right">
+
+What it can not do yet <img src="docs/crabs/cry.png" height="20" alt=""> : take away a background without a green screen, edit several cameras at once, templates, plugins. The [roadmap](ROADMAP.md) has the long list, with what is done and what is only half done.
 
 <a id="install"></a>
 
-## 📦 Install
+## Install
 
-| | |
-|---|---|
-| 🪟 **Windows 10, 11** | Unpack `windows.zip`, start `rustcut.exe` |
-| 🐧 **Linux** | `sudo apt install ffmpeg`, unpack `linux.tar.gz`, start `rustcut` |
-| 🍎 **Mac, M1 or newer** | Open `macos.tar.gz`, drag rustcut into Applications |
+**Windows:** unpack the `windows.zip` and start `rustcut.exe`.\
+**Linux:** `sudo apt install ffmpeg`, unpack the `linux.tar.gz` and start `rustcut`.\
+**Mac** with an M1 or newer: open the `macos.tar.gz` and drag rustcut into Applications.
 
-Windows or your Mac complains at the first start? [Here is what to click, and why.](docs/INSTALL.md)
+Windows and macOS will both grumble at the first start, because we do not pay them for a certificate. [What to click, and how to check that the file is really ours](docs/INSTALL.md).
 
 <a id="is-it-safe"></a>
 
-## 🛡️ Is it safe?
+## It is early
 
-All of the code is here, and [you can check](docs/INSTALL.md#is-it-safe) that your download is the file we made. Only take it from [our releases](https://github.com/rustcut/rustcut/releases).
+This is a beta. We know some of its bugs and you will find others. Your project saves itself, but do not start with the video that is due tomorrow.
 
-## 🙌 Help
+When something breaks, or you search for a button for five minutes, [tell us](https://discord.gg/5M2BxscqTw). If you have never edited a video in your life, even better, you see what we stopped seeing. <img src="docs/crabs/love.png" height="20" alt="">
 
-**Never edited a video? You are who we need most.** Try it and tell us [on Discord](https://discord.gg/5M2BxscqTw) where you got stuck. More ways, with and without code: [CONTRIBUTING.md](CONTRIBUTING.md).
+Want to do more? [CONTRIBUTING.md](CONTRIBUTING.md) has ideas with and without code.
 
----
-
-<sub>Free software under the [GPL-3.0](LICENSE), your videos are yours. Thanks to [ffmpeg](https://ffmpeg.org), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), Parakeet TDT 0.6B v3 by NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and Whisper by OpenAI (MIT). Ferris the crab is by [Karen Rustad Tölva](https://rustacean.net), the scissors are ours. The film is [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).</sub>
+<sub>[GPL-3.0](LICENSE), and your videos are yours. Built on [ffmpeg](https://ffmpeg.org) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp), with the speech models Parakeet TDT 0.6B v3 by NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and Whisper by OpenAI (MIT). Ferris the crab is by [Karen Rustad Tölva](https://rustacean.net), the scissors are ours. The film is [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).</sub>
