@@ -225,6 +225,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     let id = egui::Id::unique(("media", m.id));
     let r = ui.interact(rect, id, Sense::click_and_drag());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, m.shown()));
+    crate::ui::tutorial::spot(ui, ("file", m.id), rect);
     let over = r.contains_pointer();
     let paint = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if over && list {

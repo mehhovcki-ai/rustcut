@@ -18,6 +18,8 @@ So: simple is the start, never the limit. If a rule below seems to ask for less 
 
 What we avoid, from complaints about Kdenlive and Shotcut: rows of tiny icons, an export window full of codec terms, effects that are hard to find, having to create tracks by hand, zoom that jumps away from the playhead, a first-start wizard.
 
+A new person gets a tutorial all the same (`ui/tutorial.rs`), but no windows of text with "Next": it happens in the real program, on the real buttons and on an example. The rest is dimmed, a bubble says in a sentence or two what to do, and the step is over when it was **done**, however. Nothing is locked, every step can be skipped, Escape leaves. It is there once, and in the menu Help. A step more is a reason to take another one out: eight are the limit.
+
 ## Pages and panels
 
 The top bar has pages, like Resolve: **Cut** (the CapCut-like start), **Assemble** (source viewer, long footage), **Animate** (keyframes and curves), **Sound** (mixer), **Colour** (scopes). Effects follows with its features. A page is only a layout of panels, the project and the playhead stay the same. A page that only adds a panel starts from how Cut looks, so player and library stay where they are. People can rename, copy, move and remove pages (right click) and add their own (+).

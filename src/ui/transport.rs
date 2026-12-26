@@ -3,7 +3,7 @@ use crate::model::{Fps, Project, TrackKind};
 use crate::ui::editor::Msg;
 use crate::ui::settings::UseProxies;
 use crate::ui::widgets::{self, icons};
-use crate::ui::{Action, Editor, keys, theme};
+use crate::ui::{Action, Editor, keys, theme, tutorial};
 use eframe::egui::{self, Align, Layout, RichText, Sense, Ui, Vec2, vec2};
 use std::path::PathBuf;
 
@@ -52,6 +52,7 @@ fn button(ed: &mut Editor, ui: &mut Ui, a: Action, size: Vec2, on: bool) {
     } else {
         widgets::icon_at(ui, rect, id, icon, None, a.name())
     };
+    tutorial::spot(ui, a.info().0, rect);
     if r.on_hover_text(widgets::tip(ed, a)).clicked() {
         ed.act(a);
     }

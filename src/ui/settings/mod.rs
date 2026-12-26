@@ -164,6 +164,10 @@ pub fn config_dir() -> PathBuf {
 }
 
 impl Settings {
+    /// is there a file with them? Not before rustcut has run once
+    pub fn there() -> bool {
+        config_dir().join("settings.json").exists()
+    }
     pub fn load() -> Settings {
         let file = config_dir().join("settings.json");
         let Ok(bytes) = std::fs::read(&file) else { return Settings::default() };

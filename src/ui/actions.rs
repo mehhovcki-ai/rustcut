@@ -1,4 +1,5 @@
 use crate::model::*;
+use crate::ui::files;
 use crate::ui::tracing::Then;
 use crate::ui::workspace::Panel;
 use crate::ui::{Ask, Editor, keys, theme};
@@ -18,6 +19,7 @@ pub enum Action {
     Export,
     Settings,
     Search,
+    Tutorial,
     Undo,
     Redo,
     Cut,
@@ -151,6 +153,7 @@ impl Action {
             Export,
             Settings,
             Search,
+            Tutorial,
             Undo,
             Redo,
             Cut,
@@ -288,6 +291,7 @@ impl Action {
             Action::Export => ("Export", "Ctrl+E"),
             Action::Settings => ("Settings", "Ctrl+Comma"),
             Action::Search => ("Search everything", "Ctrl+P"),
+            Action::Tutorial => ("Tutorial", ""),
             Action::Undo => ("Undo", "Ctrl+Z"),
             Action::Redo => ("Redo", "Ctrl+Shift+Z"),
             Action::Cut => ("Cut", "Ctrl+X"),
@@ -416,6 +420,7 @@ impl Action {
             Action::Listen => "auto automatic captions subtitles transcribe transcript recognition recognise whisper voice text",
             Action::Export => "render deliver save video share publish",
             Action::Settings => "preferences options",
+            Action::Tutorial => "help learn how to start guide tour introduction lesson example",
             Action::PasteSettings => "attributes effects copy grade",
             Action::Duplicate => "clone",
             Action::RippleDelete => "extract ripple",
@@ -494,6 +499,7 @@ impl Editor {
             Action::Export => self.show_export = true,
             Action::Settings => self.show_settings = true,
             Action::Search => self.search = Some(Default::default()),
+            Action::Tutorial => self.leave_for(files::Then::Tutorial),
             Action::Undo if self.alike_back() => {}
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),

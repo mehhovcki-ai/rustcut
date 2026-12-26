@@ -22,8 +22,9 @@ use std::time::{Duration, Instant};
 
 /// what waits for the answer to "save this first?"
 #[derive(Clone, PartialEq, Debug)]
-enum Then {
+pub(in crate::ui) enum Then {
     New,
+    Tutorial,
     /// the page with the last projects
     Start,
     Open(PathBuf),
@@ -61,6 +62,13 @@ pub struct State {
     stopping: bool,
     /// the name while it is being typed in the top bar
     renaming: Option<String>,
+}
+
+impl State {
+    /// a question about a project is open, or about what a crash has left
+    pub fn asks(&self) -> bool {
+        self.naming.is_some() || !self.lost.is_empty()
+    }
 }
 
 /// A folder or file dialog in its own thread, so the window goes on. Nothing is reported after a cancel.
@@ -303,7 +311,7 @@ impl Editor {
     }
 
     /// do `then`, after asking when work would be lost
-    fn leave_for(&mut self, then: Then) {
+    pub(in crate::ui) fn leave_for(&mut self, then: Then) {
         if self.speaking() {
             // its clip comes in a moment, and it belongs to this project
             self.end_recording();
@@ -335,15 +343,17 @@ impl Editor {
     fn go(&mut self, then: Then) {
         let forget = |ed: &Editor| ed.files.saver.iter().for_each(|s| s.forget());
         match then {
-            Then::New | Then::Start => {
-                let page = then == Then::Start;
+            Then::New | Then::Start | Then::Tutorial => {
+                let back = self.path.clone().or(self.tutorial.tour.as_ref().and_then(|t| t.back()));
                 forget(self);
                 self.replace_project(Project::default(), None);
                 self.files.claimed = None;
                 self.files.missing.clear();
                 self.leave_start();
-                if page {
-                    self.start_page();
+                match then {
+                    Then::Start => self.start_page(),
+                    Then::Tutorial => self.begin_tutorial(back),
+                    _ => {}
                 }
             }
             Then::Open(path) => {

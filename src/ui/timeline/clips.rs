@@ -5,7 +5,7 @@ use crate::audio::{Heard, PEAK, Pcm};
 use crate::model::*;
 use crate::ui::thumbs::Strip;
 use crate::ui::widgets::{elide, icons};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, theme, tutorial};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Mesh, Painter, Rangef, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::time::Duration;
 
@@ -42,6 +42,9 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
                 _ => false,
             };
             clip(ed, v, l, &paint, c, track.kind, rect, gone);
+            if ed.tutorial.tour.is_some() {
+                tutorial::spot(ui, ("clip", c.id), rect.intersect(l.rect));
+            }
         }
         // over the clips, they reach into both
         for i in first..track.clips.len() {

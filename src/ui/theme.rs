@@ -19,6 +19,8 @@ pub const LINE: Color32 = Color32::from_gray(50);
 pub const HOVER: Color32 = Color32::from_gray(57);
 /// pressed, or switched on
 pub const ON: Color32 = Color32::from_gray(74);
+/// over all that a step of the tutorial is not about
+pub const SHADE: Color32 = Color32::from_black_alpha(165);
 /// names and hints, not on `ON`
 pub const DIM: Color32 = Color32::from_gray(166);
 pub const TEXT: Color32 = Color32::from_gray(232);
