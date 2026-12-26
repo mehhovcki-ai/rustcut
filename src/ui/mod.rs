@@ -3,6 +3,7 @@ mod app;
 mod editor;
 mod export;
 mod files;
+mod history;
 mod inspector;
 mod inspector_animation;
 mod keyframes;

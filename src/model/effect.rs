@@ -17,6 +17,9 @@ pub struct VisualEffect {
     /// By `Value::key`, one `Anim` for every part of the value. What was never changed is not in here.
     #[serde(default)]
     pub values: BTreeMap<String, Vec<Anim>>,
+    /// `Look::key` when it came with a look, the next look takes its place. Empty: somebody added it by hand.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub look: String,
     /// where the effect is seen
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<Mask>,
@@ -234,7 +237,7 @@ impl EffectNow {
 
 impl VisualEffect {
     pub fn new(id: Id, kind: &EffectKind) -> VisualEffect {
-        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), masks: vec![] }
+        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), look: String::new(), masks: vec![] }
     }
     pub fn kind(&self) -> Option<&'static EffectKind> {
         EffectKind::find(&self.kind)

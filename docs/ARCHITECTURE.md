@@ -13,6 +13,7 @@ src/
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
+    words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
     put      a marked part of a file onto the timeline, three-point editing
@@ -42,6 +43,7 @@ src/
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
+    files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this PC and `rustcut check`
   update.rs  finds, checks and installs new releases, made by tools/release.sh

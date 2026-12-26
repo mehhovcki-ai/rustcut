@@ -91,3 +91,35 @@ fn ten_backups_per_project() {
     assert_eq!(all, ["10", "11", "12", "13", "4", "5", "6", "7", "8", "9", "b"]);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn whatever_one_does_leaves_the_start_page() {
+    use crate::render::{Gpu, Renderer};
+    use crate::ui::{Action, Drop, Editor};
+    let d = dir("leavestart");
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.files.looked = true; // no drafts of a real window
+    ed.settings.recent.clear();
+    ed.start_page();
+    assert!(!ed.starting(), "nothing to show to somebody new");
+    ed.settings.recent = vec![d.join("a.rustcut")];
+    ed.start_page();
+    assert!(ed.starting() && ed.starting());
+    // a dropped file, before it is even looked at
+    ed.import(vec![d.join("film.mp4")], Some(Drop { row: None, frame: 0 }));
+    assert!(!ed.starting());
+    ed.importing = 0;
+    for a in [Action::AddText, Action::Record, Action::Deselect] {
+        ed.replace_project(Project::default(), None);
+        ed.show_panel = None;
+        ed.start_page();
+        assert!(ed.starting());
+        if a == Action::Record {
+            ed.show_panel = Some(crate::ui::workspace::Panel::Record)
+        } else {
+            ed.act(a)
+        }
+        assert!(!ed.starting(), "{a:?}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

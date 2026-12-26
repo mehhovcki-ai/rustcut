@@ -1,7 +1,7 @@
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{icon_button, icons, tab};
-use crate::ui::{Editor, inspector, keyframes, library, loudness, mixer, record, source, spectrum, theme, timeline, transport};
+use crate::ui::{Editor, history, inspector, keyframes, library, loudness, mixer, record, source, spectrum, theme, timeline, transport};
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
 use egui_tiles::{
     Behavior, Container, ContainerKind, Linear, LinearDir, SimplificationOptions, TabState, Tabs, Tile, TileId, Tiles, Tree, UiResponse,
@@ -21,10 +21,11 @@ pub enum Panel {
     Record,
     Loudness,
     Tones,
+    History,
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 10] = [
+    pub const ALL: [(Panel, &'static str); 11] = [
         (Panel::Library, "Library"),
         (Panel::Source, "Source"),
         (Panel::Player, "Player"),
@@ -35,6 +36,7 @@ impl Panel {
         (Panel::Record, "Record"),
         (Panel::Loudness, "Loudness"),
         (Panel::Tones, "Tones"),
+        (Panel::History, "History"),
     ];
     pub fn name(self) -> &'static str {
         Panel::ALL.iter().find(|p| p.0 == self).unwrap().1
@@ -229,12 +231,12 @@ impl Workspace {
         }
     }
 
-    /// A command wants to show a panel: the microphone beside the details, a file beside the player, what follows the time at the timeline.
+    /// A command wants to show a panel: the microphone and the steps beside the details, a file beside the player, what follows the time at the timeline.
     pub fn open(&mut self, panel: Panel) {
         let tree = self.tree();
         if tree.tiles.find_pane(&panel).is_none() {
             let at = match panel {
-                Panel::Record => Panel::Details,
+                Panel::Record | Panel::History => Panel::Details,
                 // next to the player, so both pictures can be compared
                 Panel::Source => Panel::Library,
                 _ => Panel::Timeline,
@@ -436,6 +438,7 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::Record => inside(ui, &mut |ui| record::show(ed, ui)),
             Panel::Loudness => inside(ui, &mut |ui| loudness::show(ed, ui)),
             Panel::Tones => inside(ui, &mut |ui| spectrum::show(ed, ui)),
+            Panel::History => inside(ui, &mut |ui| history::show(ed, ui)),
             Panel::Source => source::show(ed, &self.screen.state, ui),
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),

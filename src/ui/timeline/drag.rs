@@ -762,7 +762,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         let id = clip_under(&ed.base, l, pos);
         ed.redo_drag(|p| {
             if let Some(c) = id.and_then(|id| p.clip_mut(id)) {
-                c.add_effect(*kind);
+                c.put_effects(&kind);
             }
         });
         v.dropping = true;
