@@ -31,6 +31,28 @@ pub struct Settings {
     pub captions: Vec<String>,
 }
 
+impl Settings {
+    /// as good as nearly everyone wants it: the size and rate of the project, all of it
+    pub fn new(p: &Project, path: PathBuf, format: Format) -> Settings {
+        Settings {
+            path,
+            replace: false,
+            format,
+            w: p.w,
+            h: p.h,
+            fps: p.fps,
+            encoder: String::new(),
+            quality: 70,
+            bitrate: None,
+            sound_bitrate: 256,
+            stereo: false,
+            range: None,
+            chapters: false,
+            captions: vec![],
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Progress {
     pub done: AtomicI64,

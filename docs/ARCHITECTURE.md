@@ -64,6 +64,7 @@ src/
   export/    format, encoders, settings, run, captions (caption files, read and written)
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
     captions  the list of captions, all of it works from the keyboard
+    export/  the export window, queue: the exports that wait, each with the project as it was
     scopes   the panel for them
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background

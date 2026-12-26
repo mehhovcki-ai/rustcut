@@ -25,22 +25,7 @@ pub fn put(p: &mut Project, track: usize, file: &Path, start: i64, len: i64, src
     clip
 }
 fn settings(p: &Project) -> Settings {
-    Settings {
-        replace: true,
-        path: PathBuf::new(),
-        format: Format::H264,
-        w: p.w,
-        h: p.h,
-        fps: p.fps,
-        encoder: "libx264".into(),
-        quality: 95,
-        bitrate: None,
-        sound_bitrate: 256,
-        stereo: false,
-        range: None,
-        chapters: false,
-        captions: vec![],
-    }
+    Settings { replace: true, encoder: "libx264".into(), quality: 95, ..Settings::new(p, PathBuf::new(), Format::H264) }
 }
 pub fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
     let mut s = Settings { path: out.into(), ..settings(p) };
@@ -236,22 +221,7 @@ fn trouble_is_named_and_cleaned_up() {
     // cancel in the middle: quick, nothing left, no ffmpeg running
     p.clip_mut(id).unwrap().len = 100_000;
     let out = d.join("cancel me.mp4");
-    let s = Settings {
-        replace: true,
-        path: out.clone(),
-        format: Format::H264,
-        w: 1920,
-        h: 1080,
-        fps: p.fps,
-        encoder: "libx264".into(),
-        quality: 50,
-        bitrate: None,
-        sound_bitrate: 256,
-        chapters: false,
-        captions: vec![],
-        stereo: false,
-        range: None,
-    };
+    let s = Settings { path: out.clone(), w: 1920, h: 1080, quality: 50, ..settings(&p) };
     let (prog, bank) = (Progress::default(), Bank::default());
     std::thread::scope(|t| {
         t.spawn(|| run(&p, &s, Gpu::headless().unwrap(), &bank, &prog));
@@ -299,22 +269,8 @@ fn trouble_is_named_and_cleaned_up() {
 
 #[test]
 fn estimates_and_explanations() {
-    let s = |format, quality, bitrate| Settings {
-        replace: true,
-        path: PathBuf::new(),
-        format,
-        w: 1920,
-        h: 1080,
-        fps: Fps { num: 30, den: 1 },
-        encoder: String::new(),
-        quality,
-        bitrate,
-        sound_bitrate: 256,
-        chapters: false,
-        captions: vec![],
-        stereo: false,
-        range: None,
-    };
+    let p = Project { w: 1920, h: 1080, ..Default::default() };
+    let s = |format, quality, bitrate| Settings { quality, bitrate, ..Settings::new(&p, PathBuf::new(), format) };
     assert_eq!(estimate(&s(Format::H264, 0, Some(8000)), 300), 10_320_000);
     assert!(estimate(&s(Format::H264, 80, None), 300) > 2 * estimate(&s(Format::H264, 40, None), 300));
     assert!(explain("av_write: No space left on device").starts_with("The disk is full"));
@@ -335,6 +291,11 @@ fn other_files_are_only_replaced_when_allowed() {
     assert_eq!(go(&p, &out, |s| s.replace = true).unwrap(), out);
     assert!(std::fs::metadata(&out).unwrap().len() > 100);
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing else is left");
+    // what another rustcut is just writing
+    let other = d.join("mine.part.mp4");
+    std::fs::write(&other, "half").unwrap();
+    assert_eq!(go(&p, &out, |s| s.replace = false).unwrap(), d.join("mine 4.mp4"));
+    assert_eq!((std::fs::read(&other).unwrap(), std::fs::read_dir(&d).unwrap().count()), (b"half".to_vec(), 5));
     crate::media::tests::clear(&d);
 }
 

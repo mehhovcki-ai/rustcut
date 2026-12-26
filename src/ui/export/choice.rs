@@ -101,9 +101,6 @@ impl Choice {
         let (w, h) = self.size_of((p.w, p.h));
         let range = if self.format == Format::Png { Some((head, head + 1)) } else { p.range.filter(|_| self.marked) };
         Settings {
-            replace: false,
-            path,
-            format: self.format,
             w,
             h,
             fps: self.fps.unwrap_or(p.fps),
@@ -114,7 +111,7 @@ impl Choice {
             stereo: self.stereo,
             range,
             chapters: self.chapters,
-            captions: vec![],
+            ..Settings::new(p, path, self.format)
         }
     }
 }

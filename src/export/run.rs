@@ -15,8 +15,15 @@ use std::time::Duration;
 pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress) {
     // written next to the target and renamed at the end, so a failed export never eats an older file
     let ext = set.path.extension().map_or(set.format.ext().into(), |e| e.to_string_lossy().into_owned());
-    let part = set.path.with_extension(format!("part.{ext}"));
-    let sound = set.path.with_extension("part.sound");
+    let part = match unfinished(&set.path, &ext) {
+        Ok(p) => p,
+        Err(e) => {
+            let folder = set.path.parent().unwrap_or(&set.path).display();
+            *prog.end.lock().unwrap() = Some(Err(format!("could not write to {folder}: {}", plain(&e))));
+            return;
+        }
+    };
+    let sound = part.with_extension("sound");
     let job = |set: &Settings| {
         let job = std::panic::AssertUnwindSafe(|| work(project, set, gpu.clone(), bank, prog, &part, &sound));
         std::panic::catch_unwind(job).unwrap_or_else(|_| Err("rustcut hit a bug while exporting".into()))
@@ -46,10 +53,27 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     *prog.end.lock().unwrap() = Some(r);
 }
 
+/// A new file next to the target. Another rustcut may be writing the same video, so what is there is not touched.
+fn unfinished(path: &Path, ext: &str) -> std::io::Result<PathBuf> {
+    let mut names = (1..).map(|n| path.with_extension(if n == 1 { format!("part.{ext}") } else { format!("part{n}.{ext}") }));
+    loop {
+        let p = names.next().unwrap();
+        match std::fs::File::create_new(&p) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => return r.map(|_| p),
+        }
+    }
+}
+
 /// the first name with a number that nobody has
 pub fn free_name(path: &Path) -> Option<PathBuf> {
+    free_beside(path, |_| false)
+}
+
+/// The same, when some names are taken by files that are not there yet.
+pub fn free_beside(path: &Path, taken: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let (stem, ext) = (path.file_stem()?.to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
-    (2..1000).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists())
+    (2..1000).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists() && !taken(p))
 }
 
 /// Give the finished file its name. It gets a number when there is a file that may not be replaced, also one
@@ -117,7 +141,6 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);
     let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
-    std::fs::File::create(part).map_err(file_error)?; // find out now, not after an hour of work
 
     let has_sound = p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
     let picture = !set.format.sound_only();

@@ -1,5 +1,4 @@
 use super::{State, begin, size_name};
-use crate::export::free_name;
 use crate::ui::Editor;
 use crate::ui::widgets::{big, main, modal};
 use eframe::egui::{self, RichText};
@@ -9,7 +8,7 @@ use std::time::SystemTime;
 pub fn show(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     let Some(set) = &st.ask else { return };
     let name = |p: &std::path::Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let free = free_name(&set.path);
+    let free = st.free(&set.path);
     let old = std::fs::metadata(&set.path).ok();
     let mut go = None;
     let r = modal(ctx, "replace export", 420.0, |ui| {

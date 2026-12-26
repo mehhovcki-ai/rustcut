@@ -1,4 +1,5 @@
 mod choice;
+mod queue;
 mod replace;
 mod system;
 
@@ -13,6 +14,7 @@ use crate::ui::widgets::{self, big, dropdown, fold, main, slider};
 use crate::ui::{Editor, theme};
 use choice::{BEST, GOOD, SMALL, Size, exact_fps, quality_words};
 use eframe::egui::{self, Align, Color32, ColorImage, DragValue, Layout, RichText, TextEdit, Ui, vec2};
+use queue::{Job, begin, follow};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -30,6 +32,7 @@ struct Run {
     first: Option<(Instant, i64)>,
 }
 
+/// how an export ended
 struct Done {
     result: Result<PathBuf, String>,
     took: Duration,
@@ -46,10 +49,15 @@ pub struct State {
     folder: String,
     found: Found,
     run: Option<Run>,
-    done: Option<Done>,
+    /// Finished ones, the one that runs, then those that wait. Forgotten when the window closes after the last one.
+    jobs: Vec<Job>,
+    /// one more is being set up while others are on their way
+    more: bool,
+    /// they want to leave as soon as everything is written
+    then_close: bool,
     pick: Pick,
-    /// whether there is a file with this name, looked up now and then
-    exists: Option<(PathBuf, Instant, bool)>,
+    /// whether there is a file with this name, and a folder for it, looked up now and then
+    exists: Option<(PathBuf, Instant, bool, bool)>,
     /// waits for an answer about the file it would replace
     ask: Option<export::Settings>,
     preset: String,
@@ -79,11 +87,6 @@ impl State {
     pub fn running(&self) -> bool {
         self.run.is_some()
     }
-    pub fn stop(&self) {
-        if let Some(r) = &self.run {
-            r.prog.stop.store(true, Ordering::Relaxed);
-        }
-    }
     /// 0 to 1 while an export runs
     pub fn progress(&self) -> Option<f32> {
         let p = &self.run.as_ref()?.prog;
@@ -100,14 +103,19 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         if !st.was_open {
             opened(ed, &mut st);
         }
-        let title = if st.run.is_some() { "Exporting" } else { "Export" };
-        widgets::window(ctx, title, "export", &mut open, 720.0, None, |ui| {
-            if st.run.is_some() {
-                running(&st, ui);
-            } else if st.done.is_some() {
-                finished(ed, &mut st, ui);
-            } else {
+        let on = st.run.is_some() && !st.more;
+        widgets::window(ctx, &if on { st.heading() } else { "Export".into() }, "export", &mut open, 720.0, None, |ui| {
+            if on {
+                if running(&st, ui) {
+                    st.cancel();
+                }
+                queue::below(ed, &mut st, ui);
+            } else if st.jobs.is_empty() || st.more {
                 choose(ed, &mut st, ui);
+            } else if st.jobs.len() > 1 {
+                queue::finished(ed, &mut st, ui);
+            } else {
+                finished(ed, &mut st, ui);
             }
         });
         replace::show(ed, &mut st, ctx);
@@ -121,9 +129,9 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         }
         st.presets = presets;
     }
-    if st.was_open && !ed.show_export {
-        // the result was seen
-        st.done = None;
+    if st.was_open && !ed.show_export && st.run.is_none() {
+        // the results were seen
+        st.jobs.clear();
     }
     st.was_open = ed.show_export;
     ed.export = st;
@@ -141,36 +149,11 @@ fn opened(ed: &mut Editor, st: &mut State) {
     }
     st.folder = c.folder.to_string_lossy().into_owned();
     st.exists = None;
+    st.more = false;
     st.presets = ed.settings.export_presets.len();
     // whoever is inside of a compound clip still means the video, a timeline that lies nowhere is one of its own
     st.inner = ed.p.uses(ed.p.open) == 0;
     st.main = None;
-}
-
-/// notice the end of an export, also with the window closed
-fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
-    let Some(r) = &mut st.run else { return };
-    ctx.request_repaint_after(Duration::from_millis(150));
-    let done = r.prog.done.load(Ordering::Relaxed);
-    if r.first.is_none() && done > 0 {
-        r.first = Some((Instant::now(), done));
-    }
-    let Some(result) = r.prog.end.lock().unwrap().take() else { return };
-    let took = r.start.elapsed();
-    let note = r.prog.note.lock().unwrap().take();
-    st.run = None;
-    st.exists = None;
-    match &result {
-        Err(e) if e == export::CANCELLED => return ed.say("Export cancelled, nothing was left behind"),
-        Err(_) if !ed.show_export => ed.complain("The export did not work. Open Export to see why"),
-        Ok(p) if !ed.show_export => {
-            ed.say(format!("Exported {}", p.file_name().unwrap_or_default().to_string_lossy()));
-            note.iter().for_each(|n| ed.say(n));
-        }
-        _ => {}
-    }
-    let bytes = result.as_ref().ok().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
-    st.done = Some(Done { result, took, bytes, note });
 }
 
 fn encoders(st: &State, ctx: &egui::Context, format: Format) -> Option<Vec<&'static str>> {
@@ -199,6 +182,32 @@ fn fps_name(f: Fps) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+/// the kind of file in words
+fn what(set: &export::Settings) -> &'static str {
+    let mkv = set.path.extension().is_some_and(|e| e == "mkv");
+    match set.format {
+        Format::H264 if mkv => "MKV video",
+        Format::Hevc if mkv => "MKV video, HEVC",
+        Format::Av1 if mkv => "MKV video, AV1",
+        Format::H264 => "MP4 video",
+        Format::Hevc => "MP4 video, HEVC",
+        Format::Av1 => "MP4 video, AV1",
+        Format::Gif => "GIF",
+        Format::Wav => "WAV sound",
+        Format::Mp3 => "MP3 sound",
+        Format::Flac => "FLAC sound",
+        Format::Png => "Picture of this frame",
+    }
+}
+
+/// one export in a few words, to tell those in the list apart
+fn summary(p: &Project, set: &export::Settings) -> String {
+    let size = if set.format.sound_only() { String::new() } else { format!(", {} x {}", set.w, set.h) };
+    let (from, to) = set.range.unwrap_or((0, p.duration()));
+    let long = if set.format == Format::Png { String::new() } else { format!(", {} long", clock(p.fps.secs(to.min(p.duration()) - from))) };
+    format!("{}{size}{long}", what(set))
+}
+
 fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let (mut p, mut head) = (ed.p.clone(), ed.head());
     if let Some(main) = ed.way().first().filter(|m| !st.inner && **m != p.open) {
@@ -215,6 +224,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         }
         st.name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     }
+    queue::above(st, ui);
     let known = ed.settings.export.format.video().then(|| encoders(st, ui.ctx(), ed.settings.export.format)).flatten();
 
     ui.add_space(4.0);
@@ -254,9 +264,9 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let secs = p.fps.secs(to.min(p.duration().max(from + 1)) - from).max(0.0);
     let frames = (secs * set.fps.f64()).round() as i64;
     if st.exists.as_ref().is_none_or(|e| e.0 != path || e.1.elapsed() > Duration::from_secs(2)) {
-        st.exists = Some((path.clone(), Instant::now(), path.exists()));
+        st.exists = Some((path.clone(), Instant::now(), path.exists(), path.parent().is_some_and(|d| d.is_dir())));
     }
-    let exists = st.exists.as_ref().is_some_and(|e| e.2);
+    let (exists, folder) = st.exists.as_ref().map_or((false, true), |e| (e.2, e.3));
     let none = c.format.video() && known.as_ref().is_some_and(|k| k.is_empty());
     let trouble = if p.duration() == 0 {
         Some("The timeline is empty, there is nothing to export yet.")
@@ -264,6 +274,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         Some("Give the video a name.")
     } else if let Some(e) = name_trouble(st.name.trim()) {
         Some(e)
+    } else if !folder {
+        Some("There is no folder with this name. Change shows the ones there are.")
     } else if none {
         Some("This computer can not write this format. Choose another one under More.")
     } else if secs <= 0.0 {
@@ -275,24 +287,14 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         ui.set_min_height(40.0);
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 180.0);
-            let what = match c.format {
-                Format::H264 if c.mkv => "MKV video",
-                Format::Hevc if c.mkv => "MKV video, HEVC",
-                Format::Av1 if c.mkv => "MKV video, AV1",
-                Format::H264 => "MP4 video",
-                Format::Hevc => "MP4 video, HEVC",
-                Format::Av1 => "MP4 video, AV1",
-                Format::Gif => "GIF",
-                Format::Wav => "WAV sound",
-                Format::Mp3 => "MP3 sound",
-                Format::Flac => "FLAC sound",
-                Format::Png => "Picture of this frame",
-            };
+            let what = what(&set);
             let long = if c.format == Format::Png { String::new() } else { format!(", {} long", clock(secs)) };
             let part = if c.marked && set.range.is_some() { ", marked range only" } else { "" };
             ui.label(format!("{what}{long}{part}, about {}", size_name(estimate(&set, frames))));
             let note = if let Some(t) = trouble {
                 RichText::new(t).color(theme::BAD)
+            } else if let Some(free) = st.waits_for(&path).then(|| st.free(&path)).flatten() {
+                RichText::new(format!("Another export has this name, so this one becomes {}.", queue::name(&free))).color(theme::KEY)
             } else if exists {
                 RichText::new(format!(
                     "{} is already there. You will be asked what to do with it.",
@@ -326,7 +328,10 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             let b = widgets::export("Export").min_size(vec2(160.0, 38.0));
             if ui.add_enabled(trouble.is_none(), b).clicked() {
                 // look again, the file may be there since a moment ago
-                if set.path.exists() {
+                if st.waits_for(&set.path) {
+                    set.path = st.free(&set.path).unwrap_or(set.path);
+                    begin(ed, st, &p, set);
+                } else if set.path.exists() {
                     st.ask = Some(set);
                 } else {
                     begin(ed, st, &p, set);
@@ -334,17 +339,6 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             }
         });
     });
-}
-
-fn begin(ed: &mut Editor, st: &mut State, p: &Arc<Project>, set: export::Settings) {
-    ed.settings.export.folder = PathBuf::from(st.folder.trim());
-    if let Err(e) = ed.settings.save() {
-        ed.complain(e);
-    }
-    let prog = Arc::new(Progress::default());
-    st.run = Some(Run { prog: prog.clone(), start: Instant::now(), first: None });
-    let (p, gpu, bank) = (p.clone(), ed.renderer.gpu.clone(), ed.bank.clone());
-    std::thread::spawn(move || export::run(&p, &set, gpu, &bank, &prog));
 }
 
 /// from the names to the edge of the window
@@ -663,8 +657,10 @@ fn picture(ed: &Editor, shot: &mut Shot, p: &Arc<Project>, head: i64, ui: &mut U
     }
 }
 
-fn running(st: &State, ui: &mut Ui) {
-    let Some(r) = &st.run else { return };
+/// says whether they want to cancel it
+fn running(st: &State, ui: &mut Ui) -> bool {
+    let Some(r) = &st.run else { return false };
+    let mut cancel = false;
     let load = |a: &std::sync::atomic::AtomicI64| a.load(Ordering::Relaxed);
     let (done, total) = (load(&r.prog.done), load(&r.prog.total));
     let stage = *r.prog.stage.lock().unwrap();
@@ -694,14 +690,15 @@ fn running(st: &State, ui: &mut Ui) {
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add(big("Cancel").min_size(vec2(120.0, theme::BAR))).clicked() {
-                st.stop();
+                cancel = true;
             }
         });
     });
+    cancel
 }
 
 fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
-    let Some(d) = &st.done else { return };
+    let Some(d) = st.jobs.first().and_then(|j| j.done.as_ref()) else { return };
     let mut back = false;
     ui.add_space(8.0);
     match &d.result {
@@ -746,7 +743,7 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         }
     }
     if back {
-        st.done = None;
+        st.jobs.clear();
         st.exists = None;
     }
 }

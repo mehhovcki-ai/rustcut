@@ -74,22 +74,7 @@ fn render(args: &[&str]) -> Result<(), String> {
         "mp4" | "mov" | "mkv" => Format::H264,
         _ => Format::ALL.iter().find(|f| f.2 == ext).ok_or(format!("can not write .{ext} files"))?.0,
     };
-    let mut set = Settings {
-        replace: true,
-        path,
-        format,
-        w: p.w,
-        h: p.h,
-        fps: p.fps,
-        encoder: String::new(),
-        quality: 70,
-        bitrate: None,
-        sound_bitrate: 256,
-        chapters: false,
-        captions: vec![],
-        stereo: false,
-        range: p.range,
-    };
+    let mut set = Settings { replace: true, range: p.range, ..Settings::new(&p, path, format) };
     let mut it = rest.iter();
     while let Some(&k) = it.next() {
         if k == "--software-decode" {

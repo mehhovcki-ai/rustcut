@@ -370,22 +370,7 @@ fn play(gpu: &Gpu, p: &Project) -> Line {
 }
 
 fn write(gpu: &Gpu, p: &Project, path: &PathBuf) -> Line {
-    let set = Settings {
-        path: path.clone(),
-        replace: true,
-        format: Format::H264,
-        w: p.w,
-        h: p.h,
-        fps: p.fps,
-        encoder: String::new(),
-        quality: 70,
-        bitrate: None,
-        sound_bitrate: 256,
-        range: None,
-        chapters: false,
-        captions: vec![],
-        stereo: false,
-    };
+    let set = Settings { replace: true, ..Settings::new(p, path.clone(), Format::H264) };
     let (prog, start, what) = (Progress::default(), Instant::now(), "Exporting 1080p60".to_string());
     export::run(p, &set, gpu.clone(), &Bank::default(), &prog);
     let took = start.elapsed().as_secs_f64();
