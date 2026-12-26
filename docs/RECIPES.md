@@ -81,6 +81,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | another size of the canvas | `p.set_canvas(size)`, never `p.w` alone: masks and effects on videos stay as they are on their picture |
 | start following something from code, like a detector of faces would | `ed.mark_thing(clip, corners, flat, Then::Nothing)`, without a window `media::follow_thing(media, &Chase { mark, .. }, &watch)` |
 | where it stands in the world | `stands_in_space(p, clip, frame, leads)`, with leads from `leads_with(p, clip, Some(clip.family()))` |
+| who is in the picture of a file | `media::people_at`, which part of it a clip shows: `track.part_shown`. The window asks for the whole project once per picture (`people_wanted`), an export finishes all of it before it draws (`people_finish`). In tests bright things are people, nothing has to be fetched |
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
 | colours, sizes, icons | `ui/theme.rs`, never write a colour in a panel |
@@ -320,6 +321,16 @@ Any word is a key there, `wrong`, `limit` and `down` are the ones that fail, and
 tools/remote.sh "RUSTCUT_FOOTAGE=~/some-video.mp4 cargo test play_ramps -- --ignored --nocapture"       # what comes too late
 tools/remote.sh "RUSTCUT_FOOTAGE=~/people.mp4 AT=0.4,2 cargo test flow_on_footage -- --ignored --nocapture"  # how far off, pictures in shots/
 ```
+
+## Finding people
+
+Tests take bright things for people and need no download. With the real network (`path` of `fetch::PEOPLE`, or the file anywhere):
+
+```
+tools/remote.sh "RUSTCUT_PEOPLE=~/rvm_mobilenetv3_fp16.onnx RUSTCUT_FOOTAGE=~/people.mp4 FROM=1 TO=3 cargo test --release look_for_people -- --ignored --nocapture"  # how quick, how large. SLOW=1 as without AVX2
+```
+
+A build for development looks ten times slower than a release. The window takes the file from another address with `RUSTCUT_MODELS=file:///folder/`.
 
 ## Measuring speed
 

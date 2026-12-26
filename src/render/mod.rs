@@ -26,6 +26,9 @@ mod material_tests;
 mod matte_tests;
 #[cfg(test)]
 mod nested_tests;
+mod people;
+#[cfg(test)]
+mod people_tests;
 mod renderer;
 mod scopes;
 mod shape;
@@ -57,6 +60,7 @@ pub use gpu::*;
 pub use grab::*;
 pub use layout::*;
 pub use material::see_through;
+pub use people::*;
 pub use renderer::*;
 pub use scopes::*;
 pub use shape::shape_picture;

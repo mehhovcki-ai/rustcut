@@ -127,7 +127,7 @@ pub(super) fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     let Some(r) = &mut st.run else { return };
     ctx.request_repaint_after(Duration::from_millis(150));
     let done = r.prog.done.load(Ordering::Relaxed);
-    if r.first.is_none() && done > 0 {
+    if r.first.is_none() && done > 0 && r.prog.stage.lock().unwrap().is_empty() {
         r.first = Some((Instant::now(), done));
     }
     let Some(result) = r.prog.end.lock().unwrap().take() else { return };

@@ -120,6 +120,8 @@ pub struct Editor {
     /// points of effects one can drag in the player, with their clip
     pub points: Vec<(Id, Slot)>,
     pub proxies: Proxies,
+    /// where to look for people first
+    people_from: i64,
     pub strips: HashMap<PathBuf, Option<Strip>>,
     pub settings: Settings,
     pub files: crate::ui::files::State,
@@ -263,6 +265,7 @@ impl Editor {
             swatches: Default::default(),
             points: vec![],
             proxies: Proxies::default(),
+            people_from: 0,
             strips: HashMap::new(),
             settings: Settings::load(),
             files: Default::default(),
@@ -982,6 +985,11 @@ impl Editor {
         if self.proxies.keep(media, self.settings.cache_gb << 30) {
             self.ctx.request_repaint_after(std::time::Duration::from_millis(500)); // the line in the library grows
         }
+        // while it plays the place where it began stays the one to look at first, it would only be jumped after
+        if self.rate == 0.0 {
+            self.people_from = self.head();
+        }
+        crate::media::people_wanted(&crate::render::people_in(&self.p, self.people_from, (0, i64::MAX)));
         self.proxies.slow_down(self.rate != 0.0 || self.viewer.rate != 0.0);
         self.renderer.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });

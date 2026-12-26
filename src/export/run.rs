@@ -1,8 +1,8 @@
 use crate::audio::{Bank, Mixer, matched};
 use crate::export::*;
-use crate::media::{ffmpeg, input, no_start};
+use crate::media::{ffmpeg, input, no_start, people_finish, people_going, people_ready};
 use crate::model::*;
-use crate::render::{Gpu, Renderer};
+use crate::render::{Gpu, Renderer, people_in};
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -58,6 +58,45 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
         }
     };
     *prog.end.lock().unwrap() = Some(r);
+}
+
+/// "No background" has to know all of it before the first picture is drawn. Done here, so one sees how far that is and can stop it.
+fn find_people(p: &Project, range: (i64, i64), prog: &Progress) -> Result<(), String> {
+    let all = people_in(p, -1, range);
+    let left = |(m, part, _): &(&Media, (f64, f64), _)| {
+        let g = people_going(m, *part);
+        g.all - g.done
+    };
+    if all.iter().all(|a| left(a) == 0) {
+        return Ok(());
+    }
+    if !people_ready() {
+        return Err(
+            t!("\"No background\" has to fetch what finds people first. Its button is in the details of the clip, under Effects").into()
+        );
+    }
+    *prog.stage.lock().unwrap() = "Looking for people";
+    let mut before = 0;
+    for (m, part, _) in &all {
+        let had = people_going(m, *part).done;
+        prog.total.store((before + all.iter().map(&left).sum::<usize>()) as i64, Ordering::Relaxed);
+        let on = |done: usize| {
+            prog.done.store((before + done - had) as i64, Ordering::Relaxed);
+            !prog.stop.load(Ordering::Relaxed)
+        };
+        people_finish(m, *part, on);
+        if prog.stop.load(Ordering::Relaxed) {
+            return Err(CANCELLED.into());
+        }
+        let g = people_going(m, *part);
+        if let Some(e) = g.failed {
+            return Err(tf!("{}: looking for people did not work: {e}", m.name));
+        }
+        before += g.done - had;
+    }
+    prog.done.store(0, Ordering::Relaxed);
+    *prog.stage.lock().unwrap() = "";
+    Ok(())
 }
 
 /// A new file or folder next to the target. Another rustcut may be writing the same video, so what is there is not touched.
@@ -176,6 +215,9 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     }
     if set.format.editing() && !set.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mov")) {
         return Err(t!("ProRes and DNxHR go into a file that ends with .mov").into());
+    }
+    if !set.format.sound_only() {
+        find_people(&p, (from, to), prog)?;
     }
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);

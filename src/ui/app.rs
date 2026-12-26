@@ -143,6 +143,7 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         crate::update::stop();
         crate::speech::stop();
+        crate::media::people_leave();
         self.space.save();
         self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one, before an update replaces it
         let ready = match &*self.ed.update.lock().unwrap() {

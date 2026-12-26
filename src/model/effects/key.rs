@@ -6,6 +6,23 @@ const VIEW: Value = Value::choice("view", "Show", &["Result", "What stays"]);
 
 pub static ALL: &[EffectKind] = &[
     EffectKind {
+        key: "people",
+        name: "No background",
+        group: GROUP,
+        search: "remove background auto cutout cut out people person body matte ai without green screen rotobrush magic mask transparent portrait",
+        values: &[
+            Value::choice("keep", "Keep", &["People", "Background"]),
+            Value { min: -0.015, ..Value::length("shrink", "Shrink", 0.015, 0.0) },
+            Value::length("soft", "Soften", 0.03, 0.0),
+            Value::share("spill", "Colour cast", 1.0),
+            VIEW,
+        ],
+        // all but the last get in the place of the mask where people are
+        passes: &[half("inside"), half("across"), half("down"), full("again"), full("thin"), full("cut_out")],
+        room: Room::Open(&[]),
+        shader: include_str!("../../render/effects/people.wgsl"),
+    },
+    EffectKind {
         key: "chroma_key",
         name: "Green screen",
         group: GROUP,
@@ -41,3 +58,10 @@ pub static ALL: &[EffectKind] = &[
         shader: include_str!("../../render/effects/luma_key.wgsl"),
     },
 ];
+
+impl EffectKind {
+    /// It has to know where people are in the footage, `media::people_at` finds them.
+    pub fn finds_people(&self) -> bool {
+        self.key == "people"
+    }
+}

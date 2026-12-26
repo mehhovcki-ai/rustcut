@@ -27,7 +27,10 @@ pub struct Item {
 const WHISPER: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
 const PARAKEET: &str = "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/";
 
-pub static ALL: [Item; 2] = [
+// Only from its authors, and never in our package: docs/DECISIONS.md says what is known about its licence
+const MATTING: &str = "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/";
+
+pub static ALL: [Item; 3] = [
     Item {
         file: "ggml-parakeet-tdt-0.6b-v3-q4_k.bin",
         name: "Parakeet, by NVIDIA",
@@ -44,7 +47,17 @@ pub static ALL: [Item; 2] = [
         size: 574_041_195,
         sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
+    Item {
+        file: "rvm_mobilenetv3_fp16.onnx",
+        name: "Robust Video Matting, by Lin, Yang, Saleemi and Sengupta",
+        about: "Finds people in a video, to take the background away",
+        from: MATTING,
+        size: 7_503_483,
+        sha256: "6a0d5ce6cc17702613be548559879b4521ed424cfe14ddc48d1acaa44d616f64",
+    },
 ];
+/// the one that finds people
+pub static PEOPLE: &Item = &ALL[2];
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum State {
@@ -348,9 +361,13 @@ mod tests {
     fn every_entry_is_complete() {
         for i in &ALL {
             assert!(i.from.starts_with("https://") && i.from.ends_with('/') && i.sha256.len() == 64 && i.size > 0, "{}", i.file);
-            assert_eq!(i.host(), "huggingface.co");
             // a version, not "the newest"
-            assert!(i.from.split('/').any(|p| p.len() == 40 && p.chars().all(|c| c.is_ascii_hexdigit())), "{}", i.file);
+            let version = |p: &str| p.len() == 40 && p.chars().all(|c| c.is_ascii_hexdigit());
+            let fixed = match i.host() {
+                "github.com" => i.from.contains("/releases/download/v"),
+                host => host == "huggingface.co" && i.from.split('/').any(version),
+            };
+            assert!(fixed, "{}", i.file);
         }
     }
 }

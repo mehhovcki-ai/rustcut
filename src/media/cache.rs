@@ -24,7 +24,7 @@ pub fn our_dir(windows: &str, mac: &str, linux: (&str, &str)) -> PathBuf {
 fn cached(dir: &Path) -> Vec<(SystemTime, u64, PathBuf)> {
     let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
     files
-        .filter(|e| e.path().extension().is_some_and(|x| ["pcm", "proxy", "steady", "heard", "part"].iter().any(|k| x == *k)))
+        .filter(|e| e.path().extension().is_some_and(|x| ["pcm", "proxy", "steady", "people", "heard", "part"].iter().any(|k| x == *k)))
         .filter_map(|e| e.metadata().ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len(), e.path())))
         .collect()
 }

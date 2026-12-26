@@ -1,11 +1,14 @@
 //! Tables of LUTs on the graphics card, and the way from a grade back to a table.
 use super::*;
 use crate::render::{Grab, canvas};
+use std::sync::Arc;
 
 /// Tables that were used last, by their number.
 pub(super) struct Tables {
     pub layout: wgpu::BindGroupLayout,
     recent: Vec<(u64, wgpu::BindGroup)>,
+    /// where people are in the pictures that were drawn last
+    people: Vec<(Arc<People>, wgpu::TextureView)>,
 }
 
 /// the largest ones take 2 MB each
@@ -21,7 +24,11 @@ impl Tables {
         };
         let ends = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
         let entries = [entry(0, table), entry(1, ends)];
-        Tables { layout: d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &entries }), recent: vec![] }
+        Tables {
+            layout: d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &entries }),
+            recent: vec![],
+            people: vec![],
+        }
     }
 
     /// without a table one that does nothing
@@ -38,6 +45,33 @@ impl Tables {
             self.recent.push((id, made));
         }
         self.recent.last().unwrap().1.clone()
+    }
+
+    pub fn lines(&mut self, gpu: &Gpu, of: &Arc<People>) -> wgpu::TextureView {
+        if let Some((_, view)) = self.people.iter().find(|p| Arc::ptr_eq(&p.0, of)) {
+            return view.clone();
+        }
+        let texture = gpu.device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: of.w, height: of.h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rg16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(&of.at),
+        );
+        // both sides of a transition, and a clip that lies there twice
+        if self.people.len() == 4 {
+            self.people.remove(0);
+        }
+        self.people.push((of.clone(), texture.create_view(&Default::default())));
+        self.people.last().unwrap().1.clone()
     }
 
     fn upload(&self, gpu: &Gpu, c: &Cube) -> wgpu::BindGroup {

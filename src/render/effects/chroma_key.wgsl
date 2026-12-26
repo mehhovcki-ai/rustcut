@@ -88,11 +88,6 @@ fn thin(uv: vec2f) -> vec4f {
     }
     return m;
 }
-fn flower(i: i32, n: f32) -> vec2f {
-    let a = f32(i) * 2.3999632;
-    return sqrt((f32(i) + 0.5) / n) * vec2f(cos(a), sin(a));
-}
-
 fn cut_out(uv: vec2f) -> vec4f {
     var m = src_at(uv);
     let c = orig_at(uv);

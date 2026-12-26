@@ -43,6 +43,7 @@ src/
     stream   one running decoder        pool  all of them, plus recent frames
     proxy    a small copy of a video where every frame can be read by itself, made in the background
     steady   how the camera of a file moves and how bright its frames are, found once and kept in the cache
+    people   finds people for "No background", from the playhead on, kept in the cache picture by picture     people/net  the network that does it, only sums
     trace    follows a marked thing through a file in the background     tracker  how it is found from picture to picture, only math
     reader   the thread that decodes proxy pictures
   render/    wgpu. Turns a project and a frame number into a picture
@@ -53,6 +54,7 @@ src/
     shape    shapes and drawings to pixels, on the processor
     space    where layers stand and how a camera sees them, their order and where they cut each other. Only math
     renderer/deep  light, shadows, focus and cuts: what a layer in space needs besides a place
+    people   tells "No background" where people are, and which pictures the project needs
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all      chain/lut  tables on the card, and a grade as a table
     scopes   waveform, parade, vectorscope and histogram of a finished picture, counted on the card
   audio/     pcm (decoded sound), bank (all of them), player, scrub (heard while the playhead is moved), meter (levels for the ui), loudness (LUFS)

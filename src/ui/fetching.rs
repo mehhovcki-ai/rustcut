@@ -62,7 +62,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, item: &'static Item) -> bool {
     go
 }
 
-fn bar(ui: &mut Ui, part: f32, width: f32) {
+pub fn bar(ui: &mut Ui, part: f32, width: f32) {
     ui.add(egui::ProgressBar::new(part).desired_width(width).desired_height(6.0).corner_radius(theme::ROUND).fill(theme::TEXT));
 }
 

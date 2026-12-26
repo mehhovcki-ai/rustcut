@@ -61,6 +61,7 @@ pub enum Action {
     Track,
     TrackSurface,
     TrackBlur,
+    CutOut,
     SwapPlaces,
     AddText,
     AddAdjustment,
@@ -192,6 +193,7 @@ impl Action {
             Track,
             TrackSurface,
             TrackBlur,
+            CutOut,
             SwapPlaces,
             AddText,
             AddAdjustment,
@@ -327,6 +329,7 @@ impl Action {
             Action::Track => ("Follow something in the video", ""),
             Action::TrackSurface => ("Follow a surface with four corners", ""),
             Action::TrackBlur => ("Hide a face or a number plate", ""),
+            Action::CutOut => ("Remove the background", ""),
             Action::SwapPlaces => ("Swap the places of two clips", ""),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
@@ -434,6 +437,7 @@ impl Action {
             Action::Crop => "cut edges trim",
             Action::Track => "tracking motion track tracker face person car attach",
             Action::TrackBlur => "censor pixelate privacy tracking moving",
+            Action::CutOut => "auto cutout cut out person matte without green screen",
             Action::TrackSurface => "tracking planar corner pin screen replace phone sign wall",
             Action::AddText => "title type caption",
             Action::AddAdjustment => "effect on all everything below timeline clip of its own track",
@@ -633,6 +637,28 @@ impl Editor {
             Action::Track => self.track_something(false, Then::Nothing),
             Action::TrackSurface => self.track_something(true, Then::Nothing),
             Action::TrackBlur => self.track_something(false, Then::Hide),
+            Action::CutOut => {
+                let sel = if self.sel.is_empty() { self.under_head(head).into_iter().collect() } else { self.selected() };
+                let ids: BTreeSet<Id> =
+                    sel.into_iter().filter(|id| self.p.clip(*id).is_some_and(|c| self.p.film_of(c).is_some())).collect();
+                if ids.is_empty() {
+                    return self.say(
+                        "Select a video or a photo first, or move the playhead over one. In a compound clip it goes on the videos inside",
+                    );
+                }
+                let kind = EffectKind::find("people").unwrap();
+                let has = |c: &Clip| c.effects.iter().any(|e| e.kind == kind.key);
+                for id in &ids {
+                    // twice would be of no use, but the panel shows how far it is
+                    if !self.p.clip(*id).is_some_and(has)
+                        && let Some(c) = self.edit().clip_mut(*id)
+                    {
+                        c.add_effect(kind);
+                    }
+                }
+                self.go_see(&ids);
+                (self.sel, self.open_tab, self.show_panel) = (ids, Some(crate::ui::inspector::effects::TAB), Some(Panel::Details));
+            }
             Action::SwapPlaces => self.swap_places(),
             Action::OnOff => {
                 let ids: BTreeSet<Id> = if self.sel.is_empty() { self.under_head(head).into_iter().collect() } else { self.selected() };
@@ -823,6 +849,7 @@ impl Editor {
             | Action::Track
             | Action::TrackSurface
             | Action::TrackBlur
+            | Action::CutOut
             | Action::Rename
             | Action::DetachAudio
             | Action::CloseGaps

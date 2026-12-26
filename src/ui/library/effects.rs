@@ -202,7 +202,24 @@ fn picture(ed: &mut Editor, what: &[VisualEffect], frame: usize, time: f64, mix:
     c.effects = what.to_vec();
     let mut now = c.effects_at(0.0);
     now.iter_mut().for_each(|e| e.mix *= mix);
-    let f = ed.renderer.effect_picture(&ed.reel.frames, at, &now, time as f32);
+    let mut film = ed.reel.frames.clone();
+    if now.iter().any(|e| e.kind.finds_people()) {
+        // nobody has looked for people in the footage, but where Ferris stands in front of his hills is known
+        static FERRIS: std::sync::LazyLock<Vec<(Arc<Frame>, Arc<People>)>> = std::sync::LazyLock::new(|| {
+            let back = landscape(false);
+            let him = |f: Frame| {
+                let there = |(a, b): (&[u8], &[u8])| [0, half((a != b) as u8 as f32)];
+                let at = f.data.chunks_exact(4).zip(back.data.chunks_exact(4)).map(there).collect();
+                let people = People { w: f.w, h: f.h, at };
+                (Arc::new(f), Arc::new(people))
+            };
+            stand_in(false).into_iter().map(him).collect()
+        });
+        film = FERRIS.iter().map(|f| f.0.clone()).collect();
+        let who = &FERRIS[at % film.len()].1;
+        now.iter_mut().filter(|e| e.kind.finds_people()).for_each(|e| (e.people, e.turn) = (Some(who.clone()), [0.0; 4]));
+    }
+    let f = ed.renderer.effect_picture(&film, at % film.len(), &now, time as f32);
     Some(ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data))
 }
 

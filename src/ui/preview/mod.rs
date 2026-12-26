@@ -124,8 +124,11 @@ impl Screen {
         if drawn {
             ed.renderer.quick = quick;
             let ready = ed.renderer.draw(&now.0, head, size, false);
-            self.shown = ready.then_some(now);
+            self.shown = (ready && !ed.renderer.looking).then_some(now);
             self.pictures += 1;
+            if ed.renderer.looking {
+                ed.ctx.request_repaint_after(std::time::Duration::from_millis(200)); // somebody looks for people in it
+            }
             // their panel may be drawn before the player
             if ed.scopes.open(ed.ctx.cumulative_pass_nr()) {
                 ed.ctx.request_repaint();

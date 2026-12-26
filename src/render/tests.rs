@@ -605,7 +605,7 @@ fn effects(part: usize) {
             let moved = far(&a, &rest, 640, 1);
             // a white text has nothing to sharpen or to bend, and lies in the sharp part of a tilt-shift
             // and earlier pictures of a photo are the same picture
-            let still = kind.looks_back() || kind.knows_footage();
+            let still = kind.looks_back() || kind.knows_footage() || kind.finds_people();
             assert!(moved > 0.02 || id == text || still, "{} does nothing: {moved}", kind.key);
             assert!(shot(&mut r, &p, 9, small) == a, "{} is different every time", kind.key);
             let apart = far(&shot(&mut r, &p, 9, big), &a, 640, 3);
