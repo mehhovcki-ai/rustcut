@@ -2635,3 +2635,16 @@ fn recordings_on_locked_tracks_stay_as_they_are() {
     let (q, before) = locked(&[1, 2]);
     assert_eq!(q, before, "nothing can come, so nothing happens");
 }
+
+#[test]
+fn a_clip_whose_time_keys_are_gone_can_be_turned_around() {
+    let (mut p, ids) = setup();
+    p.remap(ids[0]);
+    let c = p.clip_mut(ids[0]).unwrap();
+    assert!(c.remapped());
+    c.params.get_mut(&Param::Time).unwrap().keys.clear();
+    c.turn_around();
+    assert!(c.reverse, "it still plays forwards");
+    let c = c.clone();
+    assert!(c.moment(0.0, p.fps) > c.moment(80.0, p.fps));
+}
