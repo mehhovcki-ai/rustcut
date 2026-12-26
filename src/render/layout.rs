@@ -485,8 +485,8 @@ pub struct Picked {
 
 /// Clips with a steady speed get a decoder that puts out exactly their frames. When the speed changes, or pictures
 /// between the frames are wanted, it puts out every frame of the source and the right one is picked here.
-pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Picked {
-    let s = spec(p, c, m, canvas);
+pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64, limit: u32) -> Picked {
+    let s = spec(p, c, m, canvas, limit);
     if m.still || c.freeze || !(c.bent() || c.between != Between::Repeat || m.loops) {
         return Picked { spec: s, k, rate: 1.0, mix: None };
     }
@@ -526,7 +526,8 @@ pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Pic
 /// more frames than any file has, backwards they are counted down from here
 const FAR: i64 = 1 << 40;
 
-pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32)) -> Spec {
+/// `limit` is how many pixels a side may have on the graphics card.
+pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), limit: u32) -> Spec {
     let (fw, fh) = fit(m.w as f32, m.h as f32, (canvas.0 as f32, canvas.1 as f32));
     let mut s = (fw * detail(p, c) / m.w as f32).min(1.0);
     if c.is_globe() {
@@ -534,6 +535,7 @@ pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32)) -> Spec {
         let want = crate::render::renderer::wide_enough(c, (canvas.0 as f32, canvas.1 as f32)) * detail(p, c);
         s = 2f32.powf((want / m.w as f32).log2().ceil()).clamp(0.0625, 1.0);
     }
+    let s = s.min(limit as f32 / m.w.max(m.h) as f32);
     let even = |x: f32| ((x / 2.0).round() as u32 * 2).max(2);
     let _ = fh;
     Spec {

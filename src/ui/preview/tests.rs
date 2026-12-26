@@ -46,7 +46,7 @@ fn measure_playback() {
     let fps = p.fps.f64();
     // every frame of the first clip the slow way, to tell what the others show
     let c = &p.tracks[0].clips[0];
-    let s = spec(&p, c, p.media_of(c).unwrap(), SIZE);
+    let s = spec(&p, c, p.media_of(c).unwrap(), SIZE, u32::MAX);
     let mut slow = Pool::default();
     let all: Vec<Vec<f32>> = (0..c.len).map(|k| tiny(&slow.get(1, &s, k, true).0.unwrap())).collect();
     drop(slow);

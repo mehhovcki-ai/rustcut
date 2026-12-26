@@ -46,7 +46,7 @@ pub(super) fn tell(p: &Project, track: &Track, i: usize, k: i64, effects: &mut V
         Seen::NotYet => return false,
     };
     // a picture between two of the file, so its edges are between theirs
-    if let Some((x, _)) = pick(p, c, m, (p.w, p.h), k).mix
+    if let Some((x, _)) = pick(p, c, m, (p.w, p.h), k, u32::MAX).mix
         && let Seen::Here(next) = people_at(m, now + 1.0 / m.fps.max(1.0), part)
         && next.at.len() == lines.at.len()
     {

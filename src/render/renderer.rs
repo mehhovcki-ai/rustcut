@@ -650,8 +650,13 @@ impl Renderer {
         Some(ready)
     }
 
+    /// how many pixels a side of a texture may have here
+    fn limit(&self) -> u32 {
+        self.gpu.device.limits().max_texture_dimension_2d
+    }
+
     fn size_inside(&self, p: &Project, c: &Clip, m: &Media, canvas_px: (f32, f32)) -> (u32, u32) {
-        material::size(fit(m.w as f32, m.h as f32, canvas_px), detail(p, c), self.gpu.device.limits().max_texture_dimension_2d)
+        material::size(fit(m.w as f32, m.h as f32, canvas_px), detail(p, c), self.limit())
     }
 
     /// From here on everything belongs to the timeline in this clip. `rate` is how fast that one goes by, below zero backwards.
@@ -681,7 +686,7 @@ impl Renderer {
         let Some(m) = p.media_of(c).filter(|m| m.video) else { return };
         let key = self.key(c.id);
         if !m.is_line() {
-            let l = pick(p, c, m, size, k);
+            let l = pick(p, c, m, size, k, self.limit());
             self.pool.rate = Some(l.rate);
             return self.pool.prepare(key, &l.spec, l.k);
         }
@@ -741,7 +746,7 @@ impl Renderer {
                 self.making = Some(making);
             }
         }
-        let limit = self.gpu.device.limits().max_texture_dimension_2d;
+        let limit = self.limit();
         let mut mattes = Mattes::new(p, frame);
         mattes.0.iter_mut().for_each(|m| m.1 = self.key(m.1));
         let used = |i: usize| mattes.0.iter().any(|m| m.2 == i);
@@ -782,7 +787,7 @@ impl Renderer {
                 for c in s.leaving.into_iter().chain([s.clip]).map(|i| &track.clips[i]) {
                     if let Some(m) = p.media_of(c).filter(|m| m.video && !m.is_line()) {
                         let key = self.key(c.id);
-                        self.pool.prepare_again(key, &spec(p, c, m, self.films), to - c.start);
+                        self.pool.prepare_again(key, &spec(p, c, m, self.films, limit), to - c.start);
                     }
                 }
             }
@@ -829,7 +834,7 @@ impl Renderer {
                         let px = if c.space.is_some() && now.kind.key == "mat_solid" {
                             (16, 16)
                         } else {
-                            material::size(canvas_px, detail(p, c), self.gpu.device.limits().max_texture_dimension_2d)
+                            material::size(canvas_px, detail(p, c), self.limit())
                         };
                         self.material(key, &now, (p.fps.secs(run), run), px);
                         (self.pictures.get(&key).map(|p| p.frame.clone()), canvas_px)
@@ -850,7 +855,7 @@ impl Renderer {
                     }
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
-                        let l = pick(p, c, m, self.films, frame - c.start);
+                        let l = pick(p, c, m, self.films, frame - c.start, limit);
                         if m.loops {
                             // all of it stays, or a decoder would have to start each time around
                             let all = l.spec.frame_bytes() as f64 * (m.dur * l.spec.fps.f64() + 16.0);
@@ -1144,7 +1149,7 @@ impl Renderer {
                 let (before, after) = track.around(showing.clip);
                 let mut film = Clip::new(guide, Kind::Media(m.id), 0, before + after);
                 film.speed = (m.dur / p.fps.secs(before + after)).max(0.01);
-                let (f, right) = self.pool.get(guide, &spec(p, &film, m, self.films), gone, wait);
+                let (f, right) = self.pool.get(guide, &spec(p, &film, m, self.films, limit), gone, wait);
                 ready &= right;
                 if let Some(f) = f {
                     // it covers the canvas
@@ -1414,7 +1419,7 @@ impl Renderer {
         let layer = |u, from| Layer { clip: CARD, u, blend: Blend::Normal, from, space: None };
         let mut layers = vec![layer(ground, From::Clip), layer(u, From::Clip)];
         let mut stacks = vec![];
-        let limit = self.gpu.device.limits().max_texture_dimension_2d;
+        let limit = self.limit();
         let time = back.into_iter().map(|e| {
             let ids = e.earlier(CARD_RATE).into_iter().map(|b| (at.saturating_sub(b as usize), OLDER | (b as u64) << SLOT | CARD_OLDER));
             let ids = ids.map(|(i, id)| {
@@ -1806,7 +1811,7 @@ impl Renderer {
                     ids.extend(right.map(|_| id));
                     continue;
                 }
-                let l = pick(p, c, m, self.films, k);
+                let l = pick(p, c, m, self.films, k, self.limit());
                 let bytes = l.spec.w as usize * l.spec.h as usize * if l.spec.alpha { 4 } else { 2 };
                 self.pool.keep = self.pool.keep.max(bytes * (round as usize + 16));
                 self.pool.rate = Some(l.rate);
