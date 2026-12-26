@@ -123,6 +123,8 @@ pub struct Editor {
     pub skim: Option<i64>,
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
+    /// the name in the details wants the keyboard
+    pub focus_name: bool,
     /// The edges of the selected clip crop it in the player, without holding Alt. Width by height when it has to keep a shape.
     pub cropping: bool,
     /// somebody wants to see the keyframes panel
@@ -221,6 +223,7 @@ impl Editor {
             blade: false,
             skim: None,
             focus_text: false,
+            focus_name: false,
             cropping: false,
             show_keys: false,
             crop_shape: None,
@@ -304,7 +307,7 @@ impl Editor {
         }
         if *self.p != *self.base {
             // the first clip shows from start to end, however long it is
-            self.zoom_fit |= self.base.duration() == 0;
+            self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
             let p = self.edit();
             p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
@@ -682,7 +685,7 @@ impl Editor {
                         self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
-                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.duration() == 0 {
+                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.end() == 0 {
                         // a new project takes the shape of its first video
                         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
                         p.fps = Fps::nearest(m.fps);

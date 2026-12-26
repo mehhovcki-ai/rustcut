@@ -1,6 +1,7 @@
 use crate::model::*;
-use crate::ui::widgets::{self, clock, elide, icons};
-use crate::ui::{Editor, inspector_animation, theme};
+use crate::ui::timeline::colors;
+use crate::ui::widgets::{self, clock, elide, icon_at, icons, tip};
+use crate::ui::{Action, Editor, inspector_animation, theme};
 use eframe::egui::{self, Rect, vec2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -97,6 +98,10 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 4.0;
     ed.points.clear();
     let sel = Sel::new(&ed.p, &ed.sel, |_, _, _| true);
+    // a click somewhere else ends the typing, and selects other clips at the same time
+    if ui.data(|d| d.get_temp::<Typed>(typed())).is_some_and(|t| t.0 != sel.ids) {
+        give_name(ed, ui);
+    }
     let mut body: Option<Tab> = None;
     if !ed.sel.is_empty() {
         title(ed, ui, &sel);
@@ -148,7 +153,8 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let clips: Vec<&Clip> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| ed.sel.contains(&c.id)).collect();
     let Some(&first) = clips.first() else { return };
     let mut rect = row::line(ui, 36.0);
-    let pic = row::take(&mut rect, 58.0).with_max_x(rect.left() - row::GAP);
+    // the name is worth more than the picture
+    let pic = if rect.width() < 260.0 { Rect::NOTHING } else { row::take(&mut rect, 58.0).with_max_x(rect.left() - row::GAP) };
     let pic = Rect::from_center_size(pic.center(), vec2(58.0, 33.0));
     let paint = ui.painter().with_clip_rect(pic.intersect(ui.clip_rect()));
     let media = p.media_of(first);
@@ -171,19 +177,103 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     }
     if !sel.ids.is_empty() {
         attributes::menu(ed, ui, &mut rect, sel);
+        let (off, _) = sel.same(|c| c.off);
+        let area = Rect::from_center_size(rect.right_center() - vec2(13.0, 0.0), vec2(26.0, theme::ROW));
+        rect.max.x = area.left();
+        let sign = if off { icons::EYE_SLASH } else { icons::EYE };
+        let r = icon_at(ui, area, ui.scope_id().with("on or off"), sign, off.then_some(true), "On or off");
+        if r.on_hover_text(tip(ed, Action::OnOff)).clicked() {
+            ed.act(Action::OnOff);
+        }
     }
     rect.min.x += 6.0;
     let (name, about) = match clips[..] {
-        [c] => {
-            let name = match &c.kind {
-                Kind::Text(s) => s.text.lines().next().unwrap_or("").to_string(),
-                Kind::Visual(v) => v.name().into(),
-                Kind::Media(_) => media.map_or(String::new(), |m| m.name.clone()),
-            };
-            (name, format!("{kind}, {}", clock(p.fps.secs(c.len))))
-        }
+        [c] => (p.called(c).to_string(), format!("{}{kind}, {}", if c.off { "Off. " } else { "" }, clock(p.fps.secs(c.len)))),
         _ => (format!("{} clips", clips.len()), "Changes go to all of them".into()),
     };
-    elide(ui.painter(), rect.left_top() + vec2(0.0, 11.0), rect.width(), &name, theme::strong(theme::BODY.size), theme::TEXT);
+    let upper = rect.with_max_y(rect.top() + 21.0);
+    if sel.ids.is_empty() {
+        elide(ui.painter(), upper.left_center(), rect.width(), &name, theme::strong(theme::BODY.size), theme::TEXT);
+    } else {
+        rename(ed, ui, upper, sel, &name);
+        // the colour stands before the kind of clip
+        let dot = Rect::from_min_size(rect.left_top() + vec2(-3.0, 19.0), vec2(16.0, 16.0));
+        let r = ui.interact(dot, ui.scope_id().with("colour"), egui::Sense::click()).on_hover_text("Colour on the timeline");
+        let (color, mixed) = sel.same(|c| c.color);
+        let line = egui::Stroke::new(1.0, if r.hovered() { theme::TEXT } else { theme::DIM });
+        let fill = color.filter(|_| !mixed).map_or(egui::Color32::TRANSPARENT, theme::rgb);
+        ui.painter().rect(dot.shrink(3.0), theme::ROUND, fill, line, egui::StrokeKind::Inside);
+        egui::Popup::menu(&r).show(|ui| {
+            if let Some(new) = colors(ui, (!mixed).then_some(color)) {
+                sel.change(ed, |c| c.color = new);
+                ui.close();
+            }
+        });
+        rect.min.x += 17.0;
+    }
     elide(ui.painter(), rect.left_top() + vec2(0.0, 27.0), rect.width(), &about, theme::SMALL, theme::DIM);
+}
+
+/// The name of the clip. A click makes a field of it, an empty name goes back to that of the file.
+fn rename(ed: &mut Editor, ui: &mut egui::Ui, rect: Rect, sel: &Sel, name: &str) {
+    let id = typed();
+    if std::mem::take(&mut ed.focus_name) {
+        let own = sel.same(|c| c.name.clone());
+        let text = if sel.ids.len() == 1 {
+            name.into()
+        } else if own.1 {
+            String::new()
+        } else {
+            own.0
+        };
+        ui.data_mut(|d| d.insert_temp::<Typed>(id, (sel.ids.clone(), text)));
+        ui.memory_mut(|m| m.request_focus(id.with("field")));
+        let mut all = egui::text_edit::TextEditState::default();
+        all.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(9999))));
+        all.store(ui.ctx(), id.with("field"));
+    }
+    let Some((ids, mut text)) = ui.data(|d| d.get_temp::<Typed>(id)).filter(|t| t.0 == sel.ids) else {
+        let r = ui.interact(rect, id.with("name"), egui::Sense::click());
+        if r.hovered() {
+            ui.painter().rect_filled(rect.expand2(vec2(3.0, 0.0)), theme::ROUND, theme::RAISED);
+        }
+        elide(ui.painter(), rect.left_center(), rect.width(), name, theme::strong(theme::BODY.size), theme::TEXT);
+        let r = r.on_hover_cursor(egui::CursorIcon::Text).on_hover_text(format!("{name}\n{}", tip(ed, Action::Rename)));
+        ed.focus_name = r.clicked();
+        return;
+    };
+    let field = egui::TextEdit::singleline(&mut text).id(id.with("field")).hint_text("Name").char_limit(200);
+    // a child, or the rows below would jump
+    let area = rect.expand2(vec2(3.0, 0.0));
+    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    inside.spacing_mut().interact_size.y = area.height();
+    let r = inside.put(area, field.margin(egui::Margin::symmetric(3, 1)));
+    if !r.lost_focus() {
+        ui.data_mut(|d| d.insert_temp::<Typed>(id, (ids, text)));
+        return;
+    }
+    ui.data_mut(|d| d.insert_temp::<Typed>(id, (ids, text)));
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ui.data_mut(|d| d.remove_temp::<Typed>(id));
+    }
+    give_name(ed, ui);
+}
+
+/// the clips that are being renamed and what was typed so far
+type Typed = (BTreeSet<Id>, String);
+fn typed() -> egui::Id {
+    egui::Id::unique("clip name")
+}
+
+fn give_name(ed: &mut Editor, ui: &egui::Ui) {
+    let Some((ids, text)) = ui.data_mut(|d| d.remove_temp::<Typed>(typed())) else { return };
+    let text = text.trim();
+    if ids.len() > 1 && text.is_empty() {
+        return; // they had different names, nothing was typed
+    }
+    let p = ed.p.clone();
+    Sel { p: p.clone(), ids }.change(ed, |c| {
+        let plain = Clip { name: String::new(), ..c.clone() };
+        c.name = if text == p.called(&plain) { String::new() } else { text.into() };
+    });
 }

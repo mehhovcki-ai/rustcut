@@ -689,7 +689,7 @@ impl Clip {
 impl Track {
     /// frames clip `i` keeps playing under the transition of the next one
     pub fn tail(&self, i: usize) -> i64 {
-        let next = self.clips.get(i + 1).filter(|n| n.start == self.clips[i].end());
+        let next = self.clips.get(i + 1).filter(|n| n.start == self.clips[i].end() && !n.off);
         next.and_then(|n| Some(n.trans?.len.min(n.len))).unwrap_or(0)
     }
 }

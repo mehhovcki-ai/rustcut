@@ -35,6 +35,8 @@ pub enum Action {
     SeparateSides,
     Group,
     Ungroup,
+    Rename,
+    OnOff,
     AddText,
     Play,
     PlayBack,
@@ -120,6 +122,8 @@ impl Action {
             SeparateSides,
             Group,
             Ungroup,
+            Rename,
+            OnOff,
             AddText,
             Play,
             PlayBack,
@@ -205,6 +209,8 @@ impl Action {
             Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
             Action::Group => ("Group", "Ctrl+G"),
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
+            Action::Rename => ("Rename the clip", "F2"),
+            Action::OnOff => ("Switch the clip off or on", "V"),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::Play => ("Play or pause", "Space"),
             Action::PlayBack => ("Play backwards, faster each press", "J"),
@@ -354,6 +360,22 @@ impl Editor {
                         c.group = g;
                     }
                 }
+            }
+            Action::Rename => {
+                if self.sel.is_empty() {
+                    self.sel = self.under_head(head).into_iter().take(1).collect();
+                }
+                self.show_panel = Some(Panel::Details);
+                self.focus_name = !self.sel.is_empty();
+            }
+            Action::OnOff => {
+                let ids: BTreeSet<Id> = if self.sel.is_empty() { self.under_head(head).into_iter().collect() } else { self.selected() };
+                let p = self.edit();
+                let all = p.tracks.iter_mut().filter(|t| !t.lock).flat_map(|t| &mut t.clips);
+                let mut clips: Vec<&mut Clip> = all.filter(|c| ids.contains(&c.id)).collect();
+                // when some are off and some are on, all go off first
+                let off = clips.iter().any(|c| !c.off);
+                clips.iter_mut().for_each(|c| c.off = off);
             }
             Action::AddText => {
                 let p = self.edit();

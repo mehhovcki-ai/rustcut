@@ -1301,3 +1301,30 @@ fn slipping_a_clip_with_time_keys_leaves_a_project_that_opens() {
     p.check().unwrap();
     assert!((shows(&p) - was).abs() < 1e-5);
 }
+
+#[test]
+fn clips_that_are_switched_off() {
+    let (mut p, id) = setup();
+    let c = p.clip_mut(id[2]).unwrap();
+    (c.name, c.color, c.off) = ("Outro".into(), Some([1, 2, 3]), true);
+    // it stays where it is, but the video ends before it
+    assert_eq!((p.duration(), p.end()), (180, 270));
+    assert!(!p.sounds(p.clip(id[2]).unwrap()) && p.sounds(p.clip(id[1]).unwrap()));
+    // the clip before it does not play on under its transition
+    p.clip_mut(id[2]).unwrap().trans = Some(Trans { kind: TransKind::Dissolve, len: 20 });
+    assert_eq!(p.tracks[0].tail(1), 0);
+    let right = p.split(id[2], 200).unwrap();
+    for x in [id[2], right] {
+        let c = p.clip(x).unwrap();
+        assert_eq!((p.called(c), c.color, c.off), ("Outro", Some([1, 2, 3]), true));
+    }
+    p.clip_mut(id[2]).unwrap().marks = vec![Marker { t: 5, name: "gone".into(), ..Default::default() }];
+    assert!(p.chapters(0, 270).is_empty());
+    // older files know nothing of all this
+    let mut v = serde_json::to_value(&p).unwrap();
+    for k in ["name", "color", "off"] {
+        v["tracks"][0]["clips"][2].as_object_mut().unwrap().remove(k);
+    }
+    let old: Project = serde_json::from_value(v).unwrap();
+    assert!(!old.tracks[0].clips[2].off && old.tracks[0].clips[2].name.is_empty());
+}

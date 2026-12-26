@@ -174,7 +174,7 @@ impl App {
         let dropped = std::mem::take(&mut ed.dropped);
         if !dropped.is_empty() {
             // into an empty project they go straight on the timeline
-            let at = (ed.p.duration() == 0).then_some(Drop { row: None, frame: 0 });
+            let at = (ed.p.end() == 0).then_some(Drop { row: None, frame: 0 });
             ed.import(dropped, at);
         }
         files::show(ed, &ctx);
@@ -251,7 +251,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
-                for a in [Split, Freeze, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
+                for a in [Split, Freeze, OnOff, Rename, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
                     item(ed, ui, a, true);
                 }
             });

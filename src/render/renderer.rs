@@ -259,12 +259,12 @@ impl Renderer {
             let next = if step < 0 {
                 // backwards a clip shows up first where the transition out of it ends
                 track.clips.iter().enumerate().rev().find_map(|(i, c)| {
-                    let after = track.clips.get(i + 1).filter(|n| n.start == c.end()).and_then(|n| n.trans);
+                    let after = track.clips.get(i + 1).filter(|n| n.start == c.end() && !n.off).and_then(|n| n.trans);
                     let end = c.end() + after.map_or(0, |t| t.len);
-                    (end <= frame).then_some((c, frame - end, end - 1 - c.start))
+                    (end <= frame && !c.off).then_some((c, frame - end, end - 1 - c.start))
                 })
             } else {
-                track.clips.iter().find(|c| c.start > frame).map(|c| (c, c.start - frame, 0))
+                track.clips.iter().find(|c| c.start > frame && !c.off).map(|c| (c, c.start - frame, 0))
             };
             if (wait || step != 0)
                 && let Some((n, away, k)) = next
@@ -288,10 +288,10 @@ impl Renderer {
                     }
                 }
             }
-            let Some(i) = track.at(frame) else { continue };
+            let Some(i) = track.at(frame).filter(|&i| !track.clips[i].off) else { continue };
             let c = &track.clips[i];
             let trans = c.trans.filter(|t| frame - c.start < t.len);
-            let before = trans.and_then(|_| track.before(i));
+            let before = trans.and_then(|_| track.before(i)).filter(|b| !b.off);
             let x = trans.map_or(1.0, |t| ((frame - c.start) as f32 + 0.5) / t.len as f32);
 
             for (c, i, leaving) in before.map(|b| (b, i - 1, true)).into_iter().chain([(c, i, false)]) {

@@ -55,6 +55,16 @@ fn colours_transforms_and_transitions() {
         near(s(x, y), want);
     }
     p.clip_mut(b).unwrap().params.clear();
+    // switched off it is not there, and no transition into or out of it is
+    p.clip_mut(b).unwrap().off = true;
+    near(shot(&mut r, &p, 45)(160, 90), K);
+    p.clip_mut(b).unwrap().trans = Some(Trans { kind: TransKind::Dissolve, len: 20 });
+    near(shot(&mut r, &p, 31)(160, 90), K);
+    p.clip_mut(b).unwrap().off = false;
+    p.tracks[0].clips[0].off = true;
+    near(shot(&mut r, &p, 49)(160, 90), [0, 0, 249]);
+    p.tracks[0].clips[0].off = false;
+    p.clip_mut(b).unwrap().trans = None;
     for (kind, at) in [
         (TransKind::WipeLeft, [R, B]),
         (TransKind::WipeRight, [B, R]),

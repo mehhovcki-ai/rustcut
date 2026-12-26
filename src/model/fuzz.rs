@@ -152,6 +152,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         }
         39 => p.start_ramp(id),
         40 => p.remap(id),
+        41 => some.iter().for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| c.off = !c.off)),
         36 => p.choose_take(id, d.below(4)),
         37 => p.drop_take(id, d.below(4)),
         _ => {

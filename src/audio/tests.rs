@@ -124,6 +124,23 @@ fn faders_and_pan() {
 }
 
 #[test]
+fn a_clip_that_is_off_is_silent() {
+    let mut s = Studio::new("off");
+    s.tone(0, 1000.0, 0.5);
+    let c = &mut s.p.tracks[0].clips[0];
+    c.off = true;
+    // a cut in the middle, one half on
+    let id = c.id;
+    let right = s.p.split(id, 60).unwrap();
+    s.p.clip_mut(right).unwrap().off = false;
+    s.p.clip_mut(right).unwrap().sound_effects = vec![effect(first_six()[0].fx.clone())];
+    s.p.clip_mut(id).unwrap().sound_effects = s.p.clip(right).unwrap().sound_effects.clone();
+    let out = s.mix(0, 4 * SR as usize, 1000);
+    let (a, b) = out.split_at(2 * SR as usize);
+    assert!(rms(&a[..95_000])[0] == 0.0 && rms(&b[1000..95_000])[0] > 0.1, "{:?} {:?}", rms(a), rms(b));
+}
+
+#[test]
 fn solo_and_mute() {
     let mut s = Studio::new("solo");
     for (t, f) in [500.0, 1000.0, 2000.0].into_iter().enumerate() {

@@ -56,7 +56,7 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
     let head = v.head;
     let mut out = vec![];
     for t in p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !(t.hide && v.pick)) {
-        let Some(c) = t.at(head).map(|i| &t.clips[i]) else { continue };
+        let Some(c) = t.at(head).map(|i| &t.clips[i]).filter(|c| !(c.off && v.pick)) else { continue };
         if p.media_of(c).is_none_or(|m| m.video) && (!v.pick || c.get(Param::Opacity, (head - c.start) as f64) > 0.01) {
             let natural = r.natural(p, c);
             let quad = outline(p, c, head, natural).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));

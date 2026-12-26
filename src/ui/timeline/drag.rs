@@ -251,7 +251,7 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
         v.marker = area.hover_pos().map(|at| (Mark::Clip(id, i), at + egui::vec2(0.0, 8.0), true));
         return;
     }
-    if area.clicked() && ed.p.duration() == 0 {
+    if area.clicked() && ed.p.end() == 0 {
         ed.act(Action::Import);
     }
     if let Some((id, Part::Speed(Some(i)))) = under.filter(|_| area.double_clicked()) {
