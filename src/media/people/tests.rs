@@ -162,7 +162,7 @@ fn lines_come_back_as_they_were() {
 fn number(m: &Media, frame: usize, part: (f64, f64)) -> Option<f32> {
     people_finish(m, part, |_| true);
     let Seen::Here(l) = people_at(m, frame as f64 / 30.0, part) else { return None };
-    assert_eq!((l.w, l.h), (256, 144));
+    assert_eq!((l.w, l.h), (160, 96));
     let [a, b] = l.at[l.at.len() / 2].map(unhalf);
     // the picture is as bright as its number says
     Some((a * (frame as f32 * 2.0 / 219.0) + b) * 219.0 / 2.0)

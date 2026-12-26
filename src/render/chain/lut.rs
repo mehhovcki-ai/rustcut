@@ -51,6 +51,8 @@ impl Tables {
         if let Some((_, view)) = self.people.iter().find(|p| Arc::ptr_eq(&p.0, of)) {
             return view.clone();
         }
+        // some drivers show nothing of textures with two channels
+        let four: Vec<[u16; 4]> = of.at.iter().map(|&[a, b]| [a, b, 0, 0]).collect();
         let texture = gpu.device.create_texture_with_data(
             &gpu.queue,
             &wgpu::TextureDescriptor {
@@ -59,12 +61,12 @@ impl Tables {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rg16Float,
+                format: DEEP,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&of.at),
+            bytemuck::cast_slice(&four),
         );
         // both sides of a transition, and a clip that lies there twice
         if self.people.len() == 4 {
