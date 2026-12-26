@@ -116,7 +116,10 @@ fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {
 }
 
 fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
-    EffectKind::all().filter(|k| (group.is_empty() || k.group == group) && k.found(words)).collect()
+    let mut all: Vec<_> = EffectKind::all().filter(|k| (group.is_empty() || k.group == group) && k.found(words)).collect();
+    // "pin" is also in "spin" and "pincushion", but who types it wants the corner pin
+    all.sort_by_key(|k| !k.name.to_lowercase().contains(&words.trim().to_lowercase()));
+    all
 }
 
 /// Get a piece of the selected clip. Without one the last piece stays, or it is of the first clip there is.
@@ -226,5 +229,7 @@ mod tests {
         assert_eq!(names("blur dir", ""), ["motion_blur"]);
         assert!(names("", "Blur").contains(&"blur") && !names("", "Blur").contains(&"glow"));
         assert!(names("blur", "Distort").is_empty());
+        assert_eq!(names("pin", "")[0], "corner_pin");
+        assert_eq!(names("", "")[..2], ["blur", "motion_blur"]);
     }
 }
