@@ -72,7 +72,7 @@ impl Slot {
     pub(super) fn limit(self, v: f32) -> f32 {
         let i = self.info();
         match self {
-            Slot::Clip(Param::X | Param::Y | Param::Time | Param::Scale | Param::Rotation) => v,
+            Slot::Clip(Param::X | Param::Y | Param::Z | Param::Time | Param::Scale | Param::Rotation) => v,
             // curves that overshoot must not turn a sound around or crop less than nothing
             _ if v.is_nan() => i.default,
             _ => v.clamp(i.min, i.max),
@@ -137,7 +137,7 @@ impl Clip {
         let sound = self.sound_effects.iter_mut().flat_map(|e| e.lines.values_mut());
         let masks = self.masks.iter_mut().flat_map(|m| m.anims_mut());
         let own = match &mut self.kind {
-            Kind::Material(m) | Kind::Shape(Figure { look: m, .. }) => Some(m),
+            Kind::Material(m) | Kind::Shape(Figure { look: m, .. }) | Kind::Camera(m) | Kind::Light(m) => Some(m),
             _ => None,
         };
         let effects = own.into_iter().chain(&mut self.effects);
@@ -146,7 +146,7 @@ impl Clip {
     }
     /// what a clip without a file is made of
     fn own_look(&self) -> Option<&VisualEffect> {
-        self.material().or(self.shape().map(|s| &s.look))
+        self.material().or(self.shape().map(|s| &s.look)).or(self.camera()).or(self.light())
     }
     /// everything of its material or shape, masks and effects that can have keys, for lists
     pub fn picture_slots(&self) -> Vec<Slot> {
@@ -161,6 +161,7 @@ impl Clip {
         match id {
             MATERIAL => self.material(),
             SHAPE => self.shape().map(|s| &s.look),
+            STAGE => self.camera().or(self.light()),
             TRANS => self.trans.as_ref().map(|t| &t.look),
             _ => self.effects.iter().find(|e| e.id == id),
         }
@@ -170,6 +171,7 @@ impl Clip {
             _ if id == TRANS => self.trans.as_mut().map(|t| &mut t.look),
             Kind::Material(m) if id == MATERIAL => Some(m),
             Kind::Shape(s) if id == SHAPE => Some(&mut s.look),
+            Kind::Camera(e) | Kind::Light(e) if id == STAGE => Some(e),
             _ => self.effects.iter_mut().find(|e| e.id == id),
         }
     }
@@ -198,7 +200,7 @@ impl Clip {
         fn all(c: &Clip) -> Vec<(Id, &str)> {
             c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect()
         }
-        if [MATERIAL, SHAPE, TRANS].contains(&id) {
+        if [MATERIAL, SHAPE, STAGE, TRANS].contains(&id) {
             let kind = |c: &Clip| c.effect(id).map(|e| e.kind.clone());
             return (kind(self) == kind(from)).then_some(id);
         }

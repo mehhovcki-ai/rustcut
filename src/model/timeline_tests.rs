@@ -410,7 +410,7 @@ fn projects_from_before_and_for_others() {
 }
 
 fn behind(to: Id) -> Option<Follow> {
-    Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] })
+    Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None })
 }
 fn by_value(of: Id) -> Drive {
     let what = Address::Clip(Param::X);

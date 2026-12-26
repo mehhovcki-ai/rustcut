@@ -1,5 +1,6 @@
 //! Where a clip goes that follows another one, see model/follow.rs. Everything here is in pixels of the project.
-use super::layout::{Mat, moved, mul, place, turned};
+use super::layout::{Mat, moved, mul, place, place_in, turned};
+use super::space::{self, Aff, Eye, eye};
 use crate::audio::Bank;
 use crate::model::*;
 use crate::render::{Renderer, Uniform};
@@ -15,9 +16,21 @@ pub struct Leads {
     /// for sounds that are not decoded yet, in exports
     wait: bool,
     deaf: Cell<bool>,
+    /// the frame that is drawn, moments around it are filmed by its camera also when the next frame has another one
+    now: i64,
+    /// Where the camera is being worked out right now. It may follow a clip that is only where it is because of the camera.
+    filming: Cell<bool>,
 }
 
 impl Leads {
+    /// for places without sizes and sounds
+    pub(super) fn deaf() -> Leads {
+        Leads { sizes: vec![], bank: Bank::default(), wait: false, deaf: Cell::new(false), now: 0, filming: Cell::new(true) }
+    }
+    /// the frame of the project a moment belongs to
+    pub(super) fn moment(&self, frame: f64) -> i64 {
+        if (frame - self.now as f64).abs() < 1.0 { self.now } else { frame.floor() as i64 }
+    }
     pub fn waiting(self, wait: bool) -> Leads {
         Leads { wait, ..self }
     }
@@ -38,8 +51,15 @@ impl Leads {
 
 impl Renderer {
     pub fn leads(&mut self, p: &Project, c: &Clip) -> Leads {
-        let mut out = Leads { sizes: vec![], bank: self.sound.clone(), wait: false, deaf: Cell::new(false) };
-        let (mut seen, mut todo) = (BTreeSet::new(), c.follow.map(|f| f.to).into_iter().collect::<Vec<_>>());
+        self.leads_with(p, c, None)
+    }
+    /// the same and the sizes of another family
+    pub fn leads_with(&mut self, p: &Project, c: &Clip, more: Option<Id>) -> Leads {
+        let (now, filming) = (self.frame(), Cell::new(false));
+        let mut out = Leads { sizes: vec![], bank: self.sound.clone(), wait: false, deaf: Cell::new(false), now, filming };
+        let cameras = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.camera().is_some());
+        let stage = cameras.flat_map(|c| c.follow.map(|f| f.to).into_iter().chain(c.space.map(|s| s.focus)));
+        let (mut seen, mut todo) = (BTreeSet::new(), c.follow.map(|f| f.to).into_iter().chain(stage).chain(more).collect::<Vec<_>>());
         while let Some(of) = todo.pop() {
             if seen.insert(of) && seen.len() <= DEEPEST {
                 for l in p.family(of) {
@@ -112,7 +132,8 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
     let now = stands(p, l, frame, leads, deep + 1)?;
     let canvas = [p.w as f32, p.h as f32];
     let ([x, y], size, turn) = ([f.rest[0] * canvas[0], f.rest[1] * canvas[1]], f.rest[2].max(1e-4), f.rest[3]);
-    if f.place && f.size && f.turn {
+    // a flat one does not lean when what it follows leans in space
+    if f.place && f.size && f.turn && l.space.is_none() {
         // all of it, perspective too
         return Some(mul(now, mul(scaled(1.0 / size), mul(turned(-turn), moved(-x, -y)))));
     }
@@ -142,13 +163,98 @@ fn stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) -> Opti
     let t = t.clamp((from - l.start) as f64, (to - l.start) as f64);
     let now = leads.live(p, l, t);
     let poses = if there { now.poses(t, tail, p.fps) } else { vec![] };
-    let u = place(&now, t, &poses, natural, (p.w as f32, p.h as f32));
-    let [ax, ay] = [Param::AnchorX, Param::AnchorY].map(|v| 0.5 + now.get(v, t) / 2.0);
-    let own = mul(u.mat(), [[1.0 / natural.0, 0.0, ax], [0.0, 1.0 / natural.1, ay], [0.0, 0.0, 1.0]]);
+    let canvas = (p.w as f32, p.h as f32);
+    if l.space.is_some() {
+        // as it is seen, so a label on the canvas can go with something in space
+        let to = (eye(p, frame, canvas, leads), carried_in_space(p, l, natural, l.start as f64 + t, leads, deep));
+        let u = place_in(&now, t, &poses, natural, canvas, Some(&to)).0;
+        return Some(mul(u.mat(), around_anchor(&now, t, natural)));
+    }
+    let u = place(&now, t, &poses, natural, canvas);
+    let own = mul(u.mat(), around_anchor(&now, t, natural));
     Some(match carried(p, l, natural, l.start as f64 + t, leads, deep) {
         Some(m) => mul(m, own),
         None => own,
     })
+}
+
+/// from pixels around its anchor, at 100 %, to uv
+fn around_anchor(c: &Clip, t: f64, natural: (f32, f32)) -> Mat {
+    let [ax, ay] = [Param::AnchorX, Param::AnchorY].map(|v| 0.5 + c.get(v, t) / 2.0);
+    [[1.0 / natural.0, 0.0, ax], [0.0, 1.0 / natural.1, ay], [0.0, 0.0, 1.0]]
+}
+
+/// what following does to a clip in space at a frame of the project, in its pixels
+pub fn carry_in_space(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads) -> Option<Aff> {
+    if c.camera().is_none() {
+        return carried_in_space(p, c, natural, frame, leads, 0);
+    }
+    if leads.filming.replace(true) {
+        return None;
+    }
+    let out = carried_in_space(p, c, natural, frame, leads, 0);
+    leads.filming.set(false);
+    out
+}
+
+fn carried_in_space(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads, deep: usize) -> Option<Aff> {
+    let f = c.follow.filter(|_| deep < DEEPEST)?;
+    let l = p.lead(f.to, frame)?;
+    let now = deep_stands(p, l, frame, leads, deep + 1)?;
+    let (w, h) = (p.w as f64, p.h as f64);
+    let rest = match f.deep {
+        // it is kept in canvas heights around the middle
+        Some(m) => Aff::moved([w / 2.0, h / 2.0, 0.0])
+            .of(Aff(std::array::from_fn(|r| std::array::from_fn(|c| m[r * 4 + c] as f64 * if c == 3 { h } else { 1.0 })))),
+        // it began while both were flat
+        None => {
+            let [x, y, size, turn] = f.rest.map(f64::from);
+            Aff::moved([x * w, y * h, 0.0]).of(Aff::turned(0.0, 0.0, turn)).of(Aff::scaled([size.max(1e-4); 3]))
+        }
+    };
+    let m = now.of(rest.undo());
+    if f.place && f.size && f.turn {
+        return Some(m);
+    }
+    let size = m.size();
+    let turn = if f.turn { Aff(m.rigid().0.map(|r| [r[0], r[1], r[2], 0.0])) } else { Aff::ONE };
+    let bend = turn.of(Aff::scaled([if f.size { size } else { 1.0 }; 3]));
+    // without its place it stays and turns around its own anchor
+    let live = leads.live(p, c, frame - c.start as f64);
+    let own = space::own(&live, frame - c.start as f64, natural, (p.w as f32, p.h as f32)).axis(3);
+    let (from, to) = if f.place { (rest.axis(3), now.axis(3)) } else { (own, own) };
+    Some(Aff::moved(to).of(bend).of(Aff::moved(from.map(|x| -x))))
+}
+
+/// From pixels around the anchor of `l`, at 100 %, to the world. One that is flat lies in the world at depth 0.
+pub fn stands_in_space(p: &Project, l: &Clip, frame: f64, leads: &Leads) -> Option<Aff> {
+    deep_stands(p, l, frame, leads, 1)
+}
+
+fn deep_stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) -> Option<Aff> {
+    if l.space.is_none() {
+        let m = stands(p, l, frame, leads, deep)?.map(|r| r.map(f64::from));
+        let at = [0, 1].map(|r| m[r][2] / m[2][2]);
+        let way = |c: usize| [0, 1].map(|r| (m[r][c] - at[r] * m[2][c]) / m[2][2]);
+        let (a, b) = (way(0), way(1));
+        let k = (a[0] * b[1] - a[1] * b[0]).abs().sqrt();
+        return Some(Aff([[a[0], b[0], 0.0, at[0]], [a[1], b[1], 0.0, at[1]], [0.0, 0.0, k, 0.0]]));
+    }
+    let natural = leads.sizes.iter().find(|x| x.0 == l.id)?.1;
+    let t = frame - l.start as f64;
+    let (from, to, tail) =
+        p.find(l.id).map_or((l.start, l.end(), 0), |(t, i)| (p.tracks[t].seen(i).0, p.tracks[t].seen(i).1, p.tracks[t].tail(i)));
+    let there = (from as f64..to as f64).contains(&frame);
+    let t = t.clamp((from - l.start) as f64, (to - l.start) as f64);
+    let now = leads.live(p, l, t);
+    let poses = if there { now.poses(t, tail, p.fps) } else { vec![] };
+    let canvas = (p.w as f32, p.h as f32);
+    // the camera does not matter for where it is
+    let to = (Eye::plain(canvas), carried_in_space(p, l, natural, l.start as f64 + t, leads, deep));
+    let world = place_in(&now, t, &poses, natural, canvas, Some(&to)).1?;
+    let (w, h) = (natural.0 as f64, natural.1 as f64);
+    let [ax, ay] = [Param::AnchorX, Param::AnchorY].map(|v| 0.5 + now.get(v, t) as f64 / 2.0);
+    Some(world.of(Aff([[1.0 / w, 0.0, 0.0, ax], [0.0, 1.0 / h, 0.0, ay], [0.0, 0.0, 1.0, 0.0]])))
 }
 
 impl Renderer {
@@ -162,13 +268,20 @@ impl Renderer {
         let Some(to) = to else { return };
         let Some(l) = p.lead(to, frame as f64) else { return };
         // as if somebody followed the one in front, to know the sizes of everything before it
-        let probe = Clip { follow: Some(Follow { to, place: true, size: true, turn: true, rest: [0.0; 4] }), ..l.clone() };
+        let probe = Clip { follow: Some(Follow { to, place: true, size: true, turn: true, rest: [0.0; 4], deep: None }), ..l.clone() };
         let leads = self.leads(p, &probe);
         let Some(m) = stands(p, l, frame as f64, &leads, 0) else { return };
         let ([x, y], size, turn) = around(&m, [0.0; 2]);
         let rest = [x / p.w as f32, y / p.h as f32, size, turn];
+        let mut deep = None;
+        if l.space.is_some() || before.clip(id).is_some_and(|c| c.space.is_some()) {
+            let (w, h) = (p.w as f64, p.h as f64);
+            let Some(m) = deep_stands(p, l, frame as f64, &leads, 0) else { return };
+            let m = Aff::moved([-w / 2.0, -h / 2.0, 0.0]).of(m).on(1.0 / h);
+            deep = Some(std::array::from_fn(|i| m.0[i / 4][i % 4] as f32));
+        }
         if let Some(c) = p.clip_mut(id) {
-            c.follow = Some(Follow { to, place: true, size: true, turn: true, rest });
+            c.follow = Some(Follow { to, place: true, size: true, turn: true, rest, deep });
         }
     }
 
@@ -177,17 +290,19 @@ impl Renderer {
         let Some(was) = before.clip(id).filter(|c| c.follow.is_some()) else { return };
         let frame = frame.clamp(was.start, was.end() - 1) as f64;
         let (natural, leads) = (self.natural(before, was), self.leads(before, was));
+        if was.space.is_some() {
+            let m = carry_in_space(before, was, natural, frame, &leads);
+            let Some(c) = p.clip_mut(id) else { return };
+            c.follow = None;
+            m.into_iter().for_each(|m| settled_in_space(c, m, (natural, (before.w as f32, before.h as f32)), frame - was.start as f64));
+            return;
+        }
         let m = carried(before, was, natural, frame, &leads, 0);
         let canvas = [p.w as f32, p.h as f32];
         let Some(c) = p.clip_mut(id) else { return };
         c.follow = None;
         let Some(m) = m else { return };
         let (_, size, turn) = around(&m, anchor(before, was, natural, frame));
-        // x and y mix when it is turned, so both need a value wherever one has a key
-        let mut t: BTreeSet<i64> = BTreeSet::new();
-        for v in [Param::X, Param::Y] {
-            t.extend(c.anim_at(v).iter().flat_map(|a| &a.keys).map(|k| k.t));
-        }
         let old = c.clone();
         let to = |t: f64| {
             let g = |v| old.get(v, t);
@@ -196,20 +311,7 @@ impl Renderer {
             let new = point(&m, [0, 1].map(|i| canvas[i] * (0.5 + at[i]) + off[i]));
             [0, 1].map(|i| (new[i] - off[i]) / canvas[i] - 0.5)
         };
-        for (i, v) in [Param::X, Param::Y].into_iter().enumerate() {
-            let other = [Param::Y, Param::X][i];
-            let ease = |t: i64| {
-                let of = |v| old.anim_at(v).and_then(|a| a.keys.iter().find(|k| k.t == t)).map(|k| k.ease);
-                of(v).or_else(|| of(other)).unwrap_or(Ease::Linear)
-            };
-            let a = c.anim(v);
-            a.v = to(0.0)[i];
-            a.keys = t.iter().map(|&t| Key { t, v: to(t as f64)[i], ease: ease(t) }).collect();
-        }
-        let change = |a: &mut Anim, f: &dyn Fn(f32) -> f32| {
-            a.v = f(a.v);
-            a.keys.iter_mut().for_each(|k| k.v = f(k.v));
-        };
+        together(c, [Param::X, Param::Y], to);
         if (size - 1.0).abs() > 1e-4 {
             change(c.anim(Param::Scale), &|v| v * size);
         }
@@ -226,6 +328,52 @@ impl Renderer {
             self.absorb(before, p, id, frame);
             // one that came in the same step has no place to remember
             p.clip_mut(id).into_iter().for_each(|c| c.follow = None);
+        }
+    }
+}
+
+fn change(a: &mut Anim, f: &dyn Fn(f32) -> f32) {
+    a.v = f(a.v);
+    a.keys.iter_mut().for_each(|k| k.v = f(k.v));
+}
+
+/// New values for some that mix when they are turned: all of them need one wherever one has a key.
+fn together<const N: usize>(c: &mut Clip, all: [Param; N], to: impl Fn(f64) -> [f32; N]) {
+    let t: BTreeSet<i64> = all.iter().filter_map(|v| c.anim_at(*v)).flat_map(|a| &a.keys).map(|k| k.t).collect();
+    let old = c.clone();
+    for (i, v) in all.into_iter().enumerate() {
+        let ease = |t: i64| {
+            let of = |v: Param| old.anim_at(v).and_then(|a| a.keys.iter().find(|k| k.t == t)).map(|k| k.ease);
+            of(v).or_else(|| all.into_iter().find_map(of)).unwrap_or(Ease::Linear)
+        };
+        let a = c.anim(v);
+        a.v = to(0.0)[i];
+        a.keys = t.iter().map(|&t| Key { t, v: to(t as f64)[i], ease: ease(t) }).collect();
+    }
+}
+
+/// `m` goes into the numbers of a clip in space, turned as it is at its frame `at`.
+fn settled_in_space(c: &mut Clip, m: Aff, (natural, canvas): ((f32, f32), (f32, f32)), at: f64) {
+    let old = c.clone();
+    let off = |t: f64| [(Param::AnchorX, natural.0), (Param::AnchorY, natural.1)].map(|(v, size)| size as f64 * old.get(v, t) as f64 / 2.0);
+    together(c, [Param::X, Param::Y, Param::Z], |t| {
+        let [x, y, z] = m.at(space::own(&old, t, natural, canvas).axis(3));
+        let [ax, ay] = off(t);
+        let (w, h) = (canvas.0 as f64, canvas.1 as f64);
+        [((x - ax) / w - 0.5) as f32, ((y - ay) / h - 0.5) as f32, (z / h) as f32]
+    });
+    let size = m.size() as f32;
+    if (size - 1.0).abs() > 1e-4 {
+        change(c.anim(Param::Scale), &|v| v * size);
+    }
+    let was = [Param::TurnX, Param::TurnY, Param::Rotation];
+    let now = m.of(space::own(&old, at, natural, canvas)).angles();
+    for (v, now) in was.into_iter().zip(now) {
+        let before = old.get(v, at);
+        // the short way there
+        let by = (now as f32 - before + 180.0).rem_euclid(360.0) - 180.0;
+        if by.abs() > 1e-3 {
+            change(c.anim(v), &|v| v + by);
         }
     }
 }

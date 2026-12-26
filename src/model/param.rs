@@ -33,6 +33,10 @@ pub enum Param {
     BackG,
     BackB,
     BackA,
+    // of a clip that stands in space, see space.rs
+    Z,
+    TurnX,
+    TurnY,
 }
 
 pub struct ParamInfo {
@@ -59,6 +63,7 @@ impl Param {
         Param::CropR,
         Param::CropB,
     ];
+    pub const SPACE: [Param; 3] = [Param::Z, Param::TurnX, Param::TurnY];
     pub const SOUND: [Param; 2] = [Param::Volume, Param::Pan];
     /// numbers that are one thing together: red, green, blue, alpha
     pub const COLOURS: [[Param; 4]; 3] = [
@@ -90,6 +95,9 @@ impl Param {
         let (name, min, max, default, unit, show) = match self {
             Param::X => ("Position X", -2.0, 2.0, 0.0, "%", 100.0),
             Param::Y => ("Position Y", -2.0, 2.0, 0.0, "%", 100.0),
+            Param::Z => ("Position Z", -50.0, 50.0, 0.0, "%", 100.0),
+            Param::TurnX => ("Rotation X", -3600.0, 3600.0, 0.0, "°", 1.0),
+            Param::TurnY => ("Rotation Y", -3600.0, 3600.0, 0.0, "°", 1.0),
             Param::Scale => ("Scale", 0.01, 10.0, 1.0, "%", 100.0),
             Param::Rotation => ("Rotation", -3600.0, 3600.0, 0.0, "°", 1.0),
             Param::AnchorX => ("Anchor X", -1.0, 1.0, 0.0, "%", 100.0),

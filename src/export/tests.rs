@@ -659,3 +659,40 @@ fn an_export_right_after_a_change_inside_of_a_compound_clip() {
     assert!((loud(0.52) - 0.25).abs() < 0.03 && loud(0.1) < 0.01 && loud(1.1) < 0.01, "{} {} {}", loud(0.52), loud(0.1), loud(1.1));
     crate::media::tests::clear(&d);
 }
+
+#[test]
+fn a_room_comes_out_as_the_preview_shows_it() {
+    let d = dir("roomout");
+    let a = d.join("a.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv420p"], &a);
+    let mut p = Project { w: 640, h: 360, ..Default::default() };
+    put(&mut p, 0, &a, 0, 20, 0);
+    let id = p.id();
+    p.place_above(Clip::new(id, Kind::Text(TextStyle { text: "ROOM".into(), size: 300.0, ..Default::default() }), 0, 20));
+    let ids = [id].into();
+    for name in ["Title in a room", "Closer"] {
+        let what = SPACE_PRESETS.iter().find(|w| w.name == name).unwrap();
+        p.put_in_space(what, &ids, 0, 0.12).unwrap();
+    }
+    let cam = p.camera_at(0).unwrap().id;
+    let blur = p.clip(cam).unwrap().effect(STAGE).unwrap().slot("blur", 0).unwrap();
+    p.clip_mut(cam).unwrap().anim_mut(blur).unwrap().v = 0.6;
+    p.shutter = 90.0;
+    let out = go(&p, &d.join("out.mp4"), |s| s.quality = 100).unwrap();
+    let film = decode(&out, &["-pix_fmt", "rgba", "-f", "rawvideo"]);
+    let size = 640 * 360 * 4;
+    assert_eq!(film.len() / size, 20);
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    // in any order, as when somebody clicks about
+    for f in [12, 3, 18] {
+        while !r.draw(&p, f, (640, 360), false) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let seen = r.grab(false).read(&gpu).unwrap();
+        let off = crate::render::tests::far(&film[f as usize * size..][..size], &seen, 640, 1);
+        assert!(off < 6.0, "frame {f} is {off} off");
+    }
+    drop(r); // its decoders have the file open
+    clear(&d);
+}

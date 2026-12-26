@@ -38,8 +38,15 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
         _ => false,
     };
     // one cannot see a controller, only where it is
-    let seen = |v: &Param| c.kind != Kind::Controller || Param::PICTURE[..4].contains(v);
-    let own = Param::PICTURE.into_iter().filter(|v| picture && seen(v)).chain(Param::TEXT_ROWS.into_iter().filter(text));
+    // and a camera or a light has no size, a light no direction
+    let seen = |v: &Param| match c.kind {
+        Kind::Controller => Param::PICTURE[..4].contains(v),
+        Kind::Camera(_) => [Param::X, Param::Y, Param::Rotation].contains(v) || Param::SPACE.contains(v),
+        Kind::Light(_) => [Param::X, Param::Y, Param::Z].contains(v),
+        _ => true,
+    };
+    let deep = Param::SPACE.into_iter().filter(|_| c.space.is_some());
+    let own = Param::PICTURE.into_iter().chain(deep).filter(|v| picture && seen(v)).chain(Param::TEXT_ROWS.into_iter().filter(text));
     let effects = c.picture_slots().into_iter().filter(|_| picture);
     let time = p.media_of(c).filter(|m| !m.still).map(|_| Param::Time);
     let heard = c.sound_effects.iter().filter(|_| sound).flat_map(|e| e.slots());

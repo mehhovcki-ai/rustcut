@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(56);
+    let what = d.below(57);
     let few = d.small();
     let other = d.pick(&clips).and_then(|id| p.clip(id)).map_or(0, |c| c.family());
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
@@ -142,7 +142,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             p.tracks[t].lock = !p.tracks[t].lock && d.yes();
         }
         28 if other != 0 && p.can_follow(id, other) => {
-            let f = Follow { to: other, place: true, size: d.yes(), turn: d.yes(), rest: [0.5, 0.5, 1.0, 0.0] };
+            let f = Follow { to: other, place: true, size: d.yes(), turn: d.yes(), rest: [0.5, 0.5, 1.0, 0.0], deep: None };
             p.clip_mut(id).unwrap().follow = Some(f);
         }
         29 => {
@@ -194,6 +194,10 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             1 if p.media(m).is_some_and(|m| m.is_line()) => p.remove_media(m),
             _ => _ = p.copy_line(m),
         },
+        56 => {
+            let ids = p.for_space(&some, at.max(0));
+            _ = p.put_in_space(&SPACE_PRESETS[d.below(SPACE_PRESETS.len())], &ids, at.max(0), 0.3);
+        }
         36 => p.choose_take(id, d.below(4)),
         37 => p.drop_take(id, d.below(4)),
         _ => {

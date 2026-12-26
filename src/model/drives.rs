@@ -133,9 +133,12 @@ fn named(c: &Clip, name: &str) -> Option<Slot> {
     Some(Slot::Clip(of))
 }
 
-pub const NAMES: [(&str, Param); 12] = [
+pub const NAMES: [(&str, Param); 15] = [
     ("x", Param::X),
     ("y", Param::Y),
+    ("z", Param::Z),
+    ("turnx", Param::TurnX),
+    ("turny", Param::TurnY),
     ("scale", Param::Scale),
     ("rotation", Param::Rotation),
     ("opacity", Param::Opacity),

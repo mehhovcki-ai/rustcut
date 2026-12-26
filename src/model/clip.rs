@@ -10,6 +10,10 @@ pub enum Kind {
     Visual(Visual),
     /// never seen, it is there for others to follow
     Controller,
+    /// films the layers that stand in space, see space.rs
+    Camera(VisualEffect),
+    /// lights them
+    Light(VisualEffect),
     /// a picture without a file: a colour, a pattern, a clock
     Material(VisualEffect),
     /// lines and surfaces: an arrow, a box, a drawing
@@ -65,6 +69,9 @@ pub struct Clip {
     /// the clip it was cut from, see `family`
     #[serde(default)]
     pub kin: Id,
+    /// stands in space and not flat on the canvas
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<Standing>,
     /// turns to where it is going, its rotation counts on top
     #[serde(default)]
     pub orient: bool,
@@ -156,6 +163,7 @@ impl Clip {
             drives: vec![],
             follow: None,
             kin: 0,
+            space: None,
             orient: false,
             tape: false,
             ramp: None,

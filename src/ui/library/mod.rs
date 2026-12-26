@@ -10,6 +10,7 @@ mod looks;
 pub mod materials;
 pub mod media;
 pub mod shapes;
+pub mod space;
 mod text;
 pub mod transitions;
 mod visuals;
