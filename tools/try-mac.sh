@@ -101,7 +101,9 @@ cat > list.json <<J
 J
 open -a "$app" --env "RUSTCUT_RELEASES=file://${place// /%20}/list.json" --env "RUSTCUT_KEY=$(tail -1 key.pub)" "$project"
 sleep 10; first=$(pgrep -f "$app/Contents/MacOS/rustcut"); no_microphone; shot 9-update
-mouse c 567 445; sleep 6; shot 9-restart
+# "Update and restart" stands in the middle, and the window is as large as the screen lets it be
+size=$(osascript -e 'tell application "System Events" to get size of window 1 of process "rustcut"' | tr -d ' ')
+mouse c $((${size%,*} / 2 - 153)) $(((${size#*,} - 28) / 2 + 15)); sleep 6; shot 9-restart
 for i in $(seq 30); do second=$(pgrep -f "$app/Contents/MacOS/rustcut" || true); [ "$second" ] && [ "$second" != "$first" ] && break; sleep 1; done
 sleep 6; shot 10-updated
 cmp "$app/Contents/MacOS/rustcut" "new/rustcut-9.9.9-$system/rustcut.app/Contents/MacOS/rustcut"
