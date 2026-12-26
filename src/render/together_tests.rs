@@ -194,6 +194,25 @@ fn turning_around_a_place_that_is_driven() {
     }
 }
 
+/// a strip of a picture, far larger than the canvas of a 4K video
+#[test]
+fn a_soft_mask_on_something_very_wide() {
+    let d = dir("widemask");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let strip = d.join("strip.png");
+    make(&["-f", "lavfi", "-i", "color=white:s=2000x100", "-frames:v", "1", "-pix_fmt", "rgb24"], &strip);
+    let mut p = Project { w: 3840, h: 2160, magnetic: false, ..Default::default() };
+    let id = put(&mut p, 0, &strip, 0, 40, 0);
+    let c = p.clip_mut(id).unwrap();
+    c.anim(Param::Scale).v = 8.0;
+    let at = c.add_mask(0, Form::Ellipse, [16.0 / 9.0, 0.1]).unwrap();
+    c.mask_mut(at).unwrap().put("feather", 0, 0, 0.002);
+    println!("limit {}", gpu.device.limits().max_texture_dimension_2d);
+    assert!(r.draw(&p, 5, (3840, 2160), true));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 /// Draws the files of model/hostile.rs, FROM and SECS say which: cargo test draws_numbers -- --ignored --nocapture
 #[test]
 #[ignore = "takes long"]
