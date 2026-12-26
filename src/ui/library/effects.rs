@@ -2,7 +2,7 @@ use crate::media::Frame;
 use crate::model::*;
 use crate::ui::editor::Msg;
 use crate::ui::inspector::effects::{TAB, targets};
-use crate::ui::library::{ready, visuals};
+use crate::ui::library::ready;
 use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid};
 use crate::ui::{Editor, theme};
 use eframe::egui::{Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};
@@ -50,27 +50,23 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             for k in EffectKind::all().filter(|k| std::mem::replace(&mut last, k.group) != k.group) {
                 ui.selectable_value(&mut group, k.group, k.group);
             }
-            ui.selectable_value(&mut group, visuals::GROUP, visuals::GROUP);
         });
     });
     ui.add_space(4.0);
-    let (all, music) = (found(&word, group), visuals::found(&word, group));
+    let all = found(&word, group);
     ui.data_mut(|d| d.insert_temp(id, (word, group)));
-    if all.is_empty() && music.is_empty() {
+    if all.is_empty() {
         let area = ui.available_rect_before_wrap();
         empty(ui, area, "", "No effect with that name", "Try another word, or choose All");
         return;
     }
 
-    if !all.is_empty() {
-        film(ed);
-    }
+    film(ed);
     let (mut add, mut over) = (None, None);
     // a few each time, so opening the tab does not stop the window
     let mut left = 3;
-    grid(ui, all.len() + music.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
-        // no effects, but this is where people look for them
-        let Some(&kind) = all.get(i) else { return visuals::card(ed, ui, rect, &music[i - all.len()]) };
+    grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
+        let kind = all[i];
         let card = Card::new(ui, rect, kind.name);
         let what = vec![VisualEffect::new(1, kind)];
         // what is only a tool until somebody uses it shows what it can do

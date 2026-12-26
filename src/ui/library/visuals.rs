@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 const WHITE: [u8; 4] = [255; 4];
 
 /// name, look, and how far below the middle it sits
-fn styles() -> Vec<(&'static str, Visual, f32)> {
+pub fn styles() -> Vec<(&'static str, Visual, f32)> {
     let v = Visual::default;
     vec![
         ("Bars", v(), 0.3),
@@ -37,16 +37,6 @@ fn styles() -> Vec<(&'static str, Visual, f32)> {
             0.15,
         ),
     ]
-}
-
-/// how the effects tab calls them
-pub const GROUP: &str = "Visualisers";
-
-/// those whose name fits, as in the search of the effects
-pub fn found(words: &str, group: &str) -> Vec<(&'static str, Visual, f32)> {
-    let words = words.to_lowercase();
-    let fits = |name: &str| words.split_whitespace().all(|w| format!("{name} {GROUP} music sound").to_lowercase().contains(w));
-    styles().into_iter().filter(|s| (group.is_empty() || group == GROUP) && fits(s.0)).collect()
 }
 
 /// one of them, a clip of its own that moves with the sound

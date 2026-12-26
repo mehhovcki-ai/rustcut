@@ -109,7 +109,7 @@ mod tests {
         let mut wide = |name: &str| fonts.with_pixels_per_point(1.0).layout_no_wrap(name.into(), theme::BODY, theme::TEXT).size().x;
         let layouts = crate::ui::layouts::LAYOUTS.iter().map(|l| l.name);
         let looks = EffectKind::all().map(|k| k.name).chain(TransKind::all().map(|k| k.look.name));
-        let visuals = visuals::found("", visuals::GROUP).into_iter().map(|v| v.0);
+        let visuals = visuals::styles().into_iter().map(|v| v.0);
         let materials = MATERIAL_PRESETS.iter().map(|m| m.name);
         let all = layouts
             .chain(looks)

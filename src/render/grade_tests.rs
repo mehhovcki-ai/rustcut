@@ -231,9 +231,14 @@ fn wheels_in_numbers() {
         let p = test(values);
         [p[5832], p[5832 + 255]].map(|c| (c[0] * 255.0).round())
     };
-    assert_eq!(ends(&[("lift", 0.2)]), [13.0, 255.0]);
-    assert_eq!(ends(&[("gain", -1.0)]), [0.0, 128.0]);
-    assert_eq!(ends(&[("gamma", 0.5)]), [0.0, 255.0]);
+    // half of 255 is 127 on one graphics card and 128 on another
+    let near = |values: &[(&str, f32)], want: [f32; 2]| {
+        let got = ends(values);
+        assert!((0..2).all(|i| (got[i] - want[i]).abs() <= 1.0), "{values:?}: {got:?}");
+    };
+    near(&[("lift", 0.2)], [13.0, 255.0]);
+    near(&[("gain", -1.0)], [0.0, 128.0]);
+    near(&[("gamma", 0.5)], [0.0, 255.0]);
     // a push towards a colour is no brighter: more red and less green, by as much light
     for p in [[1.0, 0.0], [-0.3, 0.6], [0.2, -5.0]] {
         assert!(luma(tint(p)).abs() < 1e-3);

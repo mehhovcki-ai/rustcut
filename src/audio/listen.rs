@@ -188,8 +188,8 @@ impl Bank {
         Ok(())
     }
 
-    /// The part of the spectrum in which hits stand out most between two frames, and come most regularly, with half of what they
-    /// stand out by. None when nothing does. Waits for the sound, so not in the window.
+    /// The part of the spectrum in which hits stand out most between two frames, come most regularly and are no small part of
+    /// all that sounds, with half of what they stand out by. None when nothing does. Waits for the sound, so not in the window.
     pub fn stands_out(&self, p: &Project, what: Hear, (a, b): (i64, i64)) -> Option<(Tones, f32)> {
         let step = |f: i64| (p.fps.secs(f) * RATE) as i64;
         // ten minutes of a song say enough
@@ -199,10 +199,9 @@ impl Bank {
             power[i].iter_mut().zip(bands).for_each(|(o, v)| *o += POWER[*v as usize] * gain);
         })
         .ok()?;
-        let look = |r: &Range<usize>| {
-            let c = Course::new(power.iter().map(|x| db(x[r.clone()].iter().sum())).collect());
-            stand(&c)
-        };
+        let course = |r: Range<usize>| Course::new(power.iter().map(|x| db(x[r.clone()].iter().sum())).collect());
+        let mix = course(0..BANDS);
+        let look = |r: &Range<usize>| stand(&course(r.clone()), &mix);
         // about an octave
         const PART: usize = 5;
         let all = (0..=BANDS - PART).map(|b| b..b + PART).map(|r| (look(&r), r));
@@ -224,15 +223,20 @@ impl Bank {
     }
 }
 
-/// how good the hits of a course are to move by, and by how many dB they stand out
-fn stand(c: &Course) -> (f32, f32) {
+/// How good the hits of a part of the spectrum are to move by, and by how many dB they stand out. `mix` is all that sounds.
+fn stand(c: &Course, mix: &Course) -> (f32, f32) {
     let hits: Vec<usize> = (0..c.db.len()).filter(|i| c.hit(*i, 6.0)).collect();
     if hits.len() < 4 {
         return (0.0, 0.0);
     }
-    let mut out: Vec<f32> = hits.iter().map(|i| c.top(*i) - c.usual(*i)).collect();
-    out.sort_by(f32::total_cmp);
-    let out = out[out.len() / 2];
+    let middle = |mut v: Vec<f32>| {
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    };
+    let out = middle(hits.iter().map(|i| c.top(*i) - c.usual(*i)).collect());
+    // Hats stand out more than any kick, as nothing else is up there, but they are 20 to 35 dB below the music and a kick is 5
+    // to 12. Only when nothing heavier has hits they are the beat.
+    let heavy = 10f32.powf((middle(hits.iter().map(|i| c.top(*i) - mix.loudest(*i)).collect()) + 10.0).min(0.0) / 20.0);
     // how many hits have another one after the same time, for the time where these are most
     let mut on = vec![false; c.db.len() + 1];
     hits.iter().flat_map(|i| i.saturating_sub(2)..=(i + 2).min(c.db.len())).for_each(|i| on[i] = true);
@@ -241,7 +245,7 @@ fn stand(c: &Course) -> (f32, f32) {
     // a few in a long song are no beat, and nobody nods to every hat
     let rate = hits.len() as f32 / (c.db.len() as f32 / 100.0);
     let often = (rate / 0.4).min(2.5 / rate).min(1.0);
-    (out.min(30.0) * (0.2 + 0.8 * regular * regular) * often, out)
+    (out.min(30.0) * (0.2 + 0.8 * regular * regular) * often * heavy, out)
 }
 
 /// the volume of a track for whoever listens, None when it is not meant
