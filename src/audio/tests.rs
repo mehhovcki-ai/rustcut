@@ -5,6 +5,7 @@ mod declip;
 mod effects;
 mod examples;
 mod files;
+mod listen;
 mod mixing;
 mod nested;
 mod room;

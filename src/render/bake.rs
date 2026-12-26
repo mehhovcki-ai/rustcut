@@ -13,9 +13,9 @@ pub fn bake(p: &Project, c: &Clip, when: When, i: usize, natural: (f32, f32)) ->
     let canvas = (p.w as f32, p.h as f32);
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let end = c.len + tail;
-    let m = *c.moves(when).get(i)?;
+    let m = c.moves(when).get(i)?;
     // it goes by the music, keys would not
-    if m.beat > 0 {
+    if m.beat > 0 || m.listen.is_some() {
         return None;
     }
     // what the keys are written over

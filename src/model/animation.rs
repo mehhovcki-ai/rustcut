@@ -233,7 +233,7 @@ impl MotionKind {
 }
 
 /// One ready-made animation on a clip.
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Motion {
     pub kind: MotionKind,
     /// frames, for a loop the time until it starts over
@@ -254,6 +254,9 @@ pub struct Motion {
     /// a loop starts over with every so manieth beat of the music, 0 when it does not care
     #[serde(default)]
     pub beat: u8,
+    /// or it goes by what is heard, `beat` does not count then
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<Listen>,
 }
 
 impl Motion {
@@ -270,6 +273,7 @@ impl Motion {
             seed: 0,
             wait: 0,
             beat: (kind == MotionKind::Beat) as u8,
+            listen: None,
         }
     }
 
@@ -285,6 +289,7 @@ impl Motion {
         self.beat = self.beat.min(64);
         self.strength = self.strength.clamp(0.0, 2.0);
         self.ease.tidy();
+        self.listen.iter_mut().for_each(|l| l.tidy());
     }
 }
 

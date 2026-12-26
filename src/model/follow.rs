@@ -37,7 +37,8 @@ impl Clip {
             Source::Value(of, _) | Source::Sound { hear: Hear::Clip(of), .. } | Source::Beat { hear: Hear::Clip(of), .. } => Some(of),
             _ => None,
         };
-        self.follow.map(|f| f.to).into_iter().chain(self.drives.iter().filter_map(of))
+        let heard = |m: &Motion| if let Some(Hear::Clip(of)) = m.listen.as_ref().map(|l| l.hear) { Some(of) } else { None };
+        self.follow.map(|f| f.to).into_iter().chain(self.drives.iter().filter_map(of)).chain(self.anim_loop.iter().filter_map(heard))
     }
 }
 
@@ -105,13 +106,7 @@ impl Project {
             c.matte = None;
             c.space.iter_mut().filter(|s| !inside.contains(&s.focus)).for_each(|s| s.focus = 0);
             c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !inside.contains(&of)));
-            for d in &mut c.drives {
-                if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by
-                    && !matches!(hear, Hear::Clip(id) if inside.contains(id))
-                {
-                    *hear = Hear::Mix;
-                }
-            }
+            c.hears_mut().filter(|h| !matches!(h, Hear::Clip(id) if inside.contains(id))).for_each(|h| *h = Hear::Mix);
         }
     }
     /// files may hold circles and numbers that are none

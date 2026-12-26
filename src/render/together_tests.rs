@@ -291,3 +291,52 @@ fn draws_numbers_nobody_wrote() {
     println!("up to {at}\n{}", wrong.join("\n"));
     crate::media::tests::clear(&d);
 }
+
+/// A white square that jumps with the kick under a loud pad: how large it is in the player and in an exported file.
+#[test]
+fn a_loop_starts_with_every_kick_in_preview_and_export() {
+    let d = dir("kicks");
+    let (square, song) = (d.join("square.png"), d.join("song.wav"));
+    make(&["-f", "lavfi", "-i", "color=white:s=160x160", "-frames:v", "1"], &square);
+    // kicks at 0.4, 0.95, 1.5 .. and chords three times as loud
+    let wave = "aevalsrc='0.25*sin(2*PI*60*mod(t+0.15,0.55))*exp(-18*mod(t+0.15,0.55))*gte(t,0.4)\
+                +0.25*(sin(2*PI*440*t)+sin(2*PI*554*t)+sin(2*PI*659*t))':d=6:s=48000";
+    make(&["-f", "lavfi", "-i", wave], &song);
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+    let id = put(&mut p, 0, &square, 0, 165, 0);
+    put(&mut p, 1, &song, 0, 165, 0);
+    let fps = p.fps;
+    let c = p.clip_mut(id).unwrap();
+    c.anim(Param::Scale).v = 0.5;
+    let listen = Some(Listen { rise: 6.0, ..Default::default() });
+    c.add_motion(When::Loop, Motion { listen, strength: 2.0, len: 12, ..Motion::new(MotionKind::Beat, fps) });
+    let kicks: Vec<i64> = (0..10).map(|i| ((0.4 + i as f64 * 0.55) * 30.0).floor() as i64).filter(|f| *f < 165).collect();
+    let check = |what: &str, light: Vec<f32>| {
+        // a frame on which it is clearly larger than on the one before
+        let rest = light[3];
+        let begins: Vec<i64> = (1..165).filter(|i| light[*i as usize] > light[*i as usize - 1] * 1.2).collect();
+        assert_eq!(begins.len(), kicks.len(), "{what}: {begins:?} instead of {kicks:?}");
+        assert!(begins.iter().zip(&kicks).all(|(b, k)| (b - k).abs() <= 1), "{what}: {begins:?} instead of {kicks:?}");
+        // between them it is back at its size
+        assert!(kicks.iter().all(|k| (light[*k as usize - 2] / rest - 1.0).abs() < 0.02), "{what} rests before each");
+        light
+    };
+    let mean = |px: &[u8]| px.iter().map(|v| *v as f32).sum::<f32>() / px.len() as f32;
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    let gpu = r.gpu.clone();
+    let shown = (0..165).map(|f| {
+        assert!(r.draw(&p, f, (320, 180), true));
+        let px = r.grab(false).read(&gpu).unwrap();
+        mean(&px.chunks(4).map(|c| c[0]).collect::<Vec<_>>())
+    });
+    let shown = check("player", shown.collect());
+    let out = d.join("out.mp4");
+    crate::export::tests::go(&p, &out, |_| {}).unwrap();
+    let px = crate::export::tests::decode(&out, &["-f", "rawvideo", "-pix_fmt", "gray"]);
+    let file = check("export", px.chunks(320 * 180).map(mean).collect());
+    // the same size on the same frame, limited range is what the file has more of black
+    let near = shown.iter().zip(&file).filter(|(a, b)| (*a - *b).abs() < 3.0).count();
+    assert_eq!(near, 165, "{shown:?} {file:?}");
+    drop(r);
+    crate::media::tests::clear(&d);
+}

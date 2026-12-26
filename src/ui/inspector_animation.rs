@@ -72,7 +72,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     let list = first.moves(tab);
     view.nth = view.nth.min(list.len().saturating_sub(1));
     let nth = view.nth;
-    let now = list.get(nth).copied();
+    let now = list.get(nth).cloned();
     let both = view.both && edges && first.anim_in == first.anim_out;
     let change = |ed: &mut Editor, both: bool, f: &dyn Fn(&mut Clip)| {
         let p = ed.edit();
@@ -106,7 +106,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                 for kind in row {
                     let mine = list.iter().find(|m| Some(m.kind) == *kind);
                     let on = mine.is_some() || kind.is_none() && list.is_empty();
-                    let (r, plus) = tile(ui, w, *kind, tab, on, mine.copied(), !list.is_empty() && !on, p.fps);
+                    let (r, plus) = tile(ui, w, *kind, tab, on, mine.cloned(), !list.is_empty() && !on, p.fps);
                     if plus {
                         added = *kind;
                     } else if r.clicked() {
@@ -130,9 +130,13 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             (_, Some(i)) => view.nth = i,
             // in place of the one whose settings are shown, the others stay
             (Some(kind), None) => {
-                let new = Motion::new(kind, p.fps);
+                let mut new = Motion::new(kind, p.fps);
+                // without known beats it would only run by itself, the music tells more
+                if new.beat > 0 && p.beat_around(Hear::Mix, 1, p.duration() as f64).is_none() && super::listen::hears(&p, &ids) {
+                    super::listen::start(ed, &mut new, &ids);
+                }
                 change(ed, both, &|c| {
-                    let new = c.fitted(new);
+                    let new = c.fitted(new.clone());
                     match c.moves_mut(tab).get_mut(nth) {
                         Some(m) => *m = Motion { seed: m.seed, ..new },
                         None => c.add_motion(tab, new),
@@ -173,10 +177,10 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
 
     if let Some(mut m) = now.filter(|_| picked.is_none() && added.is_none() && gone.is_none()) {
         let info = m.kind.info();
-        let before = m;
+        let before = m.clone();
         ui.add_space(4.0);
         // the clip or the music says how long the others take
-        if !(m.kind.whole() || m.beat > 0) {
+        if !(m.kind.whole() || m.beat > 0 && m.listen.is_none()) {
             ui.horizontal(|ui| {
                 ui.weak(if edges { "Length" } else { "One round" });
                 ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
@@ -190,8 +194,8 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                 play |= r.drag_stopped();
             });
         }
-        if !edges && !m.kind.whole() && !info.letters {
-            play |= on_the_beat(ed, ui, &mut m.beat);
+        if !edges && !m.kind.whole() {
+            play |= on_the_beat(ed, ui, &mut m, &ids);
         }
         if ids.len() > 1 {
             let when = if both { vec![When::In, When::Out] } else { vec![tab] };
@@ -254,6 +258,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                 if let Some(x) = c.moves_mut(tab).get_mut(nth) {
                     x.len = if m.len != before.len { m.len } else { x.len };
                     x.beat = if m.beat != before.beat { m.beat } else { x.beat };
+                    x.listen = if m.listen != before.listen { m.listen.clone() } else { x.listen.take() };
                     x.ease = if m.ease != before.ease { m.ease } else { x.ease };
                     x.side = if m.side != before.side { m.side } else { x.side };
                     x.strength = if m.strength != before.strength { m.strength } else { x.strength };
@@ -290,7 +295,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         let end = c.end() + tail;
         // until the last of the selected clips is done
         let all = ids.iter().filter_map(|id| ed.p.clip(*id)).flat_map(|c| c.moves(tab));
-        let len = all.map(|m| m.len + m.wait).max().unwrap_or(0).min(end - c.start);
+        // long enough to see it go with the music
+        let some = (p.fps.f64() * 4.0) as i64;
+        let len = all.map(|m| if m.listen.is_some() { some } else { m.len + m.wait }).max().unwrap_or(0).min(end - c.start);
         let (from, stop) = match tab {
             When::In => (c.start, c.start + len),
             When::Out => (end - len, end),
@@ -309,15 +316,29 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     ui.data_mut(|d| d.insert_temp(key, view));
 }
 
-/// Whether a loop starts over with the music. True when it changed.
-fn on_the_beat(ed: &mut Editor, ui: &mut egui::Ui, beat: &mut u8) -> bool {
+/// Whether a loop starts over with the music, or goes by what is heard. True when it changed.
+fn on_the_beat(ed: &mut Editor, ui: &mut egui::Ui, m: &mut Motion, ids: &BTreeSet<Id>) -> bool {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
-    let all = [(0, "Free", "At its own pace"), (1, "Every beat", ""), (2, "Every 2nd", ""), (4, "Every 4th", "")];
-    let hit = widgets::choice(ui, rect, &all.map(|(n, name, hint)| (name, hint, n == *beat)));
-    if let Some(i) = hit {
-        *beat = all[i].0;
+    let listens = m.listen.is_some();
+    let beat = |n: u8, name, hint| (name, hint, n == m.beat && !listens);
+    let mut all = vec![beat(0, "Free", "At its own pace")];
+    // letters have a round of their own
+    if !m.kind.info().letters {
+        all.extend([beat(1, "Every beat", ""), beat(2, "2nd", "Every second beat"), beat(4, "4th", "Every fourth beat")]);
     }
-    if *beat > 0 && ed.p.beat_around(Hear::Mix, 1, ed.p.duration() as f64).is_none() {
+    all.push(("Sound", "By what is heard: a kick, a voice, the hats", listens));
+    let hit = widgets::choice(ui, rect, &all);
+    if let Some(i) = hit {
+        if i + 1 == all.len() {
+            super::listen::start(ed, m, ids);
+        } else {
+            (m.beat, m.listen) = ([0, 1, 2, 4][i], None);
+        }
+    }
+    if m.listen.is_some() {
+        return super::listen::show(ed, ui, m, ids) || hit.is_some();
+    }
+    if m.beat > 0 && ed.p.beat_around(Hear::Mix, 1, ed.p.duration() as f64).is_none() {
         ui.horizontal(|ui| {
             ui.weak("No beats are known yet");
             if ui.button("Find them").clicked() {
@@ -471,7 +492,7 @@ fn tile(
     // a clip as the renderer would get it: the animation, and a moment of rest next to it
     let pause = (fps.f64() * 0.6) as i64;
     let mut c = Clip::new(kind as Id + 2, Kind::Text(TextStyle::default()), 0, if tab == When::Loop { m.len } else { m.len + pause });
-    c.moves_mut(tab).push(m);
+    c.moves_mut(tab).push(m.clone());
     let time = r.id.with("since");
     let t = if r.contains_pointer() {
         let now = ui.input(|i| i.time);

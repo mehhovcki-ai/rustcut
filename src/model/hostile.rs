@@ -38,7 +38,15 @@ pub fn full() -> Project {
     (a.fade_in, a.fade_out, a.orient) = (5, 6, true);
     let moves = [(When::Loop, MotionKind::Beat), (When::In, MotionKind::Slide), (When::Out, MotionKind::Glitch)];
     moves.into_iter().for_each(|(w, k)| a.add_motion(w, Motion::new(k, fps)));
-    a.marks.push(Marker { t: 3, len: 2, ..Default::default() });
+    a.add_motion(
+        When::Loop,
+        Motion { listen: Some(Listen { marks: Some("Kick".into()), ..Default::default() }), ..Motion::new(MotionKind::Pulse, fps) },
+    );
+    a.add_motion(
+        When::Loop,
+        Motion { listen: Some(Listen { hear: Hear::Clip(a.id), ..Default::default() }), ..Motion::new(MotionKind::Hop, fps) },
+    );
+    a.marks.push(Marker { t: 3, len: 2, found: true, name: "Kick".into(), ..Default::default() });
     let mut b = clip(&mut p, media[1]);
     (b.start, b.len, b.trans, b.speed, b.reverse) = (60, 6, Some(Trans::new("to_blur", 12)), 1.0, true);
     b.look_around(true);
@@ -200,7 +208,7 @@ fn numbers_nobody_wrote() {
                 for (tr, track) in q.tracks.iter().enumerate() {
                     let Some(s) = track.showing(t) else { continue };
                     let c = &track.clips[s.clip];
-                    let c = q.live(c, (t - c.start) as f64, &|_, _, _, _| Some(0.5));
+                    let c = q.live(c, (t - c.start) as f64, &|_, _| Some(Sounding { since: 0.1, strength: 0.7, ..Sounding::level(0.5) }));
                     c.poses((t - c.start) as f64, track.tail(s.clip), q.fps);
                     c.effects_at((t - c.start) as f64);
                     c.masks_at((t - c.start) as f64);

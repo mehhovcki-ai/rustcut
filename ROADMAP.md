@@ -138,6 +138,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Combine several animations on one clip
 - [x] Save an animation as a preset and share it as a file
 - [x] Camera shake, handheld, pan and zoom, and beat pulse
+- [x] Loops that go by the sound: with every hit in a part of it, or as strong as it is loud, drawn in a small equaliser. *In and out animations do not.*
 
 **Linked animation**
 - [x] Parent layers to other layers or to an invisible controller

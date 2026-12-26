@@ -40,9 +40,9 @@ impl Leads {
     }
     /// `Project::live` with these ears
     pub fn live<'a>(&self, p: &Project, c: &'a Clip, t: f64) -> Cow<'a, Clip> {
-        p.live(c, t, &|hear, tones, smooth, t| {
+        p.live(c, t, &|what, t| {
             // from the middle of the frame, like the pictures that move with the sound
-            let v = self.bank.level(p, hear, tones, smooth, t + 0.5, self.wait).ok();
+            let v = self.bank.ask(p, what, t + 0.5, self.wait).ok();
             self.deaf.set(self.deaf.get() || v.is_none());
             v
         })

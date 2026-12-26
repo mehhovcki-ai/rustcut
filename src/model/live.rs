@@ -8,7 +8,7 @@ impl Project {
     /// `c` at frame `t` of itself. Its numbers are only right for this moment. What the mixer works out, volume and pan,
     /// is left as it is.
     pub fn live<'a>(&self, c: &'a Clip, t: f64, ears: Ears) -> Cow<'a, Clip> {
-        let beats = c.anim_loop.iter().any(|m| m.beat > 0);
+        let beats = c.anim_loop.iter().any(|m| m.beat > 0 || m.listen.is_some());
         if c.drives.is_empty() && !c.orient && !beats {
             return Cow::Borrowed(c);
         }
@@ -18,6 +18,12 @@ impl Project {
             let v = self.ask(c, s, t, &q);
             if let Some(a) = now.anim_mut(s) {
                 *a = Anim { v, ..Default::default() };
+            }
+        }
+        for m in &mut now.anim_loop {
+            if let Some(l) = m.listen.take() {
+                self.react(m, &l, t, c.start as f64 + t, &q);
+                m.beat = 0;
             }
         }
         for m in now.anim_loop.iter_mut().filter(|m| m.beat > 0) {

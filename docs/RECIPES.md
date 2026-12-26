@@ -45,6 +45,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | small pictures of a file or a timeline | `ed.strip_of(media)` |
 | another file in a clip | `Project::replace` |
 | how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
+| when something is hit in a part of the sound | `bank.ask(project, Ask::Hit(Hear, Tones, dB), frame, wait)`: how long ago, how strong. All around a frame: `hits_around`. The part where hits stand out most: `stands_out` |
 | the sound a clip plays | `bank.sound(project, media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(project, media, Heard::plain())` |
 | where a clip is in its sound | `clip.sample_at(frames, fps)` |
 | a value with everything that moves it | `Project::value(clip, slot, t, ears)`, the whole clip: `leads.live(p, clip, t)`, never `clip.get` for what is drawn or heard |

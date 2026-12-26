@@ -50,8 +50,8 @@ pub struct Drive {
     pub replace: bool,
 }
 
-/// how loud something is at a frame of the project, None when nobody can tell
-pub type Ears<'a> = &'a dyn Fn(Hear, Tones, f32, f64) -> Option<f32>;
+/// what is heard at a frame of the project, None when nobody can tell
+pub type Ears<'a> = &'a dyn Fn(Ask, f64) -> Option<Sounding>;
 
 /// so that values which ask for each other in a file from a stranger end soon
 const MOST_ASKED: u32 = 200;
@@ -166,18 +166,17 @@ pub const NAMES: [(&str, Param); 15] = [
 pub(super) struct Asked<'a> {
     ears: Ears<'a>,
     left: Cell<u32>,
-    heard: RefCell<Vec<((Hear, Tones, f32), f32)>>,
+    heard: RefCell<Vec<(Ask, Option<Sounding>)>>,
 }
 
 impl<'a> Asked<'a> {
     pub fn new(ears: Ears<'a>) -> Asked<'a> {
         Asked { ears, left: Cell::new(MOST_ASKED), heard: RefCell::default() }
     }
-    fn level(&self, hear: Hear, tones: Tones, smooth: f32, now: f64) -> f32 {
-        let what = (hear, tones, smooth);
+    pub fn sound(&self, what: Ask, now: f64) -> Option<Sounding> {
         let known = self.heard.borrow().iter().find(|h| h.0 == what).map(|h| h.1);
         known.unwrap_or_else(|| {
-            let v = (self.ears)(hear, tones, smooth, now).unwrap_or(0.0);
+            let v = (self.ears)(what, now);
             self.heard.borrow_mut().push((what, v));
             v
         })
@@ -257,7 +256,7 @@ impl Project {
             if s.heard() {
                 return Err(String::from("a sound can not follow how loud another one is, use ducking in the mixer"));
             }
-            Ok(q.level(hear, tones, smooth, now))
+            Ok(q.sound(Ask::Level(hear, tones, smooth), now).map_or(0.0, |h| h.level))
         };
         let got = match &d.by {
             Source::Value(family, a) => {
@@ -320,11 +319,17 @@ impl Project {
 
     /// After copying: what followed a clip that was copied too follows its copy.
     pub(super) fn rewire_drives(&mut self, id: Id, families: &BTreeMap<Id, Id>) {
-        for d in self.clip_mut(id).into_iter().flat_map(|c| &mut c.drives) {
-            if let Source::Value(of, _) | Source::Sound { hear: Hear::Clip(of), .. } | Source::Beat { hear: Hear::Clip(of), .. } = &mut d.by
-            {
-                *of = families.get(of).copied().unwrap_or(*of);
+        let Some(c) = self.clip_mut(id) else { return };
+        let new = |of: &mut Id| *of = families.get(of).copied().unwrap_or(*of);
+        c.drives.iter_mut().for_each(|d| {
+            if let Source::Value(of, _) = &mut d.by {
+                new(of)
             }
-        }
+        });
+        c.hears_mut().for_each(|h| {
+            if let Hear::Clip(of) = h {
+                new(of)
+            }
+        });
     }
 }

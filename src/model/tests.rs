@@ -498,7 +498,7 @@ fn moving_text(kind: MotionKind, len: i64) -> Clip {
     if MotionKind::LOOP.contains(&kind) {
         c.anim_loop = vec![m]
     } else {
-        (c.anim_in, c.anim_out) = (vec![m], vec![m])
+        (c.anim_in, c.anim_out) = (vec![m.clone()], vec![m])
     }
     c
 }
@@ -573,10 +573,14 @@ fn animations_and_edits() {
     // files: broken numbers are pulled back, projects from before animations load
     let f = std::env::temp_dir().join(format!("rustcut-anim-{}.rustcut", std::process::id()));
     let c = p.clip_mut(id[1]).unwrap();
-    c.anim_in =
-        vec![Motion { len: -5, strength: 1e30, ease: Ease::Spring { stiffness: -1.0, damping: 1e9, mass: 0.0 }, ..whole.anim_in[0] }];
+    c.anim_in = vec![Motion {
+        len: -5,
+        strength: 1e30,
+        ease: Ease::Spring { stiffness: -1.0, damping: 1e9, mass: 0.0 },
+        ..whole.anim_in[0].clone()
+    }];
     p.save(&f).unwrap();
-    let m = Project::load(&f).unwrap().clip(id[1]).unwrap().anim_in[0];
+    let m = Project::load(&f).unwrap().clip(id[1]).unwrap().anim_in[0].clone();
     assert_eq!((m.len, m.strength), (1, 2.0));
     assert!(m.ease.at(0.5).is_finite());
     let mut old: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
@@ -850,7 +854,7 @@ fn who_follows_whom() {
 fn values_that_something_moves() {
     let (mut p, id) = setup();
     let [a, b, c] = id[..] else { panic!() };
-    let deaf: Ears = &|_, _, _, _| None;
+    let deaf: Ears = &|_, _| None;
     let at = |v| Address::Clip(v);
     let drive = |v, by, factor, offset, replace| Some(Drive { what: at(v), by, factor, offset, replace });
     let give = |p: &mut Project, id, v: Param, d| p.clip_mut(id).unwrap().set_drive(v.into(), d);
@@ -905,7 +909,7 @@ fn values_that_follow_sounds_and_beats() {
     c.src_in = 1.0; // the first beat is heard at 3 seconds, frame 90
     p.tracks[1].clips.push(c);
     // loud where the project is, so one sees which moment is asked for
-    let ears: Ears = &|_, tones, _, t| Some(if tones == Tones::Low { 0.5 } else { t as f32 / 1000.0 });
+    let ears: Ears = &|what, t| Some(Sounding::level(if matches!(what, Ask::Level(_, Tones::Low, _)) { 0.5 } else { t as f32 / 1000.0 }));
     let what = Address::Clip(Param::Scale);
     let of = |p: &mut Project, by, t: f64| {
         let d = Drive { what: what.clone(), by, factor: 20.0, offset: 0.0, replace: false };
@@ -1016,7 +1020,7 @@ fn slow_zooms_and_loops_on_the_beat() {
     let c = p.clip_mut(id).unwrap();
     c.anim_loop.clear();
     c.add_motion(When::Loop, Motion { len: 20, ..Motion::new(MotionKind::Beat, fps) });
-    let deaf: Ears = &|_, _, _, _| None;
+    let deaf: Ears = &|_, _| None;
     let size = |p: &Project, frame: i64| {
         let (c, t) = (p.clip(id).unwrap(), (frame - 90) as f64);
         p.live(c, t, deaf).poses(t, 0, fps)[0].scale[0]
@@ -1046,7 +1050,7 @@ fn turning_along_the_path() {
     };
     let near = |a: f32, b: f32| assert!((a - b).abs() < 0.2, "{a} instead of {b}");
     let at = |c: &Clip, t: f64| c.heading(canvas, t, &|t| [Param::X, Param::Y].map(|p| c.get(p, t))).unwrap();
-    let deaf: Ears = &|_, _, _, _| None;
+    let deaf: Ears = &|_, _| None;
     // right, then down, then a long rest, then back to the left
     let c = clip(&[(10, 0.0), (20, 0.5), (30, 0.5), (80, 0.5), (90, 0.0)], &[(20, 0.0), (30, 0.4)]);
     near(at(&c, 15.0), 0.0);
@@ -1102,7 +1106,7 @@ fn several_animations_at_once() {
     assert!(at(25.0)[3].iris < 1.0 && at(40.0)[3] == Pose::REST);
     assert!(at(89.0)[4] == Pose::REST && at(95.0)[4].alpha < 0.6);
     // one alone does the same as before
-    let one = Clip { anim_in: vec![], anim_out: vec![], anim_loop: vec![c.anim_loop[0]], ..c.clone() };
+    let one = Clip { anim_in: vec![], anim_out: vec![], anim_loop: vec![c.anim_loop[0].clone()], ..c.clone() };
     assert_eq!(one.poses(11.0, 0, fps)[0], at(11.0)[0]);
     assert_ne!(at(11.0)[0].shift, at(11.0)[1].shift, "two random ones shake together");
 
@@ -1112,7 +1116,7 @@ fn several_animations_at_once() {
     let one = serde_json::to_value(&one).unwrap();
     assert!(one["anim_in"].is_null());
     assert_eq!(serde_json::from_value::<Clip>(text).unwrap(), c);
-    assert_eq!(serde_json::from_value::<Clip>(one).unwrap().anim_loop, [c.anim_loop[0]]);
+    assert_eq!(serde_json::from_value::<Clip>(one).unwrap().anim_loop, [c.anim_loop[0].clone()]);
 }
 
 #[test]
@@ -2828,7 +2832,7 @@ fn a_value_follows_markers() {
     let by = Source::Marks { name: "Kick".into(), fall: 0.5 };
     let d = Drive { what: Address::Clip(Param::X), by, factor: 10.0, offset: 0.0, replace: false };
     p.clip_mut(id[0]).unwrap().set_drive(Param::X.into(), Some(d));
-    let x = |p: &Project, t: f64| p.value(p.clip(id[0]).unwrap(), Param::X, t, &|_, _, _, _| None) * Slot::Clip(Param::X).info().show;
+    let x = |p: &Project, t: f64| p.value(p.clip(id[0]).unwrap(), Param::X, t, &|_, _| None) * Slot::Clip(Param::X).info().show;
     for (t, to) in [(0.0, 0.0), (14.0, 0.0), (15.0, 10.0), (22.5, 2.5), (31.0, 0.0), (45.0, 10.0)] {
         assert!((x(&p, t) - to).abs() < 0.01, "{t}: {}", x(&p, t));
     }

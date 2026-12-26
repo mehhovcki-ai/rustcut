@@ -1,6 +1,7 @@
 //! What a sound does at a moment, for pictures and values that move with it. Everything comes from the
 //! decoded files and the project, never from what is playing, so preview and export see the same.
 //! ponytail: clip and track volumes count, track effects and ducking do not. Measure the mixed track if someone misses them
+use super::listen::{loudness_of, means, share};
 use crate::audio::*;
 use crate::model::*;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ const QUIET: f32 = -54.0;
 const LOUD: f32 = -10.0;
 
 /// one byte for -96 to 0 dB
-static POWER: LazyLock<[f32; 256]> =
+pub(super) static POWER: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|i| if i == 0 { 0.0 } else { 10f32.powf((i as f32 / 255.0 - 1.0) * 9.6) }));
 
 /// the power in every band, every 10 ms
@@ -65,12 +66,8 @@ impl Bank {
     /// It rises at once and takes about `smooth` seconds to fall. With `wait` it blocks until the sound is
     /// decoded, without it says `Wait` for as long as that takes.
     pub fn level(&self, p: &Project, what: Hear, band: Tones, smooth: f32, t: f64, wait: bool) -> Result<f32, Wait> {
-        let (from, to) = band.hz();
-        let pos = |hz: f32| (hz / Tones::LOWEST).ln() / (Tones::HIGHEST / Tones::LOWEST).ln() * BANDS as f32;
-        let (from, to) = (pos(from), pos(to));
-        let inside = |b: usize| ((b as f32 + 1.0).min(to) - (b as f32).max(from)).clamp(0.0, 1.0);
-        self.fall(p, what, smooth, t, wait, |x: [f32; BANDS]| [x.iter().enumerate().map(|(b, x)| x * inside(b)).sum()])
-            .map(|x: [f32; 1]| x[0])
+        let share = share(band);
+        self.fall(p, what, smooth, t, wait, |x: [f32; BANDS]| [x.iter().zip(&share).map(|(x, s)| x * s).sum()]).map(|x: [f32; 1]| x[0])
     }
 
     /// the same for all bands from low to high, evened out so that music fills the whole width
@@ -139,22 +136,17 @@ impl Bank {
         let frame = t.floor() as i64;
         let mut out = vec![];
         for track in &p.tracks {
-            let volume = match what {
-                Hear::Mix if !p.hears(track) => continue,
-                Hear::Mix => track.volume * p.master.volume,
-                Hear::Track(id) if track.id != id || id == 0 => continue,
-                _ => 1.0,
-            };
+            let Some(volume) = loudness_of(p, what, track) else { continue };
             let Some(s) = track.showing(frame) else { continue };
             // under a transition the clip before still sounds
             let before = s.leaving.map(|i| (&track.clips[i], 1.0 - s.turn.map_or(1.0, |t| t.0)));
             let own = (&track.clips[s.clip], 1.0 - before.map_or(0.0, |b| b.1));
             for (c, share) in before.into_iter().chain([own]) {
+                if !means(what, c) {
+                    continue;
+                }
                 let gain = match what {
-                    // all pieces of one that was cut
-                    Hear::Clip(id) if c.id != id && c.family() != id => continue,
                     Hear::Clip(_) => 1.0,
-                    _ if c.muted || c.off => continue,
                     _ => volume * share * c.get(Param::Volume, t - c.start as f64) * c.fade((t - c.start as f64).min(c.len as f64)),
                 };
                 let Some(m) = p.media_of(c).filter(|m| m.audio && !c.freeze) else { continue };

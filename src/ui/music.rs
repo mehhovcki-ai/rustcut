@@ -17,6 +17,10 @@ pub struct State {
     lined: Option<Lined>,
     lining: bool,
     fit: Option<Fit>,
+    /// how many searches for a beat are going on, see listen.rs
+    pub looking: usize,
+    /// what listens was just switched on and has to come into view
+    pub unfolded: bool,
     pub alike: Option<crate::ui::alike::Search>,
 }
 

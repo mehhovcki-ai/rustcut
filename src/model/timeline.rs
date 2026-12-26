@@ -662,11 +662,7 @@ impl Project {
     /// everything that says what it listens to
     fn listeners(&mut self, mut change: impl FnMut(&mut Hear)) {
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips) {
-            for d in &mut c.drives {
-                if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by {
-                    change(hear);
-                }
-            }
+            c.hears_mut().for_each(&mut change);
             if let Kind::Visual(v) = &mut c.kind {
                 change(&mut v.hear);
             }
@@ -704,11 +700,7 @@ impl Project {
             c.follow = c.follow.filter(|f| families.contains(&f.to));
             c.matte = c.matte.filter(|m| m.track == 0 || tracks.contains(&m.track));
             c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !families.contains(&of)));
-            for d in &mut c.drives {
-                if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by {
-                    tidy(hear);
-                }
-            }
+            c.hears_mut().for_each(tidy);
             if let Kind::Visual(v) = &mut c.kind {
                 tidy(&mut v.hear);
             }

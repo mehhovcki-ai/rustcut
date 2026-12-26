@@ -108,7 +108,7 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
     let p = ed.p.clone();
     let t = inside(c, ed.head()) as f64;
     let bank = ed.bank.clone();
-    let now = p.driven(c, old, t, &|hear, tones, smooth, t| bank.level(&p, hear, tones, smooth, t + 0.5, false).ok());
+    let now = p.driven(c, old, t, &|what, t| bank.ask(&p, what, t + 0.5, false).ok());
 
     // what it is, what comes out right now, and a way out
     let mut head = line(ui, theme::ROW);
@@ -236,7 +236,7 @@ fn pushes(ui: &mut Ui, p: &Project, by: &mut Source) {
 }
 
 /// which sound
-fn listen(ui: &mut Ui, p: &Project, hear: &mut Hear) {
+pub fn listen(ui: &mut Ui, p: &Project, hear: &mut Hear) {
     let song = |t: &Track| t.clips.iter().any(|c| p.media_of(c).is_some_and(|m| m.audio));
     let name = match *hear {
         Hear::Mix => "Everything".into(),
