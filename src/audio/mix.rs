@@ -558,13 +558,16 @@ impl Strip {
         }
         self.buf[..self.pairs].fill([[0.0; 2]; CHUNK]);
         self.pairs = 1;
-        if fill(&mut self.buf, &mut self.pairs) {
+        let speaks = || t.effects.iter().any(|e| !e.off && e.at(frame).speaks());
+        if fill(&mut self.buf, &mut self.pairs) || speaks() {
             self.quiet = 0;
         } else if self.quiet > SR as usize * 5 / 2 {
-            return; // the longest echo is over too
+            // The longest echo is over too. Effects begin anew, or what goes by the time would go on from here later.
+            self.chain = None;
+            return;
         }
         self.idle = false;
-        let at = (frame / p.fps.f64() * SR as f64) as i64;
+        let at = (frame / p.fps.f64() * SR as f64).round() as i64;
         let chain = self.chain.get_or_insert_with(|| Chain::new(&t.effects, at));
         let fade = if chain.fits(&t.effects) {
             chain.run(&t.effects, frame, &mut self.buf[..self.pairs], 0..t.effects.len(), work);

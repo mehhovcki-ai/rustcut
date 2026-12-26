@@ -20,21 +20,21 @@ impl Wave {
 }
 
 /// the last 85 ms of a sound
-struct Line {
+pub(super) struct Line {
     past: Box<[Frame; 4096]>,
     at: usize,
 }
 
 impl Line {
-    fn new() -> Line {
+    pub fn new() -> Line {
         Line { past: Box::new([[0.0; 2]; 4096]), at: 0 }
     }
-    fn push(&mut self, v: Frame) {
+    pub fn push(&mut self, v: Frame) {
         self.at = self.at.wrapping_add(1);
         self.past[self.at & 4095] = v;
     }
     /// one side `ms` ago, a curve through four samples
-    fn read(&self, ms: f32, c: usize) -> f32 {
+    pub fn read(&self, ms: f32, c: usize) -> f32 {
         let far = (ms * 0.001 * SR as f32).clamp(1.0, 4090.0);
         let (n, x) = (far as usize, far.fract());
         let get = |k: usize| self.past[self.at.wrapping_sub(n + k).wrapping_add(1) & 4095][c];

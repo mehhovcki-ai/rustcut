@@ -239,6 +239,21 @@ pub fn lower_music(ed: &mut Editor, at: Pos2) {
     (ed.mixer.open, ed.mixer.at) = (Some(Open::Duck(t)), at);
 }
 
+/// The selected or the closest music becomes an old recording, is played for a moment, and its settings open at `at`.
+pub fn make_old(ed: &mut Editor, at: Pos2) {
+    let Some(id) = ed.songs().first().map(|c| c.id) else {
+        return ed.say("Put the music on the timeline first");
+    };
+    let whose = Whose::Clip(id);
+    let place = |ed: &Editor| whose.effects(&ed.p).and_then(|l| l.iter().position(|e| matches!(e.fx, Fx::Aged(_))));
+    if place(ed).is_none() {
+        change(ed, whose, |l| l.push(Effect::new(Fx::Aged(Aged::default()))));
+    }
+    (ed.mixer.open, ed.mixer.at) = (place(ed).map(|i| Open::Effect(whose, i)), at);
+    ed.sel = [id].into();
+    ed.listen_to(id);
+}
+
 fn others(ed: &Editor, t: usize) -> Vec<usize> {
     let p = &ed.p;
     let fits = |&o: &usize| o != t && !p.tracks[o].clips.is_empty() && audible(p, &p.tracks[o]) && p.tracks[o].duck.by.is_empty();

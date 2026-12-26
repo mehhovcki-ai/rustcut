@@ -1,7 +1,7 @@
 //! Pictures of what an effect does, some of them can be grabbed.
 use super::dim;
 use super::settings::field;
-use crate::audio::{Heard, Looker, SPAN, Whose, apply, curve, eq_db, mono, spread};
+use crate::audio::{Heard, Looker, SPAN, Whose, Worn, apply, curve, eq_db, mono, spread, worn};
 use crate::model::{Shape as Band_, *};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, remap, vec2};
@@ -74,6 +74,26 @@ fn echoes(ui: &mut Ui, d: &Delay) {
         paint.hline(rect.x_range(), mid, Stroke::new(1.0, theme::LINE));
         paint.text(rect.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, t!("left"), theme::SMALL, theme::DIM);
         paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, t!("right"), theme::SMALL, theme::DIM);
+    }
+}
+
+/// The next four seconds of the tape: the line bends with the pitch and gets thin where the sound drops out, the dots are
+/// ticks, the grey below is hiss.
+pub fn tape(ui: &mut Ui, t: &Aged, from: i64) {
+    let (rect, paint) = field(ui, 90.0);
+    let hiss = (to_db(t.hiss * t.age) / 40.0 + 1.0).clamp(0.0, 1.0) * 24.0;
+    paint.rect_filled(rect.with_min_y(rect.bottom() - hiss), 0.0, theme::RAISED);
+    let each = 4 * SR / 360;
+    for x in 0..360 {
+        let at = (from / each + x) * each;
+        let left = rect.left() + (at - from) as f32 / each as f32;
+        let [now, next] = [at, at + each].map(|at| worn(t, at, each));
+        let y = |w: &Worn| rect.center().y - 6.0 - w.pitch * 900.0;
+        paint.line_segment([pos2(left, y(&now)), pos2(left + 1.0, y(&next))], Stroke::new(1.0 + 5.0 * now.level.powi(2), theme::TEXT));
+        if now.tick > 0.004 {
+            let high = (1.0 + to_db(now.tick) / 50.0).clamp(0.1, 1.0);
+            paint.circle_filled(pos2(left, rect.bottom() - 6.0 - high * 20.0), 0.8 + 1.6 * high, theme::KEY);
+        }
     }
 }
 

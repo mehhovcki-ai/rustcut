@@ -342,9 +342,11 @@ fn files() {
     assert_eq!(number(&q), STRETCHED);
     assert_eq!(Project::load(&f).unwrap().tracks[0].clips[0].ratio(0.0), [1.5, 1.0]);
     let mut q = p.clone();
-    q.tracks[0].effects = vec![crate::model::sound_effect::Effect::new(Fx::Isolate(Isolate::default()))];
-    assert_eq!(number(&q), VERSION);
-    assert_eq!(Project::load(&f).unwrap().tracks[0].effects, q.tracks[0].effects);
+    for name in ["Isolate voice", "Old recording"] {
+        q.tracks[0].effects = vec![crate::model::sound_effect::Effect::new(Fx::by_name(name).unwrap())];
+        assert_eq!(number(&q), VERSION);
+        assert_eq!(Project::load(&f).unwrap().tracks[0].effects, q.tracks[0].effects);
+    }
     let mut q = p.clone();
     q.tracks[0].clips[0].kind = Kind::Text(TextStyle { wide: Some(9.0), ..Default::default() });
     assert_eq!(number(&q), STRETCHED);

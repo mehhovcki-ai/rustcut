@@ -363,7 +363,9 @@ impl ClipChains {
         let found = self.chains.iter().position(|r| r.id == head.id && r.chain.fits(effects));
         let n = found.unwrap_or_else(|| {
             self.chains.retain(|r| r.id != head.id);
-            self.chains.push(Running { id: head.id, chain: Chain::new(effects, at), used: true, pairs: source.pairs() });
+            // what runs before it is heard counts, so that chance and slow waves are where they belong
+            let first = at - (late + chain_warm(effects) as i64) * STEP;
+            self.chains.push(Running { id: head.id, chain: Chain::new(effects, first), used: true, pairs: source.pairs() });
             self.chains.len() - 1
         });
         let run = &mut self.chains[n];

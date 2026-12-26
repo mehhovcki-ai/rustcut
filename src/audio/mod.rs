@@ -30,6 +30,7 @@ mod stems;
 mod stretch;
 mod sweep;
 mod sync;
+mod tape;
 #[cfg(test)]
 pub mod tests;
 
@@ -61,3 +62,4 @@ pub use stage::*;
 pub use stems::*;
 pub use sweep::*;
 pub use sync::*;
+pub use tape::*;

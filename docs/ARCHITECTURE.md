@@ -61,7 +61,7 @@ src/
     stretch  another speed at the same pitch
     stems    the mix in parts, for each track or group, all at once and in sum the mix
     stage    one effect with its memory, and chains of them, late ones included
-    effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
+    effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like    tape  worn cassettes and old records
     spectral noise, echo, voice      isolate  only the voice, a small trained network      clean  hum, clicks, wind    declip  recordings that were too loud    room  more of the quiet of a recording    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow    listen  hits in a part of the spectrum, and where they stand out

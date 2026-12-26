@@ -123,6 +123,7 @@ pub enum Fx {
     Enhance(Enhance),
     Declip(Declip),
     Isolate(Isolate),
+    Aged(Aged),
 }
 
 /// One number of an effect and what it is.
@@ -378,6 +379,22 @@ settings!(Distortion {
     rate = 12000.0, "Sample rate", 1000.0, 48000.0, " Hz", log;
 } and { kind: Dirt = Dirt::Soft });
 
+settings!(
+    /// a worn cassette or an old record
+    Aged {
+        /// all the others are what there is of them at full age
+        age = 0.6, "How old", 0.0, 1.0, "%";
+        slow = 0.35, "Slow wobble", 0.0, 1.0, "%";
+        fast = 0.35, "Fast wobble", 0.0, 1.0, "%";
+        dull = 0.5, "Lost highs", 0.0, 1.0, "%";
+        drive = 0.5, "Drive", 0.0, 1.0, "%";
+        hiss = 0.4, "Hiss", 0.0, 1.0, "%";
+        crackle = 0.0, "Crackle", 0.0, 1.0, "%";
+        drops = 0.2, "Dropouts", 0.0, 1.0, "%";
+        room = 0.0, "Room", 0.0, 1.0, "%";
+    }
+);
+
 settings!(Exciter {
     freq = 3500.0, "Above", 1000.0, 10000.0, " Hz", log;
     drive = 18.0, "Drive", 0.0, 40.0, " dB";
@@ -603,7 +620,7 @@ impl Enhance {
 /// the menu of effects in groups, plain names first
 pub const GROUPS: [(&str, &[&str]); 6] = [
     ("Loudness", &["Compressor", "Gate", "Expander", "De-esser", "Transient shaper"]),
-    ("Tone", &["Equaliser", "Exciter", "Distortion"]),
+    ("Tone", &["Equaliser", "Exciter", "Distortion", "Old recording"]),
     ("Space", &["Reverb", "Delay", "Stereo width"]),
     ("Movement", &["Chorus", "Flanger", "Phaser", "Tremolo"]),
     ("Voice", &["Enhance voice", "Voice changer"]),
@@ -654,6 +671,7 @@ every! {
     Phaser, "Phaser", "A soft sweep through the tones";
     Tremolo, "Tremolo", "Louder and quieter in a steady beat, or from side to side";
     Distortion, "Distortion", "Rough and loud: soft, hard, tube or bit crusher";
+    Aged, "Old recording", "Like a worn cassette or an old record: wobble, hiss, crackle";
     Voice, "Voice changer", "Deeper, higher, robot, whisper";
     Noise, "Remove noise", "Takes away hiss and steady noise, after listening to it. Music stays too";
     Isolate, "Isolate voice", "Leaves only the voice: keys, traffic and fans get far quieter. Not for music, that suffers";
@@ -702,6 +720,7 @@ impl Fx {
             Fx::Enhance(x) => x.knobs(),
             Fx::Declip(x) => x.knobs(),
             Fx::Isolate(x) => x.knobs(),
+            Fx::Aged(x) => x.knobs(),
         }
     }
     /// what sorts of this effect there are, and which it is
@@ -732,6 +751,10 @@ impl Fx {
             Fx::Delay(d) if d.mix > 0.0 => (d.time as f64 * 0.001 * (1.0 + 3.0 / -(d.feedback.max(0.001) as f64).log10())).min(15.0),
             _ => 0.0,
         }
+    }
+    /// is there something to hear when nothing comes in
+    pub fn speaks(&self) -> bool {
+        matches!(self, Fx::Aged(t) if t.age > 0.0 && (t.hiss > 0.0 || t.crackle > 0.0))
     }
     /// does it have to hear the sound once before it can work
     pub fn unlearned(&self) -> bool {
@@ -830,6 +853,21 @@ impl Fx {
                 ("Broken speaker", dirt(Dirt::Hard, 34.0, 3500.0, -14.0, 6.0, 12000.0)),
                 ("8 bit game", dirt(Dirt::Crush, 0.0, 12000.0, -3.0, 5.0, 8000.0)),
             ],
+            Fx::Aged(now) => {
+                // a set says what sort of recording it is, how old it is stays
+                let old = |[slow, fast, dull, drive, hiss, crackle, drops, room]: [f32; 8]| {
+                    Fx::Aged(Aged { age: now.age, slow, fast, dull, drive, hiss, crackle, drops, room })
+                };
+                vec![
+                    ("Favourite mixtape", old([0.35, 0.35, 0.5, 0.5, 0.4, 0.0, 0.2, 0.0])),
+                    ("Found in the attic", old([0.7, 0.7, 0.85, 0.7, 0.8, 0.0, 0.9, 0.2])),
+                    ("Flat batteries", old([1.0, 0.4, 0.6, 0.4, 0.45, 0.0, 0.3, 0.0])),
+                    ("Sunday record", old([0.3, 0.05, 0.3, 0.4, 0.2, 0.55, 0.0, 0.1])),
+                    ("Dusty beat", old([0.2, 0.1, 0.55, 0.9, 0.3, 0.8, 0.0, 0.0])),
+                    ("Bent record", old([0.9, 0.0, 0.35, 0.3, 0.15, 0.4, 0.0, 0.0])),
+                    ("Grandma's gramophone", old([0.6, 0.2, 0.95, 0.9, 0.6, 1.0, 0.0, 0.8])),
+                ]
+            }
             Fx::Exciter(_) => {
                 vec![("Air", excite(6000.0, 14.0, 0.3)), ("Presence", excite(3000.0, 18.0, 0.25)), ("Strong", excite(3000.0, 28.0, 0.5))]
             }
@@ -890,7 +928,7 @@ pub const PRESETS: [(&str, &[&str]); 5] = [
     ("Sound", &["Voice clear", "Voice warm", "Music under voice", "Punchy drums", "Slowed + reverb"]),
     ("Room", &["Hall", "Plate", "Small room"]),
     ("Voice changer", &["Deep", "High", "Chipmunk", "Helium", "Giant", "Monster", "Robot", "Alien", "Whisper", "Anonymous"]),
-    ("Through a", &["Phone", "Radio", "Old radio", "Megaphone"]),
+    ("Through a", &["Phone", "Radio", "Old radio", "Old cassette", "Old record", "Megaphone"]),
     ("Heard from", &["Under water", "Next room", "Cave", "Stadium"]),
 ];
 
@@ -907,6 +945,10 @@ pub fn preset(name: &str) -> Vec<Effect> {
     let dirt = |kind, drive, tone, level| Fx::Distortion(Distortion { kind, drive, tone, level, ..Default::default() });
     // so that every voice is about as loud as the one it is made of
     let louder = |db| comp(0.0, 1.0, db);
+    let old = |set: &str| {
+        let sets = Fx::Aged(Aged { age: 1.0, ..Default::default() }).presets();
+        sets.into_iter().filter(|s| s.0 == set).map(|s| s.1).collect::<Vec<_>>()
+    };
     let list = match name {
         "Voice clear" => vec![
             eq(&[(0, 90.0, 0.0), (2, 300.0, -3.0), (3, 3500.0, 3.0), (4, 9000.0, 2.0)]),
@@ -943,6 +985,8 @@ pub fn preset(name: &str) -> Vec<Effect> {
             Fx::Distortion(Distortion { kind: Dirt::Crush, drive: 0.0, tone: 3200.0, level: 0.0, mix: 0.5, bits: 5.0, rate: 7000.0 }),
             Fx::Tremolo(Tremolo { rate: 0.6, depth: 0.25, sides: 0.0 }),
         ],
+        "Old cassette" => old("Found in the attic"),
+        "Old record" => old("Grandma's gramophone"),
         "Next room" => vec![
             eq(&[(1, 180.0, 6.0), (4, 900.0, -24.0), (5, 500.0, 0.0)]),
             louder(2.0),

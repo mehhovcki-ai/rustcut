@@ -11,6 +11,7 @@ mod nested;
 mod room;
 mod scrub;
 mod stems;
+mod tape;
 use crate::media::ffmpeg;
 use crate::media::tests::dir;
 use crate::model::*;

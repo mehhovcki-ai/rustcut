@@ -235,6 +235,7 @@ One entry in `SOLID_PRESETS` (model/solid.rs), only what differs from the defaul
 
 1. Its settings as a table with `settings!` in model/sound_effect.rs, a variant in `Fx`, a line in `every!` with name and hint, a place in `GROUPS`, a few `presets`. New settings of an effect that exists go to the end of its table.
 2. A struct with `new(&settings, at)` and `run(&settings, levels, chunk)` in the file of `audio/` it belongs to, and a line in `dsps!` (audio/stage.rs). It gets one pair of speakers at a time. If it holds the sound back, by whole chunks only, say so in `late`.
+   Chance comes from the sample number it is given (`chance(at, kind)` in audio/tape.rs), never from a counter: the player begins anywhere. One that sounds by itself says so in `Fx::speaks`.
 3. A test in audio/tests/effects.rs with a number it has to reach. `every_effect_survives_every_setting` tries the ends of all sliders by itself.
 4. A picture in ui/mixer/pictures.rs if one helps. Sliders, keys, saving, limits, presets, clips and tracks come for free.
 
