@@ -30,7 +30,7 @@ mod stretch;
 mod sweep;
 mod sync;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 pub use alike::*;
 pub use bank::*;

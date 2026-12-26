@@ -162,7 +162,7 @@ fn thousands_of_captions_stay_quick() {
         .map(|i| Cue { start: i * 2000, end: i * 2000 + 1500, text: format!("Caption number {i}, which has some words"), said: vec![] })
         .collect();
     let found = files::Found { cues, ..Default::default() };
-    put(&mut ed, "Long", found, 0);
+    put(&mut ed, "Long", found, 0, &look(&Project::default(), false));
     frame(&mut ed, vec![]);
     let took = |ed: &mut Editor, what: &str, limit: f64, f: &mut dyn FnMut(&mut Editor, usize)| {
         let start = Instant::now();
@@ -203,8 +203,8 @@ fn thousands_of_captions_stay_quick() {
 fn the_look_of_one_is_the_look_of_all() {
     let mut ed = editor();
     let cue = |i: i64| Cue { start: i * 1000, end: i * 1000 + 900, text: format!("{i}"), said: vec![] };
-    ed.edit().add_captions("A", (0..5).map(cue).collect(), 0, &look(&Project::default()));
-    ed.edit().add_captions("B", (0..5).map(cue).collect(), 0, &look(&Project::default()));
+    ed.edit().add_captions("A", (0..5).map(cue).collect(), 0, &look(&Project::default(), false));
+    ed.edit().add_captions("B", (0..5).map(cue).collect(), 0, &look(&Project::default(), false));
     ed.sel = [ed.p.tracks[2].clips[1].id].into();
     let ctx = ed.ctx.clone();
     let all = |ed: &mut Editor, id: &'static str| {

@@ -117,6 +117,10 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     });
     ui.menu_button("Sound", |ui| sounds(ed, ui, &c, kind));
     ui.separator();
+    if ui.add_enabled(ed.p.sounds(&c), egui::Button::new("Captions from speech")).clicked() {
+        crate::ui::speech::open(ed, true);
+        ui.close();
+    }
     item(ed, ui, Action::MatchFrame, media);
     if ui
         .add_enabled(media, egui::Button::new("Replace file"))

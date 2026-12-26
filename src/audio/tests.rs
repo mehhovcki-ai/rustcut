@@ -24,10 +24,10 @@ use std::time::Duration;
 mod tools;
 
 /// a project made of sounds that are computed, in a folder that goes away again
-struct Studio {
-    dir: PathBuf,
-    p: Project,
-    bank: Bank,
+pub struct Studio {
+    pub dir: PathBuf,
+    pub p: Project,
+    pub bank: Bank,
 }
 
 impl Drop for Studio {
@@ -37,13 +37,13 @@ impl Drop for Studio {
 }
 
 impl Studio {
-    fn new(name: &str) -> Studio {
+    pub fn new(name: &str) -> Studio {
         let mut p = Project { tracks: vec![], magnetic: false, ..Default::default() };
         p.master.limiter = false;
         Studio { dir: dir(name), p, bank: Bank::default() }
     }
     /// a sound file, `wave` gets the number of the sample
-    fn media(&mut self, secs: f32, wave: impl Fn(f32) -> f32) -> Id {
+    pub fn media(&mut self, secs: f32, wave: impl Fn(f32) -> f32) -> Id {
         let n = (secs * SR as f32) as usize;
         let data: Vec<[i16; 2]> = (0..n).map(|i| [(wave(i as f32) * 32767.0).round() as i16; 2]).collect();
         let id = self.p.id();
@@ -56,7 +56,7 @@ impl Studio {
         self.p.media.push(Media { id, ..crate::media::probe(&path).unwrap() });
         id
     }
-    fn clip(&mut self, track: usize, media: Id, start: i64, len: i64, src: i64) -> &mut Clip {
+    pub fn clip(&mut self, track: usize, media: Id, start: i64, len: i64, src: i64) -> &mut Clip {
         while self.p.tracks.len() <= track {
             self.p.add_track(TrackKind::Audio);
         }

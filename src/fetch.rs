@@ -99,7 +99,6 @@ impl Item {
     pub fn host(&self) -> &str {
         self.from.split('/').nth(2).unwrap_or(self.from)
     }
-    #[cfg_attr(not(test), expect(dead_code, reason = "captions from speech are the first to ask"))]
     pub fn path(&self) -> Option<PathBuf> {
         self.path_in(&folder())
     }
@@ -124,7 +123,6 @@ impl Item {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "captions from speech are the first to ask"))]
     /// Fetch it in the background, from where it stopped. `done` hears whether it is here now, it is not when somebody
     /// stopped it or when `state` says what went wrong.
     pub fn fetch(&'static self, done: impl FnOnce(bool) + Send + 'static) {

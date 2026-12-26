@@ -1,11 +1,14 @@
 use crate::media::Frame;
-use crate::model::{EMOJI, TextStyle};
+use crate::model::{EMOJI, How, TextStyle};
 use cosmic_text::fontdb::{Database, FaceInfo, ID, Source};
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping, Style, SwashCache, Weight,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
+
+/// how much larger a word gets while it is said
+const POP: f32 = 0.14;
 
 /// a text ready to be moved letter by letter
 pub struct Letters {
@@ -150,19 +153,45 @@ impl Text {
         names.sort();
         names.dedup();
         let [r, g, bl, a] = s.color;
+        // the word that is being said: its glyphs count from the start of their line
+        let lit = s.say.zip(s.lit.as_ref());
+        let starts: Vec<usize> = std::iter::once(0).chain(s.text.match_indices('\n').map(|(i, _)| i + 1)).collect();
+        let mut boxes_behind: Vec<[f32; 4]> = vec![];
         for (i, run) in b.layout_runs().enumerate() {
+            let from = starts.get(run.line_i).copied().unwrap_or(0);
+            let now = |start: usize| lit.filter(|(_, l)| l.at.contains(&(from + start))).map(|(say, l)| (say, l.grown));
+            let mine = run.glyphs.iter().filter(|g| now(g.start).is_some());
+            let (left, right) = mine.fold((f32::MAX, f32::MIN), |r, g| (r.0.min(g.x), r.1.max(g.x + g.w)));
+            if left < right && lit.is_some_and(|(say, _)| say.how == How::Box) {
+                boxes_behind.push([left - size * 0.12, run.line_top + size * 0.06, right + size * 0.12, run.line_top + size * 1.2]);
+            }
             for glyph in run.glyphs {
                 let n = names.binary_search(&(i, glyph.start)).unwrap_or(0) as u32;
+                let say = now(glyph.start).filter(|(say, _)| say.how != How::Box);
+                let [r, g, bl] = say.map_or([r, g, bl], |(say, _)| [say.color[0], say.color[1], say.color[2]]);
+                let pop = say.filter(|(say, _)| say.how == How::Pop).map(|(_, grown)| 1.0 + POP * f32::from(grown) / 4.0);
                 let at = glyph.physical((0.0, run.line_y), 1.0);
                 self.cache.with_pixels(&mut self.fonts, at.cache_key, Color::rgba(r, g, bl, 255), |x, y, c| {
                     if c.a() == 0 {
                         return;
                     }
                     let (x, y) = (x + at.x, y + at.y);
+                    // a word that pops does not make the picture larger, or the others would move
                     (x0, x1) = (x0.min(x), x1.max(x + 1));
                     (y0, y1) = (y0.min(y), y1.max(y + 1));
-                    dots.push((x, y, c, n));
+                    if pop.is_none() {
+                        dots.push((x, y, c, n));
+                    }
                 });
+                if let Some(k) = pop {
+                    // around the middle of the word, and about the middle of its small letters
+                    let at = glyph.physical(((left + right) / 2.0 * (1.0 - k), run.line_y + size * 0.3 * (k - 1.0)), k);
+                    self.cache.with_pixels(&mut self.fonts, at.cache_key, Color::rgba(r, g, bl, 255), |x, y, c| {
+                        if c.a() > 0 {
+                            dots.push((x + at.x, y + at.y, c, n));
+                        }
+                    });
+                }
             }
         }
         if dots.is_empty() {
@@ -171,7 +200,9 @@ impl Text {
 
         let outline = s.outline * k;
         let shadow = s.shadow * k;
-        let pad = (outline + shadow * 2.0 + if s.back.is_some() { size * 0.3 } else { 0.0 }).ceil() as i32 + 2;
+        // room for the word that is said, also while none is
+        let more = if s.say.is_some() { (size * 0.4).ceil() as i32 } else { 0 };
+        let pad = (outline + shadow * 2.0 + if s.back.is_some() { size * 0.3 } else { 0.0 }).ceil() as i32 + 2 + more;
         // Odd on an even canvas its middle would lie between two pixels, and all of it would be drawn softer. One more on the far
         // side is empty.
         let long = |ink: i32, canvas: u32| ((ink + pad * 2) + ((ink ^ canvas as i32) & 1)).min(8192) as usize;
@@ -181,7 +212,7 @@ impl Text {
         // letter number and how much of the pixel it covers
         let mut owner = vec![(u32::MAX, 0u8); if split { w * h } else { 0 }];
         for (x, y, c, n) in dots {
-            let (x, y) = ((x - x0 + pad) as usize, (y - y0 + pad) as usize);
+            let (x, y) = ((x - x0 + pad) as usize, (y - y0 + pad) as usize); // far too large when it is left of all
             if x < w && y < h {
                 let a = c.a() as f32 / 255.0;
                 let top = [c.r() as f32 / 255.0 * a, c.g() as f32 / 255.0 * a, c.b() as f32 / 255.0 * a, a];
@@ -199,7 +230,24 @@ impl Text {
 
         let mut out = vec![[0f32; 4]; w * h];
         if let Some(c) = s.back.filter(|_| !split) {
-            out.fill(premultiply(c, 1.0));
+            let more = more as usize;
+            for row in out.chunks_exact_mut(w).skip(more).take(h - 2 * more) {
+                row[more..w - more].fill(premultiply(c, 1.0));
+            }
+        }
+        for r in boxes_behind {
+            let [l, t, r, b] = [r[0] - x0 as f32, r[1] - y0 as f32, r[2] - x0 as f32, r[3] - y0 as f32].map(|v| v + pad as f32);
+            let color = s.say.map_or([0; 4], |say| say.color);
+            let round = size * 0.14;
+            for y in (t.max(0.0) as usize)..(b.ceil() as usize).min(h) {
+                for x in (l.max(0.0) as usize)..(r.ceil() as usize).min(w) {
+                    // how far outside of a box with round corners
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let dx = (l + round - px).max(px - r + round).max(0.0);
+                    let dy = (t + round - py).max(py - b + round).max(0.0);
+                    over(&mut out[y * w + x], premultiply(color, (round + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0)));
+                }
+            }
         }
         if shadow > 0.0 {
             let soft = blur(&body, w, h, (shadow / 2.0) as usize);
@@ -382,6 +430,50 @@ mod tests {
             );
         }
         assert_eq!(wide(&mut t, "© 2026").1, 0);
+    }
+
+    #[test]
+    fn the_word_that_is_said_stands_out_and_nothing_moves() {
+        use crate::model::{How, Lit, Say};
+        let mut t = Text::default();
+        let text = "one two\nthree four";
+        let red = [250, 10, 10, 255];
+        let mut draw = |how: Option<How>, word: Option<&str>| {
+            let at = word.map(|w| text.find(w).unwrap()..text.find(w).unwrap() + w.len());
+            let say = how.map(|how| Say { how, color: red });
+            t.draw(&TextStyle { text: text.into(), say, lit: at.map(|at| Lit { at, grown: 4 }), ..Default::default() }, 1920, 1080)
+        };
+        let is = |f: &Frame, c: [u8; 4]| -> Vec<(i32, i32)> {
+            let near = |p: &[u8]| p[3] > 200 && p.iter().zip(c).all(|(a, b)| a.abs_diff(b) < 6);
+            let all = f.data.chunks(4).enumerate().filter(|(_, p)| near(p));
+            // from the middle, where it lies on the canvas
+            all.map(|(i, _)| (i as i32 % f.w as i32 - f.w as i32 / 2, i as i32 / f.w as i32 - f.h as i32 / 2)).collect()
+        };
+        let plain = is(&draw(None, None), [255; 4]);
+        for how in [How::Colour, How::Box, How::Pop] {
+            let quiet = draw(Some(how), None);
+            assert_eq!(is(&quiet, [255; 4]), plain, "{how:?}: until somebody speaks it is as before");
+            let mut found = vec![];
+            for word in ["one", "two", "three", "four"] {
+                let f = draw(Some(how), Some(word));
+                assert_eq!((f.w, f.h), (quiet.w, quiet.h), "{how:?} {word}");
+                let (lit, rest) = (is(&f, red), is(&f, [255; 4]));
+                assert!(lit.len() > 400, "{how:?} {word}: {}", lit.len());
+                // all others stay where they are, and in a box its word stays too
+                let gone = plain.iter().filter(|p| !rest.contains(p)).count();
+                let share = gone as f32 / plain.len() as f32;
+                assert!(if how == How::Box { share == 0.0 } else { (0.1..0.45).contains(&share) }, "{how:?} {word}: {share}");
+                let middle = lit.iter().map(|p| p.0 as f32).sum::<f32>() / lit.len() as f32;
+                let row = lit.iter().map(|p| p.1 as f32).sum::<f32>() / lit.len() as f32;
+                found.push((middle, row, lit.len()));
+            }
+            assert!(found[0].0 < found[1].0 && found[2].0 < found[3].0, "left to right: {found:?}");
+            assert!(found[1].1 < 0.0 && found[2].1 > 0.0, "and the second line below the first: {found:?}");
+        }
+        let mut count = |how| is(&draw(Some(how), Some("three")), red).len() as f32;
+        // 1.14 times as wide and as high
+        let more = count(How::Pop) / count(How::Colour);
+        assert!((1.2..1.45).contains(&more), "{more}");
     }
 
     #[test]
