@@ -213,6 +213,34 @@ fn a_soft_mask_on_something_very_wide() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// tracks that cut each other in long lines with transitions, from a file of a stranger
+#[test]
+fn many_mattes_do_not_take_forever() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    let mut p = Project { magnetic: false, ..Default::default() };
+    p.tracks.clear();
+    const N: usize = 40;
+    for t in 0..N {
+        p.add_track(TrackKind::Video);
+        p.track_id(t);
+    }
+    for t in 0..N {
+        for start in [0, 30] {
+            let id = p.id();
+            let mut c = Clip::new(id, Kind::Text(TextStyle::default()), start, 30);
+            c.matte = p.tracks.get(t + 1).map(|t| Matte { track: t.id, luma: false, invert: false });
+            c.trans = Some(Trans::new("to_dissolve", 20));
+            // the second one by the track after the next
+            c.matte = c.matte.filter(|_| start == 0).or(p.tracks.get(t + 2).map(|t| Matte { track: t.id, luma: false, invert: false }));
+            p.tracks[t].clips.push(c);
+        }
+    }
+    let begin = std::time::Instant::now();
+    r.draw(&p, 30, (64, 36), true);
+    println!("{N} tracks: {:?}", begin.elapsed());
+    assert!(begin.elapsed().as_secs() < 10);
+}
+
 /// Draws the files of model/hostile.rs, FROM and SECS say which: cargo test draws_numbers -- --ignored --nocapture
 #[test]
 #[ignore = "takes long"]

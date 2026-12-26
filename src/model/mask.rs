@@ -2,7 +2,7 @@
 //! clip, also on what is cropped away, and go along with it wherever it goes.
 use crate::model::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ impl Project {
     /// not flash up before and after that video. Other clips of its track are pictures like all others.
     pub fn cuts(&self, track: usize, i: usize) -> bool {
         let time = self.tracks[track].seen(i);
-        (0..self.tracks.len()).any(|n| self.cut_by(n, time).any(|by| by == track) && !self.leads(track, n, time, n))
+        (0..self.tracks.len()).any(|n| self.cut_by(n, time).any(|by| by == track) && !self.leads(track, n, time))
     }
     /// the tracks that cut clips of track `n` seen in this time
     fn cut_by(&self, n: usize, (from, to): (i64, i64)) -> impl Iterator<Item = usize> {
@@ -87,9 +87,18 @@ impl Project {
         by.filter_map(|m| self.tracks.iter().position(|t| t.id == m.track)).filter(move |by| *by != n)
     }
     /// Tracks can cut each other in a ring, then the last one of it, counted from below, is not cut: the renderer does the same.
-    /// Does it go from `from` to `to` over tracks below `to`, in at most `steps`?
-    fn leads(&self, from: usize, to: usize, time: (i64, i64), steps: usize) -> bool {
-        from < to && steps > 0 && self.cut_by(from, time).any(|by| by == to || self.leads(by, to, time, steps - 1))
+    /// Does it go from `from` to `to` over tracks below `to`?
+    fn leads(&self, from: usize, to: usize, time: (i64, i64)) -> bool {
+        let (mut seen, mut todo) = (BTreeSet::new(), vec![from]);
+        while let Some(t) = todo.pop() {
+            if t == to {
+                return true;
+            }
+            if t < to && seen.insert(t) {
+                todo.extend(self.cut_by(t, time));
+            }
+        }
+        false
     }
 }
 

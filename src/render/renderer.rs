@@ -225,7 +225,17 @@ impl Mattes {
         out
     }
     fn leads(&self, from: usize, to: usize) -> bool {
-        from == to || self.0.iter().any(|m| m.0 == from && self.leads(m.2, to))
+        // each track once: in a transition two clips can be cut by the same one
+        let (mut seen, mut todo) = (HashSet::new(), vec![from]);
+        while let Some(t) = todo.pop() {
+            if t == to {
+                return true;
+            }
+            if seen.insert(t) {
+                todo.extend(self.0.iter().filter(|m| m.0 == t).map(|m| m.2));
+            }
+        }
+        false
     }
     /// The layers of a track, with one instead of all those of a clip that is cut. Clips in a transition are cut before it.
     fn resolve<'a>(
@@ -233,23 +243,24 @@ impl Mattes {
         own: &[Layer],
         of: &impl Fn(usize) -> &'a [Layer],
         canvas: (f32, f32),
-        (matted, turns): (&mut Vec<Matted>, &mut [Turn]),
+        (matted, turns, deep): (&mut Vec<Matted>, &mut [Turn], usize),
     ) -> Vec<Layer> {
         let mut all = vec![];
         for own in own.chunk_by(|a, b| a.clip == b.clip) {
             if let [Layer { from: From::Turn(n), .. }] = own {
                 for i in 0..2 {
                     let side = std::mem::take(&mut turns[*n].sides[i]);
-                    turns[*n].sides[i] = self.resolve(&side, of, canvas, (&mut *matted, &mut *turns));
+                    turns[*n].sides[i] = self.resolve(&side, of, canvas, (&mut *matted, &mut *turns, deep));
                 }
             }
             // a track that cuts several clips comes by several times, but its own clips are cut once
             let done = matches!(own[0].from, From::Turn(_) | From::Matte(_));
-            let Some(i) = self.0.iter().position(|m| m.1 == own[0].clip).filter(|_| !done) else {
+            // a line of tracks that cut each other, with transitions, takes twice as long for each: a file could stop the program
+            let Some(i) = self.0.iter().position(|m| m.1 == own[0].clip).filter(|_| !done && deep < 6) else {
                 all.extend_from_slice(own);
                 continue;
             };
-            let mut by = self.resolve(of(self.0[i].2), of, canvas, (&mut *matted, &mut *turns));
+            let mut by = self.resolve(of(self.0[i].2), of, canvas, (&mut *matted, &mut *turns, deep + 1));
             // a layer that only changes others has no shape
             by.retain(|l| !matches!(l.from, From::Below(_)));
             let own_blend = own[0].blend;
@@ -727,7 +738,7 @@ impl Renderer {
                     let From::Turn(k) = l.from else { return false };
                     turns[k].sides[..2].iter().any(|s| !s.is_empty())
                 });
-                all.extend(mattes.resolve(&own, &of, canvas_px, (&mut matted, &mut turns)));
+                all.extend(mattes.resolve(&own, &of, canvas_px, (&mut matted, &mut turns, 0)));
             }
             layers = all;
         }
