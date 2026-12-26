@@ -53,7 +53,7 @@ impl Beats {
         self.at = self.at.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
     }
     /// is this one of every `n`, counted from the start of a bar
-    fn nth(&self, i: usize, n: usize) -> bool {
+    pub(super) fn nth(&self, i: usize, n: usize) -> bool {
         let n = n.max(1);
         i % n == self.first as usize % n
     }
@@ -62,23 +62,14 @@ impl Beats {
 impl Project {
     /// Frames on the timeline where the music of a clip beats, and whether a bar starts there.
     pub fn beats<'a>(&'a self, c: &'a Clip) -> impl Iterator<Item = (i64, bool)> + 'a {
-        self.media_of(c).into_iter().flat_map(move |m| self.numbered(c, &m.beats).map(|(i, f)| (f, m.beats.down(i))))
-    }
-
-    /// the same with the number of each beat
-    fn numbered(&self, c: &Clip, b: &Beats) -> impl Iterator<Item = (usize, i64)> + use<> {
-        let (start, len) = (c.start, c.len);
-        // rounding must not put it on the end, that belongs to the next clip
-        c.when(&b.at, self.fps)
-            .into_iter()
-            .map(|(i, k)| (i, k.round() as i64))
-            .filter(move |k| (0..len).contains(&k.1))
-            .map(move |(i, k)| (i, start + k))
+        self.beat_times(c, 1).into_iter().map(|(k, down)| (c.start + k.round() as i64, down))
     }
 
     /// the clips whose beats count: those among `ids`, or else everything that is heard
     fn music(&self, ids: &BTreeSet<Id>) -> Vec<&Clip> {
-        let has = |c: &&Clip| self.media_of(c).is_some_and(|m| !m.beats.at.is_empty()) && !c.freeze;
+        let has = |c: &&Clip| {
+            self.media_of(c).is_some_and(|m| !m.beats.at.is_empty() || m.is_line() && !self.beat_times(c, 1).is_empty()) && !c.freeze
+        };
         let all = || self.tracks.iter().flat_map(|t| &t.clips).filter(has);
         let chosen: Vec<&Clip> = all().filter(|c| ids.contains(&c.id)).collect();
         if chosen.is_empty() { all().filter(|c| self.sounds(c)).collect() } else { chosen }
@@ -86,9 +77,7 @@ impl Project {
 
     /// every `n`th beat on the timeline
     pub fn beat_frames(&self, ids: &BTreeSet<Id>, n: usize) -> BTreeSet<i64> {
-        let of = |c| {
-            self.media_of(c).into_iter().flat_map(move |m| self.numbered(c, &m.beats).filter(move |b| m.beats.nth(b.0, n)).map(|b| b.1))
-        };
+        let of = |c: &Clip| self.beat_times(c, n).into_iter().map(|b| c.start + b.0.round() as i64).collect::<Vec<_>>();
         self.music(ids).into_iter().flat_map(of).collect()
     }
 

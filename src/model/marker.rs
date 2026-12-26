@@ -63,14 +63,17 @@ impl Project {
     /// with a name count, or all of them when none has one.
     pub fn chapters(&self, from: i64, to: i64) -> Vec<(i64, String)> {
         let off = |m: Mark| matches!(m, Mark::Clip(id, _) if self.clip(id).is_some_and(|c| c.off));
-        let mut marks: Vec<_> = self.marks().into_iter().filter(|m| (from..to).contains(&m.0) && !off(m.1)).collect();
-        let named = |m: &(i64, Mark, &Marker)| !m.2.name.trim().is_empty();
+        let mut marks: Vec<_> = self.marks().into_iter().filter(|m| !off(m.1)).map(|m| (m.0, m.2.name.clone())).collect();
+        marks.extend(self.marks_inside());
+        marks.retain(|m| (from..to).contains(&m.0));
+        marks.sort_by_key(|m| m.0);
+        let named = |m: &(i64, String)| !m.1.trim().is_empty();
         if marks.iter().any(named) {
             marks.retain(named);
         }
         let mut all: Vec<(i64, String)> = vec![];
-        for (n, (t, _, m)) in marks.iter().enumerate() {
-            let name = m.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (n, (t, name)) in marks.iter().enumerate() {
+            let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
             let name = if name.is_empty() { format!("Chapter {}", n + 1) } else { name };
             if all.last().is_none_or(|l| l.0 < t - from) {
                 all.push((t - from, name));

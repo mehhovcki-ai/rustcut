@@ -186,10 +186,10 @@ impl Project {
                     Hear::Track(id) => track.id == id && id != 0,
                     Hear::Clip(id) => c.family() == id || c.id == id,
                 };
-                if !fits || c.freeze || self.media_of(c).is_none_or(|m| m.beats.at.is_empty()) {
+                if !fits || c.freeze {
                     continue;
                 }
-                for b in self.beat_frames(&[c.id].into(), every as usize) {
+                for b in self.beat_times(c, every as usize).into_iter().map(|b| c.start + b.0.round() as i64) {
                     // a push starts on the frame where a cut on this beat would be
                     if b as f64 <= t + 1e-6 {
                         last = last.max(Some(b));

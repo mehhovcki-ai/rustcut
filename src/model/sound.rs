@@ -289,6 +289,12 @@ impl Project {
 }
 
 impl Track {
+    /// does it do anything to the sound of its clips
+    pub(super) fn treats(&self) -> bool {
+        let own =
+            |t: &Track| (t.volume, t.pan, t.effects.clone(), t.out, t.sends.clone(), t.place, t.auto.clone(), t.mute, t.duck.by.clone());
+        own(self) != own(&Track::new(self.kind, String::new()))
+    }
     /// where its sound goes: its bus or 0 for the main mix, and its sends
     pub fn goes(&self) -> impl Iterator<Item = Id> {
         [self.out].into_iter().chain(self.sends.iter().map(|s| s.to))

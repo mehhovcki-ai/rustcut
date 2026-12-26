@@ -20,6 +20,7 @@ mod gaps;
 mod gesture;
 #[cfg(test)]
 pub mod hostile;
+mod inner;
 mod keyframe;
 mod live;
 mod looks;
