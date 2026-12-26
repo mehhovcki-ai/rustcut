@@ -117,7 +117,7 @@ impl Value {
     pub const fn number(key: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> Value {
         Value::new(key, name, ValueKind::Number, min, max, default)
     }
-    const fn percent(self, max: f32) -> Value {
+    pub(super) const fn percent(self, max: f32) -> Value {
         Value { unit: "%", show: 100.0, max, ..self }
     }
     /// 0 to 100 %
@@ -203,7 +203,7 @@ impl std::fmt::Debug for Value {
 
 impl EffectKind {
     pub fn find(key: &str) -> Option<&'static EffectKind> {
-        EffectKind::all().chain(&MATERIALS).chain(&SHAPES).find(|k| k.key == key)
+        EffectKind::all().chain(&MATERIALS).chain(&SHAPES).chain(&STAGES).find(|k| k.key == key)
     }
     /// every word has to be somewhere in the name, the group or what else people call it
     pub fn found(&self, words: &str) -> bool {
@@ -265,7 +265,8 @@ impl VisualEffect {
     pub fn slots(&self) -> Vec<Slot> {
         let shown = |v: &Value| if v.kind == ValueKind::Colour { 1 } else { v.parts() };
         // a material has nothing to be mixed with, its clip has an opacity
-        let values = self.kind().into_iter().flat_map(|k| k.values()).filter(|v| !matches!(self.id, MATERIAL | SHAPE) || v.key != MIX.key);
+        let values =
+            self.kind().into_iter().flat_map(|k| k.values()).filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE) || v.key != MIX.key);
         values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
     }
     /// what it is at a moment, `get` knows the values

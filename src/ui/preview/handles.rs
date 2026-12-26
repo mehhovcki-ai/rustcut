@@ -1,5 +1,6 @@
+use super::space::{Deep, Hold};
 use crate::model::*;
-use crate::render::{Leads, Renderer, Uniform, carry, outline, place, placed};
+use crate::render::{Leads, Renderer, Uniform, carry, carry_in_space, eye, outline, own, place, placed};
 use crate::ui::inspector::effects::point;
 use crate::ui::{Editor, layouts, theme};
 use eframe::egui::epaint::Vertex;
@@ -43,9 +44,15 @@ struct Seen {
     leads: Leads,
     /// a controller, which only the handles show
     hidden: bool,
+    /// for what stands in space
+    deep: Option<Deep>,
 }
 
 impl Seen {
+    /// a camera and a light have no edges
+    fn unboxed(&self, p: &Project) -> bool {
+        p.clip(self.id).is_some_and(|c| c.camera().is_some() || c.light().is_some())
+    }
     fn has(&self, p: Vec2, v: View) -> bool {
         // a thin line can be held a little beside it
         let quad = if self.line { self.wide(5.0 / v.k) } else { self.quad };
@@ -76,16 +83,20 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
         if p.media_of(c).is_none_or(|m| m.video) && (!v.pick || c.get(Param::Opacity, (head - c.start) as f64) > 0.01) {
             let natural = r.natural(p, c);
             let leads = r.leads(p, c);
+            // to know where it stands one has to know its own size too
+            let deep = c.space.and_then(|_| Deep::new(p, c, head, natural, &r.leads_with(p, c, Some(c.family()))));
             let quad = outline(p, c, head, natural, &leads).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
             out.push(Seen {
                 id: c.id,
                 natural: natural.into(),
                 lock: t.lock,
-                adjust: c.kind == Kind::Adjust,
+                // and a camera is not in the picture it makes
+                adjust: c.kind == Kind::Adjust || c.camera().is_some(),
                 line: c.shape().and_then(|s| s.outline()).is_some_and(|m| m.aims((head - c.start) as f64)),
                 quad,
                 leads,
-                hidden: c.kind == Kind::Controller,
+                hidden: c.kind == Kind::Controller || c.light().is_some(),
+                deep,
             });
         }
     }
@@ -103,6 +114,8 @@ pub(super) enum Grab {
     Key(i64),
     /// a point of an effect, its x
     Point(Slot),
+    /// an arrow or a ring of something in space
+    Deep(Hold),
 }
 
 pub struct Drag {
@@ -187,7 +200,7 @@ pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2,
         }
         Grab::Rotate => vec![(Param::Rotation, g(Param::Rotation) + turn)],
         // not about the place of the clip, see `pull`
-        Grab::Point(_) => vec![],
+        Grab::Point(_) | Grab::Deep(_) => vec![],
         Grab::Scale => {
             // distance from the anchor, along the line to the corner
             let d = from - anchor;
@@ -213,8 +226,15 @@ fn anchor(c: &Clip, t: f64, natural: Vec2, canvas: Vec2) -> Vec2 {
     canvas * (vec2(0.5, 0.5) + vec2(g(Param::X), g(Param::Y))) + natural * vec2(g(Param::AnchorX), g(Param::AnchorY)) / 2.0
 }
 
-/// the same as one sees it, when it follows another clip
+/// the same as one sees it, when it follows another clip or stands in space
 fn goes(p: &Project, c: &Clip, t: f64, natural: Vec2, canvas: Vec2, leads: &Leads) -> Vec2 {
+    if c.space.is_some() {
+        let frame = c.start as f64 + t;
+        let at = own(c, t, natural.into(), canvas.into());
+        let at = carry_in_space(p, c, natural.into(), frame, leads).map_or(at, |m| m.of(at)).axis(3);
+        let ([x, y], _) = eye(p, frame, canvas.into(), leads).see(at);
+        return vec2(x as f32, y as f32);
+    }
     let at = anchor(c, t, natural, canvas);
     carry(p, c, natural.into(), c.start as f64 + t, leads).map_or(at, |m| m.apply(at.into()).into())
 }
@@ -265,7 +285,11 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             return Some((Grab::Point(slot), s.id));
         }
         let alt = alt || ed.cropping && v.pick;
-        let own = Some(Handles::new(s, v, r.rect)).filter(|_| !s.line || alt || !v.pick);
+        if let Some(h) = s.deep.as_ref().filter(|_| v.pick && !alt && !ed.capture).and_then(|d| d.at(at, v)) {
+            return Some((Grab::Deep(h), s.id));
+        }
+        let own =
+            Some(Handles::new(s, v, r.rect)).filter(|_| (!s.line || alt || !v.pick) && p.clip(s.id).is_some_and(|c| c.light().is_none()));
         let h = own.and_then(|h| h.at(at, alt, s.has(v.find(at), v))).or_else(|| {
             let c = p.clip(s.id).filter(|_| !alt)?;
             let canvas = vec2(p.w as f32, p.h as f32);
@@ -361,7 +385,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     {
         let middle = (s.quad[0] + s.quad[2]) / 2.0;
         ui.ctx().set_cursor_icon(match grab {
-            Grab::Move | Grab::Key(_) | Grab::Point(_) => CursorIcon::Move,
+            Grab::Move | Grab::Key(_) | Grab::Point(_) | Grab::Deep(_) => CursorIcon::Move,
             Grab::Rotate if drag.is_some() => CursorIcon::Grabbing,
             Grab::Rotate => CursorIcon::Grab,
             Grab::Scale => arrow(ui.input(|i| i.pointer.latest_pos()).map_or(Vec2::X, |p| v.find(p) - middle)),
@@ -454,13 +478,36 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     // From here on in the space of its own numbers, where nobody carries it.
     // ponytail: the others that are moved along use the same one, and a leader that moves during a recording is not seen
     let m = carry(&base, c, natural.into(), c.start as f64 + t, &leads);
+    let m = m.filter(|_| c.space.is_none());
     let own = |p: Vec2| m.map_or(p, |m| m.back(p.into()).into());
+    let on_canvas = to;
     let (from, to) = (own(d.from), own(to));
     if let Some(seen) = d.seen.as_mut().filter(|s| s.is_empty()) {
         // it begins where the clip was, the mouse is some way ahead by now
         seen.push((d.head, dragged(c, t, d.grab, natural, canvas, from, from, 0.0)));
     }
     let mut new = dragged(c, t, d.grab, natural, canvas, from, to, turn);
+    if let Some(deep) = seen.iter().find(|s| s.id == d.id).and_then(|s| s.deep.as_ref()) {
+        // what is pulled on the canvas is somewhere else in space
+        new = match d.grab {
+            Grab::Move | Grab::Key(_) => deep.moved(c, t, canvas, d.from, on_canvas),
+            Grab::Deep(h) => deep.pulled(c, t, canvas, h, d.from, on_canvas),
+            Grab::Scale => {
+                let mid = goes(&base, c, t, natural, canvas, &leads);
+                let way = d.from - mid;
+                let max = Param::Scale.info().max;
+                vec![(Param::Scale, (c.get(Param::Scale, t) * (on_canvas - mid).dot(way) / way.length_sq().max(1.0)).clamp(0.01, max))]
+            }
+            Grab::Crop(side) => {
+                let u = placed(&base, c, d.head, natural.into(), &leads);
+                let uv = |p: Vec2| u.find(p.x, p.y).map(|q| q[side % 2]);
+                let by = uv(on_canvas).zip(uv(d.from)).map_or(0.0, |(a, b)| a - b) * if side < 2 { 1.0 } else { -1.0 };
+                let room = 0.99 - c.get(SIDES[(side + 2) % 4], t);
+                vec![(SIDES[side], (c.get(SIDES[side], t) + by).clamp(0.0, room.max(0.0)))]
+            }
+            _ => new,
+        };
+    }
     if let (Grab::Crop(side), Some(shape)) = (d.grab, ed.crop_shape) {
         let crop = SIDES.map(|p| new.iter().find(|n| n.0 == p).map_or(c.get(p, t), |n| n.1));
         new = SIDES.into_iter().zip(shaped(crop, side, shape * natural.y / natural.x)).collect();
@@ -552,6 +599,13 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let seen = seen(&mut ed.renderer, &p, v);
     let sel = ed.selected();
     for s in seen.iter().filter(|s| s.hidden && v.pick && ed.rate == 0.0) {
+        if let Some((c, deep)) = p.clip(s.id).filter(|c| c.light().is_some()).zip(s.deep.as_ref()) {
+            // its handles are drawn below, when it is the one
+            if !sel.contains(&s.id) {
+                deep.paint(c, None, v, None, painter);
+            }
+            continue;
+        }
         // nothing else shows where a controller is
         let q = s.quad.map(|q| v.show(q));
         let mid = q[0].lerp(q[2], 0.5);
@@ -563,7 +617,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         }
     }
     let line = Stroke::new(1.5, theme::accent());
-    for s in seen.iter().filter(|s| sel.contains(&s.id) && !(s.line && v.pick && sel.len() == 1)) {
+    for s in seen.iter().filter(|s| sel.contains(&s.id) && !(s.line && v.pick && sel.len() == 1) && !s.unboxed(&p)) {
         for line in [theme::edge(line.width), line] {
             painter.add(Shape::closed_line(s.quad.map(|q| v.show(q)).to_vec(), line));
         }
@@ -595,6 +649,16 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         }
     }
     let Some(s) = sole(ed, &seen).filter(|_| ed.rate == 0.0) else { return };
+    if let (Some(c), Some(deep), true) = (p.clip(s.id).filter(|c| c.camera().is_none()), &s.deep, v.pick && !ed.cropping) {
+        let held = drag.as_ref().and_then(|d| if let Grab::Deep(h) = d.grab { Some(h) } else { None });
+        let over = ui.input(|i| i.pointer.hover_pos()).and_then(|at| deep.at(at, v));
+        if drag.is_none() || held.is_some() {
+            deep.paint(c, held, v, over, painter);
+        }
+    }
+    if s.unboxed(&p) {
+        return;
+    }
     let h = Handles::new(s, v, area);
     let edge = Stroke::new(1.0, theme::BACK);
     if let Some(c) = p.clip(s.id)

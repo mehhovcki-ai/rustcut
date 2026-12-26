@@ -133,7 +133,7 @@ impl Project {
         if self.open == 0 {
             let (id, line) = (self.id(), Timeline::stand_in());
             // a rustcut that knows nothing of timelines must not open and save this
-            (self.open, self.version) = (id, VERSION);
+            (self.open, self.version) = (id, self.version.max(LINES));
             self.media.push(Media::of_line(id, "Main".into(), line));
             self.count_open();
         }

@@ -79,8 +79,8 @@ impl Clip {
         let (Some(first), Some(last)) = (seen.first(), seen.last()) else { return };
         // a pixel or two on a full screen, half a degree, a hundredth of the size
         let within = params.map(|p| match p {
-            Param::X | Param::Y => 0.0015,
-            Param::Rotation => 0.5,
+            Param::X | Param::Y | Param::Z => 0.0015,
+            Param::Rotation | Param::TurnX | Param::TurnY => 0.5,
             p => (p.info().max - p.info().min).min(1.0) * 0.005,
         });
         for (p, new) in params.into_iter().zip(trace(seen, within, fps.f64() as f32 * 0.05)) {

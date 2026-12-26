@@ -1,6 +1,7 @@
 use crate::media::Spec;
 use crate::model::*;
-use crate::render::{Leads, carry};
+use crate::render::space::{self, Aff, Eye};
+use crate::render::{Leads, carry, carry_in_space, eye};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -129,7 +130,12 @@ pub fn placed(p: &Project, c: &Clip, frame: i64, natural: (f32, f32), leads: &Le
     let t = (frame - c.start) as f64;
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let now = &*leads.live(p, c, t);
-    let mut u = place(now, t, &now.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
+    let canvas = (p.w as f32, p.h as f32);
+    if c.space.is_some() {
+        let to = (eye(p, frame as f64, canvas, leads), carry_in_space(p, c, natural, frame as f64, leads));
+        return place_in(now, t, &now.poses(t, tail, p.fps), natural, canvas, Some(&to)).0;
+    }
+    let mut u = place(now, t, &now.poses(t, tail, p.fps), natural, canvas);
     if let Some(m) = carry(p, c, natural, frame as f64, leads) {
         m.put(&mut u, 1.0);
     }
@@ -142,8 +148,23 @@ pub fn fit(w: f32, h: f32, canvas: (f32, f32)) -> (f32, f32) {
     (w * s, h * s)
 }
 
-/// Where a clip ends up on the canvas: its own numbers first, the ready-made animations on top.
+/// Where a clip ends up on the canvas: its own numbers first, the ready-made animations on top. One that stands in space is laid
+/// flat on the canvas, `place_in` knows the way it is seen.
 pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32, f32)) -> Uniform {
+    place_in(c, t, poses, natural, canvas, None).0
+}
+
+/// The same for a clip in space as a camera sees it, and where it stands: from uv to the world, with a pixel of depth as the
+/// third. `to` has the camera and what following does to the clip.
+pub(super) fn place_in(
+    c: &Clip,
+    t: f64,
+    poses: &[Pose],
+    natural: (f32, f32),
+    canvas: (f32, f32),
+    to: Option<&(Eye, Option<Aff>)>,
+) -> (Uniform, Option<Aff>) {
+    let at = t;
     let g = |p| c.get(p, t);
     let scale = g(Param::Scale).max(0.0001);
     let (w, h) = (natural.0 * scale, natural.1 * scale);
@@ -167,14 +188,37 @@ pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32
         ..Uniform::PLAIN
     };
     u.put(mul(own, local));
+    let deep = to.map(|to| {
+        let flat = Aff([[w as f64, 0.0, 0.0, (-u0 * w) as f64], [0.0, h as f64, 0.0, (-v0 * h) as f64], [0.0, 0.0, scale as f64, 0.0]]);
+        let own = space::own(c, at, natural, canvas);
+        let before = move |by: [f64; 2]| {
+            let own = Aff::moved([by[0], by[1], 0.0]).of(own);
+            to.1.map_or(own, |m| m.of(own))
+        };
+        (to.0, before, flat)
+    });
+    // how much larger it looks than its own numbers say
+    let mut seen = 1.0;
+    let mut world = deep.as_ref().map(|(_, before, flat)| before([0.0; 2]).of(*flat));
+    if let (Some((eye, ..)), Some(world)) = (&deep, &world)
+        && let Some((m, k)) = eye.place(world)
+    {
+        u.put(m);
+        seen = k as f32;
+    }
 
     let (cw, ch) = (crop[2] - crop[0], crop[3] - crop[1]);
     let rest = u.corners();
     let mut all = ONE;
+    let mut round = Aff::ONE;
     let mut by = [0.0; 2];
     for p in poses.iter().filter(|p| **p != Pose::REST) {
         let at = p.pivot.map_or([0.0; 2], |[x, y]| [(crop[0] + x * cw - u0) * w, (crop[1] + y * ch - v0) * h]);
-        all = mul(bend(p, at, w.max(h)), all);
+        if deep.is_some() {
+            round = space::posed(p, at.map(f64::from)).of(round);
+        } else {
+            all = mul(bend(p, at, w.max(h)), all);
+        }
         // how far it is from its place to just outside the canvas
         let axis = (p.side.vec()[1] != 0.0) as usize;
         let ends = rest.map(|c| c[axis]);
@@ -187,11 +231,11 @@ pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32
         u.more[0] *= p.alpha.clamp(0.0, 1.0);
         let m = [p.mask[0] * cw + crop[0], p.mask[1] * ch + crop[1], p.mask[2] * cw + crop[0], p.mask[3] * ch + crop[1]];
         u.mask = [u.mask[0].max(m[0]), u.mask[1].max(m[1]), u.mask[2].min(m[2]), u.mask[3].min(m[3])];
-        let reach = (cw * w).hypot(ch * h) / 2.0;
+        let reach = (cw * w).hypot(ch * h) / 2.0 * seen;
         u.iris = [crop[0] + cw / 2.0, crop[1] + ch / 2.0, u.iris[2].min(p.iris * reach), u.iris[3].max(p.soft * reach)];
         if p.iris >= 9.0 && p.soft > 0.0 {
             // a straight edge is soft along its own side, not along the diagonal
-            u.iris[3] = p.soft * if p.mask[0] > -9.0 || p.mask[2] < 9.0 { cw * w } else { ch * h };
+            u.iris[3] = p.soft * seen * if p.mask[0] > -9.0 || p.mask[2] < 9.0 { cw * w } else { ch * h };
         }
         u.fx = [u.fx[0].max(p.block * canvas.1), u.fx[1] + p.slice * canvas.1, u.fx[2] + p.seed, 0.0];
         let more = [p.blur[0], p.blur[1], p.split[0], p.split[1]];
@@ -200,17 +244,34 @@ pub fn place(c: &Clip, t: f64, poses: &[Pose], natural: (f32, f32), canvas: (f32
     if all != ONE {
         u.put(mul(own, mul(all, local)));
     }
-    if by != [0.0; 2] {
+    if let Some((eye, before, flat)) = &deep {
+        // as far in space as it looks on the canvas
+        let now = before(by.map(|x| (x / seen) as f64)).of(round).of(*flat);
+        match eye.place(&now) {
+            Some((m, _)) => u.put(m),
+            // the camera has passed it
+            None => u.more[0] = 0.0,
+        }
+        u.more[0] *= eye.in_front(&now);
+        world = Some(now);
+    } else if by != [0.0; 2] {
         u.shift(1.0, by);
     }
-    u
+    (u, world)
 }
 
 impl Uniform {
     /// Samples per axis so that nothing of the picture is skipped when it is drawn smaller.
     /// A rounding error must not turn 1 into 2, that would soften the picture.
     pub fn shrink(&self) -> f32 {
-        let across = (self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3]));
+        let mut across = (self.ax[0].hypot(self.ax[1]), self.ax[2].hypot(self.ax[3]));
+        if self.texel[3] > 0.0 {
+            // in space the far end of it is what counts
+            let [l, t, r, b] = self.crop;
+            let far = |u: f32, v: f32| self.depth[0] * u + self.depth[1] * v + self.depth[2];
+            let most = far(l, t).max(far(r, t)).max(far(l, b)).max(far(r, b)).max(1.0);
+            across = (across.0 / most, across.1 / most);
+        }
         ((self.texel[0] / across.0).max(self.texel[1] / across.1) - 0.001).ceil().clamp(1.0, 8.0)
     }
 
@@ -240,7 +301,7 @@ impl Uniform {
     }
 
     /// `m` goes from uv to canvas pixels
-    fn put(&mut self, m: Mat) {
+    pub(super) fn put(&mut self, m: Mat) {
         self.ax = [m[0][0], m[1][0], m[0][1], m[1][1]];
         (self.origin[0], self.origin[1]) = (m[0][2], m[1][2]);
         (self.depth[0], self.depth[1], self.depth[2]) = (m[2][0], m[2][1], m[2][2]);
@@ -299,7 +360,7 @@ impl Sheet {
     pub fn place(&self, u: &Uniform) -> Uniform {
         let mut placed = u.part(self.part);
         placed.more = [u.more[0], self.kind, 0.0, 0.0];
-        placed.texel = [self.size.0 as f32, self.size.1 as f32, 1.0, 0.0];
+        placed.texel = [self.size.0 as f32, self.size.1 as f32, 1.0, u.texel[3]];
         placed.texel[2] = placed.shrink();
         placed
     }
@@ -385,8 +446,8 @@ pub(super) fn detail(p: &Project, c: &Clip) -> f32 {
         top *= p.family(f.to).map(most).fold(0.0, f32::max) / f.rest[2].max(0.01);
         follow = p.family(f.to).find_map(|l| l.follow);
     }
-    let top = top.min(16.0);
-    2f32.powf(top.max(0.05).log2().ceil())
+    let top = top * space::closest(p, c);
+    2f32.powf(top.clamp(0.05, 16.0).log2().ceil())
 }
 
 /// What a clip shows at a moment: which decoder, and which of its pictures.

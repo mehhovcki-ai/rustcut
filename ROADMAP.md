@@ -195,7 +195,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Morph cut that hides a jump in an interview
 
 **3D**
-- [ ] Layers in 3D space, with camera, lights, shadows and depth of field
+- [ ] Layers in 3D space, with camera, lights, shadows and depth of field. *So far: all of it is built and was tried in the window with a software renderer: ready scenes, camera moves, handles, focus on a layer, three kinds of light, a floor. Nobody has used it on a real graphics card or on Windows.*
 - [ ] 3D text and imported 3D models
 - [ ] 360° video: view, reframe and export
 

@@ -31,7 +31,7 @@ pub fn picture(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         theme::body(match c.kind {
             Kind::Text(_) => theme::TEXT_CLIP,
             Kind::Visual(_) => theme::AUDIO_CLIP,
-            Kind::Controller => theme::CONTROLLER,
+            Kind::Controller | Kind::Camera(_) | Kind::Light(_) => theme::CONTROLLER,
             Kind::Material(_) | Kind::Shape(_) => theme::MATERIAL_CLIP,
             Kind::Adjust => theme::ADJUST_CLIP,
             Kind::Media(_) => theme::VIDEO_CLIP,

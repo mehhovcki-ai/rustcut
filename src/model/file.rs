@@ -35,7 +35,8 @@ const NEWER: &str = "this project was made with a newer rustcut";
 
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        let version = if self.spacious() { VERSION } else { self.version };
+        let text = serde_json::to_string(&Project { version, ..self.clone() }).map_err(|e| e.to_string())?;
         replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {}", path.display(), plain(&e)))
     }
 
@@ -101,7 +102,12 @@ impl Project {
             t.under &= t.kind == TrackKind::Video;
             top = top.max(t.id);
             for c in &mut t.clips {
-                top = top.max(c.id).max(c.kin).max(c.follow.map_or(0, |f| f.to)).max(c.group.unwrap_or(0));
+                top = top
+                    .max(c.id)
+                    .max(c.kin)
+                    .max(c.space.map_or(0, |s| s.focus))
+                    .max(c.follow.map_or(0, |f| f.to))
+                    .max(c.group.unwrap_or(0));
                 if c.remapped() {
                     c.settle_source(); // earlier builds wrote these after a slip
                 }
@@ -126,6 +132,7 @@ impl Project {
                 if let Kind::Shape(s) = &mut c.kind {
                     s.tidy();
                 }
+                c.tidy_space();
                 c.tidy_motions();
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);

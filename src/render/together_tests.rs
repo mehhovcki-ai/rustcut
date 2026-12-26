@@ -79,7 +79,7 @@ pub fn film(d: &Path) -> Project {
     cut.matte = Some(Matte { track, luma: false, invert: false });
     let g = cut.add_effect(EffectKind::find("glow").unwrap());
     set(cut, g, "mix", 0.7);
-    cut.follow = Some(Follow { to: ctl, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] });
+    cut.follow = Some(Follow { to: ctl, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
     let drive = |by| Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: false };
     cut.set_drive(Param::Rotation.into(), Some(drive(Source::Formula("value + wiggle(2, 10)".into()))));
     let loud = Source::Sound { hear: Hear::Clip(song), tones: Tones::Low, smooth: 0.15 };
@@ -174,7 +174,7 @@ fn turning_around_a_place_that_is_driven() {
     p.tracks[2].clips.push(l);
     let mut c = Clip { id: own, len: 100, ..MATERIAL_PRESETS[0].clip(p.fps, 100) };
     c.anim(Param::Scale).v = 0.2;
-    c.follow = Some(Follow { to: lead, place: false, size: false, turn: true, rest: [0.5, 0.5, 1.0, 0.0] });
+    c.follow = Some(Follow { to: lead, place: false, size: false, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
     let by = Source::Formula("25".into());
     c.set_drive(Param::X.into(), Some(Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: true }));
     p.tracks[0].clips.push(c);

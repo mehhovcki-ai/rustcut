@@ -2,7 +2,7 @@
 use super::Sel;
 use super::row::{GAP, cell, changed, group, inside, keys, line, now, num, number, reset, set, take};
 use crate::model::*;
-use crate::render::{Uniform, carry, place};
+use crate::render::{place, placed};
 use crate::ui::library::text_texture;
 use crate::ui::preview::handles::{self, Drag, View};
 use crate::ui::widgets::{choice, icon_at, icons, toggle, under};
@@ -218,11 +218,9 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
     let p = ed.p.clone();
     let t = (v.head - c.start) as f64;
     let natural = ed.renderer.natural(&p, c);
-    let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let leads = ed.renderer.leads(&p, c);
+    let u = placed(&p, c, v.head, natural, &leads);
     let c = &*leads.live(&p, c, t);
-    let mut u: Uniform = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
-    carry(&p, c, natural, v.head as f64, &leads).into_iter().for_each(|m| m.put(&mut u, 1.0));
     // the selected one can be seen also where it is transparent, or there would be nothing to hold
     let least = if ed.sel.contains(&c.id) { 0.4 } else { 0.0 };
     let tint = Color32::WHITE.gamma_multiply(u.more[0].max(least));
@@ -233,7 +231,7 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
             handles::quad(&u, u.crop, tex.id(), whole, (c.flip_h, c.flip_v), v, paint, tint);
         }
         Kind::Media(_) => handles::picture_part(ed, &p, c, t, &u, u.crop, v, paint, tint),
-        Kind::Controller => {}
+        Kind::Controller | Kind::Camera(_) | Kind::Light(_) => {}
         Kind::Material(_) | Kind::Shape(_) => {
             if let Some(s) = ed.strip(c) {
                 handles::quad(&u, u.crop, s.tex.id(), s.uv(0.0), (c.flip_h, c.flip_v), v, paint, tint);

@@ -14,6 +14,10 @@ pub struct Follow {
     pub turn: bool,
     /// where the one in front was then: its anchor as parts of the canvas, its scale, its degrees
     pub rest: [f32; 4],
+    /// The same for two that stand in space: from around its anchor, as large as at 100 %, to a place in canvas heights.
+    /// Three rows of four.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deep: Option<[f32; 12]>,
 }
 
 /// longer lines of clips behind each other than anybody makes
@@ -87,6 +91,9 @@ impl Project {
             if let Some(f) = &mut c.follow {
                 f.to = families.get(&f.to).copied().unwrap_or(f.to);
             }
+            if let Some(s) = &mut c.space {
+                s.focus = families.get(&s.focus).copied().unwrap_or(s.focus);
+            }
             self.rewire_drives(new, &families);
         }
     }
@@ -96,6 +103,7 @@ impl Project {
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| ids.contains(&c.id)) {
             c.follow = c.follow.filter(|f| inside.contains(&f.to));
             c.matte = None;
+            c.space.iter_mut().filter(|s| !inside.contains(&s.focus)).for_each(|s| s.focus = 0);
             c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !inside.contains(&of)));
             for d in &mut c.drives {
                 if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by
@@ -111,7 +119,7 @@ impl Project {
         let ids: Vec<Id> = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.follow.is_some()).map(|c| c.id).collect();
         for id in ids {
             let f = self.clip(id).and_then(|c| c.follow).unwrap();
-            let sane = f.rest.iter().all(|v| v.is_finite() && v.abs() < 1e6) && f.rest[2] > 0.0;
+            let sane = f.rest.iter().chain(f.deep.iter().flatten()).all(|v| v.is_finite() && v.abs() < 1e6) && f.rest[2] > 0.0;
             if !sane || !self.can_follow(id, f.to) {
                 self.clip_mut(id).unwrap().follow = None;
             }

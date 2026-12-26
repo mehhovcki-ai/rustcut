@@ -51,6 +51,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | open a panel from a command | `ed.show_panel = Some(Panel::...)` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
+| where a clip in space is on the canvas | `placed` as for any clip, the camera is in it. The camera itself: `eye(p, frame, canvas, leads)`, a point: `eye.see(p)`, back from a pixel to a plane: `eye.meet` |
+| where it stands in the world | `stands_in_space(p, clip, frame, leads)`, with leads from `leads_with(p, clip, Some(clip.family()))` |
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
 | colours, sizes, icons | `ui/theme.rs`, never write a colour in a panel |
@@ -153,6 +155,10 @@ One entry in `SHAPE_PRESETS` (model/shape.rs): a form, its size, what differs fr
 - A new form is a variant of `Form` with its nodes (model/mask.rs). Values only it has go into `VALUES` and `known`, then sliders, keys and saving come by themselves. Masks can use it too, once it is in `Form::ALL`.
 - The look (`SHAPES`) and the outline are found under the id `SHAPE`: `Slot::Effect(SHAPE, ..)`, `Slot::Mask((SHAPE, 1), ..)`. After changing the points call `clip.settle_outline`, it keeps everything else where it is.
 - Emoji: `tools/emoji.sh` gets a new font and makes the list. A layout is one entry in `LAYOUTS` (ui/layouts.rs).
+
+## A new camera move, light or scene in space
+
+One entry in `SPACE_PRESETS` (model/space.rs). A camera move is a list of values with where they begin and end. `cargo test space_cards -- --ignored` draws every card large into `shots/`, at three moments, `ONLY=floor` some of them. A new value of a camera or a light goes into `STAGES`, sliders, keys and saving come by themselves, render/space.rs (`eye`) or renderer/deep.rs (`lamps`) reads it.
 
 ## A new sound effect
 
