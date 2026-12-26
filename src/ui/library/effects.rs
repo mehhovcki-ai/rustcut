@@ -5,7 +5,7 @@ use crate::ui::inspector::effects::{TAB, targets};
 use crate::ui::library::{ready, visuals};
 use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid};
 use crate::ui::{Editor, theme};
-use eframe::egui::{self, Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};
+use eframe::egui::{Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -95,7 +95,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         ed.reel.moving = None;
     }
     if let Some(kind) = add {
-        put(ed, ui, kind);
+        put(ed, kind);
     } else if let Some(kind) = over.filter(|_| !ui.input(|i| i.pointer.any_down())) {
         // the player shows it on the clip itself
         let ids = targets(ed);
@@ -106,7 +106,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
 }
 
 /// For the cards of the colour effects, which leave the picture alone until something is set.
-fn example(kind: &EffectKind) -> Option<Vec<VisualEffect>> {
+pub fn example(kind: &EffectKind) -> Option<Vec<VisualEffect>> {
     const BEND: &[f32] = &[0.0, 0.0, 0.3, 0.16, 0.7, 0.86, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0];
     static ALL: [(&str, &[(&str, &[f32])]); 5] = [
         ("colour", &[("contrast", &[0.4]), ("saturation", &[0.5])]),
@@ -128,7 +128,7 @@ fn example(kind: &EffectKind) -> Option<Vec<VisualEffect>> {
     Some(vec![VisualEffect { values, ..VisualEffect::new(1, kind) }])
 }
 
-fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {
+pub fn put(ed: &mut Editor, kind: &'static EffectKind) {
     let ids = targets(ed);
     if ids.is_empty() {
         ed.say("An effect goes on a clip. Select one, or move the playhead over it.");
@@ -141,7 +141,7 @@ fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {
     }
     ed.go_see(&ids);
     ed.sel = ids;
-    ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
+    ed.open_tab = Some(TAB);
 }
 
 fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {

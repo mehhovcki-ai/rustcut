@@ -16,6 +16,7 @@ pub enum Action {
     ImportCaptions,
     Export,
     Settings,
+    Search,
     Undo,
     Redo,
     Cut,
@@ -55,6 +56,7 @@ pub enum Action {
     NewTimeline,
     Rename,
     OnOff,
+    Crop,
     SwapPlaces,
     AddText,
     AddAdjustment,
@@ -139,6 +141,7 @@ impl Action {
             ImportCaptions,
             Export,
             Settings,
+            Search,
             Undo,
             Redo,
             Cut,
@@ -178,6 +181,7 @@ impl Action {
             NewTimeline,
             Rename,
             OnOff,
+            Crop,
             SwapPlaces,
             AddText,
             AddAdjustment,
@@ -262,6 +266,7 @@ impl Action {
             Action::ImportCaptions => ("Import captions", ""),
             Action::Export => ("Export", "Ctrl+E"),
             Action::Settings => ("Settings", "Ctrl+Comma"),
+            Action::Search => ("Search everything", "Ctrl+P"),
             Action::Undo => ("Undo", "Ctrl+Z"),
             Action::Redo => ("Redo", "Ctrl+Shift+Z"),
             Action::Cut => ("Cut", "Ctrl+X"),
@@ -301,6 +306,7 @@ impl Action {
             Action::NewTimeline => ("New timeline", ""),
             Action::Rename => ("Rename the clip", "F2"),
             Action::OnOff => ("Switch the clip off or on", "V"),
+            Action::Crop => ("Crop in the player", ""),
             Action::SwapPlaces => ("Swap the places of two clips", ""),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
@@ -372,6 +378,65 @@ impl Action {
             Action::PrompterNext => ("Teleprompter: the next sentence", "Alt+Down"),
         }
     }
+
+    /// what people from other editors call it, for the search
+    pub fn words(self) -> &'static str {
+        match self {
+            Action::Import => "add load bring files media footage",
+            Action::ImportCaptions | Action::ShowCaptions => "subtitles srt vtt",
+            Action::Export => "render deliver save video share publish",
+            Action::Settings => "preferences options",
+            Action::PasteSettings => "attributes effects copy grade",
+            Action::Duplicate => "clone",
+            Action::RippleDelete => "extract ripple",
+            Action::Lift | Action::Extract => "in out cut",
+            Action::Split => "cut slice scissors add edit",
+            Action::Blade => "razor knife scissors tool",
+            Action::Select => "selection pointer tool",
+            Action::TrimStart => "ripple top head previous edit",
+            Action::TrimEnd => "ripple tail next edit",
+            Action::Freeze => "hold still stop",
+            Action::SpeedCurve => "time remapping ramp velocity slow motion",
+            Action::TimeKeys => "time remapping keyframe",
+            Action::Capture => "motion sketch gesture path keyframes",
+            Action::DetachAudio => "unlink separate extract audio",
+            Action::SeparateSounds => "audio channels unlink",
+            Action::Group => "link",
+            Action::Ungroup => "unlink",
+            Action::MakeCompound => "nest nested sequence precompose merge",
+            Action::TakeApart => "unnest decompose break",
+            Action::NewTimeline => "sequence composition",
+            Action::OnOff => "enable disable hide",
+            Action::Crop => "cut edges trim",
+            Action::AddText => "title type caption",
+            Action::AddAdjustment => "effect on all everything below",
+            Action::Stand3D => "layer space",
+            Action::Marker | Action::ClipMarker => "bookmark flag",
+            Action::RangeIn => "mark in point",
+            Action::RangeOut => "mark out point",
+            Action::Loop => "repeat",
+            Action::ZoomFit => "zoom sequence all",
+            Action::Snap => "magnet",
+            Action::Magnetic => "gaps ripple",
+            Action::Link => "linked selection attached",
+            Action::Ripple => "tool edit",
+            Action::Fullscreen => "cinema maximise",
+            Action::MatchBack => "reverse match frame",
+            Action::MatchFrame => "match frame",
+            Action::SourceInsert | Action::SourceOverwrite => "three point edit",
+            Action::Record => "voiceover voice over microphone narration",
+            Action::SyncSound => "synchronise synchronize audio multicam",
+            Action::FindBeats => "bpm tempo detect",
+            Action::FitMusic => "remix retime song",
+            Action::ShowScopes => "waveform vectorscope parade histogram lumetri",
+            Action::ShowTones => "spectrogram spectral",
+            Action::ShowLoudness => "lufs meter",
+            Action::ShowHistory => "undo list",
+            Action::FillRoom => "room tone",
+            Action::ShowPrompter => "script",
+            _ => "",
+        }
+    }
 }
 
 impl Editor {
@@ -391,6 +456,7 @@ impl Editor {
             Action::ImportCaptions => self.ask(Ask::Captions),
             Action::Export => self.show_export = true,
             Action::Settings => self.show_settings = true,
+            Action::Search => self.search = Some(Default::default()),
             Action::Undo if self.alike_back() => {}
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
@@ -521,6 +587,19 @@ impl Editor {
                 }
                 self.show_panel = Some(Panel::Details);
                 self.focus_name = !self.sel.is_empty();
+            }
+            Action::Crop if self.cropping => self.cropping = false,
+            Action::Crop => {
+                let Some(&id) = self.sel.first().or(self.under_head(head).first()) else {
+                    return self.say("Select the clip to crop, or move the playhead over it");
+                };
+                let Some(c) = self.p.clip(id) else { return };
+                self.open_tab = Some(if matches!(c.kind, Kind::Media(_)) { "Video" } else { "Position" });
+                // the edges are in the player only while the clip is
+                if !(c.start..c.end()).contains(&head) {
+                    self.seek(c.start);
+                }
+                (self.sel, self.start_crop, self.show_panel) = ([id].into(), true, Some(Panel::Details));
             }
             Action::SwapPlaces => self.swap_places(),
             Action::OnOff => {
@@ -701,6 +780,7 @@ impl Editor {
             Action::Split
             | Action::Freeze
             | Action::OnOff
+            | Action::Crop
             | Action::Rename
             | Action::DetachAudio
             | Action::CloseGaps
@@ -711,7 +791,7 @@ impl Editor {
 
     /// The selected clips under the playhead. With none selected the main clip there and what is grouped
     /// to it, so music and titles are left alone, and only without one of those everything.
-    fn under_head(&self, head: i64) -> Vec<Id> {
+    pub(in crate::ui) fn under_head(&self, head: i64) -> Vec<Id> {
         let here = |c: &&Clip| c.start <= head && head < c.end();
         let all: BTreeSet<Id> = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).filter(here).map(|c| c.id).collect();
         let main = self.p.of_kind(TrackKind::Video).first().and_then(|&t| Some(self.p.tracks[t].clips[self.p.tracks[t].at(head)?].id));

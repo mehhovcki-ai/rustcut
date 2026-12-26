@@ -98,7 +98,7 @@ impl Clip {
 /// a ready-made look for something thick
 pub struct SolidPreset {
     pub name: &'static str,
-    search: &'static str,
+    pub search: &'static str,
     /// what differs from the defaults
     values: &'static [(&'static str, [f32; 4])],
 }

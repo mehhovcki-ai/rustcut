@@ -123,6 +123,8 @@ pub struct Editor {
     pub files: crate::ui::files::State,
     pub export: crate::ui::export::State,
     pub settings_view: crate::ui::settings::View,
+    /// open while there is one
+    pub search: Option<crate::ui::search::Search>,
     pub music: crate::ui::music::State,
     pub record: crate::ui::record::State,
     pub lines: crate::ui::lines::State,
@@ -154,6 +156,8 @@ pub struct Editor {
     pub focus_name: bool,
     /// The edges of the selected clip crop it in the player, without holding Alt. Width by height when it has to keep a shape.
     pub cropping: bool,
+    /// a command wants that, as soon as the details show the clip
+    pub start_crop: bool,
     /// the mask whose outline can be pulled in the player
     pub masking: crate::ui::preview::mask::State,
     /// what the mouse draws in the player
@@ -254,6 +258,7 @@ impl Editor {
             files: Default::default(),
             export: Default::default(),
             settings_view: Default::default(),
+            search: None,
             music: Default::default(),
             record: Default::default(),
             lines: Default::default(),
@@ -276,6 +281,7 @@ impl Editor {
             focus_text: false,
             focus_name: false,
             cropping: false,
+            start_crop: false,
             masking: Default::default(),
             draw: Default::default(),
             layouts: Default::default(),

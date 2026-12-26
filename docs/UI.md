@@ -45,6 +45,7 @@ Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere
 - **Drawn in the player:** the pencil on a shape takes it into the hand, the next drag in the player draws it. What to do stands at the lower edge of the player, Escape stops. Arrows are pulled at their ends and bent in the middle, a double click on a path shows its points.
 - **Left: things you can add.** Tabs with an icon and a word, in a narrow panel only the words, in two rows. Every card is added the same way: drag it to the timeline, or click it (`Card::plus`, `adds` for one without a +). Who switches off "One click adds from the library" in the settings selects with a click and adds with a double click or the +. Files in Media are always selected by a click. Moving the mouse over an item previews it.
 - **Right: the selected clip.** Tabs, not one long list. The first tab shows the few values used daily, the rest sits folded under "More". With nothing selected: project size, frame rate, length.
+- **Search everything** (Ctrl+P, `ui/search.rs`) finds commands, all cards, files, clips, markers and settings. Enter does what the key, the card or a click would do. What can be added or set has to be found there too.
 - **Player:** time on the left, play in the middle, shape of the video and fullscreen on the right. Nothing else unless asked for.
 - **Timeline:** the main track is taller and in the middle, picture and text above it, sound below it.
 

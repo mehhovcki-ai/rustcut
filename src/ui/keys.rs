@@ -123,8 +123,9 @@ pub fn pressed(ctx: &Context, custom: &BTreeMap<Action, String>) -> Vec<Action> 
     // while typing only what can not be meant for the text
     use Action::*;
     let typing = ctx.text_edit_focused();
-    let allowed =
-        |a: Action, m: Modifiers| !typing || (m.command || m.ctrl) && matches!(a, New | Open | Save | SaveAs | Import | Export | Settings);
+    let allowed = |a: Action, m: Modifiers| {
+        !typing || (m.command || m.ctrl) && matches!(a, New | Open | Save | SaveAs | Import | Export | Settings | Search)
+    };
     let mut out = vec![];
     ctx.input(|i| {
         // with the stop key held down, the play keys go one frame at a time

@@ -59,24 +59,33 @@ pub fn card(ed: &mut Editor, ui: &mut Ui, rect: Rect, (name, look, y): &(&'stati
         ui.ctx().request_repaint();
     }
     draw(&ui.painter().with_clip_rect(card.pic.intersect(ui.clip_rect())), card.pic, look, t);
-    // as long as what is there
-    let len = (ed.p.duration() - ed.head()).max((ed.p.fps.f64() * 10.0) as i64);
-    let mut clip = Clip::new(0, Kind::Visual(look.clone()), 0, len);
-    if *y != 0.0 {
-        clip.anim(Param::Y).v = *y;
-    }
+    let clip = clip(ed, look, *y);
     if card.plus(ui, ed.settings.one_click, "Add at the playhead") {
-        let mut c = clip.clone();
-        c.start = ed.head();
-        c.id = ed.edit().id();
-        ed.sel = [c.id].into();
-        ed.edit().place_above(c);
+        put(ed, look, *y);
     }
     card.drag(ui, (TrackKind::Video, clip), name, |paint, r| draw(paint, r, look, 0.0));
 }
 
+fn clip(ed: &Editor, look: &Visual, y: f32) -> Clip {
+    // as long as what is there
+    let len = (ed.p.duration() - ed.head()).max((ed.p.fps.f64() * 10.0) as i64);
+    let mut c = Clip::new(0, Kind::Visual(look.clone()), 0, len);
+    if y != 0.0 {
+        c.anim(Param::Y).v = y;
+    }
+    c
+}
+
+pub fn put(ed: &mut Editor, look: &Visual, y: f32) {
+    let mut c = clip(ed, look, y);
+    c.start = ed.head();
+    c.id = ed.edit().id();
+    ed.sel = [c.id].into();
+    ed.edit().place_above(c);
+}
+
 /// a small one with an invented sound, the real ones are drawn on the graphics card
-fn draw(paint: &Painter, area: Rect, v: &Visual, t: f32) {
+pub fn draw(paint: &Painter, area: Rect, v: &Visual, t: f32) {
     let n = (v.count / 3).clamp(10, 40) as usize;
     let mid = n as f32 / 2.0;
     let value = |i: usize| {

@@ -73,8 +73,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
     for (i, item) in mine.iter().enumerate().filter(|_| group.is_empty() || group == YOURS) {
         if has_words(&format!("{} {YOURS}", item.name), &word) {
-            let key = format!("saved {}", item.name);
-            let effects = item.what.iter().map(|e| VisualEffect { look: key.clone(), ..e.clone() }).collect();
+            let (key, effects) = self::mine(item);
             all.push(Choice { key, name: item.name.clone(), effects, saved: Some(i), file: None });
         }
     }
@@ -154,6 +153,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         // the player shows it on the clip itself
         ed.try_on(&ids, |c| change(c, &all[i].effects));
     }
+}
+
+/// what was saved under this name, as a look
+pub fn mine(item: &saved::Item<Vec<VisualEffect>>) -> (String, Vec<VisualEffect>) {
+    let key = format!("saved {}", item.name);
+    let effects = item.what.iter().map(|e| VisualEffect { look: key.clone(), ..e.clone() }).collect();
+    (key, effects)
 }
 
 fn change(c: &mut Clip, look: &[VisualEffect]) {

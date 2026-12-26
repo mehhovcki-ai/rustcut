@@ -9,7 +9,7 @@ const BLACK: [u8; 4] = [0, 0, 0, 255];
 const YELLOW: [u8; 4] = [255, 222, 60, 255];
 
 /// name, look, and where it sits on the canvas
-pub fn styles() -> Vec<(&'static str, TextStyle, f32, f32)> {
+pub fn styles() -> Vec<Style> {
     let s = |text: &str, size: f32, bold: bool| TextStyle { text: text.into(), size, bold, ..Default::default() };
     vec![
         ("Plain", s("Your text", 90.0, false), 0.0, 0.0),
@@ -88,24 +88,32 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             behind(ed, ui.painter(), card.pic);
         }
         draw(ui.painter(), card.pic);
+        if card.plus(ui, ed.settings.one_click, "Add at the playhead") {
+            add = Some(&styles[i]);
+        }
         // the timeline gives it an id and a place
         let clip = clip(look, *x, *y, ed.p.fps);
-        if card.plus(ui, ed.settings.one_click, "Add at the playhead") {
-            add = Some(clip.clone());
-        }
         card.drag(ui, (TrackKind::Video, clip), name, |paint, r| {
             paint.rect_filled(r, theme::ROUND, theme::LINE);
             draw(paint, r)
         });
     });
-    if let Some(mut c) = add {
-        c.start = ed.head();
-        let p = ed.edit();
-        c.id = p.id();
-        // ready to type over it, or the letters would be shortcuts
-        (ed.sel, ed.focus_text) = ([c.id].into(), true);
-        ed.edit().place_above(c);
+    if let Some(style) = add {
+        put(ed, style);
     }
+}
+
+pub type Style = (&'static str, TextStyle, f32, f32);
+
+/// a new text at the playhead
+pub fn put(ed: &mut Editor, (_, look, x, y): &Style) {
+    let mut c = clip(look, *x, *y, ed.p.fps);
+    c.start = ed.head();
+    let p = ed.edit();
+    c.id = p.id();
+    // ready to type over it, or the letters would be shortcuts
+    (ed.sel, ed.focus_text) = ([c.id].into(), true);
+    ed.edit().place_above(c);
 }
 
 fn whole() -> Rect {

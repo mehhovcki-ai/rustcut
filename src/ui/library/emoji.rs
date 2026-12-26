@@ -5,13 +5,40 @@ use crate::model::*;
 use crate::ui::widgets::{adds, dropdown, empty, ghost};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Color32, ColorImage, Painter, Rect, Sense, TextEdit, TextureHandle, Ui, pos2, vec2};
-use std::collections::HashMap;
 
 fn clip(fps: Fps, sign: &str, name: &str) -> Clip {
     let mut c = Clip::new(0, Kind::Text(Emoji::style(sign)), 0, (fps.f64() * 3.0).round() as i64);
-    let mut letters = name.chars();
-    c.name = letters.next().map_or(String::new(), |f| f.to_uppercase().chain(letters).collect());
+    c.name = called(name);
     c
+}
+
+/// its name with a large letter in front
+pub fn called(name: &str) -> String {
+    let mut letters = name.chars();
+    letters.next().map_or(String::new(), |f| f.to_uppercase().chain(letters).collect())
+}
+
+/// onto the video, in yellow
+pub fn add(ed: &mut Editor, e: &Emoji) {
+    put(ed, clip(ed.p.fps, e.sign, e.name));
+}
+
+/// Its picture, made once. None when there was time for `left` others only.
+pub fn picture(ed: &mut Editor, ui: &Ui, sign: &str, left: &mut u32) -> Option<TextureHandle> {
+    let id = egui::Id::unique("emoji").with(sign);
+    if let Some(tex) = ui.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return Some(tex);
+    }
+    if *left == 0 {
+        ui.ctx().request_repaint();
+        return None;
+    }
+    *left -= 1;
+    let f = ed.renderer.text_picture(&TextStyle { size: 56.0, ..Emoji::style(sign) }, 1080, 1080);
+    let image = ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data);
+    let tex = ui.ctx().load_texture("emoji", image, Default::default());
+    ui.data_mut(|d| d.insert_temp(id, tex.clone()));
+    Some(tex)
 }
 
 #[derive(Clone, Default)]
@@ -76,8 +103,6 @@ fn signs(ed: &mut Editor, ui: &mut Ui, found: &[&'static Emoji], tone: usize) {
     let wide = ui.available_width() - 4.0;
     let columns = (wide / 42.0).floor().max(1.0) as usize;
     let size = (wide / columns as f32).floor();
-    let pictures = egui::Id::unique("emoji");
-    let mut ready: HashMap<String, TextureHandle> = ui.data_mut(|d| d.remove_temp(pictures)).unwrap_or_default();
     // some each time, so scrolling stays quick
     let mut left = 24;
     let mut add = None;
@@ -93,17 +118,7 @@ fn signs(ed: &mut Editor, ui: &mut Ui, found: &[&'static Emoji], tone: usize) {
                     ui.painter().rect_filled(rect, theme::ROUND, theme::HOVER);
                 }
                 let sign = e.toned(tone);
-                if !ready.contains_key(&sign) {
-                    if left == 0 {
-                        ui.ctx().request_repaint();
-                        continue;
-                    }
-                    left -= 1;
-                    let f = ed.renderer.text_picture(&TextStyle { size: 56.0, ..Emoji::style(&sign) }, 1080, 1080);
-                    let image = ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data);
-                    ready.insert(sign.clone(), ui.ctx().load_texture("emoji", image, Default::default()));
-                }
-                let tex = &ready[&sign];
+                let Some(tex) = picture(ed, ui, &sign, &mut left) else { continue };
                 let draw = |paint: &Painter, r: Rect| {
                     let own = tex.resolution_vec2();
                     let at = Rect::from_center_size(r.center(), own * (r.size() / own).min_elem());
@@ -125,7 +140,6 @@ fn signs(ed: &mut Editor, ui: &mut Ui, found: &[&'static Emoji], tone: usize) {
             }
         }
     });
-    ui.data_mut(|d| d.insert_temp(pictures, ready));
     if let Some(c) = add {
         put(ed, c);
     }

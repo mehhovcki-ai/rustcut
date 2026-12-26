@@ -5,7 +5,7 @@ use eframe::egui::{self, Sense, Ui, vec2};
 
 pub mod effects;
 mod elements;
-mod emoji;
+pub mod emoji;
 mod layouts;
 pub mod looks;
 pub mod luts;
@@ -14,9 +14,9 @@ pub mod media;
 pub mod shapes;
 mod sound;
 pub mod space;
-mod text;
+pub mod text;
 pub mod transitions;
-mod visuals;
+pub mod visuals;
 
 pub use text::{pictures, styles, text_texture};
 

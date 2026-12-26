@@ -84,7 +84,7 @@ fn own(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
 }
 
 /// Pictures of the shapes. Under the mouse a card draws itself again and again.
-fn picture(ed: &Editor, ui: &Ui, what: &'static ShapePreset, over: bool) -> TextureHandle {
+pub fn picture(ed: &Editor, ui: &Ui, what: &'static ShapePreset, over: bool) -> TextureHandle {
     let id = ui.scope_id().with("pictures");
     let mut all: HashMap<&'static str, TextureHandle> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let c = what.clip(Fps { num: 30, den: 1 });

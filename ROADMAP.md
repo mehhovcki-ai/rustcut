@@ -390,7 +390,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Every action can be bound to keys, mouse buttons and gestures. *So far: keys.*
 - [x] Presets for Premiere, Resolve, Final Cut, After Effects, Vegas and CapCut
 - [ ] Key sequences, different keys per panel, conflict warnings and a printable key map. *So far: conflict warnings.*
-- [ ] Command palette to search and run any action
+- [x] Command palette to search and run any action. It also finds effects, emoji, clips, markers, files and settings
 - [ ] Macros: record steps and replay them
 - [ ] MIDI controllers, Stream Deck, jog wheels, grading panels, pen tablets and gamepads
 

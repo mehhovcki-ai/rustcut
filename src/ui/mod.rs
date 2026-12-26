@@ -26,6 +26,7 @@ mod record;
 mod room;
 mod saved;
 mod scopes;
+mod search;
 mod settings;
 mod source;
 mod spectrum;

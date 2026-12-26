@@ -92,6 +92,11 @@ fn cards(ed: &mut Editor, ui: &mut Ui, all: &[What], new: bool) -> Option<What> 
     add
 }
 
+/// the picture of a scene
+pub fn scene_picture(ed: &mut Editor, ui: &Ui, what: &'static SpacePreset, left: &mut u32) -> Option<TextureHandle> {
+    picture(ed, ui, What::Scene(what), false, left)
+}
+
 /// the picture of a look for something thick
 pub fn solid_picture(ed: &mut Editor, ui: &Ui, what: &'static SolidPreset, left: &mut u32) -> Option<TextureHandle> {
     picture(ed, ui, What::Solid(what), false, left)
@@ -153,7 +158,7 @@ impl What {
 }
 
 /// Make the selected clips thick, or a new title. A video that fills the canvas is not meant, as with a title in a room.
-fn thicken(ed: &mut Editor, what: &'static SolidPreset) {
+pub fn thicken(ed: &mut Editor, what: &'static SolidPreset) {
     let chosen = ed.selected();
     let ids: BTreeSet<Id> = ed.p.for_space(&chosen, ed.head()).into_iter().filter(|id| chosen.contains(id) && ed.p.shaped(*id)).collect();
     if !ids.is_empty() {

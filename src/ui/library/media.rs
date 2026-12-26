@@ -348,7 +348,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
 }
 
 /// what a file looks like, `at` is the place under the mouse from 0 to 1
-fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f32>) {
+pub fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f32>) {
     paint.rect_filled(rect, theme::ROUND, theme::BACK);
     if m.video {
         if let Some(s) = ed.strip_of(m) {
@@ -497,7 +497,7 @@ fn details(ed: &Editor, view: &mut View) {
     }
 }
 
-fn kind(m: &Media) -> &'static str {
+pub fn kind(m: &Media) -> &'static str {
     match (m.video, m.still) {
         _ if m.is_line() => "Timeline",
         (true, true) => "Picture",

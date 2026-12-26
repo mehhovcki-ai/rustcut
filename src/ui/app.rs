@@ -6,7 +6,7 @@ use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
 use crate::ui::{
-    Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, settings, theme, trouble, updating,
+    Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, search, settings, theme, trouble, updating,
 };
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
@@ -208,6 +208,7 @@ impl App {
         export::show(ed, &ctx);
         mixer::window(ed, &ctx);
         settings::show(ed, &ctx);
+        search::show(ed, &ctx);
         music::show(ed, &ctx);
         updating::ask(ed, &ctx);
         prompter::window(ed, &ctx);
@@ -294,6 +295,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, Action::Undo, undo);
                     item(ed, ui, Action::Redo, redo);
                     item(ed, ui, Action::ShowHistory, true);
+                    item(ed, ui, Action::Search, true);
                     use Action::*;
                     for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
                         item(ed, ui, a, ed.can(a));

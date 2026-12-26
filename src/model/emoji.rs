@@ -8,7 +8,7 @@ pub const EMOJI: &str = "Twemoji COLRv0";
 pub struct Emoji {
     pub sign: &'static str,
     pub name: &'static str,
-    words: &'static str,
+    pub words: &'static str,
     pub group: &'static str,
     /// it comes in skin colours
     pub tone: bool,
