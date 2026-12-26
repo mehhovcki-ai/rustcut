@@ -3,7 +3,8 @@ struct Layer {
     origin: vec4f,  // canvas px of uv 0,0 and canvas size
     crop: vec4f,    // visible part of the picture in uv: l t r b
     window: vec4f,  // visible part of the canvas in px: l t r b
-    more: vec4f,    // opacity, kind of picture (0 video, 1 rgba, 2 what effects made, 3 the same without anything transparent), flip x, flip y
+    more: vec4f,    // opacity, kind of picture (0 video, 1 rgba, 2 what effects made, 3 the same without anything transparent,
+                    // 4 the finished canvas below, with its mask in t1), flip x, flip y
     texel: vec4f,   // picture size in texels, taps per axis
     // the rest is for animations
     depth: vec4f,   // distance to the viewer: change per u, per v, at uv 0,0. Then the letter to show, 0 for all
@@ -133,6 +134,9 @@ fn layer_colour(v: V) -> vec4f {
     let a = edge * soft * clamp(min(w.x, w.y) + 0.5, 0.0, 1.0) * l.more.x;
     if l.fill.a > 0.0 {
         return l.fill * a;
+    }
+    if l.more.y > 3.5 {
+        return textureLoad(t0, vec2i(v.pos.xy), 0) * textureSampleLevel(t1, smp, v.uv, 0.0).r * a;
     }
 
     var uv = v.uv;

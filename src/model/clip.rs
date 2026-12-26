@@ -8,6 +8,8 @@ pub enum Kind {
     Text(TextStyle),
     /// moves with a sound
     Visual(Visual),
+    /// An adjustment layer: shows nothing itself, its effects work on everything below it.
+    Adjust,
 }
 
 impl Kind {

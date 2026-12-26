@@ -47,6 +47,7 @@ pub enum Action {
     Rename,
     OnOff,
     AddText,
+    AddAdjustment,
     Play,
     PlayBack,
     Stop,
@@ -145,6 +146,7 @@ impl Action {
             Rename,
             OnOff,
             AddText,
+            AddAdjustment,
             Play,
             PlayBack,
             Stop,
@@ -243,6 +245,7 @@ impl Action {
             Action::Rename => ("Rename the clip", "F2"),
             Action::OnOff => ("Switch the clip off or on", "V"),
             Action::AddText => ("Add text", "Ctrl+T"),
+            Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
             Action::Play => ("Play or pause", "Space"),
             Action::PlayBack => ("Play backwards, faster each press", "J"),
             Action::Stop => ("Stop", "K"),
@@ -447,6 +450,18 @@ impl Editor {
                 let id = p.id();
                 p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
                 self.sel = [id].into();
+            }
+            Action::AddAdjustment => {
+                // over what is selected, or from here on
+                let sel = self.selected();
+                let clips = || sel.iter().filter_map(|id| self.p.clip(*id));
+                let start = clips().map(|c| c.start).min().unwrap_or(head);
+                let end = clips().map(|c| c.end()).max().unwrap_or(head + second * 5);
+                let p = self.edit();
+                let id = p.id();
+                p.place_on_top(Clip::new(id, Kind::Adjust, start, end - start));
+                self.sel = [id].into();
+                self.open_tab = Some(crate::ui::inspector::effects::TAB);
             }
             Action::Play => self.play(if self.rate == 0.0 { 1.0 } else { 0.0 }),
             Action::Stop => self.play(0.0),

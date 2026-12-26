@@ -34,6 +34,8 @@ struct Seen {
     id: Id,
     natural: Vec2,
     lock: bool,
+    /// lies over everything without being seen, so a click does not mean it
+    adjust: bool,
     quad: [Vec2; 4],
 }
 
@@ -60,7 +62,7 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
         if p.media_of(c).is_none_or(|m| m.video) && (!v.pick || c.get(Param::Opacity, (head - c.start) as f64) > 0.01) {
             let natural = r.natural(p, c);
             let quad = outline(p, c, head, natural).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
-            out.push(Seen { id: c.id, natural: natural.into(), lock: t.lock, quad });
+            out.push(Seen { id: c.id, natural: natural.into(), lock: t.lock, adjust: c.kind == Kind::Adjust, quad });
         }
     }
     out
@@ -214,7 +216,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     let p = ed.p.clone();
     let seen = seen(&mut ed.renderer, &p, v);
     let mine = ed.selected();
-    let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick || mine.contains(&s.id)) && s.has(v.find(at)));
+    let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick && !s.adjust || mine.contains(&s.id)) && s.has(v.find(at)));
     let grab = |ed: &Editor, at: Pos2, alt: bool| {
         let s = sole(ed, &seen).filter(|_| ed.rate == 0.0)?;
         if v.pick

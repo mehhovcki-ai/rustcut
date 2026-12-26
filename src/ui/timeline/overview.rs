@@ -86,6 +86,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 _ if ed.sel.contains(&c.id) && high < 6.0 => paint.rect_filled(r, 0.0, theme::accent()),
                 (_, None) if c.color.is_some() => paint.rect_filled(r, 0.0, theme::clip(c.color.unwrap())),
                 (Kind::Text(_), _) => paint.rect_filled(r, 0.0, theme::TEXT_CLIP),
+                (Kind::Adjust, _) => paint.rect_filled(r, 0.0, theme::ADJUST_CLIP),
                 (Kind::Visual(_), _) => paint.rect_filled(r, 0.0, theme::AUDIO_CLIP),
                 // the film in its own colours, so a scene is found by how it looks
                 (_, Some(s)) => {

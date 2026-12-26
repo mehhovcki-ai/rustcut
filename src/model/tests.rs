@@ -1682,6 +1682,21 @@ fn a_closed_path_sits_in_its_box() {
 }
 
 #[test]
+fn a_first_shape_fits_what_it_is_on() {
+    let share = |shape, size: [f32; 2]| {
+        let m = Mask::new(1, shape, size);
+        ["width", "height"].map(|k| m.get(k, 0, 0.0) / size[k.starts_with('h') as usize])
+    };
+    let near = |a: [f32; 2], b: [f32; 2]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3), "{a:?} is not {b:?}");
+    near(share(Form::Ellipse, [16.0 / 9.0, 1.0]), [0.3375, 0.6]);
+    near(share(Form::Ellipse, [1.0, 1.0]), [0.6, 0.6]);
+    near(share(Form::Ellipse, [9.0 / 16.0, 1.0]), [0.6, 0.3375]);
+    // a line of text, and a tower
+    near(share(Form::Heart, [1.5, 0.12]), [0.3375, 0.6]);
+    near(share(Form::Star, [0.1, 1.0]), [0.6, 0.3375]);
+}
+
+#[test]
 fn a_shape_moves_as_a_whole() {
     let (mut p, a, b) = masked();
     let slot = p.clip(7).unwrap().mask(a).unwrap().shape_slot(0).unwrap();
