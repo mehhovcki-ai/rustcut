@@ -12,6 +12,7 @@ enum Part {
     Speed,
     Place,
     Crop,
+    Mask,
     Look,
     Blur,
     Effects,
@@ -27,10 +28,11 @@ const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB
 
 impl Part {
     // speed first, it moves the keyframes that are there
-    const ALL: [(Part, &'static str); 11] = [
+    const ALL: [(Part, &'static str); 12] = [
         (Part::Speed, "Speed, changes the length"),
         (Part::Place, "Position, size and turn"),
         (Part::Crop, "Crop"),
+        (Part::Mask, "Masks"),
         (Part::Look, "Opacity and blending"),
         (Part::Blur, "Motion blur"),
         (Part::Effects, "Effects"),
@@ -44,7 +46,7 @@ impl Part {
     fn of(self, sel: &Sel) -> Option<Sel> {
         match self {
             Part::Speed => sel.only(|t, c, m| speed::fits(t, c, m) && !c.freeze),
-            Part::Place | Part::Crop | Part::Look | Part::Blur | Part::Animation | Part::Effects => sel.only(picture::fits),
+            Part::Place | Part::Crop | Part::Mask | Part::Look | Part::Blur | Part::Animation | Part::Effects => sel.only(picture::fits),
             Part::Fades => sel.only(|t, c, m| picture::fits(t, c, m) || sound::fits(t, c, m)),
             Part::Sound | Part::SoundEffects => sel.only(sound::fits),
             Part::Text => sel.only(text::fits),
@@ -85,6 +87,7 @@ impl Part {
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
                 }
                 Part::Crop => params(c, &CROP),
+                Part::Mask => c.masks = from.masks.clone(),
                 Part::Look => {
                     params(c, &[Param::Opacity]);
                     c.blend = from.blend;
@@ -310,7 +313,7 @@ mod tests {
         // ticked at first is what was changed, but no other length. There is no text among them
         use Part::*;
         assert_eq!(w.on, [Place, Crop, Look, Effects, Fades, Sound]);
-        assert_eq!(w.parts.iter().filter(|x| !x.2).map(|x| x.0).collect::<Vec<_>>(), [Blur, Animation, SoundEffects]);
+        assert_eq!(w.parts.iter().filter(|x| !x.2).map(|x| x.0).collect::<Vec<_>>(), [Mask, Blur, Animation, SoundEffects]);
         let mut q = p.clone();
         paste(&mut q, &[Crop, Look, Sound], &w.copied, &w.to);
         for id in [2, 3] {

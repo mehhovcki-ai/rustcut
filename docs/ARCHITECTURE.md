@@ -13,6 +13,7 @@ src/
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
+    words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
     put      a marked part of a file onto the timeline, three-point editing

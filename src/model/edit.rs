@@ -287,7 +287,7 @@ impl Project {
             a.trans = None;
             (a.anim_in, a.anim_out, a.anim_loop) = (vec![], vec![], vec![]);
             a.params.retain(|p, _| Param::SOUND.contains(p) || *p == Param::Time);
-            (a.effects, a.blend) = (vec![], Blend::Normal);
+            (a.effects, a.masks, a.blend) = (vec![], vec![], Blend::Normal);
         } else if let [(sound, side), rest @ ..] = parts {
             // the clip itself becomes the first part
             let c = &mut self.tracks[t].clips[i];
@@ -315,7 +315,7 @@ impl Project {
         for p in c.params.values_mut() {
             *p = Anim { v: p.at(k as f64), ..Default::default() };
         }
-        for s in c.effects.iter().flat_map(|e| e.slots()).flat_map(|s| s.parts()).collect::<Vec<_>>() {
+        for s in c.picture_slots().into_iter().flat_map(|s| s.parts()) {
             if still.anim_at(s).is_some()
                 && let Some(a) = c.anim_mut(s)
             {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 pub mod attributes;
 pub mod effects;
+mod mask;
 mod picture;
 mod place;
 mod project;
@@ -129,6 +130,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
         ed.cropping = false;
     }
     ui.data_mut(|d| d.insert_temp(on, what));
+    if body.is_none_or(|b| b.0 != effects::TAB && !b.0.starts_with(['V', 'P'])) {
+        ed.masking.close();
+    }
     egui::ScrollArea::vertical().id_salt(body.map_or("", |b| b.0)).auto_shrink(false).show(ui, |ui| {
         // a very wide panel does not need sliders of a metre
         // the bar on the right has a place of its own

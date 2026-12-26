@@ -1,7 +1,7 @@
 use super::row::{self, GAP, line, take};
-use super::{Sel, picture};
+use super::{Sel, mask, picture};
 use crate::model::*;
-use crate::ui::widgets::{elide, empty, icon_at, icons};
+use crate::ui::widgets::{elide, empty, fold, icon_at, icons};
 use crate::ui::{Editor, saved, theme};
 use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::BTreeSet;
@@ -119,19 +119,23 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         ui.weak("This version does not know this effect. It stays in the project for one that does.");
     }
     ui.push_id(id, |ui| {
-        for s in e.slots() {
-            match s {
-                Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
-                    let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
-                    picture::pair(ed, ui, sel, v.name, both, true);
-                    if !e.off {
-                        ed.points.push((first.id, s));
-                    }
+        let show = |ui: &mut Ui, ed: &mut Editor, s: Slot| match s {
+            Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
+                let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
+                picture::pair(ed, ui, sel, v.name, both, true);
+                if !e.off {
+                    ed.points.push((first.id, s));
                 }
-                Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
-                _ => row::show(ed, ui, sel, &s.name(), s),
             }
+            Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
+            _ => row::show(ed, ui, sel, &s.name(), s),
+        };
+        let (rare, usual): (Vec<Slot>, Vec<Slot>) = e.slots().into_iter().partition(|s| matches!(s, Slot::Effect(_, v, _) if v.more));
+        usual.into_iter().for_each(|s| show(ui, ed, s));
+        if !rare.is_empty() {
+            fold(ui, "More", &format!("effect {}", e.kind), |ui| rare.into_iter().for_each(|s| show(ui, ed, s)));
         }
+        mask::show(ed, ui, sel, e.id);
     });
     ui.add_space(4.0);
     (all, drag)
