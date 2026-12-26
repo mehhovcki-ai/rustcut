@@ -2,7 +2,7 @@ use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{icon_button, icons, tab};
 use crate::ui::{
-    Editor, captions, history, inspector, keyframes, library, loudness, mixer, prompter, record, source, spectrum, theme, timeline,
+    Editor, captions, history, inspector, keyframes, library, loudness, mixer, prompter, record, scopes, source, spectrum, theme, timeline,
     transport,
 };
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
@@ -27,10 +27,11 @@ pub enum Panel {
     History,
     Prompter,
     Captions,
+    Scopes,
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 13] = [
+    pub const ALL: [(Panel, &'static str); 14] = [
         (Panel::Library, "Library"),
         (Panel::Source, "Source"),
         (Panel::Player, "Player"),
@@ -44,6 +45,7 @@ impl Panel {
         (Panel::History, "History"),
         (Panel::Prompter, "Teleprompter"),
         (Panel::Captions, "Captions"),
+        (Panel::Scopes, "Scopes"),
     ];
     pub fn name(self) -> &'static str {
         Panel::ALL.iter().find(|p| p.0 == self).unwrap().1
@@ -57,14 +59,16 @@ pub enum Page {
     Assemble,
     Animate,
     Sound,
+    Colour,
 }
 
 impl Page {
-    pub const ALL: [(Page, &'static str, &'static str); 4] = [
+    pub const ALL: [(Page, &'static str, &'static str); 5] = [
         (Page::Cut, "Cut", "Library, player, details and timeline"),
         (Page::Assemble, "Assemble", "Source next to the player, to pick the good parts of long footage"),
         (Page::Animate, "Animate", "Keyframes and curves of the selected clip under the timeline"),
         (Page::Sound, "Sound", "Mixer with faders and meters beside the player"),
+        (Page::Colour, "Colour", "Scopes that measure the picture, below the looks and effects"),
     ];
 
     /// `cut` is how the first page looks now. Pages that only add a panel start from it, so nothing jumps
@@ -78,6 +82,7 @@ impl Page {
         match self {
             Page::Animate => return with(Panel::Keyframes, Panel::Timeline, Some(0.55)),
             Page::Sound => return with(Panel::Mixer, Panel::Details, None),
+            Page::Colour => return with(Panel::Scopes, Panel::Library, Some(0.45)),
             Page::Cut | Page::Assemble => {}
         }
         let mut t = Tiles::default();
@@ -149,6 +154,8 @@ struct Tab {
 #[serde(default)]
 pub struct Workspace {
     tabs: Vec<Tab>,
+    /// how many pages rustcut came with when this was saved, a new one is shown once
+    known: usize,
     at: usize,
     /// headers on every panel, to drag them around
     #[serde(skip)]
@@ -157,7 +164,7 @@ pub struct Workspace {
 
 impl Default for Workspace {
     fn default() -> Self {
-        Workspace { tabs: Page::ALL.map(|p| p.0.tab()).into(), at: 0, arranging: false }
+        Workspace { tabs: Page::ALL.map(|p| p.0.tab()).into(), known: Page::ALL.len(), at: 0, arranging: false }
     }
 }
 
@@ -190,8 +197,24 @@ pub fn move_mixer() -> egui::Id {
 impl Workspace {
     pub fn load() -> Workspace {
         let s = std::fs::read(config_dir().join("workspace.json")).ok();
-        let mut w: Workspace = s.and_then(|s| serde_json::from_slice(&s).ok()).unwrap_or_default();
+        let mut w = s.map_or_else(Workspace::default, |s| Workspace::read(&s));
         w.tidy();
+        w
+    }
+    fn read(text: &[u8]) -> Workspace {
+        // the first versions had four pages and did not say so
+        let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(text) else { return Workspace::default() };
+        if v.get("known").is_none() {
+            v["known"] = 4.into();
+        }
+        let mut w: Workspace = serde_json::from_value(v).unwrap_or_default();
+        for (page, ..) in Page::ALL.into_iter().skip(w.known) {
+            // where it stands when nobody moved anything
+            let at = w.tabs.iter().rposition(|t| t.base.is_some()).map_or(0, |i| i + 1);
+            w.at += (w.at >= at && !w.tabs.is_empty()) as usize;
+            w.tabs.insert(at, page.tab());
+        }
+        w.known = Page::ALL.len();
         w
     }
     pub fn save(&self) {
@@ -243,7 +266,7 @@ impl Workspace {
         let tree = self.tree();
         if tree.tiles.find_pane(&panel).is_none() {
             let at = match panel {
-                Panel::Record | Panel::History => Panel::Details,
+                Panel::Record | Panel::History | Panel::Scopes => Panel::Details,
                 // next to the player, so both pictures can be compared
                 Panel::Source | Panel::Prompter | Panel::Captions => Panel::Library,
                 _ => Panel::Timeline,
@@ -399,6 +422,7 @@ impl Workspace {
                     // from there it can be dragged
                     None => match panel {
                         Panel::Captions => add(tree, panel, Panel::Library, None),
+                        Panel::Scopes => add(tree, panel, Panel::Library, Some(0.45)),
                         Panel::Keyframes => add(tree, panel, Panel::Timeline, Some(0.55)),
                         _ => add(tree, panel, Panel::Details, None),
                     },
@@ -416,7 +440,7 @@ impl Workspace {
             self.save();
             ui.close();
         }
-        if ui.button("Reset all pages").on_hover_text("Brings back the four pages rustcut comes with, your own ones go").clicked() {
+        if ui.button("Reset all pages").on_hover_text("Brings back the pages rustcut comes with, your own ones go").clicked() {
             *self = Workspace::default();
             self.save();
             ui.close();
@@ -460,6 +484,10 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::History => inside(ui, &mut |ui| history::show(ed, ui)),
             Panel::Prompter => inside(ui, &mut |ui| prompter::show(ed, ui)),
             Panel::Captions => inside(ui, &mut |ui| captions::show(ed, ui)),
+            Panel::Scopes => {
+                let screen = &*self.screen;
+                inside(ui, &mut |ui| scopes::show(ed, screen, ui))
+            }
             Panel::Source => source::show(ed, &self.screen.state, ui),
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),
@@ -511,9 +539,12 @@ fn pages() {
     assert!(cut.iter().all(|p| has(&mut w, *p)));
     let library = w.tree().tiles.find_pane(&Panel::Library).unwrap();
     w.tree().tiles.set_visible(library, false);
-    for (i, new) in [(2, Panel::Keyframes), (3, Panel::Mixer)] {
+    for (i, new) in [(4, Panel::Scopes), (2, Panel::Keyframes), (3, Panel::Mixer)] {
         w.at = i;
         assert!(has(&mut w, new) && cut.iter().all(|p| has(&mut w, *p)), "{new:?}");
+        if i == 4 {
+            continue; // the scopes go below the library, so that one is needed
+        }
         assert!(!w.tree().is_visible(library));
         let mixer = w.tree().tiles.find_pane(&new).unwrap();
         assert!(w.tree().active_tiles().contains(&mixer) || i == 2);
@@ -531,12 +562,21 @@ fn pages() {
     }
     // a copy is a page of its own
     w.change(3, Change::Copy);
-    assert_eq!((w.at, w.tabs.len()), (4, 5));
+    assert_eq!((w.at, w.tabs.len()), (4, 6));
     assert!(w.tabs[3].tree.as_ref().unwrap().id() != w.tabs[4].tree.as_ref().unwrap().id());
     w.change(4, Change::Move(3));
     assert_eq!((w.at, w.tabs[3].base), (3, None));
     let mut w: Workspace = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
-    assert!((w.at, w.tabs.len()) == (3, 5) && has(&mut w, Panel::Mixer));
+    assert!((w.at, w.tabs.len()) == (3, 6) && has(&mut w, Panel::Mixer));
+    // somebody who never had the page Colour gets it once, behind the others and in front of nothing they work with
+    let mut old = serde_json::to_value(&w).unwrap();
+    old.as_object_mut().unwrap().remove("known");
+    old["tabs"].as_array_mut().unwrap().retain(|t| t["base"] != "Colour");
+    let mut new = Workspace::read(old.to_string().as_bytes());
+    assert_eq!((new.at, new.tabs.len(), new.tabs[5].base), (3, 6, Some(Page::Colour)));
+    new.change(5, Change::Remove);
+    let again = Workspace::read(&serde_json::to_vec(&new).unwrap());
+    assert_eq!((again.at, again.tabs.len()), (3, 5));
     // the last page stays
     (0..9).for_each(|_| w.change(0, Change::Remove));
     assert!(w.tabs.len() == 1 && !w.tree().is_empty());

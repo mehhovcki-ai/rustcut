@@ -50,6 +50,7 @@ src/
     space    where layers stand and how a camera sees them, their order and where they cut each other. Only math
     renderer/deep  light, shadows, focus and cuts: what a layer in space needs besides a place
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all      chain/lut  tables on the card, and a grade as a table
+    scopes   waveform, parade, vectorscope and histogram of a finished picture, counted on the card
   audio/     pcm (decoded sound), bank (all of them), player, scrub (heard while the playhead is moved), meter (levels for the ui), loudness (LUFS)
     mix      Mixer: tracks, groups and sends into the sound of player and export
     clips    the clips of a track: speed, fades, gain, effects of their own
@@ -63,6 +64,7 @@ src/
   export/    format, encoders, settings, run, captions (caption files, read and written)
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
     captions  the list of captions, all of it works from the keyboard
+    scopes   the panel for them
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
   cli.rs     rustcut render ...

@@ -23,6 +23,7 @@ mod prompter;
 mod record;
 mod room;
 mod saved;
+mod scopes;
 mod settings;
 mod source;
 mod spectrum;

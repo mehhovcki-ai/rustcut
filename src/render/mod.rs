@@ -27,6 +27,7 @@ mod matte_tests;
 #[cfg(test)]
 mod nested_tests;
 mod renderer;
+mod scopes;
 mod shape;
 #[cfg(test)]
 mod shape_tests;
@@ -53,6 +54,7 @@ pub use grab::*;
 pub use layout::*;
 pub use material::see_through;
 pub use renderer::*;
+pub use scopes::*;
 pub use shape::shape_picture;
 pub use space::{Aff, Eye, eye, own};
 pub use text::*;

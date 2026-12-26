@@ -34,13 +34,13 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 13 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 2 | 8 | 28 |
 | 0.5 | Mix, clean up and record sound | 18 | 3 | 21 |
-| 0.6 | Full colour grading and HDR | 4 | 6 | 17 |
+| 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 10 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 124 of 305 done, 65 started.
+**Until production:** 124 of 305 done, 66 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -286,7 +286,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Grade a clip, a group, a track or the whole timeline
 
 **Measure and manage**
-- [ ] Waveform, RGB parade, vectorscope, histogram and false colour, live on the graphics card
+- [ ] Waveform, RGB parade, vectorscope, histogram and false colour, live on the graphics card. *So far: all but false colour. Not tried on a real graphics card yet.*
 - [ ] Clipping and legal range warnings
 - [ ] Colour management for Rec.709, Rec.2020, P3, sRGB, camera log formats and ACES
 - [ ] 32-bit float processing
