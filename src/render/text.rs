@@ -165,11 +165,13 @@ impl Text {
             if left < right && lit.is_some_and(|(say, _)| say.how == How::Box) {
                 boxes_behind.push([left - size * 0.12, run.line_top + size * 0.06, right + size * 0.12, run.line_top + size * 1.2]);
             }
+            // a long one grows less, or it would close the gaps beside it
+            let most = POP.min(size * 0.3 / (right - left).max(1.0));
             for glyph in run.glyphs {
                 let n = names.binary_search(&(i, glyph.start)).unwrap_or(0) as u32;
                 let say = now(glyph.start).filter(|(say, _)| say.how != How::Box);
                 let [r, g, bl] = say.map_or([r, g, bl], |(say, _)| [say.color[0], say.color[1], say.color[2]]);
-                let pop = say.filter(|(say, _)| say.how == How::Pop).map(|(_, grown)| 1.0 + POP * f32::from(grown) / 4.0);
+                let pop = say.filter(|(say, _)| say.how == How::Pop).map(|(_, grown)| 1.0 + most * f32::from(grown) / 4.0);
                 let at = glyph.physical((0.0, run.line_y), 1.0);
                 self.cache.with_pixels(&mut self.fonts, at.cache_key, Color::rgba(r, g, bl, 255), |x, y, c| {
                     if c.a() == 0 {
@@ -471,9 +473,22 @@ mod tests {
             assert!(found[1].1 < 0.0 && found[2].1 > 0.0, "and the second line below the first: {found:?}");
         }
         let mut count = |how| is(&draw(Some(how), Some("three")), red).len() as f32;
-        // 1.14 times as wide and as high
+        // a tenth wider and higher
         let more = count(How::Pop) / count(How::Colour);
-        assert!((1.2..1.45).contains(&more), "{more}");
+        assert!((1.12..1.45).contains(&more), "{more}");
+        // and there is still a gap on both sides of a long one
+        let text = "a photographically b";
+        let long = Lit { at: 2..18, grown: 4 };
+        let say = Some(Say { how: How::Pop, color: red });
+        let f = t.draw(&TextStyle { text: text.into(), say, lit: Some(long), ..Default::default() }, 1920, 1080);
+        let column = |x: u32, c: [u8; 3]| {
+            (0..f.h)
+                .any(|y| f.data[((y * f.w + x) * 4) as usize..][..4].iter().zip(c.iter().chain(&[255])).all(|(a, b)| a.abs_diff(*b) < 60))
+        };
+        let (lit, rest): (Vec<u32>, Vec<u32>) =
+            ((0..f.w).filter(|x| column(*x, [250, 10, 10])).collect(), (0..f.w).filter(|x| column(*x, [255; 3])).collect());
+        let (left, right) = (rest.iter().filter(|x| **x < lit[0]).max().unwrap(), rest.iter().find(|x| **x > lit[lit.len() - 1]).unwrap());
+        assert!(lit[0] - left > 8 && right - lit[lit.len() - 1] > 8, "{left} {} {} {right}", lit[0], lit[lit.len() - 1]);
     }
 
     #[test]
