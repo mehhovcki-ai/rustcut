@@ -302,6 +302,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         }
         .into(),
     );
+    tell(a.said != b.said && a.words() == b.words(), "Checked the words of {}".into());
     tell(
         a.trans != b.trans,
         match (&a.trans, &b.trans) {

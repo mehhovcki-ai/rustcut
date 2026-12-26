@@ -269,6 +269,9 @@ impl Clip {
         for p in self.params.keys().filter(|p| Param::TEXT.contains(p)) {
             s.to_mut().set(*p, self.get(*p, t));
         }
+        if s.say.is_some() {
+            s.to_mut().lit = self.lit(t);
+        }
         // A thick letter is a thing: a soft shadow has no shape, and what has a colour of its own hides that of an outline or a box, which
         // would only make a lump of it. They stay in the text for when it is flat again.
         if let Some(body) = self.body_at(t)

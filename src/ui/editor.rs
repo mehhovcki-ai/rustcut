@@ -130,6 +130,7 @@ pub struct Editor {
     pub lines: crate::ui::lines::State,
     pub prompter: crate::ui::prompter::State,
     pub captions: crate::ui::captions::State,
+    pub speech: crate::ui::speech::State,
     pub spectrum: crate::ui::spectrum::State,
     pub luts: crate::ui::library::luts::State,
     pub scopes: crate::ui::scopes::State,
@@ -268,6 +269,7 @@ impl Editor {
             lines: Default::default(),
             prompter: Default::default(),
             captions: Default::default(),
+            speech: Default::default(),
             spectrum: Default::default(),
             luts: Default::default(),
             scopes: Default::default(),
@@ -781,6 +783,11 @@ impl Editor {
             let _ = tx.send(job());
             ctx.request_repaint();
         });
+    }
+
+    /// which project this is, of all that were open in this window
+    pub fn opened(&self) -> usize {
+        self.opened
     }
 
     /// The same for a result with numbers of clips and files in it: in another project they are other ones.

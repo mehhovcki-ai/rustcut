@@ -3,13 +3,16 @@
 use crate::model::*;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Something that is said, and from when to when in milliseconds. What a caption file holds, whoever made it.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Cue {
     pub start: i64,
     pub end: i64,
     pub text: String,
+    /// its words with their times when somebody was heard saying them, those of a file are not known
+    pub said: Vec<Said>,
 }
 
 /// more at the same time nobody can read
@@ -43,7 +46,19 @@ impl Clip {
     }
     /// another text that looks and moves like this one
     fn another(&self, id: Id, start: i64, len: i64, text: String) -> Clip {
-        let mut c = Clip { id, start, len, kin: 0, seed: 0, group: None, trans: None, marks: vec![], name: String::new(), ..self.clone() };
+        let mut c = Clip {
+            id,
+            start,
+            len,
+            kin: 0,
+            seed: 0,
+            group: None,
+            trans: None,
+            marks: vec![],
+            said: Arc::default(),
+            name: String::new(),
+            ..self.clone()
+        };
         c.write(text);
         c.off = false;
         c
@@ -135,6 +150,11 @@ impl Project {
                 self.tracks.push(Track { captions: true, height: 36.0, ..Track::new(TrackKind::Video, name.clone()) });
             }
             let mut c = like.another(self.id(), start, end - start, cue.text);
+            let word = |w: Said| {
+                let t = at + frame(w.start) - start;
+                Word { text: w.text, t, len: (at + frame(w.end) - start - t).max(1), sure: w.sure }
+            };
+            c.said = cue.said.into_iter().map(word).collect();
             let y = c.anim(Param::Y);
             // away from the edge they stand at
             y.v = (y.v - (row + above) as f32 * HIGHER * if y.v < 0.0 { -1.0 } else { 1.0 }).clamp(-0.44, 0.44);
@@ -158,7 +178,7 @@ impl Project {
         }
         let Some(&t) = tracks.iter().find(|&&t| !self.tracks[t].lock) else {
             return if tracks.is_empty() {
-                self.add_captions(name, vec![Cue { start: 0, end: 2000, text: String::new() }], at, like).0
+                self.add_captions(name, vec![Cue { end: 2000, ..Default::default() }], at, like).0
             } else {
                 None
             };
@@ -188,7 +208,17 @@ impl Project {
         let text = old.words().ok_or("This is no caption")?;
         let count = |s: &str| s.chars().count() as f64;
         let all = count(text).max(1.0);
+        let heard = if old.said.is_empty() { vec![] } else { old.spoken() };
         let (at, byte) = match how {
+            // where the first word after it begins
+            SplitAt::Letter(b) if heard.iter().any(|w| w.at.start < b) && heard.iter().any(|w| w.at.start >= b) => {
+                (old.start + heard.iter().find(|w| w.at.start >= b).unwrap().t, b)
+            }
+            SplitAt::Frame(f) if heard.len() > 1 && old.start < f && f < old.end() => {
+                // a word goes where most of it is
+                let i = heard.iter().position(|w| 2 * w.t + w.len > 2 * (f - old.start)).unwrap_or(heard.len());
+                (f, heard[i.clamp(1, heard.len() - 1)].at.start)
+            }
             SplitAt::Letter(b) => {
                 let left = text.get(..b).ok_or("There is nothing to split off")?;
                 (old.start + (old.len as f64 * count(left) / all).round() as i64, b)
@@ -212,6 +242,16 @@ impl Project {
         let new = self.cut(id, at.clamp(old.start + 1, old.end() - 1)).ok_or("It can not be split")?;
         // a cut film goes on without a sign of the cut, but each caption comes and goes by itself
         let clips = &mut self.tracks[t].clips;
+        if !heard.is_empty() {
+            // each half keeps its own, written as they are now
+            let mine = |c: &Clip, first: bool| {
+                let some = heard.iter().filter(|w| (w.at.start < byte) == first);
+                let by = if first { 0 } else { c.start - old.start };
+                some.map(|w| Word { text: text[w.at.clone()].into(), t: w.t - by, len: w.len, sure: w.sure }).collect()
+            };
+            clips[i].said = mine(&clips[i], true);
+            clips[i + 1].said = mine(&clips[i + 1], false);
+        }
         clips[i].write(a);
         (clips[i].anim_out, clips[i].fade_out) = (old.anim_out, old.fade_out.min(clips[i].len));
         clips[i + 1].write(b);
@@ -234,6 +274,19 @@ impl Project {
         }
         // Japanese and Chinese have no spaces
         let tight = |c: char| ('\u{3000}'..='\u{9fff}').contains(&c) || ('\u{ff00}'..='\u{ffef}').contains(&c);
+        let first = clips[a].start;
+        let said: Arc<[Word]> = if clips[a..=b].iter().all(|c| c.said.is_empty()) {
+            Arc::default()
+        } else {
+            let each = clips[a..=b].iter().flat_map(|c| {
+                let word = move |w: Spoken| {
+                    let text = c.words().unwrap_or("")[w.at].to_string();
+                    Word { text, t: w.t + c.start - first, len: w.len, sure: w.sure }
+                };
+                c.spoken().into_iter().map(word)
+            });
+            each.collect()
+        };
         let mut text = String::new();
         for part in clips[a..=b].iter().filter_map(|c| c.words()).map(str::trim).filter(|s| !s.is_empty()) {
             if text.chars().next_back().is_some_and(|c| !tight(c)) {
@@ -245,6 +298,7 @@ impl Project {
         let id = clips[a].id;
         self.trim_end(id, last.end(), false);
         let c = &mut self.tracks[t].clips[a];
+        c.said = said;
         c.write(text);
         (c.anim_out, c.fade_out) = (last.anim_out, last.fade_out);
         Ok(id)
@@ -316,7 +370,7 @@ impl Project {
     pub fn captions(&self, name: &str) -> Vec<Cue> {
         let ms = |f: i64| (self.fps.secs(f) * 1000.0).round() as i64;
         let all = self.lanes(name, &mut HashMap::new()).into_iter().flatten();
-        let mut out: Vec<Cue> = all.map(|(a, b, text)| Cue { start: ms(a), end: ms(b).max(ms(a) + 1), text }).collect();
+        let mut out: Vec<Cue> = all.map(|(a, b, text)| Cue { start: ms(a), end: ms(b).max(ms(a) + 1), text, said: vec![] }).collect();
         out.sort_by_key(|c| c.start);
         out
     }

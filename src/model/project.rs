@@ -47,7 +47,8 @@ pub struct Project {
     pub luts: Vec<Arc<Cube>>,
 }
 
-/// The newest version a file can have: things in its videos were followed. An older rustcut would forget where they went.
+/// The newest version a file can have: things in its videos were followed, or it knows when each word of its captions is said. An
+/// older rustcut would forget both.
 pub const VERSION: u32 = 6;
 /// A value in it follows markers, an animation goes by what is heard, or the sound goes on after the last picture. An older rustcut
 /// can not read the first and would forget the others.
@@ -255,6 +256,7 @@ impl Project {
                     c.timing = Timing::Ends { intro: f(intro), outro: f(outro) }.fit(c.len);
                 }
                 c.marks.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
+                c.retime(|w| (w.t, w.len) = (f(w.t), f(w.len)));
                 for a in c.anims_mut() {
                     a.keys.iter_mut().for_each(|k| k.t = f(k.t));
                     a.keys.dedup_by_key(|k| k.t);

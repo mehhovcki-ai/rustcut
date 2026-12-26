@@ -43,8 +43,10 @@ impl Project {
         let hears =
             |c: &Clip| c.anim_loop.iter().any(|m| m.listen.is_some()) || c.drives.iter().any(|d| matches!(d.by, Source::Marks { .. }));
         let hears = self.all_tracks().flat_map(|t| &t.clips).any(hears);
+        let says = |c: &Clip| !c.said.is_empty() || matches!(&c.kind, Kind::Text(s) if s.say.is_some());
+        let says = self.all_tracks().flat_map(|t| &t.clips).any(says);
         let needs = match () {
-            _ if self.media.iter().any(|m| !m.traces.is_empty()) => VERSION,
+            _ if says || self.media.iter().any(|m| !m.traces.is_empty()) => VERSION,
             _ if self.sound_end || hears => LISTENS,
             _ if self.all_tracks().any(|t| t.captions) || self.around() => TABLES,
             _ if self.spacious() => SPACE,
@@ -188,6 +190,7 @@ impl Project {
                 bad |= !(-FAR..FAR).contains(&c.done);
                 c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
                 c.marks.truncate(200_000);
+                c.tidy_said();
                 tidy_effects(&mut c.effects);
                 tidy_masks(&mut c.masks);
                 c.anims_mut().for_each(Anim::tidy);

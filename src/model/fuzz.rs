@@ -191,7 +191,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             let like = Clip::new(0, Kind::Text(TextStyle::default()), 0, 1);
             let cue = |d: &mut Dice| {
                 let start = d.below(20_000) as i64;
-                Cue { start, end: start + d.below(3000) as i64, text: "some words to read".into() }
+                Cue { start, end: start + d.below(3000) as i64, text: "some words to read".into(), said: vec![] }
             };
             let cues = (0..d.below(12)).map(|_| cue(d)).collect();
             if d.yes() {

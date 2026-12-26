@@ -22,7 +22,7 @@ pub fn ffmpeg() -> Command {
 }
 
 /// The same program, but everything else on the computer goes first.
-pub(super) fn gentle(mut c: Command) -> Command {
+pub fn gentle(mut c: Command) -> Command {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000 | 0x4000); // no console window, below normal priority
     #[cfg(not(windows))]
