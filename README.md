@@ -4,38 +4,53 @@
 
 # rustcut
 
-**A video editor that is free, all of it.**
+**A free video editor for Windows, Linux and Mac that will never charge you a single dollar.**
 
-No watermark, no "Pro" button on the export, no account, no upload. Your files stay on your PC.
+No watermark, no "Pro" button on the export, no account, no upload. Your files stay on your PC. Oh, and it's written in Rust 🦀
 
 [**Download**](https://github.com/rustcut/rustcut/releases) · [Roadmap](ROADMAP.md) · [Report a problem](https://github.com/rustcut/rustcut/issues)
 
-![The rustcut window: effects on the left, the player in the middle, details on the right, the timeline below](docs/rustcut.webp)
+![The rustcut window: a golden 3D title over a desert, ready 3D looks on the left, the timeline below](docs/rustcut.webp)
 
 </div>
 
 > **These are early test versions.** You can cut, animate and export a video with them today. You will also run into bugs. Projects save themselves all the time and the last ten versions of each are kept, but do not bet a deadline on it yet.
 
+## What you can do with it
+
+**Cut.** Drop files in and go. Clips close gaps by themselves, snap where you want them, and can be split, grouped, replaced or put together into one. Long footage plays smoothly, because small copies are made in the background. Exports always use the originals. It opens nearly everything, photos and videos from an iPhone too.
+
+**Make titles people look at.** Twelve ready styles and letter by letter animation, or real 3D: gold, chrome, glass, neon, chocolate. Put them in a room with a camera, lights and shadows in one click. Photos, emoji and videos can stand in there as well.
+
+**Add captions.** Drop an SRT, VTT or ASS file into the window, correct it in a list, and change the look of all captions at once. They go into the picture, into a file, or into a track that players switch on and off.
+
+![Captions: the list on the left, the caption in the picture, one style for all on the right](docs/captions.webp)
+
+**Give it a look.** 28 looks in one click, or your own LUT dropped on a clip. For more control there are colour wheels, curves, white balance, changing just one colour, and scopes to see what you are doing.
+
+![Colour: wheels on the right, a waveform on the left](docs/colour.webp)
+
+**Use effects.** 56 of them, from blur, glow and VHS to green screen, shake reduction and hiding a face. Point at one and see it on your clip before you take it. Stack them, limit them to a shape you draw, blend layers. Transitions have a length, a direction and a speed of their own.
+
+**Animate anything.** Keyframes with curves on nearly every value, ready-made animations, or press record and drag a clip around while the video plays. Bend the speed right on the clip, with smooth slow motion. Let things move with the music.
+
+**Fix and mix the sound.** Take out noise, hum, clicks and wind, make a voice clearer or turn it into a robot. Record yourself with a teleprompter next to it. Find the beats and cut on them. There is a full mixer, up to 7.1, and loudness for YouTube and TV.
+
+**Not only film.** 38 backgrounds and patterns, shapes, drawing by hand, 1,913 emoji, music visualisers, split screens, and 360° video.
+
+**Export** to H.264, HEVC, AV1, GIF, MP3, WAV and FLAC, on the graphics card or the processor, at any size.
+
+**Make it yours.** Move every panel, build your own pages, change every shortcut, or take those of Premiere, Resolve, Final Cut, After Effects, Vegas or CapCut.
+
+## What it can not do yet
+
+Captions from speech, removing a background without a green screen, following an object, several cameras at once, plugins, and any language but English for the program itself. All of that is planned. The [roadmap](ROADMAP.md) says honestly what works, what works only half, and what does not. The newest things here can be a little ahead of the download.
+
+3D, the Mac version and some of the sound tools were hardly tried on real computers and real recordings so far. That is where your help counts most.
+
 ## Why
 
-Editors that are easy keep moving the export behind a subscription. Editors that can do everything take weeks to learn. rustcut wants to be easy to start with and deep when you need it, and never ask for money. It is written from scratch in Rust and uses your graphics card for the picture.
-
-## What it does today
-
-- **Cutting:** many tracks, a magnetic main track, trimming that closes gaps, groups, markers, a source viewer for long footage. Drag files in and go.
-- **Moving through footage without waiting:** small copies are made in the background, exports always use the originals.
-- **Animation:** keyframes with curves for nearly everything, and ready-made animations with one click.
-- **Speed:** ramps you bend right on the clip, smooth slow motion, reverse, freeze. The pitch of the sound stays, or falls like on a tape.
-- **Effects:** stack them, reorder them, try them on by pointing at them. Blend modes and transitions.
-- **Masks and green screen:** shapes or your own drawing, as many on a clip as you like, animated and with soft edges.
-- **3D:** turn clips in space and add a camera, lights and shadows, or start from a ready scene.
-- **Sound:** a mixer with groups and effects, noise and hum removal, recording, cutting to the beat, loudness for YouTube and TV.
-- **Text** with styles, outlines and letter by letter animation.
-- **Captions:** drop an SRT, VTT or ASS file into the window, correct it in a list, change the look of all at once. In the picture, as a track to switch on, or as a file.
-- **Export** to H.264, HEVC, AV1, GIF, MP3, WAV and FLAC, on the graphics card or the processor.
-- **Make it yours:** move every panel, build your own pages, change every shortcut or take those of Premiere, Resolve, Final Cut, After Effects, Vegas or CapCut.
-
-The newest things here can be a little ahead of the download. Automatic captions, colour wheels and curves, LUTs and much more are planned, the [roadmap](ROADMAP.md) says honestly what works and what does not.
+Editors that are easy keep moving the export behind a subscription. Editors that can do everything take weeks to learn. rustcut wants to be easy to start with and deep when you need it, and never ask for money. It is written from scratch and uses your graphics card for the picture.
 
 ## Install
 
@@ -74,4 +89,4 @@ rustcut is free software under the [GNU General Public License, version 3](LICEN
 
 ffmpeg does the reading and writing of files, as a separate program. It and the libraries inside keep their own licences, which come with every download.
 
-Ferris the crab is by [Karen Rustad Tölva](https://rustacean.net), who gave it to the public domain. The scissors are ours. The film in the picture is [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+Ferris the crab is by [Karen Rustad Tölva](https://rustacean.net), who gave it to the public domain. The scissors are ours. The film in the pictures is [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
