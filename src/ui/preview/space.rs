@@ -171,7 +171,11 @@ impl Deep {
             painter.line_segment([mid, tip], Stroke::new(wide, theme::AXES[i]));
             painter.circle(tip, if strong(h) { 7.0 } else { 5.5 }, theme::AXES[i], Stroke::new(1.0, theme::BACK));
         }
-        if let Some(l) = c.light() {
+        self.lamp(c, v, painter);
+    }
+    /// where a light is, nothing else shows it
+    pub fn lamp(&self, c: &Clip, v: View, painter: &Painter) {
+        if let (Some(l), Some(mid)) = (c.light(), self.show(self.anchor(), v)) {
             painter.circle(mid, 13.0, theme::PANEL, Stroke::new(1.5, theme::TEXT));
             let sign = if l.kind == "light_sun" { icons::SUN } else { icons::LIGHTBULB };
             icons::paint(painter, mid, sign, 16.0, theme::TEXT, true);

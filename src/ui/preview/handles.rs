@@ -602,7 +602,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         if let Some((c, deep)) = p.clip(s.id).filter(|c| c.light().is_some()).zip(s.deep.as_ref()) {
             // its handles are drawn below, when it is the one
             if !sel.contains(&s.id) {
-                deep.paint(c, None, v, None, painter);
+                deep.lamp(c, v, painter);
             }
             continue;
         }
