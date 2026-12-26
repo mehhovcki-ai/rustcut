@@ -39,6 +39,9 @@ struct Slot {
     n: usize,
     /// None while it is made
     got: Option<Result<Arc<Pcm>, String>>,
+    /// it is the mix of a timeline
+    line: bool,
+    told: bool,
 }
 
 /// Decoded sounds by file and what was done to them, made in the background. The sound of a compound clip is the mix of its
@@ -68,7 +71,8 @@ impl Bank {
             return s.got.as_ref()?.as_ref().ok().cloned();
         }
         let n = slots.values().map(|s| s.n + 1).max().unwrap_or(0);
-        slots.insert(key.clone(), Slot { n, got: None });
+        let line = m.is_line();
+        slots.insert(key.clone(), Slot { n, got: None, line, told: false });
         drop(slots);
         let (bank, inside) = (self.clone(), p.inside(m));
         let channels = m.sounds.get(how.sound as usize).map_or(2, |s| s.channels);
@@ -91,7 +95,7 @@ impl Bank {
                     keep
                 });
             }
-            slots.insert(key, Slot { n, got: Some(r.map(Arc::new)) });
+            slots.insert(key, Slot { n, got: Some(r.map(Arc::new)), line, told: false });
             bank.0.1.notify_all();
         });
         None
@@ -115,6 +119,22 @@ impl Bank {
         self.0.0.lock().unwrap().retain(|k, s| {
             files.contains(k.0.as_path()) || s.got.as_ref().is_none_or(|g| g.as_ref().is_ok_and(|p| Arc::strong_count(p) > 1))
         });
+    }
+
+    /// Try again what did not work. `lines`: also make the mixes of timelines anew, one of their files is back that was silent.
+    pub fn forget_failures(&self, lines: bool) {
+        self.0.0.lock().unwrap().retain(|_, s| s.got.as_ref().is_none_or(|g| g.is_ok() && !(lines && s.line)));
+    }
+
+    /// Sounds that failed since the last time, by the path of their file, and why.
+    pub fn news(&self) -> Vec<(PathBuf, String)> {
+        let mut slots = self.0.0.lock().unwrap();
+        let new = slots.iter_mut().filter(|(_, s)| !s.told).filter_map(|(k, s)| {
+            let e = s.got.as_ref()?.as_ref().err()?.clone();
+            s.told = true;
+            Some((k.0.clone(), e))
+        });
+        new.collect()
     }
 
     /// Block until every sound the project uses is there. As long as somebody holds them they stay.

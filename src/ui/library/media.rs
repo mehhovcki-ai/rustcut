@@ -3,10 +3,7 @@ use crate::ui::widgets::{self, big, chip, choice, drop_frame, dropdown, elide, g
 use crate::ui::workspace::Panel;
 use crate::ui::{Action, Ask, Editor, Swap, theme};
 use eframe::egui::{self, Align2, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
-use std::collections::{BTreeSet, HashSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Sort {
@@ -25,32 +22,6 @@ struct View {
     filter: String,
     details: Option<Id>,
     remove: Option<Id>,
-    missing: Arc<Mutex<HashSet<PathBuf>>>,
-    /// when the files were last looked for, and which ones
-    looked: Option<(Instant, Vec<PathBuf>)>,
-}
-
-impl View {
-    /// Which files are gone. Looks on the disk in the background, a network drive can take seconds.
-    fn check(&mut self, ed: &Editor) {
-        let old = |(at, files): &(Instant, Vec<PathBuf>)| {
-            at.elapsed() > Duration::from_secs(3) || !files.iter().eq(ed.p.media.iter().filter(|m| !m.is_line()).map(|m| &m.path))
-        };
-        if !self.looked.as_ref().is_none_or(old) {
-            return;
-        }
-        let files: Vec<PathBuf> = ed.p.media.iter().filter(|m| !m.is_line()).map(|m| m.path.clone()).collect();
-        self.looked = Some((Instant::now(), files.clone()));
-        let (missing, ctx) = (self.missing.clone(), ed.ctx.clone());
-        std::thread::spawn(move || {
-            let gone: HashSet<PathBuf> = files.into_iter().filter(|p| !p.exists()).collect();
-            let mut missing = missing.lock().unwrap();
-            if *missing != gone {
-                *missing = gone;
-                ctx.request_repaint();
-            }
-        });
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -78,7 +49,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
 pub fn bin(ed: &mut Editor, ui: &mut Ui, sound: bool) {
     let id = egui::Id::unique(("media bin", sound));
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    view.check(ed);
     let none = !ed.p.media.iter().any(|m| !sound || is_sound(m));
     if !none || sound {
         tools(ed, ui, &mut view, sound, none);
@@ -206,11 +176,10 @@ fn items(ed: &Editor, ui: &mut Ui, view: &View, sound: bool) -> Option<Do> {
     if files.is_empty() {
         ui.label(RichText::new(t!("No file with that name")).weak());
     }
-    let missing = view.missing.lock().unwrap();
     let mut run = None;
     let mut add = |ui: &mut Ui, i: usize, rect: Rect| {
         let m: &Media = files[i];
-        run = item(ed, ui, m, missing.contains(&m.path), view.list, rect).or(run);
+        run = item(ed, ui, m, ed.is_gone(m), view.list, rect).or(run);
     };
     if view.list {
         ui.spacing_mut().item_spacing.y = 1.0;

@@ -11,7 +11,6 @@ use std::time::Duration;
 
 /// lanes and the clips that are on screen
 pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
-    let missing = v.missing.lock().unwrap();
     for row in l.rows(&ed.p) {
         if row.bottom < l.rect.top() || row.top > l.rect.bottom() {
             continue;
@@ -38,7 +37,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
             drawn = b;
             let rect = Rect::from_x_y_ranges(a..=b.max(a + 1.0), lane.top() + 1.0..=lane.bottom() - 1.0);
             let gone = match c.kind {
-                Kind::Media(_) => ed.p.media_of(c).is_none_or(|m| missing.contains(&m.path)),
+                Kind::Media(_) => ed.p.media_of(c).is_none_or(|m| ed.is_gone(m)),
                 _ => false,
             };
             clip(ed, v, l, &paint, c, track.kind, rect, gone);

@@ -4,11 +4,12 @@ mod start;
 #[cfg(test)]
 mod tests;
 mod title;
+mod watch;
 
 pub use start::show as start_page;
 pub use title::title;
 
-use crate::model::{Id, Project};
+use crate::model::{Media, Project};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{big, main, modal, window};
 use crate::ui::{Ask, Editor, theme};
@@ -53,14 +54,20 @@ pub struct State {
     lost: Vec<Lost>,
     naming: Option<Naming>,
     pick: Pick,
-    /// files that were gone when the project was opened, with the place they were expected at
-    missing: Vec<(Id, PathBuf)>,
+    watch: watch::Watch,
     show_missing: bool,
     folder: String,
     leaving: bool,
     stopping: bool,
     /// the name while it is being typed in the top bar
     renaming: Option<String>,
+}
+
+impl State {
+    /// another project is opened
+    pub fn forget(&mut self) {
+        (self.watch, self.show_missing, self.renaming) = Default::default();
+    }
 }
 
 /// A folder or file dialog in its own thread, so the window goes on. Nothing is reported after a cancel.
@@ -234,9 +241,6 @@ impl Editor {
         self.remember(&to);
     }
 
-    pub fn has_missing(&self) -> bool {
-        !self.files.missing.is_empty()
-    }
     pub fn find_missing(&mut self) {
         self.files.show_missing = true;
     }
@@ -340,7 +344,6 @@ impl Editor {
                 forget(self);
                 self.replace_project(Project::default(), None);
                 self.files.claimed = None;
-                self.files.missing.clear();
                 self.leave_start();
                 if page {
                     self.start_page();
@@ -352,12 +355,20 @@ impl Editor {
                 if lock.is_none() && !same {
                     return self.complain(tf!("{} is already open in another rustcut window", path.display()));
                 }
-                match Project::load(&path) {
-                    Ok(p) => {
+                match Project::load_and_tell(&path) {
+                    // it saves itself, and that would be the end of what could not be read
+                    Ok((p, lost)) if !lost.is_empty() => {
+                        forget(self);
+                        self.files.claimed = None;
+                        self.replace_project(p, None);
+                        self.files.watch.opened = true;
+                        self.say_lost(lost);
+                    }
+                    Ok((p, _)) => {
                         forget(self);
                         self.files.claimed = lock.or(self.files.claimed.take());
                         self.replace_project(p, Some(path.clone()));
-                        self.look_for_missing();
+                        self.files.watch.opened = true;
                         self.remember(&path);
                     }
                     Err(e) => {
@@ -379,9 +390,8 @@ impl Editor {
         self.files.sent = Some(self.p.clone());
     }
 
-    fn look_for_missing(&mut self) {
-        self.files.missing = self.p.media.iter().filter(|m| !m.is_line() && !m.path.exists()).map(|m| (m.id, m.path.clone())).collect();
-        self.files.show_missing = !self.files.missing.is_empty();
+    fn say_lost(&mut self, lost: Vec<String>) {
+        lost.into_iter().for_each(|e| self.complain(tf!("{e}. It is open without a name, so its file stays as it was")));
     }
 
     fn remember(&mut self, path: &Path) {
@@ -393,11 +403,12 @@ impl Editor {
 
     /// continue with a draft
     fn restore(&mut self, l: Lost) {
-        let path = l.work.path.clone().filter(|p| claim(&config_dir().join("autosave"), p).is_some());
+        let path = l.work.path.clone().filter(|p| l.told.is_empty() && claim(&config_dir().join("autosave"), p).is_some());
         self.replace_project((*l.work.project).clone(), path.clone());
+        self.say_lost(l.told);
+        self.files.watch.opened = true;
         self.files.claimed = path.as_ref().and_then(|p| claim(&config_dir().join("autosave"), p));
         self.saved = Arc::new(path.and_then(|p| Project::load(&p).ok()).unwrap_or_default());
-        self.look_for_missing();
         // the old draft may only go once the new one is written
         self.hand_over();
         let last = self.files.saver.as_ref().and_then(|s| {
@@ -591,7 +602,6 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
             for (i, l) in ed.files.lost.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    let p = &l.work.project;
                     let name = l
                         .work
                         .path
@@ -636,10 +646,9 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
 }
 
 fn missing(ed: &mut Editor, ctx: &egui::Context) {
-    // found, removed, or pointed somewhere else by undo
     let p = ed.p.clone();
-    ed.files.missing.retain(|(id, old)| p.media(*id).is_some_and(|m| m.path == *old));
-    if ed.files.missing.is_empty() {
+    let gone: Vec<&Media> = p.media.iter().filter(|m| ed.is_gone(m)).collect();
+    if gone.is_empty() {
         ed.files.show_missing = false;
         return;
     }
@@ -653,7 +662,8 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
         ui.weak(t!("They were moved, renamed or deleted. Their clips stay black until they are found."));
         ui.add_space(6.0);
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-            for (id, old) in &ed.files.missing {
+            for m in &gone {
+                let old = &m.path;
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(400.0);
@@ -663,7 +673,7 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(big("Find file")).clicked() {
-                            find = Some(*id);
+                            find = Some(m.id);
                         }
                     });
                 });

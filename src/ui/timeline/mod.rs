@@ -18,9 +18,6 @@ use crate::ui::{Action, Editor, theme};
 use drag::Drag;
 use eframe::egui::{self, Pos2, Rect, Response, Sense, Stroke, pos2, vec2};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 /// width of the track headers, in a normal and in a narrow panel
 const HEAD: [f32; 2] = [88.0, 34.0];
@@ -80,8 +77,6 @@ struct View {
     dropping: bool,
     /// it was let go just now, on a track that may be new and half out of sight
     dropped: bool,
-    missing: Arc<Mutex<BTreeSet<PathBuf>>>,
-    checked: Option<Instant>,
 }
 
 /// where frames and tracks are on the screen
@@ -181,7 +176,6 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     area.context_menu(|ui| menu::show(ed, &mut v, ui));
     skim(ed, &v, &l, &area);
     keep_head_visible(ed, &mut v, rect);
-    find_missing(ed, &mut v);
 
     // everything above may have moved things, so the picture is drawn from fresh numbers
     let l = Lanes::new(ed, &v, rect);
@@ -433,25 +427,6 @@ fn keep_head_visible(ed: &mut Editor, v: &mut View, rect: Rect) {
         ed.scroll = (head as f64 - wide * if ed.rate < 0.0 { 0.9 } else { 0.1 }).max(0.0);
     }
     (v.head, v.rate) = (head, ed.rate);
-}
-
-/// look for lost files now and then, away from the ui thread because a network drive can take seconds
-fn find_missing(ed: &Editor, v: &mut View) {
-    const EVERY: Duration = Duration::from_secs(3);
-    if v.checked.is_some_and(|t| t.elapsed() < EVERY) {
-        return;
-    }
-    v.checked = Some(Instant::now());
-    let (p, ctx, missing) = (ed.p.clone(), ed.ctx.clone(), v.missing.clone());
-    std::thread::spawn(move || {
-        let gone = p.media.iter().filter(|m| !m.is_line() && !m.path.exists()).map(|m| m.path.clone()).collect();
-        let mut old = missing.lock().unwrap();
-        if *old != gone {
-            *old = gone;
-            ctx.request_repaint();
-        }
-    });
-    ed.ctx.request_repaint_after(EVERY);
 }
 
 /// What the video does not show and play any more, like the rest of the music, is darker.

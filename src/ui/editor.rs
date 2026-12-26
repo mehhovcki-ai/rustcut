@@ -568,6 +568,7 @@ impl Editor {
         if self.rate == 0.0 || self.held { self.at } else { self.player.frame().max(0) }
     }
 
+        self.try_again(false);
     pub fn seek(&mut self, frame: i64) {
         self.at = frame.max(0);
         // a drag jumps with every frame, and each jump would play the same bit of sound again
@@ -830,7 +831,7 @@ impl Editor {
                     (Some(_), None) => {
                         ed.toasts.clear(); // or "It still does not work" stands beside it
                         ed.say("It works now, videos can be opened");
-                        ed.strips.retain(|_, s| s.is_some()); // their thumbnails could not be made before
+                        ed.try_again(false);
                     }
                     _ => {}
                 }
@@ -851,6 +852,14 @@ impl Editor {
     /// which project this is, of all that were open in this window
     pub fn opened(&self) -> usize {
         self.opened
+    /// Forget everything that did not work with files. `back`: some of them were away and are there again.
+    pub(super) fn try_again(&mut self, back: bool) {
+        self.strips.retain(|_, s| s.is_some());
+        self.bank.forget_failures(back);
+        self.mixer.listen_again();
+        crate::media::forget_failures();
+    }
+
     }
 
     /// The same for a result with numbers of clips and files in it: in another project they are other ones.
@@ -1036,6 +1045,7 @@ impl Editor {
                 self.strips.insert(path, strip);
             }
             Msg::Imported(all, at) => {
+        self.watch_files();
                 // sounds line up below while pictures do on their track
                 let mut next = at.map_or([0; 2], |d| [d.frame; 2]);
                 let mut sel = BTreeSet::new();
