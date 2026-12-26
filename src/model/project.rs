@@ -73,10 +73,27 @@ impl Project {
         (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind && !self.tracks[i].under).collect()
     }
 
+    /// how long the video is, what is switched off at its end does not count
     pub fn duration(&self) -> i64 {
         // echoes of a clip ring on after it
         let end = |c: &Clip| c.end() + if self.sounds(c) { (c.tail() * self.fps.f64()).ceil() as i64 } else { 0 };
-        self.tracks.iter().flat_map(|t| t.clips.iter().rev().take(4)).map(end).max().unwrap_or(0)
+        self.tracks.iter().flat_map(|t| t.clips.iter().rev().filter(|c| !c.off).take(4)).map(end).max().unwrap_or(0)
+    }
+
+    /// where the timeline ends, with everything that lies on it
+    pub fn end(&self) -> i64 {
+        self.tracks.iter().filter_map(|t| t.clips.last()).map(|c| c.end()).max().unwrap_or(0).max(self.duration())
+    }
+
+    /// what a clip is called: its own name, its first words, or the name of its file
+    pub fn called<'a>(&'a self, c: &'a Clip) -> &'a str {
+        match &c.kind {
+            _ if !c.name.is_empty() => &c.name,
+            Kind::Text(t) => t.text.lines().next().unwrap_or(""),
+            Kind::Visual(v) => v.name(),
+            Kind::Material(m) => m.material_name(),
+            Kind::Media(_) => self.media_of(c).map_or("?", |m| &m.name),
+        }
     }
 
     pub fn find(&self, id: Id) -> Option<(usize, usize)> {

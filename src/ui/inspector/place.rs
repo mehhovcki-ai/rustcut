@@ -206,7 +206,7 @@ fn canvas_picture(ed: &mut Editor, ui: &mut Ui, well: Rect, head: i64) {
     // what lies over the selected clip would only hide it here
     let top = p.tracks.iter().rposition(|t| t.kind == TrackKind::Video && t.at(head).is_some_and(|i| mine.contains(&t.clips[i].id)));
     for t in p.tracks.iter().take(top.map_or(0, |t| t + 1)).filter(|t| t.kind == TrackKind::Video) {
-        for c in t.at(head).map(|i| &t.clips[i]).into_iter().filter(|c| !t.hide || mine.contains(&c.id)) {
+        for c in t.at(head).map(|i| &t.clips[i]).into_iter().filter(|c| !(t.hide || c.off) || mine.contains(&c.id)) {
             layer(ed, ui, &paint, c, v);
         }
     }

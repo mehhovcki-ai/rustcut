@@ -6,13 +6,13 @@ use eframe::egui::{self, CursorIcon, Mesh, Rect, Response, Stroke, StrokeKind, p
 
 /// frames per point of the strip, with a little room after the last clip
 pub(super) fn step(p: &Project, rect: Rect) -> f64 {
-    p.duration().max(1) as f64 * 1.02 / rect.width() as f64
+    p.end().max(1) as f64 * 1.02 / rect.width() as f64
 }
 
 /// The strip is a map for projects longer than the lanes. When everything is in view it would only repeat
 /// the timeline at another scale, so it stays empty.
 fn needless(ed: &Editor, l: &Lanes) -> bool {
-    ed.p.duration() as f64 <= (l.rect.width() / l.scale) as f64
+    ed.p.end() as f64 <= (l.rect.width() / l.scale) as f64
 }
 
 /// the part of the strip that the lanes show
@@ -76,10 +76,15 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 continue;
             }
             drawn = b;
+            let mut paint = paint.clone();
+            if c.off {
+                paint.set_opacity(0.35);
+            }
             let r = Rect::from_min_size(pos2(a, y), vec2((b - a - 0.5).max(0.5), (high - 0.5).max(1.0)));
             let strip = ed.strip(c).filter(|_| track.kind == TrackKind::Video);
             match (&c.kind, strip) {
                 _ if ed.sel.contains(&c.id) && high < 6.0 => paint.rect_filled(r, 0.0, theme::accent()),
+                (_, None) if c.color.is_some() => paint.rect_filled(r, 0.0, theme::clip(c.color.unwrap())),
                 (Kind::Text(_), _) => paint.rect_filled(r, 0.0, theme::TEXT_CLIP),
                 (Kind::Visual(_), _) => paint.rect_filled(r, 0.0, theme::AUDIO_CLIP),
                 (Kind::Material(_), None) => paint.rect_filled(r, 0.0, theme::MATERIAL_CLIP),

@@ -17,6 +17,9 @@ pub struct VisualEffect {
     /// By `Value::key`, one `Anim` for every part of the value. What was never changed is not in here.
     #[serde(default)]
     pub values: BTreeMap<String, Vec<Anim>>,
+    /// where the effect is seen
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<Mask>,
 }
 
 /// one entry of the tables
@@ -48,6 +51,8 @@ pub struct Value {
     /// stored value * show = value on screen
     pub show: f32,
     pub scale: Scale,
+    /// for the few who need it, folded away in the details
+    pub more: bool,
 }
 
 /// how a slider or a line on screen is divided
@@ -71,6 +76,8 @@ pub enum ValueKind {
     Switch,
     /// saved as the place in this list, so new ones go to the end
     Choice(&'static [&'static str]),
+    /// the points of a mask, all of them together
+    Path,
 }
 
 pub struct Pass {
@@ -101,7 +108,7 @@ pub static MIX: Value = Value::share("mix", "Mix", 1.0);
 
 impl Value {
     const fn new(key: &'static str, name: &'static str, kind: ValueKind, min: f32, max: f32, default: f32) -> Value {
-        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even }
+        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even, more: false }
     }
     pub const fn number(key: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> Value {
         Value::new(key, name, ValueKind::Number, min, max, default)
@@ -112,6 +119,9 @@ impl Value {
     /// 0 to 100 %
     pub const fn share(key: &'static str, name: &'static str, default: f32) -> Value {
         Value::number(key, name, 0.0, 1.0, default).percent(1.0)
+    }
+    pub const fn more(self) -> Value {
+        Value { more: true, ..self }
     }
     /// typed numbers and sliders go up to `max`
     pub const fn upto(self, max: f32) -> Value {
@@ -202,6 +212,7 @@ pub struct EffectNow {
     /// in the order of `EffectKind::values`
     pub values: Vec<[f32; 4]>,
     pub mix: f32,
+    pub masks: Vec<MaskNow>,
 }
 
 impl EffectNow {
@@ -223,7 +234,7 @@ impl EffectNow {
 
 impl VisualEffect {
     pub fn new(id: Id, kind: &EffectKind) -> VisualEffect {
-        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new() }
+        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), masks: vec![] }
     }
     pub fn kind(&self) -> Option<&'static EffectKind> {
         EffectKind::find(&self.kind)
@@ -243,16 +254,27 @@ impl VisualEffect {
     /// what it is at a moment, `get` knows the values
     pub(super) fn now(&self, kind: &'static EffectKind, mix: f32, get: impl Fn(Slot) -> f32) -> EffectNow {
         let part = |v, i: usize| if i < Value::parts(v) as usize { get(Slot::Effect(self.id, v, i as u8)) } else { 0.0 };
-        EffectNow { id: self.id, kind, values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(), mix }
+        EffectNow {
+            id: self.id,
+            kind,
+            values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
+            mix,
+            masks: vec![],
+        }
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {
         self.slot(v.key, part)?;
-        let all = self.values.entry(v.key.into()).or_default();
-        for i in all.len()..v.parts() as usize {
-            all.push(Anim { v: v.default[i], ..Default::default() });
-        }
-        all.get_mut(part as usize)
+        own_anim(&mut self.values, v, part)
     }
+}
+
+/// a value out of such a map, made when it is not there
+pub(super) fn own_anim<'a>(values: &'a mut BTreeMap<String, Vec<Anim>>, v: &'static Value, part: u8) -> Option<&'a mut Anim> {
+    let all = values.entry(v.key.into()).or_default();
+    for i in all.len()..v.parts() as usize {
+        all.push(Anim { v: v.default[i], ..Default::default() });
+    }
+    all.get_mut(part as usize)
 }
 
 /// Effects come from projects and presets of strangers. Repairs what can be repaired.
@@ -269,6 +291,8 @@ pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
         }
         e.values.values_mut().for_each(|v| v.truncate(16));
         e.values.values_mut().flatten().for_each(Anim::tidy);
+        tidy_masks(&mut e.masks);
+        e.masks.iter_mut().flat_map(|m| m.anims_mut()).for_each(Anim::tidy);
     }
 }
 
@@ -286,7 +310,7 @@ impl Clip {
             let Some(kind) = e.kind() else { continue };
             let mix = self.get(Slot::Effect(e.id, &MIX, 0), t);
             if mix > 0.0 {
-                out.push(e.now(kind, mix, |s| self.get(s, t)));
+                out.push(EffectNow { masks: masks_now(&e.masks, t), ..e.now(kind, mix, |s| self.get(s, t)) });
             }
         }
         out

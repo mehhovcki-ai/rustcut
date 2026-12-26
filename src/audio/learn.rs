@@ -34,7 +34,7 @@ fn before(p: &Project, whose: Whose, fx: usize) -> Option<Project> {
         Whose::Clip(id) => {
             let mut c = q.clip(id)?.clone();
             c.sound_effects.truncate(fx);
-            (c.fade_in, c.fade_out, c.trans, c.muted) = (0, 0, None, false);
+            (c.fade_in, c.fade_out, c.trans, c.muted, c.off) = (0, 0, None, false, false);
             c.params.clear();
             let clips = vec![c];
             (q.tracks, q.buses) = (vec![Track { clips, ..Track::new(TrackKind::Audio, String::new()) }], vec![]);

@@ -9,6 +9,7 @@ mod speed;
 
 pub use clips::{thumbs, wave};
 pub use drag::Level;
+pub use menu::colors;
 
 use crate::model::*;
 use crate::ui::transport::timecode;
@@ -55,6 +56,8 @@ struct View {
     /// clip the right click menu was opened on, and the keyframe
     menu: Option<Id>,
     menu_key: Option<i64>,
+    /// track and frame it was opened at
+    menu_at: Option<(usize, i64)>,
     rename: Option<(usize, String)>,
     /// marker that is being edited, where, and whether its name still has to take the keyboard
     marker: Option<(Mark, Pos2, bool)>,
@@ -184,7 +187,7 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
 fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
     use Action::*;
     const WIDE: f32 = 33.0;
-    let (any, some) = (!ed.sel.is_empty(), ed.p.duration() > 0);
+    let (any, some) = (!ed.sel.is_empty(), ed.p.end() > 0);
     let (undo, redo, blade) = (ed.can_undo(), ed.can_redo(), ed.blade);
     let (link, snap, magnetic) = (ed.p.linked, ed.snap, ed.p.magnetic);
     // action, icon, how early it is left out, enabled, lit
@@ -270,7 +273,7 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
 
 /// The furthest zoom out that still helps: the project takes half the width, an empty one shows 20 seconds.
 fn smallest(p: &Project, width: f32) -> f32 {
-    let len = (p.duration() as f64).max(p.fps.f64() * 10.0) as f32;
+    let len = (p.end() as f64).max(p.fps.f64() * 10.0) as f32;
     (width / (2.0 * len)).clamp(*ZOOM.start(), *ZOOM.end())
 }
 
@@ -289,7 +292,7 @@ fn scrolling_ends_with_the_project() {
 
 /// wheel, zoom and "fit"
 fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect) {
-    let len = ed.p.duration() as f64;
+    let len = ed.p.end() as f64;
     if ed.zoom_fit {
         ed.zoom_fit = false;
         ed.scroll = 0.0;
@@ -397,7 +400,7 @@ fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
     if let Some(f) = ed.skim {
         paint.vline(l.x(f), y, Stroke::new(1.0, theme::TEXT.gamma_multiply(0.6)));
     }
-    if ed.p.duration() == 0 {
+    if ed.p.end() == 0 {
         let at = pos2(l.rect.center().x, l.main + (56.0 + MAIN) / 2.0);
         paint.text(at, egui::Align2::CENTER_CENTER, "Drag media here to start", theme::BODY, theme::DIM);
     }

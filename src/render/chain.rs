@@ -7,7 +7,8 @@ use wgpu::util::DeviceExt;
 
 pub(super) const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// mask textures by clip and effect, see `Renderer::masks`
+/// Finished masks by clip and effect, effect 0 is the picture itself. Each is as large as the texture that goes in, its red
+/// says how much is seen.
 pub type Masks = HashMap<(Id, Id), wgpu::TextureView>;
 
 /// What effects have to know about the picture they work on.
@@ -159,7 +160,7 @@ impl Chain {
                 ValueKind::Number | ValueKind::Angle => "f32",
                 ValueKind::Point => "vec2f",
                 ValueKind::Colour => "vec4f",
-                ValueKind::Switch | ValueKind::Choice(_) => "u32",
+                ValueKind::Switch | ValueKind::Choice(_) | ValueKind::Path => "u32",
             };
             text += &format!("    @align(16) {}: {ty},\n", v.key);
         }
@@ -291,7 +292,7 @@ impl Chain {
         mask: &wgpu::TextureView,
     ) -> wgpu::Texture {
         let Some(pipe) = self.pipe(gpu, &OWN, CUT) else { return input };
-        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0 };
+        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![] };
         let size = (input.width(), input.height());
         let out = self.pass(gpu, enc, &pipe, [&input, &input], mask, (&none, scene, false), size);
         self.shelf.give(input);

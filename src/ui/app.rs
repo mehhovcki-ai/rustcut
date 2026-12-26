@@ -3,7 +3,7 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, music, preview, settings, theme, trouble, updating};
+use crate::ui::{Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, settings, theme, trouble, updating};
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -174,10 +174,11 @@ impl App {
         let dropped = std::mem::take(&mut ed.dropped);
         if !dropped.is_empty() {
             // into an empty project they go straight on the timeline
-            let at = (ed.p.duration() == 0).then_some(Drop { row: None, frame: 0 });
+            let at = (ed.p.end() == 0).then_some(Drop { row: None, frame: 0 });
             ed.import(dropped, at);
         }
         files::show(ed, &ctx);
+        inspector::attributes::show(ed, &ctx);
         export::show(ed, &ctx);
         mixer::window(ed, &ctx);
         settings::show(ed, &ctx);
@@ -247,11 +248,25 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 item(ed, ui, Action::Undo, undo);
                 item(ed, ui, Action::Redo, redo);
                 use Action::*;
-                for a in [Cut, Copy, Paste, Duplicate, SelectAll, Delete, RippleDelete] {
+                for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
-                for a in [Split, Freeze, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
+                ui.menu_button("Select", |ui| {
+                    ui.set_min_width(290.0);
+                    for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
+                        item(ed, ui, a, true);
+                    }
+                });
+                let marked = ed.p.range.is_some();
+                for a in [Lift, Extract] {
+                    item(ed, ui, a, marked);
+                }
+                for a in [CloseGaps, CloseAllGaps] {
+                    item(ed, ui, a, true);
+                }
+                ui.separator();
+                for a in [Split, Freeze, OnOff, Rename, DetachAudio, Group, Ungroup, AddText] {
                     item(ed, ui, a, true);
                 }
             });
