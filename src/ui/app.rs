@@ -6,7 +6,8 @@ use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
 use crate::ui::{
-    Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, search, settings, theme, trouble, updating,
+    Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, search, settings, speech, theme, trouble,
+    updating,
 };
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
@@ -137,6 +138,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self) {
         crate::update::stop();
+        crate::speech::stop();
         self.space.save();
         self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one, before an update replaces it
         let ready = match &*self.ed.update.lock().unwrap() {
@@ -216,6 +218,7 @@ impl App {
         music::show(ed, &ctx);
         updating::ask(ed, &ctx);
         prompter::window(ed, &ctx);
+        speech::show(ed, &ctx);
 
         let mut up = 14.0;
         for (text, bad, at) in &ed.toasts {
@@ -352,7 +355,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
+                for a in [Listen, ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
@@ -380,6 +383,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             if ed.importing > 0 {
                 ui.spinner();
             }
+            speech::progress(ed, ui);
             if let State::Ready(r) = &*ed.update.clone().lock().unwrap() {
                 let about = format!("rustcut {} is downloaded and goes in by itself when you close rustcut. Click to do it now", r.version);
                 if ui.add(widgets::big("Restart to update")).on_hover_text(about).clicked() {

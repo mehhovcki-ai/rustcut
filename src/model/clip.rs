@@ -1,6 +1,7 @@
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Kind {
@@ -136,6 +137,9 @@ pub struct Clip {
     pub seed: Id,
     #[serde(default)]
     pub marks: Vec<Marker>,
+    /// The words that were heard in it and when, in its frames like the markers. See spoken.rs
+    #[serde(default, skip_serializing_if = "<[Word]>::is_empty")]
+    pub said: Arc<[Word]>,
     /// what the user calls it, empty: as its file
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
@@ -194,6 +198,7 @@ impl Clip {
             done: 0,
             seed: 0,
             marks: vec![],
+            said: Arc::default(),
             name: String::new(),
             color: None,
             off: false,
@@ -216,6 +221,7 @@ impl Clip {
         self.params.extend(was_a.map(|v| (b, v)));
         self.params.extend(was_b.map(|v| (a, v)));
         self.masks.iter_mut().chain(self.effects.iter_mut().flat_map(|e| &mut e.masks)).for_each(|m| m.flip(over));
+        self.effects.iter_mut().filter_map(|e| e.stick.as_mut()).for_each(|s| s.flip(over));
     }
     /// which sample of its file is heard `t` frames after its start
     pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {
@@ -257,6 +263,7 @@ impl Clip {
             self.fit_keys(old);
         }
         self.marks.iter_mut().for_each(|m| m.t -= d);
+        self.retime(|w| w.t -= d);
         self.done += d;
         self.anim_loop.iter_mut().filter(|m| !m.kind.whole()).for_each(|m| m.done += d);
         self.whole_motions().for_each(|m| m.len = (m.len - d).max(1));
@@ -280,6 +287,7 @@ impl Clip {
         for m in &mut self.marks {
             (m.t, m.len) = ((m.t as f64 * r).round() as i64, (m.len as f64 * r).round() as i64);
         }
+        self.retime(|w| (w.t, w.len) = ((w.t as f64 * r).round() as i64, (w.len as f64 * r).round() as i64));
     }
     pub(super) fn set_tail(&mut self, len: i64, fps: Fps) {
         if self.reverse && !self.freeze && !self.remapped() {

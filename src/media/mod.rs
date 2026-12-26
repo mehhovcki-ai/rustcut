@@ -16,6 +16,10 @@ mod stream;
 pub mod tests;
 mod thumbs;
 mod tools;
+mod trace;
+#[cfg(test)]
+mod trace_tests;
+mod tracker;
 
 pub use cache::*;
 pub use frame::*;
@@ -29,3 +33,4 @@ pub use steady::*;
 pub use stream::*;
 pub use thumbs::*;
 pub use tools::*;
+pub use trace::*;

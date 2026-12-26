@@ -22,7 +22,7 @@ No watermark, no "Pro" button on the export, no account, no upload. Your files s
 
 **Make titles people look at.** Twelve ready styles and letter by letter animation, or real 3D: gold, chrome, glass, neon, chocolate. Put them in a room with a camera, lights and shadows in one click. Photos, emoji and videos can stand in there as well.
 
-**Add captions.** Drop an SRT, VTT or ASS file into the window, correct it in a list, and change the look of all captions at once. They go into the picture, into a file, or into a track that players switch on and off.
+**Add captions.** Let rustcut listen and write them, on your computer and without a limit, or drop an SRT, VTT or ASS file into the window, correct it in a list, and change the look of all captions at once. They go into the picture, into a file, or into a track that players switch on and off.
 
 ![Captions: the list on the left, the caption in the picture, one style for all on the right](docs/captions.webp)
 
@@ -44,7 +44,7 @@ No watermark, no "Pro" button on the export, no account, no upload. Your files s
 
 ## What it can not do yet
 
-Captions from speech, removing a background without a green screen, following an object, several cameras at once, plugins, and any language but English for the program itself. All of that is planned. The [roadmap](ROADMAP.md) says honestly what works, what works only half, and what does not. The newest things here can be a little ahead of the download.
+Removing a background without a green screen, following an object, several cameras at once, plugins, and any language but English for the program itself. All of that is planned. The [roadmap](ROADMAP.md) says honestly what works, what works only half, and what does not. The newest things here can be a little ahead of the download.
 
 3D, the Mac version and some of the sound tools were hardly tried on real computers and real recordings so far. That is where your help counts most.
 
@@ -67,7 +67,7 @@ Editors that are easy keep moving the export behind a subscription. Editors that
 That is needed once, updates start without it. [Apple describes the same steps here.](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)
 The Mac version is new and was only tried on machines at GitHub so far, so please tell us how it goes on yours. There is none for Intel Macs yet.
 
-rustcut looks for new versions on GitHub and asks before it installs one. That is the only thing it ever contacts.
+rustcut looks for new versions on GitHub and asks before it installs one. Captions from speech need a model of 416 or 574 MB, which comes from huggingface.co once, after a click on a button that says so. It contacts nothing else, and nothing you make ever leaves your computer.
 
 ## Help
 
@@ -87,6 +87,6 @@ rustcut help
 
 rustcut is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, share and change it. When you hand out a changed version, its source code has to be open under the same licence. The videos you make with it are yours.
 
-ffmpeg does the reading and writing of files, as a separate program. It and the libraries inside keep their own licences, which come with every download.
+ffmpeg does the reading and writing of files, as a separate program. It and the libraries inside keep their own licences, which come with every download. Speech is written down by [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the models Parakeet TDT 0.6B v3 by NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and Whisper by OpenAI (MIT).
 
 Ferris the crab is by [Karen Rustad Tölva](https://rustacean.net), who gave it to the public domain. The scissors are ours. The film in the pictures is [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

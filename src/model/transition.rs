@@ -82,6 +82,7 @@ impl Trans {
             values: Default::default(),
             masks: vec![],
             look: Default::default(),
+            stick: None,
             lut: None,
         };
         Trans { len: len.max(1), sits: Sits::Middle, ease: None, picture: None, look }

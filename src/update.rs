@@ -56,7 +56,7 @@ pub struct Ready {
 }
 
 /// Builds for development can try it with other releases: RUSTCUT_RELEASES and RUSTCUT_KEY
-fn setting(name: &str, real: &str) -> String {
+pub fn setting(name: &str, real: &str) -> String {
     std::env::var(name).ok().filter(|_| cfg!(debug_assertions)).unwrap_or(real.into())
 }
 
@@ -128,6 +128,13 @@ fn run(mut c: Command) -> Result<Vec<u8>, String> {
 static LOADING: Mutex<Vec<Child>> = Mutex::new(vec![]);
 static LEAVING: AtomicBool = AtomicBool::new(false);
 
+/// what `wait` says about something that somebody ended
+const STOPPED: &str = "it was stopped";
+/// for what nobody can stop but the end of rustcut
+static GO_ON: AtomicBool = AtomicBool::new(false);
+/// more than any release has
+const MOST: u64 = 500_000_000;
+
 /// Start something that writes into a file, `stop` ends it.
 fn begin(mut c: Command) -> Result<u32, String> {
     let mut all = LOADING.lock().unwrap();
@@ -139,11 +146,14 @@ fn begin(mut c: Command) -> Result<u32, String> {
     all.push(child);
     Ok(id)
 }
-fn wait(id: u32) -> Result<Vec<u8>, String> {
+fn wait(id: u32, stop: &AtomicBool) -> Result<Vec<u8>, String> {
     loop {
         std::thread::sleep(std::time::Duration::from_millis(100));
+        if stop.load(Ordering::Relaxed) {
+            end(|c| c.id() == id);
+        }
         let mut all = LOADING.lock().unwrap();
-        let Some(i) = all.iter().position(|c| c.id() == id) else { return Err("it was stopped".into()) };
+        let Some(i) = all.iter().position(|c| c.id() == id) else { return Err(STOPPED.into()) };
         let Some(how) = all[i].try_wait().map_err(|e| e.to_string())? else { continue };
         let mut said = String::new();
         all.swap_remove(i).stderr.map(|mut e| e.read_to_string(&mut said));
@@ -239,21 +249,23 @@ fn of_mac(text: &str) -> Option<String> {
     of("HTTPS", "http").or_else(|| of("SOCKS", "socks5"))
 }
 
-fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
-    let mut r = once(url, to);
+/// An address into a file, or into memory. What is in the file already is not fetched again. Not more than `most` bytes,
+/// and only until `stop` is set, then the file stays as it is.
+pub fn fetch(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+    let mut r = once(url, to, most, stop);
     // a slow line breaks now and then, go on where it stopped as long as more comes in
     let size = || to.and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
     let (mut had, mut left) = (size(), if to.is_some() { 5 } else { 2 });
-    while r.is_err() && (had > 0 || to.is_none()) && left > 0 {
+    while r.as_ref().is_err_and(|e| e != STOPPED) && (had > 0 || to.is_none()) && left > 0 {
         std::thread::sleep(std::time::Duration::from_secs(2));
-        r = once(url, to);
+        r = once(url, to, most, stop);
         left = if size() > had { 5 } else { left - 1 };
         had = size();
     }
     r
 }
 
-fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
+fn once(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Vec<u8>, String> {
     let mut c = tool("curl");
     let typed = PROXY.lock().unwrap().clone();
     let proxy = if typed.is_empty() { system_proxy() } else { typed };
@@ -276,14 +288,14 @@ fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
         "--speed-time",
         "60",
         "--max-filesize",
-        "500000000",
     ]);
+    c.arg(most.to_string());
     c.args(["-A", "rustcut"]);
     if let Some(p) = to {
         c.args(["-C", "-", "-o"]).arg(p);
     }
     c.arg("--").arg(url);
-    if to.is_some() { wait(begin(c)?) } else { run(c) }
+    if to.is_some() { wait(begin(c)?, stop) } else { run(c) }
 }
 
 /// the newest release after `now` that is on this channel and has a file for this system
@@ -307,7 +319,7 @@ fn newer(releases: &serde_json::Value, now: Version, channel: Channel) -> Option
 }
 
 fn find(releases: &str, now: &str, channel: Channel) -> Result<Option<Offer>, String> {
-    let list = fetch(releases, None).map_err(|e| format!("Could not look for updates: {e}"))?;
+    let list = fetch(releases, None, MOST, &GO_ON).map_err(|e| format!("Could not look for updates: {e}"))?;
     let list = serde_json::from_slice(&list).map_err(|e| format!("Could not look for updates: {e}"))?;
     Ok(newer(&list, version(now).ok_or("no version")?, channel))
 }
@@ -347,8 +359,8 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     std::fs::create_dir_all(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
         let packed = part(dir);
-        fetch(&offer.file, Some(&packed))?;
-        let sig = String::from_utf8_lossy(&fetch(&offer.signature, None)?).into_owned();
+        fetch(&offer.file, Some(&packed), MOST, &GO_ON)?;
+        let sig = String::from_utf8_lossy(&fetch(&offer.signature, None, MOST, &GO_ON)?).into_owned();
         let bytes = std::fs::read(&packed).map_err(|e| e.to_string())?;
         let good = PublicKey::from_base64(key).and_then(|k| k.verify(&bytes, &Signature::decode(&sig)?, false));
         good.map_err(|e| format!("its signature is wrong, it was not installed ({e})"))?;
@@ -474,7 +486,7 @@ pub fn clean() {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     const EXE: &str = if cfg!(windows) {
@@ -485,6 +497,10 @@ mod tests {
         "rustcut"
     };
 
+    /// a file here as an address
+    pub fn url(p: &Path) -> String {
+        format!("file:///{}", p.to_string_lossy().trim_start_matches(r"\\?\").trim_start_matches('/').replace('\\', "/"))
+    }
     /// a folder with an old program, and a list of releases on disk with the signed files of tests/update
     fn setup(name: &str, tag: &str, change: impl Fn(&Path)) -> (PathBuf, String, String) {
         let d = crate::media::tests::dir(name).canonicalize().unwrap();
@@ -493,8 +509,6 @@ mod tests {
         std::fs::create_dir_all(app.join(EXE).parent().unwrap()).unwrap();
         std::fs::write(app.join(EXE), "old program").unwrap();
         std::fs::write(app.join("mine.txt"), "untouched").unwrap();
-        let url =
-            |p: &Path| format!("file:///{}", p.to_string_lossy().trim_start_matches(r"\\?\").trim_start_matches('/').replace('\\', "/"));
         let real = format!("rustcut-9.9.9-{SYSTEM}.{PACKED}");
         let assets: Vec<_> = ["", ".minisig"]
             .map(|x| {
@@ -635,7 +649,7 @@ mod tests {
             let n = std::io::Read::read(&mut door.accept().unwrap().0, &mut said).unwrap();
             String::from_utf8_lossy(&said[..n]).into_owned()
         });
-        assert!(once("https://github.invalid/x", None).is_err());
+        assert!(once("https://github.invalid/x", None, MOST, &GO_ON).is_err());
         set_proxy("").unwrap();
         assert!(guest.join().unwrap().starts_with("CONNECT github.invalid:443"));
     }
@@ -646,8 +660,7 @@ mod tests {
         let (from, to) = (d.join("from"), d.join("to"));
         std::fs::write(&from, "first half, second half").unwrap();
         std::fs::write(&to, "FIRST HALF").unwrap();
-        let path = from.to_string_lossy().trim_start_matches(r"\\?\").trim_start_matches('/').replace('\\', "/");
-        once(&format!("file:///{path}"), Some(&to)).unwrap();
+        once(&url(&from), Some(&to), MOST, &GO_ON).unwrap();
         assert_eq!(read(to), "FIRST HALF, second half");
         crate::media::tests::clear(&d);
     }
@@ -739,9 +752,9 @@ mod tests {
         };
         let id = begin(c).unwrap();
         let start = std::time::Instant::now();
-        let job = std::thread::spawn(move || wait(id));
+        let job = std::thread::spawn(move || wait(id, &GO_ON));
         end(|c| c.id() == id);
-        assert_eq!(job.join().unwrap(), Err("it was stopped".into()));
+        assert_eq!(job.join().unwrap(), Err(STOPPED.into()));
         assert!(start.elapsed().as_secs() < 20);
     }
 }

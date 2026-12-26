@@ -18,6 +18,23 @@ pub struct Follow {
     /// Three rows of four.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deep: Option<[f32; 12]>,
+    /// not the clip itself but a thing in its picture, `Trace::id`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<Id>,
+    /// where the corners of that thing were then, as parts of the canvas, when it is a surface
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quad: Option<Quad>,
+    /// It is laid onto the four corners of the thing and covers it, like a picture on a screen. Its own numbers count on that surface.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fill: bool,
+}
+
+impl Follow {
+    /// all of what `to` does
+    pub fn all(to: Id) -> Follow {
+        let rest = [0.5, 0.5, 1.0, 0.0];
+        Follow { to, place: true, size: true, turn: true, rest, deep: None, trace: None, quad: None, fill: false }
+    }
 }
 
 /// longer lines of clips behind each other than anybody makes
@@ -114,7 +131,13 @@ impl Project {
         let ids: Vec<Id> = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.follow.is_some()).map(|c| c.id).collect();
         for id in ids {
             let f = self.clip(id).and_then(|c| c.follow).unwrap();
-            let sane = f.rest.iter().chain(f.deep.iter().flatten()).all(|v| v.is_finite() && v.abs() < 1e6) && f.rest[2] > 0.0;
+            let sane = f
+                .rest
+                .iter()
+                .chain(f.deep.iter().flatten())
+                .chain(f.quad.iter().flatten().flatten())
+                .all(|v| v.is_finite() && v.abs() < 1e6)
+                && f.rest[2] > 0.0;
             if !sane || !self.can_follow(id, f.to) {
                 self.clip_mut(id).unwrap().follow = None;
             }

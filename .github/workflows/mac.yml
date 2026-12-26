@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "tests/**", "assets/**", "Cargo.*", "tools/ffmpeg.sh", "tools/package-mac.sh", "tools/try-mac.sh", ".github/workflows/mac.yml"]
+    paths: ["src/**", "tests/**", "assets/**", "Cargo.*", "tools/ffmpeg.sh", "tools/speech.sh", "tools/speech/**", "tools/package-mac.sh", "tools/try-mac.sh", ".github/workflows/mac.yml"]
 concurrency: # not "tests", a release waits for that one
   group: mac-${{ github.ref }}
   cancel-in-progress: true
@@ -25,6 +25,15 @@ jobs:
         run: |
           brew install nasm autoconf automake libtool meson ninja > /dev/null 2>&1
           tools/ffmpeg.sh
+      - uses: actions/cache@v4
+        id: listens
+        with:
+          path: ~/rustcut/speech-small
+          key: speech-small-${{ runner.arch }}-${{ hashFiles('tools/speech.sh', 'tools/speech/**') }}
+      - if: steps.listens.outputs.cache-hit != 'true'
+        run: |
+          brew install ninja > /dev/null 2>&1
+          tools/speech.sh
       - uses: actions/cache/restore@v4
         id: built
         with:
@@ -32,6 +41,7 @@ jobs:
             ~/.cargo/registry
             target
           key: mac-app-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-app-
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: minisign 0.12, newer ones write signatures that rustcut can not read
         run: |
@@ -65,4 +75,17 @@ jobs:
           path: shots
       - name: all tests, with the ffmpeg of the package
         if: always()
-        run: PATH=~/rustcut/ffmpeg-small/bin:$PATH cargo test --no-fail-fast
+        run: |
+          export PATH=~/rustcut/ffmpeg-small/bin:$PATH
+          cargo test --no-fail-fast & t=$!
+          # They take 4 minutes. A test that hung once took the machine and its log along, so say where it stands and end it
+          (
+            sleep 900
+            echo "STILL RUNNING, this is where:"
+            ps -axo pid,ppid,etime,command | grep -E 'rustcut|ffmpeg|ffprobe' | grep -v grep | cut -c1-300
+            for p in $(pgrep -f 'out/rustcut-|deps/rustcut-'); do sample $p 2 2>/dev/null | head -500; done
+            pkill -9 -f 'out/rustcut-|deps/rustcut-'
+          ) & w=$!
+          code=0; wait $t || code=$?
+          kill $w 2>/dev/null || true
+          exit $code

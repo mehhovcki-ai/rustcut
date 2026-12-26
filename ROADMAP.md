@@ -32,15 +32,15 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 27 | 2 | 29 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 12 | 36 |
-| 0.4 | Text, speech to text, captions, editing by transcript | 2 | 8 | 28 |
+| 0.4 | Text, speech to text, captions, editing by transcript | 6 | 10 | 28 |
 | 0.5 | Mix, clean up and record sound | 19 | 3 | 22 |
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
-| 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
+| 0.8 | Background removal, tracking and other smart tools | 1 | 3 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 2 | 10 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 128 of 307 done, 65 started.
+**Until production:** 133 of 307 done, 70 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -196,8 +196,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Morph cut that hides a jump in an interview
 
 **3D**
-- [ ] Layers in 3D space, with camera, lights, shadows and depth of field. *So far: all of it is built and was tried in the window with a software renderer: ready scenes, camera moves, handles, focus on a layer, three kinds of light, a floor. Nobody has used it on a real graphics card or on Windows.*
-- [ ] 3D text and imported 3D models. *So far: text, shapes, emoji, logos, photos and videos in 3D can be thick, with edges, six materials, 14 ready looks and keys on every value. Tried with a software renderer only. Models can not be imported.*
+- [ ] Layers in 3D space, with camera, lights, shadows and depth of field. *So far: all of it is built and was tried in the window with a software renderer: ready scenes, camera moves, handles, focus on a layer, three kinds of light, a floor. On Windows with a real graphics card two people tried the ready title in a room, the rest not yet.*
+- [ ] 3D text and imported 3D models. *So far: text, shapes, emoji, logos, photos and videos in 3D can be thick, with edges, six materials, 14 ready looks and keys on every value. A gold title plays smoothly on a tester's graphics card. Models can not be imported.*
 - [ ] 360° video: view, reframe and export. *So far: files are recognised or get a hint, a flat view, small planet and tunnel with keys on everything, looking around with the mouse, 360° timelines with flat titles in them, and exports that say what they are. Tried with made-up footage and a software renderer, no camera file and no upload yet.*
 
 ## 0.4: text and captions
@@ -213,23 +213,23 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Spelling check for texts and captions
 
 **Speech to text**
-- [ ] Transcribe on your PC with no upload and no limit, using the graphics card when possible †
-- [ ] Choice of model size, from fast to most accurate
-- [ ] Automatic language detection and mixed languages
-- [ ] Timing for every word
+- [ ] Transcribe on your PC with no upload and no limit, using the graphics card when possible †. *So far: works on the processor in Russian and English. The graphics card was only tried with a software driver, Windows only as far as starting it, the Mac not at all.*
+- [ ] Choice of model size, from fast to most accurate. *So far: a fast one for 25 languages of Europe and one for 99.*
+- [ ] Automatic language detection and mixed languages. *So far: built in, mixed languages were not tried.*
+- [x] Timing for every word
 - [ ] Custom word list for names and terms
 - [ ] Label who is speaking
 - [ ] Search everything that was said across all media
 
 **Captions**
-- [ ] Automatic captions in one click †
-- [ ] Highlight, pop or colour each word as it is spoken
+- [x] Automatic captions in one click †
+- [x] Highlight, pop or colour each word as it is spoken
 - [ ] Caption styles you can save, and one change that restyles them all. *So far: one change for the whole list, with the ready text styles.*
 - [x] Caption list for fast correcting, splitting, merging and shifting
 - [ ] Limits for line length, line count and reading speed
 - [ ] Translate captions, with several languages in one project. *So far: every language has a list of its own and can be a track of its own in the video.*
 - [x] Import and export SRT, VTT and ASS, burned in or as a separate track
-- [ ] Find and replace in all captions, and a mark on words the computer was not sure about. *So far: find and replace.*
+- [x] Find and replace in all captions, and a mark on words the computer was not sure about.
 
 **Edit by text**
 - [ ] Delete words in the transcript to cut the video
@@ -353,11 +353,11 @@ These run on your PC. Models are downloaded only when you first use a tool.
 
 **Picture**
 - [ ] Background removal without a green screen †
-- [ ] Select any object with a click and follow it through the shot
+- [ ] Select any object with a click and follow it through the shot. *So far: a box drawn around it, or one of a usual size with a click, is followed both ways.*
 - [ ] Remove an object and fill in what was behind it
-- [ ] Point, planar, face and 3D camera tracking
-- [ ] Attach text, stickers, masks and effects to anything tracked
-- [ ] Blur faces and number plates automatically
+- [ ] Point, planar, face and 3D camera tracking. *So far: things and flat surfaces with four corners, not the camera.*
+- [x] Attach text, stickers, masks and effects to anything tracked
+- [ ] Blur faces and number plates automatically. *So far: one that somebody marked is blurred through the whole clip.*
 - [ ] Turn horizontal video into vertical while following the subject
 - [ ] Upscale, restore, denoise, deblur and colourise old footage
 - [ ] Depth maps for relighting, fog and background blur
@@ -419,7 +419,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Plugins run isolated, ask before touching files or the network, and cannot take the editor down
 - [ ] Stable plugin interface with version checks, documentation, examples and a starter template
 - [ ] Plugin manager: install, update, switch off, and safe mode without plugins
-- [ ] OpenFX video plugins and VST3 audio plugins
+- [ ] OpenFX video plugins, and VST3 and CLAP audio plugins in the mixer
 
 **Library**
 - [ ] Local library for templates, stickers, sounds, music, LUTs, fonts and presets
@@ -474,7 +474,7 @@ rustcut counts as production ready when every box above and below is ticked.
 - [ ] Crash reports you can read first and choose to send, and no tracking
 - [ ] A page that shows everything rustcut ever sends or fetches, with a switch for each
 - [ ] Clean uninstall that asks what to keep
-- [ ] Licence chosen, with the terms of FFmpeg and every model met. *So far: GPL version 3, and the licences of ffmpeg and all libraries come with every download. There are no models yet.*
+- [ ] Licence chosen, with the terms of FFmpeg and every model met. *So far: GPL version 3, and the licences of ffmpeg and all libraries come with every download. The models for speech are named in every download.*
 - [ ] Public beta finished, with no known bug that loses work or breaks an export
 
 ## After 1.0

@@ -22,7 +22,7 @@ const HIGH: f32 = 44.0;
 /// for the times
 const TIMES: f32 = 58.0;
 /// what a list is called that did not come from a file
-const NAME: &str = "Captions";
+pub const NAME: &str = "Captions";
 
 pub struct State {
     /// which list is shown, by the name of its tracks
@@ -61,6 +61,13 @@ impl Default for State {
     }
 }
 
+impl State {
+    /// something somebody should know, above the list
+    pub fn note(&mut self, text: &str) {
+        self.notice.push(text.into());
+    }
+}
+
 // files
 
 /// Read these files and put what is in them on the timeline, from this frame on. Runs in the background.
@@ -72,19 +79,24 @@ pub fn read(paths: Vec<PathBuf>, at: i64) -> Msg {
     Msg::Do(Box::new(move |ed| {
         for (name, found) in all {
             match found {
-                Ok(found) => put(ed, if name.trim().is_empty() { NAME } else { &name }, found, at),
+                Ok(found) => {
+                    let like = look(&ed.p, false);
+                    put(ed, if name.trim().is_empty() { NAME } else { &name }, found, at, &like)
+                }
                 Err(e) => ed.complain(e),
             }
         }
     }))
 }
 
-/// How new captions look: like those that are there, else like the subtitles of the library.
-fn look(p: &Project) -> Clip {
+/// How new captions look: like those that are there, else like the subtitles of the library, or like its captions when they are
+/// to be `loud`.
+pub fn look(p: &Project, loud: bool) -> Clip {
     if let Some(c) = p.tracks.iter().filter(|t| t.captions).flat_map(|t| &t.clips).find(|c| c.words().is_some()) {
         return c.clone();
     }
-    let (_, mut look, _, mut y) = library::styles().into_iter().find(|s| s.0 == "Subtitle").expect("it is in the list");
+    let (_, mut look, _, mut y) =
+        library::styles().into_iter().find(|s| s.0 == if loud { "Caption" } else { "Subtitle" }).expect("it is in the list");
     if p.h > p.w {
         // sizes go with the height, and the lower quarter of a phone is full of buttons
         (look.size, y) = (look.size * 0.7, 0.24);
@@ -94,10 +106,9 @@ fn look(p: &Project) -> Clip {
     c
 }
 
-fn put(ed: &mut Editor, name: &str, found: files::Found, at: i64) {
-    let like = look(&ed.p);
+pub fn put(ed: &mut Editor, name: &str, found: files::Found, at: i64, like: &Clip) {
     let p = ed.edit();
-    let (first, lost) = p.add_captions(name, found.cues, at, &like);
+    let (first, lost) = p.add_captions(name, found.cues, at, like);
     let Some((t, _)) = first.and_then(|id| p.find(id)) else {
         return ed.complain("These captions would begin after the longest video there can be");
     };
@@ -146,7 +157,7 @@ fn many(n: usize) -> String {
 /// write the list as a file of its own
 fn save(ed: &mut Editor, name: &str, kind: Ending) {
     let cues = ed.p.captions(name);
-    let like = look(&ed.p);
+    let like = look(&ed.p, false);
     let style = like.style(0.0).map(|s| s.into_owned()).unwrap_or_default();
     let text = files::write(kind, &cues, (&style, like.get(Param::Y, 0.0), ed.p.w as f32 / ed.p.h as f32));
     let ending = ENDINGS[kind as usize];
@@ -246,6 +257,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let shown: Vec<&Clip> = rows.iter().filter(found).map(clip).collect();
         search(ed, ui, &mut st, &shown);
         notes(ui, &mut st);
+        let all: Vec<&Clip> = rows.iter().map(clip).collect();
+        let next = check(ed, ui, &all);
         let foot = ui.available_height() - theme::ROW - 8.0;
         let area = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), foot.max(0.0)));
         let done = ui
@@ -255,7 +268,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             })
             .inner;
         ui.advance_cursor_after_rect(area);
-        let done = foot_line(ed, ui, &shown).or(done);
+        let done = foot_line(ed, ui, &shown).or(done).or(next);
         if let Some(done) = done {
             act(ed, &mut st, done);
         }
@@ -297,7 +310,7 @@ fn open(ed: &mut Editor) {
 }
 
 fn add(ed: &mut Editor, st: &mut State) {
-    let (like, at, name) = (look(&ed.p), ed.head(), st.name.clone());
+    let (like, at, name) = (look(&ed.p, false), ed.head(), st.name.clone());
     match ed.edit().add_caption(&name, at, &like) {
         Some(id) => {
             st.name = name;
@@ -326,16 +339,25 @@ fn take(ed: &mut Editor, st: &mut State, t: usize) {
 fn nothing(ed: &mut Editor, ui: &mut Ui, st: &mut State) {
     let all = ui.available_rect_before_wrap();
     let others = others(&ed.p);
-    let lines = 2.0 + others.len().min(3) as f32;
+    let lines = 3.0 + others.len().min(3) as f32;
     let high = lines * (theme::BAR + 4.0);
     let above = all.with_max_y((all.bottom() - high - 8.0).max(all.top()));
     let r = ui.interact(above, ui.scope_id().with("open"), Sense::click());
-    widgets::empty(ui, above, icons::SUBTITLES, "No captions yet", "Drop an SRT, VTT or ASS file anywhere in the window");
+    widgets::empty(
+        ui,
+        above,
+        icons::SUBTITLES,
+        "No captions yet",
+        "Let rustcut listen and write them, or drop an SRT, VTT or ASS file anywhere in the window",
+    );
     let wide = (all.width() - 8.0).min(260.0);
     let mut hit = None;
     ui.scope_builder(UiBuilder::new().max_rect(all.with_min_y(above.bottom())).layout(Layout::top_down(Align::Center)), |ui| {
         let size = vec2(wide, theme::BAR);
-        if ui.add(widgets::main("Import a file").min_size(size)).clicked() {
+        if ui.add(widgets::main("From speech").min_size(size)).on_hover_text("Writes down what is said, on this computer").clicked() {
+            ed.act(crate::ui::Action::Listen);
+        }
+        if ui.add(widgets::big("Import a file").min_size(size)).clicked() {
             hit = Some(None);
         }
         if ui.add(widgets::big("Write the first one").min_size(size)).on_hover_text("At the playhead").clicked() {
@@ -395,9 +417,15 @@ fn head(ed: &mut Editor, ui: &mut Ui, st: &mut State, count: usize) {
         clips.filter(|c| c.end() > from).map(|c| c.id).collect()
     };
     ui.horizontal(|ui| {
-        if ui.button("Import").on_hover_text("Another SRT, VTT or ASS file, it gets a list of its own").clicked() {
-            open(ed);
-        }
+        ui.menu_button("New", |ui| {
+            ui.set_min_width(200.0);
+            if ui.button("From speech").on_hover_text("Writes down what is said, on this computer").clicked() {
+                ed.act(crate::ui::Action::Listen);
+            }
+            if ui.button("From a file").on_hover_text("Another SRT, VTT or ASS file, it gets a list of its own").clicked() {
+                open(ed);
+            }
+        });
         ui.menu_button("Save as", |ui| {
             ui.set_min_width(200.0);
             for (kind, name, hint) in [
@@ -504,6 +532,58 @@ fn notes(ui: &mut Ui, st: &mut State) {
     if icon_at(ui, cross, ui.scope_id().with("seen"), icons::X, None, "Close").clicked() {
         st.notice.clear();
     }
+}
+
+/// The first word of a caption that was not understood well, and that nobody has looked at yet.
+fn doubt(c: &Clip) -> Option<Spoken> {
+    // nearly none has one, so the words of most are not looked for
+    c.said.iter().any(|w| w.sure < UNSURE).then(|| c.spoken().into_iter().find(|w| w.sure < UNSURE))?
+}
+
+/// The way through all words that are in doubt.
+fn check(ed: &mut Editor, ui: &mut Ui, all: &[&Clip]) -> Option<Do> {
+    let left: Vec<(usize, Spoken)> = all.iter().enumerate().filter_map(|(i, c)| Some((i, doubt(c)?))).collect();
+    if left.is_empty() {
+        return None;
+    }
+    let now = all.iter().position(|c| ed.sel.contains(&c.id));
+    let next = left.iter().find(|l| now.is_none_or(|n| l.0 > n)).or(left.first())?;
+    let go = || {
+        let (c, w) = (all[next.0], &next.1);
+        Some(Do::Go(c.id, c.words().unwrap_or("")[..w.at.start].chars().count()))
+    };
+    ui.horizontal(|ui| {
+        ui.label(if left.len() == 1 { "1 to check".into() } else { format!("{} to check", left.len()) })
+            .on_hover_text("Captions with underlined words. Those were not understood well, listen to them again");
+        let to = ui.button("Next").on_hover_text("Go to the next one").clicked();
+        let mine = now.filter(|n| left.iter().any(|l| l.0 == *n));
+        let right =
+            ui.add_enabled(mine.is_some(), Button::new("It is right")).on_hover_text("Takes the lines away and goes to the next one");
+        if right.clicked()
+            && let Some(n) = mine
+        {
+            ed.edit().clip_mut(all[n].id).into_iter().for_each(|c| c.trust());
+            return if left.len() > 1 { go() } else { None };
+        }
+        if to { go() } else { None }
+    })
+    .inner
+}
+
+/// The words as they are written, with a line under those in doubt.
+fn marked(ui: &Ui, text: &str, doubts: &[std::ops::Range<usize>], wide: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wide;
+    let plain = egui::TextFormat::simple(theme::BODY, theme::TEXT);
+    let mut at = 0;
+    for d in doubts.iter().filter(|d| text.get((*d).clone()).is_some()) {
+        job.append(&text[at..d.start], 0.0, plain.clone());
+        let line = egui::Stroke::new(1.5, theme::KEY);
+        job.append(&text[d.clone()], 0.0, egui::TextFormat { underline: line, ..plain.clone() });
+        at = d.end;
+    }
+    job.append(&text[at..], 0.0, plain);
+    ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
 /// Only what is on screen is drawn, all lines are equally high but the one that is written in.
@@ -622,7 +702,13 @@ fn line(ed: &mut Editor, ui: &mut Ui, st: &mut State, shown: &[&Clip], i: usize,
         *out = keys(&mut ui, c, shown, i, caret).or(out.take());
     }
     let mut text = c.words().unwrap_or("").to_string();
+    let doubts: Vec<_> = match doubt(c) {
+        Some(_) => c.spoken().into_iter().filter(|w| w.sure < UNSURE).map(|w| w.at).collect(),
+        None => vec![],
+    };
+    let mut layout = |ui: &Ui, text: &dyn egui::TextBuffer, wide: f32| marked(ui, text.as_str(), &doubts, wide);
     let edit = TextEdit::multiline(&mut text)
+        .layouter(&mut layout)
         .id(id)
         .desired_rows(1)
         .desired_width(area.width())

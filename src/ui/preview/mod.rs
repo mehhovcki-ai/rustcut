@@ -8,6 +8,7 @@ mod smooth;
 pub mod space;
 #[cfg(test)]
 mod tests;
+pub mod trace;
 
 use crate::model::{Id, Project};
 use crate::ui::widgets::{self, big, drop_frame, icons};
@@ -202,7 +203,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     screen.pan = screen.pan.clamp(-most, most);
     let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k, head: ed.head(), pick: true };
 
-    let picking = pipette::edit(ed, &r, view, ui);
+    let picking = pipette::edit(ed, &r, view, ui) || trace::edit(ed, &r, view, ui);
     let drawing = !picking && draw::edit(ed, &r, view, ui);
     draw::whole(ed);
     let around = ed.p.globe && ed.overlay.around;
@@ -223,12 +224,14 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     crate::ui::layouts::fields(ed, &r, view, ui, &painter);
     if picking {
         pipette::paint(ed, &r, view, &painter);
+        trace::paint(ed, &r, view, area, &painter);
         return;
     }
     if drawing {
         draw::paint(ed, &r, view, area, &painter);
         return;
     }
+    trace::paint(ed, &r, view, area, &painter);
     globe::hint(ed, area, &painter);
     globe::switch(ed, ui, area);
     // handles are for the picture at the playhead, and not where they would be for somebody who looks around

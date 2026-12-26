@@ -316,6 +316,7 @@ impl Clip {
         let len = self.len;
         // a marker on the first frame is on the last one then
         self.marks.iter_mut().for_each(|m| m.t = if m.t == 0 { len - 1 } else { len - m.t - m.len });
+        self.retime(|w| w.t = len - w.t - w.len);
         match self.params.get_mut(&Param::Time) {
             Some(a) if !a.keys.is_empty() => {
                 // each way between two keys is walked backwards, so its curve is turned too

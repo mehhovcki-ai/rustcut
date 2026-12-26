@@ -1,7 +1,8 @@
 use super::{UseProxies, config_dir, presets};
+use crate::fetch;
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
 use crate::ui::widgets::{dropdown, ring, window};
-use crate::ui::{Action, Editor, Settings, export, keys, theme, updating};
+use crate::ui::{Action, Editor, Settings, export, fetching, keys, theme, updating};
 use crate::update::{self, Channel, State};
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::cell::RefCell;
@@ -279,8 +280,9 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
         ui.checkbox(&mut s.poll_update, "");
     });
     let wrong = update::proxy(&ed.settings.proxy).err();
-    let hint = wrong.unwrap_or("When GitHub is slow or blocked for you. Empty: as your system is set up".into());
-    row(ui, find, "Proxy for updates", &hint, |ui| {
+    let hint =
+        wrong.unwrap_or("For updates and models, when their address is slow or blocked for you. Empty: as your system is set up".into());
+    row(ui, find, "Proxy for downloads", &hint, |ui| {
         ui.add(TextEdit::singleline(&mut ed.settings.proxy).hint_text("socks5://127.0.0.1:1080").desired_width(190.0));
     });
     let mut channel = ed.channel();
@@ -390,6 +392,20 @@ fn storage(ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) {
             export::open_with_system(&cache_dir());
         }
     });
+    let here: Vec<_> = fetch::ALL.iter().filter(|i| i.state() != fetch::State::Absent).collect();
+    let about = if here.is_empty() {
+        "Some tools need a large file. They fetch it when you say so, none is here yet"
+    } else {
+        "Large files that tools have fetched. Deleting one only means that it has to be fetched again"
+    };
+    row(ui, find, "Models", about, |ui| {
+        if ui.button("Show folder").clicked() {
+            export::open_with_system(&fetch::folder());
+        }
+    });
+    for i in here {
+        row(ui, find, i.name, i.about, |ui| fetching::manage(ed, ui, i));
+    }
 }
 
 fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {

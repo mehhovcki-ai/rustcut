@@ -1,4 +1,4 @@
-use crate::model::Param;
+use crate::model::{Lit, Param, Say};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -15,6 +15,12 @@ pub struct TextStyle {
     pub outline_color: [u8; 4],
     pub shadow: f32,
     pub back: Option<[u8; 4]>,
+    /// how the word that is being said looks, None: like all others
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<Say>,
+    /// which word that is, only filled in by `Clip::style`
+    #[serde(skip)]
+    pub lit: Option<Lit>,
 }
 
 impl Default for TextStyle {
@@ -31,6 +37,8 @@ impl Default for TextStyle {
             outline_color: [0, 0, 0, 255],
             shadow: 0.0,
             back: None,
+            say: None,
+            lit: None,
         }
     }
 }

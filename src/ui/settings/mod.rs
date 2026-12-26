@@ -9,7 +9,7 @@ pub use presets::all as sets;
 pub use window::{Section, View, all, go, show};
 
 use crate::model::replace_file;
-use crate::ui::{Action, export, keys, prompter, record};
+use crate::ui::{Action, export, keys, prompter, record, speech};
 use crate::update::Channel;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -93,6 +93,7 @@ pub struct Settings {
     pub record: record::Choice,
     pub prompter: prompter::Choice,
     pub tools: Tools,
+    pub speech: speech::Choice,
     pub export_presets: BTreeMap<String, export::Choice>,
     /// speed curves the user saved
     pub curves: BTreeMap<String, crate::model::Bend>,
@@ -132,6 +133,7 @@ impl Default for Settings {
             record: Default::default(),
             prompter: Default::default(),
             tools: Default::default(),
+            speech: Default::default(),
             export_presets: BTreeMap::new(),
             curves: BTreeMap::new(),
             other: Map::new(),

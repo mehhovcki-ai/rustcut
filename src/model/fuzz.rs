@@ -59,6 +59,10 @@ pub fn start() -> Project {
             ..Default::default()
         });
     }
+    let id = p.id();
+    let at = [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]];
+    let trail = std::sync::Arc::new(Trail { fps: p.fps, first: 2, spots: vec![Sight { at, sure: 1.0 }; 100] });
+    p.media[0].traces.push(Trace { id, name: "Thing".into(), flat: false, smooth: 0.2, hand: [2].into(), trail });
     p
 }
 
@@ -142,7 +146,8 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             p.tracks[t].lock = !p.tracks[t].lock && d.yes();
         }
         28 if other != 0 && p.can_follow(id, other) => {
-            let f = Follow { to: other, place: true, size: d.yes(), turn: d.yes(), rest: [0.5, 0.5, 1.0, 0.0], deep: None };
+            let thing = p.media.iter().flat_map(|m| &m.traces).map(|t| t.id).next().filter(|_| d.yes());
+            let f = Follow { size: d.yes(), turn: d.yes(), trace: thing, ..Follow::all(other) };
             p.clip_mut(id).unwrap().follow = Some(f);
         }
         29 => {
@@ -186,7 +191,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             let like = Clip::new(0, Kind::Text(TextStyle::default()), 0, 1);
             let cue = |d: &mut Dice| {
                 let start = d.below(20_000) as i64;
-                Cue { start, end: start + d.below(3000) as i64, text: "some words to read".into() }
+                Cue { start, end: start + d.below(3000) as i64, text: "some words to read".into(), said: vec![] }
             };
             let cues = (0..d.below(12)).map(|_| cue(d)).collect();
             if d.yes() {

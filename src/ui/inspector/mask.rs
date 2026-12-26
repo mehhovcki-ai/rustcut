@@ -330,6 +330,7 @@ fn values(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mas
             row::show(ed, ui, sel, name, s);
         }
     }
+    super::trace::goes_with(ed, ui, sel, first, super::trace::On::Mask((of, m.id)));
     for (name, one, two) in [("Position", ("X ", "centre", 0), ("Y ", "centre", 1)), ("Size", ("W ", "width", 0), ("H ", "height", 0))] {
         if let (Some(a), Some(b)) = (slot(one.1, one.2), slot(two.1, two.2)) {
             super::picture::pair(ed, ui, sel, name, [(one.0, a), (two.0, b)], true);

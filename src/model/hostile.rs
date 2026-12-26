@@ -27,6 +27,17 @@ pub fn full() -> Project {
         [a.effect(e).unwrap().slots()[0], a.effect(k).unwrap().slots()[0], Param::X.into(), Param::Opacity.into(), Param::Scale.into()];
     slots.into_iter().for_each(|s| keys(a.anim_mut(s).unwrap()));
     keys(a.masks[0].anims_mut().next().unwrap());
+    // a mask and an effect go with a surface in the picture
+    let thing = p.id();
+    let rest = [[-0.1, -0.1], [0.1, -0.1], [0.12, 0.1], [-0.1, 0.1]];
+    let spots = vec![Sight { at: rest, sure: 0.9 }; 40];
+    let trail = std::sync::Arc::new(Trail { fps, first: 3, spots });
+    let trace = Trace { id: thing, name: "Sign".into(), flat: true, smooth: 0.3, hand: [5].into(), trail };
+    p.media.iter_mut().filter(|m| m.id == media[0]).for_each(|m| m.traces.push(trace.clone()));
+    let stick = Stick { to: thing, place: true, size: true, turn: true, rest };
+    a.masks[0].stick = Some(stick);
+    a.add_effect(EffectKind::find("hide").unwrap());
+    a.effects.last_mut().unwrap().stick = Some(stick);
     let drive = |by| Drive { what: Address::Clip(Param::X), by, factor: 2.0, offset: 1.0, replace: false };
     a.set_drive(Param::X.into(), Some(drive(Source::Beat { hear: Hear::Mix, every: 2, fall: 0.3 })));
     a.set_drive(Param::Y.into(), Some(drive(Source::Sound { hear: Hear::Mix, tones: Tones::From(50.0, 200.0), smooth: 0.1 })));
@@ -58,7 +69,7 @@ pub fn full() -> Project {
     let (lead, last) = (a.id, b.id);
     p.tracks[main].clips = vec![a, b, n];
     let mut t = Clip::new(p.id(), Kind::Text(TextStyle { outline: 3.0, back: Some([9; 4]), ..Default::default() }), 0, 90);
-    t.follow = Some(Follow { to: lead, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
+    t.follow = Some(Follow::all(lead));
     keys(t.anim(Param::TextSize));
     t.anim(Param::TextSize).keys.iter_mut().for_each(|k| k.v += 50.0);
     t.add_motion(When::In, Motion::new(MotionKind::LettersRise, fps));
@@ -81,8 +92,11 @@ pub fn full() -> Project {
     p.place_on_top(v);
     let mut x = Clip::new(p.id(), Kind::Adjust, 0, 80);
     x.add_effect(EffectKind::find("blur").unwrap());
-    x.follow = Some(Follow { to: last, place: true, size: false, turn: false, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
+    x.follow = Some(Follow { size: false, turn: false, ..Follow::all(last) });
     p.place_on_top(x);
+    let mut on = Clip::new(p.id(), Kind::Text(TextStyle::default()), 0, 80);
+    on.follow = Some(Follow { trace: Some(thing), quad: Some(rest), fill: true, ..Follow::all(lead) });
+    p.place_on_top(on);
     let track = p.of_kind(TrackKind::Video)[2];
     let track = p.track_id(track);
     p.tracks[main].clips[0].matte = Some(Matte { track, luma: true, invert: false });
@@ -113,7 +127,7 @@ pub fn full() -> Project {
     let title = Clip::new(0, Kind::Text(TextStyle::default()), 0, 1);
     p.add_captions(
         "Captions",
-        vec![Cue { start: 100, end: 900, text: "a".into() }, Cue { start: 900, end: 1500, text: "b".into() }],
+        vec![Cue { start: 100, end: 900, text: "a".into(), said: vec![] }, Cue { start: 900, end: 1500, text: "b".into(), said: vec![] }],
         0,
         &title,
     );

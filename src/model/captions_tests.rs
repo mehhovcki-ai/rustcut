@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 const FILM: Fps = Fps { num: 24000, den: 1001 };
 
 fn cue(start: i64, end: i64, text: &str) -> Cue {
-    Cue { start, end, text: text.into() }
+    Cue { start, end, text: text.into(), said: vec![] }
 }
 fn look() -> Clip {
     let mut c = Clip::new(0, Kind::Text(TextStyle { size: 54.0, ..Default::default() }), 0, 1);

@@ -13,7 +13,20 @@ name=rustcut-$version-$system
 rm -rf dist
 app=dist/$name/rustcut.app/Contents
 mkdir -p $app/MacOS $app/Resources
-cp target/dist/rustcut "$ffmpeg"/bin/* $app/MacOS/
+speech=~/rustcut/speech-small/macos # made by tools/speech.sh
+cp target/dist/rustcut "$ffmpeg"/bin/* "$speech/rustcut-speech" $app/MacOS/
+cp "$speech/LICENSE.txt" $app/Resources/speech-license.txt
+cp tools/speech.sh $app/Resources/speech-build.txt
+cp tools/speech/speech.cpp $app/Resources/
+cat > $app/Resources/speech-readme.txt <<'T'
+rustcut-speech is the program that rustcut starts to write down what is said. Its source is speech.cpp, under the GPL
+version 3 like rustcut. Inside are whisper.cpp 1.9.6 and the voice detection Silero, unchanged, under the MIT licence in
+speech-license.txt. speech-build.txt is the script that made it.
+
+The models are not in here. rustcut fetches one when you ask for it: Parakeet TDT 0.6B v3 by NVIDIA
+(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, converted and made smaller by the ggml authors), or
+Whisper large v3 turbo by OpenAI (MIT licence).
+T
 cp assets/rustcut.icns $app/Resources/
 cp LICENSE $app/Resources/LICENSE.txt
 cp "$ffmpeg/LICENSE.txt" $app/Resources/ffmpeg-license.txt
@@ -72,7 +85,7 @@ cat > $app/Info.plist <<P
 P
 plutil -lint -s $app/Info.plist
 # from the inside out, the last one seals everything
-codesign --force --sign - $app/MacOS/*.dylib $app/MacOS/ffmpeg $app/MacOS/ffprobe
+codesign --force --sign - $app/MacOS/*.dylib $app/MacOS/ffmpeg $app/MacOS/ffprobe $app/MacOS/rustcut-speech
 codesign --force --sign - dist/$name/rustcut.app
 codesign --verify --deep --strict dist/$name/rustcut.app
 # nothing but what comes with macOS, or it only works where Homebrew is
