@@ -10,9 +10,9 @@ concurrency: # not "tests", a release waits for that one
 permissions:
   contents: read
 jobs:
-  ffmpeg:
+  app: # one job for everything, machines with Apple's chips are rare
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -24,23 +24,8 @@ jobs:
         run: |
           brew install nasm autoconf automake libtool meson ninja > /dev/null 2>&1
           tools/ffmpeg.sh
-      - run: |
-          cd ~/rustcut/ffmpeg-small/bin
-          otool -L *
-          ./ffmpeg -hide_banner -version
-          ./ffmpeg -hide_banner -encoders
-  app:
-    needs: ffmpeg
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with:
-          path: ~/rustcut/ffmpeg-small
-          key: ffmpeg-small-${{ runner.arch }}-${{ hashFiles('tools/ffmpeg.sh') }}
-          fail-on-cache-miss: true
-      - uses: actions/cache@v4
+        id: built
         with:
           path: |
             ~/.cargo/registry
@@ -54,34 +39,24 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/sha256-*.txt
-      - name: all tests, with the ffmpeg of the package
-        run: PATH=~/rustcut/ffmpeg-small/bin:$PATH cargo test --no-fail-fast
-      - name: try it like a person
-        if: always()
+      - run: cargo build && cargo test --no-run
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-app-${{ hashFiles('Cargo.lock') }}
+      - name: use it like a person
         run: |
           brew install cliclick minisign displayplacer > /dev/null 2>&1
-          displayplacer list | grep -i "res:" | head -40
-          cargo build
+          displayplacer "id:$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -1) res:1920x1080"
           tools/try-mac.sh dist/rustcut-*-macos.tar.gz target/debug/rustcut
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shots
           path: shots
-  probe:
-    runs-on: macos-latest
-    steps:
-      - run: brew install ffmpeg > /dev/null 2>&1
-      - name: what the video chip makes of a film
-        run: |
-          cd /tmp
-          curl -sSfL https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4 -o film.mp4
-          ffmpeg -v error -y -ss 12 -t 20 -i film.mp4 -an -pix_fmt nv12 -c:v libx264 -qp 0 -preset ultrafast ref.mkv
-          one() { # name, options
-            local n=$1; shift
-            local start=$(date +%s)
-            ffmpeg -v error -y -i ref.mkv "$@" -pix_fmt nv12 -g 48 o.mp4 2> err.txt || head -3 err.txt
-            echo "$n: $(( $(stat -f %z o.mp4) * 8 / 20000 )) kbit/s, $(ffmpeg -hide_banner -i o.mp4 -i ref.mkv -lavfi ssim -f null - 2>&1 | grep -o 'All:[0-9.]* ([0-9.]*)'), $(( $(date +%s) - start )) s"
-          }
-          for c in h264 hevc; do for q in 20 30 40 45 50 55 60 65 70 75 80 85; do one "$c chip q $q" -c:v ${c}_videotoolbox -q:v $q; done; one "$c chip q 60 bf 2" -c:v ${c}_videotoolbox -q:v 60 -bf 2;  one "$c chip q 60 bf 0" -c:v ${c}_videotoolbox -q:v 60 -bf 0; done
-          for q in 38 34 30 26 24 21 18 14; do one "x264 crf $q" -c:v libx264 -preset fast -crf $q; one "x265 crf $q" -c:v libx265 -preset fast -x265-params log-level=error -crf $q; done
+      - name: all tests, with the ffmpeg of the package
+        if: always()
+        run: PATH=~/rustcut/ffmpeg-small/bin:$PATH cargo test --no-fail-fast

@@ -78,8 +78,8 @@ pub fn rate_args(encoder: &str, quality: u32, bitrate: Option<u32>) -> Vec<Strin
     match family {
         "nvenc" => add(&["-rc", "vbr", "-cq", &cq, "-b:v", "0"]),
         "qsv" => add(&["-global_quality", &cq]),
-        // its own scale, from 1 to 100
-        "videotoolbox" => add(&["-q:v", &scale(30.0, 90.0)]),
+        // Its own scale from 1 to 100. On a trailer 30 looked like CRF 38, 66 like 26 and 88 like 14, compared by SSIM
+        "videotoolbox" => add(&["-q:v", &scale(35.0, 90.0)]),
         "amf" if encoder.starts_with("av1") => add(&["-rc", "cqp", "-qp_i", &scale(200.0, 60.0), "-qp_p", &scale(200.0, 60.0)]),
         "amf" => add(&["-rc", "cqp", "-qp_i", &cq, "-qp_p", &cq]),
         _ => add(&["-crf", &cq]),
