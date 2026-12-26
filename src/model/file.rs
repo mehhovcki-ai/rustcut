@@ -150,6 +150,7 @@ impl Project {
                     s.tidy();
                 }
                 c.tidy_space();
+                c.tidy_body();
                 c.tidy_motions();
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);

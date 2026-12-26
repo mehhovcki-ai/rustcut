@@ -498,6 +498,87 @@ fn following_in_space() {
     corners(&mut s, &q, label, 80).iter().flatten().for_each(|x| assert!(x.is_finite()));
 }
 
+fn solid(s: &mut Stage, c: Clip, values: &[(&str, f32)], change: &[(Param, f32)]) -> Id {
+    let mut c = Clip { ..c };
+    c.thicken(true);
+    for (key, v) in values {
+        let slot = c.effect(BODY).unwrap().slot(key, 0).unwrap();
+        c.anim_mut(slot).unwrap().v = *v;
+    }
+    s.deep(c, change)
+}
+fn block(rgb: [f32; 3], size: f32) -> Clip {
+    let mut c = MATERIAL_PRESETS.iter().find(|m| m.kind == "mat_solid").unwrap().clip(Fps { num: 30, den: 1 }, 0);
+    let slots = c.picture_slots();
+    slots[0].parts().into_iter().zip([rgb[0], rgb[1], rgb[2], 1.0]).for_each(|(s, v)| c.anim_mut(s).unwrap().v = v);
+    c.anim(Param::Scale).v = size;
+    c
+}
+
+#[test]
+fn a_thick_layer_is_as_thick_as_it_says() {
+    let mut s = Stage::new();
+    // 128 x 72 px and 36 px thick, seen exactly from the side where a sheet is nothing
+    let id = solid(&mut s, block(RED, 0.2), &[("thick", 0.1 / 0.2), ("edge", 0.0)], &[(Param::TurnY, 90.0)]);
+    let wide = |px: &[u8]| (0..640).filter(|x| at(px, *x, 180)[0] > 50).count();
+    let high = |px: &[u8]| (0..360).filter(|y| at(px, 320, *y)[0] > 50).count();
+    let px = s.shot(0);
+    s.save(&px, "thick-side");
+    // the side that is seen is 64 px closer than the middle: 1 / (1 - 64 / 889)
+    let by = 1.0 / (1.0 - 64.0 / (640.0 * 50.0 / 36.0));
+    assert!((wide(&px) as f64 - 36.0 * by).abs() < 1.6, "{} px wide", wide(&px));
+    assert!((high(&px) as f64 - 72.0 * by).abs() < 1.6, "{} px high", high(&px));
+    // from the front it is what it was, a little closer by half of its thickness
+    let c = s.p.clip_mut(id).unwrap();
+    c.anim(Param::TurnY).v = 0.0;
+    let px = s.shot(0);
+    s.save(&px, "thick-front");
+    self::near(at(&px, 320, 180), [255, 0, 0], 1, "the front keeps its colour");
+    let by = 1.0 / (1.0 - 18.0 / (640.0 * 50.0 / 36.0));
+    assert!((wide(&px) as f64 - 128.0 * by).abs() < 1.6, "{} px wide", wide(&px));
+    // half as dense, it is one thing: no side shines through the front
+    s.p.clip_mut(id).unwrap().anim(Param::Opacity).v = 0.5;
+    self::near(at(&s.shot(0), 320, 180), [128, 0, 0], 2, "half as dense");
+    // without the switch it is a sheet again
+    let c = s.p.clip_mut(id).unwrap();
+    c.thicken(false);
+    c.anim(Param::TurnY).v = 90.0;
+    assert_eq!(wide(&s.shot(0)), 0);
+}
+
+/// Not a test: all looks on a title into `shots/`, from the front and from the side. `ONLY=gold` for some
+#[test]
+#[ignore]
+fn sheet_of_solids() {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let dark = std::env::var_os("ROOM").is_none();
+    for what in SOLID_PRESETS.iter().filter(|w| w.found(&only)) {
+        let mut all = vec![];
+        for (turn, lean) in [(0.0, 0.0), (-35.0, 10.0), (70.0, 15.0)] {
+            let mut s = Stage::new();
+            (s.p.w, s.p.h) = (1920, 1080);
+            let mut ground = MATERIAL_PRESETS[if dark { 6 } else { 9 }].clip(s.p.fps, 0);
+            ground.len = 150;
+            s.add(ground);
+            let mut c = what.title(&s.p);
+            if let Kind::Text(t) = &mut c.kind {
+                (t.text, t.size) = ("Rag3&".into(), 430.0);
+            }
+            c.params.clear();
+            let c = Clip { ..c };
+            s.deep(c, &[(Param::TurnY, turn), (Param::TurnX, lean)]);
+            let p = s.p.clone();
+            assert!(s.r.draw(&p, 0, (1280, 720), true));
+            all.extend(s.r.grab(false).read(&s.gpu).unwrap());
+        }
+        let raw = std::env::temp_dir().join("rustcut-a515-solid");
+        std::fs::write(&raw, all).unwrap();
+        let out = format!("shots/solid-{}.png", what.name.to_lowercase().replace(' ', "-"));
+        make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "1280x2160", "-i", raw.to_str().unwrap()], Path::new(&out));
+        std::fs::remove_file(raw).unwrap();
+    }
+}
+
 /// Not a test: how long a frame takes. `cargo test cost_of_space -- --ignored --nocapture`, with `RAW=folder` it keeps the
 /// pictures there and says the next time how far off the new ones are. `QUICK=1` as while playing.
 #[test]

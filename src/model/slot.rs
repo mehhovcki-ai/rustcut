@@ -129,7 +129,7 @@ impl Clip {
     pub fn anims(&self) -> impl Iterator<Item = &Anim> {
         let sound = self.sound_effects.iter().flat_map(|e| e.lines.values());
         let masks = self.masks.iter().flat_map(|m| m.anims());
-        let effects = self.own_look().into_iter().chain(&self.effects);
+        let effects = self.own_look().into_iter().chain(&self.body).chain(&self.effects);
         let effects = effects.flat_map(|e| e.values.values().flatten().chain(e.masks.iter().flat_map(|m| m.anims())));
         self.params.values().chain(effects).chain(masks).chain(sound)
     }
@@ -140,7 +140,7 @@ impl Clip {
             Kind::Material(m) | Kind::Shape(Figure { look: m, .. }) | Kind::Camera(m) | Kind::Light(m) => Some(m),
             _ => None,
         };
-        let effects = own.into_iter().chain(&mut self.effects);
+        let effects = own.into_iter().chain(&mut self.body).chain(&mut self.effects);
         let effects = effects.flat_map(|e| e.values.values_mut().flatten().chain(e.masks.iter_mut().flat_map(|m| m.anims_mut())));
         self.params.values_mut().chain(effects).chain(masks).chain(sound)
     }
@@ -151,7 +151,7 @@ impl Clip {
     /// everything of its material or shape, masks and effects that can have keys, for lists
     pub fn picture_slots(&self) -> Vec<Slot> {
         let outline = self.shape().and_then(|s| s.outline()).into_iter().flat_map(|m| m.slots(SHAPE));
-        let own = self.own_look().into_iter().flat_map(|m| m.slots()).chain(outline).chain(self.masks.iter().flat_map(|m| m.slots(0)));
+        let own = self.own_look().into_iter().chain(&self.body).flat_map(|m| m.slots()).chain(outline).chain(self.masks.iter().flat_map(|m| m.slots(0)));
         own.chain(self.effects.iter().flat_map(|e| e.slots().into_iter().chain(e.masks.iter().flat_map(|m| m.slots(e.id))))).collect()
     }
     pub fn sound_effect(&self, id: Id) -> Option<&Effect> {
@@ -162,6 +162,7 @@ impl Clip {
             MATERIAL => self.material(),
             SHAPE => self.shape().map(|s| &s.look),
             STAGE => self.camera().or(self.light()),
+            BODY => self.body.as_ref(),
             TRANS => self.trans.as_ref().map(|t| &t.look),
             _ => self.effects.iter().find(|e| e.id == id),
         }
@@ -169,6 +170,7 @@ impl Clip {
     fn effect_mut(&mut self, id: Id) -> Option<&mut VisualEffect> {
         match &mut self.kind {
             _ if id == TRANS => self.trans.as_mut().map(|t| &mut t.look),
+            _ if id == BODY => self.body.as_mut(),
             Kind::Material(m) if id == MATERIAL => Some(m),
             Kind::Shape(s) if id == SHAPE => Some(&mut s.look),
             Kind::Camera(e) | Kind::Light(e) if id == STAGE => Some(e),
@@ -200,7 +202,7 @@ impl Clip {
         fn all(c: &Clip) -> Vec<(Id, &str)> {
             c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect()
         }
-        if [MATERIAL, SHAPE, STAGE, TRANS].contains(&id) {
+        if [MATERIAL, SHAPE, STAGE, BODY, TRANS].contains(&id) {
             let kind = |c: &Clip| c.effect(id).map(|e| e.kind.clone());
             return (kind(self) == kind(from)).then_some(id);
         }
