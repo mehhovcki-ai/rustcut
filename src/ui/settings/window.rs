@@ -115,9 +115,12 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         }
                     }
                 });
-                ui.separator();
+                // as high as the list beside it: a separator takes all there is, and by a hair more the window would scroll too
+                let high = room(ctx) - 12.0;
+                let line = ui.allocate_exact_size(vec2(6.0, high), egui::Sense::hover()).0;
+                ui.painter().vline(line.center().x, line.y_range(), ui.visuals().widgets.noninteractive.bg_stroke);
                 // the sections stay where they are
-                scrolls(ui, "section", room(ctx) - 4.0, |ui| {
+                scrolls(ui, "section", high, |ui| {
                     ui.set_min_height(430.0);
                     ui.set_width(ui.available_width().min(550.0));
                     let words = lang::low(v.search.trim());
