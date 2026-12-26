@@ -173,7 +173,7 @@ fi
 "#;
     std::fs::write(&f, script).unwrap();
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o755)).unwrap();
-    let order = |language: &str| Order { who: Who::Clips(BTreeSet::new()), model: "m".into(), language: language.into() };
+    let order = |language: &str| Order { who: Who::Clips(BTreeSet::new()), model: "m".into(), language: language.into(), card: true };
     // five seconds of silence
     let sound = |from: i64| (0..(5000 - from) / 100).map(|_| vec![0f32; 1600]);
     let prog = Progress::default();
@@ -199,4 +199,26 @@ fn every_model_and_language_is_known() {
     assert!(EUROPE.iter().all(|c| LANGUAGES.iter().any(|l| l.0 == *c)));
     assert!(LANGUAGES.windows(2).all(|w| w[0].1 < w[1].1), "by name");
     assert!(MODELS[0].knows("ru") && !MODELS[0].knows("ja") && MODELS[1].knows("ja"));
+}
+
+/// The real thing, with a project that somebody made: the engine from tools/speech.sh and a model.
+/// RUSTCUT_SPEECH=.../rustcut-speech MODEL=file.bin PROJECT=file.rustcut SPOKEN="some words" cargo test really_listens -- --ignored --nocapture
+#[test]
+#[ignore]
+fn really_listens() {
+    let get = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("{n} says which"));
+    let p = Project::load(&PathBuf::from(get("PROJECT"))).unwrap();
+    let model = PathBuf::from(get("MODEL"));
+    let card = !get("MODEL").contains("parakeet");
+    let (prog, start) = (Progress::default(), Instant::now());
+    let order = Order { who: Who::Tracks(speaks(&p)), model, language: "auto".into(), card };
+    let words = listen(&p, &Bank::default(), &order, &prog).unwrap();
+    let all = prog.all.load(Ordering::Relaxed) as f64 / 1000.0;
+    println!("{} words in {all:.0} s of sound, took {:.1} s", words.len(), start.elapsed().as_secs_f64());
+    captions_of(&words, Amount::Lines, p.w as f32 / p.h as f32)
+        .iter()
+        .for_each(|c| println!("{:>7} {:>7}  {}", c.start, c.end, c.text.replace('\n', " / ")));
+    let text = words.iter().map(|w| w.text.to_lowercase()).collect::<Vec<_>>().join(" ");
+    assert!(text.contains(&get("SPOKEN").to_lowercase()));
+    assert!(words.windows(2).all(|w| w[0].start <= w[1].start && w[0].end <= w[1].start.max(w[0].start + 1)));
 }

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "tests/**", "assets/**", "Cargo.*", "tools/ffmpeg.sh", "tools/package-mac.sh", "tools/try-mac.sh", ".github/workflows/mac.yml"]
+    paths: ["src/**", "tests/**", "assets/**", "Cargo.*", "tools/ffmpeg.sh", "tools/speech.sh", "tools/speech/**", "tools/package-mac.sh", "tools/try-mac.sh", ".github/workflows/mac.yml"]
 concurrency: # not "tests", a release waits for that one
   group: mac-${{ github.ref }}
   cancel-in-progress: true
@@ -25,6 +25,15 @@ jobs:
         run: |
           brew install nasm autoconf automake libtool meson ninja > /dev/null 2>&1
           tools/ffmpeg.sh
+      - uses: actions/cache@v4
+        id: listens
+        with:
+          path: ~/rustcut/speech-small
+          key: speech-small-${{ runner.arch }}-${{ hashFiles('tools/speech.sh', 'tools/speech/**') }}
+      - if: steps.listens.outputs.cache-hit != 'true'
+        run: |
+          brew install ninja > /dev/null 2>&1
+          tools/speech.sh
       - uses: actions/cache/restore@v4
         id: built
         with:

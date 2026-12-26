@@ -107,20 +107,9 @@ pub const LANGUAGES: [(&str, &str); 71] = [
     ("vi", "Vietnamese"),
 ];
 
-pub static MODELS: [Model; 3] = [
-    Model {
-        item: &fetch::ALL[0],
-        name: "European languages",
-        about: "Fast and the most exact for 25 languages, English and Russian among them",
-        languages: &EUROPE,
-    },
-    Model {
-        item: &fetch::ALL[1],
-        name: "All languages, exact",
-        about: "About eight times slower. Better with strong accents and rare languages",
-        languages: &[],
-    },
-    Model { item: &fetch::ALL[2], name: "All languages, small", about: "A small download that makes more mistakes", languages: &[] },
+pub static MODELS: [Model; 2] = [
+    Model { item: &fetch::ALL[0], name: "Fast", about: "For 25 languages of Europe, and the most exact for them", languages: &EUROPE },
+    Model { item: &fetch::ALL[1], name: "All languages", about: "99 languages, but about eight times slower", languages: &[] },
 ];
 
 impl Model {
@@ -145,6 +134,8 @@ pub struct Order {
     pub model: PathBuf,
     /// a code, or "auto"
     pub language: String,
+    /// on the graphics card if there is one. The fast model does without, nobody waits for it and no driver can spoil it
+    pub card: bool,
 }
 
 /// how far it is, shared with the window
@@ -174,20 +165,17 @@ impl Progress {
 }
 
 /// Which tracks somebody speaks on, as far as one can tell without listening: all that are heard, but no music. Music is what is
-/// lowered under others, what has beats, what is called so, and a long file of sound beside a video.
+/// lowered under others, what has beats and what is called so.
 pub fn speaks(p: &Project) -> BTreeSet<usize> {
     let sounds = |t: &Track| p.hears(t) && t.clips.iter().any(|c| p.sounds(c));
     let all: BTreeSet<usize> = (0..p.tracks.len()).filter(|&i| sounds(&p.tracks[i])).collect();
     let voices: BTreeSet<Id> = p.strips().flat_map(|t| t.duck.by.iter().copied()).collect();
+    let named = |name: &str| ["music", "song", "музык", "песн"].iter().any(|w| name.to_lowercase().contains(w));
+    let song = |c: &Clip| p.media_of(c).is_some_and(|m| !m.video && !m.is_line() && (!m.beats.at.is_empty() || named(&m.name)));
     let music = |i: &usize| {
         let t = &p.tracks[*i];
-        let name = t.name.to_lowercase();
-        let song = |c: &Clip| p.media_of(c).is_some_and(|m| !m.video && !m.is_line() && !m.beats.at.is_empty());
-        !voices.contains(&t.id)
-            && t.kind == TrackKind::Audio
-            && (!t.duck.by.is_empty()
-                || ["music", "song", "музык", "песн"].iter().any(|w| name.contains(w))
-                || t.clips.iter().filter(|c| p.sounds(c)).all(song))
+        let lowered = !t.duck.by.is_empty() || named(&t.name);
+        !voices.contains(&t.id) && t.kind == TrackKind::Audio && (lowered || t.clips.iter().filter(|c| p.sounds(c)).all(song))
     };
     let some: BTreeSet<usize> = all.iter().copied().filter(|i| !music(i)).collect();
     if some.is_empty() { all } else { some }

@@ -51,7 +51,7 @@ where
 {
     let mut out = Listener::default();
     loop {
-        let card = !NO_CARD.load(Ordering::Relaxed);
+        let card = order.card && !NO_CARD.load(Ordering::Relaxed);
         let from = out.done;
         out.begin(from);
         match once(program, sound(from), order, prog, card, &mut out) {

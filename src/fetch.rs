@@ -27,30 +27,22 @@ pub struct Item {
 const WHISPER: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
 const PARAKEET: &str = "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/";
 
-pub static ALL: [Item; 3] = [
+pub static ALL: [Item; 2] = [
     Item {
-        file: "ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
-        name: "Parakeet",
+        file: "ggml-parakeet-tdt-0.6b-v3-q4_k.bin",
+        name: "Parakeet, by NVIDIA",
         about: "Writes down what is said in 25 languages of Europe",
         from: PARAKEET,
-        size: 668_757_119,
-        sha256: "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e",
+        size: 415_611_879,
+        sha256: "8b205b8b39c6535e153de6fb11c51db46125d45c4f16ba496fe41a0fe71b885e",
     },
     Item {
         file: "ggml-large-v3-turbo-q5_0.bin",
-        name: "Whisper, large",
+        name: "Whisper, by OpenAI",
         about: "Writes down what is said in 99 languages",
         from: WHISPER,
         size: 574_041_195,
         sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-    },
-    Item {
-        file: "ggml-small-q5_1.bin",
-        name: "Whisper, small",
-        about: "Writes down what is said in 99 languages, less exactly",
-        from: WHISPER,
-        size: 190_085_487,
-        sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
     },
 ];
 

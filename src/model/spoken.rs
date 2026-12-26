@@ -254,7 +254,12 @@ fn folded(words: &[Said], most: usize) -> String {
     let cost = |i: &usize| {
         let (a, b) = (count(&joined(&words[..*i])), count(&joined(&words[*i..])));
         let over = a.max(b).saturating_sub(most) * 20;
-        let sign = if ends_with(&words[i - 1].text, COMMAS) || ends_with(&words[i - 1].text, STOPS) { 0 } else { 8 };
+        let sign = match &words[i - 1].text {
+            w if ends_with(w, COMMAS) || ends_with(w, STOPS) => 0,
+            // "in", "the", "в", "и" go with what comes
+            w if count(w) <= 3 => 16,
+            _ => 8,
+        };
         over + a.abs_diff(b) + sign
     };
     match (1..words.len()).min_by_key(cost) {
@@ -388,6 +393,11 @@ mod tests {
         assert!(all[1..].iter().all(|c| c.split_whitespace().count() > 3), "no word is left alone: {all:#?}");
         // everything is there, in order
         assert_eq!(all.join(" ").split_whitespace().collect::<Vec<_>>(), t.iter().map(|w| &w.text[..]).collect::<Vec<_>>());
+        // small words go with what they belong to
+        assert_eq!(
+            folded(&talk("Later he was brought to the hospital of that town"), 30),
+            "Later he was brought to\nthe hospital of that town".replace(" to\nthe", "\nto the")
+        );
         // on a phone less fits
         assert!(texts(&t, Amount::Lines, 0.56).iter().all(|c| c.lines().all(|l| l.chars().count() <= 27)));
         assert!(texts(&t, Amount::Few, 1.8).iter().all(|c| c.chars().count() <= 25 && !c.contains('\n')));

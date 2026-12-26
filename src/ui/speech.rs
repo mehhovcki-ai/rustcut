@@ -5,7 +5,7 @@ use crate::model::*;
 use crate::speech::{self, LANGUAGES, MODELS, Order, Progress, Who};
 use crate::ui::widgets::{self, big, choice, clock, dropdown, main, under, window};
 use crate::ui::{Editor, Msg, captions, fetching, theme};
-use eframe::egui::{self, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, AtomExt, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -160,7 +160,7 @@ fn ask(ed: &mut Editor, ui: &mut Ui, st: &mut State) {
         let knows = m.knows(&c.language);
         let state = m.item.state();
         let there = match state {
-            File::Here => "is here".to_string(),
+            File::Here => "ready".to_string(),
             _ => crate::ui::export::size_name(m.item.size),
         };
         let about = if knows { m.about.to_string() } else { format!("Does not know {now}") };
@@ -191,9 +191,11 @@ fn ask(ed: &mut Editor, ui: &mut Ui, st: &mut State) {
                     ui.set_width(rect.width());
                     for &i in &heard {
                         let mut on = ticked.contains(&i);
-                        let name = widgets::seen(&ed.p.tracks[i].name).into_owned();
+                        let t = &ed.p.tracks[i];
+                        let first = t.clips.iter().find(|c| ed.p.sounds(c)).map_or(String::new(), |c| ed.p.called(c).to_string());
+                        let name = widgets::seen(&format!("{}: {first}", t.name)).into_owned();
                         ui.set_min_height(theme::ROW);
-                        if ui.checkbox(&mut on, name).changed() {
+                        if ui.add(egui::Checkbox::new(&mut on, egui::Atom::from(name).atom_shrink(true))).changed() {
                             if on {
                                 ticked.insert(i)
                             } else {
@@ -316,7 +318,7 @@ fn begin(ed: &mut Editor, st: &mut State) {
     let c = ed.settings.speech.clone();
     let Some(path) = MODELS[model(&c)].item.path() else { return };
     let who = if st.alone { Who::Clips(st.clips.clone()) } else { Who::Tracks(st.tracks.clone().unwrap_or_else(|| speech::speaks(&ed.p))) };
-    let order = Order { who, model: path, language: c.language.clone() };
+    let order = Order { who, model: path, language: c.language.clone(), card: model(&c) == 1 };
     let (prog, p, bank) = (Arc::new(Progress::default()), ed.p.clone(), ed.bank.clone());
     st.run = Some(Run { prog: prog.clone(), p: p.clone(), opened: ed.opened() });
     let keep = st.keep;
@@ -344,7 +346,6 @@ fn done(ed: &mut Editor, was: &Project, words: Vec<Said>, c: &Choice, keep: bool
     if words.is_empty() {
         return ed.complain("Nobody was heard speaking there");
     }
-    let unsure = words.iter().filter(|w| w.sure < UNSURE).count();
     let cues = captions_of(&words, c.amount, ed.p.w as f32 / ed.p.h as f32);
     let mut like = captions::look(&ed.p, c.amount != Amount::Lines);
     if let Kind::Text(s) = &mut like.kind {
@@ -360,12 +361,6 @@ fn done(ed: &mut Editor, was: &Project, words: Vec<Said>, c: &Choice, keep: bool
     captions::put(ed, captions::NAME, Found { cues, skipped: vec![], guess: None }, 0, &like);
     if changed {
         ed.captions.note("You changed the video while it listened. Captions after that place may be too early or too late");
-    }
-    if unsure > 0 {
-        ed.captions.note(&format!(
-            "{} not understood well and underlined",
-            if unsure == 1 { "1 word was".into() } else { format!("{unsure} words were") }
-        ));
     }
     ed.speech.open = false;
 }

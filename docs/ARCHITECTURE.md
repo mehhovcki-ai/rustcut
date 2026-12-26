@@ -23,6 +23,7 @@ src/
     arrange  move, insert, overwrite, delete, snap, magnetic track
     timeline  several timelines in one project, compound clips: which one is open, what lies in what
     inner    what in a compound clip still counts outside: beats, named markers, voices that others are lowered under
+    spoken   when each word of a caption is said, which one is said now, and how speech is cut into captions
     captions  tracks for captions: put them there, split, join, shift, and what of them is seen through compound clips
     words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
@@ -65,8 +66,11 @@ src/
     beats    alike  every sound like one that was pointed at    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format (with the profiles of ProRes and DNxHR), encoders, settings, run, captions (caption files, read and written),
              frames (a folder of pictures), stems (the sound in several files), globe
+  speech/    writes down what is said: mixes the timeline for the engine, reads what it answers, goes on without the graphics card
+             when that fails. The engine is a program of its own, tools/speech/speech.cpp
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
     captions  the list of captions, all of it works from the keyboard
+    speech    the window "Captions from speech"
     export/  the export window, queue: the exports that wait, each with the project as it was
     scopes   the panel for them
     alike    "Find sounds like this": the bar above the timeline and the lines on the wave
