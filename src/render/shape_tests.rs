@@ -41,6 +41,10 @@ fn surfaces_and_lines_have_their_size() {
         // a line around it with sharp corners lies half inside and half outside
         near(all("Rectangle", &[("thick", 0.02), ("ends", 0.0)]), 0.52 * 0.32, 0.0002);
         near(all("Rectangle", &[("thick", 0.02), ("fill", 0.0), ("ends", 0.0)]), 0.52 * 0.32 - 0.48 * 0.28, 0.0002);
+        // sharp corners of less than 90 degrees: a larger triangle, each side 0.01 further out
+        let (inner, outer) = (all("Triangle", &[]), all("Triangle", &[("thick", 0.02), ("ends", 0.0)]));
+        let grown = 1.0 + 0.02 * 3f32.sqrt() / 0.32;
+        near(outer / inner, grown * grown, 0.004);
         near(all("Line", &[("thick", 0.1), ("ends", 0.0)]), 0.05, 0.0002);
         near(all("Line", &[("thick", 0.1)]), 0.05 + pi * 0.05 * 0.05, 0.0005);
         // ten dashes and nine gaps, the last piece is what is left
@@ -80,7 +84,7 @@ fn a_line_draws_itself() {
     near(c(1.0).0, 250.0, 4.0);
     near(c(0.5).0, 0.0, 4.0);
     // as high as the head is, with its round corners
-    near(c(1.0).1 as f32, 4.5 * 12.0 + 6.0, 2.0);
+    near(c(1.0).1 as f32, 4.0 * 18.0 + 9.0, 3.0);
     assert!(c(0.05).1 < c(0.5).1);
     assert_eq!(c(0.0).1, 0);
     // dashes do not walk while the line is drawn: what was there is still there

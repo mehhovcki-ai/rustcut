@@ -110,17 +110,17 @@ fn form(sheet: &mut Sheet, f: &FormNow, unit: f32, from: f32, to: f32) {
     }
     cover.fill(0);
     let width = f.width * unit;
-    let (join, cap) = if f.round { (Join::Round, Cap::Round) } else { (Join::Miter, Cap::Butt) };
+    let (join, cap) = if f.round { (Join::Round, Cap::Round) } else { (Join::Bevel, Cap::Butt) };
     let dash = f.dash.map(|d| d * unit);
     // a carpet of dashes smaller than a pixel is a line
     let dashed = dash[0] > 0.0 && dash[1] > 0.0 && dash[0] + dash[1] > 0.5;
-    let mut one = vec![0u8; if runs.len() + tips.len() > 1 { w * h } else { 0 }];
-    let mut first = true;
+    let mut one = vec![0u8; w * h];
+    let mut fresh = true;
     // where two of them meet the colour must not count twice
     let mut add = |line: &[Command], style: zeno::Style| {
-        let onto = if std::mem::take(&mut first) { &mut cover } else { &mut one };
+        let onto = if fresh { &mut cover } else { &mut one };
         Mask::new(line).style(style).size(w as u32, h as u32).render_into(onto, None);
-        if !std::ptr::eq(onto, &cover) {
+        if !std::mem::take(&mut fresh) {
             cover.iter_mut().zip(&mut one).for_each(|(a, b)| *a = (*a).max(std::mem::take(b)));
         }
     };
@@ -129,11 +129,18 @@ fn form(sheet: &mut Sheet, f: &FormNow, unit: f32, from: f32, to: f32) {
         line.clear();
         path(&run.points, run.closed, middle, &mut line);
         let mut pen = Stroke::new(width);
-        pen.join(join).cap(cap).miter_limit(MITER);
+        pen.join(join).cap(cap);
         if dashed {
             pen.dash(&dash, run.at);
         }
         add(&line, pen.into());
+        if !dashed {
+            line.clear();
+            f.corners(&run.points, run.closed, unit).iter().for_each(|c| path(c, false, middle, &mut line));
+            if !line.is_empty() {
+                add(&line, zeno::Fill::NonZero.into());
+            }
+        }
     }
     for tip in &tips {
         line.clear();
@@ -146,7 +153,10 @@ fn form(sheet: &mut Sheet, f: &FormNow, unit: f32, from: f32, to: f32) {
             }
         } else {
             path(tip, false, middle, &mut line);
-            add(&line, Stroke::new(width).join(join).cap(cap).miter_limit(MITER).into());
+            add(&line, Stroke::new(width).join(join).cap(cap).into());
+            line.clear();
+            f.corners(tip, false, unit).iter().for_each(|c| path(c, false, middle, &mut line));
+            add(&line, zeno::Fill::NonZero.into());
         }
     }
     sheet.lay(&cover, all, false, |_, _| f.ink);

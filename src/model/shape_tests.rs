@@ -72,10 +72,6 @@ fn nothing_else_moves_when_a_point_does() {
         let s = c.shape_at(0.0, WIDE).unwrap();
         let Lines::Ink(all, middle) = &s.what else { panic!() };
         let p = all[0].points[0];
-        let half = Mask::new(1, Form::Path, [1.0; 2]);
-        let mut stand_in = Clip { kind: Kind::Shape(Figure::drawing()), ..c.clone() };
-        stand_in.shape_mut().unwrap().look.masks = vec![half];
-        // the place of a point is that of a picture that small
         let g = |p| c.get(p, 0.0);
         let anchor = [g(Param::AnchorX) / 2.0 * s.size()[0], 0.0];
         let (sin, cos) = g(Param::Rotation).to_radians().sin_cos();

@@ -73,9 +73,9 @@ pub static SHAPES: [EffectKind; 2] = [
 ];
 
 /// an arrowhead is this many times as long as its line is wide
-const HEAD: f32 = 4.5;
+const HEAD: f32 = 4.0;
 /// a corner sharper than this is cut off, in half widths
-pub const MITER: f32 = 6.0;
+const MITER: f32 = 6.0;
 
 /// a shape at one moment, ready to be drawn
 #[derive(Clone, PartialEq, Debug)]
@@ -119,7 +119,7 @@ pub struct FormNow {
 pub struct Run {
     pub points: Vec<[f32; 2]>,
     pub closed: bool,
-    /// how far along the outline it begins, so dashes stay where they are while it is drawn
+    /// how much of the outline is drawn before it, so dashes stay where they are while it is drawn
     pub at: f32,
 }
 
@@ -170,17 +170,18 @@ impl FormNow {
             return (vec![], vec![]);
         }
         let closed = !self.outline.line;
-        let mut runs = if amount >= 1.0 && (closed || self.shift.rem_euclid(1.0) == 0.0) {
+        // where a closed line without gaps begins nobody can see
+        let mut runs = if amount >= 1.0 && (closed && self.dash[0] <= 0.0 || self.shift.rem_euclid(1.0) == 0.0) {
             vec![Run { points: line, closed, at: 0.0 }]
         } else {
             let a = (from + self.shift).rem_euclid(1.0);
             let b = a + amount;
-            let first = Run { points: part(&line, a * all, b.min(1.0) * all), closed: false, at: a * all };
+            let first = Run { points: part(&line, a * all, b.min(1.0) * all), closed: false, at: from * all };
             // over the end of the line and on from its start
             let rest = if b > 1.0 { part(&line, 0.0, (b - 1.0) * all) } else { vec![] };
             match closed {
                 true => vec![Run { points: first.points.into_iter().chain(rest.into_iter().skip(1)).collect(), ..first }],
-                false => vec![first, Run { points: rest, closed: false, at: 0.0 }],
+                false => vec![Run { at: (from + 1.0 - a) * all, points: rest, closed: false }, first].into_iter().rev().collect(),
             }
         };
         runs.retain(|r| r.points.len() > 1);
@@ -210,6 +211,42 @@ impl FormNow {
         runs.retain(|r| r.points.len() > 1);
         (runs, tips)
     }
+    /// The points of sharp corners, each a surface that lies on the line around it: beside the line, the tip, beside it again,
+    /// and the corner itself. `line` has `unit` pixels in a canvas height, a closed one ends where it began.
+    pub fn corners(&self, line: &[[f32; 2]], closed: bool, unit: f32) -> Vec<[[f32; 2]; 4]> {
+        let mut out = vec![];
+        if self.round || self.width <= 0.0 || line.len() < 3 {
+            return out;
+        }
+        let (n, thick) = (line.len() - 1, self.width / 2.0 * unit);
+        for i in !closed as usize..n {
+            let (a, p, b) = (line[(i + n - 1) % n], line[i], line[i + 1]);
+            let way = |a: [f32; 2], b: [f32; 2]| [0, 1].map(|k| (b[k] - a[k]) / far(a, b).max(1e-9));
+            let (u, v) = (way(a, p), way(p, b));
+            let out_way = [u[0] - v[0], u[1] - v[1]];
+            // sine and cosine of half of what the line turns by
+            let sin = (out_way[0].hypot(out_way[1]) / 2.0).clamp(0.0, 1.0);
+            let cos = (1.0 - sin * sin).sqrt();
+            // curves turn a little everywhere
+            if sin < 0.1 || cos * MITER < 1.0 {
+                continue;
+            }
+            let long = thick / cos;
+            let tip = [0, 1].map(|k| p[k] + out_way[k] / (2.0 * sin) * long);
+            // from the tip back along the outer side of both lines, past the corner
+            let beside = |way: [f32; 2], len: f32, side: f32| {
+                let by = long * sin + (len / 2.0).min(thick);
+                [0, 1].map(|k| tip[k] + way[k] * side * by)
+            };
+            let mut all = [beside(u, far(a, p), -1.0), tip, beside(v, far(p, b), 1.0), p];
+            // all of them the same way around, or two that lie on each other would make a hole
+            if u[0] * v[1] < u[1] * v[0] {
+                all.reverse();
+            }
+            out.push(all);
+        }
+        out
+    }
     /// half the width and height it needs around its middle, whatever part of it is seen
     fn half(&self) -> [f32; 2] {
         const FINE: f32 = 1000.0;
@@ -220,23 +257,7 @@ impl FormNow {
         let mut most = [0f32; 2];
         let mut reach = |p: [f32; 2], more: f32| (0..2).for_each(|i| most[i] = most[i].max(p[i].abs() / FINE + more));
         line.iter().for_each(|p| reach(*p, thick.max(head)));
-        if has_line && !self.round && line.len() > 2 {
-            let n = line.len() - 1;
-            for i in self.outline.line as usize..n {
-                // the point of a sharp corner
-                let (a, p, b) = (line[(i + n - 1) % n], line[i], line[i + 1]);
-                let unit = |a: [f32; 2], b: [f32; 2]| [0, 1].map(|k| (b[k] - a[k]) / far(a, b).max(1e-9));
-                let (u, v) = (unit(a, p), unit(p, b));
-                let way = [u[0] - v[0], u[1] - v[1]];
-                // sine of half the angle between both lines
-                let half = (way[0].hypot(way[1]) / 2.0).clamp(0.0, 1.0);
-                let open = (1.0 - half * half).sqrt();
-                if half > 0.1 && open * MITER > 1.0 {
-                    let k = thick / open / (2.0 * half) * FINE;
-                    reach([p[0] + way[0] * k, p[1] + way[1] * k], 0.0);
-                }
-            }
-        }
+        self.corners(&line, !self.outline.line, FINE).iter().flatten().for_each(|p| reach(*p, 0.0));
         most
     }
 }
@@ -566,13 +587,13 @@ const NONE: [f32; 4] = n(0.0);
 
 /// in the order of the library, what is used most comes first
 pub static SHAPE_PRESETS: [ShapePreset; 28] = [
-    ShapePreset { name: "Arrow", search: "point pointer line", values: &[("head", n(1.0))], ..LINE },
+    ShapePreset { name: "Arrow", search: "point pointer line", values: &[("head", n(1.0)), ("thick", n(0.018))], ..LINE },
     ShapePreset {
         name: "Curved arrow",
         search: "point pointer bent line",
         size: [0.5, 0.2],
         path: &[[-0.5, 0.5, 0.0, 0.0, 0.1, -0.9], [0.5, 0.1, -0.35, -0.85, 0.0, 0.0]],
-        values: &[("head", n(1.0))],
+        values: &[("head", n(1.0)), ("thick", n(0.018))],
         ..LINE
     },
     ShapePreset {

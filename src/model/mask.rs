@@ -570,10 +570,11 @@ impl Mask {
             return;
         }
         let (x, y) = (ends(0), ends(1));
+        let was = [self.at("width", 0, 0.0), self.at("height", 0, 0.0)];
         let (mid, box_) = ([(x.0 + x.1) / 2.0, (y.0 + y.1) / 2.0], [(x.1 - x.0).max(0.01), (y.1 - y.0).max(0.01)]);
         for p in &mut self.path {
             for (k, a) in p.iter_mut().enumerate() {
-                let to = |v: f32| (v - if k < 2 { mid[k] } else { 0.0 }) / box_[k % 2];
+                let to = |v: f32| (v * was[k % 2] - if k < 2 { mid[k] } else { 0.0 }) / box_[k % 2];
                 a.v = to(a.v);
                 a.keys.iter_mut().for_each(|k| k.v = to(k.v));
             }
