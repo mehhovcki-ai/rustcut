@@ -274,3 +274,12 @@ fn a_picture_of_a_wave_becomes_bars() {
     assert_eq!(bars(&huge), None);
     clear(&d);
 }
+
+#[test]
+fn a_bug_while_fetching_blocks_nobody() {
+    let r = alone(u64::MAX, || panic!("on purpose"));
+    assert_eq!(r, Err("rustcut hit a bug with this file".into()));
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(alone(u64::MAX, || Ok("here".into()))));
+    assert_eq!(wait.recv_timeout(std::time::Duration::from_secs(10)), Ok(Ok("here".into())));
+}

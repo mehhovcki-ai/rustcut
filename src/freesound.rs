@@ -3,7 +3,7 @@
 //!
 //! Every answer comes from strangers. What is said about a sound becomes a `Found` with short names and known licences, or it is
 //! left out, files are called by the number of their sound, and no address but those of Freesound is ever asked.
-use crate::lock::{Condvar, Mutex};
+use crate::lock::{Condvar, Mutex, caught};
 use crate::media::{cache_dir, probe};
 use crate::model::*;
 use crate::update;
@@ -183,16 +183,8 @@ impl Freesound {
 
     /// The file of a sound in the cache, fetched when it is not there yet.
     fn cached(&self, f: &Found, cache: &Path) -> Result<PathBuf, String> {
-        // two who want the same sound at once: the second one waits and takes what the first one has fetched
-        static COMING: (Mutex<BTreeSet<u64>>, Condvar) = (Mutex::new(BTreeSet::new()), Condvar::new());
         let id = f.credit.id;
-        let mut coming = COMING.1.wait_while(COMING.0.lock().unwrap(), |all| all.contains(&id)).unwrap();
-        coming.insert(id);
-        drop(coming);
-        let r = self.fetch(f, &cache.join(format!("freesound-{id}.heard")));
-        COMING.0.lock().unwrap().remove(&id);
-        COMING.1.notify_all();
-        r
+        alone(id, || self.fetch(f, &cache.join(format!("freesound-{id}.heard"))))
     }
     fn fetch(&self, f: &Found, at: &Path) -> Result<PathBuf, String> {
         if at.exists() {
@@ -255,6 +247,16 @@ impl Found {
         let sounds = vec![Sound { name: String::new(), channels: 2 }];
         Media { id, path, name: self.credit.name.clone(), dur: self.secs.max(0.05), audio: true, sounds, ..Default::default() }
     }
+}
+
+/// Two who want the same sound at once: the second one waits and takes what the first one has fetched.
+fn alone(id: u64, fetch: impl FnOnce() -> Result<PathBuf, String>) -> Result<PathBuf, String> {
+    static COMING: (Mutex<BTreeSet<u64>>, Condvar) = (Mutex::new(BTreeSet::new()), Condvar::new());
+    COMING.1.wait_while(COMING.0.lock().unwrap(), |all| all.contains(&id)).unwrap().insert(id);
+    let r = caught(fetch);
+    COMING.0.lock().unwrap().remove(&id);
+    COMING.1.notify_all();
+    r.unwrap_or_else(|| Err(t!("rustcut hit a bug with this file").into()))
 }
 
 const WRONG: &str = "Freesound does not know this key. Is all of it there?";
