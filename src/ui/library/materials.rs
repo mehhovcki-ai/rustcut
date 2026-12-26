@@ -1,13 +1,14 @@
 use crate::media::Thumbs;
 use crate::model::*;
+use crate::render::shape_picture;
 use crate::ui::thumbs::Strip;
 use crate::ui::widgets::{CARD_NAME, Card, empty, grid, icons};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::{Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2};
 use std::collections::HashMap;
 
-/// the material, the size of the pictures, and how long the clip is and what was cut off its front
-type Made = (VisualEffect, (u32, u32), (i64, i64));
+/// what the clip shows, the size of the pictures, and how long the clip is and what was cut off its front
+type Made = (Kind, (u32, u32), (i64, i64));
 
 /// Pictures of materials, all of them drawn by the renderer of the player.
 #[derive(Default)]
@@ -21,7 +22,7 @@ pub struct Swatches {
 
 impl Swatches {
     pub fn of(&self, c: &Clip) -> Option<&Strip> {
-        self.clips.get(&c.id).filter(|_| c.material().is_some()).map(|s| &s.1)
+        self.clips.get(&c.id).filter(|_| c.material().is_some() || c.shape().is_some()).map(|s| &s.1)
     }
 }
 
@@ -143,17 +144,17 @@ fn moving(ed: &mut Editor, ui: &Ui, what: &'static MaterialPreset) -> TextureHan
     }
 }
 
-/// Have a picture of every material on the timeline, drawn again after it was changed.
+/// Have a picture of every material and shape on the timeline, drawn again after it was changed.
 pub fn refresh(ed: &mut Editor) {
     let p = ed.p.clone();
-    let clips = || p.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| Some((c, c.material()?)));
-    ed.swatches.clips.retain(|id, _| clips().any(|c| c.0.id == *id));
+    let clips = || p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.material().is_some() || c.shape().is_some());
+    ed.swatches.clips.retain(|id, _| clips().any(|c| c.id == *id));
     // as high as a tall track, in the shape of the canvas
     let wide = (96.0 * p.w as f32 / p.h as f32).clamp(16.0, 400.0) as u32;
     let size = (wide, 96);
     let mut left = 4;
-    for (c, m) in clips() {
-        let made = (m.clone(), size, (c.len, c.done));
+    for c in clips() {
+        let made = (c.kind.clone(), size, (c.len, c.done));
         if ed.swatches.clips.get(&c.id).is_some_and(|s| s.0 == made) {
             continue;
         }
@@ -162,6 +163,20 @@ pub fn refresh(ed: &mut Editor) {
             break;
         }
         left -= 1;
+        let Some(m) = c.material() else {
+            // all of it, not the moment before it is drawn, in its own shape as the details lay it where it is
+            let t = c.drawn_in().unwrap_or(0) as f64;
+            let own = c.shape_at(t, p.w as f32 / p.h as f32).map_or([1.0; 2], |s| s.size());
+            let size = ((96.0 * own[0] / own[1]).clamp(24.0, 800.0) as u32, 96);
+            let mut f = shape_picture(c, t, size, false);
+            f.data.chunks_exact_mut(4).for_each(|p| {
+                let a = p[3].max(1) as u32;
+                (0..3).for_each(|i| p[i] = (p[i] as u32 * 255 / a).min(255) as u8);
+            });
+            let strip = Strip::new(&ed.ctx, &Thumbs { w: size.0, h: size.1, every: 1e9, frames: vec![f.data] });
+            ed.swatches.clips.insert(c.id, (made, strip));
+            continue;
+        };
         let (all, still) = (p.fps.secs(c.done + c.len), p.fps.secs(c.done) + STILL.min(p.fps.secs(c.len / 2)));
         // clocks show what they say at every moment, of anything else one picture is enough
         let clock = ["mat_leader", "mat_timer", "mat_progress"].contains(&m.kind.as_str());

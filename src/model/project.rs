@@ -92,6 +92,7 @@ impl Project {
             Kind::Text(t) => t.text.lines().next().unwrap_or(""),
             Kind::Visual(v) => v.name(),
             Kind::Material(m) => m.material_name(),
+            Kind::Shape(s) => s.name(),
             Kind::Adjust => "Adjustment layer",
             Kind::Media(_) => self.media_of(c).map_or("?", |m| &m.name),
         }

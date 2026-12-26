@@ -15,6 +15,7 @@ mod place;
 mod project;
 pub mod ramp;
 pub mod row;
+mod shape;
 mod sound;
 mod speed;
 mod strip;
@@ -74,6 +75,9 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
     }
     if sel.only(material::fits).is_some() {
         tabs.push(("Material", material::show));
+    }
+    if sel.only(shape::fits).is_some() {
+        tabs.push(("Shape", shape::show));
     }
     if sel.only(picture::fits).is_some() {
         let footage = sel.clips().any(|c| matches!(c.kind, Kind::Media(_)));
@@ -138,7 +142,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
         ed.cropping = false;
     }
     ui.data_mut(|d| d.insert_temp(on, what));
-    if body.is_none_or(|b| b.0 != effects::TAB && !b.0.starts_with(['V', 'P'])) {
+    // the outline of a shape is there on every tab
+    let mask = ed.masking.on.is_some_and(|on| on.1.0 != SHAPE);
+    if mask && body.is_none_or(|b| b.0 != effects::TAB && !b.0.starts_with(['V', 'P'])) {
         ed.masking.close();
     }
     egui::ScrollArea::vertical().id_salt(body.map_or("", |b| b.0)).auto_shrink(false).show(ui, |ui| {
@@ -176,6 +182,8 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, "Works on everything below"),
         (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
         (Kind::Material(_), _) => (theme::MATERIAL_CLIP, icons::SWATCHES, "Material"),
+        (Kind::Shape(s), _) if s.is_drawing() => (theme::MATERIAL_CLIP, icons::SCRIBBLE, "Drawing"),
+        (Kind::Shape(_), _) => (theme::MATERIAL_CLIP, icons::SHAPES, "Shape"),
         (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
         (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, "Picture"),
         _ => (theme::VIDEO_CLIP, icons::FILM_STRIP, "Video"),

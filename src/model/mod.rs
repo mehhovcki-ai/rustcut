@@ -29,6 +29,9 @@ mod put;
 mod remix;
 mod repair;
 mod replace;
+mod shape;
+#[cfg(test)]
+mod shape_tests;
 mod slot;
 mod sound;
 mod sound_effect;
@@ -67,6 +70,7 @@ pub use param::*;
 pub use project::*;
 pub use put::*;
 pub use repair::*;
+pub use shape::*;
 pub use slot::*;
 pub use sound::*;
 pub use sound_effect::*;

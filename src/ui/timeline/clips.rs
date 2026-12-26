@@ -63,7 +63,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         _ if c.color.is_some() => theme::clip(c.color.unwrap()),
         Kind::Text(_) => theme::TEXT_CLIP,
         Kind::Visual(_) => theme::AUDIO_CLIP,
-        Kind::Material(_) => theme::MATERIAL_CLIP,
+        Kind::Material(_) | Kind::Shape(_) => theme::MATERIAL_CLIP,
         Kind::Adjust => theme::ADJUST_CLIP,
         Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
         Kind::Media(_) => theme::VIDEO_CLIP,
@@ -165,6 +165,13 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
                 _ if c.off => icons::EYE_SLASH,
                 (Kind::Text(_), _) => icons::TEXT_T,
                 (Kind::Material(_), _) => icons::SWATCHES,
+                (Kind::Shape(s), _) => {
+                    if s.is_drawing() {
+                        icons::SCRIBBLE
+                    } else {
+                        icons::SHAPES
+                    }
+                }
                 (Kind::Adjust, _) => icons::CIRCLE_HALF,
                 (_, TrackKind::Audio) | (Kind::Visual(_), _) => icons::WAVEFORM,
                 _ if media.is_some_and(|m| m.still) => icons::IMAGE,

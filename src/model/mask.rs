@@ -19,6 +19,9 @@ pub struct Mask {
     /// a path somebody is still drawing, it does nothing yet
     #[serde(default)]
     pub open: bool,
+    /// a path with two ends, which only a shape can have
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub line: bool,
     /// by `Value::key` like those of an effect
     #[serde(default)]
     pub values: BTreeMap<String, Vec<Anim>>,
@@ -37,6 +40,13 @@ pub enum Form {
     Heart,
     Star,
     Path,
+    Polygon,
+    /// a box with round corners that points at something
+    Bubble,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 /// what a mask does to those before it
@@ -97,12 +107,16 @@ impl Project {
 pub type MaskAt = (Id, Id);
 
 /// Lengths are parts of the canvas height, like those of effects, so a circle stays round on any picture.
-static VALUES: [Value; 8] = [
+static VALUES: [Value; 11] = [
     Value::point("centre", "Position"),
     Value::length("width", "Width", 10.0, 0.5),
     Value::length("height", "Height", 10.0, 0.5),
     Value::angle("angle", "Turn", 0.0),
     Value::share("round", "Round corners", 0.0),
+    Value::number("points", "Points", 3.0, 24.0, 5.0),
+    Value::share("depth", "Inner size", 0.42),
+    // in the box of the shape, its lower edge is at 50 %
+    Value::point("tail", "Points at").at(-0.3, 0.85),
     Value::length("feather", "Feather", 1.0, 0.0),
     Value { min: -0.5, ..Value::length("expand", "Expand", 0.5, 0.0) },
     Value::share("opacity", "Opacity", 1.0),
@@ -124,18 +138,49 @@ impl Form {
         (Form::Path, "Pen"),
     ];
     pub fn name(self) -> &'static str {
-        Form::ALL.iter().find(|f| f.0 == self).map_or("", |f| f.1)
+        match self {
+            Form::Polygon => "Polygon",
+            Form::Bubble => "Speech bubble",
+            _ => Form::ALL.iter().find(|f| f.0 == self).map_or("", |f| f.1),
+        }
     }
     /// width by height when nobody pulled it
     pub fn ratio(self) -> f32 {
         if self == Form::Star { 1.0515 } else { 1.0 }
     }
-    /// the outline in a box of this size around 0, `round` is for the corners of a rectangle
-    fn nodes(self, w: f32, h: f32, round: f32) -> Vec<Node> {
+    /// The outline in a box of this size around 0. `get` knows the values that only some shapes have.
+    fn nodes(self, w: f32, h: f32, get: &dyn Fn(&str, u8) -> f32) -> Vec<Node> {
+        let round = get("round", 0);
         let sharp = |x: f32, y: f32| [[x * w, y * h]; 3];
         match self {
             // far enough to cover any picture
             Form::Half => [[-40.0, -40.0], [40.0, -40.0], [40.0, 0.0], [-40.0, 0.0]].map(|p| [p; 3]).into(),
+            Form::Bubble => {
+                // both ends of every corner, so a side begins at each second one
+                let mut all = Form::Rectangle.nodes(w, h, &|_, _| round.max(0.01));
+                let [x, y] = [0, 1].map(|i| get("tail", i));
+                if x.abs().max(y.abs()) > 0.5 {
+                    let flat = y.abs() >= x.abs();
+                    let side = if flat {
+                        if y < 0.0 { 0 } else { 2 }
+                    } else if x > 0.0 {
+                        1
+                    } else {
+                        3
+                    };
+                    let (a, b) = (all[side * 2][0], all[side * 2 + 1][0]);
+                    let (tip, k) = ([x * w, y * h], !flat as usize);
+                    // as wide as fits between the corners, close to what it points at
+                    let room = (b[k] - a[k]).abs();
+                    let half = (w.min(h) * 0.14).min(room / 2.0);
+                    let low = a[k].min(b[k]) + half;
+                    let mid = (tip[k] * 0.6).clamp(low, low + room - 2.0 * half);
+                    let way = half * (b[k] - a[k]).signum();
+                    let foot = |d: f32| if flat { [mid + d, a[1]] } else { [a[0], mid + d] };
+                    all.splice(side * 2 + 1..side * 2 + 1, [foot(-way), tip, foot(way)].map(|p| [p; 3]));
+                }
+                all
+            }
             Form::Rectangle if round > 0.0 => {
                 let (x, y) = (w / 2.0, h / 2.0);
                 let r = x.min(y) * round;
@@ -173,13 +218,19 @@ impl Form {
             ]
             .map(|n| n.map(|[x, y]| [x * w, y * h]))
             .into(),
-            Form::Star => (0..10)
-                .map(|i| {
-                    // a circle around the points is a little higher than the star
-                    let (r, a) = (if i % 2 == 0 { 1.0 } else { 0.42 }, i as f32 / 10.0 * TAU);
-                    sharp(r * a.sin() / (2.0 * (TAU / 5.0).sin()), (1.0 - r * a.cos()) / (1.0 + (TAU / 10.0).cos()) - 0.5)
-                })
-                .collect(),
+            Form::Star | Form::Polygon => {
+                let n = get("points", 0).round().clamp(3.0, 24.0) as usize;
+                let at = |r: f32, turn: f32| [r * (turn * TAU).sin(), -r * (turn * TAU).cos()];
+                // a circle around the points is a little larger than what they reach
+                let tips: Vec<_> = (0..n).map(|i| at(1.0, i as f32 / n as f32)).collect();
+                let most = |f: fn([f32; 2]) -> f32| tips.iter().map(|p| f(*p)).fold(f32::MIN, f32::max);
+                let (wide, low) = (most(|p| p[0]), most(|p| p[1]));
+                let sharp = |[x, y]: [f32; 2]| sharp(x / (2.0 * wide), (y + 1.0) / (low + 1.0) - 0.5);
+                let star = self == Form::Star;
+                let depth = get("depth", 0);
+                let inner = |i: usize| star.then(|| at(depth, (i as f32 + 0.5) / n as f32));
+                (0..n).flat_map(|i| [Some(tips[i]), inner(i)]).flatten().map(sharp).collect()
+            }
             Form::Path => vec![],
         }
     }
@@ -188,8 +239,9 @@ impl Form {
 /// a mask at one moment, ready to be drawn
 #[derive(Clone, PartialEq, Debug)]
 pub struct MaskNow {
-    /// closed, in canvas heights around `centre`
+    /// closed unless it is a line, in canvas heights around `centre`
     pub nodes: Vec<Node>,
+    pub line: bool,
     /// on the picture, 0 is its middle and 0.5 its edge
     pub centre: [f32; 2],
     pub join: Join,
@@ -206,10 +258,11 @@ impl MaskNow {
     pub fn outline(&self, size: [f32; 2], unit: f32) -> Vec<[f32; 2]> {
         let mut out = vec![];
         let at = |p: [f32; 2]| [0, 1].map(|i| (p[i] + self.centre[i] * size[i]) * unit);
-        for (i, a) in self.nodes.iter().enumerate() {
+        for (i, a) in self.nodes.iter().enumerate().take(self.nodes.len() - (self.line && !self.nodes.is_empty()) as usize) {
             let b = &self.nodes[(i + 1) % self.nodes.len()];
             curve([a[0], a[2], b[1], b[0]].map(at), &mut out);
         }
+        out.extend(self.nodes.last().filter(|_| self.line).map(|n| at(n[0])));
         out
     }
 }
@@ -243,6 +296,7 @@ impl Mask {
             invert: false,
             off: false,
             open: shape == Form::Path,
+            line: false,
             values: BTreeMap::new(),
             path: vec![],
         };
@@ -260,19 +314,22 @@ impl Mask {
         m
     }
     /// change a value for good, keyframes or not
-    fn set(&mut self, key: &str, part: u8, v: f32) {
+    pub(super) fn set(&mut self, key: &str, part: u8, v: f32) {
         if let Some(a) = self.value(key).and_then(|k| self.anim(k, part)) {
             *a = Anim { v, ..Default::default() };
         }
     }
-    /// what can be set on this shape
-    fn known(&self) -> impl Iterator<Item = &'static Value> + use<> {
-        let skip: &[&str] = match self.shape {
-            Form::Half => &["width", "height", "round"],
-            Form::Rectangle => &[],
-            _ => &["round"],
-        };
-        VALUES.iter().filter(move |v| !skip.contains(&v.key))
+    /// What can be set on this shape. The outline of a shape clip has no place of its own, its clip has one.
+    fn known(&self, of: Id) -> impl Iterator<Item = &'static Value> + use<> {
+        let (shape, clip) = (self.shape, of == SHAPE);
+        VALUES.iter().filter(move |v| match v.key {
+            "width" | "height" => shape != Form::Half,
+            "round" => matches!(shape, Form::Rectangle | Form::Bubble),
+            "points" => matches!(shape, Form::Star | Form::Polygon),
+            "depth" => shape == Form::Star,
+            "tail" => shape == Form::Bubble,
+            _ => !clip,
+        })
     }
     fn value(&self, key: &str) -> Option<&'static Value> {
         VALUES.iter().find(|v| v.key == key)
@@ -282,7 +339,7 @@ impl Mask {
     }
     /// the address of a value, `of` is the effect the mask belongs to or 0
     pub fn slot(&self, of: Id, key: &str, part: u8) -> Option<Slot> {
-        let v = self.known().find(|v| v.key == key)?;
+        let v = self.known(of).find(|v| v.key == key)?;
         (part < v.parts()).then_some(Slot::Mask((of, self.id), v, part))
     }
     /// all the numbers of its path, which are one thing to a person
@@ -291,7 +348,7 @@ impl Mask {
     }
     /// every value for a list
     pub fn slots(&self, of: Id) -> Vec<Slot> {
-        let values = self.known().flat_map(|v| (0..v.parts()).map(move |i| (v, i)));
+        let values = self.known(of).flat_map(|v| (0..v.parts()).map(move |i| (v, i)));
         self.shape_slot(of).into_iter().chain(values.map(|(v, i)| Slot::Mask((of, self.id), v, i))).collect()
     }
     pub fn anims(&self) -> impl Iterator<Item = &Anim> {
@@ -337,7 +394,7 @@ impl Mask {
         }
         let points: Vec<[f32; 6]> = (0..self.path.len()).map(|i| self.point(i, t)).collect();
         let mut out = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for (i, a) in points.iter().enumerate() {
+        for (i, a) in points.iter().enumerate().take(self.curves().max(1)) {
             let b = points[(i + 1) % points.len()];
             let c = [[a[0], a[1]], [a[0] + a[4], a[1] + a[5]], [b[0] + b[2], b[1] + b[3]], [b[0], b[1]]];
             for [x, y] in (0..16).map(|k| along(c, k as f32 / 16.0)) {
@@ -345,6 +402,10 @@ impl Mask {
             }
         }
         out
+    }
+    /// how many curves its path is made of
+    pub fn curves(&self) -> usize {
+        self.path.len().saturating_sub(self.line as usize)
     }
     pub fn point(&self, i: usize, t: f64) -> [f32; 6] {
         std::array::from_fn(|k| self.path[i][k].at(t))
@@ -359,7 +420,7 @@ impl Mask {
                 })
                 .collect(),
             shape => {
-                let mut all = shape.nodes(self.at("width", 0, t), self.at("height", 0, t), self.at("round", 0, t));
+                let mut all = shape.nodes(self.at("width", 0, t), self.at("height", 0, t), &|key, part| self.at(key, part, t));
                 let angle = self.at("angle", 0, t);
                 all.iter_mut().flatten().for_each(|p| *p = turned(*p, angle));
                 all
@@ -367,6 +428,7 @@ impl Mask {
         };
         MaskNow {
             nodes,
+            line: self.line,
             centre: [0, 1].map(|i| self.at("centre", i, t)),
             join: self.join,
             invert: self.invert,
@@ -441,14 +503,16 @@ impl Mask {
     }
 
     /// A corner becomes a curve and a curve a corner. `size` is that of the box of the mask, so curves come out even.
-    pub fn bend(points: &mut [[f32; 6]], i: usize, size: [f32; 2]) {
+    /// A `line` has nothing before its first point and after its last.
+    pub fn bend(points: &mut [[f32; 6]], i: usize, size: [f32; 2], line: bool) {
         let n = points.len();
         if points[i][2..].iter().any(|v| *v != 0.0) {
             points[i][2..].fill(0.0);
             return;
         }
         let at = |i: usize| [0, 1].map(|k| points[i % n][k] * size[k]);
-        let (before, me, next) = (at(i + n - 1), at(i), at(i + 1));
+        let me = at(i);
+        let (before, next) = (if line && i == 0 { me } else { at(i + n - 1) }, if line && i == n - 1 { me } else { at(i + 1) });
         let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
         let way = far(before, next).max(1e-6);
         for k in 0..2 {
@@ -542,6 +606,9 @@ impl Clip {
     pub fn masks_mut(&mut self, effect: Id) -> Option<&mut Vec<Mask>> {
         if effect == 0 {
             return Some(&mut self.masks);
+        }
+        if effect == SHAPE {
+            return self.shape_mut().map(|s| &mut s.look.masks);
         }
         self.effects.iter_mut().find(|e| e.id == effect).map(|e| &mut e.masks)
     }

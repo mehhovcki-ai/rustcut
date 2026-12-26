@@ -142,6 +142,8 @@ pub struct Editor {
     pub cropping: bool,
     /// the mask whose outline can be pulled in the player
     pub masking: crate::ui::preview::mask::State,
+    /// what the mouse draws in the player
+    pub draw: crate::ui::preview::draw::State,
     /// the details should show this tab next
     pub open_tab: Option<&'static str>,
     /// a colour is being taken from the picture of this clip, and where it goes
@@ -251,6 +253,7 @@ impl Editor {
             focus_name: false,
             cropping: false,
             masking: Default::default(),
+            draw: Default::default(),
             pipette: None,
             open_tab: None,
             show_keys: false,

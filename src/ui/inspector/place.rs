@@ -230,7 +230,7 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
             handles::quad(&u, u.crop, tex.id(), whole, (c.flip_h, c.flip_v), v, paint, tint);
         }
         Kind::Media(_) => handles::picture_part(ed, &p, c, t, &u, u.crop, v, paint, tint),
-        Kind::Material(_) => {
+        Kind::Material(_) | Kind::Shape(_) => {
             if let Some(s) = ed.strip(c) {
                 handles::quad(&u, u.crop, s.tex.id(), s.uv(0.0), (c.flip_h, c.flip_v), v, paint, tint);
             }
