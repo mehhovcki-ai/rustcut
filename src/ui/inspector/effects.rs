@@ -31,7 +31,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     bar(ed, ui, &sel, &first);
     if first.effects.is_empty() {
         let area = line(ui, 120.0);
-        empty(ui, area, icons::SPARKLE, "No effects yet", "Add one here, or drag one onto the clip");
+        let layer = first.kind == Kind::Adjust;
+        let how = if layer {
+            t!("Click an effect or a look in the library. It changes everything below this clip")
+        } else {
+            t!("Add one here, or drag one onto the clip")
+        };
+        empty(ui, area, icons::SPARKLE, "No effects yet", how);
         return;
     }
     let mut heads = vec![];
@@ -279,7 +285,7 @@ fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
             } else if r.hovered() {
                 ed.try_on(&sel.ids, |c| append(c, &item.what));
             }
-            saved::menu(ui, dots, &r, item);
+            saved::menu(ui, dots, &r, item, |_| {});
         }
     });
     if all.is_empty() {

@@ -28,6 +28,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | show a change in the player while the mouse is on it | `ed.try_on(&ids, \|clip\| ...)` in every frame, nothing is changed |
 | what an effect does to a small picture | `renderer.effect_picture` |
 | a new kind of card in the library | `Card::plus` for the click, a `put` that adds it without the panel, and a variant of `What` in ui/search.rs |
+| effects as a clip of their own | `ed.add_layer(&effects, None)` at the playhead, one to drop somewhere: `Clip::layer` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a text on the screen, in every language | plain English and `tools/lang.py wrap`, see "A text on the screen" |
 | a large file a tool needs, a model for example | an entry in `fetch::ALL`, `fetching::show(ed, ui, &item)` draws its button, bar and errors, `item.path()` is where it is once it is whole and right. Never fetch anything without that button |

@@ -5405,8 +5405,8 @@ msgstr "трекинг плоскость углы экран заменить �
 msgid "title type caption"
 msgstr "титр надпись субтитр"
 
-msgid "effect on all everything below"
-msgstr "эффект на всё ниже"
+msgid "effect on all everything below timeline clip of its own track"
+msgstr "эффект на всё ниже таймлайн отдельный клип дорожка"
 
 msgid "layer space"
 msgstr "слой пространство"
@@ -6937,11 +6937,14 @@ msgstr "{}\nЩёлкните, чтобы добавить"
 
 # ---------- ui/inspector/effects.rs ----------
 
-msgid "No effects yet"
-msgstr "Эффектов пока нет"
+msgid "Click an effect or a look in the library. It changes everything below this clip"
+msgstr "Щёлкните эффект или фильтр в библиотеке. Он изменит всё, что ниже этого клипа"
 
 msgid "Add one here, or drag one onto the clip"
 msgstr "Добавьте здесь или перетащите на клип"
+
+msgid "No effects yet"
+msgstr "Эффектов пока нет"
 
 msgid "Switch off"
 msgstr "Выключить"
@@ -8475,11 +8478,20 @@ msgstr "Нет эффекта с таким именем"
 msgid "Try another word, or choose All"
 msgstr "Попробуйте другое слово или выберите «Все»"
 
-msgid "Add to the selected clip"
-msgstr "Добавить на выбранный клип"
+msgid "Add to the clip that is selected or at the playhead"
+msgstr "Добавить на клип, который выбран или стоит под плейхедом"
 
-msgid "An effect goes on a clip. Select one, or move the playhead over it."
-msgstr "Эффект ставится на клип. Выберите его или наведите на него плейхед."
+msgid "Add a video or a photo first, an effect needs something below it"
+msgstr "Сначала добавьте видео или фото, эффекту нужно что-то под ним"
+
+msgid "It is a clip of its own and works on everything below it. Drag its ends to where it should begin and stop."
+msgstr "Это отдельный клип, он действует на всё, что ниже. Потяните за края, чтобы задать начало и конец."
+
+msgid "At the playhead, as a clip of its own that works on everything below. Or drag the card there"
+msgstr "Под плейхедом, отдельным клипом, который действует на всё, что ниже. Можно и перетащить карточку туда"
+
+msgid "Put it on the timeline"
+msgstr "Поставить на таймлайн"
 
 # ---------- ui/library/elements.rs ----------
 
@@ -8686,11 +8698,11 @@ msgstr "Сохраните эффекты клипа закладкой на е�
 msgid "No look with that name"
 msgstr "Нет фильтра с таким именем"
 
-msgid "Put it on the selected clip"
-msgstr "Поставить на выбранный клип"
+msgid "Put it on the clip that is selected or at the playhead"
+msgstr "Поставить на клип, который выбран или стоит под плейхедом"
 
-msgid "A look goes on a clip. Select one, or move the playhead over it."
-msgstr "Фильтр ставится на клип. Выберите его или наведите на него плейхед."
+msgid "Select a clip to take its look off"
+msgstr "Выберите клип, чтобы снять с него фильтр"
 
 # ---------- ui/library/luts.rs ----------
 

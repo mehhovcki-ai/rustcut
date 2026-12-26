@@ -433,7 +433,7 @@ impl Action {
             Action::TrackBlur => "censor pixelate privacy tracking moving",
             Action::TrackSurface => "tracking planar corner pin screen replace phone sign wall",
             Action::AddText => "title type caption",
-            Action::AddAdjustment => "effect on all everything below",
+            Action::AddAdjustment => "effect on all everything below timeline clip of its own track",
             Action::Stand3D => "layer space",
             Action::Marker | Action::ClipMarker => "bookmark flag",
             Action::RangeIn => "mark in point",
@@ -649,13 +649,8 @@ impl Editor {
                 // over what is selected, or from here on
                 let sel = self.selected();
                 let clips = || sel.iter().filter_map(|id| self.p.clip(*id));
-                let start = clips().map(|c| c.start).min().unwrap_or(head);
-                let end = clips().map(|c| c.end()).max().unwrap_or(head + second * 5);
-                let p = self.edit();
-                let id = p.id();
-                p.place_on_top(Clip::new(id, Kind::Adjust, start, end - start));
-                self.sel = [id].into();
-                self.open_tab = Some(crate::ui::inspector::effects::TAB);
+                let span = clips().map(|c| c.start).min().zip(clips().map(|c| c.end()).max());
+                self.add_layer(&[], span);
             }
             Action::AddCamera => {
                 let what = SPACE_PRESETS.iter().find(|p| p.name == "Camera").expect("it is in the table");

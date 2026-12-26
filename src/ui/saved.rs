@@ -171,12 +171,16 @@ pub fn field<T: Saved>(ui: &mut Ui, what: Option<&T>) {
     }
 }
 
-/// Share and delete: three dots at `dots`, and the same with a right click on the thing itself.
-pub fn menu<T: Saved>(ui: &mut Ui, dots: Rect, r: &Response, item: &Item<T>) {
-    r.context_menu(|ui| choices(ui, item));
+/// Share and delete: three dots at `dots`, and the same with a right click on the thing itself. `more` stands above.
+pub fn menu<T: Saved>(ui: &mut Ui, dots: Rect, r: &Response, item: &Item<T>, more: impl Fn(&mut Ui)) {
+    let choices = |ui: &mut Ui| {
+        more(ui);
+        choices(ui, item);
+    };
+    r.context_menu(choices);
     let what = tf!("Share or delete {}", item.name);
     let dots = icon_at(ui, dots, r.id.with("dots"), icons::DOTS_THREE, None, &what).on_hover_text(what);
-    egui::Popup::menu(&dots).show(|ui| choices(ui, item));
+    egui::Popup::menu(&dots).show(choices);
 }
 
 fn choices<T: Saved>(ui: &mut Ui, item: &Item<T>) {
