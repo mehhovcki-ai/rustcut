@@ -20,7 +20,7 @@ pub struct Sight {
 }
 
 /// under this it is worth a look whether it is right
-pub const UNSURE: f32 = 0.5;
+pub const DOUBTFUL: f32 = 0.5;
 
 /// Where it is in every picture from the first to the last one that somebody looked at.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -224,8 +224,46 @@ impl Stick {
     }
 }
 
-/// what of an effect grows and turns with the thing it goes with, its points move along too
-const GROWS: [&str; 4] = ["width", "height", "strength", "radius"];
+/// A clip that is larger than the canvas is moved so that a thing in it stays in view, like somebody films who holds the camera
+/// calmly: a wide video becomes an upright one. The place of the clip says where on the canvas the thing should be.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Aim {
+    /// `Trace::id`
+    pub to: Id,
+    /// from 0 for never leaving the middle to 1 for only the large movements
+    pub calm: f32,
+}
+
+impl Trail {
+    /// Where a calm camera looks at picture `x`, that sees `view` of the picture, all as parts of it.
+    pub fn filmed(&self, x: f64, view: [f32; 2], calm: f32) -> Option<[f32; 2]> {
+        let mids: Vec<[f32; 2]> = self.spots.iter().map(|s| about_quad(&s.at).0).collect();
+        let k = (x - self.first as f64).clamp(0.0, mids.len().checked_sub(1)? as f64);
+        let wide = (0.08 + 1.2 * (calm * calm) as f64) * self.fps.f64();
+        let reach = wide * 2.5;
+        let near = (k - reach).ceil().max(0.0) as usize..=((k + reach) as usize).min(mids.len() - 1);
+        Some([0, 1].map(|a| {
+            // It stands still as long as the thing only sways, and goes no further than it has to. Once from the front and once from
+            // the back, or it would always be late.
+            let slack = 0.3 * calm * view[a];
+            let lazy = |at: &mut f32, x: f32| {
+                *at = at.clamp(x - slack, x + slack);
+                *at
+            };
+            let (mut one, mut two) = (mids[0][a], mids[mids.len() - 1][a]);
+            let mut way: Vec<f32> = mids.iter().map(|m| lazy(&mut one, m[a])).collect();
+            way.iter_mut().zip(&mids).rev().for_each(|(w, m)| *w = (*w + lazy(&mut two, m[a])) / 2.0);
+            let (mut sum, mut all) = (0f64, 0f64);
+            for i in near.clone() {
+                let g = (-0.5 * ((i as f64 - k) / wide).powi(2)).exp();
+                (sum, all) = (sum + g * way[i] as f64, all + g);
+            }
+            // whatever happens, it does not leave the picture
+            let here = mids[k as usize][a] + (mids[(k as usize + 1).min(mids.len() - 1)][a] - mids[k as usize][a]) * k.fract() as f32;
+            ((sum / all) as f32).clamp(here - 0.38 * view[a], here + 0.38 * view[a])
+        }))
+    }
+}
 
 impl VisualEffect {
     /// It has a place in the picture, so it can go along with something.
@@ -253,11 +291,11 @@ impl Clip {
     }
     /// something on it goes with a thing in its picture
     pub(super) fn is_stuck(&self) -> bool {
-        self.sticks().next().is_some()
+        self.aim.is_some() || self.sticks().next().is_some()
     }
     /// the traces it needs
     pub fn traces(&self) -> impl Iterator<Item = Id> {
-        self.sticks().map(|s| s.to).chain(self.follow.and_then(|f| f.trace))
+        self.sticks().map(|s| s.to).chain(self.follow.and_then(|f| f.trace)).chain(self.aim.map(|a| a.to))
     }
 }
 
@@ -300,6 +338,28 @@ impl Project {
         if own > wide { [wide, wide / own] } else { [own, 1.0] }
     }
 
+    /// Another canvas. Lengths on a picture are parts of the canvas height, so they change with how large the picture is on the new
+    /// one, or a blurred face becomes a blurred person.
+    pub fn set_canvas(&mut self, size: (u32, u32)) {
+        let films: Vec<(Id, f32)> = self
+            .tracks
+            .iter()
+            .flat_map(|t| &t.clips)
+            .filter(|c| !c.is_globe() && c.media().is_some())
+            .map(|c| (c.id, self.picture_size(c)[1]))
+            .collect();
+        (self.w, self.h) = size;
+        for (id, was) in films {
+            let k = self.clip(id).map_or(1.0, |c| self.picture_size(c)[1]) / was;
+            if (k - 1.0).abs() > 1e-4
+                && let Some(c) = self.clip_mut(id)
+            {
+                c.effects.iter_mut().for_each(|e| e.resize(k));
+                c.masks.iter_mut().for_each(|m| m.resize(k));
+            }
+        }
+    }
+
     /// what a stick does at frame `t` of its clip
     pub fn stick_way(&self, c: &Clip, s: &Stick, t: f64) -> Option<Mat> {
         let now = self.traced(c, s.to, t)?;
@@ -330,6 +390,12 @@ impl Project {
         std::borrow::Cow::Owned(now)
     }
 
+    /// does something turn with it
+    pub fn turned_by(&self, trace: Id) -> bool {
+        let turns = |c: &Clip| c.follow.is_some_and(|f| f.trace == Some(trace) && f.turn) || c.sticks().any(|s| s.to == trace && s.turn);
+        self.all_tracks().flat_map(|t| &t.clips).any(turns)
+    }
+
     /// how many clips, masks and effects go with each of these things
     pub fn trace_users(&self, of: &[Trace]) -> Vec<(Id, usize)> {
         let count = |id: Id| self.all_tracks().flat_map(|t| &t.clips).flat_map(|c| c.traces()).filter(|t| *t == id).count();
@@ -357,21 +423,48 @@ impl Project {
         }
     }
 
+    /// Write into `now`, which is `c` at frame `t`, where the clip has to be so that the thing it aims at is in view.
+    pub(super) fn keep_in_view(&self, c: &Clip, now: &mut Clip, t: f64) {
+        let Some(aim) = now.aim.take() else { return };
+        let Some(trace) = self.media_of(c).and_then(|m| m.traces.iter().find(|t| t.id == aim.to)) else { return };
+        let scale = now.get(Param::Scale, t).max(1e-3);
+        let size = self.picture_size(c).map(|v| v * scale);
+        let canvas = [self.w as f32 / self.h as f32, 1.0];
+        let view = [canvas[0] / size[0], canvas[1] / size[1]];
+        let x = self.picture_then(c, t, trace.trail.fps);
+        let Some(at) = trace.trail.filmed(x, view, aim.calm) else { return };
+        let at = [if c.flip_h { -at[0] } else { at[0] }, if c.flip_v { -at[1] } else { at[1] }];
+        let cut = [[Param::CropL, Param::CropR], [Param::CropT, Param::CropB]].map(|p| p.map(|p| now.get(p, t)));
+        for (i, p) in [Param::X, Param::Y].into_iter().enumerate() {
+            let (low, high) = (cut[i][0] - 0.5 + view[i] / 2.0, 0.5 - cut[i][1] - view[i] / 2.0);
+            // nothing to choose from in this direction
+            if low < high {
+                let mid = (at[i] - now.get(p, t) * view[i]).clamp(low, high);
+                still(now.anim(p), -mid / view[i]);
+            }
+        }
+    }
+
     /// Let go of a thing that is gone, or of everything that is not in the picture of its clip any more. What went with it stays
     /// where it is at `frame`.
     pub fn tidy_sticks(&mut self, before: &Project, frame: i64) {
         let mut done = vec![];
         for c in self.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.is_stuck()) {
             let here = |id: Id| self.media_of(c).is_some_and(|m| m.traces.iter().any(|t| t.id == id));
-            if c.sticks().all(|s| here(s.to)) {
+            if c.sticks().map(|s| s.to).chain(c.aim.map(|a| a.to)).all(here) {
                 continue;
             }
             let t = (frame - c.start).clamp(0, c.len - 1) as f64;
             let mut then = c.clone();
             if let Some(was) = before.clip(c.id) {
                 before.unstick(was, &mut then, t);
+                before.keep_in_view(was, &mut then, t);
             }
             let mut new = c.clone();
+            if c.aim.is_some_and(|a| !here(a.to)) {
+                new.aim = None;
+                [Param::X, Param::Y].into_iter().for_each(|p| *new.anim(p) = then.anim(p).clone());
+            }
             let gone = |s: &Option<Stick>| s.is_some_and(|s| !here(s.to));
             for (m, then) in new.masks.iter_mut().zip(then.masks) {
                 if gone(&m.stick) {
@@ -418,7 +511,19 @@ fn still(a: &mut Anim, v: f32) {
     *a = Anim { v, ..Default::default() };
 }
 
+fn times(a: Option<&mut Anim>, k: f32) {
+    let Some(a) = a else { return };
+    a.v *= k;
+    a.keys.iter_mut().for_each(|key| key.v *= k);
+}
+
 impl VisualEffect {
+    /// all of its lengths and those of its masks, with their keys
+    fn resize(&mut self, k: f32) {
+        let lengths = self.kind().into_iter().flat_map(|k| k.values).filter(|v| v.length);
+        lengths.for_each(|v| times(self.anim(v, 0), k));
+        self.masks.iter_mut().for_each(|m| m.resize(k));
+    }
     /// `m` takes it along at frame `t`, in canvas heights around the middle of a picture of this size.
     fn carry(&mut self, m: &Mat, size: [f32; 2], t: f64) {
         let Some(kind) = self.kind() else { return };
@@ -435,7 +540,7 @@ impl VisualEffect {
         }
         for v in kind.values.iter().filter(|v| v.kind != ValueKind::Point) {
             let now = get(self, v, 0);
-            if GROWS.contains(&v.key) && v.unit == "%" {
+            if v.length {
                 _ = self.anim(v, 0).map(|x| still(x, now * k));
             } else if v.key == "turn" {
                 _ = self.anim(v, 0).map(|x| still(x, now + a));
@@ -445,6 +550,9 @@ impl VisualEffect {
 }
 
 impl Mask {
+    fn resize(&mut self, k: f32) {
+        LENGTHS.into_iter().for_each(|v| times(self.anim(v, 0), k));
+    }
     fn carry(&mut self, m: &Mat, size: [f32; 2], t: f64) {
         let centre = [0, 1].map(|i| self.get("centre", i as u8, t) * size[i]);
         let (to, k, a) = around(m, centre);

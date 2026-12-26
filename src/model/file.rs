@@ -183,6 +183,7 @@ impl Project {
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);
                 c.trans.iter_mut().for_each(|t| t.tidy());
+                c.aim.iter_mut().for_each(|a| a.calm = if a.calm.is_finite() { a.calm.clamp(0.0, 1.0) } else { 0.5 });
                 c.trans.iter_mut().for_each(|t| t.picture = t.picture.filter(|m| files.contains(m)));
                 c.limit_sound();
                 c.tidy_repairs();

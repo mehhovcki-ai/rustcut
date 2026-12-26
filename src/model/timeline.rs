@@ -727,6 +727,7 @@ impl Project {
         let now = |id: &mut Id| *id = known.get(id).copied().unwrap_or(*id);
         c.follow.iter_mut().filter_map(|f| f.trace.as_mut()).for_each(now);
         c.sticks_mut().flatten().for_each(|s| now(&mut s.to));
+        c.aim.iter_mut().for_each(|a| now(&mut a.to));
         Some(c)
     }
 

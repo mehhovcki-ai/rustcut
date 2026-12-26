@@ -64,6 +64,8 @@ pub struct Value {
     pub scale: Scale,
     /// for the few who need it, folded away in the details
     pub more: bool,
+    /// a part of the canvas height, it grows with what it lies on
+    pub length: bool,
 }
 
 /// how a slider or a line on screen is divided
@@ -130,7 +132,7 @@ pub static MIX: Value = Value::share("mix", "Mix", 1.0);
 
 impl Value {
     const fn new(key: &'static str, name: &'static str, kind: ValueKind, min: f32, max: f32, default: f32) -> Value {
-        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even, more: false }
+        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even, more: false, length: false }
     }
     pub const fn number(key: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> Value {
         Value::new(key, name, ValueKind::Number, min, max, default)
@@ -155,7 +157,7 @@ impl Value {
     }
     /// a distance as a part of the canvas height, `px()` in the shader. 1080 lines or 360 look the same then.
     pub const fn length(key: &'static str, name: &'static str, max: f32, default: f32) -> Value {
-        Value::number(key, name, 0.0, max, default).percent(max)
+        Value { length: true, ..Value::number(key, name, 0.0, max, default).percent(max) }
     }
     /// degrees, clockwise from the right
     pub const fn angle(key: &'static str, name: &'static str, default: f32) -> Value {

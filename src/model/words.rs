@@ -324,6 +324,15 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         .into(),
     );
     tell(
+        a.aim != b.aim,
+        match (a.aim, b.aim) {
+            (None, _) => "Kept a thing in the middle of {}",
+            (_, None) => "Let {} stand still again",
+            _ => "Changed how calmly {} follows a thing",
+        }
+        .into(),
+    );
+    tell(
         a.drives != b.drives,
         match a.drives.len().cmp(&b.drives.len()) {
             std::cmp::Ordering::Less => "Let something move a value of {}",

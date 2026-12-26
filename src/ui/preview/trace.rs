@@ -59,10 +59,21 @@ pub fn now(ed: &Editor, c: &Clip, trace: Id, head: i64) -> Option<(Quad, f32)> {
     let p = &ed.p;
     let t = p.trace(trace)?.1;
     let n = p.picture_at(c, head - c.start)?;
-    if let Some(s) = ed.tracing.watch(trace).and_then(|w| w.spot(n)) {
-        return Some((mirrored(&s.at, c.flip_h, c.flip_v), s.sure));
-    }
-    Some((p.traced(c, trace, (head - c.start) as f64)?, t.trail.get(n).map_or(0.0, |s| s.sure)))
+    let (q, sure) = match ed.tracing.watch(trace).and_then(|w| w.spot(n)) {
+        Some(s) => (mirrored(&s.at, c.flip_h, c.flip_v), s.sure),
+        None => (p.traced(c, trace, (head - c.start) as f64)?, t.trail.get(n).map_or(0.0, |s| s.sure)),
+    };
+    // a head that looks aside seems to lean, and as long as nothing leans with it nobody wants to see that
+    let upright = !t.flat && !p.turned_by(trace);
+    Some((if upright { straight(&q, p.picture_size(c)) } else { q }, sure))
+}
+
+/// the same box without its turn
+fn straight(q: &Quad, size: [f32; 2]) -> Quad {
+    let far = |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]) * size[0]).hypot((a[1] - b[1]) * size[1]);
+    let (w, h) = (far(q[0], q[1]) / size[0] / 2.0, far(q[1], q[2]) / size[1] / 2.0);
+    let ([x, y], ..) = about_quad(q);
+    [[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]]
 }
 
 /// A box in its own directions, or four corners, after one of them was pulled to `to`.
@@ -279,13 +290,19 @@ pub fn paint(ed: &mut Editor, r: &Response, v: View, area: Rect, painter: &Paint
     let words = match ed.tracing.progress(trace) {
         Some(x) => format!("{}, {:.0} %", t.name, x * 100.0),
         None if sure == 0.0 => format!("{}: not seen here", t.name),
-        None if sure < UNSURE => format!("{}: not sure", t.name),
+        None if sure < DOUBTFUL => format!("{}: not sure", t.name),
         None => t.name.clone(),
     };
     let top = on.iter().fold(Pos2::new(f32::MAX, f32::MAX), |a, p| a.min(*p));
     let text = painter.layout_no_wrap(words, theme::SMALL, theme::TEXT);
     let spot = Align2::LEFT_BOTTOM.anchor_size(top - vec2(0.0, 6.0), text.size() + vec2(8.0, 4.0));
-    let spot = spot.translate(vec2(0.0, (area.top() + 4.0 - spot.top()).max(0.0)));
+    // when the thing is half outside its name stays readable
+    let room = area.shrink(4.0);
+    let into = |low: f32, high: f32, least: f32, most: f32| (least - low).max(0.0) - (high - most).max(0.0);
+    let spot = spot.translate(vec2(
+        into(spot.left(), spot.right(), room.left(), room.right()),
+        into(spot.top(), spot.bottom(), room.top(), room.bottom()),
+    ));
     painter.rect_filled(spot, theme::ROUND, theme::PANEL.gamma_multiply(0.85));
     painter.galley(spot.min + vec2(4.0, 2.0), text, theme::TEXT);
 }
@@ -294,7 +311,7 @@ pub fn paint(ed: &mut Editor, r: &Response, v: View, area: Rect, painter: &Paint
 pub fn tone(sure: f32) -> eframe::egui::Color32 {
     match sure {
         s if s <= 0.0 => theme::BAD,
-        s if s < UNSURE => theme::KEY,
+        s if s < DOUBTFUL => theme::KEY,
         _ => theme::accent(),
     }
 }

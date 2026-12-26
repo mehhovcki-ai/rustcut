@@ -261,3 +261,87 @@ fn planes() {
     assert!((0..9).all(|i| (back[i / 3][i % 3] - if i / 3 == i % 3 { 1.0 } else { 0.0 }).abs() < 1e-9));
     assert!(plane::onto(&[[1.0, 1.0]; 4]).is_none(), "a point is no surface");
 }
+
+#[test]
+fn an_upright_picture_keeps_it_in_view() {
+    let (mut p, id) = film();
+    (p.w, p.h) = (1080, 1920);
+    // it walks through the picture with a sway, stands for two seconds, and jumps back a little
+    let walk = |n: usize| match n {
+        0..75 => -0.35 + n as f32 * 0.007,
+        75..125 => 0.175,
+        _ => 0.1,
+    };
+    let sway = |n: usize| (n as f32 * 0.9).sin() * 0.012;
+    let spots = (0..200).map(|n| Sight { at: square([walk(n) + sway(n), 0.1], 0.04, 0.1), sure: 1.0 }).collect();
+    p.trace_mut(90).unwrap().trail = Arc::new(Trail { spots, ..trail() });
+    let c = p.clip_mut(id).unwrap();
+    // covers the canvas: 16:9 as high as 9:16
+    let k = (16.0f32 / 9.0).powi(2);
+    c.anim(Param::Scale).v = k;
+    c.aim = Some(Aim { to: 90, calm: 0.5 });
+    let view = 1.0 / k;
+    let at = |p: &Project, t: i64| {
+        let c = p.clip(id).unwrap();
+        let now = p.live(c, t as f64, &|_, _| None);
+        (now.get(Param::X, t as f64), now.get(Param::Y, t as f64))
+    };
+    let mid = |p: &Project, t: i64| -at(p, t).0 * view;
+    for t in 0..200 {
+        // no edge of the picture is seen, and the thing is well inside
+        assert!(mid(&p, t).abs() <= 0.5 - view / 2.0 + 1e-5, "frame {t}: {}", mid(&p, t));
+        assert_eq!(at(&p, t).1, 0.0);
+        let inside = (walk(t as usize) + sway(t as usize) - mid(&p, t)).abs() / view;
+        assert!(inside < 0.4, "frame {t}: {inside}");
+    }
+    // the sway is not in it: no step is far from the one before
+    let step = |t: i64| mid(&p, t + 1) - mid(&p, t);
+    let jerk = (0..198).map(|t| (step(t + 1) - step(t)).abs()).fold(0.0, f32::max);
+    let own = (0..198).map(|t| (sway(t + 2) - 2.0 * sway(t + 1) + sway(t)).abs()).fold(0.0, f32::max);
+    assert!(jerk < own / 20.0, "{jerk} {own}");
+    // it stands still with it
+    assert!((90..110).all(|t| step(t).abs() < 5e-4), "{:?}", (90..110).map(step).collect::<Vec<_>>());
+
+    // the place of the clip is where the thing goes: a quarter to the left
+    let was = mid(&p, 60);
+    p.clip_mut(id).unwrap().anim(Param::X).v = -0.25;
+    assert!((mid(&p, 60) - was - 0.25 * view).abs() < 1e-4);
+    p.clip_mut(id).unwrap().anim(Param::X).v = 0.0;
+    p.clip_mut(id).unwrap().flip(false);
+    assert!((mid(&p, 60) + was).abs() < 1e-5, "mirrored");
+    p.clip_mut(id).unwrap().flip(false);
+
+    // smaller than the canvas there is nothing to choose
+    p.clip_mut(id).unwrap().anim(Param::Scale).v = 1.0;
+    assert_eq!(at(&p, 60), (0.0, 0.0));
+    p.clip_mut(id).unwrap().anim(Param::Scale).v = k;
+    let before = p.clone();
+    p.media[0].traces.clear();
+    p.tidy_sticks(&before, 60);
+    assert!(p.clip(id).unwrap().aim.is_none() && (mid(&p, 60) - was).abs() < 1e-5, "it stays where it was");
+}
+
+#[test]
+fn another_canvas_leaves_masks_on_the_picture_as_they_are() {
+    let (mut p, id) = film();
+    let c = p.clip_mut(id).unwrap();
+    c.add_effect(EffectKind::find("hide").unwrap());
+    c.add_mask(0, Form::Ellipse, [1.7, 1.0]);
+    let first = p.clone();
+    let part = |p: &Project| {
+        let c = p.clip(id).unwrap();
+        let high = p.picture_size(c)[1];
+        let of = |key: &str| c.get(c.effects[0].slot(key, 0).unwrap(), 0.0) / high;
+        [of("width"), of("strength"), of("soft") * high, c.masks[0].get("width", 0, 0.0) / high, c.masks[0].get("centre", 0, 0.0)]
+    };
+    let was = part(&p);
+    p.set_canvas((1080, 1920));
+    assert!((p.picture_size(p.clip(id).unwrap())[1] - 81.0 / 256.0).abs() < 1e-5);
+    part(&p).into_iter().zip(was).for_each(|(a, b)| assert!((a - b).abs() < 1e-5, "{a} {b}"));
+    // twice as sharp is no other shape
+    let same = p.clone();
+    p.set_canvas((2160, 3840));
+    assert_eq!(p.tracks, same.tracks);
+    p.set_canvas((1920, 1080));
+    part(&p).into_iter().zip(part(&first)).for_each(|(a, b)| assert!((a - b).abs() < 1e-5));
+}

@@ -229,7 +229,8 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     globe::hint(ed, area, &painter);
     globe::switch(ed, ui, area);
     // handles are for the picture at the playhead, and not where they would be for somebody who looks around
-    if !around && (ed.skim.is_none() || ed.rate != 0.0) && !mask::paint(ed, view, area, ui, &painter) {
+    let marking = ed.tracing.open.is_some_and(|o| ed.sel.contains(&o.0)) || ed.tracing.pick.is_some();
+    if !around && !marking && (ed.skim.is_none() || ed.rate != 0.0) && !mask::paint(ed, view, area, ui, &painter) {
         handles::paint(ed, &screen.drag, view, area, ui, &painter);
         space::hint(ed, area, &painter);
     }

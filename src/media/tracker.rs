@@ -722,12 +722,15 @@ impl Tracker {
     fn check(&mut self, pic: &Views, m: &Mat, from: usize) -> (Mat, f64, f64) {
         let mut best = (*m, 0.0, 1.0);
         let open = self.open;
+        let size = |m: &Mat| sides(m).iter().product::<f64>().sqrt();
+        // Nothing gets much larger or smaller from one picture to the next. On a tiny spot everything looks alike
+        let most = if self.gone == 0 { 1.15 } else { 1.6 };
         // the first one never drifted, and the one that fitted last most likely fits again
         let last = self.fits.min(self.keys.len() - 1);
         let rest = (1..self.keys.len()).rev().filter(|i| *i != last);
         for i in [0, last].into_iter().take(1 + (last > 0) as usize).chain(rest) {
             let to = self.keys[i].lay(pic, m, self.flat, from, &open);
-            if !self.sane(&to, pic.size()) {
+            if !self.sane(&to, pic.size()) || !(1.0 / most..most).contains(&(size(&to) / size(&self.m))) {
                 continue;
             }
             let (like, bad, fits) = self.keys[i].like(pic, &to);
@@ -805,7 +808,9 @@ impl Tracker {
             let [x, y] = at(&m, [0.0; 2]);
             m = mul(&[[c, -s, x - c * x + s * y], [s, c, y - s * x - c * y], [0.0, 0.0, 1.0]], &m);
         }
-        self.weak = if like < 0.45 { self.weak + 1 } else { 0 };
+        // A surface does not change by itself. When it looks other from further away, its points and the filter still know it
+        let known = self.flat && clear > 0.4 * self.usual && flow.is_some_and(|f| f.1 > 0.85);
+        self.weak = if like < 0.45 && !known { self.weak + 1 } else { 0 };
         if !self.sane(&m, pic.size()) || like < 0.2 || self.weak > WEAK || clear < 0.3 * self.usual && like < 0.45 {
             return None;
         }
@@ -856,6 +861,8 @@ impl Tracker {
         let sizes = [1.0, 0.85, 1.18].map(|k| self.check(pic, &scaled(&best.0, k), 0));
         let (m, like, bad) = sizes.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
         self.weak = 0;
-        (like > 0.6 && bad < 0.4 && self.sane(&m, pic.size())).then_some((m, like))
+        // a wall has many places that look alike, and does not change as a face does
+        let (enough, most) = if self.flat { (0.75, 0.25) } else { (0.6, 0.4) };
+        (like > enough && bad < most && self.sane(&m, pic.size())).then_some((m, like))
     }
 }

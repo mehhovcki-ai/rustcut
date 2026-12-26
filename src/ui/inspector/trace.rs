@@ -4,7 +4,7 @@ use super::row::{self, GAP, Num, Row, line, take};
 use crate::model::*;
 use crate::ui::preview::trace::{now, tone};
 use crate::ui::tracing::{Then, range};
-use crate::ui::widgets::{choice, dropdown, elide, empty, icon_at, icons};
+use crate::ui::widgets::{choice, dropdown, elide, empty, icon_at, icons, toggle};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Button, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
@@ -114,7 +114,7 @@ fn body(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         let fps = t.trail.fps.f64();
         let misses = part.1 * fps > t.trail.end() as f64 + 1.5 || part.0 * fps < t.trail.first as f64 - 1.5;
         let words = match () {
-            _ if here < UNSURE => "Not sure here. Put the box right in the player, and it goes on from there",
+            _ if here < DOUBTFUL => "Not sure here. Put the box right in the player, and it goes on from there",
             _ if misses => "It was not followed through all of the clip",
             _ => "Pull the box in the player where it is wrong, and it goes on from there",
         };
@@ -144,6 +144,33 @@ fn body(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         }
     }
     attach(ed, ui, c, t);
+    if !t.flat {
+        film(ed, ui, c, t);
+    }
+}
+
+/// the clip itself moves so that the thing stays in view
+fn film(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
+    let on = c.aim.is_some_and(|a| a.to == t.id);
+    let mut rest = line(ui, theme::BAR);
+    let w = (rest.width().min(330.0) - GAP) / 2.0;
+    let hint = "The clip moves calmly so that this stays in the picture. Where on the canvas is up to its position";
+    if toggle(ui, take(&mut rest, w), icons::CROSSHAIR_SIMPLE, "Keep in view", on).on_hover_text(hint).clicked() {
+        ed.film_thing(c.id, (!on).then_some(t.id), false);
+    }
+    if ed.p.w > ed.p.h {
+        let hint = "Makes the whole video 9:16 for phones, and this stays in the picture";
+        if ui.put(take(&mut rest, w), Button::new("Make it upright").truncate()).on_hover_text(hint).clicked() {
+            ed.film_thing(c.id, Some(t.id), true);
+        }
+    }
+    let Some(aim) = c.aim.filter(|_| on) else { return };
+    let n = Num { min: 0.0, max: 100.0, slide: (0.0, 100.0), log: false, step: 0.5, decimals: 0, unit: "%" };
+    if let Some(v) = row::plain(ui, "Calm", (aim.calm as f64 * 100.0, false), &n, 50.0)
+        && let Some(a) = ed.edit().clip_mut(c.id).and_then(|c| c.aim.as_mut())
+    {
+        a.calm = (v / 100.0) as f32;
+    }
 }
 
 /// what lies over the clip can go with the thing
@@ -152,7 +179,7 @@ fn attach(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
     let shown = |o: &&Clip| o.start < c.end() && c.start < o.end() && !o.unseen() && o.kind != Kind::Adjust;
     let all: Vec<&Clip> = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.lock).flat_map(|t| &t.clips).filter(shown).collect();
     let all: Vec<&Clip> = all.into_iter().filter(|o| p.can_follow(o.id, c.family())).collect();
-    let mut row = Row::new(ui, "Takes along");
+    let mut row = Row::new(ui, "Carries");
     let area = row.wide();
     let on = all.iter().filter(|o| o.follow.is_some_and(|f| f.trace == Some(t.id))).count();
     let words = match (all.len(), on) {
@@ -179,7 +206,11 @@ fn attach(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         self::put(ed, &mut p, id, (!on).then_some((c.family(), t.id)), head);
         // a picture for a screen covers it at once, a word on a wall stays as large as it is
         if t.flat && picture && !on {
-            p.clip_mut(id).and_then(|c| c.follow.as_mut()).into_iter().for_each(|f| f.fill = true);
+            if let Some(c) = p.clip_mut(id) {
+                c.follow.iter_mut().for_each(|f| f.fill = true);
+                // a small picture in a corner would be small in a corner of the screen
+                [Param::X, Param::Y, Param::Scale, Param::Rotation].iter().for_each(|v| _ = c.params.remove(v));
+            }
         }
         *ed.edit() = p;
     }
@@ -196,7 +227,7 @@ fn bar(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
     let (back, next) = (all.with_max_x(all.left() + 22.0), all.with_min_x(all.right() - 22.0));
     let bar = Rect::from_x_y_ranges(back.right() + GAP..=next.left() - GAP, all.y_range().shrink(4.0));
     let at = ed.head() - c.start;
-    let weak = |k: i64| sureness(ed, c, t, k).is_some_and(|s| s < UNSURE);
+    let weak = |k: i64| sureness(ed, c, t, k).is_some_and(|s| s < DOUBTFUL);
     // where each part begins that is worth a look
     let find = |mut way: Box<dyn Iterator<Item = i64>>| way.find(|k| weak(*k) && (*k == 0 || !weak(*k - 1)));
     let (before, after) = (find(Box::new((0..at.clamp(0, c.len)).rev())), find(Box::new((at + 1).max(0)..c.len)));

@@ -42,6 +42,7 @@ impl Project {
         if c.is_stuck() {
             // after the drives, which may move the same values
             self.unstick(c, &mut now, t);
+            self.keep_in_view(c, &mut now, t);
         }
         // the way it really goes, also when a formula moves it
         let at = |t: f64| [Param::X, Param::Y].map(|p| self.value(c, p, t, ears));
