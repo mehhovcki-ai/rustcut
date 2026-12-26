@@ -31,6 +31,18 @@ enum From {
     Clip,
     Stack(usize),
     Blur(usize),
+    /// what effects make of all that is drawn so far
+    Below(usize),
+}
+
+/// an adjustment layer
+struct Adjust {
+    clip: Id,
+    masks: Vec<MaskNow>,
+    effects: Vec<EffectNow>,
+    scene: Scene,
+    /// how large it is on the canvas, that is how large its mask has to be
+    size: (u32, u32),
 }
 
 /// a clip that moves while the shutter is open: what to draw at each moment
@@ -51,6 +63,28 @@ struct Stack {
     masks: Vec<MaskNow>,
     effects: Vec<EffectNow>,
     scene: Scene,
+}
+
+impl Adjust {
+    fn new(u: &Uniform, masks: Vec<MaskNow>, effects: Vec<EffectNow>, look: Look, limit: u32) -> Adjust {
+        let (w, h) = (u.origin[2], u.origin[3]);
+        let (wide, high) = (u.ax[0].hypot(u.ax[1]), u.ax[2].hypot(u.ax[3]));
+        let [x, y] = u.at(0.5, 0.5);
+        let scene = Scene {
+            rect: [0.0, 0.0, 1.0, 1.0],
+            // ponytail: points and masks of effects do not turn with a turned layer, its own masks do
+            all: [(x - wide / 2.0) / w, (y - high / 2.0) / h, (x + wide / 2.0) / w, (y + high / 2.0) / h],
+            // a canvas height on the layer
+            unit: high,
+            solid: true,
+            time: look.time,
+            frame: look.frame,
+            seed: look.seed as u32,
+            clip: look.clip,
+        };
+        let px = |v: f32| (v.round() as u32).clamp(1, limit);
+        Adjust { clip: look.clip, masks, effects, scene, size: (px(wide), px(high)) }
+    }
 }
 
 /// what a stack has to know about its clip
@@ -225,6 +259,7 @@ impl Renderer {
         match &c.kind {
             Kind::Media(m) => p.media(*m).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32))),
             Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
+            Kind::Adjust => (p.w as f32, p.h as f32),
             Kind::Text(_) => {
                 let k = p.h as f32 / 540.0;
                 let Some(s) = c.style((self.now - c.start) as f64) else { return (1.0, 1.0) };
@@ -241,6 +276,7 @@ impl Renderer {
         let mut layers: Vec<Layer> = vec![];
         let mut stacks: Vec<Stack> = vec![];
         let mut moving: Vec<Moving> = vec![];
+        let mut adjusts: Vec<Adjust> = vec![];
         self.now = frame;
         if self.passes.is_none() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.between != Between::Repeat) {
             let d = self.gpu.device.clone();
@@ -251,6 +287,7 @@ impl Renderer {
                 self.making = Some(making);
             }
         }
+        let limit = self.gpu.device.limits().max_texture_dimension_2d;
         let video: Vec<_> = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide).collect();
 
         for track in &video {
@@ -310,11 +347,11 @@ impl Renderer {
                     }
                     Kind::Visual(v) => {
                         let natural = v.size(canvas_px);
-                        let limit = self.gpu.device.limits().max_texture_dimension_2d;
                         let px = |x: f32| ((x * detail(c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
                         ready &= self.visual(p, c.id, v, frame, (px(natural.0), px(natural.1)), wait);
                         (self.pictures.get(&c.id).map(|p| p.frame.clone()), natural)
                     }
+                    Kind::Adjust => (Some(Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] })), canvas_px),
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
                         let l = pick(p, c, m, size, frame - c.start);
@@ -338,6 +375,7 @@ impl Renderer {
                 };
                 let Some(pic) = pic else { continue };
                 let kind = match () {
+                    _ if c.kind == Kind::Adjust => 4.0,
                     _ if pic.rgba => 1.0,
                     // what was made of two video pictures has nothing transparent either
                     _ if between.is_some() => 3.0,
@@ -370,6 +408,8 @@ impl Renderer {
                                 u.shift(k, [w / 2.0 * (1.0 - k), h / 2.0 * (1.0 - k)]);
                                 u.more[0] *= if leaving { 1.0 } else { ease };
                             }
+                            // or both would be at work half way
+                            TransKind::Dissolve if leaving && c.kind == Kind::Adjust => u.more[0] *= 1.0 - x,
                             _ if leaving => {}
                             TransKind::Dissolve => u.more[0] *= x,
                             TransKind::WipeLeft => u.window[0] = w * (1.0 - x),
@@ -414,6 +454,23 @@ impl Renderer {
                     out
                 };
 
+                let run = t as i64 + c.done;
+                let look = Look {
+                    clip: c.id,
+                    seed: if c.seed == 0 { c.id } else { c.seed },
+                    solid: !pic.rgba && c.masks_at(t).is_empty(),
+                    time: p.fps.secs(run) as f32,
+                    frame: run as i32,
+                };
+                if c.kind == Kind::Adjust {
+                    let (u, effects) = (whole(t), c.effects_at(t));
+                    if effects.is_empty() && c.blend == Blend::Normal {
+                        continue; // the picture over itself
+                    }
+                    layers.push(Layer { clip: c.id, u, blend: c.blend, from: From::Below(adjusts.len()) });
+                    adjusts.push(Adjust::new(&u, c.masks_at(t), effects, look, limit));
+                    continue;
+                }
                 let (shutter, end) = (c.shutter.unwrap_or(p.shutter), (c.len + tail) as f64);
                 let mut show = |from: From, mut samples: Vec<Vec<Uniform>>| {
                     let (boxes, from) = if samples.len() == 1 {
@@ -433,15 +490,6 @@ impl Renderer {
                     self.source(c.id, pic, between);
                     continue;
                 }
-                let limit = self.gpu.device.limits().max_texture_dimension_2d;
-                let run = t as i64 + c.done;
-                let look = Look {
-                    clip: c.id,
-                    seed: if c.seed == 0 { c.id } else { c.seed },
-                    solid: !pic.rgba && masks.is_empty(),
-                    time: p.fps.secs(run) as f32,
-                    frame: run as i32,
-                };
                 let Some(stack) = Stack::new(&whole(t), look, (sharpness(c, t), natural), (masks, effects), limit, |u| split(u, t)) else {
                     continue;
                 };
@@ -450,7 +498,7 @@ impl Renderer {
                 self.source(c.id, pic, between);
             }
         }
-        self.compose(&mut layers, &stacks, &moving, size);
+        self.compose(&mut layers, (&stacks, &adjusts), &moving, size);
 
         // textures and text of clips that left the screen
         let seen = |id: &Id| layers.iter().any(|l| l.clip == *id);
@@ -465,7 +513,7 @@ impl Renderer {
     }
 
     /// Draw these layers into `target`, the first one at the bottom.
-    fn compose(&mut self, layers: &mut Vec<Layer>, stacks: &[Stack], moving: &[Moving], size: (u32, u32)) {
+    fn compose(&mut self, layers: &mut Vec<Layer>, (stacks, adjusts): (&[Stack], &[Adjust]), moving: &[Moving], size: (u32, u32)) {
         // nothing to see, nothing to do
         layers.retain(|l| l.u.more[0] > 0.0);
 
@@ -514,7 +562,8 @@ impl Renderer {
             load = wgpu::LoadOp::Load;
         }
         // One pass draws everything, up to a layer that has to see what is below it.
-        // Something that changes the finished picture so far, like an adjustment layer, belongs between two passes too.
+        let alone = |l: &Layer| l.blend != Blend::Normal || matches!(l.from, From::Below(_));
+        let mut adjusted: Vec<(wgpu::Texture, wgpu::BindGroup)> = vec![];
         while i < layers.len() || load != wgpu::LoadOp::Load {
             if layers.get(i).is_some_and(|l| l.blend != Blend::Normal) {
                 let t = below
@@ -522,10 +571,16 @@ impl Renderer {
                     .clone();
                 enc.copy_texture_to_texture(self.target.as_image_copy(), t.as_image_copy(), t.size());
             }
+            if let Some(From::Below(n)) = layers.get(i).map(|l| l.from) {
+                if load != wgpu::LoadOp::Load {
+                    begin(&mut enc, &view, std::mem::replace(&mut load, wgpu::LoadOp::Load));
+                }
+                adjusted.push(self.adjust(&mut enc, &adjusts[n]));
+            }
             let mut pass = begin(&mut enc, &view, load);
             load = wgpu::LoadOp::Load;
             let from = i;
-            while let Some(l) = layers.get(i).filter(|l| i == from || l.blend == Blend::Normal) {
+            while let Some(l) = layers.get(i).filter(|l| i == from || !alone(l)) {
                 pass.set_pipeline(&self.layer);
                 if let (true, Some(t), Some(pipe)) = (l.blend != Blend::Normal, &below, &self.blender) {
                     pass.set_pipeline(pipe);
@@ -536,6 +591,7 @@ impl Renderer {
                     From::Clip => self.picture(l.clip),
                     From::Stack(i) => &made[i].1,
                     From::Blur(i) => &blurred[i].1,
+                    From::Below(_) => &adjusted.last().expect("it was just made").1,
                 };
                 pass.set_bind_group(1, bind, &[]);
                 pass.draw(0..4, 0..1);
@@ -543,7 +599,7 @@ impl Renderer {
             }
         }
         self.gpu.queue.submit([enc.finish()]);
-        made.into_iter().chain(blurred).map(|m| m.0).chain(below).for_each(|t| self.chain.shelf.give(t));
+        made.into_iter().chain(blurred).chain(adjusted).map(|m| m.0).chain(below).for_each(|t| self.chain.shelf.give(t));
         self.chain.shelf.tidy();
         self.masks.iter_mut().for_each(|m| m.tidy());
     }
@@ -574,7 +630,7 @@ impl Renderer {
         }
         let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, pic.w, pic.h, wgpu::TextureFormat::Rgba8Unorm));
         let mine = std::mem::replace(&mut self.target, card);
-        self.compose(&mut layers, &stacks, &[], (pic.w, pic.h));
+        self.compose(&mut layers, (&stacks, &[]), &[], (pic.w, pic.h));
         let gpu = self.gpu.clone();
         let data = self.grab(false).read(&gpu).unwrap_or_else(|_| pic.data.clone());
         self.card = Some(std::mem::replace(&mut self.target, mine));
@@ -607,7 +663,8 @@ impl Renderer {
                     at += 1;
                 }
             }
-            let masks = self.draw_masks(enc, s, s.sheet.size);
+            let all = [(0, &s.masks)].into_iter().chain(s.effects.iter().map(|e| (e.id, &e.masks)));
+            let masks = self.draw_masks(enc, all, &s.scene, s.sheet.size);
             if let Some(mask) = masks.get(&(s.clip, 0)) {
                 t = self.chain.cut(&gpu, enc, t, s.scene, mask);
             }
@@ -621,14 +678,39 @@ impl Renderer {
         out
     }
 
-    /// the masks of a clip and of its effects, as large as its texture
-    fn draw_masks(&mut self, enc: &mut wgpu::CommandEncoder, s: &Stack, size: (u32, u32)) -> Masks {
-        let all = [(0, &s.masks)].into_iter().chain(s.effects.iter().map(|e| (e.id, &e.masks)));
+    /// What the effects of an adjustment layer make of the canvas as it is now, together with its mask.
+    fn adjust(&mut self, enc: &mut wgpu::CommandEncoder, a: &Adjust) -> (wgpu::Texture, wgpu::BindGroup) {
+        let (gpu, target) = (self.gpu.clone(), self.target.clone());
+        let effects = a.effects.iter().map(|e| (e.id, &e.masks));
+        let masks = self.draw_masks(enc, effects, &a.scene, (target.width(), target.height()));
+        let out = self.chain.run(&gpu, enc, &target, &a.effects, a.scene, &masks).unwrap_or_else(|| {
+            // nothing but a blend mode: the picture is laid on itself
+            let t = self.chain.shelf.take(&gpu.device, target.width(), target.height(), wgpu::TextureFormat::Rgba8Unorm);
+            enc.copy_texture_to_texture(target.as_image_copy(), t.as_image_copy(), t.size());
+            t
+        });
+        // its own mask lies on the layer and turns with it
+        let flat = Scene { rect: [0.0, 0.0, 1.0, 1.0], all: [0.0, 0.0, 1.0, 1.0], ..a.scene };
+        let own = self.draw_masks(enc, [(0, &a.masks)].into_iter(), &flat, a.size);
+        let mask = own.get(&(a.clip, 0)).unwrap_or(&self.chain.white);
+        let bind = self.bind([&out.create_view(&Default::default()), mask]);
+        (out, bind)
+    }
+
+    /// The masks of a clip, 0, and of its effects, as large as the texture `scene` is about.
+    fn draw_masks<'a>(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        all: impl Iterator<Item = (Id, &'a Vec<MaskNow>)>,
+        scene: &Scene,
+        size: (u32, u32),
+    ) -> Masks {
         let all = all.filter(|m| !m.1.is_empty());
         let d = &self.gpu.device;
         all.map(|(id, masks)| {
             let painter = self.masks.get_or_insert_with(|| MaskPainter::new(d, self.sampler.clone()));
-            ((s.clip, id), painter.draw(d, enc, &mut self.chain.shelf, masks, ((s.clip, id), &s.scene), size))
+            let whose = (scene.clip, id);
+            (whose, painter.draw(d, enc, &mut self.chain.shelf, masks, (whose, scene), size))
         })
         .collect()
     }

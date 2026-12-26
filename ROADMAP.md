@@ -31,7 +31,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 42 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 6 | 4 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 7 | 4 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 88 of 305 done, 49 started.
+**Until production:** 89 of 305 done, 49 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -155,7 +155,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 
 **Layers**
 - [x] All common blend modes
-- [ ] Adjustment layers
+- [x] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
 - [ ] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path

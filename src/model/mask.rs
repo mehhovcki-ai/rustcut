@@ -209,13 +209,15 @@ impl Mask {
             values: BTreeMap::new(),
             path: vec![],
         };
+        // round on a usual picture. On a line of text or a panorama it is stretched, so there is as much to see of both sides
         let high = 0.6 * size[1].min(size[0] / shape.ratio());
+        let (wide, high) = ((high * shape.ratio()).max(0.3375 * size[0]), high.max(0.3375 * size[1]));
         let first: &[(&str, f32)] = match shape {
             // the left half, that is what most people want to show next to something else
             Form::Half => &[("angle", -90.0)],
             // points are where the mouse was until the path is closed
             Form::Path => &[("width", 1.0), ("height", 1.0)],
-            _ => &[("width", high * shape.ratio()), ("height", high)],
+            _ => &[("width", wide), ("height", high)],
         };
         first.iter().for_each(|(key, v)| m.set(key, 0, *v));
         m
