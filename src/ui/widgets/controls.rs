@@ -71,6 +71,7 @@ pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Respons
             true,
             match what {
                 icons::X => "Remove",
+                icons::PENCIL_SIMPLE => "Draw",
                 _ if icon => "Add",
                 _ => what,
             },
@@ -138,10 +139,50 @@ pub fn tab(paint: &Painter, rect: Rect, r: &Response, name: &str, icon: Option<&
     }
 }
 
-/// Tabs over a panel, returns the one that was clicked. A low panel does without the icons, and a narrow one without the
-/// words of all but the open tab, when there are icons.
+/// How many go into the first of two rows, None when they do not fit into two.
+fn two_rows(words: &[f32], wide: f32) -> Option<usize> {
+    let fits = |w: &[f32]| w.iter().map(|w| w + ROOM).sum::<f32>() <= wide;
+    // as even as it goes
+    let half = words.len().div_ceil(2);
+    [half, half + 1, half - 1].into_iter().find(|n| fits(&words[..*n]) && fits(&words[*n..]))
+}
+/// the least room between two words
+const ROOM: f32 = 10.0;
+
+/// Only words, in two rows as high as one with signs: nobody knows a sign without its name.
+fn tabs_in_rows(ui: &mut Ui, tabs: &[(&str, Option<&str>)], words: &[f32], first: usize, open: usize) -> Option<usize> {
+    let mut hit = None;
+    for part in [0..first, first..tabs.len()] {
+        let row = ui.allocate_exact_size(vec2(ui.available_width(), 23.0), Sense::hover()).0;
+        ui.advance_cursor_after_rect(row.with_max_y(row.bottom() - ui.spacing().item_spacing.y));
+        let free = row.width() - words[part.clone()].iter().sum::<f32>();
+        let pad = (free / part.len() as f32).clamp(ROOM, 20.0);
+        let mut x = row.left() - pad / 2.0;
+        for i in part {
+            let rect = Rect::from_min_size(pos2(x, row.top()), vec2(words[i] + pad, row.height()));
+            let r = ui.interact(rect, ui.scope_id().with(("tab", tabs[i].0)), Sense::click());
+            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, i == open, tabs[i].0));
+            tab(ui.painter(), rect, &r, tabs[i].0, None, i == open);
+            hit = hit.or(r.clicked().then_some(i));
+            x = rect.right();
+        }
+    }
+    ui.painter().hline(ui.max_rect().x_range(), ui.min_rect().bottom(), Stroke::new(1.0, theme::LINE));
+    hit
+}
+
+/// Tabs over a panel, returns the one that was clicked. A low panel does without the icons. Where the words do not fit in one
+/// row they stand in two, and only a very narrow panel has signs without words.
 pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<usize> {
     let have = tabs.iter().all(|t| t.1.is_some());
+    let words: Vec<f32> = tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), theme::BODY, theme::TEXT).size().x).collect();
+    let small: f32 = tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), theme::SMALL, theme::TEXT).size().x + 4.0).sum();
+    if have
+        && small > ui.available_width()
+        && let Some(rows) = two_rows(&words, ui.available_width())
+    {
+        return tabs_in_rows(ui, tabs, &words, rows, open);
+    }
     let icons = have && ui.available_height() > 260.0;
     let font = if icons { theme::SMALL } else { theme::BODY };
     let area = ui.allocate_exact_size(vec2(ui.available_width(), if icons { 46.0 } else { theme::BAR }), Sense::hover()).0;
@@ -235,6 +276,17 @@ pub fn slider(ui: &mut Ui, s: egui::Slider) -> Response {
 pub fn tip(ed: &Editor, a: Action) -> String {
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));
     if key.is_empty() { a.info().0.into() } else { format!("{} ({key})", a.info().0) }
+}
+
+/// The lines of a long menu. On a low screen it scrolls, or nobody could reach the last ones.
+pub fn long_menu(ui: &mut Ui, lines: impl FnOnce(&mut Ui)) {
+    let room = ui.ctx().content_rect().height() - 60.0;
+    if room > 760.0 {
+        return lines(ui);
+    }
+    // the bar has a place of its own, or it would lie on the keys
+    ui.spacing_mut().scroll.floating_allocated_width = 8.0;
+    egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, lines);
 }
 
 /// a line in a menu that does `a`, with its key
@@ -334,4 +386,13 @@ pub fn readout(paint: &Painter, mouse: Pos2, inside: Rect, text: String) {
     let at = (mouse + vec2(14.0, -30.0)).min(inside.max - size).max(inside.min);
     paint.rect(Rect::from_min_size(at, size), theme::ROUND, theme::RAISED, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
     paint.galley(at + vec2(6.0, 3.0), text, theme::TEXT);
+}
+
+#[test]
+fn tabs_keep_their_words() {
+    // about as wide as those of the library
+    let words = [36.0, 25.0, 57.0, 42.0, 36.0, 67.0, 38.0];
+    assert_eq!(two_rows(&words, 248.0), Some(4));
+    assert_eq!(two_rows(&words, 205.0), Some(4));
+    assert_eq!(two_rows(&words, 120.0), None, "then they are signs");
 }

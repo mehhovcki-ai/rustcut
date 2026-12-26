@@ -27,8 +27,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.over {
             layouts::try_on(ed, all[i]);
         }
-        card.plus(ui, all[i].hint);
-        if card.r.clicked() || card.r.double_clicked() {
+        if card.plus(ui, ed.settings.one_click, all[i].hint) {
             pick = Some(all[i]);
         }
     });

@@ -65,7 +65,7 @@ pub fn card(ed: &mut Editor, ui: &mut Ui, rect: Rect, (name, look, y): &(&'stati
     if *y != 0.0 {
         clip.anim(Param::Y).v = *y;
     }
-    if card.plus(ui, "Add at the playhead") {
+    if card.plus(ui, ed.settings.one_click, "Add at the playhead") {
         let mut c = clip.clone();
         c.start = ed.head();
         c.id = ed.edit().id();

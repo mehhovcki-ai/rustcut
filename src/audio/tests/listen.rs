@@ -39,10 +39,17 @@ fn near(found: &[i64], hits: &[f32]) -> (usize, usize) {
 fn hits_are_heard_under_a_loud_pad() {
     let hits: Vec<f32> = (0..24).map(|i| 0.63 + i as f32 * 0.5 + (i % 3) as f32 * 0.013).collect();
     let s = studio("hits", 14.0, |t| 0.25 * drum(t, &hits, 60.0) + 0.55 * pad(t, 440.0) + 0.002 * noise(t * 48000.0));
+    let begin = std::time::Instant::now();
     let found = begins(&s, Tones::Low, 5.0, 420);
+    println!("one look takes {:?}", begin.elapsed() / 420);
     assert_eq!((near(&found, &hits), found.len()), ((0, 0), 24), "{found:?}");
     // the pad holds its notes, nothing is hit in there
     assert_eq!(begins(&s, Tones::From(400.0, 700.0), 5.0, 420).len(), 0);
+    // the picture in the panel says the same
+    let shown = s.bank.hits_around(&s.p, Hear::Mix, Tones::Low, 5.0, 60.0, 4.0).ok().unwrap();
+    assert_eq!((shown.len(), shown.iter().filter(|v| v.2).count()), (401, hits.iter().filter(|h| **h < 4.0).count()));
+    let early = s.bank.hits_around(&s.p, Hear::Mix, Tones::Low, 5.0, 0.0, 4.0).ok().unwrap();
+    assert!(early[..200].iter().all(|v| !v.2) && early.iter().filter(|v| v.2).count() == 3, "nothing is before the start");
     // a line that is too high lets nothing through
     assert_eq!(begins(&s, Tones::Low, 40.0, 420).len(), 0);
 }

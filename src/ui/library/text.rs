@@ -90,7 +90,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         draw(ui.painter(), card.pic);
         // the timeline gives it an id and a place
         let clip = clip(look, *x, *y, ed.p.fps);
-        if card.plus(ui, "Add at the playhead") {
+        if card.plus(ui, ed.settings.one_click, "Add at the playhead") {
             add = Some(clip.clone());
         }
         card.drag(ui, (TrackKind::Video, clip), name, |paint, r| {
@@ -102,7 +102,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         c.start = ed.head();
         let p = ed.edit();
         c.id = p.id();
-        ed.sel = [c.id].into();
+        // ready to type over it, or the letters would be shortcuts
+        (ed.sel, ed.focus_text) = ([c.id].into(), true);
         ed.edit().place_above(c);
     }
 }

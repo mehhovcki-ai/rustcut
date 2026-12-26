@@ -62,6 +62,7 @@ impl Loud {
         self.job = Some((stop.clone(), rx));
         let (p, bank, ctx) = (ed.p.clone(), ed.bank.clone(), ed.ctx.clone());
         std::thread::spawn(move || {
+            let p = p.ended().map_or(p, Arc::new);
             let range = (0, p.fps.sample(p.duration()));
             let r = bank.wait_all(&p, &stop).map(|_| measure(&p, &bank, range, 1.0, &stop).map(|g| g.course()));
             let _ = tx.send(r.and_then(|r| r.ok_or("stopped".into())));

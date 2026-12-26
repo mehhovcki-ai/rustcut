@@ -918,6 +918,9 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         v.dropping = false;
         v.snap = None;
         ed.sel = new.into_iter().collect();
+        // a new text is typed over at once, wherever it came from
+        let text = |id: &Id| ed.p.clip(*id).is_some_and(|c| matches!(c.kind, Kind::Text(_)) && !crate::ui::inspector::text::is_emoji(c));
+        ed.focus_text = ed.sel.len() == 1 && ed.sel.iter().all(text);
     }
 }
 

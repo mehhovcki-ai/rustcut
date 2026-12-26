@@ -47,18 +47,38 @@ fn ready(ed: &mut Editor, ui: &Ui, kinds: impl Iterator<Item = &'static EffectKi
 fn choose(ui: &mut Ui, id: &str, parts: &[(&str, &str, &str)]) -> (usize, bool) {
     let id = egui::Id::unique(id);
     let open: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
-    let row = ui.allocate_exact_size(vec2(ui.available_width() - 4.0, theme::ROW), Sense::hover()).0;
-    let words = row.width() >= 60.0 * parts.len() as f32;
+    let wide = ui.available_width() - 4.0;
+    // words say more than signs, so they get a second row before they go
+    let one = wide >= 60.0 * parts.len() as f32;
+    let per = if one { parts.len() } else { parts.len().div_ceil(2) };
+    let words = wide >= 60.0 * per as f32;
     let items: Vec<_> = parts.iter().enumerate().map(|(i, p)| (if words { p.0 } else { p.1 }, p.2, i == open)).collect();
-    let new = choice(ui, row, &items);
+    let mut new = None;
+    for (n, part) in items.chunks(per).enumerate() {
+        let row = ui.allocate_exact_size(vec2(wide, theme::ROW), Sense::hover()).0;
+        new = new.or(choice(ui, row, part).map(|i| n * per + i));
+    }
     ui.data_mut(|d| d.insert_temp(id, new.unwrap_or(open)));
     ui.add_space(4.0);
     (new.unwrap_or(open), new.is_some())
 }
 
+fn tab() -> egui::Id {
+    egui::Id::unique("library tab")
+}
+
+/// Whoever goes to the page Colour wants the tools for it, which come first among the effects, and not the files.
+pub fn for_colour(ui: &Ui) {
+    let at = |name: &str| TABS.iter().position(|t| t.0 == name);
+    let open: Option<usize> = ui.data(|d| d.get_temp(tab()));
+    if open.is_none() || ![at("Effects"), at("Looks")].contains(&open) {
+        ui.data_mut(|d| d.insert_temp(tab(), at("Effects").unwrap_or(0)));
+    }
+}
+
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let all = ui.max_rect();
-    let id = egui::Id::unique("library tab");
+    let id = tab();
     let mut open: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
     if let Some(i) = widgets::tabs(ui, &TABS.map(|(name, icon, _)| (name, Some(icon))), open) {
         open = i;

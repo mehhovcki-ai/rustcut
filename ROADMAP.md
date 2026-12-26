@@ -33,14 +33,14 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 13 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 2 | 8 | 28 |
-| 0.5 | Mix, clean up and record sound | 18 | 3 | 21 |
+| 0.5 | Mix, clean up and record sound | 19 | 3 | 22 |
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
-| 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
+| 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 10 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 124 of 305 done, 66 started.
+**Until production:** 126 of 306 done, 66 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -341,7 +341,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Import of Premiere, Resolve and CapCut projects, as far as their formats allow
 - [ ] Export queue, presets, and several formats from one export. *So far: presets, and a queue: what is exported while an export runs waits its turn, in the state the project had then. Each format is its own entry. Closing rustcut forgets those that wait, it says so first.*
 - [ ] Export without re-encoding where a clip was only cut
-- [ ] ProRes, DNxHR, transparent video, image sequences and separate audio stems
+- [x] ProRes, DNxHR, transparent video, image sequences and separate audio stems
 - [ ] Chapters, metadata, cover image and several audio tracks. *So far: chapters from markers.*
 - [ ] Quality check after export: black frames, silence, clipping and flashing
 - [ ] Watch folders and command line rendering. *So far: command line rendering.*

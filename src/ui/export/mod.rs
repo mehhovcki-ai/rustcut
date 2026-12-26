@@ -7,7 +7,7 @@ pub use choice::Choice;
 pub use system::*;
 
 use crate::audio::{By, stems};
-use crate::export::{self, Format, Progress, encoder_name, estimate};
+use crate::export::{self, Format, PROFILES, Progress, encoder_name, estimate};
 use crate::model::{Fps, Project};
 use crate::render::Renderer;
 use crate::ui::files::{Pick, clock, name_trouble, videos};
@@ -183,6 +183,12 @@ fn fps_name(f: Fps) -> String {
 
 /// the kind of file in words
 fn what(p: &Project, set: &export::Settings) -> String {
+    if set.format == Format::Frames {
+        return "PNG pictures in a new folder".into();
+    }
+    if let Some(q) = set.format.profile(&set.profile) {
+        return format!("MOV video, {} {}", if set.format == Format::ProRes { "ProRes" } else { "DNxHR" }, q.name);
+    }
     if set.folder() {
         return format!("{} {} files in a new folder", files(p, set), set.format.ext().to_uppercase());
     }
@@ -199,20 +205,22 @@ fn what(p: &Project, set: &export::Settings) -> String {
         Format::Mp3 => "MP3 sound",
         Format::Flac => "FLAC sound",
         Format::Png => "Picture of this frame",
+        Format::Frames | Format::ProRes | Format::Dnxhr => "",
     }
     .into()
 }
 
 /// how many files it makes
 fn files(p: &Project, set: &export::Settings) -> usize {
-    set.stems.filter(|_| set.folder()).map_or(1, |by| stems(p, by).len())
+    let by = set.stems.filter(|_| set.folder() && set.format.sound_only());
+    by.map_or(1, |by| stems(p.ended().as_ref().unwrap_or(p), by).len())
 }
 
 /// one export in a few words, to tell those in the list apart
 fn summary(p: &Project, set: &export::Settings) -> String {
     let size = if set.format.sound_only() { String::new() } else { format!(", {} x {}", set.w, set.h) };
-    let (from, to) = set.range.unwrap_or((0, p.duration()));
-    let long = if set.format == Format::Png { String::new() } else { format!(", {} long", clock(p.fps.secs(to.min(p.duration()) - from))) };
+    let (from, to) = p.part(set.range);
+    let long = if set.format == Format::Png { String::new() } else { format!(", {} long", clock(p.fps.secs(to - from))) };
     format!("{}{size}{long}", what(p, set))
 }
 
@@ -271,8 +279,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let path = target(st, &c, &p);
     let mut set = c.settings(&p, head, path.clone());
     set.captions = p.caption_names().into_iter().map(|n| n.0).filter(|n| st.apart.contains(n)).collect();
-    let (from, to) = set.range.unwrap_or((0, p.duration()));
-    let secs = p.fps.secs(to.min(p.duration().max(from + 1)) - from).max(0.0);
+    let (from, to) = p.part(set.range);
+    let secs = p.fps.secs(if c.format == Format::Png { 1 } else { to - from }).max(0.0);
     let frames = (secs * set.fps.f64()).round() as i64;
     if st.exists.as_ref().is_none_or(|e| e.0 != path || e.1.elapsed() > Duration::from_secs(2)) {
         st.exists = Some((path.clone(), Instant::now(), path.exists(), path.parent().is_some_and(|d| d.is_dir())));
@@ -287,6 +295,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         Some(e)
     } else if !folder {
         Some("There is no folder with this name. Change shows the ones there are.")
+    } else if c.format == Format::Dnxhr && (set.w < 256 || set.h < 120) {
+        Some("DNxHR has to be at least 256 x 120. ProRes takes smaller pictures.")
     } else if none {
         Some("This computer can not write this format. Choose another one under More.")
     } else if secs <= 0.0 {
@@ -320,21 +330,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
                 RichText::new("The real size depends on what is in the video.").color(theme::DIM)
             };
             ui.label(note);
-            let (picture, sound) = p.ends();
-            if trouble.is_none() && c.format.video() && set.range.is_none() && picture > 0 && sound - picture > p.fps.f64() as i64 {
-                ui.label(
-                    RichText::new(format!(
-                        "The last {} are black, the music is longer than the video.",
-                        clock(p.fps.secs(sound - picture))
-                    ))
-                    .color(theme::KEY),
-                );
-                // from inside of a compound clip one looks at a timeline that is not open
-                if p.open == ed.p.open
-                    && ui.button("End the music with the video").on_hover_text("It fades out in the last second").clicked()
-                {
-                    ed.edit().end_sound(picture);
-                }
+            if trouble.is_none() && set.range.is_none() {
+                rest_of_the_sound(ed, &p, ui);
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -352,6 +349,56 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             }
         });
     });
+}
+
+/// How much longer the sound is than the pictures, when there is a difference that one would notice.
+fn sound_left(p: &Project) -> Option<i64> {
+    let (picture, sound) = p.ends();
+    (picture > 0 && p.fps.secs(sound - picture) > 0.1).then_some(sound - picture)
+}
+
+/// Where the video ends when the music is longer. Nobody is asked when it is not, or when an end is marked.
+fn ending(ed: &mut Editor, p: &Project, ui: &mut Ui) {
+    let c = &ed.settings.export;
+    let marked = c.format == Format::Png || c.marked && p.range.is_some();
+    if marked || sound_left(p).is_none() || p.lies_inside() {
+        return;
+    }
+    ui.weak("Ends with");
+    let (rect, _) = ui.allocate_exact_size(vec2(WIDE, theme::ROW), egui::Sense::hover());
+    let all = [
+        ("The last picture", "Music that is longer fades out in the last second", !p.sound_end),
+        ("The last sound", "All of the music, the picture is black until it is over", p.sound_end),
+    ];
+    if let Some(i) = widgets::choice(ui, rect, &all) {
+        ed.edit().sound_end = i == 1;
+    }
+    ui.end_row();
+}
+
+/// one line about what happens to it
+fn rest_of_the_sound(ed: &mut Editor, p: &Project, ui: &mut Ui) {
+    let (format, Some(left)) = (ed.settings.export.format, sound_left(p)) else { return };
+    let long = widgets::length(p.fps.secs(left));
+    if p.duration() == p.ends().0 {
+        if !matches!(format, Format::Gif | Format::Frames) {
+            ui.weak(format!("The sound is {long} longer than the video and fades out with the last picture."));
+        }
+        return;
+    }
+    let black = if format.sound_only() {
+        "The sound goes on for {} after the last picture."
+    } else {
+        "The last {} are black, until the sound is over."
+    };
+    ui.label(RichText::new(black.replace("{}", &long)).color(theme::KEY));
+    // A compound clip is as long as all that is in it. From inside of one the timeline around it is not the one that is open.
+    if p.lies_inside()
+        && p.open == ed.p.open
+        && ui.button("End the music with the video").on_hover_text("It fades out in the last second").clicked()
+    {
+        ed.edit().end_sound(p.ends().0);
+    }
 }
 
 /// from the names to the edge of the window
@@ -392,6 +439,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     });
     ui.end_row();
 
+    ending(ed, p, ui);
     let c = &mut ed.settings.export;
     if c.format.sound_only() {
         if c.format != Format::Mp3 {
@@ -437,6 +485,19 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     }
 
     ui.weak("Quality");
+    if let Some(now) = c.format.profile(&c.profile) {
+        let all: Vec<_> = PROFILES.iter().filter(|q| q.format == c.format).collect();
+        let (rect, _) = ui.allocate_exact_size(vec2(WIDE, theme::ROW), egui::Sense::hover());
+        if let Some(i) = widgets::choice(ui, rect, &all.iter().map(|q| (q.name, q.hint, q.key == now.key)).collect::<Vec<_>>()) {
+            c.profile = all[i].key.into();
+        }
+        ui.end_row();
+        ui.label("");
+        ui.add(egui::Label::new(RichText::new(format!("{}.", now.hint)).weak()).wrap());
+        ui.end_row();
+        captions(st, p, ui);
+        return;
+    }
     let all = [
         (SMALL, "Smaller file", "For sending in a chat"),
         (GOOD, "Recommended", "Looks very good everywhere"),
@@ -544,7 +605,9 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
     });
     ui.end_row();
 
-    if c.format.video() {
+    // the ones people look at, with a quality and an encoder to choose
+    let coded = c.format.video() && !c.format.editing();
+    if coded {
         ui.weak("File");
         ui.horizontal(|ui| {
             ui.radio_value(&mut c.mkv, false, "MP4").on_hover_text("Plays everywhere");
@@ -559,7 +622,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
             ui.radio_value(&mut c.marked, false, format!("Everything, {}", clock(p.fps.secs(p.duration()))));
             let range = p.range;
             let text = range.map_or("Marked range".into(), |(a, b)| {
-                format!("Marked range, {} to {}", clock(p.fps.secs(a)), clock(p.fps.secs(b.min(p.duration()))))
+                format!("Marked range, {} to {}", clock(p.fps.secs(a)), clock(p.fps.secs(b.min(p.length()))))
             });
             let r = ui.add_enabled(range.is_some(), egui::RadioButton::new(c.marked && range.is_some(), text));
             if r.on_disabled_hover_text("Mark a start and an end in the timeline first").clicked() {
@@ -585,7 +648,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         });
         ui.end_row();
     }
-    if c.format.video() || c.format == Format::Gif {
+    if c.format.video() || matches!(c.format, Format::Gif | Format::Frames) {
         ui.weak("Exact frame rate");
         let mut x = c.fps.unwrap_or(p.fps).f64();
         if ui.add(DragValue::new(&mut x).range(1.0..=480.0).speed(0.1).max_decimals(3)).changed() {
@@ -593,7 +656,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         }
         ui.end_row();
     }
-    if c.format.video() {
+    if coded {
         ui.weak("Set size by");
         ui.horizontal(|ui| {
             ui.radio_value(&mut c.by_rate, false, "Quality");
@@ -656,7 +719,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         });
         ui.end_row();
     }
-    if c.format.video() || c.format == Format::Mp3 {
+    if coded || c.format == Format::Mp3 {
         ui.weak("Sound quality");
         dropdown("sound", 140.0, format!("{} kbit/s", c.sound_kbit)).show_ui(ui, |ui| {
             for k in [96, 128, 192, 256, 320] {

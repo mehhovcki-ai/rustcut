@@ -122,7 +122,7 @@ fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
         // one more row among those of the effect
         let wide = row::label(all.width());
         let label = take(&mut all, wide);
-        elide(ui.painter(), label.left_center(), label.width(), "Only in", theme::BODY, theme::DIM);
+        elide(ui.painter(), label.left_center(), label.width(), "Mask", theme::BODY, theme::DIM);
     }
     let w = (all.width() / Form::ALL.len() as f32).min(58.0);
     for (i, (shape, name)) in Form::ALL.into_iter().enumerate() {

@@ -51,6 +51,73 @@ fn music_ends_with_the_picture() {
 }
 
 #[test]
+fn the_video_ends_with_the_last_picture() {
+    let (mut p, ids) = setup();
+    p.media.push(Media { id: 101, dur: 60.0, audio: true, ..Default::default() });
+    p.next_id = 200;
+    let (kind, song) = p.clip_from(101, 60).unwrap();
+    let song = Clip { start: 60, ..song };
+    let id = song.id;
+    p.place(kind, song);
+    assert_eq!((p.duration(), p.length(), p.end()), (270, 1860, 1860));
+    // hiding a track, or muting the music, does not move the end
+    let mut q = p.clone();
+    q.tracks[0].hide = true;
+    q.tracks.iter_mut().for_each(|t| t.mute = true);
+    assert_eq!(q.duration(), 270);
+    // what is switched off is gone, and what nobody sees is no picture
+    q = p.clone();
+    q.clip_mut(ids[2]).unwrap().off = true;
+    let c = Clip::new(q.id(), Kind::Adjust, 0, 900);
+    q.place_on_top(c);
+    let c = Clip::new(q.id(), Kind::Controller, 0, 900);
+    q.place_on_top(c);
+    assert_eq!(q.duration(), 180);
+    // nor is a sound on a track for pictures
+    let c = Clip::new(q.id(), Kind::Media(101), 200, 400);
+    q.tracks[0].clips.push(c);
+    assert_eq!(q.duration(), 180);
+    // sound alone ends with the sound
+    q.tracks.iter_mut().filter(|t| t.kind == TrackKind::Video).for_each(|t| t.clips.clear());
+    assert_eq!((q.duration(), q.ended()), (1860, None));
+
+    // for the ears the music fades out in the last second, and in the project it stays
+    let was = p.clone();
+    let heard = p.ended().unwrap();
+    let c = heard.clip(id).unwrap();
+    assert_eq!((c.end(), c.fade_out, heard.duration()), (270, 30, 270));
+    assert_eq!(p, was);
+    // Two frames too many are no reason to fade a second, and a fade of their own is not made shorter.
+    p.clip_mut(id).unwrap().len = 212;
+    assert_eq!(p.ended().unwrap().clip(id).unwrap().fade_out, 2);
+    p.clip_mut(id).unwrap().fade_out = 60;
+    assert_eq!(p.ended().unwrap().clip(id).unwrap().fade_out, 60);
+    p.clip_mut(id).unwrap().len = 210;
+    assert_eq!(p.ended(), None, "nothing is cut off");
+    p = was;
+    // an end that somebody marked is theirs
+    for (range, fades) in [((0, 100), true), ((0, 270), true), ((0, 260), false), ((90, 400), false)] {
+        p.range = Some(range);
+        assert_eq!(p.ended().is_some(), fades, "{range:?}");
+    }
+    assert_eq!((p.part(None), p.part(p.range), p.part(Some((90, 9000)))), ((0, 270), (90, 400), (90, 1860)));
+    p.sound_end = true;
+    assert_eq!((p.duration(), p.ended()), (1860, None));
+
+    // an older rustcut would forget it
+    let d = crate::media::tests::dir("sound_end");
+    let f = d.join("a.rustcut");
+    for on in [true, false] {
+        p.sound_end = on;
+        p.save(&f).unwrap();
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert_eq!((text.contains("\"version\":5"), text.contains("sound_end")), (on, on));
+        assert_eq!(Project::load(&f).unwrap().sound_end, on);
+    }
+    crate::media::tests::clear(&d);
+}
+
+#[test]
 fn trims_and_cuts() {
     let (mut p, id) = setup();
     p.trim_start(id[1], 100, false);

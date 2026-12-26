@@ -16,7 +16,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | which moment of its file a clip shows, and back | `clip.source_at(k, fps)`, `clip.moment(t, fps)`, `clip.frame_at(secs, fps)`, the part it uses: `clip.part(fps)` |
 | the picture of its file a frame shows, and every use of one | `p.picture_at(clip, k)`, `p.uses_of(media, n)`, show it: `ed.source_open(media, Some(n))` |
 | what a clip is called | `p.called(clip)`, its own name or that of its file |
-| how long the video is, or the timeline | `p.duration()` leaves out what is switched off at the end, `p.end()` does not |
+| how long the video is, or the timeline | `p.duration()` is where playing and exporting end, with the last picture. `p.length()` has the rest of the music too, `p.end()` also what is switched off. What an export makes: `p.part(range)` |
+| the project as one hears it | `p.ended()`: music that is longer than the video fades out |
 | turn a clip around | `clip.turn_around()`, keyframes of the time are mirrored |
 | write a project into any file | `p.packed()`, or its LUTs are lost |
 | what the colour effects of a clip do, as a LUT | `render::grade_to_lut` |
@@ -56,6 +57,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
 | open a panel from a command | `ed.show_panel = Some(Panel::...)` |
+| export something | `export::Settings::new(p, path, format)` and what differs, then `export::run`. The end is in `Progress::end` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | a name of a clip, file or project on screen | `widgets::elide`, or `widgets::seen(name)` for a label: words from right to left come out in their order |
 | a letter in the window that our fonts do not have | nothing to do, `theme.rs` finds one (`Others`) |

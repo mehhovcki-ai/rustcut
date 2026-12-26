@@ -44,7 +44,7 @@ impl Project {
             |c: &Clip| c.anim_loop.iter().any(|m| m.listen.is_some()) || c.drives.iter().any(|d| matches!(d.by, Source::Marks { .. }));
         let hears = self.all_tracks().flat_map(|t| &t.clips).any(hears);
         let needs = match () {
-            _ if hears => VERSION,
+            _ if self.sound_end || hears => VERSION,
             _ if self.all_tracks().any(|t| t.captions) || self.around() => TABLES,
             _ if self.spacious() => SPACE,
             _ if NEW.iter().any(|w| text.contains(w)) => LINES,

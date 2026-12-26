@@ -1,5 +1,5 @@
 use crate::export;
-use crate::model::{Fps, Project};
+use crate::model::{Fps, Project, TrackKind};
 use crate::ui::editor::Msg;
 use crate::ui::settings::UseProxies;
 use crate::ui::widgets::{self, icons};
@@ -115,12 +115,34 @@ fn view(ed: &mut Editor, ui: &mut Ui, room: Room) {
     }
 }
 
+/// Another shape for the video. Who makes an upright one out of a wide one has black bars then, and does not know what to do with them.
+pub fn shape_to(ed: &mut Editor, around: bool, size: (u32, u32)) {
+    let had = bars(&ed.p);
+    ed.edit().go_around(around, size);
+    if !had && !around && bars(&ed.p) {
+        ed.say("Black bars? Select the videos and choose Fill, or give them the effect Blur behind");
+    }
+}
+
+/// The size the video gets in the shape `a` to `b`: as sharp as it is now. One to look around in says nothing about that.
+pub fn shaped(p: &Project, a: u32, b: u32) -> (u32, u32) {
+    if p.globe { reshape(1920, 1080, a, b) } else { reshape(p.w, p.h, a, b) }
+}
+
+/// does a video or picture of the main track have another shape than the canvas, so that it can not fill it
+fn bars(p: &Project) -> bool {
+    let main = p.of_kind(TrackKind::Video).first().map(|t| &p.tracks[*t]);
+    let films = main.into_iter().flat_map(|t| &t.clips).filter(|c| !c.is_globe()).filter_map(|c| p.media_of(c));
+    let canvas = p.w as f32 / p.h as f32;
+    films.filter(|m| m.video && m.h > 0).any(|m| (m.w as f32 / m.h as f32 / canvas - 1.0).abs() > 0.02)
+}
+
 fn shapes(ed: &mut Editor, ui: &mut Ui) {
     for (a, b) in SHAPES {
-        let (w, h) = reshape(ed.p.w, ed.p.h, a, b);
+        let (w, h) = shaped(&ed.p, a, b);
         if ui.selectable_label(!ed.p.globe && (w, h) == (ed.p.w, ed.p.h), format!("{a}:{b}   {w} x {h}")).clicked() {
             if ed.p.globe || (w, h) != (ed.p.w, ed.p.h) {
-                ed.edit().go_around(false, (w, h));
+                shape_to(ed, false, (w, h));
             }
             ui.close();
         }
@@ -128,7 +150,7 @@ fn shapes(ed: &mut Editor, ui: &mut Ui) {
     let hint = "Everything around, players let people look where they like";
     if ui.selectable_label(ed.p.globe, "360°   3840 x 1920").on_hover_text(hint).clicked() {
         if !ed.p.globe {
-            ed.edit().go_around(true, (3840, 1920));
+            shape_to(ed, true, (3840, 1920));
         }
         ui.close();
     }
@@ -218,7 +240,7 @@ fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
     let r = out.response.response.on_hover_text("Type a time and press Enter to go there. 1512 is 15 seconds and 12 frames.");
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         match parse(ed.p.fps, &text) {
-            Some(f) => ed.seek(f.min(ed.p.duration())),
+            Some(f) => ed.seek(f.min(ed.p.length())),
             None => ed.complain(format!("{text} is not a time")),
         }
     }
@@ -257,6 +279,7 @@ pub fn parse(fps: Fps, text: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Clip, Kind, Media};
 
     #[test]
     fn timecodes_there_and_back() {
@@ -274,6 +297,21 @@ mod tests {
             assert_eq!(parse(fps, bad), None, "{bad}");
         }
         assert_eq!(parse(Fps { num: 240, den: 1 }, "1200"), Some(240 + 200));
+    }
+
+    #[test]
+    fn a_wide_film_on_an_upright_canvas_has_bars() {
+        let mut p = Project::default();
+        assert!(!bars(&p), "nothing is there");
+        p.media.push(Media { id: 1, w: 1920, h: 1080, video: true, dur: 5.0, ..Default::default() });
+        p.tracks[0].clips.push(Clip::new(2, Kind::Media(1), 0, 90));
+        assert!(!bars(&p));
+        p.go_around(false, (1080, 1920));
+        assert!(bars(&p));
+        // a sharp video stays sharp, whatever its shape
+        let sharp = Project { w: 3840, h: 2160, ..Default::default() };
+        assert_eq!([(1080, 1920), (1080, 1080)].map(|(a, b)| shaped(&sharp, a, b)), [(2160, 3840), (2160, 2160)]);
+        assert_eq!(shaped(&Project { w: 3840, h: 1920, globe: true, ..Default::default() }, 1920, 1080), (1920, 1080));
     }
 
     #[test]

@@ -114,7 +114,7 @@ pub fn enhance(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let amount = |c: &Clip| c.sound_effects.iter().find_map(|e| if let Fx::Enhance(x) = e.fx { Some((x.amount, e.off)) } else { None });
     let (now, mixed) = sel.same(amount);
     let on = now.is_some_and(|(_, off)| !off) && !mixed;
-    let mut row = Row::new(ui, "Enhance");
+    let mut row = Row::new(ui, "Voice");
     let mut rect = row.all();
     let button = take(&mut rect, 126.0);
     let r = crate::ui::widgets::toggle(&row.ui, button, icons::MAGIC_WAND, "Enhance voice", on);

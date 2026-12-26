@@ -1,7 +1,9 @@
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Where releases come from. It has to be readable without an account.
@@ -102,7 +104,7 @@ fn version(s: &str) -> Option<Version> {
     parts.next().is_none().then_some((v, channel, n.parse().ok()?))
 }
 
-/// Windows brings curl and tar since 2018, with its own certificates and proxy settings. The full path keeps
+/// Windows brings curl and tar since 2018, with the certificates of the system. The full path keeps
 /// a program of the same name in another folder from being started instead.
 fn tool(name: &str) -> Command {
     let mut c = if cfg!(windows) {
@@ -120,6 +122,45 @@ fn tool(name: &str) -> Command {
 fn run(mut c: Command) -> Result<Vec<u8>, String> {
     let o = c.output().map_err(|e| e.to_string())?;
     if o.status.success() { Ok(o.stdout) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+}
+
+/// Downloads that run. They would outlive rustcut, and Windows does not let go of a file that somebody writes to.
+static LOADING: Mutex<Vec<Child>> = Mutex::new(vec![]);
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// Start something that writes into a file, `stop` ends it.
+fn begin(mut c: Command) -> Result<u32, String> {
+    let mut all = LOADING.lock().unwrap();
+    if LEAVING.load(Ordering::Relaxed) {
+        return Err("rustcut was closed".into());
+    }
+    let child = c.stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let id = child.id();
+    all.push(child);
+    Ok(id)
+}
+fn wait(id: u32) -> Result<Vec<u8>, String> {
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let mut all = LOADING.lock().unwrap();
+        let Some(i) = all.iter().position(|c| c.id() == id) else { return Err("it was stopped".into()) };
+        let Some(how) = all[i].try_wait().map_err(|e| e.to_string())? else { continue };
+        let mut said = String::new();
+        all.swap_remove(i).stderr.map(|mut e| e.read_to_string(&mut said));
+        return if how.success() { Ok(vec![]) } else { Err(said.trim().to_string()) };
+    }
+}
+
+/// End the download, rustcut is closed.
+pub fn stop() {
+    LEAVING.store(true, Ordering::Relaxed);
+    end(|_| true);
+}
+fn end(which: impl Fn(&Child) -> bool) {
+    for mut c in LOADING.lock().unwrap().extract_if(.., |c| which(c)) {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
 }
 
 /// the way to GitHub for people who have trouble reaching it, empty: as the system is set up
@@ -154,6 +195,50 @@ pub fn proxy(p: &str) -> Result<String, String> {
     Ok(format!("{kind}://{rest}"))
 }
 
+/// What the system says when nobody typed anything. Browsers ask it, curl does not and only knows the variables of the environment,
+/// which is all there is on Linux.
+fn system_proxy() -> String {
+    if ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"].iter().any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty())) {
+        return String::new(); // curl takes it from there
+    }
+    let ask = |name: &str, args: &[&str]| {
+        let mut c = tool(name);
+        c.args(args);
+        run(c).map(|o| String::from_utf8_lossy(&o).into_owned()).unwrap_or_default()
+    };
+    let found = if cfg!(windows) {
+        of_windows(&ask("reg", &["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"]))
+    } else if cfg!(target_os = "macos") {
+        of_mac(&ask("scutil", &["--proxy"]))
+    } else {
+        None
+    };
+    found.and_then(|p| proxy(&p).ok()).unwrap_or_default()
+}
+
+/// `ProxyEnable REG_DWORD 0x1` and `ProxyServer REG_SZ` with one address for all, or some like `https=127.0.0.1:1;socks=127.0.0.1:2`.
+/// ponytail: a script that picks the proxy (AutoConfigURL) is not run, then one has to type it
+fn of_windows(text: &str) -> Option<String> {
+    let value = |name: &str| {
+        let mut words = text.lines().map(str::split_whitespace).find(|w| w.clone().next() == Some(name))?;
+        words.nth(2).map(str::to_string)
+    };
+    let all = value("ProxyServer").filter(|_| value("ProxyEnable").is_some_and(|v| v != "0x0"))?;
+    let part = |kind: &str| all.split(';').find_map(|p| p.trim().strip_prefix(kind)?.strip_prefix('=').map(str::to_string));
+    let socks = || part("socks").map(|p| if p.contains("://") { p } else { format!("socks5://{p}") });
+    part("https").or_else(socks).or_else(|| (!all.contains('=')).then(|| all.clone()))
+}
+
+/// lines like `HTTPSEnable : 1`
+fn of_mac(text: &str) -> Option<String> {
+    let value = |name: &str| text.lines().filter_map(|l| l.split_once(" : ")).find(|l| l.0.trim() == name).map(|l| l.1.trim());
+    let of = |kind: &str, scheme: &str| {
+        let on = value(&format!("{kind}Enable")) == Some("1");
+        on.then(|| Some(format!("{scheme}://{}:{}", value(&format!("{kind}Proxy"))?, value(&format!("{kind}Port"))?))).flatten()
+    };
+    of("HTTPS", "http").or_else(|| of("SOCKS", "socks5"))
+}
+
 fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
     let mut r = once(url, to);
     // a slow line breaks now and then, go on where it stopped as long as more comes in
@@ -170,7 +255,8 @@ fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
 
 fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
     let mut c = tool("curl");
-    let proxy = PROXY.lock().unwrap().clone();
+    let typed = PROXY.lock().unwrap().clone();
+    let proxy = if typed.is_empty() { system_proxy() } else { typed };
     if !proxy.is_empty() {
         // not as an argument, other programs can read those and it may hold a password
         c.env("https_proxy", &proxy).env("HTTPS_PROXY", &proxy).env_remove("no_proxy").env_remove("NO_PROXY");
@@ -197,7 +283,7 @@ fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
         c.args(["-C", "-", "-o"]).arg(p);
     }
     c.arg("--").arg(url);
-    run(c)
+    if to.is_some() { wait(begin(c)?) } else { run(c) }
 }
 
 /// the newest release after `now` that is on this channel and has a file for this system
@@ -226,9 +312,9 @@ fn find(releases: &str, now: &str, channel: Channel) -> Result<Option<Offer>, St
     Ok(newer(&list, version(now).ok_or("no version")?, channel))
 }
 
-/// the download on its way
+/// The download on its way. One that another rustcut left behind has another name, so it is in nobody's way.
 fn part(dir: &Path) -> PathBuf {
-    dir.join(FOLDER).join(format!("new.{PACKED}"))
+    dir.join(FOLDER).join(format!("new-{}.{PACKED}", std::process::id()))
 }
 
 /// Bytes that are there and bytes there will be, None when nobody can say. Looks at the file, curl reports to nobody.
@@ -244,13 +330,21 @@ fn here(dir: &Path, o: &Offer) -> Option<(u64, u64)> {
 fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     let version = &offer.version;
     let work = dir.join(FOLDER);
+    let name = format!("rustcut-{version}-{SYSTEM}");
+    // On Windows the first stops at a file that is still open, and the others must not be there
     let _ = std::fs::remove_dir_all(&work);
+    for old in [&name, "new", "old"] {
+        let _ = std::fs::remove_dir_all(work.join(old));
+    }
     let blocked = |e| match dir.to_string_lossy().contains("/AppTranslocation/") {
         // until it is moved by hand, a Mac runs a downloaded program from a place that can not be changed
         true => format!("Version {version} can not be installed yet. Move rustcut into the Applications folder first, then start it there"),
-        false => format!("Version {version} can not be installed, {} can not be written to: {e}", dir.display()),
+        false => format!(
+            "Version {version} can not be installed, {} can not be written to: {e}",
+            dir.to_string_lossy().trim_start_matches(r"\\?\")
+        ),
     };
-    std::fs::create_dir(&work).map_err(blocked)?;
+    std::fs::create_dir_all(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
         let packed = part(dir);
         fetch(&offer.file, Some(&packed))?;
@@ -262,8 +356,7 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
         c.arg("-xf").arg(&packed).arg("-C").arg(&work);
         run(c)?;
         // the name inside is signed too, so an old release can not be handed out as a new one
-        let name = format!("rustcut-{version}-{SYSTEM}");
-        std::fs::rename(work.join(name), work.join("new")).map_err(|_| "it is another version than it says".to_string())?;
+        std::fs::rename(work.join(&name), work.join("new")).map_err(|_| "it is another version than it says".to_string())?;
         let _ = std::fs::remove_file(packed);
         Ok(())
     })();
@@ -583,5 +676,72 @@ mod tests {
         assert_eq!(get(Channel::Alpha), "0.2.0-beta.1", "a beta is further than an alpha of the same version");
         // back from beta to releases: nothing until a release has overtaken it
         assert_eq!(newer(&all, version("0.2.0-beta.1").unwrap(), Channel::Release), None);
+    }
+
+    #[test]
+    fn the_proxy_of_the_system_is_understood() {
+        let win = |on: &str, server: &str| {
+            let head = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+            let text = format!(
+                "\r\n{head}\r\n    ProxyEnable    REG_DWORD    {on}\r\n    ProxyServer    REG_SZ    {server}\r\n    User Agent    REG_SZ    x\r\n"
+            );
+            of_windows(&text).map(|p| proxy(&p).unwrap())
+        };
+        let some = |p: &str| Some(p.to_string());
+        assert_eq!(win("0x1", "127.0.0.1:10809"), some("http://127.0.0.1:10809"));
+        assert_eq!(win("0x1", "http://127.0.0.1:10809"), some("http://127.0.0.1:10809"));
+        assert_eq!(win("0x1", "http=127.0.0.1:1;https=127.0.0.1:2;socks=127.0.0.1:3"), some("http://127.0.0.1:2"));
+        assert_eq!(win("0x1", "socks=127.0.0.1:10808"), some("socks5h://127.0.0.1:10808"));
+        // switched off the address stays there
+        assert_eq!((win("0x0", "127.0.0.1:10809"), win("0x1", "ftp=127.0.0.1:4"), of_windows("")), (None, None, None));
+
+        let mac = "<dictionary> {\n  HTTPSEnable : 0\n  HTTPSPort : 1\n  HTTPSProxy : 127.0.0.1\n  SOCKSEnable : 1\n  SOCKSPort : 10808\n  SOCKSProxy : 127.0.0.1\n}";
+        assert_eq!(of_mac(mac), some("socks5://127.0.0.1:10808"));
+        assert_eq!(of_mac(&mac.replace("HTTPSEnable : 0", "HTTPSEnable : 1")), some("http://127.0.0.1:1"));
+        assert_eq!(of_mac("<dictionary> {\n}"), None);
+    }
+
+    #[test]
+    fn a_file_that_somebody_holds_is_in_nobodys_way() {
+        let (app, list, key) = setup("held", "v9.9.9", |_| {});
+        let offer = find(&list, "0.1.3", Channel::Release).unwrap().unwrap();
+        let work = app.join(FOLDER);
+        std::fs::create_dir_all(work.join("a")).unwrap();
+        std::fs::create_dir_all(work.join("new/old stuff")).unwrap();
+        std::fs::write(work.join("a/new-1.zip"), "half").unwrap();
+        // as a curl that outlived its rustcut does it
+        #[cfg(windows)]
+        let held = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::File::options().read(true), 0)
+            .open(work.join("a/new-1.zip"))
+            .unwrap();
+        #[cfg(unix)]
+        let rights = |n| std::fs::set_permissions(work.join("a"), std::os::unix::fs::PermissionsExt::from_mode(n)).unwrap();
+        #[cfg(unix)]
+        rights(0o500);
+        let r = load(&app, &offer, &key).unwrap();
+        install(&r).unwrap();
+        assert_ne!(read(app.join(EXE)), "old program");
+        #[cfg(windows)]
+        drop(held);
+        #[cfg(unix)]
+        rights(0o700);
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_download_ends_with_rustcut() {
+        // something that would go on for a minute
+        let mut c = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
+        if cfg!(windows) {
+            c.args(["-n", "60", "127.0.0.1"])
+        } else {
+            c.arg("60")
+        };
+        let id = begin(c).unwrap();
+        let start = std::time::Instant::now();
+        let job = std::thread::spawn(move || wait(id));
+        end(|c| c.id() == id);
+        assert_eq!(job.join().unwrap(), Err("it was stopped".into()));
+        assert!(start.elapsed().as_secs() < 20);
     }
 }

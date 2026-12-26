@@ -80,7 +80,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             if ui.add(big("Copy error")).clicked() {
                 ui.ctx().copy_text(report.clone());
-                ed.say("copied");
+                ed.say("Copied");
             }
             if ui
                 .add(big("Open issue"))

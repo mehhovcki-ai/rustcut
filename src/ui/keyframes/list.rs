@@ -257,6 +257,6 @@ fn to_keys(ed: &mut Editor, id: Id) {
         }
     }
     if left {
-        ed.complain("this animation does more than keyframes can, such as a mask, blur or perspective");
+        ed.complain("This animation does more than keyframes can, such as a mask, blur or perspective");
     }
 }

@@ -335,7 +335,7 @@ fn nothing(ed: &mut Editor, ui: &mut Ui, st: &mut State) {
     let mut hit = None;
     ui.scope_builder(UiBuilder::new().max_rect(all.with_min_y(above.bottom())).layout(Layout::top_down(Align::Center)), |ui| {
         let size = vec2(wide, theme::BAR);
-        if ui.add(widgets::main("Open a file").min_size(size)).clicked() {
+        if ui.add(widgets::main("Import a file").min_size(size)).clicked() {
             hit = Some(None);
         }
         if ui.add(widgets::big("Write the first one").min_size(size)).on_hover_text("At the playhead").clicked() {
@@ -395,7 +395,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, st: &mut State, count: usize) {
         clips.filter(|c| c.end() > from).map(|c| c.id).collect()
     };
     ui.horizontal(|ui| {
-        if ui.button("Open").on_hover_text("Another SRT, VTT or ASS file, it gets a list of its own").clicked() {
+        if ui.button("Import").on_hover_text("Another SRT, VTT or ASS file, it gets a list of its own").clicked() {
             open(ed);
         }
         ui.menu_button("Save as", |ui| {
@@ -458,7 +458,7 @@ fn shift(ed: &mut Editor, ids: &BTreeSet<Id>, secs: f64) {
 fn search(ed: &mut Editor, ui: &mut Ui, st: &mut State, shown: &[&Clip]) {
     let cross = if st.find.is_empty() { 0.0 } else { 34.0 };
     ui.horizontal(|ui| {
-        ui.add(TextEdit::singleline(&mut st.find).hint_text("Find").desired_width(ui.available_width() - cross));
+        ui.add(TextEdit::singleline(&mut st.find).hint_text("Search captions").desired_width(ui.available_width() - cross));
         if cross > 0.0 && sign(ui, icons::X, "Show all again").on_hover_text("Show all again").clicked() {
             st.find.clear();
         }

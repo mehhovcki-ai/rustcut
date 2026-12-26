@@ -436,6 +436,9 @@ fn rest(a: &Project, b: &Project) -> Option<String> {
         _ if a.fps != b.fps => format!("Frame rate {}", (b.fps.f64() * 100.0).round() / 100.0),
         _ if a.range != b.range => if b.range.is_some() { "Marked a range" } else { "Cleared the range" }.into(),
         _ if a.linked != b.linked => format!("Clips follow the main track: {}", on(b.linked)),
+        _ if a.sound_end != b.sound_end => {
+            if b.sound_end { "The video ends with the last sound" } else { "The video ends with the last picture" }.into()
+        }
         _ if a.shutter != b.shutter => "Changed the motion blur".into(),
         _ if (&a.master, &a.buses, a.speakers) != (&b.master, &b.buses, b.speakers) => "Changed the mix".into(),
         _ => return None,

@@ -200,8 +200,8 @@ fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 /// Small pictures, all of them in sight. `is` says which one it is now, returned are the ones under the mouse and clicked.
 fn tiles(ui: &mut Ui, names: &[&str], is: Option<usize>, draw: &mut dyn FnMut(&mut Ui, usize, Rect)) -> (Option<usize>, Option<usize>) {
     let (mut over, mut hit) = (None, None);
-    let wide = ui.available_width().max(row::NARROW);
-    let columns = ((wide + GAP) / (60.0 + GAP)).floor();
+    let wide = ui.available_width();
+    let columns = ((wide + GAP) / (60.0 + GAP)).floor().max(1.0);
     let w = ((wide + GAP) / columns - GAP).floor();
     let mut rest = Rect::NOTHING;
     for (i, name) in names.iter().enumerate() {

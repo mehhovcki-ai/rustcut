@@ -288,7 +288,7 @@ impl Action {
             Action::SpeedCurve => ("Speed curve on the clip", "Ctrl+Shift+V"),
             Action::TimeKeys => ("Keyframes for the time", "Ctrl+Alt+T"),
             Action::Capture => ("Record a movement by hand", ""),
-            Action::DetachAudio => ("Detach audio", "Ctrl+Shift+S"),
+            Action::DetachAudio => ("Detach sound", "Ctrl+Shift+S"),
             Action::SeparateSounds => ("Separate sound tracks", "Ctrl+Shift+T"),
             Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
             Action::Group => ("Group", "Ctrl+G"),
@@ -341,7 +341,7 @@ impl Action {
             Action::SourceInsert => ("Insert the source, later clips make room", "Comma"),
             Action::SourceOverwrite => ("Overwrite with the source", "Period"),
             Action::SourceEnd => ("Add the source at the end", "E"),
-            Action::Record => ("Record the microphone", "Ctrl+Shift+R"),
+            Action::Record => ("Record your voice", "Ctrl+Shift+R"),
             Action::SyncSound => ("Line up by sound", ""),
             Action::FindBeats => ("Find the beats of the music", "Shift+B"),
             Action::TapBeat => ("Tap the beat while it plays", "T"),
@@ -536,7 +536,7 @@ impl Editor {
                 let p = self.edit();
                 let id = p.id();
                 p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
-                self.sel = [id].into();
+                (self.sel, self.focus_text) = ([id].into(), true);
             }
             Action::AddAdjustment => {
                 // over what is selected, or from here on
@@ -675,6 +675,37 @@ impl Editor {
             | Action::PlaceBeats2
             | Action::PlaceBeats4
             | Action::FitMusic => self.music_act(a),
+        }
+    }
+
+    /// Would this do anything now? For menus, a line that does nothing is grey. The key always works, some of them say what is missing.
+    pub fn can(&self, a: Action) -> bool {
+        let sel = || self.selected();
+        let line = |id: &Id| self.p.clip(*id).and_then(|c| self.p.media_of(c)).filter(|m| m.is_line()).map(|m| m.id);
+        match a {
+            Action::Cut
+            | Action::Copy
+            | Action::Duplicate
+            | Action::Delete
+            | Action::RippleDelete
+            | Action::Stand3D
+            | Action::MakeCompound => !self.sel.is_empty(),
+            Action::Paste => self.clipboard.is_some() || !self.keys.clipboard.is_empty(),
+            Action::PasteSettings => self.clipboard.is_some() && !self.sel.is_empty(),
+            Action::Lift | Action::Extract => self.p.range.is_some(),
+            Action::Group => sel().len() > 1,
+            Action::Ungroup => sel().iter().any(|id| self.p.clip(*id).is_some_and(|c| c.group.is_some())),
+            Action::OpenCompound | Action::TakeApart => sel().iter().any(|id| line(id).is_some()),
+            Action::LeaveTimeline => self.way().len() > 1,
+            Action::MakeIndependent => sel().iter().filter_map(line).any(|m| self.p.uses(m) > 1),
+            Action::Split
+            | Action::Freeze
+            | Action::OnOff
+            | Action::Rename
+            | Action::DetachAudio
+            | Action::CloseGaps
+            | Action::CloseAllGaps => self.p.tracks.iter().any(|t| !t.clips.is_empty()),
+            _ => true,
         }
     }
 

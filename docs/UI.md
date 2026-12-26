@@ -30,7 +30,7 @@ Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere
 +--------------------------------------------------------------+
 | File Edit View | Cut Assemble Animate Sound   name    Export |
 +-----------------+----------------------------+---------------+
-| Media Text      |                            | Video Audio   |
+| Media Text      |                            | Video Sound   |
 | Sound ...       |          player            | Speed         |
 |                 |                            | Animation     |
 |  things to add  |  0:03 / 0:24   >   ratio   | (this clip)   |
@@ -42,8 +42,8 @@ Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere
 ```
 
 - **Words** will be translated, and other languages need more room: a third more letters is normal. A name under a card has to fit without dots, a test looks at that.
-- **Drawn in the player:** a click on a shape takes it into the hand, the next drag in the player draws it. What to do stands at the lower edge of the player, Escape stops. Arrows are pulled at their ends and bent in the middle, a double click on a path shows its points.
-- **Left: things you can add.** Tabs with an icon and a word. Every item is added the same two ways: drag it to the timeline, or press the + that appears when the mouse is on it. Moving the mouse over an item previews it.
+- **Drawn in the player:** the pencil on a shape takes it into the hand, the next drag in the player draws it. What to do stands at the lower edge of the player, Escape stops. Arrows are pulled at their ends and bent in the middle, a double click on a path shows its points.
+- **Left: things you can add.** Tabs with an icon and a word, in a narrow panel only the words, in two rows. Every card is added the same way: drag it to the timeline, or click it (`Card::plus`, `adds` for one without a +). Who switches off "One click adds from the library" in the settings selects with a click and adds with a double click or the +. Files in Media are always selected by a click. Moving the mouse over an item previews it.
 - **Right: the selected clip.** Tabs, not one long list. The first tab shows the few values used daily, the rest sits folded under "More". With nothing selected: project size, frame rate, length.
 - **Player:** time on the left, play in the middle, shape of the video and fullscreen on the right. Nothing else unless asked for.
 - **Timeline:** the main track is taller and in the middle, picture and text above it, sound below it.
@@ -55,7 +55,7 @@ Show the thing and let people grab it, numbers come second. No long list of slid
 - On top: small picture, name, kind and length, then copy, paste and reset of everything.
 - **Groups** (`row::group`): a heading, space above it, "Reset" at its right once something in it was changed. A double click on a heading or on the name of a value resets it too.
 - **Video:** the canvas in small. The clip on it is moved and scaled with the same code as in the player (`preview::handles`, a `View` with `pick: false`). Tiles draw what they do. Crop is made in the player (`ed.cropping`), the panel only has the switch and the shapes.
-- **Audio, fades:** `strip.rs` draws the clip, its corners are the fades, its line is the volume.
+- **Sound, fades:** `strip.rs` draws the clip, its corners are the fades, its line is the volume.
 - **Speed:** chips, slider, and a length that can be typed: the speed follows.
 - **A right click on a value** says what else can move it: music, beat, another value, a formula. Its settings open right below the value (`inspector/drive.rs`).
 - **3D:** a switch, and below it a sheet one turns by dragging it. In the player there are arrows for the three ways and rings to turn. While a camera is selected the whole player moves it: drag to go around, right button to the side, wheel to go closer.

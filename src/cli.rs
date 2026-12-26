@@ -15,16 +15,21 @@ rustcut check                      try all decoders and encoders, playback and e
 
 render options:
   --codec h264|hevc|av1            default h264
+  --codec prores|dnxhr             for further editing, the output ends with .mov
+  --profile NAME                   proxy, lt, 422, hq or 4444 (transparent) for prores, lb, sq, hq or hqx for dnxhr
   --encoder NAME                   default: the first one that works
   --size 1920x1080   --fps 60      default: as in the project
   --quality 0-100                  default 70
   --bitrate KBIT                   instead of --quality
+  --end picture|sound              music longer than the video: end with the last picture, or go on in black until it is over,
+                                   default: as in the project
   --captions NAME                  these captions can be switched on and off, and are not in the picture
   --software-decode                do not decode on the graphics card
 gif, mp3, wav, flac and png are picked by the file name
 
-sound in several files, together they are the mix:
-rustcut render project.rustcut NEW_FOLDER --stems tracks|groups [--codec wav|flac]";
+these write a new folder, the output has no ending:
+rustcut render project.rustcut FOLDER --codec png                                 a picture for every frame
+rustcut render project.rustcut FOLDER --stems tracks|groups [--codec wav|flac]    sound in several files, together the mix";
 
 pub fn wants(args: &[String]) -> bool {
     matches!(args.first().map(|s| s.as_str()), Some("render" | "encoders" | "check" | "help" | "--help" | "-h"))
@@ -72,6 +77,9 @@ fn render(args: &[&str]) -> Result<(), String> {
     // it may have been saved with another timeline open
     p.open_line(p.main_line());
     let set = settings(&p, out, rest)?;
+    if let Some(w) = rest.windows(2).rfind(|w| w[0] == "--end") {
+        p.sound_end = w[1] == "sound";
+    }
     let gpu = Gpu::headless()?;
     println!("graphics: {}", gpu.name);
     let prog = Progress::default();
@@ -96,6 +104,8 @@ fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
     let format = match ext.as_str() {
         "mp4" | "mov" | "mkv" => Format::H264,
         "" if rest.contains(&"--stems") => Format::Wav,
+        "" if rest.windows(2).any(|w| w == ["--codec", "png"]) => Format::Frames,
+        "" => return Err(format!("{out} has no ending. Folders are for --codec png and --stems")),
         _ => Format::ALL.iter().find(|f| f.2 == ext).ok_or(format!("can not write .{ext} files"))?.0,
     };
     let mut set = Settings { replace: true, range: p.range, ..Settings::new(p, path, format) };
@@ -118,6 +128,7 @@ fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
             "--stems" => return Err(format!("--stems makes a folder of files, so {out} can not have an ending")),
             "--codec" if ext.is_empty() => {
                 set.format = match v {
+                    "png" if !rest.contains(&"--stems") => Format::Frames,
                     "wav" => Format::Wav,
                     "flac" => Format::Flac,
                     _ => return Err(bad()),
@@ -128,9 +139,12 @@ fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
                     "h264" => Format::H264,
                     "hevc" => Format::Hevc,
                     "av1" => Format::Av1,
+                    "prores" => Format::ProRes,
+                    "dnxhr" => Format::Dnxhr,
                     _ => return Err(bad()),
                 }
             }
+            "--profile" => set.profile = v.into(),
             "--encoder" => set.encoder = v.into(),
             "--size" => {
                 let (w, h) = v.split_once('x').ok_or_else(bad)?;
@@ -153,10 +167,45 @@ fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
                 }
                 set.captions.push(v.into());
             }
+            "--end" if !["picture", "sound"].contains(&v) => return Err(bad()),
+            "--end" => {} // `render` tells the project
             "--quality" => set.quality = v.parse().map_err(|_| bad())?,
             "--bitrate" => set.bitrate = Some(v.parse().map_err(|_| bad())?),
             _ => return Err(format!("unknown option {k}\n\n{HELP}")),
         }
     }
+    if !set.profile.is_empty() && set.format.profile(&set.profile).is_none_or(|p| p.key != set.profile) {
+        return Err(format!("this codec has no profile {}", set.profile));
+    }
     Ok(set)
+}
+
+#[test]
+fn options_of_the_command_line() {
+    let p = Project { range: Some((3, 9)), ..Default::default() };
+    let of = |line: &str| {
+        let words: Vec<&str> = line.split(' ').collect();
+        settings(&p, words[0], &words[1..])
+    };
+    let s = of("a.mov --codec prores --profile 4444 --size 640x360").unwrap();
+    assert_eq!((s.format, s.profile.as_str(), s.w, s.h, s.range), (Format::ProRes, "4444", 640, 360, Some((3, 9))));
+    assert_eq!(of("a.mov --codec dnxhr").unwrap().format, Format::Dnxhr);
+    // folders have no ending
+    let s = of("shots --codec png").unwrap();
+    assert!(s.format == Format::Frames && s.folder());
+    let s = of("parts --stems groups --codec flac").unwrap();
+    assert_eq!((s.format, s.stems, s.folder()), (Format::Flac, Some(By::Group), true));
+    assert_eq!(of("parts --codec wav --stems tracks").unwrap().format, Format::Wav);
+    assert_eq!(of("one.png").unwrap().format, Format::Png);
+    for bad in [
+        "a.mov --codec prores --profile sq",
+        "a.mp4 --profile hq",
+        "a.wav --stems tracks",
+        "a.wav --codec flac",
+        "folder",
+        "x --stems all",
+        "x --stems tracks --codec png",
+    ] {
+        assert!(of(bad).is_err(), "{bad}");
+    }
 }

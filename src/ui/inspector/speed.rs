@@ -32,6 +32,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if toggle(ui, take(&mut rest, w), icons::REWIND, "Reverse", back).on_hover_text("Play it backwards").clicked() {
         sel.change(ed, Clip::turn_around);
     }
+    // music has no picture that could stand still
+    if !frozen && sel.only(|t, _, _| t.kind == TrackKind::Video).is_none() {
+        return;
+    }
     let hint = "Hold the first picture for the whole clip. Shift+F holds the one at the playhead for two seconds instead";
     if toggle(ui, take(&mut rest, w), icons::SNOWFLAKE, "Freeze", frozen).on_hover_text(hint).clicked() {
         let p = sel.p.clone();
@@ -131,41 +135,44 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 new = Some(Box::new(move |_| v));
             }
         }
-        // always in the same three places, also while there is no pitch to talk about
-        let mut rest = line(ui, theme::BAR);
-        let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
-        // the reverb and the bass that belong to a style, on the clips that sound
-        let echo = tape && sel.clips().any(|c| style(c).is_some());
-        for (name, v, hint) in STYLES {
-            let rect = take(&mut rest, w);
+        // A film without sound has no pitch and nothing that could echo.
+        if heard(sel) || tape {
+            // always in the same three places, also while there is no pitch to talk about
+            let mut rest = line(ui, theme::BAR);
+            let w = (rest.width().min(400.0) - 2.0 * GAP) / 3.0;
+            // the reverb and the bass that belong to a style, on the clips that sound
+            let echo = tape && sel.clips().any(|c| style(c).is_some());
+            for (name, v, hint) in STYLES {
+                let rect = take(&mut rest, w);
+                let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+                let on = tape && !unclear && !mixed && v == speed && !echo;
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+                under(ui.painter(), rect, &r, on, theme::RAISED);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
+                if r.on_hover_text(hint).clicked() {
+                    new = Some(Box::new(move |_| v));
+                    along = Some(true);
+                    soft = echo.then_some(false);
+                }
+            }
+            if speed != 1.0 || mixed {
+                pitch_toggle(ed, ui, sel, take(&mut rest, w));
+            }
+            let mut row = line(ui, theme::BAR);
+            let name = "Slowed + reverb";
+            let rect = take(&mut row, 2.0 * w + GAP);
             let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-            let on = tape && !unclear && !mixed && v == speed && !echo;
+            let on = echo && !unclear && !mixed && speed == STYLES[0].1;
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
             under(ui.painter(), rect, &r, on, theme::RAISED);
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
-            if r.on_hover_text(hint).clicked() {
-                new = Some(Box::new(move |_| v));
-                along = Some(true);
-                soft = echo.then_some(false);
+            if r.on_hover_text("Slowed, with more bass and a soft reverb that rings on after the end").clicked() {
+                new = Some(Box::new(|_| STYLES[0].1));
+                (along, soft) = (Some(true), Some(true));
             }
-        }
-        if speed != 1.0 || mixed {
-            pitch_toggle(ed, ui, sel, take(&mut rest, w));
-        }
-        let mut row = line(ui, theme::BAR);
-        let name = "Slowed + reverb";
-        let rect = take(&mut row, 2.0 * w + GAP);
-        let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-        let on = echo && !unclear && !mixed && speed == STYLES[0].1;
-        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-        under(ui.painter(), rect, &r, on, theme::RAISED);
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
-        if r.on_hover_text("Slowed, with more bass and a soft reverb that rings on after the end").clicked() {
-            new = Some(Box::new(|_| STYLES[0].1));
-            (along, soft) = (Some(true), Some(true));
-        }
-        if echo {
-            reverb(ed, ui, sel);
+            if echo {
+                reverb(ed, ui, sel);
+            }
         }
         let mut rest = line(ui, theme::ROW);
         let n = Num { min: 0.1, max: 100.0, slide: (0.1, 100.0), log: true, step: 0.01, decimals: 2, unit: "x" };
@@ -218,8 +225,15 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
 }
 
+fn heard(sel: &Sel) -> bool {
+    sel.clips().any(|c| sel.p.media_of(c).is_some_and(|m| m.audio))
+}
+
 /// whether voices keep their pitch
 fn pitch(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    if !heard(sel) {
+        return;
+    }
     let mut rest = line(ui, theme::BAR);
     pitch_toggle(ed, ui, sel, take(&mut rest, 116.0));
 }
@@ -240,7 +254,7 @@ fn style(c: &Clip) -> Option<(Id, Id)> {
     Some((c.sound_effects[i].id, c.sound_effects[i + 1].id))
 }
 
-/// how much reverb and bass, everything else about them is in the Audio tab
+/// how much reverb and bass, everything else about them is in the tab Sound
 fn reverb(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let read = |c: &Clip| {
         let (bass, reverb) = style(c)?;

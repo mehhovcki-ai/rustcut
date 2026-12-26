@@ -7,6 +7,10 @@ use eframe::egui::{self, Sense, vec2};
 
 /// right click on a clip, or on the empty timeline
 pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
+    crate::ui::widgets::long_menu(ui, |ui| lines(ed, v, ui));
+}
+
+fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.set_min_width(230.0);
     let pasteable = ed.clipboard.is_some();
     let found = v.menu.and_then(|id| ed.p.find(id));
@@ -70,7 +74,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     item(ed, ui, Action::OnOff, true);
     crate::ui::layouts::menu(ed, ui);
     item(ed, ui, Action::Rename, true);
-    ui.menu_button("Colour", |ui| {
+    ui.menu_button("Colour on the timeline", |ui| {
         if let Some(new) = colors(ui, Some(c.color)) {
             each(ed, |x| x.color = new);
             ui.close();
@@ -78,11 +82,12 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     });
     item(ed, ui, Action::ClipMarker, true);
     ui.menu_button("Select", |ui| select(ed, ui));
-    item(ed, ui, Action::Group, ed.sel.len() > 1);
-    item(ed, ui, Action::Ungroup, c.group.is_some());
     let line = ed.p.media_of(&c).filter(|m| m.is_line()).map(|m| m.id);
-    ui.menu_button("Compound clip", |ui| {
+    ui.menu_button("Group and compound clip", |ui| {
         ui.set_min_width(330.0);
+        item(ed, ui, Action::Group, ed.sel.len() > 1);
+        item(ed, ui, Action::Ungroup, c.group.is_some());
+        ui.separator();
         item(ed, ui, Action::MakeCompound, true);
         item(ed, ui, Action::OpenCompound, line.is_some());
         item(ed, ui, Action::TakeApart, line.is_some());

@@ -30,6 +30,11 @@ pub static SOLID: EffectKind = EffectKind {
     shader: "",
 };
 
+/// what gets smaller with the letters
+const LENGTHS: [&str; 2] = ["thick", "edge"];
+/// letters of this size have the lengths of the table
+const LARGE: f32 = 230.0;
+
 impl Clip {
     /// the values of its thickness at frame `t`, None for a flat one
     pub fn body_at(&self, t: f64) -> Option<EffectNow> {
@@ -44,10 +49,16 @@ impl Clip {
     pub fn solid_name(&self) -> Option<&'static str> {
         let body = self.body.as_ref()?;
         let same = |p: &&SolidPreset| {
-            let mut c = Clip { body: Some(VisualEffect::new(BODY, &SOLID)), ..Clip::new(0, Kind::Text(TextStyle::default()), 0, 1) };
+            // a kind without a size, so its lengths are those of the table
+            let mut c = Clip::new(0, Kind::Media(0), 0, 1);
             p.put(&mut c);
-            let all = SOLID.values.iter().flat_map(|v| (0..v.parts()).map(move |i| Slot::Effect(BODY, v, i)));
-            all.into_iter().all(|s| (c.get(s, 0.0) - self.get(s, 0.0)).abs() < 1e-4)
+            let mut all = SOLID.values.iter().flat_map(|v| (0..v.parts()).map(move |i| Slot::Effect(BODY, v, i)));
+            let own = |c: &Clip, key: &str| c.effect(BODY).and_then(|e| e.slot(key, 0)).map_or(0.0, |s| c.get(s, 0.0));
+            // small letters have the same look, only smaller
+            let k = own(self, "thick") / own(&c, "thick");
+            let k = if k < 1.0 { k } else { 1.0 };
+            let scaled = |s: Slot| if matches!(s, Slot::Effect(_, v, _) if LENGTHS.contains(&v.key)) { k } else { 1.0 };
+            all.all(|s| (c.get(s, 0.0) * scaled(s) - self.get(s, 0.0)).abs() < 1e-4)
                 && body.values.values().flatten().all(|a| a.keys.is_empty())
         };
         SOLID_PRESETS.iter().find(same).map(|p| p.name)
@@ -56,9 +67,21 @@ impl Clip {
     pub fn thicken(&mut self, on: bool) {
         if on && self.can_stand() && !self.unseen() {
             self.stand(true);
+            let new = self.body.is_none();
             self.body.get_or_insert_with(|| VisualEffect::new(BODY, &SOLID)).off = false;
+            if new {
+                self.slim();
+            }
         } else if let Some(b) = &mut self.body {
             b.off = true;
+        }
+    }
+    /// An edge as wide as that of a title would eat up the letters of a caption, so small ones are thinner.
+    fn slim(&mut self) {
+        let (Kind::Text(s), Some(body)) = (&self.kind, &mut self.body) else { return };
+        let k = (s.size / LARGE).clamp(0.02, 1.0);
+        for v in SOLID.values.iter().filter(|v| k < 1.0 && LENGTHS.contains(&v.key)) {
+            body.anim(v, 0).into_iter().for_each(|a| a.v *= k);
         }
     }
     pub(super) fn tidy_body(&mut self) {
@@ -234,6 +257,7 @@ impl SolidPreset {
                 body.anim(value, part).expect("it has this part").v = v[part as usize];
             }
         }
+        c.slim();
     }
     /// a new title that looks like this and turns a little, or nobody would see how thick it is
     pub fn title(&self, p: &Project) -> Clip {
@@ -327,6 +351,23 @@ mod tests {
         assert_eq!(around(&c), (7.0, 0.0, own.back));
         c.stand(false);
         assert_eq!(*c.style(0.0).unwrap(), own);
+    }
+
+    #[test]
+    fn small_letters_are_thinner_and_have_the_same_look() {
+        for s in &SOLID_PRESETS {
+            let mut c = s.title(&Project::default());
+            let edge = |c: &Clip, key: &str| c.body_at(0.0).unwrap().get(key);
+            let large = ["thick", "edge"].map(|k| edge(&c, k));
+            if let Kind::Text(t) = &mut c.kind {
+                t.size = 46.0;
+            }
+            s.put(&mut c);
+            for (now, was) in ["thick", "edge"].map(|k| edge(&c, k)).into_iter().zip(large) {
+                assert!((now - was * 0.2).abs() < 1e-5, "{}: {now} and {was}", s.name);
+            }
+            assert_eq!(c.solid_name(), Some(s.name));
+        }
     }
 
     #[test]

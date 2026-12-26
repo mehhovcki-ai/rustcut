@@ -149,6 +149,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
                 picture::pair(ed, ui, sel, v.name, both, true);
             }
             Slot::Effect(_, v, _) if v.kind == ValueKind::Curve || e.kind == "wheels" && v.key != MIX.key => {}
+            Slot::Effect(id, v, _) if !counts(&e.kind, v.key, &|kind| row::now(ed, sel, Slot::Effect(id, kind, 0)).0) => {}
             Slot::Effect(_, v, _) if v.key == MIX.key && e.kind == LUT => row::show(ed, ui, sel, "Strength", s),
             _ => row::show(ed, ui, sel, &s.name(), s),
         };
@@ -161,6 +162,17 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
     });
     ui.add_space(4.0);
     (all, drag)
+}
+
+/// Does this value do anything at the moment? Some are only for one of the kinds an effect has.
+fn counts(effect: &str, value: &str, now: &dyn Fn(&'static Value) -> f64) -> bool {
+    const ONE_COLOUR: f64 = 2.0;
+    let kind = || EffectKind::find(effect).and_then(|k| k.values.iter().find(|v| v.key == "kind")).map(now);
+    match (effect, value) {
+        ("hide" | "confetti", "colour") => kind() == Some(ONE_COLOUR),
+        ("hide", "strength") => kind() != Some(ONE_COLOUR),
+        _ => true,
+    }
 }
 
 /// How far looking at the file is, for effects that have to know all of it.
@@ -232,7 +244,7 @@ fn bar(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     let some = !first.effects.is_empty();
     if button(ui, icons::COPY, some, "Copy all effects of this clip").clicked() {
         ui.data_mut(|d| d.insert_temp(clip, Arc::new(first.effects.clone())));
-        ed.say("copied, now select other clips and paste");
+        ed.say("Copied, now select other clips and paste");
     }
     if button(ui, icons::CLIPBOARD, copied.is_some(), "Paste the copied effects below these").clicked()
         && let Some(stack) = copied
@@ -288,6 +300,18 @@ pub fn point(c: &Clip, u: &crate::render::Uniform, s: Slot, t: f64) -> Option<eg
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_is_only_there_when_it_is_seen() {
+        for effect in ["hide", "confetti"] {
+            let kind = EffectKind::find(effect).unwrap().values.iter().find(|v| v.key == "kind").unwrap();
+            let ValueKind::Choice(of) = kind.kind else { panic!("{effect}") };
+            for (i, name) in of.iter().enumerate() {
+                assert_eq!(counts(effect, "colour", &|_| i as f64), name.contains("olour"), "{effect} {name}");
+            }
+        }
+        assert!(!counts("hide", "strength", &|_| 2.0) && counts("hide", "strength", &|_| 1.0) && counts("blur", "radius", &|_| 0.0));
+    }
 
     #[test]
     fn stacks_keep_their_order_and_get_own_numbers() {

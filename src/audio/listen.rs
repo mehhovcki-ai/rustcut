@@ -38,14 +38,20 @@ fn db(power: f32) -> f32 {
 /// what a course of levels says at every step
 struct Course {
     db: Vec<f32>,
-    /// sums from the start, for the mean over any part
-    sums: Vec<f64>,
+    /// sums and numbers of all that is no silence from the start, for the mean over any part
+    sums: Vec<(f64, u32)>,
 }
 
 impl Course {
     fn new(db: Vec<f32>) -> Course {
-        let mut sums = vec![0.0];
-        db.iter().for_each(|v| sums.push(sums[sums.len() - 1] + v.max(SILENCE) as f64));
+        let mut sum = (0.0, 0);
+        let add = |v: &f32| {
+            if *v > SILENCE {
+                sum = (sum.0 + *v as f64, sum.1 + 1);
+            }
+            sum
+        };
+        let sums = [(0.0, 0)].into_iter().chain(db.iter().map(add)).collect();
         Course { db, sums }
     }
     fn around(&self, i: usize, by: usize) -> Range<usize> {
@@ -53,8 +59,12 @@ impl Course {
     }
     /// The level around, or before when that was higher: where music stops, what is left of it is no hit
     fn usual(&self, i: usize) -> f32 {
-        let mean = |r: Range<usize>| ((self.sums[r.end] - self.sums[r.start]) / r.len().max(1) as f64) as f32;
-        mean(self.around(i, AROUND)).max(mean(i.saturating_sub(AROUND)..i + 1))
+        let mean = |r: Range<usize>| {
+            let (a, b) = (self.sums[r.start], self.sums[r.end]);
+            if b.1 > a.1 { ((b.0 - a.0) / (b.1 - a.1) as f64) as f32 } else { SILENCE }
+        };
+        // what comes right now is not what was
+        mean(self.around(i, AROUND)).max(mean(i.saturating_sub(AROUND)..i.saturating_sub(QUICK)))
     }
     fn loudest(&self, i: usize) -> f32 {
         self.db[self.around(i, WIDE)].iter().fold(SILENCE, |a, v| a.max(*v))
@@ -99,9 +109,11 @@ impl Bank {
     /// frame is in the middle, before the start of the project it is quiet.
     pub fn hits_around(&self, p: &Project, hear: Hear, tones: Tones, rise: f32, t: f64, secs: f64) -> Result<Vec<(f32, f32, bool)>, Wait> {
         let (now, half) = ((t / p.fps.f64() * RATE).floor() as i64, (secs / 2.0 * RATE) as i64);
-        let from = now - half - WIDE as i64;
-        let c = self.part(p, hear, tones, from, (2 * half) as usize + 2 * WIDE + 1, false)?;
-        Ok((WIDE..=WIDE + 2 * half as usize).map(|i| (c.db[i], c.line(i, rise), c.hit(i, rise))).collect())
+        let from = (now - half - WIDE as i64).max(0);
+        let c = self.part(p, hear, tones, from, (now + half + WIDE as i64 + 1 - from).max(1) as usize, false)?;
+        let one = |i: usize| (c.db[i], c.line(i, rise), c.hit(i, rise));
+        let none = (SILENCE, SILENCE, false);
+        Ok((now - half..=now + half).map(|k| usize::try_from(k - from).ok().filter(|_| k >= 0).map_or(none, one)).collect())
     }
 
     fn last_hit(&self, p: &Project, hear: Hear, tones: Tones, rise: f32, t: f64, wait: bool) -> Result<Sounding, Wait> {

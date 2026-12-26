@@ -2,7 +2,7 @@
 //! everything a text can do works, an outline like that of a sticker too.
 use super::shapes::put;
 use crate::model::*;
-use crate::ui::widgets::{dropdown, empty, ghost};
+use crate::ui::widgets::{adds, dropdown, empty, ghost};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Color32, ColorImage, Painter, Rect, Sense, TextEdit, TextureHandle, Ui, pos2, vec2};
 use std::collections::HashMap;
@@ -116,10 +116,12 @@ fn signs(ed: &mut Editor, ui: &mut Ui, found: &[&'static Emoji], tone: usize) {
                 {
                     ghost(ui.ctx(), at, e.name, draw);
                 }
-                if r.clicked() {
+                let one = ed.settings.one_click;
+                if adds(ui, &r, one, rect) {
                     add = Some(clip(ed.p.fps, &sign, e.name));
                 }
-                r.on_hover_text(format!("{}\nClick to add it, or drag it onto the video", e.name));
+                let how = if one { "Click" } else { "Double click" };
+                r.on_hover_text(format!("{}\n{how} to add it, or drag it onto the video", e.name));
             }
         }
     });

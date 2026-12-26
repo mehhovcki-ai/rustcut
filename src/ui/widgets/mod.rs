@@ -56,6 +56,12 @@ pub fn clock(secs: f64) -> String {
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
+/// How long something is. Short ones with a tenth, or a clip of 0.9 seconds would be 0:00 long.
+pub fn length(secs: f64) -> String {
+    let tenths = (secs * 10.0).round() as i64;
+    if (1..100).contains(&tenths) { format!("0:{:02}.{}", tenths / 10, tenths % 10) } else { clock(secs) }
+}
+
 /// Hebrew, Arabic and what else is written from right to left
 pub fn leftwards(c: char) -> bool {
     matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
@@ -153,6 +159,7 @@ mod tests {
     #[test]
     fn clock_shows_hours_only_when_needed() {
         assert_eq!([clock(5.9), clock(65.0), clock(3723.0)], ["0:05", "1:05", "1:02:03"]);
+        assert_eq!([0.0, 0.92, 1.8, 9.97, 65.9].map(length), ["0:00", "0:00.9", "0:01.8", "0:09", "1:05"]);
     }
 
     #[test]

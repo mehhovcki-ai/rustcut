@@ -86,7 +86,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, "Add to the selected clip") {
+        if card.plus(ui, ed.settings.one_click, "Add to the selected clip") {
             add = Some(kind);
         }
         card.drag(ui, what, kind.name, draw);
@@ -151,7 +151,7 @@ fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
     all
 }
 
-/// Get a piece of the selected clip. Without one the last piece stays, or it is of the first clip there is.
+/// Get a piece of the selected clip. Without one it is our own example, and not some clip of the project that nobody chose.
 pub fn film(ed: &mut Editor) {
     let p = ed.p.clone();
     let video = |c: &&Clip| p.media_of(c).is_some_and(|m| m.video && !m.is_line());
@@ -160,14 +160,7 @@ pub fn film(ed: &mut Editor) {
         let middle = c.moment(c.len as f64 / 2.0, p.fps);
         Some((m.clone(), if m.still { 0 } else { middle.min(m.dur - 2.0).max(0.0) as i64 }))
     };
-    let chosen = ed.sel.iter().filter_map(|id| p.clip(*id)).find(video).and_then(of);
-    let any = || {
-        let clip = p.tracks.iter().flat_map(|t| &t.clips).find(video).and_then(of);
-        clip.or_else(|| Some((p.media.iter().find(|m| m.video && !m.is_line())?.clone(), 0)))
-    };
-    let have = ed.reel.from.as_ref().is_some_and(|f| p.media.iter().any(|m| m.path == f.0));
-    let want = if have { chosen } else { chosen.or_else(any) };
-    match want {
+    match ed.sel.iter().filter_map(|id| p.clip(*id)).find(video).and_then(of) {
         Some((m, at)) => {
             let from = Some((m.path.clone(), at));
             if ed.reel.from != from {
@@ -175,9 +168,9 @@ pub fn film(ed: &mut Editor) {
                 ed.spawn(move || Msg::Reel(from, crate::media::reel(&m, at as f64, RATE)));
             }
         }
-        None if !have && (ed.reel.from.is_some() || ed.reel.frames.is_empty()) => {
+        None if ed.reel.from.is_some() || ed.reel.frames.is_empty() => {
             ed.reel.from = None;
-            ed.reel.put(vec![landscape(false)]);
+            ed.reel.put(stand_in(false));
         }
         None => {}
     }
@@ -229,8 +222,45 @@ pub fn moving(ed: &mut Editor, ui: &Ui, name: &str, what: &[VisualEffect]) -> Op
     ed.reel.moving.as_ref().map(|m| m.1.clone())
 }
 
-/// something to look at while there is no footage: a sun over hills, or the moon
-pub fn landscape(night: bool) -> Frame {
+/// What cards show when no clip is selected: Ferris hops before a sun over hills, or at night. A second that goes round, so
+/// blurs, echoes and transitions have something that moves.
+pub fn stand_in(night: bool) -> Vec<Frame> {
+    let (back, crab) = (landscape(night), crate::ui::mark::ferris());
+    let (w, h, size) = (back.w as i32, back.h as i32, 118);
+    let n = RATE as i32;
+    let frame = |i: i32| {
+        let mut f = Frame { data: back.data.clone(), ..back };
+        let hop = (i as f32 / n as f32 * std::f32::consts::PI * 2.0).sin().abs();
+        let (left, top) = (w * if night { 5 } else { 3 } / 10 - size / 2, h - size + 2 - (hop * 16.0) as i32);
+        let step = crab.width as i32 / size;
+        for (y, x) in (0..size).flat_map(|y| (0..size).map(move |x| (y, x))) {
+            let (px, py) = (left + x, top + y);
+            if !(0..w).contains(&px) || !(0..h).contains(&py) {
+                continue;
+            }
+            // the mean of the pixels that become this one
+            let mut sum = [0u32; 4];
+            for (v, u) in (0..step).flat_map(|v| (0..step).map(move |u| (v, u))) {
+                let (cx, cy) = (x * crab.width as i32 / size + u, y * crab.height as i32 / size + v);
+                let at = ((cy.min(crab.height as i32 - 1) * crab.width as i32 + cx.min(crab.width as i32 - 1)) * 4) as usize;
+                let c = &crab.rgba[at..at + 4];
+                (0..3).for_each(|k| sum[k] += c[k] as u32 * c[3] as u32);
+                sum[3] += c[3] as u32;
+            }
+            let (alpha, at) = (sum[3] / (step * step) as u32, ((py * w + px) * 4) as usize);
+            for k in 0..3 {
+                let light = if night { 0.55 } else { 1.0 };
+                let c = (sum[k] / sum[3].max(1)) as f32 * light;
+                f.data[at + k] = ((f.data[at + k] as f32 * (255 - alpha) as f32 + c * alpha as f32) / 255.0) as u8;
+            }
+        }
+        f
+    };
+    (0..n).map(frame).collect()
+}
+
+/// a sun over hills, or the moon
+fn landscape(night: bool) -> Frame {
     let (w, h) = (320u32, 180u32);
     let mut data = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -266,5 +296,25 @@ mod tests {
         assert!(names("blur", "Distort").is_empty());
         assert_eq!(names("pin", "")[0], "corner_pin");
         assert!(names("", "").into_iter().eq(EffectKind::all().map(|k| k.key)));
+    }
+
+    #[test]
+    fn cards_show_the_example_until_a_clip_is_selected() {
+        use crate::render::{Gpu, Renderer};
+        let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+        let mut p = Project::default();
+        p.media.push(Media { id: 9, path: "a.mp4".into(), dur: 4.0, w: 64, h: 36, fps: 30.0, video: true, ..Default::default() });
+        p.tracks[0].clips.push(Clip::new(1, Kind::Media(9), 0, 60));
+        ed.replace_project(p, None);
+        film(&mut ed);
+        assert_eq!((&ed.reel.from, ed.reel.frames.len()), (&None, RATE as usize));
+        // he moves, or an echo would show nothing
+        assert!(ed.reel.frames[0].data != ed.reel.frames[3].data);
+        ed.sel = [1].into();
+        film(&mut ed);
+        assert_eq!(ed.reel.from, Some(("a.mp4".into(), 1)));
+        ed.sel.clear();
+        film(&mut ed);
+        assert_eq!((&ed.reel.from, ed.reel.frames.len()), (&None, RATE as usize));
     }
 }
