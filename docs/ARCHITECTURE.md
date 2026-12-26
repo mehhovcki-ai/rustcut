@@ -42,6 +42,7 @@ src/
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
+    files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this PC and `rustcut check`
   update.rs  finds, checks and installs new releases, made by tools/release.sh
