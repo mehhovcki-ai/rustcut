@@ -621,7 +621,7 @@ fn running(st: &State, ui: &mut Ui) {
     let part = st.progress().unwrap_or(0.0);
     ui.add_space(10.0);
     ui.label(RichText::new(format!("{:.0}%", (part * 100.0).floor())).font(theme::strong(theme::BIG)));
-    ui.add(egui::ProgressBar::new(part).desired_width(f32::INFINITY).desired_height(8.0).corner_radius(theme::ROUND).fill(theme::accent()));
+    ui.add(egui::ProgressBar::new(part).desired_height(8.0).corner_radius(theme::ROUND).fill(theme::accent()));
     ui.add_space(4.0);
     let text = if r.prog.stop.load(Ordering::Relaxed) {
         "Stopping".to_string()
@@ -699,4 +699,23 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         st.done = None;
         st.exists = None;
     }
+}
+
+/// egui stops the program when a widget is infinitely wide, and every export showed one.
+#[test]
+fn a_running_export_can_be_looked_at() {
+    let ctx = egui::Context::default();
+    theme::apply(&ctx);
+    let prog = Arc::new(Progress::default());
+    prog.done.store(30, Ordering::Relaxed);
+    prog.total.store(120, Ordering::Relaxed);
+    let st = State { run: Some(Run { prog, start: Instant::now(), first: None }), ..Default::default() };
+    let mut open = true;
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        widgets::window(ui.ctx(), "Export", "export", &mut open, 700.0, None, |ui| {
+            running(&st, ui);
+            assert!(ui.min_rect().width().is_finite() && ui.min_rect().width() < 720.0, "{:?}", ui.min_rect());
+        });
+    });
+    out.textures_delta.clear();
 }
