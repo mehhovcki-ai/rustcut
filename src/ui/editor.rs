@@ -461,6 +461,7 @@ impl Editor {
         self.redo.clear();
         self.sel.clear();
         self.lines = Default::default();
+        self.music = Default::default(); // what is still being looked for belongs to the other one
         (self.source, self.lit, self.pasting) = (None, None, None);
         self.viewer.expect = None;
         self.path = path;
