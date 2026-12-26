@@ -22,6 +22,7 @@ src/
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
     material  colours, patterns, clocks: pictures without a file, entries like those of effects, and the list of ready ones
+    room     holes in speech, and laying noise into them
     put      a marked part of a file onto the timeline, three-point editing
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache
@@ -44,7 +45,7 @@ src/
     stretch  another speed at the same pitch
     stage    one effect with its memory, and chains of them, late ones included
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
-    spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    learn  effects that listen first
+    spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    room  more of the quiet of a recording    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram

@@ -106,6 +106,13 @@ fn come_and_go(a: &Project, b: &Project, old: &BTreeMap<Id, (usize, &Clip)>, new
     if come.is_empty() {
         return (!gone.is_empty()).then(|| format!("Deleted {}", some(a, &gone)));
     }
+    // the noise for a hole is a file of its own that was not there before
+    let room = |c: &Clip| c.name == "Room" && matches!(c.kind, Kind::Media(m) if a.media(m).is_none());
+    match come.iter().filter(|c| room(c)).count() {
+        0 => {}
+        1 => return Some("Filled a hole with the quiet of the room".into()),
+        n => return Some(format!("Filled {n} holes with the quiet of the room")),
+    }
     if gone.is_empty() {
         // the clip each new one was cut from, when that got as much shorter
         let from = |c: &Clip| old.values().map(|o| o.1).find(|o| c.kind == o.kind && c.seed != 0 && (c.seed == o.id || c.seed == o.seed));

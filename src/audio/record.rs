@@ -459,7 +459,7 @@ impl Wav {
         self.file.seek(SeekFrom::End(0)).map(drop)
     }
 
-    fn finish(self) -> std::io::Result<()> {
+    pub(super) fn finish(self) -> std::io::Result<()> {
         self.file.sync_all()
     }
 }

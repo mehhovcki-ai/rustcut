@@ -104,6 +104,7 @@ pub enum Action {
     ShowLoudness,
     ShowHistory,
     ScrubSound,
+    FillRoom,
 }
 
 impl Action {
@@ -207,6 +208,7 @@ impl Action {
             ShowLoudness,
             ShowHistory,
             ScrubSound,
+            FillRoom,
         ]
     };
 
@@ -310,6 +312,7 @@ impl Action {
             Action::ShowLoudness => ("Loudness over time", ""),
             Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
             Action::ScrubSound => ("Hear the sound while moving the playhead", "Shift+S"),
+            Action::FillRoom => ("Fill with the quiet of the room", "Alt+R"),
         }
     }
 }
@@ -537,6 +540,10 @@ impl Editor {
             Action::ZoomOut => self.zoom(1.0 / 1.4),
             Action::ZoomFit => self.zoom_fit = true,
             Action::Snap => self.snap = !self.snap,
+            Action::FillRoom => match self.holes() {
+                Ok(h) => self.fill_room(h),
+                Err(e) => self.say(e),
+            },
             Action::ScrubSound => {
                 self.settings.scrub_sound = !self.settings.scrub_sound;
                 if let Err(e) = self.settings.save() {

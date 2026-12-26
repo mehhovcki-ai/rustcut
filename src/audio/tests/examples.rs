@@ -134,6 +134,23 @@ fn examples() {
     p.tracks[1].clips.push(Clip::new(c, Kind::Media(id), 0, voice.len() as i64 * 30 / SR));
     p.save(&std::env::current_dir().unwrap().join("shots/sound-too-loud.rustcut")).unwrap();
 
+    // two sentences in a room, first with a hole between them, then with the room in it
+    let noisy = mix(&voice, &hiss, 0.5);
+    let mut s = Studio::new("examples-room");
+    let file = write_sound(&noisy, &std::env::current_dir().unwrap().join("shots"), "demo-room").unwrap();
+    let id = s.p.id();
+    s.p.media.push(Media { id, ..crate::media::probe(&file).unwrap() });
+    s.clip(0, id, 0, 95, 0);
+    s.clip(0, id, 155, 110, 235);
+    write("ex-50-hole-before", &s.mix(0, 9 * SR as usize, 1000));
+    s.p.save(&std::env::current_dir().unwrap().join("shots/sound-holes.rustcut")).unwrap();
+    let h = s.p.holes(&Default::default(), 120)[0];
+    let made = write_sound(&crate::audio::room(&s.p, &s.bank, &h).unwrap(), &s.dir, "Room").unwrap();
+    let id = s.p.id();
+    s.p.media.push(Media { id, ..crate::media::probe(&made).unwrap() });
+    s.p.fill_hole(&h, id).unwrap();
+    write("ex-50-hole-after", &s.mix(0, 9 * SR as usize, 1000));
+
     // a project that has something of everything, for pictures
     let mut p = Project { w: 1280, h: 720, ..Default::default() };
     let here = std::env::current_dir().unwrap().join("shots");
