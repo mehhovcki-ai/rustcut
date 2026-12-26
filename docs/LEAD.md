@@ -23,10 +23,16 @@ General rules do not belong in it, they are in CLAUDE.md and docs/START.md. The 
 ## Merging
 
 1. Read the diff outside their own files, and the riskiest part inside.
-2. Merge, `tools/check.sh`, then use the feature yourself in the window. Reports are written in good faith and still miss things: half of all merges needed a small fix.
+2. `tools/merge.sh BRANCH`: two branches can each be right and not fit together, so it compiles the result before there is a commit of it. Then `tools/check.sh`, then use the feature yourself in the window. Reports are written in good faith and still miss things: half of all merges needed a small fix.
 3. Do what the report leaves for you, or hand it out. Nothing stays only in a report.
 4. Tell the others what changed for them.
 5. Update ROADMAP.md truthfully, remove the worktree and its folder on the build machine.
+
+## When something fails
+
+- **Open the line that panicked before you say what is wrong.** "Index out of bounds" in a test of picture and sound was passed on as "there is no sound". Line 66 read the picture, and only the test was wrong.
+- A failure that goes away when it runs again is a bug nobody has understood yet. Write it down with everything that is known, and see to it that the next time leaves more behind.
+- What a person found and the tests did not is worth two repairs: the bug, and a test that looks at that kind of thing in general.
 
 ## Releasing
 
