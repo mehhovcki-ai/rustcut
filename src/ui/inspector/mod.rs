@@ -6,7 +6,7 @@ use eframe::egui::{self, Rect, vec2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-mod attributes;
+pub mod attributes;
 pub mod effects;
 mod picture;
 mod place;

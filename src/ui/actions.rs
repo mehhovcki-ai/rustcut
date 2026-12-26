@@ -19,6 +19,7 @@ pub enum Action {
     Cut,
     Copy,
     Paste,
+    PasteSettings,
     Duplicate,
     SelectAll,
     SelectAfter,
@@ -116,6 +117,7 @@ impl Action {
             Cut,
             Copy,
             Paste,
+            PasteSettings,
             Duplicate,
             SelectAll,
             SelectAfter,
@@ -213,6 +215,7 @@ impl Action {
             Action::Cut => ("Cut", "Ctrl+X"),
             Action::Copy => ("Copy", "Ctrl+C"),
             Action::Paste => ("Paste", "Ctrl+V"),
+            Action::PasteSettings => ("Paste only settings", "Ctrl+Alt+V"),
             Action::Duplicate => ("Duplicate", "Ctrl+D"),
             Action::SelectAll => ("Select all", "Ctrl+A"),
             Action::SelectAfter => ("Select everything after the playhead", "Y"),
@@ -320,6 +323,7 @@ impl Editor {
             }
             Action::Copy => self.copy(),
             Action::Paste => self.paste(head),
+            Action::PasteSettings => crate::ui::inspector::attributes::ask(self),
             Action::Duplicate => {
                 self.copy();
                 let end = self.selected().iter().filter_map(|id| self.p.clip(*id)).map(|c| c.end()).max();
@@ -558,7 +562,7 @@ impl Editor {
         all.into_iter().collect()
     }
 
-    fn copy(&mut self) {
+    pub(in crate::ui) fn copy(&mut self) {
         let sel = self.selected();
         if sel.is_empty() {
             return;

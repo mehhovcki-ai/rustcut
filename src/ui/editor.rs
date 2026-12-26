@@ -80,6 +80,8 @@ pub struct Editor {
     pub sel: BTreeSet<Id>,
     /// a project as it was, and which of its clips were copied
     pub clipboard: Option<(Arc<Project>, BTreeSet<Id>)>,
+    /// the window that pastes only some settings of it
+    pub pasting: Option<crate::ui::inspector::attributes::Paste>,
     /// view, selection and clipboard of the keyframes panel
     pub keys: crate::ui::keyframes::View,
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
@@ -193,6 +195,7 @@ impl Editor {
             path: None,
             sel: BTreeSet::new(),
             clipboard: None,
+            pasting: None,
             keys: Default::default(),
             rate: 0.0,
             held: false,
@@ -360,7 +363,7 @@ impl Editor {
         self.undo.clear();
         self.redo.clear();
         self.sel.clear();
-        (self.source, self.lit) = (None, None);
+        (self.source, self.lit, self.pasting) = (None, None, None);
         self.viewer.expect = None;
         self.path = path;
         self.seek(0);

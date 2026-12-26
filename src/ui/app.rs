@@ -3,7 +3,7 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, music, preview, settings, theme, trouble, updating};
+use crate::ui::{Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, settings, theme, trouble, updating};
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -178,6 +178,7 @@ impl App {
             ed.import(dropped, at);
         }
         files::show(ed, &ctx);
+        inspector::attributes::show(ed, &ctx);
         export::show(ed, &ctx);
         mixer::window(ed, &ctx);
         settings::show(ed, &ctx);
@@ -247,7 +248,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 item(ed, ui, Action::Undo, undo);
                 item(ed, ui, Action::Redo, redo);
                 use Action::*;
-                for a in [Cut, Copy, Paste, Duplicate, Delete, RippleDelete] {
+                for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();

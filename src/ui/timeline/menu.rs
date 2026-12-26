@@ -54,6 +54,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
         item(ed, ui, a, true);
     }
     item(ed, ui, Action::Paste, pasteable);
+    item(ed, ui, Action::PasteSettings, pasteable);
     for a in [Action::Duplicate, Action::Delete, Action::RippleDelete] {
         item(ed, ui, a, true);
     }
