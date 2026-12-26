@@ -6,6 +6,7 @@
 #   X
 # The key signs here and never goes to the build machine. Without it no installed rustcut accepts an update,
 # so keep a copy of it somewhere safe.
+# minisign has to be 0.12, from 2.0 on it writes signatures that no rustcut out there can read.
 set -e
 cd "$(dirname "$0")/.."
 key=${RUSTCUT_SIGN_KEY:-~/.config/rustcut-release/minisign.key}

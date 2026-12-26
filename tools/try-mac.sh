@@ -1,6 +1,6 @@
 #!/bin/bash
 # Try the finished package on a Mac the way a person gets it: unpacked somewhere else, without Homebrew's ffmpeg,
-# started by the Finder. Pictures land in shots/. Needs cliclick for the mouse and minisign for the update.
+# started by the Finder. Pictures land in shots/. Needs cliclick for the mouse and minisign 0.12 for the update.
 #   tools/try-mac.sh dist/rustcut-VERSION-macos.tar.gz [target/debug/rustcut]
 # With a debug build it also lets that one update itself to the package.
 set -eo pipefail
@@ -87,6 +87,7 @@ app="$place/apps/my rustcut.app"
 cp "$old" "$app/Contents/MacOS/rustcut"; codesign --force --sign - "$app"
 "$sign" -G -W -p key.pub -s key.sec > /dev/null
 "$sign" -S -W -s key.sec -m "shelf/rustcut-9.9.9-$system.tar.gz" > /dev/null
+[ -s "shelf/rustcut-9.9.9-$system.tar.gz.minisig" ]
 url="file://${place// /%20}/shelf/rustcut-9.9.9-$system.tar.gz"
 cat > list.json <<J
 [{"tag_name": "v9.9.9", "draft": false, "body": "- Made for this test", "assets": [

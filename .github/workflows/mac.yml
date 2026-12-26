@@ -32,6 +32,12 @@ jobs:
             target
           key: mac-app-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: minisign 0.12, newer ones write signatures that rustcut can not read
+        run: |
+          brew install cliclick displayplacer libsodium > /dev/null 2>&1
+          git clone -q --depth 1 -b 0.12 https://github.com/jedisct1/minisign.git ~/minisign
+          cmake -S ~/minisign -B ~/minisign/b -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > /dev/null && cmake --build ~/minisign/b
+          ~/minisign/b/minisign -v
       - run: tools/package-mac.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -49,9 +55,8 @@ jobs:
           key: mac-app-${{ hashFiles('Cargo.lock') }}
       - name: use it like a person
         run: |
-          brew install cliclick minisign displayplacer > /dev/null 2>&1
           displayplacer "id:$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -1) res:1920x1080"
-          tools/try-mac.sh dist/rustcut-*-macos.tar.gz target/debug/rustcut
+          PATH=~/minisign/b:$PATH tools/try-mac.sh dist/rustcut-*-macos.tar.gz target/debug/rustcut
       - uses: actions/upload-artifact@v4
         if: always()
         with:
