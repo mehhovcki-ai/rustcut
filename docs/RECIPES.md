@@ -29,6 +29,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | what an effect does to a small picture | `renderer.effect_picture` |
 | a new kind of card in the library | `Card::plus` for the click, a `put` that adds it without the panel, and a variant of `What` in ui/search.rs |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
+| a large file a tool needs, a model for example | an entry in `fetch::ALL`, `fetching::show(ed, ui, &item)` draws its button, bar and errors, `item.path()` is where it is once it is whole and right. Never fetch anything without that button |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
 | move the playhead by hand, with its sound | `ed.scrub(frame)`, by a command that only goes there: `ed.seek` |

@@ -4,6 +4,7 @@ mod audio;
 mod checkup;
 mod cli;
 mod export;
+mod fetch;
 mod media;
 mod model;
 mod render;
