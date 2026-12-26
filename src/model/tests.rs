@@ -262,6 +262,25 @@ fn new_clips_land_where_they_are_dropped() {
 }
 
 #[test]
+fn an_adjustment_layer_lands_above_what_it_changes() {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    let (main, captions) = (p.of_kind(TrackKind::Video)[0], p.add_track(TrackKind::Video));
+    p.tracks[main].clips.push(Clip::new(1, Kind::Media(9), 0, 100));
+    p.tracks[captions].captions = true;
+    // There is room on the main track behind its clip, but nothing would be below it. Captions are for texts.
+    p.tracks[captions].clips.push(Clip::new(2, Kind::Text(TextStyle::default()), 200, 50));
+    for (id, at) in [(3, 100), (4, 180)] {
+        assert_eq!(p.drop_in(TrackKind::Video, Clip::new(id, Kind::Adjust, at, 50), 1, at, Landing::Fit), None);
+        let t = p.find(id).unwrap().0;
+        assert!(p.of_kind(TrackKind::Video).iter().position(|x| *x == t).unwrap() > 1);
+    }
+    let up = p.find(3).unwrap().0;
+    let row = p.of_kind(TrackKind::Video).iter().position(|x| *x == up).unwrap();
+    assert_eq!(p.drop_in(TrackKind::Video, Clip::new(5, Kind::Adjust, 0, 50), row, 0, Landing::Fit), Some(0));
+    assert_eq!(p.find(5).unwrap().0, up);
+}
+
+#[test]
 fn split_takes_the_group_along() {
     let (mut p, id) = setup();
     p.detach_audio(id[0]);

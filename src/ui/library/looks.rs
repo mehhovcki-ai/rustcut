@@ -1,5 +1,5 @@
 //! Ready-made looks and the sets of effects people saved, on the user's own footage. One click puts one on.
-use super::effects::{film, moving, still};
+use super::effects::{alone, film, moving, offer, still};
 use super::luts;
 use crate::lang;
 use crate::model::*;
@@ -8,6 +8,7 @@ use crate::ui::inspector::row::{self, Num};
 use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid, icons, ring};
 use crate::ui::{Editor, saved, theme};
 use eframe::egui::{Color32, Painter, Rect, Sense, TextEdit, Ui, pos2, vec2};
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -104,6 +105,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     film(ed);
     let on = worn(ed, &ids);
     let (mut put, mut over) = (None, None);
+    let lay = Cell::new(None);
     // a few each time, so opening the tab does not stop the window
     let mut left = 3;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
@@ -129,17 +131,23 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, ed.settings.one_click, "Put it on the selected clip") && !blank {
+        if card.plus(ui, ed.settings.one_click, "Put it on the clip that is selected or at the playhead") && !blank {
             put = Some(i);
         }
         if on.as_ref() == Some(&look.key) {
             ring(ui.painter(), card.pic, true);
         }
+        let layer = |ui: &mut Ui| {
+            if !look.effects.is_empty() && offer(ui) {
+                lay.set(Some(i));
+            }
+        };
         if let Some(item) = look.saved.map(|i| &mine[i]) {
-            saved::menu(ui, dots, &card.r, item);
-        }
-        if let Some(path) = &look.file {
-            luts::menu(ed, ui, dots, &card.r, (&look.name, path));
+            saved::menu(ui, dots, &card.r, item, layer);
+        } else if let Some(path) = &look.file {
+            luts::menu(ed, ui, dots, &card.r, (&look.name, path), layer);
+        } else if !look.effects.is_empty() {
+            card.r.context_menu(layer);
         }
         if !look.effects.is_empty() {
             card.drag(ui, look.effects.clone(), &look.name, draw);
@@ -148,7 +156,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if over.is_none() {
         ed.reel.moving = None;
     }
-    if let Some(i) = put {
+    if let Some(i) = lay.get() {
+        alone(ed, &all[i].effects);
+    } else if let Some(i) = put {
         wear(ed, ids, &all[i].effects);
     } else if let Some(i) = over.filter(|_| !ui.input(|i| i.pointer.any_down()) && !ids.is_empty()) {
         // the player shows it on the clip itself
@@ -173,8 +183,7 @@ fn change(c: &mut Clip, look: &[VisualEffect]) {
 
 pub fn wear(ed: &mut Editor, ids: BTreeSet<Id>, look: &[VisualEffect]) {
     if ids.is_empty() {
-        ed.say("A look goes on a clip. Select one, or move the playhead over it.");
-        return;
+        return if look.is_empty() { ed.say("Select a clip to take its look off") } else { alone(ed, look) };
     }
     for id in &ids {
         if let Some(c) = ed.edit().clip_mut(*id) {

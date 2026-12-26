@@ -87,6 +87,8 @@ impl Walk {
             seen: BTreeSet::new(),
         };
         w.look("start");
+        // drafts of programs that were killed on this machine are offered in a window over everything
+        w.key(Key::Escape);
         w
     }
 
@@ -459,4 +461,74 @@ fn everything_in_russian() {
     println!("{} texts were read, {} are too long", w.seen.len(), w.cut.len());
     drop(w);
     clear(&d);
+}
+
+#[test]
+fn an_effect_dropped_beside_the_clips_becomes_one() {
+    let mut p = Project::default();
+    p.media.push(Media {
+        id: 9,
+        path: "a.mp4".into(),
+        name: "a.mp4".into(),
+        dur: 20.0,
+        w: 64,
+        h: 36,
+        fps: 30.0,
+        video: true,
+        ..Default::default()
+    });
+    p.tracks[0].clips.push(Clip::new(1, Kind::Media(9), 0, 600));
+    p.next_id = 20;
+    let mut w = Walk::new(p.clone(), vec2(1600.0, 900.0));
+    w.click("Эффекты");
+    (0..12).for_each(|_| w.frame(vec![]));
+    let kind = EffectKind::all().find(|k| w.find(t!(k.name)).is_some()).unwrap();
+    let card = w.find(t!(kind.name)).unwrap() - vec2(0.0, 40.0);
+    let clip = w.now.iter().rfind(|n| n.0.ends_with("a.mp4")).unwrap().1.center();
+    let button = |pos, pressed| vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }];
+    let layers = |w: &Walk| {
+        let all = w.app.ed.p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Adjust);
+        all.map(|c| (c.len, c.effects.iter().map(|e| e.kind.clone()).collect::<Vec<_>>())).collect::<Vec<_>>()
+    };
+    let on = |w: &Walk| w.app.ed.p.clip(1).unwrap().effects.len();
+    w.go(card);
+    w.frame(button(card, true));
+    w.go(card + vec2(20.0, 20.0));
+    // over the clip it is on the clip, above it a layer is seen before the mouse lets go, and away from there nothing is left
+    w.go(clip + vec2(60.0, 20.0));
+    assert_eq!((on(&w), layers(&w).len()), (1, 0));
+    let above = clip + vec2(60.0, -60.0);
+    w.go(above);
+    assert_eq!((on(&w), layers(&w)), (0, vec![(150, vec![kind.key.to_string()])]));
+    w.go(card);
+    assert_eq!(w.app.ed.p, p.clone().into());
+    w.go(above);
+    w.frame(button(above, false));
+    w.look("dropped");
+    let c = w.app.ed.p.tracks.iter().flat_map(|t| &t.clips).find(|c| c.kind == Kind::Adjust).unwrap().clone();
+    assert_eq!((on(&w), layers(&w).len(), w.app.ed.sel.clone()), (0, 1, [c.id].into()));
+    assert!(w.now.iter().filter(|n| n.0 == t!(kind.name)).count() > 1, "its clip has the name of the effect");
+    w.app.ed.undo();
+    assert_eq!((on(&w), layers(&w).len(), w.app.ed.can_undo()), (0, 0, false));
+
+    // a right click on the card does it at the playhead
+    w.app.ed.sel.clear();
+    w.app.ed.seek(90);
+    w.click_at(card, PointerButton::Secondary);
+    w.look("menu of a card");
+    w.click(t!("Put it on the timeline"));
+    w.look("from the menu");
+    let start = |w: &Walk| w.app.ed.p.clip(*w.app.ed.sel.first().unwrap()).map(|c| (c.kind == Kind::Adjust, c.start, c.len));
+    assert_eq!((on(&w), layers(&w).len(), start(&w)), (0, 1, Some((true, 90, 150))));
+    w.app.ed.undo();
+    // a click takes the clip at the playhead. At the end there is none, so it is a layer for the last seconds.
+    w.app.ed.sel.clear();
+    crate::ui::library::effects::put(&mut w.app.ed, kind);
+    assert_eq!((on(&w), layers(&w).len()), (1, 0));
+    w.look("on the clip");
+    w.app.ed.undo();
+    w.app.ed.sel.clear();
+    w.app.ed.seek(600);
+    crate::ui::library::effects::put(&mut w.app.ed, kind);
+    assert_eq!((on(&w), layers(&w).len(), start(&w)), (0, 1, Some((true, 450, 150))));
 }

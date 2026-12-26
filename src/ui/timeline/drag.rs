@@ -792,6 +792,14 @@ fn from_outside(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &
 pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Response) {
     let pos = ui.input(|i| i.pointer.latest_pos());
     v.target = None;
+    // held at the upper or lower edge the tracks move, a small window shows no free place over the clips
+    if let Some(pos) = pos.filter(|p| v.dropping && l.rect.contains(*p)) {
+        let over = (pos.y - l.rect.bottom() + 14.0).max(0.0) - (l.rect.top() + 14.0 - pos.y).max(0.0);
+        if over != 0.0 {
+            v.y += over * 15.0 * ui.input(|i| i.stable_dt.min(0.1));
+            ui.request_repaint();
+        }
+    }
     if from_outside(ed, v, l, ui, area) {
         return;
     }
@@ -812,8 +820,12 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         }
         return;
     }
-    if let Some((kind, pos)) = area.dnd_hover_payload::<Dragged>().zip(pos) {
-        let id = clip_under(&ed.base, l, pos);
+    // Effects go on the clip under the mouse. Beside the clips they become a clip of their own, an adjustment layer.
+    let effects = area.dnd_hover_payload::<Dragged>();
+    let on = pos.and_then(|pos| clip_under(&ed.base, l, pos));
+    if let Some(kind) = effects.clone().filter(|_| pos.is_some() && (on.is_some() || ed.base.end() == 0)) {
+        let id = on;
+        v.snap = None;
         ed.redo_drag(|p| {
             if let Some(c) = id.and_then(|id| p.clip_mut(id)) {
                 c.put_effects(&kind);
@@ -827,7 +839,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
             }
             ed.sel = id.into_iter().collect();
             ed.go_see(&ed.sel.clone());
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
+            ed.open_tab = Some(TAB);
         } else {
             v.target = id;
         }
@@ -835,7 +847,8 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     }
     // a file, or a clip that only needs an id and a place on a track of that kind
     let file = area.dnd_hover_payload::<Id>();
-    let ready = area.dnd_hover_payload::<(TrackKind, Clip)>();
+    let ready =
+        area.dnd_hover_payload::<(TrackKind, Clip)>().or(effects.as_ref().map(|e| Arc::new((TrackKind::Video, Clip::layer(ed.p.fps, e)))));
     // a sound that is fetched once it is let go
     let far = area.dnd_hover_payload::<Found>();
     let Some(pos) = pos.filter(|_| file.is_some() || ready.is_some() || far.is_some()) else {
@@ -931,15 +944,21 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         return;
     }
     // asking for the wrong type would throw the payload away
-    let released =
-        if file.is_some() { area.dnd_release_payload::<Id>().is_some() } else { area.dnd_release_payload::<(TrackKind, Clip)>().is_some() };
+    let released = match () {
+        _ if file.is_some() => area.dnd_release_payload::<Id>().is_some(),
+        _ if effects.is_some() => area.dnd_release_payload::<Dragged>().is_some(),
+        _ => area.dnd_release_payload::<(TrackKind, Clip)>().is_some(),
+    };
     if released {
-        v.dropping = false;
+        (v.dropping, v.dropped) = (false, true);
         v.snap = None;
         ed.sel = new.into_iter().collect();
         // a new text is typed over at once, wherever it came from
         let text = |id: &Id| ed.p.clip(*id).is_some_and(|c| matches!(c.kind, Kind::Text(_)) && !crate::ui::inspector::text::is_emoji(c));
         ed.focus_text = ed.sel.len() == 1 && ed.sel.iter().all(text);
+        if effects.is_some() {
+            ed.show_layer();
+        }
     }
 }
 

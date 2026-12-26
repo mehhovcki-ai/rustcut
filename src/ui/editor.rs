@@ -640,6 +640,25 @@ impl Editor {
         }
     }
 
+    /// Effects as a clip of their own, an adjustment layer over everything: from the playhead on, or where `span` says.
+    pub fn add_layer(&mut self, effects: &[VisualEffect], span: Option<(i64, i64)>) {
+        let (head, end) = (self.head(), self.p.duration());
+        let mut c = Clip::layer(self.p.fps, effects);
+        // after playing it the playhead is at the end of the video, a layer there would have nothing below it
+        let start = if (1..=head).contains(&end) { (end - c.len).max(0) } else { head };
+        (c.start, c.len) = span.map_or((start, c.len), |(a, b)| (a, b - a));
+        let p = self.edit();
+        let id = p.id();
+        p.place_on_top(Clip { id, ..c });
+        self.sel = [id].into();
+        self.show_layer();
+    }
+    /// what comes after one was added or dropped, it is what is selected
+    pub fn show_layer(&mut self) {
+        self.go_see(&self.sel.clone());
+        self.open_tab = Some(crate::ui::inspector::effects::TAB);
+    }
+
     pub fn play(&mut self, rate: f64) {
         self.listen = None;
         self.stop_recording();

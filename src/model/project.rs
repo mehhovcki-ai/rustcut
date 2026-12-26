@@ -213,6 +213,7 @@ impl Project {
             Kind::Media(_) if c.name.is_empty() => self.media_of(c).map_or("?".into(), Media::shown),
             Kind::Text(t) if t.font == EMOJI && !c.name.is_empty() => emoji_shown(&c.name).into(),
             Kind::Text(_) => self.called(c).into(),
+            Kind::Adjust if c.name.is_empty() => c.effects_called().unwrap_or(t!(self.called(c)).into()),
             _ if c.name.is_empty() => t!(self.called(c)).into(),
             _ => self.called(c).into(),
         }

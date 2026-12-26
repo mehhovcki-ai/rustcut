@@ -241,8 +241,11 @@ impl Project {
         }
         let t = self.of_kind(kind)[row];
         let track = &mut self.tracks[t];
-        if track.lock {
-            self.place(kind, c);
+        // An adjustment layer works on what is below it. So it is no caption, and without room here it goes over everything.
+        let adjust = c.kind == Kind::Adjust;
+        let elsewhere = |p: &mut Project, c| if adjust { p.place_on_top(c) } else { p.place(kind, c) };
+        if track.lock || adjust && track.captions {
+            elsewhere(self, c);
             return None;
         }
         if self.magnetic && kind == TrackKind::Video && row == 0 {
@@ -260,7 +263,7 @@ impl Project {
                 track.sort();
             }
             Landing::Fit => {
-                self.place(kind, c);
+                elsewhere(self, c);
                 return None;
             }
         }
