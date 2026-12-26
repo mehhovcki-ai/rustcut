@@ -100,7 +100,7 @@ pub struct Editor {
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
     pub rate: f64,
     /// it plays, but the mouse holds the playhead: silence, and nothing moves until the button is let go
-    held: bool,
+    pub(super) held: bool,
     pub looping: bool,
     /// a few seconds of a clip are played to try something: where the playhead was, and where it stops
     listen: Option<(i64, i64)>,
@@ -187,6 +187,8 @@ pub struct Editor {
     pub mixer: crate::ui::mixer::State,
 
     pub fullscreen: bool,
+    /// how many the picture in the player has right now
+    pub sharp: u32,
     /// guides over the preview, never part of the picture
     pub overlay: Overlay,
     pub show_export: bool,
@@ -298,6 +300,7 @@ impl Editor {
             viewer: Viewer::default(),
             mixer: Default::default(),
             fullscreen: false,
+            sharp: 0,
             overlay: Overlay::default(),
             show_export: false,
             show_settings: false,

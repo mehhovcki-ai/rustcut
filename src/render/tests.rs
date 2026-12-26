@@ -1587,3 +1587,40 @@ fn speed_of_looks() {
     rows.iter().for_each(|(ms, key)| println!("{ms:6.0} {key}"));
     crate::media::tests::clear(&d);
 }
+
+/// While playing is too much for a computer the canvas gets smaller, and the decoders must not begin anew for that.
+#[test]
+fn a_smaller_canvas_keeps_the_decoders() {
+    let d = dir("smaller");
+    let f = d.join("a.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3", "-c:v", "libx264", "-qp", "8", "-pix_fmt", "yuv420p"], &f);
+    let mut p = Project { w: 1280, h: 720, magnetic: false, ..Default::default() };
+    let a = put(&mut p, 0, &f, 0, 80, 0);
+    p.clip_mut(a).unwrap().add_effect(EffectKind::find("vignette").unwrap());
+    let id = p.id();
+    p.place_above(Clip::new(id, Kind::Text(TextStyle { text: "Smooth".into(), size: 200.0, ..Default::default() }), 0, 80));
+    // and the same in a compound clip, which has a canvas of its own
+    let mut q = p.clone();
+    q.make_compound(&p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect()).unwrap();
+    let gpu = Gpu::headless().unwrap();
+    for p in [&p, &q] {
+        let mut r = Renderer::new(gpu.clone());
+        let mut shot = |f: i64, size: (u32, u32), footage: Option<(u32, u32)>| {
+            r.footage = footage;
+            assert!(r.draw(p, f, size, true));
+            let specs: Vec<_> = r.pool.streams.values().map(|s| (s.spec.w, s.spec.h, s.opened)).collect();
+            (r.grab(false).read(&gpu).unwrap(), specs)
+        };
+        let (big, small) = ((1280, 720), (640, 360));
+        let (sharp, begun) = shot(10, big, None);
+        assert_eq!((begun.len(), begun[0].0), (1, 1280));
+        let (less, same) = shot(11, small, Some(big));
+        assert_eq!(same, begun, "the same decoder goes on");
+        assert!(shot(10, big, None).0 == sharp, "sharp again to the bit");
+        let native = shot(11, small, None).0;
+        let off = less.iter().zip(&native).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / native.len() as f64;
+        println!("{off:.2} away from one that was decoded small");
+        assert!(less.len() == 640 * 360 * 4 && off < 3.0, "{off}");
+    }
+    clear(&d);
+}

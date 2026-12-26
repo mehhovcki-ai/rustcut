@@ -239,6 +239,11 @@ tools/remote.sh "RUSTCUT_FOOTAGE=~/some-video.mp4 cargo test play_ramps -- --ign
 tools/remote.sh "RUSTCUT_FOOTAGE=~/people.mp4 AT=0.4,2 cargo test flow_on_footage -- --ignored --nocapture"  # how far off, pictures in shots/
 ```
 
+## Measuring speed
+
+- `tools/remote.sh "FOOTAGE=~/rustcut/media cargo test work_per_picture -- --ignored --nocapture"` counts passes, pixels, bytes to the card and processor time for a picture with every effect and transition, `ONLY=Cartoon` for some. The counts are the same on every computer, the times are those of a software renderer.
+- `RUSTCUT_PACE=file` in a debug build writes a line each time the window is drawn: when, how many ms, with a new picture or not, and who asked for it. A window that rests but is drawn again and again shows up there with its reason.
+
 ## Before you commit
 
 ```
