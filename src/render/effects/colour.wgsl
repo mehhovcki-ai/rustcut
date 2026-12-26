@@ -19,9 +19,12 @@ fn grade(uv: vec2f) -> vec4f {
     c = mix(c, 1.0 - c, v.negative);
 
     // light adds up and is filtered as light, 2.4 is what a screen makes of the numbers
-    let warm = exp2(vec3f(0.5, 0.0, -1.0) * v.temperature + vec3f(0.25, -0.35, 0.25) * v.tint);
-    let light = pow(c, vec3f(2.4)) * exp2(v.exposure) * warm / luma(warm);
-    c = pow(light, vec3f(1.0 / 2.4));
+    // Cards differ in how exact there and back again is, so without need nobody goes there.
+    if v.exposure != 0.0 || v.temperature != 0.0 || v.tint != 0.0 {
+        let warm = exp2(vec3f(0.5, 0.0, -1.0) * v.temperature + vec3f(0.25, -0.35, 0.25) * v.tint);
+        let light = pow(c, vec3f(2.4)) * exp2(v.exposure) * warm / luma(warm);
+        c = pow(light, vec3f(1.0 / 2.4));
+    }
 
     c = clamp(c * tones(luma(c)), vec3f(0.0), vec3f(1.0));
     if v.contrast > 0.0 {

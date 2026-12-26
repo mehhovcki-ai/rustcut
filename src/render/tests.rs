@@ -691,7 +691,8 @@ fn colour_in_numbers() {
         let slot = c.effect(id).unwrap().slot(key, 0).unwrap();
         c.anim_mut(slot).unwrap().v = v;
     }
-    assert!(shot(&p).iter().zip(&before).all(|(a, b)| a.abs_diff(*b) <= 1));
+    let off = shot(&p).iter().zip(&before).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(off <= 2, "{off}");
 }
 
 #[test]
