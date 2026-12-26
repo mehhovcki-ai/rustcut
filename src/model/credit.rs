@@ -229,7 +229,7 @@ mod tests {
     fn credits_are_saved_and_an_older_rustcut_does_not_lose_them() {
         let d = crate::media::tests::dir("credits");
         let f = d.join("p.rustcut");
-        for (licence, version) in [(Licence::Zero, 1), (Licence::By, VERSION), (Licence::ByNc, VERSION)] {
+        for (licence, version) in [(Licence::Zero, 1), (Licence::By, TRACED), (Licence::ByNc, TRACED)] {
             let mut p = Project { next_id: 5, ..Default::default() };
             let bad = Credit { name: "x".repeat(5000), version: "4.0/../..".into(), ..credit(7, licence) };
             p.media = vec![sound(1, Some(credit(7, licence))), sound(2, Some(bad)), sound(3, None)];

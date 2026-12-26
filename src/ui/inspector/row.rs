@@ -237,7 +237,7 @@ pub fn num(s: impl Into<Slot>) -> Num {
     let show = i.show as f64;
     let (min, max) = (i.min as f64 * show, i.max as f64 * show);
     let slide = match s {
-        Slot::Clip(Param::Scale) => (10.0, 1000.0),
+        Slot::Clip(Param::Scale | Param::Width | Param::Height) => (10.0, 1000.0),
         Slot::Clip(Param::Rotation | Param::TurnX | Param::TurnY) => (-180.0, 180.0),
         Slot::Clip(Param::Z) => (-300.0, 300.0),
         Slot::Effect(STAGE, v, _) if v.key == "focus" => (-300.0, 300.0),
@@ -251,7 +251,9 @@ pub fn num(s: impl Into<Slot>) -> Num {
     // what is usually small needs most of the slider for small numbers
     let own = matches!(s, Slot::Effect(..) | Slot::Mask(..));
     let small = own && i.min >= 0.0 && i.default > 0.0 && i.default * 8.0 < i.max;
-    let log = small || matches!(s, Slot::Clip(Param::Scale | Param::TextSize)) || matches!(s, Slot::Sound(_, v) if v.scale == Scale::Log);
+    let log = small
+        || matches!(s, Slot::Clip(Param::Scale | Param::Width | Param::Height | Param::TextSize))
+        || matches!(s, Slot::Sound(_, v) if v.scale == Scale::Log);
     let fine = own && max - min <= 100.0;
     let (step, decimals) = if fine { (((max - min) / 400.0).max(0.01), 2) } else { (0.5, 1) };
     Num { min, max, slide, log, step, decimals, unit: if s == Slot::Clip(Param::Pan) { SIDES } else { i.unit } }

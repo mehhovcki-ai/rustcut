@@ -1028,7 +1028,7 @@ impl Renderer {
                         sharpness(c, &now, t)
                             * if plenty { 0.05 } else { 1.0 }
                             * if c.space.is_some() {
-                                close(&whole(t), natural, now.get(Param::Scale, t))
+                                close(&whole(t), natural, now.scales(t).into_iter().fold(0.0, f32::max))
                             } else {
                                 carried(t).map_or(1.0, |m| m.size())
                             },

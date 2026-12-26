@@ -177,10 +177,20 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
         return Some(mul(now, surface(&q.map(|c| [c[0] * canvas[0], c[1] * canvas[1]]), canvas[1])?.inverse()));
     }
     let ([x, y], size, turn) = ([f.rest[0] * canvas[0], f.rest[1] * canvas[1]], f.rest[2].max(1e-4), f.rest[3]);
+    // Who follows is not stretched along, or its letters would be. But the spot of the leader it was put on is somewhere else now.
+    let wide = stretch_of(p, l, frame, leads);
+    let aside = if f.trace.is_some() || !f.place || l.space.is_some() || wide == f.wide {
+        [0.0; 2]
+    } else {
+        let own = anchor(p, &leads.live(p, c, frame - c.start as f64), natural, frame);
+        let on = point(&mul(scaled(1.0 / size), mul(turned(-turn), moved(-x, -y))), own);
+        let (was, is) = (point(&now, on), point(&now, [0, 1].map(|i| on[i] * wide[i] / f.wide[i].max(1e-4))));
+        [is[0] - was[0], is[1] - was[1]]
+    };
     // a flat one does not lean when what it follows leans in space
     if f.place && f.size && f.turn && l.space.is_none() {
         // all of it, perspective too
-        return Some(mul(now, mul(scaled(1.0 / size), mul(turned(-turn), moved(-x, -y)))));
+        return Some(mul(moved(aside[0], aside[1]), mul(now, mul(scaled(1.0 / size), mul(turned(-turn), moved(-x, -y))))));
     }
     let (to, k, a) = around(&now, [0.0; 2]);
     let bend = mul(turned(if f.turn { a - turn } else { 0.0 }), scaled(if f.size { k / size } else { 1.0 }));
@@ -193,7 +203,14 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
     }
     // without its place it stays and turns around its own anchor
     let (from, to) = if f.place { ([x, y], to) } else { [anchor(p, &leads.live(p, c, frame - c.start as f64), natural, frame); 2].into() };
-    Some(mul(moved(to[0], to[1]), mul(bend, moved(-from[0], -from[1]))))
+    Some(mul(moved(to[0] + aside[0], to[1] + aside[1]), mul(bend, moved(-from[0], -from[1]))))
+}
+
+/// how much a clip is stretched for those who follow it, before and after its time as at its ends
+fn stretch_of(p: &Project, l: &Clip, frame: f64, leads: &Leads) -> [f32; 2] {
+    let (from, to) = p.find(l.id).map_or((l.start, l.end()), |(t, i)| (p.tracks[t].seen(i).0, p.tracks[t].seen(i).1));
+    let t = frame.clamp(from as f64, to as f64) - l.start as f64;
+    leads.live(p, l, t).ratio(t)
 }
 
 /// where the anchor of a clip is without following
@@ -252,6 +269,9 @@ impl Flat {
 /// from pixels around a thing in the picture of `l` to uv, see `stands`
 fn in_picture(p: &Project, l: &Clip, (id, whole): (Id, bool), t: f64, natural: (f32, f32), leads: &Leads) -> Option<Mat> {
     let q = p.traced(l, id, t)?.map(|c| leads.steadied(l.id, c, natural)).map(|[x, y]| [x * natural.0, y * natural.1]);
+    // in pixels as it is seen, so what follows is not stretched along
+    let [wide, high] = leads.live(p, l, t).ratio(t);
+    let (q, natural) = (q.map(|[x, y]| [x * wide, y * high]), (natural.0 * wide, natural.1 * high));
     let side = p.h as f32;
     let m = if whole {
         surface(&q, side)?.0
@@ -262,10 +282,11 @@ fn in_picture(p: &Project, l: &Clip, (id, whole): (Id, bool), t: f64, natural: (
     Some(mul([[1.0 / natural.0, 0.0, 0.5], [0.0, 1.0 / natural.1, 0.5], [0.0, 0.0, 1.0]], m))
 }
 
-/// from pixels around its anchor, at 100 %, to uv
+/// from pixels around its anchor, at 100 % and not stretched, to uv
 fn around_anchor(c: &Clip, t: f64, natural: (f32, f32)) -> Mat {
     let [ax, ay] = [Param::AnchorX, Param::AnchorY].map(|v| 0.5 + c.get(v, t) / 2.0);
-    [[1.0 / natural.0, 0.0, ax], [0.0, 1.0 / natural.1, ay], [0.0, 0.0, 1.0]]
+    let [wide, high] = c.ratio(t);
+    [[1.0 / (natural.0 * wide), 0.0, ax], [0.0, 1.0 / (natural.1 * high), ay], [0.0, 0.0, 1.0]]
 }
 
 /// what following does to a clip in space at a frame of the project, in its pixels
@@ -344,9 +365,11 @@ fn deep_stands(p: &Project, l: &Clip, thing: Option<Id>, frame: f64, leads: &Lea
     if let Some(id) = thing {
         let m = laid(in_picture(p, l, (id, false), t, natural, leads)?);
         // depth counts in the pixels of the picture there
-        return Some(world.of(Aff([m.0[0], m.0[1], [0.0, 0.0, m.0[2][2] * (natural.0 * natural.1).sqrt() as f64, 0.0]])));
+        let [wide, high] = now.ratio(t);
+        return Some(world.of(Aff([m.0[0], m.0[1], [0.0, 0.0, m.0[2][2] * (natural.0 * wide * natural.1 * high).sqrt() as f64, 0.0]])));
     }
-    let (w, h) = (natural.0 as f64, natural.1 as f64);
+    let [wide, high] = now.ratio(t);
+    let (w, h) = ((natural.0 * wide) as f64, (natural.1 * high) as f64);
     let [ax, ay] = [Param::AnchorX, Param::AnchorY].map(|v| 0.5 + now.get(v, t) as f64 / 2.0);
     Some(world.of(Aff([[1.0 / w, 0.0, 0.0, ax], [0.0, 1.0 / h, 0.0, ay], [0.0, 0.0, 1.0, 0.0]])))
 }
@@ -371,6 +394,7 @@ impl Renderer {
         let Some(m) = stands(p, l, thing.map(|t| (t, false)), frame as f64, &leads, 0) else { return };
         let ([x, y], size, turn) = around(&m, [0.0; 2]);
         let rest = [x / p.w as f32, y / p.h as f32, size, turn];
+        let wide = stretch_of(p, l, frame as f64, &leads);
         let mut deep = None;
         if l.space.is_some() || before.clip(id).is_some_and(|c| c.space.is_some()) {
             let (w, h) = (p.w as f64, p.h as f64);
@@ -390,7 +414,7 @@ impl Renderer {
         // a head that looks aside seems to lean, and a name over it must not
         let turn = thing.is_none() || flat;
         if let Some(c) = p.clip_mut(id) {
-            c.follow = Some(Follow { turn, rest, deep, trace: thing, quad, ..Follow::all(to) });
+            c.follow = Some(Follow { turn, rest, deep, trace: thing, quad, wide, ..Follow::all(to) });
         }
     }
 

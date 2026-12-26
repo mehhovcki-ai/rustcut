@@ -264,7 +264,8 @@ impl Editor {
             return;
         }
         // it covers the canvas, and has some room to move in one direction at least
-        let k = [canvas[0] / size[0], canvas[1] / size[1]];
+        let wide = c.ratio(0.0);
+        let k = [0, 1].map(|i| canvas[i] / (size[i] * wide[i]));
         let (most, least) = (k[0].max(k[1]), k[0].min(k[1]));
         let need = if most / least > 1.1 { most } else { most * 1.3 };
         let scale = c.anim(Param::Scale);

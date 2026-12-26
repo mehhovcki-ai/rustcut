@@ -10,7 +10,7 @@ use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use std::sync::{Arc, Mutex};
 
-const PLACE: [Param; 3] = [Param::X, Param::Y, Param::Scale];
+const PLACE: [Param; 5] = [Param::X, Param::Y, Param::Scale, Param::Width, Param::Height];
 pub const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB];
 
 /// a place a clip can be sent to with one click
@@ -82,11 +82,13 @@ pub fn sent(c: &Clip, t: i64, natural: Vec2, canvas: Vec2, spot: &Spot) -> Value
     let area = Rect::from_min_max(pos2(l * canvas.x, top * canvas.y), pos2(r * canvas.x, b * canvas.y));
     let sideways = (c.get(Param::Rotation, t as f64).rem_euclid(180.0) - 90.0).abs() < 45.0;
     let turned = |ratio: f32| if sideways { 1.0 / ratio } else { ratio };
-    let half = cut(natural, turned(canvas.x / 2.0 / canvas.y));
+    // the shape it has once it is stretched
+    let shape = natural * Vec2::from(c.ratio(t as f64));
+    let half = cut(shape, turned(canvas.x / 2.0 / canvas.y));
     // words are never cut
     let whole = c.kind.drawn();
     let crop = match spot.how {
-        How::Cut if !whole => Some(cut(natural, turned(area.width() / area.height()))),
+        How::Cut if !whole => Some(cut(shape, turned(area.width() / area.height()))),
         // what "Left" and "Right" cut off comes back
         _ if same(&crop_of(&c, t as f64), &half) => Some([0.0; 4]),
         _ => None,
@@ -177,15 +179,44 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let all = line(ui, theme::ROW);
     let mut rest = all;
     let side = if wide { 60.0 } else { 18.0 };
-    let (xy, size) = if wide { (62.0, 84.0) } else { ((all.width() - side - 2.0 * GAP) / 2.0, 100.0) };
+    let xy = if wide { 62.0 } else { (all.width() - side - 2.0 * GAP) / 2.0 };
     let (x, y) = (take(&mut rest, xy), take(&mut rest, xy));
     cell(ed, ui, x, sel, t!("X "), Param::X);
     cell(ed, ui, y, sel, t!("Y "), Param::Y);
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::X, Param::Y]);
-    let (all, mut rest) = if wide { (all, rest) } else { Some(line(ui, theme::ROW)).map(|r| (r, r)).unwrap() };
-    cell(ed, ui, take(&mut rest, size), sel, t!("Size "), Param::Scale);
-    let side = side.min(rest.width());
-    keys(ed, ui, take(&mut rest, side), all, sel, &[Param::Scale]);
+    let all = line(ui, theme::ROW);
+    let mut rest = all;
+    cell(ed, ui, take(&mut rest, if wide { 84.0 } else { 100.0 }), sel, t!("Size "), Param::Scale);
+    let open = apart(ui, &first);
+    let sign = if open { icons::LOCK_SIMPLE_OPEN } else { icons::LOCK_SIMPLE };
+    let hint = if open { t!("Width and height change together again") } else { t!("Stretch it in width or height alone") };
+    if icon_at(ui, take(&mut rest, 22.0), ui.scope_id().with("apart"), sign, None, hint).on_hover_text(hint).clicked() {
+        for c in sel.clips() {
+            ui.data_mut(|d| d.insert_temp(lock(c.id), !open));
+        }
+    }
+    let key = take(&mut rest, side);
+    if !open {
+        return keys(ed, ui, key, all, sel, &[Param::Scale]);
+    }
+    let line_of_size = all;
+    let (all, mut rest) = if rest.width() >= 150.0 { (rest, rest) } else { Some(line(ui, theme::ROW)).map(|r| (r, r)).unwrap() };
+    let half = ((rest.width() - 18.0 - 2.0 * GAP) / 2.0).min(74.0);
+    for (name, p) in [(t!("W "), Param::Width), (t!("H "), Param::Height)] {
+        cell(ed, ui, take(&mut rest, half), sel, name, p);
+    }
+    // The keys come last. They only show under the mouse, and one more thing before a field takes the click from it
+    keys(ed, ui, key, line_of_size, sel, &[Param::Scale]);
+    keys(ed, ui, take(&mut rest, 18.0), all, sel, &[Param::Width, Param::Height]);
+}
+
+fn lock(id: Id) -> egui::Id {
+    egui::Id::unique(("width and height apart", id))
+}
+/// Can width and height of this clip be changed one by one? Without a choice one that is stretched can, or nobody would see why
+/// it looks like that.
+pub fn apart(ui: &Ui, c: &Clip) -> bool {
+    ui.data(|d| d.get_temp(lock(c.id))).unwrap_or_else(|| [Param::Width, Param::Height].iter().any(|p| c.params.contains_key(p)))
 }
 
 /// The canvas in small, with the clips at `head` on it. The selected one is held and pulled as in the player.
@@ -454,7 +485,10 @@ pub fn crop(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ed.crop_shape = SHAPES[i].2;
         start(ed);
         if let Some(shape) = SHAPES[i].2 {
-            send(ed, sel, |_, _, natural, _| CROP.into_iter().zip(cut(natural, shape)).collect());
+            send(ed, sel, |c, t, natural, _| {
+                let natural = natural * Vec2::from(c.ratio(t as f64));
+                CROP.into_iter().zip(cut(natural, shape)).collect()
+            });
         }
     }
 }
@@ -491,6 +525,12 @@ mod tests {
         c.anim(Param::Rotation).v = 90.0;
         near(at(&c, &sent(&c, 0, tall, canvas, &fill), tall, canvas), [0.0, 0.0, 1920.0, 1080.0]);
         near(at(&c, &sent(&c, 0, tall, canvas, &left), tall, canvas), [0.0, 0.0, 960.0, 1080.0]);
+        // one that is stretched to a square goes there as a square
+        let mut s = clip();
+        (s.anim(Param::Width).v, s.anim(Param::Height).v) = (0.75, 4.0 / 3.0);
+        near(at(&s, &sent(&s, 0, wide, canvas, &fit), wide, canvas), [420.0, 0.0, 1500.0, 1080.0]);
+        near(at(&s, &sent(&s, 0, wide, canvas, &fill), wide, canvas), [0.0, -420.0, 1920.0, 1500.0]);
+        near(at(&s, &sent(&s, 0, wide, canvas, &left), wide, canvas), [0.0, 0.0, 960.0, 1080.0]);
         // back from the half: all of the picture is there again
         for (p, v) in sent(&c, 0, tall, canvas, &left) {
             c.anim(p).v = v;

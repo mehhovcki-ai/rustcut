@@ -38,6 +38,8 @@ mod steady;
 #[cfg(test)]
 mod steady_tests;
 #[cfg(test)]
+mod stretch_tests;
+#[cfg(test)]
 pub mod tests;
 mod text;
 #[cfg(test)]

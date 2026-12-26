@@ -311,6 +311,18 @@ fn an_upright_picture_keeps_it_in_view() {
     assert!((mid(&p, 60) + was).abs() < 1e-5, "mirrored");
     p.clip_mut(id).unwrap().flip(false);
 
+    // stretched it shows less of its width, and still no edge
+    p.clip_mut(id).unwrap().anim(Param::Width).v = 1.5;
+    let slim = view / 1.5;
+    let mid = |p: &Project, t: i64| -at(p, t).0 * slim;
+    for t in 0..200 {
+        assert!(mid(&p, t).abs() <= 0.5 - slim / 2.0 + 1e-5, "frame {t}: {}", mid(&p, t));
+        let inside = (walk(t as usize) + sway(t as usize) - mid(&p, t)).abs() / slim;
+        assert!(inside < 0.45, "frame {t}: {inside}");
+    }
+    p.clip_mut(id).unwrap().params.remove(&Param::Width);
+    let mid = |p: &Project, t: i64| -at(p, t).0 * view;
+
     // smaller than the canvas there is nothing to choose
     p.clip_mut(id).unwrap().anim(Param::Scale).v = 1.0;
     assert_eq!(at(&p, 60), (0.0, 0.0));

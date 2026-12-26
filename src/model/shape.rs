@@ -479,7 +479,8 @@ impl Clip {
         let anchor = [self.get(Param::AnchorX, t) / 2.0, self.get(Param::AnchorY, t) / 2.0];
         let grown = [0, 1].map(|i| anchor[i] * (now[i] - was[i]));
         let flip = [self.flip_h, self.flip_v].map(|f| if f { -1.0 } else { 1.0 });
-        let way = [0, 1].map(|i| (by[i] * flip[i] + grown[i]) * self.get(Param::Scale, t));
+        let size = self.scales(t);
+        let way = [0, 1].map(|i| (by[i] * flip[i] + grown[i]) * size[i]);
         let (sin, cos) = self.get(Param::Rotation, t).to_radians().sin_cos();
         let way = [way[0] * cos - way[1] * sin - grown[0], way[0] * sin + way[1] * cos - grown[1]];
         for (p, d) in [(Param::X, way[0] / wide), (Param::Y, way[1])] {

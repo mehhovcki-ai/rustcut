@@ -2,6 +2,7 @@ use super::space::{Deep, Hold};
 use crate::model::*;
 use crate::render::{Leads, Renderer, Uniform, carry, carry_in_space, eye, outline, own, place, placed};
 use crate::ui::inspector::effects::point;
+use crate::ui::inspector::place::apart;
 use crate::ui::{Editor, layouts, theme};
 use eframe::egui::epaint::Vertex;
 use eframe::egui::{
@@ -107,6 +108,8 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
 pub(super) enum Grab {
     Move,
     Scale,
+    /// one direction alone, by its left, top, right or bottom side
+    Stretch(usize),
     Rotate,
     /// left, top, right, bottom
     Crop(usize),
@@ -170,7 +173,19 @@ impl Handles {
     fn edge(&self, side: usize) -> (Pos2, Pos2) {
         (self.corners[(side + 3) % 4], self.corners[side])
     }
-    fn at(&self, p: Pos2, crop: bool, inside: bool) -> Option<Grab> {
+    /// a side that can be pulled
+    fn bar(&self, side: usize, painter: &Painter) {
+        let ((a, b), m) = (self.edge(side), self.middle(side));
+        let d = (b - a).normalized() * ((b - a).length() / 6.0).min(14.0);
+        painter.line_segment([m - d, m + d], Stroke::new(6.0, theme::BACK));
+        painter.line_segment([m - d, m + d], Stroke::new(4.0, theme::TEXT));
+    }
+    /// the middle of a side
+    fn middle(&self, side: usize) -> Pos2 {
+        let (a, b) = self.edge(side);
+        a.lerp(b, 0.5)
+    }
+    fn at(&self, p: Pos2, crop: bool, stretch: bool, inside: bool) -> Option<Grab> {
         // leave room to move a small clip
         let short = (self.corners[1] - self.corners[0]).length().min((self.corners[3] - self.corners[0]).length());
         let reach = if inside { (short / 4.0).min(10.0) } else { 10.0 };
@@ -186,7 +201,10 @@ impl Handles {
         if self.turn.distance(p) < 10.0 {
             return Some(Grab::Rotate);
         }
-        self.corners.iter().any(|c| c.distance(p) < reach).then_some(Grab::Scale)
+        if self.corners.iter().any(|c| c.distance(p) < reach) {
+            return Some(Grab::Scale);
+        }
+        (0..4).filter(|_| stretch).find(|side| self.middle(*side).distance(p) < reach).map(Grab::Stretch)
     }
 }
 
@@ -194,6 +212,8 @@ impl Handles {
 pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2, from: Vec2, to: Vec2, turn: f32) -> Vec<(Param, f32)> {
     let g = |p| c.get(p, t);
     let anchor = anchor(c, t, natural, canvas);
+    // stretching and cropping go along the axes of the clip, not of the canvas
+    let along = |side: usize| Vec2::angled(g(Param::Rotation).to_radians() + if side % 2 == 0 { 0.0 } else { std::f32::consts::FRAC_PI_2 });
     let mut out = match grab {
         Grab::Move | Grab::Key(_) => {
             vec![(Param::X, g(Param::X) + (to.x - from.x) / canvas.x), (Param::Y, g(Param::Y) + (to.y - from.y) / canvas.y)]
@@ -206,9 +226,16 @@ pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2,
             let d = from - anchor;
             vec![(Param::Scale, g(Param::Scale) * (to - anchor).dot(d) / d.length_sq().max(1.0))]
         }
+        Grab::Stretch(side) => {
+            let (way, p) = (along(side), if side % 2 == 0 { Param::Width } else { Param::Height });
+            let far = (from - anchor).dot(way);
+            // a side the anchor lies on goes nowhere
+            let k = if far.abs() < 1.0 { 1.0 } else { (to - anchor).dot(way) / far };
+            vec![(p, g(p) * k)]
+        }
         Grab::Crop(side) => {
-            let along = Vec2::angled(g(Param::Rotation).to_radians() + if side % 2 == 0 { 0.0 } else { std::f32::consts::FRAC_PI_2 });
-            let size = g(Param::Scale) * if side % 2 == 0 { natural.x } else { natural.y };
+            let along = along(side);
+            let size = c.scales(t)[side % 2] * if side % 2 == 0 { natural.x } else { natural.y };
             let d = (to - from).dot(along) / size.max(1.0) * if side < 2 { 1.0 } else { -1.0 };
             let room = 0.99 - g(SIDES[(side + 2) % 4]);
             vec![(SIDES[side], (g(SIDES[side]) + d).min(room))]
@@ -277,6 +304,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     let seen = seen(&mut ed.renderer, &p, v);
     let mine = ed.selected();
     let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick && !s.adjust || mine.contains(&s.id)) && s.has(v.find(at), v));
+    let ctrl = ui.input(|i| i.modifiers.command);
     let grab = |ed: &Editor, at: Pos2, alt: bool| {
         let s = sole(ed, &seen).filter(|_| ed.rate == 0.0)?;
         if v.pick
@@ -290,12 +318,17 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         }
         let own =
             Some(Handles::new(s, v, r.rect)).filter(|_| (!s.line || alt || !v.pick) && p.clip(s.id).is_some_and(|c| c.light().is_none()));
-        let h = own.and_then(|h| h.at(at, alt, s.has(v.find(at), v))).or_else(|| {
-            let c = p.clip(s.id).filter(|_| !alt)?;
-            let canvas = vec2(p.w as f32, p.h as f32);
-            let near = |t: &i64| v.show(goes(&p, c, *t as f64, s.natural, canvas, &s.leads)).distance(at) < 7.0;
-            stops(c).into_iter().find(near).map(Grab::Key)
-        });
+        let h = own
+            .and_then(|h| {
+                let stretch = ctrl || p.clip(s.id).is_some_and(|c| apart(ui, c));
+                h.at(at, alt, stretch, s.has(v.find(at), v))
+            })
+            .or_else(|| {
+                let c = p.clip(s.id).filter(|_| !alt)?;
+                let canvas = vec2(p.w as f32, p.h as f32);
+                let near = |t: &i64| v.show(goes(&p, c, *t as f64, s.natural, canvas, &s.leads)).distance(at) < 7.0;
+                stops(c).into_iter().find(near).map(Grab::Key)
+            });
         Some((h?, s.id))
     };
     let (keys, press) = ui.input(|i| (i.modifiers, i.pointer.press_origin()));
@@ -389,7 +422,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             Grab::Rotate if drag.is_some() => CursorIcon::Grabbing,
             Grab::Rotate => CursorIcon::Grab,
             Grab::Scale => arrow(ui.input(|i| i.pointer.latest_pos()).map_or(Vec2::X, |p| v.find(p) - middle)),
-            Grab::Crop(side) => arrow((s.quad[side] + s.quad[(side + 3) % 4]) / 2.0 - middle),
+            Grab::Crop(side) | Grab::Stretch(side) => arrow((s.quad[side] + s.quad[(side + 3) % 4]) / 2.0 - middle),
         });
     }
     beside
@@ -407,7 +440,7 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     // the edges of a crop are where the clip is seen, everything else changes its own numbers
     let leads = ed.renderer.leads(&base, c);
     let live = leads.live(&base, c, (d.head - c.start) as f64);
-    let c = if matches!(d.grab, Grab::Crop(_)) { &*live } else { c };
+    let c = if matches!(d.grab, Grab::Crop(_) | Grab::Stretch(_)) { &*live } else { c };
     let canvas = vec2(base.w as f32, base.h as f32);
     let natural: Vec2 = ed.renderer.natural(&base, c).into();
     let at = if let Grab::Key(t) = d.grab { t } else { d.head - c.start };
@@ -500,6 +533,13 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
                 let max = Param::Scale.info().max;
                 vec![(Param::Scale, (c.get(Param::Scale, t) * (on_canvas - mid).dot(way) / way.length_sq().max(1.0)).clamp(0.01, max))]
             }
+            Grab::Stretch(side) => {
+                let p = if side % 2 == 0 { Param::Width } else { Param::Height };
+                let mid = goes(&base, c, t, natural, canvas, &leads);
+                let way = d.from - mid;
+                let k = (on_canvas - mid).dot(way) / way.length_sq().max(1.0);
+                vec![(p, (c.get(p, t) * k).clamp(p.info().min, p.info().max))]
+            }
             Grab::Crop(side) => {
                 let u = placed(&base, c, d.head, natural.into(), &leads);
                 let uv = |p: Vec2| u.find(p.x, p.y).map(|q| q[side % 2]);
@@ -511,8 +551,9 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
         };
     }
     if let (Grab::Crop(side), Some(shape)) = (d.grab, ed.crop_shape) {
+        let [wide, high] = c.ratio(t);
         let crop = SIDES.map(|p| new.iter().find(|n| n.0 == p).map_or(c.get(p, t), |n| n.1));
-        new = SIDES.into_iter().zip(shaped(crop, side, shape * natural.y / natural.x)).collect();
+        new = SIDES.into_iter().zip(shaped(crop, side, shape * natural.y * high / (natural.x * wide))).collect();
     }
     let was = c.clone();
     let now = ed.head();
@@ -540,7 +581,7 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
 /// The grabbed clip `was` gets `value`, `c` goes as far or grows by as much.
 fn as_far(c: &Clip, at: i64, was: &Clip, t: f64, param: Param, value: f32) -> f32 {
     let (old, first) = (c.get(param, at as f64), was.get(param, t));
-    let value = if param == Param::Scale { old * value / first.max(1e-4) } else { old + value - first };
+    let value = if param.grows() { old * value / first.max(1e-4) } else { old + value - first };
     value.clamp(param.info().min, param.info().max)
 }
 
@@ -684,10 +725,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         let c = p.clip(s.id).unwrap();
         rest(ed, c, &s.leads, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
         for side in 0..4 {
-            let (a, b) = h.edge(side);
-            let (m, d) = (a.lerp(b, 0.5), (b - a).normalized() * ((b - a).length() / 6.0).min(14.0));
-            painter.line_segment([m - d, m + d], Stroke::new(6.0, theme::BACK));
-            painter.line_segment([m - d, m + d], Stroke::new(4.0, theme::TEXT));
+            h.bar(side, painter);
         }
         return;
     }
@@ -697,6 +735,12 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     if v.pick {
         painter.line_segment([h.top, h.turn], line);
         painter.circle(h.turn, 5.0, theme::TEXT, edge);
+    }
+    // not at every Ctrl+Z
+    let ctrl = ui.input(|i| i.modifiers.command) && ui.rect_contains_pointer(area);
+    let stretch = ctrl || p.clip(s.id).is_some_and(|c| apart(ui, c));
+    if drag.as_ref().map_or(stretch, |d| matches!(d.grab, Grab::Stretch(_))) {
+        (0..4).for_each(|side| h.bar(side, painter));
     }
     for c in h.corners {
         painter.rect(Rect::from_center_size(c, Vec2::splat(if v.pick { 9.0 } else { 7.0 })), 1.0, theme::TEXT, edge, StrokeKind::Middle);

@@ -427,8 +427,8 @@ impl Project {
     pub(super) fn keep_in_view(&self, c: &Clip, now: &mut Clip, t: f64) {
         let Some(aim) = now.aim.take() else { return };
         let Some(trace) = self.media_of(c).and_then(|m| m.traces.iter().find(|t| t.id == aim.to)) else { return };
-        let scale = now.get(Param::Scale, t).max(1e-3);
-        let size = self.picture_size(c).map(|v| v * scale);
+        let (own, scale) = (self.picture_size(c), now.scales(t));
+        let size = [0, 1].map(|i| own[i] * scale[i].max(1e-3));
         let canvas = [self.w as f32 / self.h as f32, 1.0];
         let view = [canvas[0] / size[0], canvas[1] / size[1]];
         let x = self.picture_then(c, t, trace.trail.fps);

@@ -55,7 +55,7 @@ Show the thing and let people grab it, numbers come second. No long list of slid
 
 - On top: small picture, name, kind and length, then copy, paste and reset of everything.
 - **Groups** (`row::group`): a heading, space above it, "Reset" at its right once something in it was changed. A double click on a heading or on the name of a value resets it too.
-- **Video:** the canvas in small. The clip on it is moved and scaled with the same code as in the player (`preview::handles`, a `View` with `pick: false`). Tiles draw what they do. Crop is made in the player (`ed.cropping`), the panel only has the switch and the shapes.
+- **Video:** the canvas in small. The clip on it is moved and scaled with the same code as in the player (`preview::handles`, a `View` with `pick: false`). Tiles draw what they do. Crop is made in the player (`ed.cropping`), the panel only has the switch and the shapes. The lock beside the size is closed: open, there are width and height, and the sides in the player can be pulled. With Ctrl they can be pulled at any time.
 - **Sound, fades:** `strip.rs` draws the clip, its corners are the fades, its line is the volume.
 - **Speed:** chips, slider, and a length that can be typed: the speed follows.
 - **A right click on a value** says what else can move it: music, beat, another value, a formula. Its settings open right below the value (`inspector/drive.rs`).
