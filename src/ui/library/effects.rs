@@ -113,6 +113,7 @@ fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {
             c.add_effect(kind);
         }
     }
+    ed.go_see(&ids);
     ed.sel = ids;
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
 }

@@ -399,7 +399,7 @@ impl Editor {
 
     pub fn undo(&mut self) {
         if let Some(Step { p, words }) = self.undo.pop_back() {
-            self.go_where_it_was(&p);
+            self.go_where_it_was(&p, "That change was");
             self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
@@ -407,7 +407,7 @@ impl Editor {
     }
     pub fn redo(&mut self) {
         if let Some(Step { p, words }) = self.redo.pop() {
-            self.go_where_it_was(&p);
+            self.go_where_it_was(&p, "That change was");
             self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
@@ -453,6 +453,11 @@ impl Editor {
         if let Some((from, ids)) = &mut self.clipboard {
             Arc::make_mut(from).cut_loose(ids);
         }
+        // what belongs to projects before this one goes, or it would pile up all day. Those of the last one stay for going back.
+        let files: BTreeSet<&Path> = p.media.iter().chain(&self.p.media).map(|m| m.path.as_path()).collect();
+        self.strips.retain(|path, s| s.is_none() || files.contains(path.as_path()));
+        self.bank.keep_only(&files);
+        self.renderer.pool.forget();
         self.p = Arc::new(p);
         self.base = self.p.clone();
         self.saved = self.p.clone();
@@ -538,6 +543,31 @@ impl Editor {
         self.at = from;
         self.play(1.0);
         self.listen = Some((back, end.min(self.p.duration())));
+    }
+
+    /// Play the transition into a clip once. The playhead stays just before the cut, so play shows it again.
+    pub fn show_turn(&mut self, id: Id) {
+        let Some((t, i)) = self.p.find(id).filter(|_| self.rate == 0.0 || self.listen.is_some()) else { return };
+        let (track, rest) = (&self.p.tracks[t], (self.p.fps.f64() * 0.3) as i64);
+        let (cut, (before, after)) = (track.clips[i].start, track.around(i));
+        let (from, to) = ((cut - before - rest).max(0), (cut + after + rest).min(self.p.duration()));
+        self.play(0.0);
+        self.at = from;
+        self.play(1.0);
+        self.listen = Some((from, to));
+    }
+
+    /// Something was put on these clips from afar: when the playhead is on none of them it goes there, or nobody would see it.
+    pub fn go_see(&mut self, ids: &BTreeSet<Id>) {
+        let head = self.head();
+        let far = |c: &&Clip| (c.start - head).max(head - c.end() + 1).max(0);
+        let Some(c) = ids.iter().filter_map(|id| self.p.clip(*id)).min_by_key(far) else { return };
+        if self.rate == 0.0 && far(&c) > 0 {
+            // not on its first picture, that is often black or in a transition
+            let inside = (c.len / 3).min(self.p.fps.f64() as i64);
+            let to = if head < c.start { c.start + inside } else { c.end() - 1 - inside };
+            self.seek(to);
+        }
     }
 
     pub fn play(&mut self, rate: f64) {
@@ -880,7 +910,7 @@ impl Editor {
                 }
                 let n = p.relink(&folder);
                 if n > 0 {
-                    self.say(format!("found {n} more in the same folder"));
+                    self.say(format!("Found {n} more in the same folder"));
                 }
             }
             Msg::Replaced(_, Err(e)) | Msg::Found(_, Err(e)) => self.complain(e),

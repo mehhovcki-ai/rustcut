@@ -1,7 +1,11 @@
 //! Every colour, text size and radius of the interface. `docs/UI.md` says what each is for.
 use crate::model::{Param, Slot};
+use crate::render::Text;
 use crate::ui::widgets::icons;
-use eframe::egui::{self, Color32, CornerRadius, FontData, FontFamily, FontId, Stroke, TextStyle, vec2};
+use eframe::egui::{
+    self, Color32, CornerRadius, FallbackRequest, FontData, FontFamily, FontId, FontInsert, FontPriority, FontProvider, InsertFontFamily,
+    Stroke, TextStyle, vec2,
+};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 // Greys without any tint: a tint around a picture changes how its colours are seen.
@@ -163,7 +167,7 @@ pub fn edge(width: f32) -> Stroke {
     Stroke::new(width + 2.0, BACK.gamma_multiply(0.55))
 }
 
-fn fonts() -> egui::FontDefinitions {
+pub fn fonts() -> egui::FontDefinitions {
     let mut f = egui::FontDefinitions::default();
     // the fonts of egui stay behind ours, for other scripts
     let rest = f.families[&FontFamily::Proportional].clone();
@@ -181,8 +185,22 @@ fn fonts() -> egui::FontDefinitions {
     f
 }
 
+/// Finds a font of this computer for letters that ours do not have, once such a letter is on the screen. Emoji are ours.
+#[derive(Default)]
+struct Others(std::sync::Mutex<Option<Text>>);
+
+impl FontProvider for Others {
+    fn font_for(&self, r: &FallbackRequest<'_>) -> Option<FontInsert> {
+        let mut text = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (name, data, index) = text.get_or_insert_default().font_for(r.cluster)?;
+        let family = InsertFontFamily { family: r.family.clone(), priority: FontPriority::Lowest };
+        Some(FontInsert::new(&name, FontData::from_blob(data, index), vec![family]))
+    }
+}
+
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
+    ctx.set_font_providers(vec![std::sync::Arc::new(Others::default())]);
     ctx.set_theme(egui::Theme::Dark);
     ctx.options_mut(|o| o.zoom_with_keyboard = false); // those keys zoom the timeline
     ctx.global_style_mut(|s| {
@@ -260,6 +278,26 @@ mod tests {
         set_accent(ACCENTS[0].0);
         for text in [BAD, KEY, GOOD] {
             assert!(contrast(text, PANEL) >= 4.5 && contrast(text, BACK) >= 4.5, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn every_letter_finds_a_font() {
+        use eframe::egui::text::{Fonts, LayoutJob};
+        let others = std::sync::Arc::new(Others::default());
+        let mut f = Fonts::new(Default::default(), fonts()).with_font_providers(vec![others.clone()]);
+        // most people never need another one, and then none is looked for
+        assert!(f.has_glyphs(&BODY, "Größe, Ñandú, Žluťoučký, Отпуск на море, Ελλάδα … 12:30 ©"));
+        assert!(others.0.lock().unwrap().is_none());
+        // ours is there on every computer
+        let g = f.with_pixels_per_point(1.0).layout_job(LayoutJob::simple("🎉👨\u{200d}👩\u{200d}👧".into(), BODY, TEXT, 1e4));
+        let seen: Vec<_> = g.rows[0].glyphs.iter().filter(|g| !g.uv_rect.is_nothing()).collect();
+        assert!(seen.len() == 2 && seen.iter().all(|g| g.is_color), "{seen:?}");
+        // the rest is as good as the fonts of the computer
+        for (word, c) in [("日本語", '本'), ("한국어", '국'), ("العربية", 'ع'), ("עברית", 'ב'), ("ภาษาไทย", 'ภ'), ("हिन्दी", 'ह')]
+        {
+            let known = Text::default().font_for(word).is_some();
+            assert_eq!(f.has_glyph(&strong(TITLE), c), known, "{word}");
         }
     }
 

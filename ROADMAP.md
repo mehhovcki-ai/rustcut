@@ -37,10 +37,10 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
-| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
-| 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
+| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 10 | 43 |
+| 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 118 of 305 done, 55 started.
+**Until production:** 118 of 305 done, 57 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -404,7 +404,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Language of the system by default, changed in the settings without a restart
 - [ ] English and Russian first, then German, Spanish, Portuguese, French, Polish, Ukrainian, Turkish, Chinese, Japanese and Korean
 - [ ] Plural forms, numbers, dates and units as each language has them
-- [ ] Room for longer words, fonts for every script, and a mirrored layout for right-to-left languages
+- [ ] Room for longer words, fonts for every script, and a mirrored layout for right-to-left languages *So far: letters of every script are drawn with fonts of the system, names from right to left are in order. Not yet: text fields, where egui puts words from left to right and the caret a few letters beside its place.*
 - [ ] Search finds commands and settings in the own language and in English
 - [ ] Translations anyone can correct on a website, checked before they come into a release
 - [ ] Guide, templates and release notes in those languages too

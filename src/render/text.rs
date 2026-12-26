@@ -1,10 +1,11 @@
 use crate::media::Frame;
 use crate::model::{EMOJI, TextStyle};
-use cosmic_text::fontdb::{FaceInfo, ID};
+use cosmic_text::fontdb::{Database, FaceInfo, ID, Source};
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping, Style, SwashCache, Weight,
 };
 use std::collections::BTreeSet;
+use std::sync::{Arc, LazyLock};
 
 /// a text ready to be moved letter by letter
 pub struct Letters {
@@ -47,14 +48,20 @@ impl Fallback for Own {
     }
 }
 
+/// What this computer writes with, and its fonts. They are looked for once, every `Text` starts with a copy of the list.
+static FONTS: LazyLock<(String, Database)> = LazyLock::new(|| {
+    let (locale, mut db) = FontSystem::new().into_locale_and_db();
+    db.load_font_source(Source::Binary(Arc::new(epaint_default_fonts::UBUNTU_LIGHT))); // a system without fonts would panic
+    db.load_font_source(Source::Binary(Arc::new(include_bytes!("../../assets/Twemoji.ttf"))));
+    // a font only stands in for another one of its weight, and there are no bold emoji
+    let regular = db.faces().find(|f| f.families.iter().any(|f| f.0 == EMOJI)).cloned();
+    regular.into_iter().for_each(|f| _ = db.push_face_info(FaceInfo { weight: Weight::BOLD, ..f }));
+    (locale, db)
+});
+
 impl Default for Text {
     fn default() -> Self {
-        let (locale, mut db) = FontSystem::new().into_locale_and_db();
-        db.load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec()); // a system without fonts would panic
-        db.load_font_data(include_bytes!("../../assets/Twemoji.ttf").to_vec());
-        // a font only stands in for another one of its weight, and there are no bold emoji
-        let regular = db.faces().find(|f| f.families.iter().any(|f| f.0 == EMOJI)).cloned();
-        regular.into_iter().for_each(|f| _ = db.push_face_info(FaceInfo { weight: Weight::BOLD, ..f }));
+        let (locale, db) = FONTS.clone();
         let has = |name: &str| db.faces().any(|f| f.families.iter().any(|f| f.0 == name));
         let usual = PlatformFallback.common_fallback().iter().find(|n| !n.contains("Emoji") && !n.contains("Symbol") && has(n));
         let figures = usual.unwrap_or(&"Ubuntu").to_string();
@@ -65,6 +72,9 @@ impl Default for Text {
     }
 }
 
+/// a font file as the window takes it, and which font in it
+pub type FontFile = (String, Arc<dyn AsRef<[u8]> + Send + Sync>, u32);
+
 impl Text {
     pub fn fonts(&self) -> Vec<String> {
         let mut names: Vec<String> = self.fonts.db().faces().filter_map(|f| Some(f.families.first()?.0.clone())).collect();
@@ -73,6 +83,21 @@ impl Text {
         names.sort();
         names.dedup();
         names
+    }
+
+    /// The font a sign is drawn with that the usual ones do not have, the same one as in the picture. None: nobody has it.
+    /// The file is mapped, so a large one takes no memory but for the letters that are used.
+    pub fn font_for(&mut self, sign: &str) -> Option<FontFile> {
+        let mut b = Buffer::new(&mut self.fonts, Metrics::new(16.0, 20.0));
+        b.set_text(sign, &Attrs::new(), Shaping::Advanced, None);
+        b.shape_until_scroll(&mut self.fonts, false);
+        let id = b.layout_runs().flat_map(|r| r.glyphs).find(|g| g.glyph_id != 0)?.font_id;
+        let face = self.fonts.db().face(id)?;
+        let data = match &face.source {
+            Source::Binary(d) | Source::SharedFile(_, d) => d.clone(),
+            Source::File(path) => Arc::new(std::fs::read(path).ok()?),
+        };
+        Some((face.post_script_name.clone(), data, face.index))
     }
 
     /// draw the text as it looks on a canvas of `w` by `h`, cut to its own size

@@ -14,6 +14,8 @@ eframe = { version = "0.38", default-features = false, features = ["wgpu", "defa
 egui = { version = "0.38", features = ["serde"] }
 egui-phosphor = { version = "0.15", default-features = false, features = ["subset"] }
 egui_tiles = "0.19"
+# the text of the window with colours in it: our emoji
+epaint = { version = "0.38", default-features = false, features = ["color_fonts"] }
 epaint_default_fonts = "0.38"
 memmap2 = "0.9"
 minisign-verify = "0.3"
@@ -22,6 +24,8 @@ rfd = "0.18"
 serde = { version = "1", features = ["derive", "rc"] }
 # numbers come back from a project file exactly as they were
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# the order of words from right to left, cosmic-text brings it along
+unicode-bidi = "0.3"
 # the type cosmic-text asks for a list of fallback fonts with
 unicode-script = "0.5"
 # the path renderer cosmic-text draws letters with

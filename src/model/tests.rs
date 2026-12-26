@@ -24,6 +24,33 @@ fn set(ids: &[Id]) -> BTreeSet<Id> {
 }
 
 #[test]
+fn music_ends_with_the_picture() {
+    let (mut p, ids) = setup();
+    p.media.push(Media { id: 101, dur: 60.0, audio: true, ..Default::default() });
+    p.next_id = 200;
+    // three videos of 90 frames, a song from 60 on, and another sound long after the end
+    for start in [60, 2000] {
+        let (kind, mut c) = p.clip_from(101, start).unwrap();
+        c.start = start;
+        p.place(kind, c);
+    }
+    assert_eq!(p.ends(), (270, 3800));
+    let before = p.clone();
+    p.end_sound(270);
+    assert_eq!((p.ends(), p.duration()), ((270, 270), 270));
+    let song: Vec<_> = p.tracks.iter().filter(|t| t.kind == TrackKind::Audio).flat_map(|t| &t.clips).collect();
+    assert_eq!((song.len(), song[0].start, song[0].len, song[0].fade_out), (1, 60, 210, 30));
+    // a video that is switched off or hidden shows nothing, and what is locked stays
+    p = before;
+    p.clip_mut(ids[2]).unwrap().off = true;
+    assert_eq!(p.ends().0, 180);
+    p.tracks.iter_mut().filter(|t| t.kind == TrackKind::Audio).for_each(|t| t.lock = true);
+    let same = p.clone();
+    p.end_sound(180);
+    assert_eq!(p, same);
+}
+
+#[test]
 fn trims_and_cuts() {
     let (mut p, id) = setup();
     p.trim_start(id[1], 100, false);

@@ -25,7 +25,7 @@ pub static ALL: &[EffectKind] = &[
         search: "tape retro 80s 90s camcorder analog video old",
         values: &[
             Value::share("wear", "Wear", 0.6),
-            Value::share("bleed", "Colour bleed", 0.5),
+            Value::share("bleed", "Bleeding", 0.5),
             Value::share("noise", "Noise", 0.4),
             Value::share("tracking", "Tracking", 0.4),
         ],

@@ -218,7 +218,7 @@ impl App {
             let r = area.anchor(Align2::CENTER_BOTTOM, vec2(0.0, -up)).show(&ctx, |ui| {
                 egui::Frame::popup(ui.style())
                     .inner_margin(egui::Margin::symmetric(12, 7))
-                    .show(ui, |ui| ui.label(RichText::new(text).color(if *bad { theme::BAD } else { theme::TEXT })));
+                    .show(ui, |ui| ui.label(RichText::new(widgets::seen(text)).color(if *bad { theme::BAD } else { theme::TEXT })));
             });
             up += r.response.rect.height() + 4.0;
         }
@@ -263,7 +263,11 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 }
                 ui.menu_button("Recent projects", |ui| {
                     for p in ed.settings.recent.clone() {
-                        if ui.button(p.file_stem().unwrap_or_default().to_string_lossy()).on_hover_text(p.display().to_string()).clicked() {
+                        if ui
+                            .button(widgets::seen(&p.file_stem().unwrap_or_default().to_string_lossy()))
+                            .on_hover_text(p.display().to_string())
+                            .clicked()
+                        {
                             ed.open(&p);
                             ui.close();
                         }

@@ -27,9 +27,9 @@ pub static ALL: &[EffectKind] = &[
     },
     EffectKind {
         key: "backdrop",
-        name: "Blurred background",
+        name: "Blur behind",
         group: GROUP,
-        search: "fill bars vertical portrait 9:16 canvas behind",
+        search: "blurred background fill bars vertical portrait 9:16 canvas behind",
         values: &[
             Value::length("radius", "Blur", 0.4, 0.08),
             Value::share("dark", "Darker", 0.25),

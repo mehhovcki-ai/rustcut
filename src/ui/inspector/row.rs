@@ -109,6 +109,13 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
     r.changed().then_some(x)
 }
 
+/// Room for the name of a value. No name is longer, a test looks at that.
+pub const LABEL: f32 = 76.0;
+/// the same in a panel of this width, very narrow ones have to cut some names off
+pub fn label(width: f32) -> f32 {
+    if width < 270.0 { 62.0 } else { LABEL }
+}
+
 impl Row {
     pub fn new(ui: &mut Ui, name: &str) -> Row {
         let rect = line(ui, theme::ROW);
@@ -116,9 +123,9 @@ impl Row {
         ui.spacing_mut().interact_size.x = 20.0;
         ui.spacing_mut().button_padding.x = 5.0;
         // widths of name, number and keyframe buttons, the slider gets the rest
-        let (label, value, keys) = if rect.width() < 300.0 { (62.0, 54.0, KEY) } else { (72.0, 60.0, KEYS) };
+        let (value, keys) = if rect.width() < 300.0 { (54.0, KEY) } else { (60.0, KEYS) };
         let mut rest = rect;
-        let label = take(&mut rest, label);
+        let label = take(&mut rest, label(rect.width()));
         let slider = (rest.width() - value - keys - 2.0 * GAP).min(SLIDER);
         let control = take(&mut rest, slider);
         let value = take(&mut rest, value);
@@ -507,7 +514,7 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     let Some(old) = ease.filter(|_| on && easing) else { return };
     let mut now = old;
     ui.horizontal(|ui| {
-        ui.add_space(line.width().min(72.0) + GAP);
+        ui.add_space(line.width().min(LABEL) + GAP);
         inspector_animation::ease_button(ui, &mut now);
     });
     // not only when it says it is done, so dragging its numbers shows at once

@@ -1,7 +1,7 @@
 use super::drag::{Drag, Grip};
 use super::{Lanes, View, tag, timecode};
 use crate::model::*;
-use crate::ui::widgets::ring;
+use crate::ui::widgets::{ring, seen};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::{self, Align2, Color32, CursorIcon, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
 
@@ -50,11 +50,11 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
 
 /// what a marker says while the mouse is on it
 pub(super) fn about(ui: &mut egui::Ui, m: &Marker, at: i64, fps: Fps) {
-    ui.label(if m.name.is_empty() { "Marker" } else { &m.name });
+    ui.label(if m.name.is_empty() { "Marker".into() } else { seen(&m.name) });
     let until = if m.len > 0 { format!(" to {}", timecode(fps, at + m.len)) } else { String::new() };
     ui.weak(timecode(fps, at) + &until);
     if !m.note.is_empty() {
-        ui.label(&m.note);
+        ui.label(seen(&m.note));
     }
 }
 

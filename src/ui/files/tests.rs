@@ -10,7 +10,7 @@ fn work(path: Option<&Path>, w: u32) -> Work {
     Work { path: path.map(Into::into), project: Arc::new(Project { w, ..Default::default() }) }
 }
 /// a process that another test is just starting holds copies of our locks for a moment
-fn soon<T>(f: impl Fn() -> Option<T>) -> T {
+fn soon<T>(mut f: impl FnMut() -> Option<T>) -> T {
     (0..100).find_map(|_| f().or_else(|| (std::thread::sleep(Duration::from_millis(20)), None).1)).unwrap()
 }
 fn files(d: &Path) -> usize {
@@ -121,5 +121,43 @@ fn whatever_one_does_leaves_the_start_page() {
         }
         assert!(!ed.starting(), "{a:?}");
     }
+    crate::media::tests::clear(&d);
+}
+
+/// What is kept of files belongs to the open project and the one before it, however many were open.
+#[test]
+fn many_projects_do_not_pile_up() {
+    use crate::audio::Heard;
+    use crate::media::{probe, tests::make};
+    use crate::render::{Gpu, Renderer};
+    use crate::ui::Editor;
+    let d = dir("pileup");
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.settings.proxies = crate::ui::settings::UseProxies::Never;
+    ed.renderer.pool.keep = 1 << 30;
+    let mut before = vec![];
+    for i in 0..5 {
+        let f = d.join(format!("{i}.mp4"));
+        let sound = format!("sine={}:d=1", 200 + i * 100);
+        make(&["-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=1", "-f", "lavfi", "-i", &sound, "-pix_fmt", "yuv420p"], &f);
+        let mut p = Project::default();
+        let id = p.id();
+        p.media.push(crate::model::Media { id, ..probe(&f).unwrap() });
+        let (kind, clip) = p.clip_from(id, 0).unwrap();
+        p.place(kind, clip);
+        ed.replace_project(p, None);
+        assert_eq!(ed.renderer.pool.bytes, 0, "pictures of the project before");
+        soon(|| {
+            ed.tick();
+            Some(()).filter(|_| ed.strips.get(&f).is_some_and(|s| s.is_some()))
+        });
+        assert!(ed.renderer.draw(&ed.p.clone(), 5, (320, 180), true) && ed.renderer.pool.bytes > 0);
+        let m = ed.p.media[0].clone();
+        soon(|| ed.bank.get(&ed.p, &m, Heard::plain()));
+        before.push(m);
+        assert!(ed.strips.len() <= 2, "{} files", ed.strips.len());
+    }
+    let heard: Vec<bool> = before.iter().map(|m| ed.bank.peek(m, Heard::plain()).is_some()).collect();
+    assert_eq!(heard, [false, false, false, true, true]);
     crate::media::tests::clear(&d);
 }

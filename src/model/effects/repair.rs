@@ -12,7 +12,7 @@ pub static ALL: &[EffectKind] = &[
         values: &[
             Value::share("amount", "Strength", 0.5).upto(3.0),
             Value::length("radius", "Radius", 0.01, 0.0014),
-            Value::share("calm", "Leave noise alone", 0.3),
+            Value::share("calm", "Skip noise", 0.3),
         ],
         passes: &[full("sharpen")],
         room: Room::No,
@@ -39,8 +39,8 @@ pub static ALL: &[EffectKind] = &[
         search: "barrel distortion wide angle gopro straight fringe vignetting",
         values: &[
             Value::both_ways("bend", "Straighten", 0.25),
-            Value::both_ways("fringe", "Colour fringes", 0.0),
-            Value::share("corners", "Brighter corners", 0.0),
+            Value::both_ways("fringe", "Fringes", 0.0),
+            Value::share("corners", "Corners", 0.0),
             Value::switch("fill", "Fill frame", true),
         ],
         passes: &[full("straight")],

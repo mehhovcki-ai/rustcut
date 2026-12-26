@@ -102,14 +102,15 @@ impl Editor {
     }
 
     /// A step belongs to another timeline: go there, so one sees what it does. `back` is the project it leads to.
-    pub(super) fn go_where_it_was(&mut self, back: &Project) {
+    /// `what` was there, and is told.
+    pub(super) fn go_where_it_was(&mut self, back: &Project, what: &str) {
         let to = back.open;
         if to == self.p.open || !self.p.media(to).is_some_and(|m| m.is_line()) {
             return;
         }
         self.see(to, None);
         let name = self.p.media(to).map_or("", |m| &m.name).to_string();
-        self.say(format!("This was in {name}"));
+        self.say(format!("{what} in {name}, which is open now"));
     }
 
     /// The project seen from another timeline, with the place where somebody left that.

@@ -18,7 +18,7 @@ mod project;
 pub mod ramp;
 pub mod row;
 mod shape;
-mod sound;
+pub mod sound;
 pub mod space;
 mod speed;
 mod strip;

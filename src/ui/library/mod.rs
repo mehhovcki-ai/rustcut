@@ -1,6 +1,6 @@
-use crate::ui::Editor;
-use crate::ui::widgets::{self, icons, ring};
-use eframe::egui::{self, Ui};
+use crate::ui::widgets::{self, choice, icons, ring};
+use crate::ui::{Editor, theme};
+use eframe::egui::{self, Sense, Ui, vec2};
 
 pub mod effects;
 mod elements;
@@ -10,6 +10,7 @@ mod looks;
 pub mod materials;
 pub mod media;
 pub mod shapes;
+mod sound;
 pub mod space;
 mod text;
 pub mod transitions;
@@ -20,14 +21,29 @@ pub use text::{pictures, styles, text_texture};
 type Show = fn(&mut Editor, &mut Ui);
 
 /// everything that can be added to the timeline, one line per tab
-const TABS: [(&str, &str, Show); 6] = [
+const TABS: [(&str, &str, Show); 7] = [
     ("Media", icons::FILM_STRIP, media::show),
     ("Text", icons::TEXT_T, text::show),
     ("Elements", icons::SHAPES, elements::show),
     ("Effects", icons::SPARKLE, effects::show),
     ("Looks", icons::PALETTE, looks::show),
     ("Transitions", icons::FLIP_HORIZONTAL, transitions::show),
+    ("Sound", icons::MUSIC_NOTES, sound::show),
 ];
+
+/// The parts of a tab in one row: name, sign where there is no room for it, and what is there. Says which one is open, and
+/// whether that was just chosen.
+fn choose(ui: &mut Ui, id: &str, parts: &[(&str, &str, &str)]) -> (usize, bool) {
+    let id = egui::Id::unique(id);
+    let open: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
+    let row = ui.allocate_exact_size(vec2(ui.available_width() - 4.0, theme::ROW), Sense::hover()).0;
+    let words = row.width() >= 60.0 * parts.len() as f32;
+    let items: Vec<_> = parts.iter().enumerate().map(|(i, p)| (if words { p.0 } else { p.1 }, p.2, i == open)).collect();
+    let new = choice(ui, row, &items);
+    ui.data_mut(|d| d.insert_temp(id, new.unwrap_or(open)));
+    ui.add_space(4.0);
+    (new.unwrap_or(open), new.is_some())
+}
 
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let all = ui.max_rect();
@@ -41,5 +57,31 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     ui.push_id(open, |ui| TABS[open].2(ed, ui));
     if !ed.over_tracks && ui.input(|i| !i.raw.hovered_files.is_empty()) {
         ring(ui.painter(), all, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::*;
+    use eframe::egui::text::Fonts;
+
+    /// A name that ends in dots says nothing. A card is never narrower than this.
+    #[test]
+    fn names_fit_under_their_cards() {
+        let mut fonts = Fonts::new(Default::default(), theme::fonts());
+        let mut wide = |name: &str| fonts.with_pixels_per_point(1.0).layout_no_wrap(name.into(), theme::BODY, theme::TEXT).size().x;
+        let layouts = crate::ui::layouts::LAYOUTS.iter().map(|l| l.name);
+        let looks = EffectKind::all().map(|k| k.name).chain(TransKind::all().map(|k| k.look.name));
+        let visuals = visuals::found("", visuals::GROUP).into_iter().map(|v| v.0);
+        let materials = MATERIAL_PRESETS.iter().map(|m| m.name);
+        let all = layouts.chain(looks).chain(visuals).chain(materials).map(|n| (n, 104.0));
+        let long: Vec<_> = all.chain(SHAPE_PRESETS.iter().map(|s| (s.name, 88.0))).filter(|(n, w)| wide(n) > *w).collect();
+        assert!(long.is_empty(), "{long:?}");
+        // and next to their sliders
+        let kinds = EffectKind::all().chain(TransKind::all().map(|k| &k.look)).chain(&SHAPES);
+        let long: Vec<_> =
+            kinds.flat_map(|k| k.values).filter(|v| wide(v.name) > crate::ui::inspector::row::LABEL).map(|v| v.name).collect();
+        assert!(long.is_empty(), "{long:?}");
     }
 }

@@ -43,6 +43,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     if let Some(key) = pick.filter(|k| *k != first.look.kind || mixed) {
         sel.change(ed, |c| c.turn_into(key, 1));
+        if let ([id], false) = (&sel.ids.iter().copied().collect::<Vec<_>>()[..], sound) {
+            ed.show_turn(*id);
+        }
     }
 
     let longest = fps.secs(sel.clips().map(|c| c.len).max().unwrap_or(1));
@@ -54,7 +57,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     if sel.clips().any(touches) {
         let (now, mixed) = sel.same(|c| c.trans.as_ref().map(|t| t.sits));
-        let row = Row::new(ui, "On the cut");
+        let row = Row::new(ui, "Place");
         let all = Sits::ALL.map(|(s, name)| (name, "", now == Some(s) && !mixed));
         if let Some(i) = choice(&row.ui, row.wide(), &all) {
             change(ed, &sel, |t| t.sits = Sits::ALL[i].0);
@@ -102,11 +105,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     if let Some(c) = sel.clips().find(|c| around(c).0 + around(c).1 < c.trans.as_ref().map_or(0, |t| t.len)) {
         let (a, b) = around(c);
-        ui.weak(format!("The clips are too short for all of it, it takes {:.2} s.", fps.secs(a + b)));
+        ui.weak(format!("The clips are too short for that, so it takes {:.2} s.", fps.secs(a + b)));
     }
     if let Some((comes, goes)) = sel.clips().map(missing).find(|m| m.0 + m.1 > 0).filter(|_| !sound) {
-        let which = if goes >= comes { "The clip before ends with its file" } else { "This clip starts with its file" };
-        ui.weak(format!("{which}, so its picture stands still for {:.2} s. Trim it, or move the transition.", fps.secs(goes.max(comes))));
+        let which = if goes >= comes { "The file of the clip before ends here" } else { "The file of this clip begins here" };
+        ui.weak(format!(
+            "{which}, so its last picture stands still for {:.2} s. Trim the clip, or choose another place.",
+            fps.secs(goes.max(comes))
+        ));
     }
 }
 

@@ -20,7 +20,7 @@ const WIDE: f32 = 16.0 / 9.0;
 
 /// how much of a canvas height squared is covered
 fn area(c: &Clip, t: f64, unit: f32) -> f32 {
-    let (f, unit) = draw(&c.shape_at(t, WIDE).unwrap(), unit);
+    let (f, unit) = draw(&c.shape_at(t, WIDE).unwrap(), unit, &mut None);
     f.data.chunks(4).map(|p| p[3] as f32 / 255.0).sum::<f32>() / unit / unit
 }
 fn near(a: f32, b: f32, by: f32) {
@@ -77,7 +77,7 @@ fn a_line_draws_itself() {
     let c = |to| {
         let mut c = clip("Arrow", &[]);
         set(&mut c, "end", to);
-        let (f, _) = draw(&c.shape_at(0.0, WIDE).unwrap(), 1000.0);
+        let (f, _) = draw(&c.shape_at(0.0, WIDE).unwrap(), 1000.0, &mut None);
         let seen = |x: usize| (0..f.h as usize).filter(|y| f.data[(y * f.w as usize + x) * 4 + 3] > 127).count();
         let columns: Vec<usize> = (0..f.w as usize).map(seen).collect();
         let last = columns.iter().rposition(|n| *n > 0).unwrap_or(0) as f32 - f.w as f32 / 2.0;
@@ -93,7 +93,7 @@ fn a_line_draws_itself() {
     let mut c = clip("Line", &[("thick", 0.02), ("ends", 0.0), ("dash", 0.03), ("gap", 0.02)]);
     let mut shot = |from: f32, to: f32| {
         (set(&mut c, "start", from), set(&mut c, "end", to));
-        draw(&c.shape_at(0.0, WIDE).unwrap(), 1000.0).0.data
+        draw(&c.shape_at(0.0, WIDE).unwrap(), 1000.0, &mut None).0.data.clone()
     };
     let all = shot(0.0, 1.0);
     for (from, to) in [(0.0, 0.63), (0.37, 1.0)] {
@@ -172,6 +172,41 @@ fn drawings() {
     near(area(&c, 21.0, 1000.0), 0.04 * 0.5, 0.004);
 }
 
+/// While a drawing draws itself only the line that grows is painted, and every picture is the one that painting all makes.
+#[test]
+fn finished_lines_stay_painted() {
+    let mut c = Clip::new(1, Kind::Shape(Figure::drawing()), 0, 100);
+    for i in 0..400 {
+        let (x, y) = ((i % 25) as f32 * 0.05 - 0.6, (i / 25) as f32 * 0.05 - 0.4);
+        let line = [[x, y, 0.5], [x + 0.08, y + 0.03, 1.0], [x + 0.02, y + 0.07, 0.7]];
+        // lines that let something through, and every tenth takes away what is below it
+        let ink = Ink { points: line.to_vec(), colour: [255, 60, (i % 200) as u8, 140], width: 0.02, flat: false, erase: i % 10 == 9 };
+        c.shape_mut().unwrap().strokes.push(ink.into());
+    }
+    c.draws_itself(Some(100));
+    let mut kept = None;
+    let (mut quick, mut slow) = (0.0, 0.0);
+    // on frame by frame, a jump, back, and past the end
+    for t in (0..60).chain([80, 81, 30, 31, 99, 100, 100]) {
+        let now = c.shape_at(t as f64, WIDE).unwrap();
+        let start = std::time::Instant::now();
+        let some = draw(&now, 300.0, &mut kept).0;
+        let middle = std::time::Instant::now();
+        let all = draw(&now, 300.0, &mut None).0;
+        if (30..60).contains(&t) {
+            quick += (middle - start).as_secs_f64();
+            slow += middle.elapsed().as_secs_f64();
+        }
+        assert!(some.data == all.data, "frame {t}");
+    }
+    println!("{:.2} ms a frame instead of {:.2}", quick * 1000.0 / 30.0, slow * 1000.0 / 30.0);
+    // another line in a drawing that is finished: the sheet got larger, or only that line is painted
+    c.shape_mut().unwrap().strokes[3] =
+        Ink { points: vec![[0.0, 0.0, 1.0]], colour: [0, 0, 255, 255], width: 0.1, flat: false, erase: false }.into();
+    let now = c.shape_at(100.0, WIDE).unwrap();
+    assert!(draw(&now, 300.0, &mut kept).0.data == draw(&now, 300.0, &mut None).0.data);
+}
+
 #[test]
 fn moving_stickers_go_round() {
     let d = dir("stickers");
@@ -225,7 +260,7 @@ fn shape_sheet() {
         let now = c.shape_at(149.0, WIDE).unwrap();
         let took = [1080.0, 2160.0].map(|unit| {
             let start = std::time::Instant::now();
-            (0..5).for_each(|_| _ = draw(&now, unit));
+            (0..5).for_each(|_| _ = draw(&now, unit, &mut None));
             start.elapsed().as_secs_f64() * 200.0
         });
         println!("{:15} {:5.1} ms at 1080 lines, {:5.1} ms at 2160", s.name, took[0], took[1]);

@@ -50,6 +50,9 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
 | open a panel from a command | `ed.show_panel = Some(Panel::...)` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
+| a name of a clip, file or project on screen | `widgets::elide`, or `widgets::seen(name)` for a label: words from right to left come out in their order |
+| a letter in the window that our fonts do not have | nothing to do, `theme.rs` finds one (`Others`) |
+| show what a click in the library did | a transition: `ed.show_turn(clip)`, something on clips: `ed.go_see(&ids)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
 | where a clip in space is on the canvas | `placed` as for any clip, the camera is in it. The camera itself: `eye(p, frame, canvas, leads)`, a point: `eye.see(p)`, back from a pixel to a plane: `eye.meet` |
 | where it stands in the world | `stands_in_space(p, clip, frame, leads)`, with leads from `leads_with(p, clip, Some(clip.family()))` |
