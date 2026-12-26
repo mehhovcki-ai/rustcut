@@ -366,7 +366,7 @@ impl Editor {
                 (p, if exact && near { want } else { r.secs() / c.speed }, r.pieces.len() - 1, r.alike)
             });
             Msg::Do(Box::new(move |ed| {
-                let Some(f) = ed.music.fit.as_mut().filter(|f| f.turn == turn) else { return };
+                let Some(f) = ed.music.fit.as_mut().filter(|f| f.turn == turn && Arc::ptr_eq(&f.before, &before)) else { return };
                 f.busy = false;
                 // another project or timeline can be open by now, and nobody's work may be replaced
                 if ![Some(&f.before), f.after.as_ref()].into_iter().flatten().any(|p| Arc::ptr_eq(p, &ed.p) || **p == *ed.p) {
@@ -621,6 +621,8 @@ fn a_song_is_only_fitted_where_it_was_asked_for() {
     ed.edit().new_line();
     ed.settle();
     ed.music_act(Action::FitMusic);
+    ed.music.fit.as_mut().unwrap().want = 20.0;
+    ed.refit();
     answer(&mut ed);
     assert!(ed.music.fit.as_ref().unwrap().after.as_ref().unwrap() == &ed.p);
     // another project is opened, another timeline, or the clip is moved
