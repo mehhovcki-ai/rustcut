@@ -1,5 +1,5 @@
 use crate::model::*;
-use crate::render::{Renderer, Uniform, outline, place, placed};
+use crate::render::{Leads, Renderer, Uniform, carry, outline, place, placed};
 use crate::ui::inspector::effects::point;
 use crate::ui::{Editor, theme};
 use eframe::egui::epaint::Vertex;
@@ -39,6 +39,10 @@ struct Seen {
     /// a line has its ends to be pulled at, and no box around it
     line: bool,
     quad: [Vec2; 4],
+    /// the clips it follows
+    leads: Leads,
+    /// a controller, which only the handles show
+    hidden: bool,
 }
 
 impl Seen {
@@ -71,9 +75,18 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
         let Some(c) = t.at(head).map(|i| &t.clips[i]).filter(|c| !(c.off && v.pick)) else { continue };
         if p.media_of(c).is_none_or(|m| m.video) && (!v.pick || c.get(Param::Opacity, (head - c.start) as f64) > 0.01) {
             let natural = r.natural(p, c);
-            let quad = outline(p, c, head, natural).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
-            let line = c.shape().and_then(|s| s.outline()).is_some_and(|m| m.line);
-            out.push(Seen { id: c.id, natural: natural.into(), lock: t.lock, adjust: c.kind == Kind::Adjust, line, quad });
+            let leads = r.leads(p, c);
+            let quad = outline(p, c, head, natural, &leads).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
+            out.push(Seen {
+                id: c.id,
+                natural: natural.into(),
+                lock: t.lock,
+                adjust: c.kind == Kind::Adjust,
+                line: c.shape().and_then(|s| s.outline()).is_some_and(|m| m.line),
+                quad,
+                leads,
+                hidden: c.kind == Kind::Controller,
+            });
         }
     }
     out
@@ -198,6 +211,12 @@ fn anchor(c: &Clip, t: f64, natural: Vec2, canvas: Vec2) -> Vec2 {
     canvas * (vec2(0.5, 0.5) + vec2(g(Param::X), g(Param::Y))) + natural * vec2(g(Param::AnchorX), g(Param::AnchorY)) / 2.0
 }
 
+/// the same as one sees it, when it follows another clip
+fn goes(p: &Project, c: &Clip, t: f64, natural: Vec2, canvas: Vec2, leads: &Leads) -> Vec2 {
+    let at = anchor(c, t, natural, canvas);
+    carry(p, c, natural.into(), c.start as f64 + t, leads).map_or(at, |m| m.apply(at.into()).into())
+}
+
 /// times of the keyframes of the position
 pub(super) fn stops(c: &Clip) -> BTreeSet<i64> {
     [Param::X, Param::Y].iter().filter_map(|p| c.params.get(p)).flat_map(|a| &a.keys).map(|k| k.t).collect()
@@ -218,7 +237,7 @@ pub fn angle(m: Vec2, a: Vec2, b: Vec2) -> f32 {
 /// points of effects that are open in the details, on the screen
 fn points(ed: &Editor, p: &Project, s: &Seen, v: View) -> Vec<(Pos2, Slot)> {
     let Some(c) = p.clip(s.id) else { return vec![] };
-    let u = placed(p, c, v.head, s.natural.into());
+    let u = placed(p, c, v.head, s.natural.into(), &s.leads);
     let mine = ed.points.iter().filter(|x| x.0 == s.id);
     mine.filter_map(|(_, slot)| Some((v.show(point(c, &u, *slot, (v.head - c.start) as f64)?), *slot))).collect()
 }
@@ -248,7 +267,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         let h = own.and_then(|h| h.at(at, alt, s.has(v.find(at), v))).or_else(|| {
             let c = p.clip(s.id).filter(|_| !alt)?;
             let canvas = vec2(p.w as f32, p.h as f32);
-            let near = |t: &i64| v.show(anchor(c, *t as f64, s.natural, canvas)).distance(at) < 7.0;
+            let near = |t: &i64| v.show(goes(&p, c, *t as f64, s.natural, canvas, &s.leads)).distance(at) < 7.0;
             stops(c).into_iter().find(near).map(Grab::Key)
         });
         Some((h?, s.id))
@@ -354,12 +373,16 @@ pub(super) fn arrow(d: Vec2) -> CursorIcon {
 fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free: bool) {
     let base = ed.base.clone();
     let Some(c) = base.clip(d.id) else { return };
+    // the edges of a crop are where the clip is seen, everything else changes its own numbers
+    let leads = ed.renderer.leads(&base, c);
+    let live = leads.live(&base, c, (d.head - c.start) as f64);
+    let c = if matches!(d.grab, Grab::Crop(_)) { &*live } else { c };
     let canvas = vec2(base.w as f32, base.h as f32);
     let natural: Vec2 = ed.renderer.natural(&base, c).into();
     let at = if let Grab::Key(t) = d.grab { t } else { d.head - c.start };
     let t = at as f64;
     if let Grab::Point(Slot::Effect(id, value, _)) = d.grab {
-        let Some(to) = placed(&base, c, d.head, natural.into()).find(to.x, to.y) else { return };
+        let Some(to) = placed(&base, c, d.head, natural.into(), &leads).find(to.x, to.y) else { return };
         ed.redo_drag(|p| {
             let Some(c) = p.clip_mut(d.id) else { return };
             for i in 0..2 {
@@ -397,7 +420,7 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
             }
         }
         Grab::Rotate => {
-            let anchor = anchor(c, t, natural, canvas);
+            let anchor = goes(&base, c, t, natural, canvas, &leads);
             d.turn += angle(anchor, d.last, to);
             d.last = to;
         }
@@ -415,14 +438,22 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let ids: Vec<Id> = match d.grab {
         // from the details it is for everything selected, wherever that is on the timeline
         _ if !v.pick => sel.into_iter().filter(|id| base.find(*id).is_some_and(|(t, _)| base.tracks[t].kind == TrackKind::Video)).collect(),
-        Grab::Move => seen.iter().filter(|s| !s.lock && sel.contains(&s.id)).map(|s| s.id).collect(),
+        // who follows one that is moved is taken along by it
+        Grab::Move => {
+            seen.iter().filter(|s| !s.lock && sel.contains(&s.id) && (s.id == d.id || !base.goes_with(s.id, &sel))).map(|s| s.id).collect()
+        }
         _ => vec![d.id],
     };
+    // From here on in the space of its own numbers, where nobody carries it.
+    // ponytail: the others that are moved along use the same one, and a leader that moves during a recording is not seen
+    let m = carry(&base, c, natural.into(), c.start as f64 + t, &leads);
+    let own = |p: Vec2| m.map_or(p, |m| m.back(p.into()).into());
+    let (from, to) = (own(d.from), own(to));
     if let Some(seen) = d.seen.as_mut().filter(|s| s.is_empty()) {
         // it begins where the clip was, the mouse is some way ahead by now
-        seen.push((d.head, dragged(c, t, d.grab, natural, canvas, d.from, d.from, 0.0)));
+        seen.push((d.head, dragged(c, t, d.grab, natural, canvas, from, from, 0.0)));
     }
-    let mut new = dragged(c, t, d.grab, natural, canvas, d.from, to, turn);
+    let mut new = dragged(c, t, d.grab, natural, canvas, from, to, turn);
     if let (Grab::Crop(side), Some(shape)) = (d.grab, ed.crop_shape) {
         let crop = SIDES.map(|p| new.iter().find(|n| n.0 == p).map_or(c.get(p, t), |n| n.1));
         new = SIDES.into_iter().zip(shaped(crop, side, shape * natural.y / natural.x)).collect();
@@ -462,7 +493,10 @@ fn written(ed: &mut Editor, d: Drag) {
     let base = ed.base.clone();
     let (Some(was), Some(seen)) = (base.clip(d.id).cloned(), d.seen) else { return };
     let ids: BTreeSet<Id> = if d.grab == Grab::Move { ed.selected() } else { [d.id].into() };
-    let here = |t: &Track, c: &Clip| t.kind == TrackKind::Video && !t.lock && ids.contains(&c.id) && (c.start..c.end()).contains(&d.head);
+    let taken = |c: &Clip| c.id != d.id && base.goes_with(c.id, &ids);
+    let here = |t: &Track, c: &Clip| {
+        t.kind == TrackKind::Video && !t.lock && ids.contains(&c.id) && !taken(c) && (c.start..c.end()).contains(&d.head)
+    };
     let ids: Vec<Id> = base.tracks.iter().flat_map(|t| t.clips.iter().filter(|c| here(t, c))).map(|c| c.id).collect();
     let t = (d.head - was.start) as f64;
     ed.redo_drag(|p| {
@@ -510,6 +544,17 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let p = ed.p.clone();
     let seen = seen(&mut ed.renderer, &p, v);
     let sel = ed.selected();
+    for s in seen.iter().filter(|s| s.hidden && v.pick && ed.rate == 0.0) {
+        // nothing else shows where a controller is
+        let q = s.quad.map(|q| v.show(q));
+        let mid = q[0].lerp(q[2], 0.5);
+        for (width, color) in [(3.0, theme::BACK), (1.0, theme::TEXT)] {
+            let line = Stroke::new(width, color);
+            painter.add(Shape::closed_line(q.to_vec(), line));
+            painter.line_segment([mid.lerp(q[0].lerp(q[1], 0.5), 0.5), mid.lerp(q[2].lerp(q[3], 0.5), 0.5)], line);
+            painter.line_segment([mid.lerp(q[1].lerp(q[2], 0.5), 0.5), mid.lerp(q[3].lerp(q[0], 0.5), 0.5)], line);
+        }
+    }
     let line = Stroke::new(1.5, theme::accent());
     for s in seen.iter().filter(|s| sel.contains(&s.id) && !(s.line && v.pick && sel.len() == 1)) {
         for line in [theme::edge(line.width), line] {
@@ -524,14 +569,15 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         if let Some(y) = d.snapped[1] {
             painter.hline(v.canvas.x_range(), v.show(vec2(0.0, y)).y, line);
         }
-        let size = seen.iter().find(|s| s.id == d.id).map(|s| s.natural);
-        if let (Some(way), Some(c), Some(natural)) = (&d.seen, ed.base.clip(d.id), size) {
+        let mine = seen.iter().find(|s| s.id == d.id).map(|s| (s.natural, &s.leads));
+        if let (Some(way), Some(c), Some((natural, leads))) = (&d.seen, ed.base.clip(d.id), mine) {
             // the way it went so far
             let canvas = vec2(p.w as f32, p.h as f32);
             for s in way {
                 let mut c = c.clone();
                 s.1.iter().for_each(|(p, v)| *c.anim(*p) = Anim { v: *v, ..Default::default() });
-                painter.circle(v.show(anchor(&c, 0.0, natural, canvas)), 1.5, theme::KEY, Stroke::new(0.5, theme::BACK));
+                let at = goes(&p, &c, (s.0 - c.start) as f64, natural, canvas, leads);
+                painter.circle(v.show(at), 1.5, theme::KEY, Stroke::new(0.5, theme::BACK));
             }
         }
         if d.grab == Grab::Move {
@@ -545,7 +591,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         && v.pick
         && !stops(c).is_empty()
     {
-        path(c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
+        path(&p, c, s, vec2(p.w as f32, p.h as f32), v, painter);
     }
     if v.pick {
         for (at, _) in points(ed, &p, s, v) {
@@ -560,7 +606,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let cropping = v.pick && drag.as_ref().map_or(alt, |d| matches!(d.grab, Grab::Crop(_)));
     if cropping {
         let c = p.clip(s.id).unwrap();
-        rest(ed, c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
+        rest(ed, c, &s.leads, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
         for side in 0..4 {
             let (a, b) = h.edge(side);
             let (m, d) = (a.lerp(b, 0.5), (b - a).normalized() * ((b - a).length() / 6.0).min(14.0));
@@ -582,9 +628,9 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
 }
 
 /// what the crop takes away, dark, so there is something to pull the edges back to
-fn rest(ed: &Editor, c: &Clip, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
+fn rest(ed: &Editor, c: &Clip, leads: &Leads, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
     let t = (v.head - c.start) as f64;
-    let u = place(c, t, &[], natural.into(), canvas.into());
+    let u = place(&leads.live(&ed.p, c, t), t, &[], natural.into(), canvas.into());
     let [l, t0, r, b] = u.crop;
     for part in [[0.0, 0.0, 1.0, t0], [0.0, b, 1.0, 1.0], [0.0, t0, l, b], [r, t0, 1.0, b]] {
         picture_part(ed, &ed.p, c, t, &u, part, v, painter, theme::ON);
@@ -625,8 +671,8 @@ pub fn quad(u: &Uniform, [l, t, r, b]: [f32; 4], tex: TextureId, uv: Rect, flip:
 }
 
 /// The way the clip goes: a dot for every frame, so close dots are slow, and a square for every keyframe.
-fn path(c: &Clip, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
-    let at = |t: i64| v.show(anchor(c, t as f64, natural, canvas));
+fn path(p: &Project, c: &Clip, s: &Seen, canvas: Vec2, v: View, painter: &Painter) {
+    let at = |t: i64| v.show(goes(p, c, t as f64, s.natural, canvas, &s.leads));
     let stops = stops(c);
     // after the last keyframe it can go on or repeat
     let (from, to) = (stops.first().copied().unwrap_or(0).max(0), c.len - 1);

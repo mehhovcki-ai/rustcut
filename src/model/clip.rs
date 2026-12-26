@@ -8,6 +8,8 @@ pub enum Kind {
     Text(TextStyle),
     /// moves with a sound
     Visual(Visual),
+    /// never seen, it is there for others to follow
+    Controller,
     /// a picture without a file: a colour, a pattern, a clock
     Material(VisualEffect),
     /// lines and surfaces: an arrow, a box, a drawing
@@ -54,6 +56,18 @@ pub struct Clip {
     /// what keys do when the clip gets longer or shorter
     #[serde(default)]
     pub timing: Timing,
+    /// what moves its values besides their keys, one for a value at most
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<Drive>,
+    /// goes where another clip goes
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<Follow>,
+    /// the clip it was cut from, see `family`
+    #[serde(default)]
+    pub kin: Id,
+    /// turns to where it is going, its rotation counts on top
+    #[serde(default)]
+    pub orient: bool,
     /// at another speed the pitch goes along, like on a tape, instead of staying
     #[serde(default)]
     pub tape: bool,
@@ -139,6 +153,10 @@ impl Clip {
             group: None,
             params: BTreeMap::new(),
             timing: Timing::Picture,
+            drives: vec![],
+            follow: None,
+            kin: 0,
+            orient: false,
             tape: false,
             ramp: None,
             between: Between::Repeat,
@@ -220,7 +238,8 @@ impl Clip {
         }
         self.marks.iter_mut().for_each(|m| m.t -= d);
         self.done += d;
-        self.anim_loop.iter_mut().for_each(|m| m.done += d);
+        self.anim_loop.iter_mut().filter(|m| !m.kind.whole()).for_each(|m| m.done += d);
+        self.whole_motions().for_each(|m| m.len = (m.len - d).max(1));
     }
     /// another speed: new length with all keyframes at the same place in the picture, unless `timing` says otherwise
     pub(super) fn stretch(&mut self, len: i64) {
@@ -236,6 +255,8 @@ impl Clip {
         } else {
             self.anims_mut().for_each(scaled);
         }
+        self.whole_motions()
+            .for_each(|m| (m.len, m.done) = (((m.len as f64 * r).round() as i64).max(1), (m.done as f64 * r).round() as i64));
         for m in &mut self.marks {
             (m.t, m.len) = ((m.t as f64 * r).round() as i64, (m.len as f64 * r).round() as i64);
         }
@@ -245,6 +266,7 @@ impl Clip {
             self.src_in = self.run(fps.secs(self.len - len)).max(0.0);
         }
         let old = std::mem::replace(&mut self.len, len);
+        self.whole_motions().for_each(|m| m.len = (m.len + len - old).max(1));
         if self.timing != Timing::Picture {
             self.fit_keys(old);
         }

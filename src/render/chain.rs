@@ -30,7 +30,7 @@ pub struct Scene {
     /// whose masks count
     pub clip: Id,
     /// How far a transition is, eased and by the clock, and how close to its middle. An effect is always in the middle.
-    pub turn: [f32; 3],
+    pub turn: [f32; 4],
 }
 
 impl Scene {
@@ -38,7 +38,7 @@ impl Scene {
     pub(super) fn of_turn(size: (u32, u32), x: f32, clock: f32) -> Scene {
         let all = [0.0, 0.0, 1.0, 1.0];
         let near = x.clamp(0.0, 1.0);
-        let turn = [x, clock, 4.0 * near * (1.0 - near)];
+        let turn = [x, clock, 4.0 * near * (1.0 - near), 0.0];
         Scene { rect: all, all, unit: size.1 as f32, solid: false, time: 0.0, frame: 0, seed: 0, clip: 0, turn }
     }
 }
@@ -57,8 +57,7 @@ struct Env {
     last: u32,
     mix: f32,
     _pad: [f32; 3],
-    turn: [f32; 3],
-    _end: f32,
+    turn: [f32; 4],
 }
 
 /// Textures that are used again. What nobody took for some pictures is let go.
@@ -267,7 +266,7 @@ impl Chain {
             let orig = done.take().unwrap_or_else(|| input.clone());
             solid &= !matches!(e.kind.room, Room::Open(_));
             let mask = masks.get(&(scene.clip, e.id)).unwrap_or(&white);
-            done = Some(self.passes(gpu, enc, [&orig, &orig], mask, (e, Scene { solid, ..scene })));
+            done = Some(self.passes(gpu, enc, [&orig, &orig], mask, (e, Scene { solid, turn: e.turn, ..scene })));
             if orig != *input {
                 self.shelf.give(orig);
             }
@@ -289,7 +288,7 @@ impl Chain {
         let size = (now.width(), now.height());
         let mut sum = now.clone();
         for (i, t) in older.iter().enumerate() {
-            let turn = [(older.len() - i) as f32, older.len() as f32, 0.0];
+            let turn = [(older.len() - i) as f32, older.len() as f32, 0.0, 0.0];
             let picture = t.create_view(&Default::default());
             let scene = Scene { turn, ..scene };
             let next = self.pass(gpu, enc, &one, [&sum, now], &picture, (e, scene, false), size);
@@ -300,7 +299,7 @@ impl Chain {
         }
         let white = self.white.clone();
         let mask = masks.get(&(scene.clip, e.id)).unwrap_or(&white);
-        let turn = [0.0, older.len() as f32, 0.0];
+        let turn = [0.0, older.len() as f32, 0.0, 0.0];
         let out = self.pass(gpu, enc, &done, [&sum, now], mask, (e, Scene { turn, ..scene }, true), size);
         self.shelf.give(sum);
         Some(out)
@@ -385,7 +384,7 @@ impl Chain {
         mask: &wgpu::TextureView,
     ) -> wgpu::Texture {
         let Some(pipe) = self.pipe(gpu, &OWN, CUT) else { return input };
-        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![] };
+        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![], turn: [1.0; 4] };
         let size = (input.width(), input.height());
         let out = self.pass(gpu, enc, &pipe, [&input, &input], mask, (&none, scene, false), size);
         self.shelf.give(input);
@@ -403,10 +402,17 @@ impl Chain {
     ) -> wgpu::Texture {
         let Some(pipe) = self.pipe(gpu, &OWN, MATTE) else { return input };
         // the mix is of no use here, it says which way
-        let how = EffectNow { id: 0, kind: &OWN, values: vec![], mix: m.luma as u8 as f32 + 2.0 * m.invert as u8 as f32, masks: vec![] };
+        let how = EffectNow {
+            id: 0,
+            kind: &OWN,
+            values: vec![],
+            mix: m.luma as u8 as f32 + 2.0 * m.invert as u8 as f32,
+            masks: vec![],
+            turn: [1.0; 4],
+        };
         let size = (input.width(), input.height());
         let all = [0.0, 0.0, 1.0, 1.0];
-        let scene = Scene { rect: all, all, unit: size.1 as f32, solid: false, time: 0.0, frame: 0, seed: 0, clip: 0, turn: [1.0; 3] };
+        let scene = Scene { rect: all, all, unit: size.1 as f32, solid: false, time: 0.0, frame: 0, seed: 0, clip: 0, turn: [1.0; 4] };
         let mask = by.create_view(&Default::default());
         let out = self.pass(gpu, enc, &pipe, [&input, &input], &mask, (&how, scene, false), size);
         self.shelf.give(input);
@@ -439,7 +445,6 @@ impl Chain {
             mix: e.mix,
             _pad: [0.0; 3],
             turn: scene.turn,
-            _end: 0.0,
         };
         let mut bytes = vec![0u8; 256];
         bytes[..size_of::<Env>()].copy_from_slice(bytemuck::bytes_of(&env));

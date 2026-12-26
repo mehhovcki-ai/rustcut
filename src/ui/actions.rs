@@ -613,6 +613,7 @@ impl Editor {
         let Some(first) = clips.iter().map(|c| c.2.start).min() else { return };
         let mut new = BTreeSet::new();
         let mut groups = std::collections::BTreeMap::new();
+        let mut copies = vec![];
         for (t, kind, old) in clips {
             let mut c = old.clone();
             if let Kind::Media(_) = c.kind {
@@ -621,6 +622,7 @@ impl Editor {
             }
             let p = self.edit();
             c.id = p.id();
+            copies.push((old.id, c.id));
             c.start += at - first;
             c.group = c.group.map(|g| *groups.entry(g).or_insert_with(|| p.id()));
             new.insert(c.id);
@@ -631,6 +633,7 @@ impl Editor {
                 p.place(kind, c);
             }
         }
+        self.edit().rewire(&copies);
         self.sel = new;
     }
 }

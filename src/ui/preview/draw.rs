@@ -189,7 +189,8 @@ fn stroke(ed: &mut Editor, d: &mut Drag, to: Pos2, v: View, wide: f32, ui: &Ui) 
     let (find, scale): (Box<dyn Fn([f32; 2]) -> Option<[f32; 2]>>, f32) = match on {
         Some(c) => {
             let natural = ed.renderer.natural(&base, c);
-            let (h, u) = (base.h as f32, placed(&base, c, d.head, natural));
+            let leads = ed.renderer.leads(&base, c);
+            let (h, u) = (base.h as f32, placed(&base, c, d.head, natural, &leads));
             let size = [natural.0 / h, natural.1 / h];
             let flip = [c.flip_h, c.flip_v].map(|f| if f { -1.0 } else { 1.0 });
             let scale = c.get(Param::Scale, (d.head - c.start) as f64);

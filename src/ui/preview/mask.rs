@@ -83,9 +83,10 @@ struct Place {
 impl Place {
     fn new(ed: &mut Editor, p: &Project, c: &Clip, v: View) -> Place {
         let natural = ed.renderer.natural(p, c);
-        let h = p.h as f32;
+        let (h, leads) = (p.h as f32, ed.renderer.leads(p, c));
+        let u = placed(p, c, v.head, natural, &leads);
         let flip = [c.flip_h, c.flip_v].map(|f| if f && c.shape().is_some() { -1.0 } else { 1.0 });
-        Place { u: placed(p, c, v.head, natural), size: [natural.0 / h, natural.1 / h], v, t: v.head - c.start, flip }
+        Place { u, size: [natural.0 / h, natural.1 / h], v, t: v.head - c.start, flip }
     }
     fn show(&self, [x, y]: [f32; 2]) -> Pos2 {
         let [x, y] = [x * self.flip[0], y * self.flip[1]];

@@ -10,6 +10,7 @@ const STEP: i64 = CHUNK as i64;
 
 /// a clip on the time of the project, in samples
 struct Piece<'a> {
+    p: &'a Project,
     c: &'a Clip,
     from: i64,
     end: i64,
@@ -27,7 +28,7 @@ struct Piece<'a> {
 }
 
 impl<'a> Piece<'a> {
-    fn new(p: &Project, track: &'a Track, i: usize) -> Piece<'a> {
+    fn new(p: &'a Project, track: &'a Track, i: usize) -> Piece<'a> {
         let c = &track.clips[i];
         let after = track.clips.get(i + 1).filter(|n| n.start == c.end() && !n.off);
         let some = |t: (i64, i64)| Some(t).filter(|t| t.0 + t.1 > 0);
@@ -38,6 +39,7 @@ impl<'a> Piece<'a> {
         let missing = p.missing(track, i);
         let (early, late) = (lead.map_or(0, |t| t.0 - missing.0), next.map_or(0, |t| t.1 - p.missing(track, i + 1).1));
         Piece {
+            p,
             c,
             from: p.fps.sample(c.start),
             end: p.fps.sample(c.end()),
@@ -55,7 +57,9 @@ impl<'a> Piece<'a> {
     fn gain(&self, s: i64) -> [f32; 3] {
         let c = self.c;
         let t = (s - self.from) as f64 / SR as f64 * self.fps.f64();
-        let mut g = c.get(Param::Volume, t) * c.fade(t.clamp(0.0, c.len as f64));
+        // no ears here: a sound that is not decoded yet would change the result, see `Slot::heard`
+        let value = |v| self.p.value(c, v, t, &|_, _, _, _| None);
+        let mut g = value(Param::Volume) * c.fade(t.clamp(0.0, c.len as f64));
         if let Some((a, b)) = self.lead.filter(|l| t < l.1 as f64) {
             g *= ((t + a as f64) as f32 / (a + b) as f32 * std::f32::consts::FRAC_PI_2).sin().max(0.0);
         }
@@ -72,7 +76,7 @@ impl<'a> Piece<'a> {
             // held on one moment there is nothing to hear
             g *= (c.rate(t, self.fps).abs() as f32 / 0.08).min(1.0);
         }
-        let [l, r] = pan(c.get(Param::Pan, t));
+        let [l, r] = pan(value(Param::Pan));
         [l * g, r * g, g]
     }
     /// `f` gets every sample of the clip in the chunk at `at`, with its gain

@@ -91,6 +91,7 @@ impl Project {
             _ if !c.name.is_empty() => &c.name,
             Kind::Text(t) => t.text.lines().next().unwrap_or(""),
             Kind::Visual(v) => v.name(),
+            Kind::Controller => "Controller",
             Kind::Material(m) => m.material_name(),
             Kind::Shape(s) => s.name(),
             Kind::Adjust => "Adjustment layer",

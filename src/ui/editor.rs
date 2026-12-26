@@ -351,9 +351,14 @@ impl Editor {
             self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
             let p = self.edit();
-            p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
+            p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| {
+                c.tidy_text();
+                c.tidy_drives();
+            });
             p.pack_main();
             p.follow_main(&base);
+            let head = self.head();
+            self.renderer.orphans(&base, Arc::make_mut(&mut self.p), head);
             if self.settings.drop_empty_tracks {
                 self.edit().drop_emptied(&base);
             }
@@ -420,6 +425,9 @@ impl Editor {
     /// load another project, with a clean history
     pub fn replace_project(&mut self, p: Project, path: Option<PathBuf>) {
         self.play(0.0);
+        if let Some((from, ids)) = &mut self.clipboard {
+            Arc::make_mut(from).cut_loose(ids);
+        }
         self.p = Arc::new(p);
         self.base = self.p.clone();
         self.saved = self.p.clone();
