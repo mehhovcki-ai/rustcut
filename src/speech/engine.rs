@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 pub const CANCELLED: &str = "cancelled";
 /// a driver that hangs says nothing any more, a slow processor may need a while for half a minute of speech
-const HANGS: Duration = Duration::from_secs(90);
+const HANGS: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 90 });
 
 /// It lies in a folder of its own beside rustcut, in the package for the Mac right beside it.
 pub fn program() -> Option<PathBuf> {
@@ -58,6 +58,11 @@ fn end(mut c: Child) {
 
 /// a card or driver that failed once is left alone until the next start
 static NO_CARD: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+pub(super) fn trust_the_card() {
+    NO_CARD.store(false, Ordering::Relaxed);
+}
 
 /// `sound` gives the sound from a moment on, in blocks. When a graphics card gives up, the processor goes on from there.
 pub fn run<S>(program: &Path, sound: impl Fn(i64) -> S, order: &Order, prog: &Progress) -> Result<Vec<Said>, String>
@@ -135,14 +140,14 @@ fn once(
                 }
             }
         });
-        let mut last = Instant::now();
+        let (mut last, mut began) = (Instant::now(), false);
         let r = loop {
             if prog.stop.load(Ordering::Relaxed) {
                 break Err(CANCELLED);
             }
             match lines.recv_timeout(Duration::from_millis(100)) {
                 Ok(line) => {
-                    last = Instant::now();
+                    (last, began) = (Instant::now(), true);
                     if out.line(line.strip_suffix(b"\n").unwrap_or(&line)) {
                         break Ok(());
                     }
@@ -156,7 +161,12 @@ fn once(
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => break Err(""),
-                Err(RecvTimeoutError::Timeout) if out.card && last.elapsed() > HANGS => break Err(t!("the graphics card does not answer")),
+                // before its first word it reads the model from the disk
+                Err(RecvTimeoutError::Timeout)
+                    if last.elapsed() > if began { HANGS } else { HANGS * 3 } && (out.card || card && !began) =>
+                {
+                    break Err(t!("the graphics card does not answer"));
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
         };

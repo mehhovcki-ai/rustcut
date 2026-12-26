@@ -164,6 +164,7 @@ fn the_processor_goes_on_where_the_card_gave_up() {
     let script = r#"#!/bin/sh
 case "$2" in
 wait) echo "on CPU"; echo "at 100"; exec sleep 60;;
+hang) [ "$4" = no-gpu ] || exec sleep 60;;
 esac
 if [ "$4" = no-gpu ]; then
     n=$(wc -c); echo "on CPU"; echo "piece 0 500 0"; echo "token 100 400 0.9  later"; echo "language ru 0.9"; echo "at $((n / 64))"; echo end
@@ -176,6 +177,10 @@ fi
     let order = |language: &str| Order { who: Who::Clips(BTreeSet::new()), model: "m".into(), language: language.into(), card: true };
     // five seconds of silence
     let sound = |from: i64| (0..(5000 - from) / 100).map(|_| vec![0f32; 1600]);
+    // a driver that hangs before the engine has said anything
+    let words = run(&f, sound, &order("hang"), &Progress::default()).unwrap();
+    assert_eq!(words.iter().map(|w| &w.text[..]).collect::<Vec<_>>(), ["later"]);
+    engine::trust_the_card();
     let prog = Progress::default();
     let words = run(&f, sound, &order("auto"), &prog).unwrap();
     assert_eq!(words.iter().map(|w| (&w.text[..], w.start)).collect::<Vec<_>>(), [("first", 100), ("later", 2100)]);
