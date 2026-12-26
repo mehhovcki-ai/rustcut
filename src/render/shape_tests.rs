@@ -218,6 +218,13 @@ fn shape_sheet() {
     let mut sheet = vec![90u8; w * columns * h * rows * 4];
     for (i, s) in all.iter().enumerate() {
         let c = s.clip(Fps { num: 30, den: 1 });
+        let now = c.shape_at(149.0, WIDE).unwrap();
+        let took = [1080.0, 2160.0].map(|unit| {
+            let start = std::time::Instant::now();
+            (0..5).for_each(|_| _ = draw(&now, unit));
+            start.elapsed().as_secs_f64() * 200.0
+        });
+        println!("{:15} {:5.1} ms at 1080 lines, {:5.1} ms at 2160", s.name, took[0], took[1]);
         let t = std::env::var("AT").ok().and_then(|t| t.parse().ok()).unwrap_or(60.0);
         let f = shape_picture(&c, t, (w as u32, h as u32), true);
         for y in 0..h {
