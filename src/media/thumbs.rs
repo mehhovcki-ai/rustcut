@@ -37,7 +37,7 @@ pub fn reel(m: &Media, at: f64, rate: f64) -> Vec<Frame> {
     if !m.still {
         c.args(["-ss", &at.to_string(), "-t", "2"]);
     }
-    c.arg("-i").arg(input(&m.path));
+    open(&mut c, &m.path);
     let rate = if m.still { String::new() } else { format!("fps={rate},") };
     let fit = format!("{rate}scale={w}:{h}:force_original_aspect_ratio=increase:flags=area,crop={w}:{h},format=rgba");
     c.args(["-map", "0:V:0", "-vf", &fit, "-frames:v", if m.still { "1" } else { "48" }]);
