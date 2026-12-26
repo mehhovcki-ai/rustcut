@@ -17,6 +17,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+/// tells the rustcut that is started again why it is still the old one
+const NOT_UPDATED: &str = "RUSTCUT_NOT_UPDATED";
+
 struct App {
     ed: Editor,
     screen: Screen,
@@ -73,6 +76,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         std::thread::spawn(move || crate::media::clean_cache(max));
         crate::update::clean();
         ed.updated();
+        std::env::var(NOT_UPDATED).into_iter().for_each(|e| ed.complain(e));
         ed.look_for_ffmpeg();
         if let Some(path) = open {
             // a project, or a video dropped on the program
@@ -148,23 +152,29 @@ impl eframe::App for App {
         crate::media::people_leave();
         self.space.save();
         self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one, before an update replaces it
-        let ready = match &*self.ed.update.lock().unwrap() {
-            State::Ready(r) => Some(r.clone()),
+        let ready = match std::mem::take(&mut *self.ed.update.lock().unwrap()) {
+            State::Ready(r) => Some(r),
             _ => None,
         };
         if let Some(r) = ready {
             // the window is gone, a problem shows up as the same version again
             self.ed.let_go();
-            let done = crate::update::install(&r).is_ok();
+            let failed = crate::update::install(&r).err();
+            drop(r);
             if self.ed.restart
-                && done
                 && let Ok(exe) = &self.exe
             {
                 #[cfg(target_os = "macos")]
                 mac::again(exe, self.ed.path.as_deref());
                 #[cfg(not(target_os = "macos"))]
-                let _ = std::process::Command::new(exe).args(&self.ed.path).spawn();
+                let _ = std::process::Command::new(exe)
+                    .args(&self.ed.path)
+                    .env_remove(NOT_UPDATED)
+                    .envs(failed.as_ref().map(|e| (NOT_UPDATED, e)))
+                    .spawn();
             }
+            #[cfg(target_os = "macos")]
+            drop(failed);
         }
     }
 
@@ -423,11 +433,11 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 ui.spinner();
             }
             speech::progress(ed, ui);
-            if let State::Ready(r) = &*ed.update.clone().lock().unwrap() {
-                let about = tf!("rustcut {} is downloaded and goes in by itself when you close rustcut. Click to do it now", r.version);
+            let ready = if let State::Ready(r) = &*ed.update.lock().unwrap() { Some(r.version.clone()) } else { None };
+            if let Some(version) = ready {
+                let about = tf!("rustcut {} is downloaded and goes in by itself when you close rustcut. Click to do it now", version);
                 if ui.add(widgets::big("Restart to update")).on_hover_text(about).clicked() {
-                    ed.restart = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    ed.restart_to_update();
                 }
             }
             if let State::Loading(o) = &*ed.update.clone().lock().unwrap() {

@@ -8,7 +8,7 @@ use crate::ui::preview::Overlay;
 use crate::ui::settings::{Settings, UseProxies};
 use crate::ui::source::Viewer;
 use crate::ui::thumbs::Strip;
-use crate::update::{self, Channel, Offer, Update};
+use crate::update::{self, Channel, Offer, State, Update};
 use eframe::egui;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -784,6 +784,17 @@ impl Editor {
         self.updating = true;
         let ctx = self.ctx.clone();
         update::accept(&self.update, offer, move || ctx.request_repaint());
+    }
+    /// Closes the window, the update goes in after it. Stays open when there is nothing to put in.
+    pub fn restart_to_update(&mut self) {
+        let gone = matches!(&*self.update.lock().unwrap(), State::Ready(r) if !update::intact(r));
+        if gone {
+            let why = t!("The downloaded update is gone, somebody has deleted it. Look for updates again in the settings");
+            *self.update.lock().unwrap() = State::Failed(why.into());
+            return self.complain(why);
+        }
+        self.restart = true;
+        self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
     pub fn channel(&self) -> Channel {
         self.settings.channel.unwrap_or(Channel::mine())

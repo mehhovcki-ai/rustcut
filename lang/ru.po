@@ -11649,6 +11649,15 @@ msgstr "rustcut постарается работать дальше, но чт�
 msgid "It is best to undo your last change and restart rustcut."
 msgstr "Лучше отменить последнее изменение и перезапустить rustcut."
 
+msgid "rustcut crashed the last time"
+msgstr "В прошлый раз rustcut аварийно завершился"
+
+msgid "Your projects save themselves, so at most the last few seconds are gone."
+msgstr "Проекты сохраняются сами, так что пропасть могли только последние секунды."
+
+msgid "This is what is known about the crash. It has no names, files or folders in it, and helps to find the reason."
+msgstr "Вот что известно о сбое. Здесь нет имён, файлов и папок, а найти причину это поможет."
+
 msgid "Copy error"
 msgstr "Копировать ошибку"
 
@@ -11666,15 +11675,6 @@ msgstr "rustcut пока не может открывать видео"
 
 msgid "Closes this window when it works now"
 msgstr "Если всё заработало, это окно закроется"
-
-msgid "rustcut crashed the last time"
-msgstr "В прошлый раз rustcut аварийно завершился"
-
-msgid "Your projects save themselves, so at most the last few seconds are gone."
-msgstr "Проекты сохраняются сами, так что пропасть могли только последние секунды."
-
-msgid "This is what is known about the crash. It has no names, files or folders in it, and helps to find the reason."
-msgstr "Вот что известно о сбое. Здесь нет имён, файлов и папок, а найти причину это поможет."
 
 msgid "Copy the line"
 msgstr "Скопировать строку"
@@ -11994,8 +11994,14 @@ msgstr "папка программы неизвестна"
 msgid "The update could not be prepared: {e}"
 msgstr "Не удалось подготовить обновление: {e}"
 
-msgid "The update could not be installed: {e}"
-msgstr "Не удалось установить обновление: {e}"
+msgid "Another window of rustcut has the update already. Close that one, then it goes in"
+msgstr "Обновление уже загружено в другом окне rustcut. Закройте его, и оно установится"
+
+msgid "The downloaded update is gone, somebody has deleted it. Look for updates again in the settings"
+msgstr "Загруженное обновление пропало, кто-то его удалил. Проверьте обновления ещё раз в настройках"
+
+msgid "The update could not be installed: {}"
+msgstr "Не удалось установить обновление: {}"
 
 # ---------- model/sound_effect.rs ----------
 

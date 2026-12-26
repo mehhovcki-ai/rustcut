@@ -1,4 +1,5 @@
 use crate::lock::Mutex;
+use crate::model::{plain, replace_file};
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -55,6 +56,17 @@ pub struct Offer {
 pub struct Ready {
     pub version: String,
     dir: PathBuf,
+    mine: Option<Arc<Mine>>,
+}
+
+/// The folder of the update belongs to one window. Who has this lock may fill, install and empty it, the system lets go of it
+/// however the window ends.
+#[derive(Debug)]
+struct Mine(#[expect(dead_code)] std::fs::File);
+impl PartialEq for Mine {
+    fn eq(&self, _: &Mine) -> bool {
+        true
+    }
 }
 
 /// Builds for development can try it with other releases: RUSTCUT_RELEASES and RUSTCUT_KEY
@@ -367,11 +379,6 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     let version = &offer.version;
     let work = dir.join(FOLDER);
     let name = format!("rustcut-{version}-{SYSTEM}");
-    // On Windows the first stops at a file that is still open, and the others must not be there
-    let _ = std::fs::remove_dir_all(&work);
-    for old in [&name, "new", "old"] {
-        let _ = std::fs::remove_dir_all(work.join(old));
-    }
     let blocked = |e| match dir.to_string_lossy().contains("/AppTranslocation/") {
         // until it is moved by hand, a Mac runs a downloaded program from a place that can not be changed
         true => tf!("Version {version} can not be installed yet. Move rustcut into the Applications folder first, then start it there"),
@@ -380,6 +387,8 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
         }
     };
     std::fs::create_dir_all(&work).map_err(blocked)?;
+    let mine = take(dir).ok_or(t!("Another window of rustcut has the update already. Close that one, then it goes in"))?;
+    empty(dir);
     let r = (|| -> Result<(), String> {
         let packed = part(dir);
         fetch(&offer.file, Some(&packed), MOST, &GO_ON)?;
@@ -392,14 +401,29 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
         run(c)?;
         // the name inside is signed too, so an old release can not be handed out as a new one
         std::fs::rename(work.join(&name), work.join("new")).map_err(|_| t!("it is another version than it says").to_string())?;
+        flush(&work.join("new")).map_err(|e| plain(&e))?;
         let _ = std::fs::remove_file(packed);
         Ok(())
     })();
     if let Err(e) = r {
-        let _ = std::fs::remove_dir_all(&work);
+        empty(dir);
         return Err(tf!("Version {version} could not be fetched: {e}"));
     }
-    Ok(Ready { version: version.clone(), dir: dir.into() })
+    Ok(Ready { version: version.clone(), dir: dir.into(), mine: Some(Arc::new(mine)) })
+}
+
+/// Everything in this folder really is on the disk: after a power cut a program that was only renamed could be empty.
+fn flush(dir: &Path) -> std::io::Result<()> {
+    for f in std::fs::read_dir(dir)? {
+        let f = f?;
+        let kind = f.file_type()?;
+        if kind.is_dir() {
+            flush(&f.path())?;
+        } else if kind.is_file() {
+            std::fs::File::options().read(true).write(cfg!(windows)).open(f.path())?.sync_all()?;
+        }
+    }
+    Ok(())
 }
 
 /// the folder with everything that is replaced
@@ -474,55 +498,128 @@ pub fn accept(update: &Update, offer: Offer, done: impl FnOnce() + Send + 'stati
     work(update, job, done);
 }
 
-/// Put the new files in place. Running programs can not be overwritten on Windows, but they can be moved away.
-/// Either all files are the new ones afterwards or none.
-pub fn install(r: &Ready) -> Result<(), String> {
-    let (new, old) = (r.dir.join(FOLDER).join("new"), r.dir.join(FOLDER).join("old"));
-    let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
-    let mut swap = || -> std::io::Result<()> {
-        std::fs::create_dir_all(&old)?;
-        let mut go = |from: PathBuf, to: PathBuf| {
-            std::fs::rename(&from, &to)?;
-            moved.push((to, from));
-            Ok::<(), std::io::Error>(())
-        };
-        for f in std::fs::read_dir(&new)? {
-            let f = f?;
-            let (here, away) = (r.dir.join(f.file_name()), old.join(f.file_name()));
-            // Windows does not let go of a folder while a program runs in it, another window may be listening to speech. What
-            // is in it can be moved. All of the old goes, a part of another version must not stay among the new ones. The app of a
-            // Mac is one thing.
-            if f.path().is_dir() && here.is_dir() && f.path().extension().is_none_or(|x| x != "app") {
-                std::fs::create_dir_all(&away)?;
-                for (from, to) in [(&here, &away), (&f.path(), &here)] {
-                    for x in std::fs::read_dir(from)? {
-                        let x = x?;
-                        go(x.path(), to.join(x.file_name()))?;
-                    }
-                }
-                continue;
-            }
-            if here.exists() {
-                go(here.clone(), away)?;
-            }
-            go(f.path(), here)?;
-        }
-        Ok(())
-    };
-    let r = swap();
-    if r.is_err() {
-        for (now, before) in moved.iter().rev() {
-            let _ = std::fs::rename(now, before);
-        }
-    }
-    r.map_err(|e| tf!("The update could not be installed: {e}"))
+/// Is everything still there that this update needs?
+pub fn intact(r: &Ready) -> bool {
+    r.dir.join(FOLDER).join("new").read_dir().is_ok_and(|mut d| d.next().is_some())
 }
 
-/// what the last update moved away, it was still running then
+fn take(dir: &Path) -> Option<Mine> {
+    std::fs::create_dir_all(dir.join(FOLDER)).ok()?;
+    let f = std::fs::File::options().read(true).write(true).create(true).truncate(false).open(dir.join(FOLDER).join(LOCK)).ok()?;
+    f.try_lock().is_ok().then_some(Mine(f))
+}
+const LOCK: &str = "lock";
+/// every move of an update that is going in, from and to inside of the program's folder
+const JOURNAL: &str = "journal";
+
+/// all but the lock, whoever comes next would lock another file
+fn empty(dir: &Path) {
+    for f in dir.join(FOLDER).read_dir().into_iter().flatten().flatten().filter(|f| f.file_name() != LOCK) {
+        let _ = if f.path().is_dir() { std::fs::remove_dir_all(f.path()) } else { std::fs::remove_file(f.path()) };
+    }
+}
+
+type Moves = Vec<(PathBuf, PathBuf)>;
+
+/// What `install` has to do: the old away, the new into its place. The program itself comes last, so what is there can always start.
+fn plan(dir: &Path) -> std::io::Result<Moves> {
+    let (new, old) = (Path::new(FOLDER).join("new"), Path::new(FOLDER).join("old"));
+    let names = |d: &Path| -> std::io::Result<Vec<PathBuf>> {
+        let mut all = std::fs::read_dir(dir.join(d))?.map(|f| Ok(d.join(f?.file_name()))).collect::<std::io::Result<Vec<_>>>()?;
+        all.sort();
+        Ok(all)
+    };
+    let program = |p: &PathBuf| p.file_stem().is_some_and(|n| n == "rustcut");
+    let mut all = names(&new)?;
+    all.sort_by_key(program);
+    let mut moves = vec![];
+    for from in all {
+        let here = PathBuf::from(from.file_name().unwrap_or_default());
+        let away = old.join(&here);
+        // Windows does not let go of a folder while a program runs in it, but of what is in it. All of the old goes, a part of
+        // another version must not stay among the new ones. The app of a Mac is one thing.
+        if dir.join(&from).is_dir() && dir.join(&here).is_dir() && from.extension().is_none_or(|x| x != "app") {
+            for x in names(&here)? {
+                moves.push((x.clone(), old.join(x)));
+            }
+            for x in names(&from)? {
+                moves.push((x.clone(), here.join(x.file_name().unwrap_or_default())));
+            }
+            continue;
+        }
+        if dir.join(&here).exists() {
+            moves.push((here.clone(), away));
+        }
+        moves.push((from, here));
+    }
+    Ok(moves)
+}
+
+/// One move. Where the system can, the old file keeps its place until the new one takes it.
+fn step(dir: &Path, (from, to): &(PathBuf, PathBuf)) -> std::io::Result<()> {
+    let alone = from.parent() == Some(Path::new(""));
+    let (from, to) = (dir.join(from), dir.join(to));
+    if let Some(d) = to.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    if cfg!(unix) && alone && from.is_file() && std::fs::hard_link(&from, &to).is_ok() {
+        return Ok(());
+    }
+    std::fs::rename(from, to)
+}
+
+/// Everything that was moved goes back, the last one first. Also after half of it, however often.
+fn undo(dir: &Path, moves: &Moves) -> bool {
+    let mut whole = true;
+    for (from, to) in moves.iter().rev().map(|(a, b)| (dir.join(a), dir.join(b))) {
+        if !from.exists() && to.exists() {
+            whole &= std::fs::rename(to, from).is_ok();
+        }
+    }
+    whole
+}
+
+/// Put the new files in place. Running programs can not be overwritten on Windows, but they can be moved away.
+/// Either all files are the new ones afterwards or none, also when rustcut is killed in between: `clean` sees to that.
+pub fn install(r: &Ready) -> Result<(), String> {
+    let dir = &r.dir;
+    let journal = dir.join(FOLDER).join(JOURNAL);
+    let all = || -> std::io::Result<()> {
+        let moves = plan(dir)?;
+        if moves.is_empty() {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        replace_file(&journal, &serde_json::to_vec(&moves)?)?;
+        let r = moves.iter().try_for_each(|m| step(dir, m));
+        if r.is_ok() || undo(dir, &moves) {
+            let _ = std::fs::remove_file(&journal);
+        }
+        r
+    };
+    all().map_err(|e| tf!("The update could not be installed: {}", plain(&e)))
+}
+
+/// At the start: finish or take back an update that was cut off, then throw away what is left of it. Not while another window
+/// has an update there.
 pub fn clean() {
     if let Some(d) = home() {
-        let _ = std::fs::remove_dir_all(d.join(FOLDER));
+        clean_in(&d);
     }
+}
+fn clean_in(dir: &Path) {
+    if !dir.join(FOLDER).exists() {
+        return;
+    }
+    let Some(_mine) = take(dir) else { return };
+    let journal = std::fs::read(dir.join(FOLDER).join(JOURNAL)).ok();
+    if let Some(moves) = journal.and_then(|j| serde_json::from_slice::<Moves>(&j).ok()) {
+        let inside = |p: &Path| p.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        let done = moves.last().is_some_and(|(from, to)| !dir.join(from).exists() && dir.join(to).exists());
+        if !done && moves.iter().all(|(a, b)| inside(a) && inside(b)) && !undo(dir, &moves) {
+            return;
+        }
+    }
+    empty(dir);
 }
 
 #[cfg(test)]
@@ -600,7 +697,8 @@ pub mod tests {
         assert!(get(&old, &relabelled, &key).contains("another version"));
         assert!(get(&old, &relabelled, KEY).contains("signature"));
         for app in [app, old] {
-            assert_eq!(std::fs::read_dir(&app).unwrap().count(), 2, "nothing is left behind");
+            let left = std::fs::read_dir(&app).unwrap().chain(std::fs::read_dir(app.join(FOLDER)).unwrap());
+            assert_eq!(left.count(), 4, "nothing is left behind but an empty folder with its lock");
             std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
         }
     }
@@ -615,6 +713,67 @@ pub mod tests {
         assert_eq!(read(app.join(EXE)), "old program");
         assert!(!app.join("extra.dll").exists());
         std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn an_update_that_was_cut_off_is_taken_back() {
+        let d = crate::media::tests::dir("cutoff").canonicalize().unwrap();
+        let (new, exe) = (d.join(FOLDER).join("new"), if cfg!(windows) { "rustcut.exe" } else { "rustcut" });
+        let fill = || {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                _ = std::fs::remove_dir_all(e.path()).or_else(|_| std::fs::remove_file(e.path()));
+            }
+            std::fs::create_dir_all(d.join("speech")).unwrap();
+            std::fs::create_dir_all(new.join("speech")).unwrap();
+            for f in [exe, "ffmpeg", "speech/engine", "speech/only old"] {
+                std::fs::write(d.join(f), "old").unwrap();
+            }
+            for f in [exe, "ffmpeg", "speech/engine", "speech/only new", "z"] {
+                std::fs::write(new.join(f), "new").unwrap();
+            }
+        };
+        let all = || {
+            let of = |d: &Path| std::fs::read_dir(d).unwrap().flatten().map(|f| f.path()).filter(|f| f.is_file()).collect::<Vec<_>>();
+            let mut all = [of(&d), of(&d.join("speech"))].concat();
+            all.sort();
+            all.iter().map(|f| format!("{} {}", f.file_name().unwrap().to_string_lossy(), read(f.clone()))).collect::<Vec<_>>()
+        };
+        fill();
+        let (before, moves) = (all(), plan(&d).unwrap());
+        assert_eq!(moves.last().unwrap().1, Path::new(exe), "the program comes last");
+        for n in 0..=moves.len() {
+            fill();
+            replace_file(&d.join(FOLDER).join(JOURNAL), &serde_json::to_vec(&moves).unwrap()).unwrap();
+            for m in &moves[..n] {
+                step(&d, m).unwrap();
+                assert!(cfg!(windows) || d.join(exe).exists(), "it can start at any time");
+            }
+            clean_in(&d);
+            if n < moves.len() {
+                assert_eq!(all(), before, "killed after {n} moves");
+            } else {
+                assert!(all().iter().all(|f| f.ends_with("new")) && all().len() == 5, "{:?}", all());
+            }
+            assert_eq!(std::fs::read_dir(d.join(FOLDER)).unwrap().count(), 1, "only the lock is left");
+        }
+        crate::media::tests::clear(&d);
+    }
+
+    #[test]
+    fn a_second_window_leaves_the_update_alone() {
+        let (app, list, key) = setup("second", "v9.9.9", |_| {});
+        let offer = find(&list, "0.1.3", Channel::Release).unwrap().unwrap();
+        let first = load(&app, &offer, &key).unwrap();
+        clean_in(&app);
+        assert!(load(&app, &offer, &key).is_err());
+        assert!(intact(&first));
+        install(&first).unwrap();
+        assert_eq!(read(app.join(EXE)), "new program");
+        assert!(!intact(&first) && install(&first).is_err());
+        assert_eq!(read(app.join(EXE)), "new program", "twice changes nothing");
+        drop(first);
+        load(&app, &offer, &key).unwrap();
+        crate::media::tests::clear(app.parent().unwrap());
     }
 
     /// The engine for speech lies in a folder and runs from there, for another window perhaps.
@@ -639,7 +798,7 @@ pub mod tests {
         };
         // as the engine is started
         let mut running = c.current_dir(&speech).stdout(Stdio::null()).spawn().unwrap();
-        let r = Ready { version: "9.9.9".into(), dir: d.clone() };
+        let r = Ready { version: "9.9.9".into(), dir: d.clone(), mine: None };
         // Either all files are the new ones or none, wherever it stops: at each of the old files in the folder, some have gone before
         // it then, and at one behind the folder, when all of it was new already.
         std::fs::write(speech.join("third part"), "3").unwrap();

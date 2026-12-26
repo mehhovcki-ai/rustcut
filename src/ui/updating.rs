@@ -102,8 +102,7 @@ fn restart(ed: &mut Editor, ctx: &egui::Context, version: &str) {
         ctx.data_mut(|d| d.remove::<f64>(id));
     }
     if now {
-        ed.restart = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        ed.restart_to_update();
     }
     ctx.request_repaint_after(std::time::Duration::from_millis(200));
 }
