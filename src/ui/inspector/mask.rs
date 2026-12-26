@@ -3,7 +3,7 @@ use super::Sel;
 use super::row::{self, GAP, group, keys, line, take};
 use crate::model::*;
 use crate::ui::preview::mask::{finish, size};
-use crate::ui::widgets::{choice, elide, icon_at, icons, under};
+use crate::ui::widgets::{chip, choice, elide, icon_at, icons, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, Painter, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
@@ -141,17 +141,27 @@ fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
             Form::Path => "Draw any shape in the player",
             _ => "Show only what is inside",
         };
-        if r.on_hover_text(hint).clicked() {
-            add(ed, sel, first, of, shape);
+        // as with the animations: a click takes another shape, the plus puts one more on top
+        let plus = (of == 0 && !first.masks_of(of).is_empty() && r.contains_pointer()).then(|| {
+            let corner = Rect::from_min_size(rect.right_top() + vec2(-19.0, 1.0), vec2(18.0, 18.0));
+            chip(ui, ui.painter(), corner, r.id.with("add"), icons::PLUS)
+                .on_hover_text("One more mask, together with the one that is there")
+        });
+        let more = plus.as_ref().is_some_and(|c| c.clicked());
+        // the hint of the tile would cover that of the plus
+        let r = if plus.is_some_and(|c| c.contains_pointer()) { r } else { r.on_hover_text(hint) };
+        if more || r.clicked() {
+            add(ed, sel, first, of, shape, more);
         }
     }
 }
 
-fn add(ed: &mut Editor, sel: &Sel, first: &Clip, of: Id, shape: Form) {
+/// `more`: next to those that are there, whatever was done to them.
+fn add(ed: &mut Editor, sel: &Sel, first: &Clip, of: Id, shape: Form, more: bool) {
     finish(ed); // one that was still being drawn
     // looking through the shapes: one that nobody touched makes room for the next
     let own = size(ed, first);
-    let last = first.masks_of(of).last().filter(|m| **m == Mask::new(m.id, m.shape, own)).map(|m| (of, m.id));
+    let last = first.masks_of(of).last().filter(|m| !more && **m == Mask::new(m.id, m.shape, own)).map(|m| (of, m.id));
     let sizes: Vec<(Id, [f32; 2])> = sel.clips().cloned().collect::<Vec<_>>().iter().map(|c| (c.id, size(ed, c))).collect();
     let mut made = None;
     sel.change(ed, |c| {
