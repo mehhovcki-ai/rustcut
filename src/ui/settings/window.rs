@@ -67,7 +67,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                 ui.separator();
                 ui.vertical(|ui| {
                     ui.set_min_height(430.0);
-                    ui.set_width(550.0);
+                    ui.set_width(ui.available_width().min(550.0));
                     let words = v.search.trim().to_lowercase();
                     if !words.is_empty() {
                         // everything that fits, wherever it is
