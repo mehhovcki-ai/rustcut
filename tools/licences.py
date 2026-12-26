@@ -32,6 +32,9 @@ for p in sorted((p for p in data["packages"] if p["id"] in inside and p["id"] !=
         bad.append(f"{name}: {licence}")
     folder = os.path.dirname(p["manifest_path"])
     files = sorted(f for f in os.listdir(folder) if re.match(r"(?i)(licen[sc]e|copying|notice|unlicense)", f) and os.path.isfile(os.path.join(folder, f)))
+    # egui embeds these fonts, but their notices live next to the fonts, below the crate root.
+    if p["name"] == "epaint_default_fonts":
+        files.extend("fonts/" + f for f in ("Hack-Regular.txt", "UFL.txt", "OFL.txt", "emoji-icon-font-mit-license.txt"))
     found = [open(os.path.join(folder, f), encoding="utf-8", errors="replace").read().strip() for f in files]
     if not found:
         none.append(f"{name}: {licence or 'see its page'}, {p['repository'] or ''}")
