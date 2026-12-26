@@ -406,6 +406,11 @@ fn effects() {
             let mut p = p.clone();
             let c = p.clip_mut(id).unwrap();
             c.add_effect(kind);
+            if kind.key == "colour" {
+                // the only one that does nothing until something is set
+                let slot = c.effects[0].slot("temperature", 0).unwrap();
+                c.anim_mut(slot).unwrap().v = 0.8;
+            }
             let a = shot(&mut r, &p, 9, small);
             let moved = far(&a, &rest, 640, 1);
             assert!(moved > 0.02, "{} does nothing: {moved}", kind.key);
@@ -610,6 +615,83 @@ fn sheet_of_effects() {
         make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "960x540", "-i", raw.to_str().unwrap(), "-pix_fmt", "rgb24"], &file);
         std::fs::remove_file(raw).unwrap();
     }
+}
+
+/// The Colour effect against known values.
+#[test]
+fn colour_in_numbers() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    // colours above, greys below
+    let data: Vec<u8> = (0..256 * 64)
+        .flat_map(|i| {
+            let (x, y) = ((i % 256) as u8, i / 256);
+            if y < 32 { [x, (y * 8) as u8, 255 - x, 255] } else { [x, x, x, 255] }
+        })
+        .collect();
+    let pic = std::sync::Arc::new(crate::media::Frame { w: 256, h: 64, rgba: true, data });
+    let mut draw = |values: &[(&str, f32)]| {
+        let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 1);
+        let id = c.add_effect(EffectKind::find("colour").unwrap());
+        for (key, v) in values {
+            let slot = c.effect(id).unwrap().slot(key, 0).unwrap();
+            c.anim_mut(slot).unwrap().v = *v;
+        }
+        r.effect_picture(&pic, &c.effects_at(0.0), 0.0).data
+    };
+    let grey = |d: &[u8], x: usize| [0, 1, 2].map(|i| d[(48 * 256 + x) * 4 + i]);
+    let worst = |a: &[u8]| a.iter().zip(&pic.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(worst(&draw(&[])) <= 1, "as it is when added it changes something: {}", worst(&draw(&[])));
+
+    // one stop more is twice the light
+    let light = |v: u8| (v as f64 / 255.0).powf(2.4);
+    let up = draw(&[("exposure", 1.0)]);
+    for x in [60, 90, 120, 160, 190] {
+        let k = light(grey(&up, x)[0]) / light(x as u8);
+        assert!((k - 2.0).abs() < 0.05, "{x} got {k} times the light");
+    }
+    let bw = draw(&[("saturation", -1.0)]);
+    assert!(bw.chunks(4).all(|p| p[0] == p[1] && p[1] == p[2]));
+    let turned = draw(&[("negative", 1.0)]);
+    assert!((0..256).all(|x| grey(&turned, x)[0].abs_diff(255 - x as u8) <= 1));
+
+    // warm is more red and less blue at the same brightness
+    let [red, green, blue] = grey(&draw(&[("temperature", 0.5)]), 120).map(|v| v as i32);
+    assert!(red > green + 8 && green > blue + 8, "{red} {green} {blue}");
+    let l = 0.2126 * light(red as u8) + 0.7152 * light(green as u8) + 0.0722 * light(blue as u8);
+    assert!((l / light(120) - 1.0).abs() < 0.03);
+    // both tones at once are the two colours themselves at the ends
+    let two = draw(&[("tone_dark", 1.0), ("tone_light", 1.0)]);
+    let ends = [(0, [13, 64, 77]), (255, [255, 191, 115])];
+    assert!(ends.iter().all(|(x, want)| grey(&two, *x).iter().zip(want).all(|(a, b)| a.abs_diff(*b) <= 1)));
+
+    // no slider turns a gradient around, or tears it
+    for key in ["contrast", "highlights", "shadows", "exposure", "fade", "tone_dark", "tone_light"] {
+        for v in [-1.0, -0.5, 0.5, 1.0] {
+            let d = draw(&[(key, v)]);
+            let l: Vec<f32> =
+                (0..256).map(|x| grey(&d, x)).map(|[r, g, b]| 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32).collect();
+            assert!(l.windows(2).all(|w| w[1] > w[0] - 1.1), "{key} at {v} goes back");
+            assert!(l[8..].windows(2).all(|w| w[1] < w[0] + 9.0), "{key} at {v} has a step");
+        }
+    }
+
+    // White letters on nothing: what only changes dark tones must not see their soft edges or the emptiness as dark.
+    let mut p = Project::default();
+    p.tracks[0].clips.push(Clip::new(1, Kind::Text(TextStyle { size: 300.0, ..Default::default() }), 0, 60));
+    let mut shot = |p: &Project| {
+        assert!(r.draw(p, 3, (640, 360), true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let before = shot(&p);
+    assert!(before.chunks(4).any(|p| (60..200).contains(&p[0])), "there are soft edges");
+    let c = &mut p.tracks[0].clips[0];
+    let id = c.add_effect(EffectKind::find("colour").unwrap());
+    for (key, v) in [("fade", 1.0), ("tone_dark", 1.0), ("contrast", 0.8), ("shadows", 1.0)] {
+        let slot = c.effect(id).unwrap().slot(key, 0).unwrap();
+        c.anim_mut(slot).unwrap().v = v;
+    }
+    assert!(shot(&p).iter().zip(&before).all(|(a, b)| a.abs_diff(*b) <= 1));
 }
 
 #[test]
