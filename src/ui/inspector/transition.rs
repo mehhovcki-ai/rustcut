@@ -108,11 +108,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ui.weak(tf!("The clips are too short for that, so it takes {:.2} s.", fps.secs(a + b)));
     }
     if let Some((comes, goes)) = sel.clips().map(missing).find(|m| m.0 + m.1 > 0).filter(|_| !sound) {
-        let which = if goes >= comes { t!("The file of the clip before ends here") } else { t!("The file of this clip begins here") };
-        ui.weak(tf!(
-            "{which}, so its last picture stands still for {:.2} s. Trim the clip, or choose another place.",
-            fps.secs(goes.max(comes))
-        ));
+        let secs = fps.secs(goes.max(comes));
+        ui.weak(if goes >= comes {
+            tf!("The file of the clip before ends here, so its last picture stands still for {secs:.2} s. Trim the clip, or choose another place.")
+        } else {
+            tf!("The file of this clip begins here, so its last picture stands still for {secs:.2} s. Trim the clip, or choose another place.")
+        });
     }
 }
 

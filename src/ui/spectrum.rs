@@ -168,7 +168,7 @@ fn tools(ed: &mut Editor, ui: &mut Ui, c: &Clip, own: (f64, f64)) {
             _ => i == 0,
         };
         let all = [
-            (t!("Fill"), t!("Put what is heard around it in its place"), is(0)),
+            (crate::lang::text_in("place", "Fill"), t!("Put what is heard around it in its place"), is(0)),
             (t!("Remove"), t!("Take it out completely"), is(1)),
             (t!("Lower"), t!("Only make it quieter"), is(2)),
         ];

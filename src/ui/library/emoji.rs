@@ -130,8 +130,12 @@ fn signs(ed: &mut Editor, ui: &mut Ui, found: &[&'static Emoji], tone: usize) {
                 if adds(ui, &r, one, rect) {
                     add = Some(clip(ed.p.fps, &sign, e.name));
                 }
-                let how = if one { t!("Click") } else { t!("Double click") };
-                r.on_hover_text(tf!("{}\n{how} to add it, or drag it onto the video", e.shown()));
+                let how = if one {
+                    t!("Click to add it, or drag it onto the video")
+                } else {
+                    t!("Double click to add it, or drag it onto the video")
+                };
+                r.on_hover_text(format!("{}\n{how}", e.shown()));
             }
         }
     });

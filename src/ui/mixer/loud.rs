@@ -83,7 +83,7 @@ impl Loud {
             Some(Ok(Course { total: l, .. })) if l.lufs.is_finite() => {
                 (a, b) = (tf!("{:.1} LUFS", l.lufs), tf!("Peak {:.1} dB", l.peak));
                 if let Some(t) = target {
-                    hint += &tf!(". The export gets {:+.1} dB to reach {t}", t - l.lufs);
+                    hint = tf!("{hint}. The export gets {:+.1} dB to reach {t}", t - l.lufs);
                 }
             }
             Some(Err(e)) => hint = e.clone(),

@@ -126,7 +126,7 @@ fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let p = ed.p.clone();
     let sounding = |t: &&Track| t.clips.iter().any(|c| p.media_of(c).is_some_and(|m| m.audio));
     let name = match hear {
-        _ if mixed => "mixed".into(),
+        _ if mixed => t!("mixed").into(),
         Hear::Mix => t!("Everything").into(),
         Hear::Track(id) => {
             p.tracks.iter().find(|t| t.id == id).map_or(t!("A track that is gone").into(), |t| crate::lang::given(&t.name).into())

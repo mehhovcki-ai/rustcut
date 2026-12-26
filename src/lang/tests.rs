@@ -3,8 +3,28 @@ use super::*;
 /// what a translation makes of the values that `format!` was given for this pattern
 macro_rules! put {
     ($translation:expr, $pattern:literal $($rest:tt)*) => {
-        put_together(&ALL[1], $translation, $pattern, format_args!($pattern $($rest)*))
+        put_together(&ALL[1], &About::default(), $translation, $pattern, format_args!($pattern $($rest)*))
     };
+}
+
+#[test]
+fn words_are_bent_by_what_they_say_about_themselves() {
+    let entries = ["громкость{=ж|чего:громкости}", "размер{=м|чего:размера}", "маски{=мн}", "{n} клипов"].map(apart);
+    assert_eq!(entries.map(|e| e.0), ["громкость", "размер", "маски", "{n} клипов"]);
+    // one that has nothing to say here, which is not the same as a missing one
+    assert_eq!(apart("{=}").0, "");
+    let about: About = entries.into_iter().filter_map(|(w, a)| Some((w, a?))).collect();
+    let say = |translation: &str, what: &str| put_together(&ALL[1], &about, translation, "Changed {what}", format_args!("Changed {what}"));
+    let kind = "{what|ж:Изменена|м:Изменён|мн:Изменены|Изменено:} {what}";
+    assert_eq!(
+        ["громкость", "размер", "маски", "Мой клип: 2"].map(|w| say(kind, w)),
+        ["Изменена громкость", "Изменён размер", "Изменены маски", "Изменено: Мой клип: 2"]
+    );
+    // who does not say how it is bent stays as it is, and so does what somebody typed
+    assert_eq!(
+        ["громкость", "размер", "маски", "видео.mp4"].map(|w| say("Правка {what:чего}", w)),
+        ["Правка громкости", "Правка размера", "Правка маски", "Правка видео.mp4"]
+    );
 }
 
 #[test]
@@ -95,8 +115,9 @@ fn files_are_whole() {
         let mut keys = std::collections::HashSet::new();
         for (key, text) in &all {
             assert!(keys.insert(key), "{}: {key} is there twice", l.code);
+            let (text, about) = apart(text);
             let values = |text: &str| parts(text).iter().any(|p| matches!(p, Part::Value(..)));
-            assert!(text.is_empty() || values(key) == values(text), "{}: {key} and {text}", l.code);
+            assert!(text.is_empty() || about == Some("") || values(key) == values(text), "{}: {key} and {text}", l.code);
         }
     }
 }

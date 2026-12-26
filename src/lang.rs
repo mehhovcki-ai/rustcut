@@ -167,19 +167,29 @@ fn from_env(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
     list.split(':').filter(|l| !l.is_empty()).map(Into::into).chain([one]).collect()
 }
 
-type Texts = HashMap<&'static str, &'static str>;
+#[derive(Default)]
+struct Texts {
+    of: HashMap<&'static str, &'static str>,
+    /// what a word of the translation says about itself, see `bent`
+    about: About,
+}
+type About = HashMap<&'static str, &'static str>;
 
 fn texts(lang: &'static Lang) -> &'static Texts {
     static READ: [OnceLock<Texts>; ALL.len()] = [const { OnceLock::new() }; ALL.len()];
     let i = ALL.iter().position(|l| l.code == lang.code).unwrap_or(0);
     READ[i].get_or_init(|| {
-        let all = read(lang.file.unwrap_or("")).into_iter().filter(|e| !e.1.is_empty());
-        let mut all: Texts = all.map(|(key, text)| (&*key.leak(), &*text.leak())).collect();
+        let mut all = Texts::default();
+        for (key, text) in read(lang.file.unwrap_or("")).into_iter().filter(|e| !e.1.is_empty()) {
+            let (text, about) = apart(text.leak());
+            all.of.insert(key.leak(), text);
+            about.into_iter().for_each(|a| _ = all.about.insert(text, a));
+        }
         for l in lang.emoji.lines() {
             let mut l = l.split('\t');
             if let (Some(english), Some(name), Some(words)) = (l.next(), l.next(), l.next()) {
-                all.insert(("emoji\u{4}".to_string() + english).leak(), name);
-                all.insert(("emoji words\u{4}".to_string() + english).leak(), words);
+                all.of.insert(("emoji\u{4}".to_string() + english).leak(), name);
+                all.of.insert(("emoji words\u{4}".to_string() + english).leak(), words);
             }
         }
         all
@@ -241,7 +251,7 @@ pub fn text(english: &str) -> &str {
         said(english);
         return english;
     }
-    texts(lang).get(english).copied().unwrap_or(english)
+    texts(lang).of.get(english).copied().unwrap_or(english)
 }
 
 /// The same for a word that is another one here than elsewhere, like "Cut" for the page and for the command.
@@ -252,7 +262,7 @@ pub fn text_in<'a>(context: &str, english: &'a str) -> &'a str {
         said(english);
         return english;
     }
-    texts(lang).get(&*format!("{context}\u{4}{english}")).copied().unwrap_or_else(|| text(english))
+    texts(lang).of.get(&*format!("{context}\u{4}{english}")).copied().unwrap_or_else(|| text(english))
 }
 
 /// A number that is shown and not typed, with the point of this language. `{x:.1}` in `tf!` gets it by itself.
@@ -401,10 +411,28 @@ pub fn fill(pattern: &'static str, args: fmt::Arguments) -> String {
         said(&text);
         return text;
     }
-    put_together(lang, texts(lang).get(pattern).copied().unwrap_or(pattern), pattern, args)
+    let all = texts(lang);
+    put_together(lang, &all.about, all.of.get(pattern).copied().unwrap_or(pattern), pattern, args)
 }
 
-fn put_together(lang: &Lang, translation: &str, pattern: &str, args: fmt::Arguments) -> String {
+/// Many languages bend words. A word tells behind its translation of which kind it is, and how it is after a question:
+/// "громкость{=ж|чего:громкости}". A sentence can ask for that, `{what:чего}`, and go by the kind of the word:
+/// `{what|ж:Изменена|м:Изменён|Изменено}`, the last one is for all others. The signs are up to who translates, this only compares
+/// them. What somebody typed says nothing about itself and is put in as it is.
+fn apart(text: &str) -> (&str, Option<&str>) {
+    match text.split_once("{=") {
+        Some((word, about)) => (word, about.strip_suffix('}')),
+        None => (text, None),
+    }
+}
+
+/// how this word is after that question, or its kind when there is none
+fn bent<'a>(about: &'a About, word: &str, asked: Option<&str>) -> Option<&'a str> {
+    let mut all = about.get(word)?.split('|').map(|p| p.split_once(':').map_or((None, p), |(q, w)| (Some(q.trim()), w)));
+    all.find(|p| p.0 == asked).map(|p| p.1.trim())
+}
+
+fn put_together(lang: &Lang, about: &About, translation: &str, pattern: &str, args: fmt::Arguments) -> String {
     let had = parts(pattern);
     let Some(mut values) = values(&had, args).or_else(|| found(&had, &args.to_string())) else { return args.to_string() };
     let names: Vec<(&str, &str)> = had.iter().filter_map(|p| if let Part::Value(n, how) = p { Some((*n, *how)) } else { None }).collect();
@@ -434,13 +462,19 @@ fn put_together(lang: &Lang, translation: &str, pattern: &str, args: fmt::Argume
                 };
                 let Some(v) = v else { return args.to_string() };
                 match how.strip_prefix('|') {
+                    Some(kinds) if kinds.contains(':') => {
+                        let kind = bent(about, v, None).unwrap_or("");
+                        let (all, others) = kinds.rsplit_once('|').unwrap_or(("", kinds));
+                        let mut all = all.split('|').filter_map(|k| k.split_once(':'));
+                        out += all.find(|k| k.0.trim() == kind).map_or(others, |k| k.1.trim_start());
+                    }
                     Some(forms) => {
                         let forms: Vec<&str> = forms.split('|').collect();
                         // what is no whole number is told like a few of them: 1,5 клипа
                         let n = v.parse::<u64>().map_or(1, lang.form);
                         out += forms.get(n).or(forms.last()).unwrap_or(&"");
                     }
-                    None => out += v,
+                    None => out += how.strip_prefix(':').and_then(|q| bent(about, v, Some(q.trim()))).unwrap_or(v),
                 }
             }
         }

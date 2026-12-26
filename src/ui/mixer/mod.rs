@@ -316,7 +316,7 @@ impl View {
 /// where the balance of a pan stands, for its tooltip
 fn pan_text(p: f32) -> String {
     let [l, r] = pan(p).map(to_db);
-    let one = |v: f32| if v < -90.0 { "off".into() } else { tf!("{v:+.1} dB") };
+    let one = |v: f32| if v < -90.0 { t!("off").into() } else { tf!("{v:+.1} dB") };
     tf!("Left {}, right {}. Double click: back to the middle", one(l), one(r))
 }
 

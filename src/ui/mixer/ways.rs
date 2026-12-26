@@ -17,7 +17,7 @@ fn popup(r: &Response, width: f32, add: impl FnOnce(&mut Ui)) {
 /// a gain from silent to +12 dB
 fn gain(ui: &mut Ui, now: f32) -> Option<f32> {
     let mut h = fader_place(to_db(now));
-    let text = |h: f64| if h <= 0.0 { "off".into() } else { tf!("{:+.1} dB", fader_level(h as f32)) };
+    let text = |h: f64| if h <= 0.0 { t!("off").into() } else { tf!("{:+.1} dB", fader_level(h as f32)) };
     let read = |s: &str| crate::ui::widgets::math(s).map(|db| fader_place(db as f32) as f64);
     ui.spacing_mut().slider_width = 110.0;
     let s = Slider::new(&mut h, 0.0..=1.0).custom_formatter(move |h, _| text(h)).custom_parser(read).update_while_editing(false);

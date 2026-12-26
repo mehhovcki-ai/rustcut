@@ -449,7 +449,7 @@ impl Editor {
 
     pub fn undo(&mut self) {
         if let Some(Step { p, words, mine }) = self.undo.pop_back() {
-            self.go_where_it_was(&p, t!("That change was"));
+            self.go_where_it_was(&p, |name| tf!("That change was in {name}, which is open now"));
             self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words, mine });
             self.base = self.p.clone();
             self.after_swap();
@@ -457,7 +457,7 @@ impl Editor {
     }
     pub fn redo(&mut self) {
         if let Some(Step { p, words, mine }) = self.redo.pop() {
-            self.go_where_it_was(&p, t!("That change was"));
+            self.go_where_it_was(&p, |name| tf!("That change was in {name}, which is open now"));
             self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words, mine });
             self.base = self.p.clone();
             self.after_swap();

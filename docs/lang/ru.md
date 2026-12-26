@@ -57,3 +57,7 @@ What the others say is from memory and from articles, not from their files. Wher
 - No exclamation marks. Quotes are «these», numbers have a comma: 1,5 с.
 - H.264, LUT, LUFS, fps, px and names of programs stay as they are. dB, Hz, s, min, GB are дБ, Гц, с, мин, ГБ.
 - What rustcut names by itself and saves in a project (Video 2, Compound 1) is saved in English and shown translated. What is written into the video, like «Ваш текст», is in the language of the window and stays as it was made.
+- Say what happens, not what the program thinks: «Проверка возможностей компьютера», not «Выясняю, что умеет компьютер».
+- What makes a sentence sound translated: «это», «то» and «он» for something that was named a line above, a thing that acts like a person («видеокарта не умеет считать»), and one word for a whole sentence of English («Самой программы»). Name the thing again instead.
+- Low and high of a sound are частоты, тон is only how high a voice is. In a picture тон stays: тёмные тона.
+- History is a finished action that goes with its word: «Изменена непрозрачность», «Изменён размер». The words say behind them which they are, `непрозрачность{=ж}`. What somebody named comes behind a colon.
