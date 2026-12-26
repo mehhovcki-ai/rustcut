@@ -4,8 +4,7 @@ use super::*;
 use crate::audio::scrub::{Piece, Scrub};
 use std::collections::VecDeque;
 
-/// What the sound card gets while the playhead is at `head(ms)`, asked 60 times a second as the window does. The card
-/// takes 10 ms at once, and mixing takes 3 ms.
+/// What the sound card gets while the playhead is at `head(ms)`: 10 ms at once, mixing takes 3 ms.
 pub fn heard(s: &Studio, ms: i64, head: impl Fn(i64) -> i64) -> Vec<Frame> {
     s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
     let mut scrub = Scrub::default();
@@ -46,14 +45,12 @@ fn talk(name: &str, secs: f32) -> Studio {
 fn a_playhead_that_rests_is_silent() {
     let mut s = Studio::new("scrub-rest");
     s.tone(0, 440.0, 0.5);
-    // half a second at the same place, one frame on, and half a second there
     let out = heard(&s, 1200, |t| if t < 500 { 30 } else { 31 });
     assert_eq!(peak(&out[..SR as usize / 2]), 0.0);
     let rest = &out[SR as usize / 2..];
     println!("one frame is heard for {:.0} ms", sounding(rest));
     assert!((25.0..45.0).contains(&sounding(rest)) && peak(rest) > 0.45);
     assert_eq!(peak(&rest[SR as usize / 10..]), 0.0, "still something after 100 ms");
-    // and nothing ever clicks: a tone of 440 Hz moves by 0.029 from sample to sample, the soft edges add a little
     let slope = 0.5 * TAU * 440.0 / SR as f32;
     println!("largest step {:.4}, that of the tone {slope:.4}", jump(&out));
     assert!(jump(&out) < slope * 1.15);
@@ -64,12 +61,10 @@ fn dragging_sounds_like_playing() {
     let mut tone = Studio::new("scrub-tone");
     tone.tone(0, 220.0, 0.5);
     let slope = 0.5 * TAU * 220.0 / SR as f32;
-    // frames in 1.5 seconds: a slow drag, as fast as playing, three times as fast, and the same backwards
     for speed in [0.5, 1.0, 2.0, -0.5, -1.0, -2.0] {
         let start = if speed > 0.0 { 5.0 } else { 115.0 };
         let out = heard(&tone, 1700, |t| (start + t.min(1500) as f64 * 0.03 * speed) as i64);
         let middle = &out[SR as usize / 10..SR as usize * 14 / 10];
-        // how even it is: the level of every 10 ms
         let levels: Vec<f32> = middle.chunks(480).map(|b| rms(b)[0]).collect();
         let mean = levels.iter().sum::<f32>() / levels.len() as f32;
         println!(
@@ -115,7 +110,6 @@ fn the_first_frame_after_a_cut_is_only_that() {
     for (from, to, own, other) in [(29, 30, 2000.0, 500.0), (31, 30, 2000.0, 500.0), (28, 29, 500.0, 2000.0), (30, 29, 500.0, 2000.0)] {
         let out = heard(&s, 200, |t| if t < 50 { from } else { to });
         println!("{from} to {to}: {:.3} of its own tone, {:.3} of the other", part(&out, own), part(&out, other));
-        // a piece lasts 40 ms and a frame 33, so a little of the neighbour is in it
         assert!(part(&out, own) > 0.25 && part(&out, other) < 0.06);
     }
 }
@@ -124,7 +118,6 @@ fn the_first_frame_after_a_cut_is_only_that() {
 fn playing_ends_and_begins_softly() {
     let mut s = Studio::new("scrub-stop");
     s.tone(0, 440.0, 0.5);
-    // stopped at the top of the wave
     let playing: VecDeque<Wide> =
         s.mix(SR + 27, 4000, 1000).iter().map(|v| std::array::from_fn(|c| if c < 2 { v[c] } else { 0.0 })).collect();
     let mut scrub = Scrub::default();
@@ -144,7 +137,6 @@ fn the_player_lets_a_place_be_heard() {
     let loudest = || (0..60).map(|_| (std::thread::sleep(Duration::from_millis(5)), player.level()[0]).1).fold(0.0, f32::max);
     player.scrub(p.clone(), 40, 1);
     assert!(loudest() > 0.45);
-    // time for the last 50 ms to leave the meter
     let before = player.frame();
     assert!(loudest() >= 0.0 && before == player.frame());
     player.play(p.clone(), 10, 1);

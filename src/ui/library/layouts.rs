@@ -48,7 +48,6 @@ fn looks(ed: &mut Editor, ui: &mut Ui) {
     {
         new.round = (v / 100.0) as f32;
     }
-    // where small pictures go
     let mut rest = row::line(ui, theme::BAR);
     let last = toggle_room(ui, "Border", 84.0);
     let label = row::label(rest.width()).min(rest.width() - last - 4.0 * (32.0 + row::GAP) - row::GAP);

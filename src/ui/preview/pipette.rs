@@ -7,7 +7,6 @@ use crate::ui::{Editor, theme};
 use eframe::egui::{Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2, vec2};
 use std::sync::Arc;
 
-/// red, green and blue of a pixel, the same way the shader does it
 fn pixel(f: &Frame, x: i64, y: i64) -> [f32; 3] {
     let (w, h) = (f.w as usize, f.h as usize);
     let (x, y) = (x.clamp(0, w as i64 - 1) as usize, y.clamp(0, h as i64 - 1) as usize);
@@ -28,14 +27,12 @@ fn around(f: &Frame, x: i64, y: i64) -> [f32; 3] {
     [0, 1, 2].map(|k| all.iter().map(|c| c[k]).sum::<f32>() / all.len() as f32)
 }
 
-/// colours from everywhere in a picture, those one can see
 pub fn spread(f: &Frame) -> Vec<[f32; 3]> {
     let at = |(a, b): (i64, i64)| ((2 * a + 1) * f.w as i64 / 128, (2 * b + 1) * f.h as i64 / 72);
     let all = (0..36).flat_map(|b| (0..64).map(move |a| at((a, b))));
     all.filter(|(x, y)| !f.rgba || f.data[(y * f.w as i64 + x) as usize * 4 + 3] > 127).map(|(x, y)| pixel(f, x, y)).collect()
 }
 
-/// These colours of the picture as the effect gets them, after the colour effects that come before it.
 pub fn before(ed: &mut Editor, c: &Clip, effect: Id, t: i64, all: Vec<[f32; 3]>) -> Vec<[f32; 3]> {
     let first: Vec<Id> = c.effects.iter().map(|e| e.id).take_while(|id| *id != effect).collect();
     let mut now = ed.renderer.leads(&ed.p, c).live(&ed.p, c, t as f64).effects_at(t as f64);
@@ -97,7 +94,6 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
     true
 }
 
-/// the picture of the clip and which of its pixels is at this place on the screen
 fn under(ed: &mut Editor, v: View, at: Pos2) -> Option<(Arc<Frame>, i64, i64)> {
     let (id, _) = ed.pipette?;
     let p = ed.p.clone();
@@ -112,7 +108,6 @@ fn under(ed: &mut Editor, v: View, at: Pos2) -> Option<(Arc<Frame>, i64, i64)> {
     Some((f, x, y))
 }
 
-/// the pixels under the mouse, large, and the colour a click would take
 pub fn paint(ed: &mut Editor, r: &Response, v: View, painter: &Painter) {
     let Some(at) = r.hover_pos() else { return };
     let Some((f, x, y)) = under(ed, v, at) else { return };
@@ -124,7 +119,6 @@ pub fn paint(ed: &mut Editor, r: &Response, v: View, painter: &Painter) {
     let cell = 9.0;
     let size = vec2(cell * (2 * N + 1) as f32, cell * (2 * N + 1) as f32 + 20.0);
     let room = painter.clip_rect().shrink(4.0);
-    // beside the mouse, on the side where there is room
     let from = |i: usize| if at[i] + 18.0 + size[i] < room.max[i] { at[i] + 18.0 } else { at[i] - 18.0 - size[i] };
     let all = Rect::from_min_size(Pos2::new(from(0), from(1)), size);
     let step = (f.h as i64 / 540).max(1);
@@ -189,7 +183,6 @@ mod tests {
             let data = (0..w * h).flat_map(|i| [at(i % w, i / w), [255; 3]].concat()[..4].to_vec()).collect();
             Frame { w, h, rgba: true, data }
         };
-        // someone in red in the middle, who reaches the lower edge
         let f = frame(&|x, y| if (40..90).contains(&x) && y > 14 { [200, 40, 30] } else { [30, 170 - (x / 8) as u8, 60] });
         let c = guess(&f).unwrap();
         assert!((c[1] - 162.0 / 255.0).abs() < 0.02 && c[0] < 0.15, "{c:?}");
@@ -199,7 +192,6 @@ mod tests {
 
     #[test]
     fn a_pixel_has_the_colour_the_shader_gives_it() {
-        // 709 red in nv12
         let f = Frame { w: 2, h: 2, rgba: false, data: vec![63, 63, 63, 63, 102, 240] };
         let c = pixel(&f, 1, 1);
         assert!(c[0] > 0.99 && c[1] < 0.01 && c[2] < 0.01, "{c:?}");

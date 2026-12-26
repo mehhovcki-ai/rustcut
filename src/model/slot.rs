@@ -101,7 +101,7 @@ impl Clip {
     pub fn ratio(&self, t: f64) -> [f32; 2] {
         [Param::Width, Param::Height].map(|p| self.get(p, t))
     }
-    /// Is there anything in it that only a rustcut with `Param::Width` can read or work out? The width of a text came with it.
+    /// Whether anything in the clip depends on its width or height.
     pub(super) fn stretches(&self) -> bool {
         let is = |a: &Address| matches!(a, Address::Clip(Param::Width | Param::Height));
         let asks = |by: &Source| match by {
@@ -293,8 +293,7 @@ impl Clip {
         if s.say.is_some() {
             s.to_mut().lit = self.lit(t);
         }
-        // A thick letter is a thing: a soft shadow has no shape, and what has a colour of its own hides that of an outline or a box, which
-        // would only make a lump of it. They stay in the text for when it is flat again.
+        // a thick letter has no shadow and drops its outline and box, which come back when it is flat
         if let Some(body) = self.body_at(t)
             && (s.shadow > 0.0 || s.outline > 0.0 || s.back.is_some())
         {

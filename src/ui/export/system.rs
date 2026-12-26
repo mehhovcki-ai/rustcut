@@ -1,3 +1,4 @@
+//! Opens files, folders and web pages with what the system uses for them.
 use std::path::Path;
 use std::process::Command;
 

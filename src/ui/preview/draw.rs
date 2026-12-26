@@ -54,7 +54,6 @@ impl State {
     pub fn style(&mut self) -> &mut Style {
         &mut self.styles[self.brush as usize]
     }
-    /// a shape was put on the video
     pub fn put(&mut self, id: Id, head: i64) {
         if self.fresh.1 != head {
             self.fresh.0.clear();
@@ -114,7 +113,6 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
         super::mask::finish(ed);
         let head = ed.head();
         if let Tool::Pen = tool {
-            // from here on it is a path like that of a mask, beginning with this very click
             ed.draw.tool = None;
             pen(ed, head);
             return false;
@@ -151,7 +149,6 @@ fn shape(ed: &mut Editor, s: &'static ShapePreset, d: &Drag, to: [f32; 2], even:
         c
     } else {
         let way = [to[0] - d.from[0], to[1] - d.from[1]];
-        // straight up, across, and what lies between them
         let turned = |[x, y]: [f32; 2]| {
             let angle = (y.atan2(x).to_degrees() / 15.0).round() * 15.0;
             let (sin, cos) = angle.to_radians().sin_cos();
@@ -192,7 +189,6 @@ fn pen(ed: &mut Editor, head: i64) {
 fn stroke(ed: &mut Editor, d: &mut Drag, to: Pos2, v: View, wide: f32, ui: &Ui) {
     let base = ed.base.clone();
     let on = d.on.and_then(|id| base.clip(id));
-    // into the picture of the drawing, however that is turned
     let (find, scale): (Box<dyn Fn([f32; 2]) -> Option<[f32; 2]>>, f32) = match on {
         Some(c) => {
             let natural = ed.renderer.natural(&base, c);
@@ -205,7 +201,6 @@ fn stroke(ed: &mut Editor, d: &mut Drag, to: Pos2, v: View, wide: f32, ui: &Ui) 
         }
         None => (Box::new(move |[x, y]| Some([x - wide / 2.0, y - 0.5])), 1.0),
     };
-    // a pen that feels how hard it is pressed says so with its touches
     let force = ui.input(|i| {
         let force = |e: &Event| if let Event::Touch { force, .. } = e { *force } else { None };
         i.events.iter().rev().find_map(force)

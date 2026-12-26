@@ -36,11 +36,8 @@ enum Open {
 #[derive(Default)]
 pub struct State {
     open: Option<Open>,
-    /// where the window comes up
     at: Pos2,
-    /// the band picked in the equaliser
     band: usize,
-    /// what the open effect does right now
     watched: Needle,
     /// how strips treat moves while playing, by their number
     modes: HashMap<usize, Record>,
@@ -130,7 +127,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if !matches!(ed.mixer.open, Some(Open::Effect(Whose::Clip(_), _))) {
         ed.mixer.at = match () {
             _ if used + 380.0 < master.left() => pos2(used, area.top() + 4.0),
-            // a tall mixer has the player on its left
             _ if area.height() > 300.0 && area.left() > 410.0 => pos2(area.left() - 402.0, area.top() + 4.0),
             _ => pos2(area.left(), (area.top() - 470.0).max(50.0)),
         };

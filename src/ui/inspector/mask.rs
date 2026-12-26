@@ -101,7 +101,6 @@ fn sign(paint: &Painter, area: Rect, shape: Form, color: Color32) {
             paint.rect_stroke(all, 0.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
         }
         Form::Path => {
-            // a curve with its points
             let p = [[-0.5, 0.3], [-0.3, -0.6], [0.3, 0.8], [0.5, -0.3]];
             let line = (0..=16).map(|i| along(p, i as f32 / 16.0)).map(|[x, y]| at(x, y)).collect();
             paint.add(Shape::line(line, Stroke::new(1.3, color)));
@@ -122,7 +121,6 @@ fn sign(paint: &Painter, area: Rect, shape: Form, color: Color32) {
 fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
     let mut all = line(ui, if of == 0 { 46.0 } else { theme::ROW });
     if of != 0 {
-        // one more row among those of the effect
         let wide = row::label(all.width());
         let label = take(&mut all, wide);
         elide(ui.painter(), label.left_center(), label.width(), t!("Mask"), theme::BODY, theme::DIM);
@@ -145,7 +143,6 @@ fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
             Form::Path => t!("Draw any shape in the player"),
             _ => t!("Show only what is inside"),
         };
-        // as with the animations: a click takes another shape, the plus puts one more on top
         let plus = (of == 0 && !first.masks_of(of).is_empty() && r.contains_pointer()).then(|| {
             let corner = Rect::from_min_size(rect.right_top() + vec2(-19.0, 1.0), vec2(18.0, 18.0));
             chip(ui, ui.painter(), corner, r.id.with("add"), icons::PLUS)
@@ -163,7 +160,6 @@ fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
 /// `more`: next to those that are there, whatever was done to them.
 fn add(ed: &mut Editor, sel: &Sel, first: &Clip, of: Id, shape: Form, more: bool) {
     finish(ed); // one that was still being drawn
-    // looking through the shapes: one that nobody touched makes room for the next
     let own = size(ed, first);
     let last = first.masks_of(of).last().filter(|m| !more && **m == Mask::new(m.id, m.shape, own)).map(|m| (of, m.id));
     let sizes: Vec<(Id, [f32; 2])> = sel.clips().cloned().collect::<Vec<_>>().iter().map(|c| (c.id, size(ed, c))).collect();

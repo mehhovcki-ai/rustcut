@@ -8,7 +8,6 @@ use crate::ui::widgets::{choice, dropdown, elide, empty, icon_at, icons, toggle}
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Button, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
-/// name of the tab
 pub const TAB: &str = "Tracking";
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
@@ -234,7 +233,6 @@ fn attach(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         if t.flat && picture && !on {
             if let Some(c) = p.clip_mut(id) {
                 c.follow.iter_mut().for_each(|f| f.fill = true);
-                // a small picture in a corner would be small in a corner of the screen
                 [Param::X, Param::Y, Param::Scale, Param::Width, Param::Height, Param::Rotation]
                     .iter()
                     .for_each(|v| _ = c.params.remove(v));
@@ -273,7 +271,6 @@ fn bar(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
     let paint = ui.painter().with_clip_rect(bar);
     paint.rect_filled(bar, theme::ROUND, theme::BACK);
     let frame = |x: f32| (((x - bar.left()) / bar.width()) as f64 * c.len as f64).floor().clamp(0.0, c.len as f64 - 1.0) as i64;
-    // one colour after the other, no more than there are pixels
     let steps = bar.width() as i64;
     let mut run: Option<(f32, egui::Color32)> = None;
     for i in 0..=steps {

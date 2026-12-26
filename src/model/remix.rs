@@ -1,3 +1,4 @@
+//! Puts pieces of a file in the place of a clip, and pushes clips so that none lies on another.
 use crate::model::*;
 
 /// A crossfade at every joint, in seconds: the hit still comes from the piece before.
@@ -18,9 +19,9 @@ impl Project {
             let end = c.start + ((at + (p[1] - p[0]) / speed) * fps).round() as i64;
             let mut x = Clip { speed, start, len: (end - start).max(1), group: Some(group), ramp: None, ..c.clone() };
             x.params.remove(&Param::Time);
-            // frames are coarser than beats: start inside of the piece exactly where the frame does
+            // frames are coarser than beats, start where the frame does
             x.src_in = (p[0] + ((start - c.start) as f64 / fps - at) * speed).max(0.0);
-            // keyframes were for another order of things
+            // keyframes are reset: they belonged to the old order
             x.anims_mut().for_each(|a| *a = Anim { v: a.at(0.0), ..Default::default() });
             if k > 0 {
                 x.id = self.id();

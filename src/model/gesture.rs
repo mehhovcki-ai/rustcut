@@ -1,15 +1,13 @@
 //! Keys out of a movement that was made by hand while the video played.
 use crate::model::*;
 
-/// Values that belong together, one line for every frame that was seen: position is two numbers and one movement.
 pub type Moment<const N: usize> = (i64, [f32; N]);
 
-/// Few keys that follow `seen`, no number further off than `within`. All numbers get their keys on the same frames.
-/// A hand trembles, so it is smoothed over about `calm` frames first. Pieces meet at the same speed, nothing has corners.
+/// Few keys that follow `seen` within `within`, smoothed over about `calm` frames first, since a hand trembles.
+/// All numbers share the same key frames; pieces meet at the same speed.
 pub fn trace<const N: usize>(seen: &[Moment<N>], within: [f32; N], calm: f32) -> [Vec<Key>; N] {
     let (Some(first), Some(last)) = (seen.first(), seen.last()) else { return std::array::from_fn(|_| vec![]) };
     let len = (last.0 - first.0).max(0) as usize;
-    // the window does not draw every frame of the project
     let mut raw = Vec::with_capacity(len + 1);
     let mut n = 0;
     for t in first.0..=first.0 + len as i64 {
@@ -20,7 +18,7 @@ pub fn trace<const N: usize>(seen: &[Moment<N>], within: [f32; N], calm: f32) ->
         let x = (t - a.0) as f32 / (b.0 - a.0).max(1) as f32;
         raw.push(std::array::from_fn::<f32, N, _>(|i| a.1[i] + (b.1[i] - a.1[i]) * x));
     }
-    // beyond the ends it goes on as if turned around there, so both ends stay exactly where they are
+    // beyond the ends it goes on mirrored, so the smoothing does not pull the ends in
     let end = raw.len() as i64 - 1;
     let at = |k: i64, i: usize| match k {
         k if k < 0 => 2.0 * raw[0][i] - raw[(-k).min(end) as usize][i],
@@ -37,7 +35,7 @@ pub fn trace<const N: usize>(seen: &[Moment<N>], within: [f32; N], calm: f32) ->
         let (a, b) = (k.saturating_sub(1), (k + 1).min(line.len() - 1));
         (line[b][i] - line[a][i]) / (b - a).max(1) as f32
     };
-    // with handles at a third and two thirds a Bezier curve is a cubic in time, and any speed at both ends can be set
+    // handles at a third and two thirds: any speed at both ends can be set
     let ease = |a: usize, b: usize, i: usize| {
         let (dt, dv) = ((b - a) as f32 / 3.0, line[b][i] - line[a][i]);
         if dv.abs() < within[i] * 0.05 {
@@ -74,7 +72,6 @@ pub fn trace<const N: usize>(seen: &[Moment<N>], within: [f32; N], calm: f32) ->
 }
 
 impl Clip {
-    /// Put a recorded movement into its keys, frames count from the start of the clip. What was there before and after stays.
     pub fn record<const N: usize>(&mut self, params: [Param; N], seen: &[Moment<N>], fps: Fps) {
         let (Some(first), Some(last)) = (seen.first(), seen.last()) else { return };
         // a pixel or two on a full screen, half a degree, a hundredth of the size
@@ -84,7 +81,7 @@ impl Clip {
             p => (p.info().max - p.info().min).min(1.0) * 0.005,
         });
         for (p, new) in params.into_iter().zip(trace(seen, within, fps.f64() as f32 * 0.05)) {
-            // it stood still, and it did so before: a plain value stays a plain value
+            // stood still and was still before: keep it a plain value
             if self.params.get(&p).is_none_or(|a| a.keys.is_empty()) && new.iter().all(|k| k.v == self.get(p, 0.0)) {
                 continue;
             }

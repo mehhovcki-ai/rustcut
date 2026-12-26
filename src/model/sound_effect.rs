@@ -9,7 +9,6 @@ pub struct Effect {
     /// different from the others on the same clip
     #[serde(default)]
     pub id: Id,
-    /// bypassed
     #[serde(default)]
     pub off: bool,
     pub fx: Fx,
@@ -37,16 +36,13 @@ impl Effect {
         }
         fx
     }
-    /// the plain number of a setting
     pub fn plain(&self, key: &str) -> Option<f32> {
         self.fx.clone().knobs().into_iter().find(|k| k.key == key).map(|k| *k.v)
     }
-    /// a plain number again, without a line
     pub fn set_plain(&mut self, key: &str, v: f32) {
         self.lines.remove(key);
         self.fx.knobs().into_iter().filter(|k| k.key == key).for_each(|k| *k.v = v);
     }
-    /// every setting of an effect on a clip, for lists
     pub fn slots(&self) -> Vec<Slot> {
         self.fx.clone().knobs().iter().map(|k| Slot::Sound(self.id, k.of)).collect()
     }
@@ -126,7 +122,6 @@ pub enum Fx {
     Aged(Aged),
 }
 
-/// One number of an effect and what it is.
 pub struct Knob<'a> {
     pub v: &'a mut f32,
     pub of: &'static Value,
@@ -155,8 +150,7 @@ impl Value {
     }
 }
 
-/// The numbers of an effect in one table: field, start value, name, from, to, unit, and `log` when steps grow with the
-/// value. Behind `and` stands what is not a number.
+/// The numbers of an effect in one table: field, start, name, range, unit, and `log` for steps that grow.
 macro_rules! settings {
     ($(#[$doc:meta])* $name:ident { $($(#[$d:meta])* $f:ident = $v:expr, $label:literal, $min:expr, $max:expr, $unit:literal $(, $log:ident)?;)* } $(and { $($(#[$xd:meta])* $x:ident: $t:ty = $xv:expr),* $(,)? })?) => {
         $(#[$doc])*
@@ -200,8 +194,6 @@ macro_rules! sorts {
     };
 }
 
-// equaliser
-
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Band {
     pub on: bool,
@@ -229,7 +221,6 @@ const fn band(on: bool, freq: f32, q: f32) -> Band {
     Band { on, freq, gain: 0.0, q }
 }
 
-/// frequency, gain and sharpness of one band
 macro_rules! bands {
     ($($key:literal $name:literal $freq:literal $q:expr;)*) => {
         [$([
@@ -253,7 +244,6 @@ impl Eq {
     pub const SHAPES: [Shape; 6] = [Shape::LowCut, Shape::LowShelf, Shape::Peak, Shape::Peak, Shape::HighShelf, Shape::HighCut];
     pub const NAMES: [&'static str; 6] = ["Low cut", "Low", "Mid 1", "Mid 2", "High", "High cut"];
 
-    /// the numbers of one band
     pub fn band_knobs(&mut self, i: usize) -> Vec<Knob<'_>> {
         self.knobs().into_iter().filter(|k| BANDS[i].contains(k.of)).collect()
     }
@@ -295,12 +285,9 @@ impl Default for Eq {
     }
 }
 
-// levels
-
 settings!(Compressor {
     threshold = -20.0, "Threshold", -60.0, 0.0, " dB";
     ratio = 3.0, "Ratio", 1.0, 20.0, " : 1", log;
-    /// milliseconds
     attack = 10.0, "Attack", 0.1, 200.0, " ms", log;
     release = 120.0, "Release", 5.0, 2000.0, " ms", log;
     makeup = 0.0, "Make-up", 0.0, 24.0, " dB";
@@ -328,9 +315,7 @@ impl Compressor {
 
 settings!(Gate {
     threshold = -45.0, "Opens at", -80.0, 0.0, " dB";
-    /// dB while closed
     floor = -60.0, "Closed", -80.0, 0.0, " dB";
-    /// milliseconds
     attack = 1.0, "Attack", 0.1, 100.0, " ms", log;
     hold = 80.0, "Hold", 1.0, 1000.0, " ms", log;
     release = 150.0, "Release", 5.0, 2000.0, " ms", log;
@@ -357,7 +342,6 @@ impl Expander {
 settings!(DeEsser {
     freq = 6000.0, "Above", 2000.0, 12000.0, " Hz", log;
     threshold = -30.0, "Threshold", -60.0, 0.0, " dB";
-    /// dB it takes away at most
     amount = 8.0, "At most", 0.0, 24.0, " dB";
 });
 
@@ -365,8 +349,6 @@ settings!(Transients {
     attack = 6.0, "Hits", -15.0, 15.0, " dB";
     sustain = 0.0, "What rings on", -15.0, 15.0, " dB";
 });
-
-// tone
 
 sorts!(Dirt { Soft = "Soft", Hard = "Hard", Tube = "Tube", Crush = "Bit crusher" });
 settings!(Distortion {
@@ -382,7 +364,6 @@ settings!(Distortion {
 settings!(
     /// a worn cassette or an old record
     Aged {
-        /// all the others are what there is of them at full age
         age = 0.6, "How old", 0.0, 1.0, "%";
         slow = 0.35, "Slow wobble", 0.0, 1.0, "%";
         fast = 0.35, "Fast wobble", 0.0, 1.0, "%";
@@ -407,13 +388,10 @@ settings!(Width {
     bass = 120.0, "Bass stays in the middle below", 20.0, 500.0, " Hz", log;
 });
 
-// space
-
 sorts!(Space { Hall = "Hall", Plate = "Plate", Room = "Room" });
 settings!(Reverb {
     /// seconds until it is 60 dB lower
     decay = 1.6, "Length", 0.2, 10.0, " s", log;
-    /// milliseconds before it starts
     before = 12.0, "Starts after", 0.0, 100.0, " ms";
     /// Hz above which it dies away sooner
     tone = 6000.0, "Brightness", 500.0, 16000.0, " Hz", log;
@@ -421,7 +399,6 @@ settings!(Reverb {
 } and { kind: Space = Space::Hall });
 
 settings!(Delay {
-    /// milliseconds
     time = 350.0, "Time", 10.0, 2000.0, " ms", log;
     /// how much of every echo comes back
     feedback = 0.35, "Repeats", 0.0, 0.95, "%";
@@ -431,8 +408,6 @@ settings!(Delay {
     /// echoes jump from side to side
     sides: bool = false
 });
-
-// movement
 
 settings!(Chorus {
     rate = 0.8, "Speed", 0.02, 10.0, " Hz", log;
@@ -462,18 +437,13 @@ settings!(Tremolo {
     sides = 0.0, "From side to side", 0.0, 1.0, "%";
 });
 
-// voice
-
 sorts!(Speech { Natural = "Natural", Robot = "Robot", Whisper = "Whisper" });
 settings!(
-    /// pitch and the size of the throat, apart from each other
     Voice {
         pitch = 0.0, "Pitch", -24.0, 24.0, " st";
         formant = 0.0, "Throat", -12.0, 12.0, " st";
     } and { kind: Speech = Speech::Natural }
 );
-
-// cleaning
 
 /// How loud the noise is in 64 bands, in dB of a full scale sine.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -498,7 +468,6 @@ impl Profile {
     pub fn freq(band: f32) -> f32 {
         700.0 * ((band + 0.5) * 0.0535).exp_m1()
     }
-    /// the opposite of `freq`
     pub fn band(freq: f32) -> f32 {
         (freq / 700.0).ln_1p() / 0.0535 - 0.5
     }
@@ -539,7 +508,6 @@ settings!(
         level = 0.0, "Level", -24.0, 0.0, " dB";
     } and {
         cut: Cut = Cut::default(),
-        /// it was looked for
         found: bool = false,
     }
 );
@@ -549,7 +517,6 @@ settings!(Hum {
     tones = 12.0, "Overtones", 0.0, 24.0, "";
     amount = 40.0, "Take off", 0.0, 60.0, " dB";
 } and {
-    /// the frequency was looked for in the sound
     found: bool = false
 });
 
@@ -607,15 +574,12 @@ impl Enhance {
                 makeup: self.gain * a,
             }),
         ];
-        // it takes time, so only where there is something to repair
         if self.cut.known() {
             all.insert(0, Fx::Declip(Declip { amount: (a * 2.0).min(1.0), cut: self.cut, found: true, ..Default::default() }));
         }
         all
     }
 }
-
-// all of them
 
 /// the menu of effects in groups, plain names first
 pub const GROUPS: [(&str, &[&str]); 6] = [
@@ -747,7 +711,6 @@ impl Fx {
     pub fn tail(&self) -> f64 {
         match self {
             Fx::Reverb(r) if r.mix > 0.0 => r.decay as f64,
-            // until the repeats are 60 dB lower
             Fx::Delay(d) if d.mix > 0.0 => (d.time as f64 * 0.001 * (1.0 + 3.0 / -(d.feedback.max(0.001) as f64).log10())).min(15.0),
             _ => 0.0,
         }
@@ -797,7 +760,6 @@ impl Fx {
         }
     }
 
-    /// settings to start from
     pub fn presets(&self) -> Vec<(&'static str, Fx)> {
         let eq = |set: &[(usize, f32, f32)]| Fx::Eq(Eq::with(set));
         let comp = |threshold, ratio, attack, release, makeup| Fx::Compressor(Compressor { threshold, ratio, attack, release, makeup });
@@ -854,7 +816,6 @@ impl Fx {
                 ("8 bit game", dirt(Dirt::Crush, 0.0, 12000.0, -3.0, 5.0, 8000.0)),
             ],
             Fx::Aged(now) => {
-                // a set says what sort of recording it is, how old it is stays
                 let old = |[slow, fast, dull, drive, hiss, crackle, drops, room]: [f32; 8]| {
                     Fx::Aged(Aged { age: now.age, slow, fast, dull, drive, hiss, crackle, drops, room })
                 };
@@ -943,7 +904,6 @@ pub fn preset(name: &str) -> Vec<Effect> {
     let comp = |threshold, ratio, makeup| Fx::Compressor(Compressor { threshold, ratio, makeup, ..Default::default() });
     let voice = |pitch, formant, kind| Fx::Voice(Voice { pitch, formant, kind });
     let dirt = |kind, drive, tone, level| Fx::Distortion(Distortion { kind, drive, tone, level, ..Default::default() });
-    // so that every voice is about as loud as the one it is made of
     let louder = |db| comp(0.0, 1.0, db);
     let old = |set: &str| {
         let sets = Fx::Aged(Aged { age: 1.0, ..Default::default() }).presets();
@@ -1016,7 +976,6 @@ pub fn preset(name: &str) -> Vec<Effect> {
         }
         "Monster" => vec![voice(-9.0, -5.0, Speech::Natural), dirt(Dirt::Tube, 14.0, 5000.0, -11.0), eq(&[(1, 120.0, 6.0)])],
         "Chipmunk" => vec![voice(11.0, 6.0, Speech::Natural), eq(&[(0, 250.0, 0.0), (4, 8000.0, 2.0)])],
-        // the gas makes the throat ring higher and leaves the cords nearly alone
         "Helium" => vec![voice(3.0, 9.0, Speech::Natural), eq(&[(0, 200.0, 0.0)])],
         "Giant" => vec![
             voice(-7.0, -7.0, Speech::Natural),

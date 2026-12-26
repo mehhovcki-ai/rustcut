@@ -1,5 +1,4 @@
-//! What people save under a name to use it again: stacks of effects, curves, animations. Each one is a small file in
-//! the folder of the settings, and the same file can be given to somebody else.
+//! Things saved under a name to use again: effects, curves, animations, each a small file in the settings folder.
 use crate::model::*;
 use crate::ui::settings::config_dir;
 use crate::ui::theme;
@@ -84,7 +83,7 @@ fn write<T: Saved>(path: &Path, what: &T) -> Result<(), String> {
 }
 
 fn read<T: Saved>(path: &Path) -> Result<T, String> {
-    // nothing anybody saves here gets near that, and a huge file would stop the window
+    // a huge file would stop the window
     if std::fs::metadata(path).map_err(|e| plain(&e))?.len() > 16 << 20 {
         return Err(t!("the file is too large").into());
     }
@@ -132,7 +131,7 @@ fn done<T: Saved>(ctx: &Context, r: Result<(), String>) {
     ctx.request_repaint();
 }
 
-/// A field for the name and a button to save `what`, None when there is nothing to save. And a way to bring in a file.
+/// A name field and a save button for `what`, and a way to bring in a file.
 pub fn field<T: Saved>(ui: &mut Ui, what: Option<&T>) {
     let ctx = ui.ctx().clone();
     let typed = id::<T>("name");
@@ -220,16 +219,13 @@ mod tests {
         let back: Vec<VisualEffect> = read(&path).unwrap();
         assert_eq!(back[0].values["radius"][0].keys.iter().map(|k| k.t).collect::<Vec<_>>(), [2, 9]);
 
-        // one thing is not taken for another
         assert_eq!(read::<Ease>(&path).unwrap_err(), "this is not a saved curve");
         assert_eq!(read::<Project>(&path).unwrap_err(), "this is not a saved animation");
         std::fs::write(&path, "{").unwrap();
         assert!(read::<Vec<VisualEffect>>(&path).is_err());
 
-        // numbers from strangers are pulled back
         std::fs::write(&path, r#"{"Bezier":[9.0,0.0,0.5,99.0]}"#).unwrap();
         assert_eq!(read::<Ease>(&path).unwrap(), Ease::Bezier(1.0, 0.0, 0.5, 4.0));
-        // a second file of the same name does not replace the first
         adopt::<Ease>(&path, &d).unwrap();
         adopt::<Ease>(&path, &d).unwrap();
         assert!(d.join("___My_ look.json").exists() && d.join("___My_ look 2.json").exists());

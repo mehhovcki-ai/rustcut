@@ -6,10 +6,8 @@ pub(super) const RAW: u64 = 1 << 60;
 
 /// A flat layer that stands somewhere around in a 360° timeline.
 pub(super) struct Panel {
-    /// drawn in the middle of the canvas
     pub layers: [Vec<Layer>; 1],
     pub at: [usize; 1],
-    /// where it stands, from the world to it
     turn: Turned,
 }
 
@@ -26,14 +24,13 @@ fn turned(turn: f32, up: f32, roll: f32) -> Turned {
 }
 
 impl Panel {
-    /// `mid` is where its middle is on the canvas
     pub fn new(mut layers: Vec<Layer>, mid: [f32; 2], (w, h): (f32, f32)) -> Panel {
         layers.iter_mut().for_each(|l| {
             l.u.shift(1.0, [w / 2.0 - mid[0], h / 2.0 - mid[1]]);
             l.blend = Blend::Normal;
         });
         let m = turned((mid[0] / w - 0.5) * 360.0, (0.5 - mid[1] / h) * 180.0, 0.0);
-        // the way back is the same matrix the other way around
+        // the transpose is the way back
         let turn = [0, 1, 2].map(|r| [0, 1, 2].map(|c| m[c][r]));
         Panel { layers: [layers], at: [0], turn }
     }
@@ -51,7 +48,6 @@ pub(in crate::render) fn wide_enough(c: &Clip, canvas: (f32, f32)) -> f32 {
 }
 
 impl Renderer {
-    /// one pass of globe.wgsl
     fn around(&mut self, enc: &mut wgpu::CommandEncoder, u: &Uniform, from: &wgpu::BindGroup, to: &wgpu::TextureView, panel: bool) {
         let d = self.gpu.device.clone();
         let pipes = self.globes.get_or_insert_with(|| {
@@ -97,8 +93,8 @@ impl Renderer {
         self.drawn(key, tex, false);
     }
 
-    /// The finished picture of a 360° timeline as somebody sees it who looks around in it. For the player, an export has all of it.
-    /// It is what `shown` has then, true when that is another texture than before.
+    /// What a viewer looking around a 360° timeline sees. Exports have all of it.
+    /// Returns true when that is another texture than before.
     pub fn look_around(&mut self, g: &EffectNow, size: (u32, u32)) -> bool {
         let wide = (self.target.width(), self.target.height());
         let from = self.bind([&self.target.create_view(&Default::default()), &self.chain.white]);
@@ -111,12 +107,10 @@ impl Renderer {
         self.seen_around = Some(tex);
         new
     }
-    /// the finished picture, or what is seen of it
     pub fn shown(&self, around: bool) -> &wgpu::Texture {
         self.seen_around.as_ref().filter(|_| around).unwrap_or(&self.target)
     }
 
-    /// a flat layer as it stands around
     pub(super) fn panel(&mut self, enc: &mut wgpu::CommandEncoder, r: &Ready, p: &Panel) -> wgpu::Texture {
         let flat = self.flat(enc, r, &p.layers[0], p.at[0], r.size);
         let out = self.chain.shelf.take(&self.gpu.device, r.size.0, r.size.1, DEEP);
@@ -141,10 +135,8 @@ fn seen(g: &EffectNow, kind: f32, wide: (u32, u32), size: (u32, u32)) -> Uniform
     let up = g.get("tilt") + [0.0, -90.0, 90.0, 0.0][(view as usize).min(3)];
     put(&mut u, turned(g.get("turn"), up, g.get("roll")));
     let long = size.0.max(size.1) as f32 / 2.0;
-    // a planet has some sky around it, whatever shape the picture has
     let short = size.0.min(size.1) as f32 / 2.0;
     let k = if view == 0.0 { (g.get("angle").to_radians() / 2.0).tan() } else { 1.35 * long / short / g.get("size").max(0.05) };
-    // pixels of the picture for one of the canvas where they are closest together
     let around = wide.0 as f32 / std::f32::consts::TAU;
     let dense = match view {
         WHOLE => wide.0 as f32 / size.0 as f32,

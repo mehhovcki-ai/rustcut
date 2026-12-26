@@ -33,11 +33,9 @@ pub struct Viewer {
     /// frame under the mouse on the scrub bar, shown instead of the playhead
     pub skim: Option<i64>,
     pub rate: f64,
-    /// as in `Editor::seek`
     held: bool,
     at: i64,
     seen: HashMap<PathBuf, Seen>,
-    /// the panel was on screen in this frame
     pub shown: bool,
     /// the next file imported after this many opens here
     pub expect: Option<usize>,
@@ -116,7 +114,7 @@ impl Viewer {
         let h = lines.clamp(144, 4320).min(p.h);
         let size = ((p.w * h / p.h).max(2) / 2 * 2, h / 2 * 2);
         if !r.draw(&p, frame, size, false) {
-            ctx.request_repaint_after(Duration::from_millis(8)); // a decoder is still busy
+            ctx.request_repaint_after(Duration::from_millis(8));
         }
         if self.tex.is_none_or(|t| t.1 != size) {
             let view = r.target.create_view(&Default::default());
@@ -132,12 +130,11 @@ impl Viewer {
 
 /// a project that shows all of one file
 pub fn whole(m: &Media, fps: Fps, all: &[Media]) -> Project {
-    let mut p = Project { fps, next_id: m.id, ..Default::default() }; // every file gets its own decoder
+    let mut p = Project { fps, next_id: m.id, ..Default::default() };
     if m.video {
         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
     }
     p.media.push(m.clone());
-    // the clips in a timeline want theirs
     p.media.extend(all.iter().filter(|o| m.is_line() && o.id != m.id).cloned());
     if let Some((kind, c)) = p.clip_from(m.id, 0) {
         p.place(kind, c);

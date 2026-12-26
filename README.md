@@ -36,7 +36,7 @@ Cutting, titles, transitions, effects, colour, sound. You know what an editor do
 
 <br clear="both">
 
-<img src="docs/crabs/cry.png" height="26" alt=""> What it can not do yet: take away a background without a green screen, edit several cameras at once, templates, plugins. The [roadmap](ROADMAP.md) has the long list, with what is done and what is only half done.
+<img src="docs/crabs/cry.png" height="26" alt=""> What it can not do yet: edit several cameras at once, templates, plugins. The [roadmap](ROADMAP.md) has the long list, with what is done and what is only half done.
 
 <a id="install"></a>
 

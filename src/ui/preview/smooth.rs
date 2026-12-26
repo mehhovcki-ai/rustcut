@@ -1,7 +1,5 @@
-//! Playing on a computer that can not draw every picture in time: the player gets smaller until it can, and sharp again when
-//! one stops. What counts is for how long the window is away, next to how long a picture is up. Counting pictures would be
-//! wrong: 60 a second on a screen of 60 Hz never fall together with it, some are seen twice and others not at all, and of 120
-//! half are left out. Pictures that come late from a decoder are no business of this, for those there are proxies.
+//! Playing on a computer that can not draw every picture in time: the player gets smaller until it can, and sharp again when one stops.
+//! What counts is for how long the window is away, next to how long a picture is up. Counting pictures would be wrong: 60 a second on a screen of 60 Hz never fall together with it.
 
 /// lines of the player, from sharp to smooth. Below that thin lines fall apart, and one sees nothing any more
 const SIZES: [u32; 6] = [2160, 1440, 1080, 720, 540, 360];
@@ -25,7 +23,6 @@ pub struct Smooth {
     /// smaller was no quicker, so something else is slow. Until the end of this playing
     useless: bool,
     good: f64,
-    /// how many times sharper was too slow
     failed: i32,
     said: bool,
 }
@@ -73,7 +70,6 @@ impl Smooth {
                 (self.lines, self.good) = (from, 0.0);
                 self.failed += 1;
             }
-            // one step can be too short for a screen that shows a picture for two of its rounds or for one
             Some(Trial::Down(from, was)) if slow && one > was * 0.85 => match smaller.filter(|_| self.lines * 2 > from) {
                 Some(n) => (self.lines, self.trial) = (n, Some(Trial::Down(from, was))),
                 None => (self.lines, self.useless) = (from, true),
@@ -138,23 +134,17 @@ mod tests {
     fn a_slow_one_gets_a_smaller_picture_and_says_so_once() {
         let mut s = Smooth::default();
         assert_eq!(play(&mut s, 720, (60.0, 60.0), 3.5, heavy(30.0)), (360, 2, 1));
-        // the next time it begins there, and is quiet
         assert_eq!(play(&mut s, 720, (60.0, 60.0), 3.0, heavy(30.0)), (360, 0, 0));
-        // with nothing heavy on it, it gets sharp again while it plays
         assert_eq!(play(&mut s, 720, (60.0, 60.0), 15.0, heavy(1.0)), (720, 2, 0));
-        // 24 pictures a second have more time
         assert_eq!(play(&mut Smooth::default(), 720, (24.0, 60.0), 5.0, heavy(30.0)), (720, 0, 0));
-        // another choice begins anew
         assert_eq!(play(&mut s, 360, (60.0, 60.0), 3.0, heavy(30.0)), (360, 0, 0));
         assert_eq!(play(&mut Smooth::default(), 720, (60.0, 60.0), 9.0, |_| 0.3).0, 720, "it helps nobody");
     }
 
     #[test]
     fn what_is_not_the_fault_of_the_picture_leaves_it_alone() {
-        // a screen that is slower than it says, or a window that is slow by itself
         let (lines, changes, words) = play(&mut Smooth::default(), 1080, (60.0, 60.0), 30.0, |_| 0.02);
         assert_eq!((lines, changes, words), (1080, 3, 0), "tried once, in two steps");
-        // a hitch now and then
         let mut s = Smooth::default();
         for i in 0..600 {
             assert_eq!(s.lines(720, Some(1.0 / 60.0), i as f64 / 60.0 + (i / 50) as f64 * 0.25), (720, false));
@@ -163,7 +153,6 @@ mod tests {
 
     #[test]
     fn it_does_not_try_all_the_time() {
-        // sharper would be too slow, for a minute
         let mut s = Smooth::default();
         let (lines, changes, _) = play(&mut s, 720, (60.0, 60.0), 60.0, heavy(22.0));
         assert!(lines <= 720 && changes <= 10, "{lines} after {changes} changes");

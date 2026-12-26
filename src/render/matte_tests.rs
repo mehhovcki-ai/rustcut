@@ -15,9 +15,7 @@ fn one_track_cuts_another() {
     };
     let red = picture("red.png", "color=red:s=512x288");
     let blue = picture("blue.png", "color=blue:s=512x288");
-    // from black on the left to white on the right, one step every two pixels
     let ramp = picture("ramp.png", "color=black:s=512x288,format=rgb24,geq=r='trunc(X/2)':g='trunc(X/2)':b='trunc(X/2)'");
-    // blue below, the red one that is cut, and the one that cuts it on top
     let mut p = Project { w: 512, h: 288, magnetic: false, ..Default::default() };
     p.tracks.clear();
     (0..3).for_each(|_| _ = p.add_track(TrackKind::Video));
@@ -37,11 +35,9 @@ fn one_track_cuts_another() {
         move |x: usize, y: usize| [0, 1, 2].map(|i| px[(y * 512 + x) * 4 + i])
     };
     let near = |a: [u8; 3], red: i32, what: &str| {
-        // never the grey of the one that cuts
         let want = [red, 0, 255 - red];
         assert!(a.iter().zip(want).all(|(a, b)| (*a as i32 - b).abs() <= 2), "{what}: {a:?} is not {want:?}");
     };
-    // the one that cuts is half as large, so it covers 128 to 384 and 72 to 216
     let s = shot(&set(&p, false, false), 20);
     for (x, y, red) in [(126, 144, 0), (130, 144, 255), (381, 74, 255), (386, 144, 0), (256, 70, 0)] {
         near(s(x, y), red, "shape");
@@ -55,13 +51,11 @@ fn one_track_cuts_another() {
     }
     near(s(60, 144), 0, "nothing is as dark as black");
 
-    // where nothing cuts nothing is seen, and a track that is gone is no reason to vanish
     near(shot(&set(&p, false, false), 5)(256, 144), 0, "before it begins");
     near(shot(&set(&p, false, true), 5)(256, 144), 255, "before it begins, inside out");
     let mut q = set(&p, false, false);
     q.tracks.remove(2);
     near(shot(&q, 20)(10, 10), 255, "without the track");
-    // it works from a hidden track, and after a cut and another order of the tracks
     let mut q = set(&p, true, false);
     q.tracks[2].hide = true;
     q.split(by, 20).unwrap();
@@ -70,12 +64,10 @@ fn one_track_cuts_another() {
     q.tracks.insert(0, last);
     let s = shot(&q, 30);
     [140, 256, 370].iter().for_each(|x| near(s(*x, 144), *x as i32 - 128, "hidden, cut and moved"));
-    // half as much is half seen
     let mut q = set(&p, false, false);
     q.clip_mut(cut).unwrap().anim(Param::Opacity).v = 0.5;
     near(shot(&q, 20)(256, 144), 128, "half");
 
-    // a mask on the one that cuts, and that one cut by a third: only the upper left quarter is left
     let mut q = set(&p, false, false);
     q.clip_mut(by).unwrap().add_mask(0, Form::Half, [16.0 / 9.0, 1.0]);
     q.add_track(TrackKind::Video);
@@ -87,11 +79,9 @@ fn one_track_cuts_another() {
     for (x, y, red) in [(200, 100, 255), (300, 100, 0), (200, 180, 0), (300, 180, 0)] {
         near(s(x, y), red, "one after the other");
     }
-    // two that cut each other do not take the picture away and do not go around forever
     let own = q.track_id(1);
     q.clip_mut(third).unwrap().matte = Some(Matte { track: own, luma: false, invert: false });
     near(shot(&q, 20)(200, 100), 255, "in a circle");
-    // an adjustment layer that is cut works only there
     let mut q = p.clone();
     q.tracks[1].clips.clear();
     let id = q.id();
@@ -126,7 +116,6 @@ fn a_matte_cuts_before_the_transition() {
     (0..4).for_each(|_| _ = p.add_track(TrackKind::Video));
     put(&mut p, 0, &blue, 0, 60, 0);
     let (a, b) = (put(&mut p, 1, &red, 0, 30, 0), put(&mut p, 1, &lime, 30, 30, 0));
-    // one track covers the left quarter in the middle, another one the right
     let sides = [(2, -0.25), (3, 0.25)].map(|(t, x)| {
         let id = put(&mut p, t, &white, 0, 60, 0);
         let c = p.clip_mut(id).unwrap();
@@ -136,7 +125,6 @@ fn a_matte_cuts_before_the_transition() {
     let mut shot = |p: &Project, f: i64| {
         assert!(r.draw(p, f, (512, 288), true));
         let px = r.grab(false).read(&gpu).unwrap();
-        // left, right, and above both
         [(128, 144), (384, 144), (256, 20)].map(|(x, y)| [0, 1, 2].map(|i| px[(y * 512 + x) * 4 + i]))
     };
     let near = |got: [[u8; 3]; 3], want: [[i32; 3]; 3], what: &str| {
@@ -146,19 +134,16 @@ fn a_matte_cuts_before_the_transition() {
     const BLUE: [i32; 3] = [0, 0, 255];
     p.clip_mut(a).unwrap().matte = sides[0];
     p.clip_mut(b).unwrap().matte = sides[1];
-    // half way through, each clip is still only on its own side
     let dissolve = Some(Trans { sits: Sits::After, ..Trans::new("to_dissolve", 11) });
     p.clip_mut(b).unwrap().trans = dissolve.clone();
     near(shot(&p, 20), [[255, 0, 0], BLUE, BLUE], "before it");
     near(shot(&p, 35), [[127, 0, 128], [0, 127, 128], BLUE], "half way");
     near(shot(&p, 45), [BLUE, [0, 255, 0], BLUE], "after it");
-    // Pushed to the right by half a canvas, what was cut out moves along instead of staying where the matte is.
     let mut push = Trans { sits: Sits::After, ..Trans::new("to_push", 11) };
     push.look.values.insert("way".into(), vec![Anim { v: 1.0, ..Default::default() }]);
     p.clip_mut(b).unwrap().trans = Some(push);
     near(shot(&p, 35), [[0, 255, 0], [255, 0, 0], BLUE], "pushed half way");
 
-    // The track that cuts goes from the left to the right by itself, and cuts two clips at once.
     p.tracks[3].clips.clear();
     p.tracks[1].clips.truncate(1);
     let c = p.clip_mut(a).unwrap();
@@ -178,7 +163,6 @@ fn a_matte_cuts_before_the_transition() {
     crate::media::tests::clear(&d);
 }
 
-/// Letters with a video in them: they are longer than the video, and must not be seen as letters before and after it.
 #[test]
 fn what_cuts_is_never_seen_itself() {
     let d = dir("mattehide");
@@ -208,21 +192,17 @@ fn what_cuts_is_never_seen_itself() {
     for (f, want) in [(5, NOTHING), (30, [255, 0, 0]), (50, NOTHING), (70, [0, 255, 0])] {
         near(shot(&p, f), want, &format!("frame {f}"));
     }
-    // the other title fades in alone, not out of the one that cuts
     p.clip_mut(other).unwrap().trans = Some(Trans { sits: Sits::After, ..Trans::new("to_dissolve", 11) });
     near(shot(&p, 65), [0, 127, 0], "half way into the other one");
-    // a track with a closed eye still cuts, and shows nothing at all
     p.tracks[1].hide = true;
     near(shot(&p, 30), [255, 0, 0], "cut by a hidden track");
     near(shot(&p, 80), NOTHING, "a hidden track");
     p.tracks[1].hide = false;
-    // cut in two, the piece that has nothing below it is still no picture
     let white = p.tracks[1].clips[0].id;
     let mut q = p.clone();
     q.split(white, 45).unwrap();
     near(shot(&q, 50), NOTHING, "the second piece");
     near(shot(&q, 30), [255, 0, 0], "the first piece");
-    // with nothing left to cut it is a picture again
     p.clip_mut(cut).unwrap().off = true;
     near(shot(&p, 5), [255; 3], "the clip it cut is switched off");
     crate::media::tests::clear(&d);

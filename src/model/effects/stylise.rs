@@ -1,3 +1,4 @@
+//! Effects of the Stylise group: vignette, pixelate, film grain, halftone, posterise, edge lines and cartoon.
 use super::{by, full, half};
 use crate::model::*;
 
@@ -103,7 +104,6 @@ pub static ALL: &[EffectKind] = &[
             Value::share("lines", "Lines", 0.7),
             Value::share("vivid", "Colours", 0.3),
         ],
-        // half the pixels each way are enough to find the flat areas, the second pass makes their edges sharp again
         passes: &[half("first"), full("second"), full("ink")],
         room: Room::No,
         shader: include_str!("../../render/effects/cartoon.wgsl"),

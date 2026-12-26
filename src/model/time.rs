@@ -1,3 +1,4 @@
+//! Frame rates, and how frames, seconds and sound samples convert into each other.
 use serde::{Deserialize, Serialize};
 
 pub type Id = u64;
@@ -13,7 +14,6 @@ pub struct Fps {
 }
 
 impl Fps {
-    /// (num, den)
     const RATES: [(u32, u32); 11] =
         [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1), (120, 1), (144, 1), (240, 1)];
 

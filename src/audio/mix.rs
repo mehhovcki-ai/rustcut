@@ -1,19 +1,17 @@
-use crate::audio::Spot; // the model has another one
+use crate::audio::Spot; // the model has another Spot
 use crate::audio::*;
 use crate::model::*;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// The mix is made in pieces of this size, whatever size is asked for. Gains and effects then never
-/// depend on how the player or the export cut up the time.
+/// The mix is made in pieces of this size, so gains and effects do not depend on how the player or export cut the time.
 pub const CHUNK: usize = 256;
 const STEP: i64 = CHUNK as i64;
 
-/// a level that counts as sounding, for ducking
 const HEARD: f32 = 0.008;
 
-/// The way from a strip to the main mix or to a bus. Its sound waits here for others that take longer.
+/// A send from a strip to the main mix or a bus. Its sound waits here for slower sends.
 struct Way {
     /// 0 for the main mix
     to: Id,
@@ -21,14 +19,11 @@ struct Way {
     waits: VecDeque<Box<Pairs>>,
 }
 
-/// the sound of one track or bus with everything it remembers
 struct Strip {
     buf: Box<Pairs>,
     /// before fader and pan, for sends that want it
     pre: Box<Pairs>,
-    /// how many pairs of speakers are in use
     pairs: usize,
-    /// None: start with fresh effects
     chain: Option<Chain>,
     clips: ClipChains,
     /// left, right and what is in the middle, from fader and pan
@@ -37,17 +32,12 @@ struct Strip {
     ways: Vec<Way>,
     /// goes to 0 and back while the effects are exchanged
     fade: Glide,
-    /// dB taken off by ducking
     duck: f32,
-    /// samples since the tracks it ducks under were heard
     calm: i64,
-    /// samples since anything came out
     quiet: usize,
     peak: f32,
     fresh: bool,
-    /// nothing went through it this time
     idle: bool,
-    /// what came in, only for a bus
     input: Box<Pairs>,
     fed: bool,
 }
@@ -76,16 +66,12 @@ impl Default for Strip {
     }
 }
 
-/// How many chunks ahead of the mix everything runs, because effects further down give the sound out later.
 #[derive(Default, PartialEq, Clone)]
 struct Plan {
-    /// of what comes out of each strip
     lead: Vec<usize>,
-    /// of what goes into each bus
     into: Vec<usize>,
     order: Vec<usize>,
     longest: usize,
-    /// to run before anything is heard
     warm: usize,
 }
 
@@ -113,18 +99,15 @@ impl Plan {
     }
 }
 
-/// Makes the sound of a project, for the player and the export alike. Asked for any other place than
-/// the one after the last block it starts from scratch, that is a seek.
+/// Makes the sound of a project for the player and the export. A seek, any place but the next one, starts from scratch.
 pub struct Mixer {
     next: i64,
     /// where the next chunk starts, ahead of `next` by what the limiter holds back
     at: i64,
     /// 1, or -1 backwards
     way: i64,
-    /// for the speakers of the project, then the same for fewer ones if only those are there
     out: Vec<Chunk>,
     used: usize,
-    /// channels asked for
     channels: usize,
     speakers: Speakers,
     strips: Vec<Strip>,
@@ -133,25 +116,20 @@ pub struct Mixer {
     last: [Frame; PAIRS],
     volume: Glide,
     limiter: Limiter,
-    /// brings an export to its loudness, with it the limiter is always on
+    /// gain that brings an export to its loudness; the limiter is on with it
     pub boost: f32,
     meters: Option<Arc<Meters>>,
-    /// by compound clip and what is listened to: the path of its sound, and its voices alone
     voices: HashMap<(Id, Vec<Id>), (PathBuf, Option<Arc<(Project, Media)>>)>,
     /// None: everything, as it is heard
     part: Option<Share>,
-    /// How far each strip was lowered under others, chunk by chunk. A mixer with `tells` writes it, the ones for a part read it:
-    /// they do not run what they are lowered under.
+    /// How far each strip was lowered under others, per chunk. A `tells` mixer writes it, parts read it: they do not run what they are lowered under.
     pub(super) ducks: VecDeque<Vec<(f32, f32)>>,
     tells: bool,
 }
 
-/// What a stem is made of.
 #[derive(Clone)]
 pub(super) struct Share {
-    /// the strips that run, by number
     pub runs: Vec<bool>,
-    /// only what this one gives to the main mix is heard
     pub only: Option<usize>,
 }
 
@@ -186,15 +164,13 @@ impl Mixer {
         Mixer { part: Some(part), boost, ..Mixer::new(None) }
     }
 
-    /// Mix the project from sample `at` into `out`, going forwards (`way` 1) or backwards (-1), for two speakers.
     /// False when a sound was not decoded yet.
     #[cfg(test)]
     pub fn mix(&mut self, p: &Project, bank: &Bank, at: i64, way: i64, out: &mut [Frame]) -> bool {
         self.mix_to(p, bank, at, way, bytemuck::cast_slice_mut(out), 2)
     }
 
-    /// The same for any number of channels, one moment after the other. Two channels get a surround project folded
-    /// down.
+    /// The same for any number of channels. Two channels get a surround project folded down.
     pub fn mix_to(&mut self, p: &Project, bank: &Bank, at: i64, way: i64, out: &mut [f32], channels: usize) -> bool {
         let mut ready = true;
         // the last chunk is still in the shape the project had then
@@ -233,7 +209,6 @@ impl Mixer {
         ready
     }
 
-    /// what is asked for out of the finished chunk
     fn give(&self, speakers: Speakers, from: usize, out: &mut [f32]) {
         let first = if speakers.wide() && self.channels < speakers.channels() { speakers.pairs() } else { 0 };
         let pairs = &self.out[first..];
@@ -260,7 +235,7 @@ impl Mixer {
         let pairs = p.speakers.pairs();
         let plan = Plan::new(p);
         let mut ready = true;
-        // an effect that takes longer came or went: everything has to run at another distance
+        // an effect that is longer came or went: everything runs at another distance
         let moved = plan != self.plan;
         if moved {
             let late = |a: &Plan, b: &Plan| a.lead != b.lead || a.into != b.into || a.longest != b.longest;
@@ -294,7 +269,7 @@ impl Mixer {
         if p.speakers == Speakers::Mono {
             self.out[0].iter_mut().for_each(|v| *v = [(v[0] + v[1]) * 0.5; 2]);
         }
-        // the limiter looks at both, so neither the file nor what is heard while editing gets too loud
+        // fold before the limiter, so the file and the editing sound are both limited
         if p.speakers.wide() && self.channels < p.speakers.channels() {
             if self.channels == 6 {
                 let mut five = self.out[..3].to_vec();
@@ -308,7 +283,7 @@ impl Mixer {
                 self.out.push(two);
             }
         }
-        // what it does depends on the sum, no part can have its share of that
+        // the limiter works on the whole sum, so a part cannot run it
         let limits = self.part.is_none() && (p.master.limiter || self.boost != 1.0);
         let low = self.limiter.run(limits, from_db(p.master.ceiling), &mut self.out);
         if let Some(m) = &self.meters {
@@ -320,12 +295,11 @@ impl Mixer {
         ready
     }
 
-    /// the first sample of a chunk that starts at `at` for the ear: backwards the clips are taken from the other side
+    /// The first sample heard in a chunk at `at`: backwards that is the chunk's last one.
     fn time(&self, at: i64) -> i64 {
         if self.way < 0 { at - STEP + 1 } else { at }
     }
 
-    /// all strips together into `out`. Without `heard` nothing is shown on the meters.
     fn sum(&mut self, p: &Project, bank: &Bank, at: i64, heard: bool) -> bool {
         let pairs = p.speakers.pairs();
         let way = self.way;
@@ -337,7 +311,6 @@ impl Mixer {
         self.out.resize(pairs, [[0.0; 2]; CHUNK]);
         let tracks = p.tracks.len();
         self.strips.resize_with(tracks + p.buses.len(), Strip::default);
-        // frames of the project at what comes out of a strip
         let ducks = if self.part.is_some() { self.ducks.pop_front() } else { None };
         let part = self.part.clone();
         let runs = |i: usize| part.as_ref().is_none_or(|p| p.runs[i]);
@@ -367,7 +340,7 @@ impl Mixer {
                 return ducks.as_ref().map_or((1.0, 1.0), |d| d[i]);
             }
             let by = &p.strip(i).unwrap().duck.by;
-            // all of them are asked, so what is not decoded yet begins to be
+            // all of them are asked, so what is not decoded yet starts loading
             let heard = (0..if by.is_empty() { 0 } else { p.strips().count() }).fold(false, |any, k| {
                 let t = p.strip(k).unwrap();
                 let own = t.id != 0 && by.contains(&t.id) && me.strips[k].peak > HEARD;
@@ -432,7 +405,7 @@ impl Mixer {
             let Some(pcm) = pcm.or_else(|| bank.before(&v.1, Heard::plain())) else { continue };
             let at = frame - c.start as f64;
             let gain = c.get(Param::Volume, at) * c.fade(at.clamp(0.0, c.len as f64)) * from_db(c.gain) * t.value(Lane::Volume, frame);
-            // at another speed more or less of it, and backwards what lies before
+            // more or less of it at another speed; backwards, what lies before
             let ends = [at, at + p.fps.f64() * CHUNK as f64 / SR as f64].map(|t| c.sample_at(t, p.fps).max(0) as usize);
             let (from, to) = (ends[0].min(ends[1]), ends[0].max(ends[1]) + 1);
             let all = pcm.samples();
@@ -444,7 +417,6 @@ impl Mixer {
         out
     }
 
-    /// Lower a strip by `duck`, then hand its sound to where it goes.
     fn pass(&mut self, p: &Project, i: usize, at: i64, duck: (f32, f32), meters: Option<&Meters>) {
         let t = p.strip(i).unwrap();
         let s = &mut self.strips[i];
@@ -524,7 +496,6 @@ impl Mixer {
     }
 }
 
-/// the loudest sample of every speaker
 fn tops(b: &[Chunk]) -> Wide {
     let mut top = [0.0; 2 * PAIRS];
     for (p, b) in b.iter().enumerate() {
@@ -537,7 +508,6 @@ fn tops(b: &[Chunk]) -> Wide {
 }
 
 impl Strip {
-    /// Effects, fader and pan of one strip into `buf`. `fill` puts its sound there and says whether there was any.
     fn run(&mut self, p: &Project, t: &Track, frame: f64, work: &impl Fn(usize, Work), fill: impl FnOnce(&mut Pairs, &mut usize) -> bool) {
         let heard = p.hears(t);
         let volume = if heard { t.value(Lane::Volume, frame) } else { 0.0 };
@@ -562,7 +532,6 @@ impl Strip {
         if fill(&mut self.buf, &mut self.pairs) || speaks() {
             self.quiet = 0;
         } else if self.quiet > SR as usize * 5 / 2 {
-            // The longest echo is over too. Effects begin anew, or what goes by the time would go on from here later.
             self.chain = None;
             return;
         }
@@ -604,7 +573,6 @@ impl Strip {
         self.peak = self.buf[..self.pairs].iter().fold(0.0, |m, b| m.max(peak(b)));
     }
 
-    /// Keep one way for the bus and each send. One that is no longer wanted fades out first.
     fn follow_ways(&mut self, p: &Project, t: &Track) {
         self.ways.retain(|w| {
             let wanted = t.goes().any(|to| to == w.to);
@@ -620,11 +588,10 @@ impl Strip {
     /// gain at both ends of this chunk
     fn ducked(&mut self, d: &Duck, heard: bool) -> (f32, f32) {
         self.calm = if heard { 0 } else { self.calm + STEP };
-        // stay down between two words
         let to = if !d.by.is_empty() && self.calm < SR / 4 { -d.how.amount } else { 0.0 };
         let from = if self.duck.is_nan() { to } else { self.duck };
         let time = if to > from { d.how.down } else { d.how.up };
-        // three times the constant is where the ear takes it as done
+        // three time constants is where the ear takes it as done
         self.duck = to + (from - to) * (-(CHUNK as f32) * 3.0 / (time * SR as f32)).exp();
         if (self.duck - to).abs() < 0.01 {
             self.duck = to;

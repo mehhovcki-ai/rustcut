@@ -5,13 +5,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Loudness {
-    /// integrated loudness, minus infinity for silence
     pub lufs: f32,
-    /// true peak in dB
     pub peak: f32,
 }
 
-/// a block of 400 ms starts every 100 ms
 const HOP: usize = SR as usize / 10;
 
 /// one pair of speakers
@@ -28,7 +25,6 @@ pub struct Gauge {
     n: usize,
     hops: Vec<f64>,
     top: f32,
-    /// the peak of every hop
     tops: Vec<f32>,
 }
 
@@ -97,13 +93,9 @@ fn lufs(power: f64) -> f64 {
 /// Loudness over time, one value every 100 ms.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Course {
-    /// over the last 0.4 s, what a needle would show
     pub momentary: Vec<f32>,
-    /// over the last 3 s
     pub short: Vec<f32>,
-    /// true peak in dB
     pub peak: Vec<f32>,
-    /// everything up to here, what counts for streaming services
     pub whole: Vec<f32>,
     pub total: Loudness,
     /// between the quiet and the loud parts, in LU (EBU Tech 3342)
@@ -124,8 +116,6 @@ impl Gauge {
         loud.sort_by(f32::total_cmp);
         let at = |x: f32| loud.get(((loud.len() as f32 - 1.0) * x).round() as usize).copied().unwrap_or(0.0);
         let range = at(0.95) - at(0.1);
-        // The gate moves with every block, so each value would need all blocks before it. Sorted into steps of
-        // 0.1 LU they are counted instead.
         let mut steps = vec![(0u32, 0f64); 1000];
         let whole = (0..self.hops.len())
             .map(|i| {

@@ -5,12 +5,12 @@ use std::time::Duration;
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Webcam {
-    /// for the system, the same after a restart
+    /// stays the same after a restart
     pub id: String,
     pub name: String,
 }
 
-/// One way in which a camera sends its pictures. `packed` as JPEG or H.264, only so a USB cable holds large ones.
+/// `packed` means JPEG or H.264: a USB cable only holds large pictures that way.
 #[derive(Clone, PartialEq, Debug)]
 struct Mode {
     kind: String,
@@ -19,7 +19,7 @@ struct Mode {
     fps: f64,
 }
 
-/// what ffmpeg says about its devices, that is always on stderr and always ends with an error
+/// ffmpeg's device list: on stderr, and always ends with an error
 fn asked(args: &[&str]) -> String {
     let mut c = tool("ffmpeg");
     c.args(["-hide_banner", "-nostdin"]).args(args);
@@ -48,14 +48,12 @@ pub fn webcams() -> Vec<Webcam> {
     all
 }
 
-/// a camera for machines without one, to try the window: RUSTCUT_TEST_CAM=1 in a debug build. "none" and "broken" are
-/// for what the panel says then
+/// fake camera, RUSTCUT_TEST_CAM=1 in a debug build; "none" and "broken" are for the panel
 const TEST: &str = "test";
 fn test_cam() -> bool {
     cfg!(debug_assertions) && std::env::var_os("RUSTCUT_TEST_CAM").is_some()
 }
 
-/// how to open it, for ffmpeg
 pub fn webcam_args(cam: &Webcam, fps: u32) -> Vec<String> {
     if cam.id == TEST && std::env::var("RUSTCUT_TEST_CAM").is_ok_and(|v| v == "broken") {
         return list(&["-f", "lavfi", "-i", "nothing"]);
@@ -71,7 +69,7 @@ pub fn webcam_args(cam: &Webcam, fps: u32) -> Vec<String> {
     };
     let mut a = list(&["-f", kind]);
     if cfg!(windows) {
-        // a moment in which the computer is busy
+        // buffer for a busy computer
         a.extend(list(&["-rtbufsize", "200M"]));
     }
     if let Some(m) = best(&modes, fps) {
@@ -91,7 +89,6 @@ pub fn webcam_args(cam: &Webcam, fps: u32) -> Vec<String> {
 pub fn webcam_words(said: &str) -> String {
     let low = said.to_lowercase();
     match () {
-        // Linux and Windows say it in their own way
         _ if low.contains("busy") || low.contains("already in use") => {
             t!("Another program uses this webcam. Close it and look again.").into()
         }
@@ -102,13 +99,13 @@ pub fn webcam_words(said: &str) -> String {
     }
 }
 
-/// Fluent before large before unpacked, up to 1080p: more is not seen in the corner of a video.
+/// Ranking: fluent before large before unpacked, up to 1080p.
 fn best(all: &[Mode], fps: u32) -> Option<&Mode> {
     let score = |m: &&Mode| {
         let area = m.size[0] as u64 * m.size[1] as u64;
         let fits = area <= 1920 * 1080;
         let fluent = m.fps >= 24.0;
-        // more than is recorded is of no use
+        // above the recording rate is no gain
         let fast = m.fps.min(fps as f64) as u64;
         (fits, fluent, if fits { area } else { u64::MAX - area }, fast, !m.packed)
     };
@@ -140,7 +137,6 @@ fn dshow_modes(said: &str) -> Vec<Mode> {
     let one = |l: &str| {
         let l = &l[l.find("vcodec=").or(l.find("pixel_format="))?..];
         let kind = l.split(['=', ' ']).nth(1)?.to_string();
-        // the largest of a range
         let most = l.split("max s=").nth(1)?;
         let (w, h) = most.split(' ').next()?.split_once('x')?;
         let fps = most.split("fps=").nth(1)?.split(' ').next()?.parse::<f64>().ok()?;
@@ -158,7 +154,7 @@ fn v4l2_modes(said: &str) -> Vec<Mode> {
         let parts: Vec<&str> = l.split(" : ").map(str::trim).collect();
         let (kind, sizes) = (parts.first()?.to_string(), parts.last()?);
         let size = |s: &str| s.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]));
-        // It does not say how fast. Unpacked, USB 2 has room for 640 x 480 at 30 and not for more.
+        // v4l2 does not say the fps: unpacked USB 2 fits 640x480 at 30, not more.
         let fps = |s: [u32; 2]| if packed || s[0] * s[1] <= 640 * 480 { 30.0 } else { 10.0 };
         Some(sizes.split(' ').filter_map(size).map(|s| Mode { kind: kind.clone(), packed, size: s, fps: fps(s) }).collect::<Vec<_>>())
     };
@@ -195,7 +191,6 @@ Error opening input file dummy."#;
         assert_eq!(modes.len(), 5);
         let m = best(&modes, 60).unwrap();
         assert_eq!((m.kind.as_str(), m.packed, m.size), ("mjpeg", true, [1920, 1080]));
-        // one that is only fluent when it is small
         let m = best(&modes[..2], 30).unwrap();
         assert_eq!((m.kind.as_str(), m.packed, m.size, m.fps), ("yuyv422", false, [640, 480], 30.0));
         assert_eq!(best(&[], 30), None);

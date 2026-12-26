@@ -98,9 +98,6 @@ msgstr "Запись остановилась: {}"
 msgid "This folder is full of recordings."
 msgstr "В этой папке слишком много записей."
 
-msgid "the file has reached 4 GB, start a new one"
-msgstr "файл дорос до 4 ГБ, начните новый"
-
 msgid "The whistle could not be played."
 msgstr "Не удалось проиграть свист."
 
@@ -10005,6 +10002,9 @@ msgstr "Его часы ошибаются на {} мс в час"
 msgid "Not moved, its sound could not be found in the other one for certain"
 msgstr "Не сдвинут, его звук не удалось уверенно найти в другом"
 
+msgid "Not moved, its sound fits in several places"
+msgstr "Не сдвинуто: звук подходит к нескольким местам"
+
 msgid "Only hear the separate recording, not the camera"
 msgstr "Слышать только отдельную запись, без камеры"
 
@@ -10513,8 +10513,11 @@ msgstr "{key} останавливает запись из любой прогр
 msgid "{} so far, {} a minute"
 msgstr "Уже {}, по {} в минуту"
 
-msgid "A game takes about {} a minute"
-msgstr "Игра занимает около {} в минуту"
+msgid "A game takes about {size} a minute"
+msgstr "Игра занимает около {size} в минуту"
+
+msgid "{size} a minute"
+msgstr "{size} в минуту"
 
 msgid "A calm screen takes a tenth of that"
 msgstr "Спокойный экран занимает в десять раз меньше"

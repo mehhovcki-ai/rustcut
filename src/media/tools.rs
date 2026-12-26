@@ -1,3 +1,4 @@
+//! Running ffmpeg and ffprobe: where they are, how they start, and how much memory there is.
 use crate::media::inside;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -72,7 +73,6 @@ pub fn room_for_pictures(memory: u64) -> usize {
 fn a_small_computer_keeps_fewer_pictures() {
     println!("this one has {:.1} GB", memory() as f64 / 1e9);
     assert!((1 << 28..1 << 50).contains(&memory()));
-    // what is told is less than what is in there, the graphics take some
     let of = |gb: f64| room_for_pictures((gb * (1u64 << 30) as f64) as u64) >> 20;
     assert_eq!((of(2.0), of(16.0), of(15.2), of(64.0)), (128, 512, 512, 512));
     assert!((256..300).contains(&of(7.7)));

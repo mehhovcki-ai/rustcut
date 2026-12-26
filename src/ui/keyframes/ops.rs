@@ -8,7 +8,6 @@ pub type Sel = BTreeSet<(Id, Slot, i64)>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Copied {
-    /// which of the copied clips it came from
     nth: usize,
     /// that clip, to find the same value on another one
     from: Arc<Clip>,
@@ -90,7 +89,6 @@ pub fn remap(p: &mut Project, sel: &Sel, copy: bool, mut f: impl FnMut(Slot, &mu
         };
         let start = c.start;
         let old: BTreeSet<i64> = group.iter().map(|k| k.2).collect();
-        // the parts of a colour go together
         for part in slot.parts() {
             if c.anim_at(part).is_none() {
                 continue;

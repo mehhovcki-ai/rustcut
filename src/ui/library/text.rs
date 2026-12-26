@@ -95,7 +95,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.plus(ui, ed.settings.one_click, "Add at the playhead") {
             add = Some(&styles[i]);
         }
-        // the timeline gives it an id and a place
         let clip = clip(look, *x, *y, ed.p.fps);
         card.drag(ui, (TrackKind::Video, clip), crate::lang::text_in("text style", name), |paint, r| {
             paint.rect_filled(r, theme::ROUND, theme::LINE);

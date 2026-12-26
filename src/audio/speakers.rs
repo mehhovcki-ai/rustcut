@@ -4,9 +4,7 @@ use crate::model::*;
 use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2, SQRT_2};
 
 pub const PAIRS: usize = 4;
-/// one chunk for every pair of speakers
 pub type Pairs = [Chunk; PAIRS];
-/// a sample or level for every speaker
 pub type Wide = [f32; 2 * PAIRS];
 
 pub fn silence() -> Box<Pairs> {
@@ -62,7 +60,6 @@ impl Spot {
                 (f, 0.0, b)
             }
         };
-        // hard left has nothing to share with the middle
         let (middle, rest) = quarter(place.middle * (1.0 - pan.abs()));
         Some(Spot { front: front * rest, sides, back, middle: front * middle, low: place.low })
     }
@@ -92,7 +89,6 @@ impl Placer {
         for i in 0..CHUNK {
             let [front, sides, back, middle, low] = g.map(|g| ramp(g, i));
             let v = b[0][i];
-            // both sides together have as much power as the two front speakers had
             let mono = (v[0] + v[1]) * 0.5;
             b[0][i] = v.map(|x| x * front);
             b[1][i][0] += mono * SQRT_2 * middle;

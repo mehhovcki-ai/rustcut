@@ -1,8 +1,8 @@
+//! Levels for the meters: written by the mixer thread, read by the window.
 use crate::audio::{Wide, Work};
 use crate::model::{Effect, Id, Project, SR};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed};
 
-/// samples one entry of the meters covers
 const SPAN: i64 = 1024;
 const SLOTS: usize = 64;
 /// ponytail: tracks beyond this many sound but show no level
@@ -12,15 +12,13 @@ const LANES: usize = 129;
 /// of what is heard, so levels are kept by time and read for the moment that is playing.
 pub struct Meters {
     slots: Vec<Slot>,
-    /// the effect whose work should be written down
     watch: AtomicU64,
 }
 
 struct Slot {
     /// which span of the project it holds, -1 for none
     span: AtomicI64,
-    /// lane 0 is the master, lane n + 1 strip n. Bits of floats: for positive ones the larger
-    /// float is the larger number too.
+    // lane 0 is the master, lane n + 1 strip n. Float bits: fetch_max works for positive ones.
     peaks: [[AtomicU32; 8]; LANES],
     limited: AtomicU32,
     level: AtomicU32,
@@ -59,9 +57,7 @@ impl Whose {
 /// what one meter shows for a stretch of time
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Reading {
-    /// for every speaker
     pub peak: Wide,
-    /// dB the master limiter takes off
     pub limited: f32,
     /// for the watched effect: level going in, 0..1, and dB it takes off
     pub level: f32,
@@ -97,7 +93,6 @@ impl Meters {
         }
         s
     }
-    /// `v` for as many speakers as there are
     pub fn peak(&self, at: i64, lane: usize, v: &[f32]) {
         if let Some(p) = self.slot(at).peaks.get(lane) {
             p.iter().zip(v).for_each(|(p, v)| _ = p.fetch_max(v.to_bits(), Relaxed));

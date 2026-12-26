@@ -1,3 +1,4 @@
+//! What the export window shows and remembers between runs: format, size, rate, sound and where the file goes.
 use crate::audio::{By, stems};
 use crate::export::{Format, Settings};
 use crate::model::{Fps, Project};
@@ -25,7 +26,6 @@ pub struct Choice {
     /// use `kbit` and not `quality`
     pub by_rate: bool,
     pub sound_kbit: u32,
-    /// two speakers from a surround project
     pub stereo: bool,
     /// empty: the fastest that works
     pub encoder: String,
@@ -55,7 +55,7 @@ impl Default for Choice {
             stereo: false,
             encoder: String::new(),
             folder: PathBuf::new(),
-            chapters: false, // notes for oneself do not belong into a video by surprise
+            chapters: false,
             mkv: false,
             stems: None,
             profile: String::new(),
@@ -87,7 +87,6 @@ pub fn exact_fps(x: f64) -> Fps {
 }
 
 impl Choice {
-    /// the ending of the file
     pub fn ext(&self) -> &'static str {
         if self.mkv && self.format.video() && !self.format.editing() { "mkv" } else { self.format.ext() }
     }

@@ -1,3 +1,4 @@
+//! The bar under the source player: look along the whole file, and mark a part with the grips.
 use crate::audio::{PEAK, Pcm};
 use crate::model::*;
 use crate::ui::{Editor, theme};

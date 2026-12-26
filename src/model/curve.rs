@@ -2,7 +2,6 @@
 //! up to eight points, so keyframes, copying and saving know nothing new. What `tidy_effects` leaves of a value is as much.
 use crate::model::*;
 
-/// points a curve can have
 pub const BENDS: usize = 8;
 /// x and y of a point that is not in use lie out here
 pub const NOWHERE: f32 = 2.0;
@@ -15,7 +14,7 @@ pub type Bends = [f32; 2 * BENDS];
 /// The points that count, from left to right.
 pub fn bends(all: &Bends) -> Vec<[f32; 2]> {
     let mut out: Vec<[f32; 2]> = all.chunks(2).filter(|p| p[0] <= 1.0).map(|p| [p[0], p[1].min(1.0)]).collect();
-    // a file can have them in any order, and an easing that overshoots can turn two around
+    // a file can have them in any order
     out.sort_by(|a, b| a[0].total_cmp(&b[0]));
     out.dedup_by(|b, a| b[0] - a[0] < 1e-4);
     out
@@ -28,14 +27,12 @@ pub fn straight(all: &Bends) -> bool {
     all.iter().all(|p| p[0] == p[1]) && all.first().is_some_and(|p| p[0] == 0.0) && all.last().is_some_and(|p| p[0] == 1.0)
 }
 
-/// The height of a curve at these places. It goes softly through its points and never beyond them, where a common spline would
-/// swing over: a highlight that is pulled down must not make the tones beside it brighter (Fritsch and Carlson).
+/// The height of a curve at these places: through its points and never beyond them (Fritsch and Carlson).
 pub fn heights(points: &[[f32; 2]], at: impl Iterator<Item = f32>) -> Vec<f32> {
     let [first, .., last] = points else { return at.map(|x| points.first().map_or(x, |p| p[1])).collect() };
     let rise: Vec<f32> = points.windows(2).map(|w| (w[1][1] - w[0][1]) / (w[1][0] - w[0][0])).collect();
     let slope = |i: usize| match (i.checked_sub(1).map(|i| rise[i]), rise.get(i)) {
         (Some(a), Some(&b)) if a * b <= 0.0 => 0.0,
-        // the harmonic mean, weighted by how far away the neighbours are
         (Some(a), Some(&b)) => {
             let (l, r) = (points[i][0] - points[i - 1][0], points[i + 1][0] - points[i][0]);
             3.0 * (l + r) / ((2.0 * r + l) / a + (r + 2.0 * l) / b)
@@ -51,7 +48,6 @@ pub fn heights(points: &[[f32; 2]], at: impl Iterator<Item = f32>) -> Vec<f32> {
         let ([x0, y0], [x1, y1]) = (points[i], points[i + 1]);
         let (w, t) = (x1 - x0, (x - x0) / (x1 - x0));
         let (a, b) = (w * slopes[i] - (y1 - y0), (y1 - y0) - w * slopes[i + 1]);
-        // the line between the two, and what bends it
         (y0 + t * (y1 - y0) + t * (1.0 - t) * ((1.0 - t) * a + t * b)).clamp(0.0, 1.0)
     })
     .collect()
@@ -84,8 +80,7 @@ impl Clip {
         }
     }
 
-    /// One more point on the curve at `x`, which keeps its form there and in all keys. Gives its number, None when it has as many
-    /// as it can or there is one already.
+    /// One more point at `x` that keeps the curve's form in all keys. None when full or one is already there.
     pub fn add_bend(&mut self, s: Slot, t: f64, x: f32) -> Option<usize> {
         let now = bends(&self.bends(s, t));
         let i = now.partition_point(|p| p[0] < x);
@@ -139,7 +134,6 @@ mod tests {
     #[test]
     fn a_curve_goes_through_its_points_and_never_beyond() {
         assert!((0..=100).map(|i| i as f32 / 100.0).all(|x| (at(&[[0.0, 0.0], [1.0, 1.0]], x) - x).abs() < 1e-6));
-        // known values: the slopes are 2, 0.75 and 0.4 here
         let s = [[0.0, 0.0], [0.25, 0.5], [1.0, 0.8]];
         let mid = 3.0 / ((1.75 / 2.0 + 1.25 / 0.4) / 1.0);
         let t = 0.4;
@@ -159,7 +153,6 @@ mod tests {
                 assert!(ys.iter().all(|y| *y > low - 1e-5 && *y < high + 1e-5), "{p:?}");
             }
         }
-        // beside its ends it is level
         assert_eq!((at(&[[0.2, 0.1], [0.8, 0.9]], 0.0), at(&[[0.2, 0.1], [0.8, 0.9]], 1.0)), (0.1, 0.9));
     }
 
@@ -174,7 +167,6 @@ mod tests {
         assert!(straight(&c.bends(s, 0.0)), "a new point changes nothing");
         c.move_bend(s, 1, 0, [0.4, 0.7]);
         assert_eq!(bends(&c.bends(s, 50.0)), [[0.0, 0.0], [0.4, 0.7], [1.0, 1.0]]);
-        // it can not get past the next one, or out of the picture
         c.move_bend(s, 1, 0, [5.0, 3.0]);
         assert_eq!(bends(&c.bends(s, 0.0))[1], [1.0 - APART, 1.0]);
 
@@ -188,7 +180,6 @@ mod tests {
         for t in [0.0, 40.0] {
             assert_eq!(bends(&c.bends(s, t)).len(), 4);
         }
-        // and is still the same curve where it was made
         let line = |b: &Bends| heights(&bends(b), (0..20).map(|i| i as f32 / 19.0));
         let off = line(&before).iter().zip(line(&c.bends(s, 40.0))).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
         assert!(off < 0.03, "{off}");

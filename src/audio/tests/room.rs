@@ -16,7 +16,7 @@ fn studio(name: &str, sound: &[Frame]) -> (Studio, Id) {
     s.p.media.push(Media { id, ..crate::media::probe(&path).unwrap() });
     (s, id)
 }
-/// what the command does
+/// fills a hole with the sound of the room there
 fn fill(s: &mut Studio, h: &Hole) -> Id {
     let made = room(&s.p, &s.bank, h).unwrap();
     let path = write_sound(&made, &s.dir, "Room").unwrap();
@@ -44,7 +44,6 @@ fn loops(v: &[Frame]) -> f32 {
     let fft = Fft::new(n);
     let mut z: Vec<C> = v.iter().map(|v| [v[0], 0.0]).chain(std::iter::repeat([0.0; 2])).take(n).collect();
     fft.run(&mut z);
-    // every tone against those around it, or a rumble would look like a loop
     let power: Vec<f32> = z.iter().map(|z| z[0] * z[0] + z[1] * z[1]).collect();
     let mut sums = vec![0f64];
     power.iter().for_each(|p| sums.push(sums[sums.len() - 1] + *p as f64));
@@ -59,10 +58,8 @@ fn loops(v: &[Frame]) -> f32 {
 #[test]
 fn a_hole_sounds_like_the_room() {
     let voice = recording(12.0);
-    // the pauses: the fifth of five syllables of a quarter second
     let pause: Vec<Frame> = (0..9).flat_map(|k| voice[k * 60000 + 49500..k * 60000 + 59000].to_vec()).collect();
     let (mut s, m) = studio("room", &voice);
-    // cut in the middle of loud syllables, two seconds apart
     s.clip(0, m, 0, 65, 0);
     s.clip(0, m, 125, 100, 130);
     let holes = s.p.holes(&Default::default(), 90);
@@ -84,10 +81,8 @@ fn a_hole_sounds_like_the_room() {
         println!("octaves differ by {far:.1?} dB");
         assert!(far.iter().all(|d| d.abs() < 2.5));
     }
-    // left and right do not become one
     let side = |v: &[Frame]| db(&v.iter().map(|v| [v[0] - v[1]; 2]).collect::<Vec<_>>());
     near(side(hole), side(&pause), 1.0);
-    // the voice around it is untouched, and there is no click at the joints
     assert!(out[..103870] == before[..103870] && out[200130..] == before[200130..]);
     let steps = [jump(&out[103000..105000]), jump(&out[199000..201000])];
     println!("steps at the joints {steps:.4?}, in the voice {:.4}", jump(&voice));
@@ -103,7 +98,6 @@ fn a_long_hole_does_not_repeat() {
     let h = s.p.holes(&Default::default(), 100)[0];
     let made = room(&s.p, &s.bank, &h).unwrap();
     assert_eq!(made.len(), 40 * SR as usize);
-    // the same pause again and again is what a loop is like
     let looped: Vec<Frame> = voice[49500..59000].iter().cycle().take(made.len()).copied().collect();
     let truly: Vec<Frame> = (0..made.len()).map(|i| [noise(i as f32); 2]).collect();
     let [a, b, c] = [&made, &looped, &truly].map(|v| loops(v));
@@ -126,7 +120,6 @@ fn a_word_goes_and_the_room_stays() {
     println!("where the word was: {hole:.1} dB, before {:.1} dB, steps {:.4}", db(&was[97000..143000]), jump(&out[95000..97000]));
     assert!(hole < db(&was[97000..143000]) - 10.0 && peak(&out[97000..143000]) > 0.0);
     assert!(jump(&out[95000..97000]).max(jump(&out[143000..145000])) < jump(&voice) * 1.05);
-    // the sound of a video stays with its picture, the noise lies below it
     let mut q = Studio::new("room-video");
     let path = q.dir.join("v.mkv");
     let wav = write_sound(&voice, &q.dir, "voice").unwrap();
@@ -179,7 +172,6 @@ fn without_a_quiet_moment_it_says_so() {
     s.clip(0, m, 60, 30, 60);
     let h = s.p.holes(&Default::default(), 40)[0];
     assert!(room(&s.p, &s.bank, &h).unwrap_err().contains("no moment"));
-    // and holes only are where somebody would mean them
     assert!(s.p.holes(&Default::default(), 10).is_empty());
     let first = s.p.tracks[0].clips[0].id;
     assert_eq!(s.p.holes(&[first].into(), 500).len(), 1);

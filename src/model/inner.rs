@@ -32,7 +32,6 @@ impl Project {
         }
         known.insert(m.id, Rc::default());
         let line = &m.line.as_ref().expect("it is a timeline").0;
-        // who is silenced by a solo is a longer question
         let solo = line.tracks.iter().chain(&line.buses).any(|t| t.solo);
         let whole = solo.then(|| self.inside(m)).flatten();
         let mut all = vec![];
@@ -202,7 +201,6 @@ impl Project {
             }
         }
         let mut out = vec![];
-        // no track came along for it, so it lies on one that was there
         if after.tracks.len() == self.tracks.len() && self.strip_for_others(home, &inner) {
             out.push("All of its sound goes through the volume and the effects of this track now, also what lay on others");
         }

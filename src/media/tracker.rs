@@ -1,12 +1,6 @@
-//! Follows something from picture to picture. Knows nothing about files or projects, only grey pictures and where the thing is.
-//!
-//! Three things look at every picture, because each is wrong at other moments:
-//! 1. A filter that has learned what the thing looks like among what is around it finds roughly where it went, also when it turns,
-//!    changes or is smeared by its speed (correlation of edge directions, after Danelljan's DSST and Bolme's MOSSE).
-//! 2. Points on it are followed one by one (Lucas and Kanade), most of them say how it moved, grew and turned (RANSAC).
-//! 3. It is laid over pictures of it from before, the first one is the one a person marked. That makes it exact, and nothing adds up.
-//!
-//! The pictures of before are also what says whether it is still there.
+//! Follows something from picture to picture, from grey pictures and where the thing is. Knows nothing about files.
+//! Three looks per picture, each wrong at other moments: a learned filter (after Danelljan's DSST and Bolme's MOSSE), points
+//! followed one by one (Lucas and Kanade, RANSAC), and the pictures from before laid over it.
 use crate::model::plane::{Mat, P, at, corners, homography, mul, solve, undo};
 use std::f64::consts::TAU;
 
@@ -29,7 +23,6 @@ fn similar(a: &[P], b: &[P]) -> Option<Mat> {
     Some([[c, -s, mb[0] - c * ma[0] + s * ma[1]], [s, c, mb[1] - s * ma[0] - c * ma[1]], [0.0, 0.0, 1.0]])
 }
 
-/// a grey picture, 0 to 255
 pub struct Grey {
     pub w: usize,
     pub h: usize,
@@ -41,7 +34,7 @@ impl Grey {
         assert_eq!(data.len(), w * h);
         Grey { w, h, data }
     }
-    /// Between four pixels. Pixel 0 goes from 0 to 1, over the edge the last one goes on.
+    /// Bilinear read; the edge pixels are repeated outside.
     #[inline]
     fn at(&self, x: f32, y: f32) -> f32 {
         let (x, y) = ((x - 0.5).clamp(0.0, (self.w - 1) as f32 - 0.001), (y - 0.5).clamp(0.0, (self.h - 1) as f32 - 0.001));
@@ -76,21 +69,18 @@ impl Views {
     pub fn size(&self) -> [f64; 2] {
         [self.0[0].w as f64, self.0[0].h as f64]
     }
-    /// The picture to look at in steps of so many pixels, and how much smaller it is.
     fn level(&self, step: f64) -> (&Grey, f64) {
         let i = (step.max(1.0).log2().round() as usize).min(self.0.len() - 1);
         (&self.0[i], 0.5f64.powi(i as i32))
     }
 }
 
-/// how long the sides of the box are in pixels, around its middle
 fn sides(m: &Mat) -> [f64; 2] {
     let q = corners(m);
     let far = |a: P, b: P| (a[0] - b[0]).hypot(a[1] - b[1]);
     [(far(q[0], q[1]) + far(q[3], q[2])) / 2.0, (far(q[0], q[3]) + far(q[1], q[2])) / 2.0]
 }
 
-/// What the thing looks like in a picture, laid flat: as even grey steps over its box.
 #[derive(Clone)]
 struct Patch {
     w: usize,
@@ -98,7 +88,7 @@ struct Patch {
     v: Vec<f32>,
 }
 
-/// samples along the longer side of a patch, from coarse to fine. The last one is for surfaces, their corners have to be exact
+/// samples along the longer side of a patch, coarse to fine; the last is for surfaces
 const FINE: [usize; 4] = [14, 28, 48, 112];
 
 impl Patch {
@@ -114,7 +104,6 @@ impl Patch {
         }
         Patch { w, h, v }
     }
-    /// around 0 and with an even contrast, so more light changes nothing. False when there is nothing to see on it
     fn even(&mut self, weight: &[f32]) -> bool {
         let all: f32 = weight.iter().sum();
         let mean = self.v.iter().zip(weight).map(|(v, w)| v * w).sum::<f32>() / all;
@@ -139,7 +128,6 @@ struct Key {
     sizes: Vec<(Patch, Vec<f32>)>,
 }
 
-/// a thing is looked at in so many parts along each side, to see which are covered
 const PARTS: usize = 5;
 type Parts = [bool; PARTS * PARTS];
 
@@ -158,7 +146,6 @@ impl Key {
         Key { sizes: sizes.collect() }
     }
 
-    /// Lay it over a picture near `m`: exactly where. Of a surface only the parts in `open` count.
     fn lay(&self, pic: &Views, m: &Mat, flat: bool, from: usize, open: &Parts) -> Mat {
         let mut m = *m;
         for (key, weight) in self.sizes.iter().skip(from.min(self.sizes.len() - 1)) {
@@ -196,39 +183,34 @@ impl Key {
             }
         }
         let all = part.iter().fold([1e-6f32; 4], |s, p| [0, 1, 2, 3].map(|i| s[i] + p[i]));
-        // the first one has an even contrast, this one has that of the picture
         let k = all[1] / all[2];
         let floor = 0.1 * all[1] / all[3];
         let fits = |p: &&[f32; 4]| 2.0 * p[0] * k.sqrt() >= 0.6 * (p[1] + p[2] * k) - floor * p[3];
         let rest = part.iter().filter(fits).fold([1e-6f32; 4], |s, p| [0, 1, 2, 3].map(|i| s[i] + p[i]));
         let same = |s: &[f32; 4]| (s[0] / (s[1] * s[2]).sqrt()) as f64;
         let bad = (1.0 - rest[3] / all[3]).max(0.0) as f64;
-        // when one part is covered and the other one is as before, it is still there
         let covered = if bad < 0.55 { same(&rest) * (1.0 - 0.8 * bad) } else { 0.0 };
         (same(&all).max(covered), bad, part.each_ref().map(|p| fits(&p)))
     }
 }
 
-/// One step closer (Gauss and Newton, with the slopes of both pictures as in Benhimane's ESM), and how far it was in samples.
+/// One step closer (Gauss-Newton, with ESM slopes), and how far it was in samples.
 fn closer<const N: usize>(key: &Patch, weight: &[f32], pic: &Views, m: &Mat, went: &mut [f64; 8]) -> Option<(Mat, f64)> {
     let (w, h) = (key.w, key.h);
     let mut now = Patch::new(pic, m, w, h);
     if !now.even(weight) {
         return None;
     }
-    // What does not fit is something else in front of it, and does not count (Tukey). Up to half of it may be covered, so what
-    // is usual comes from the better part.
+    // what does not fit is covered and does not count (Tukey weights)
     let mut fits = vec![0f32; w * h];
     for _ in 0..2 {
         let mut off: Vec<f32> = key.v.iter().zip(&now.v).map(|(a, b)| (a - b).abs()).collect();
-        // a face changes all over, a surface does not
         let (good, much, least) = if N == 8 { (off.len() / 4, 9.0, 0.4) } else { (off.len() / 2, 6.0, 0.5) };
         let limit = (*off.select_nth_unstable_by(good, f32::total_cmp).1 * much).max(least);
         for (i, f) in fits.iter_mut().enumerate() {
             let t = ((key.v[i] - now.v[i]) / limit).powi(2);
             *f = if t >= 1.0 { 0.0 } else { (1.0 - t) * (1.0 - t) * weight[i] };
         }
-        // the light of that part alone, what covers the rest may be black
         let mut s = [1e-6f32; 5];
         for (i, k) in fits.iter().enumerate() {
             let (a, b) = (now.v[i], key.v[i]);
@@ -263,7 +245,6 @@ fn closer<const N: usize>(key: &Patch, weight: &[f32], pic: &Views, m: &Mat, wen
             }
         }
     }
-    // How a surface leans is hard to see on the part of it that is not covered, so it holds on a little to what its points said.
     let hold = 0.5 * fits.iter().sum::<f32>() as f64;
     for i in 3..N {
         sum[i][i] += hold;
@@ -273,12 +254,10 @@ fn closer<const N: usize>(key: &Patch, weight: &[f32], pic: &Views, m: &Mat, wen
     (0..N).for_each(|i| sum[i][i] += 1e-3 * much + 1e-9);
     let s = solve(sum, to)?;
     let s: [f64; 8] = std::array::from_fn(|i| s.get(i).copied().unwrap_or(0.0));
-    // more than this at once is a mistake
     let far = s.iter().map(|v| v.abs()).fold(0.0, f64::max);
     let s = s.map(|v| v * (0.35 / far).min(1.0));
     went.iter_mut().zip(s).for_each(|(w, s)| *w += s);
     let step = [[1.0 + s[2] + s[4], s[5] - s[3], s[0]], [s[5] + s[3], 1.0 + s[2] - s[4], s[1]], [s[6], s[7], 1.0]];
-    // from the box to these units and back
     let [bx, by] = [w as f64 / unit, h as f64 / unit];
     let into = [[bx, 0.0, 0.0], [0.0, by, 0.0], [0.0, 0.0, 1.0]];
     let back = [[1.0 / bx, 0.0, 0.0], [0.0, 1.0 / by, 0.0], [0.0, 0.0, 1.0]];
@@ -287,13 +266,11 @@ fn closer<const N: usize>(key: &Patch, weight: &[f32], pic: &Views, m: &Mat, wen
 
 type C = [f32; 2];
 
-/// Cells along each side of the window the filter looks at, and samples in one of them
 const CELLS: usize = 32;
 const CELL: usize = 4;
 /// directions of edges, and the brightness
 const KINDS: usize = 10;
 
-/// a Fourier transform in place, rows and columns
 fn fft(a: &mut [C], turn: &[C], back: bool) {
     let mut line = [[0f32; 2]; CELLS];
     for across in [true, false] {
@@ -325,12 +302,9 @@ fn fft(a: &mut [C], turn: &[C], back: bool) {
 struct Filter {
     turn: Vec<C>,
     window: Vec<f32>,
-    /// the answer it learns to give: a peak in the middle
     want: Vec<C>,
-    /// the parts of the filter, above the line one for each kind
     top: Vec<Vec<C>>,
     low: Vec<f32>,
-    /// how large its window is compared to the box
     wide: [f64; 2],
 }
 
@@ -352,7 +326,6 @@ impl Filter {
         f
     }
 
-    /// Edge directions in each cell of the window around `m`, ready for the filter.
     fn see(&self, pic: &Views, m: &Mat) -> Vec<Vec<C>> {
         const N: usize = CELLS * CELL;
         let all = mul(m, &[[self.wide[0], 0.0, 0.0], [0.0, self.wide[1], 0.0], [0.0, 0.0, 1.0]]);
@@ -366,7 +339,6 @@ impl Filter {
                 let gy = v(x, (y + 1).min(N - 1)) - v(x, y.saturating_sub(1));
                 let cell = &mut cells[y / CELL * CELLS + x / CELL];
                 let much = gx.hypot(gy);
-                // a direction and its opposite are the same: a dark thing may have a bright or a black background
                 let way = (gy.atan2(gx) / std::f32::consts::PI + 1.0).fract() * (KINDS - 1) as f32;
                 let (i, part) = (way as usize % (KINDS - 1), way.fract());
                 cell[i] += much * (1.0 - part);
@@ -397,7 +369,6 @@ impl Filter {
 
     fn learned(&self, pic: &Views, m: &Mat) -> (Vec<Vec<C>>, Vec<f32>) {
         let see = self.see(pic, m);
-        // the answer times the opposite of what is seen
         let top = see.iter().map(|s| {
             let one = |(g, s): (&C, &C)| [g[0] * s[0] + g[1] * s[1], g[1] * s[0] - g[0] * s[1]];
             self.want.iter().zip(s).map(one).collect()
@@ -414,8 +385,7 @@ impl Filter {
         self.low.iter_mut().zip(low).for_each(|(o, n)| *o += much * (n - *o));
     }
 
-    /// Where in the box the thing is now when one looks around `m`, and how clear that is: the height of the peak over the rest, in
-    /// spreads of the rest. Under 5 it is chance.
+    /// Where in the box the thing is now, looking around `m`, and how clear that is: peak height over the rest in spreads. Under 5 it is chance.
     fn find(&self, pic: &Views, m: &Mat) -> (P, f64) {
         let see = self.see(pic, m);
         let mut out = vec![[0f32; 2]; CELLS * CELLS];
@@ -440,13 +410,9 @@ impl Filter {
         }
         let mean = sum / n;
         let clear = (v(bx, by) - mean) / (two / n - mean * mean).max(1e-12).sqrt();
-        // a parabola through the peak and its neighbours
         let top =
             |a: f64, b: f64, c: f64| if a + c - 2.0 * b < -1e-12 { (0.5 * (a - c) / (a + c - 2.0 * b)).clamp(-0.5, 0.5) } else { 0.0 };
-        let fine = [
-            top(v(bx + CELLS - 1, by), v(bx, by), v(bx + 1, by)), //
-            top(v(bx, by + CELLS - 1), v(bx, by), v(bx, by + 1)),
-        ];
+        let fine = [top(v(bx + CELLS - 1, by), v(bx, by), v(bx + 1, by)), top(v(bx, by + CELLS - 1), v(bx, by), v(bx, by + 1))];
         let off = |b: usize| ((b + CELLS / 2) % CELLS) as f64 - (CELLS / 2) as f64;
         ([(off(bx) + fine[0]) / CELLS as f64 * self.wide[0], (off(by) + fine[1]) / CELLS as f64 * self.wide[1]], clear)
     }
@@ -457,7 +423,6 @@ fn point(a: &Views, b: &Views, p: P, guess: P) -> Option<P> {
     const R: i32 = 5;
     const N: usize = (2 * R as usize + 1) * (2 * R as usize + 1);
     let mut d = [guess[0] - p[0], guess[1] - p[1]];
-    // a guess is right to about a third of the thing
     for level in (0..a.0.len().min(4)).rev() {
         let (a, b) = (&a.0[level], &b.0[level]);
         let k = 0.5f64.powi(level as i32);
@@ -514,7 +479,6 @@ fn good_points(pic: &Views, m: &Mat, flat: bool) -> Vec<P> {
     for i in 0..across * across {
         let cell = [(i % across) as f64, (i / across) as f64];
         let mut best = (0f32, [0.0; 2]);
-        // three by three places in each cell
         for n in 0..9 {
             let u = [0, 1].map(|a| (cell[a] + ([n % 3, n / 3][a] as f64 + 0.5) / 3.0) / across as f64 - 0.5);
             if !flat && u[0].hypot(u[1]) > 0.47 {
@@ -531,7 +495,6 @@ fn good_points(pic: &Views, m: &Mat, flat: bool) -> Vec<P> {
                 let (gx, gy) = (g.at(px + 1.0, py) - g.at(px - 1.0, py), g.at(px, py + 1.0) - g.at(px, py - 1.0));
                 (xx, xy, yy) = (xx + gx * gx, xy + gx * gy, yy + gy * gy);
             }
-            // the weaker of the two directions
             let weak = (xx + yy) / 2.0 - (((xx - yy) / 2.0).powi(2) + xy * xy).sqrt();
             if weak > best.0 {
                 best = (weak, p);
@@ -588,7 +551,6 @@ fn agreed(a: &[P], b: &[P], ends: [P; 4], flat: bool, near: f64) -> Option<(Mat,
         keep = m.map_or(vec![], |m| (0..n).filter(|i| off(&m, *i) < near).collect());
     }
     if flat && m.is_some() {
-        // Where no point is left, because something covers it, it goes on as the rest of it, and not wherever the lines meet.
         let pick = |of: &[P]| keep.iter().map(|i| of[*i]).collect::<Vec<P>>();
         let (mut from, mut to) = (pick(a), pick(b));
         let (points, all) = (from.len(), similar(&from, &to)?);
@@ -606,7 +568,6 @@ fn flowed(a: &Views, b: &Views, m: &Mat, guess: &Mat, flat: bool, open: &Parts) 
     let back = undo(m)?;
     let mut points = good_points(a, m, flat);
     if flat {
-        // those on a hand in front of a screen go with the hand
         let part = |v: f64| ((v + 0.5) * PARTS as f64).clamp(0.0, PARTS as f64 - 1.0) as usize;
         points.retain(|p| Some(at(&back, *p)).is_some_and(|[x, y]| open[part(y) * PARTS + part(x)]));
     }
@@ -615,7 +576,7 @@ fn flowed(a: &Views, b: &Views, m: &Mat, guess: &Mat, flat: bool, open: &Parts) 
     for p in points {
         let g = at(guess, at(&back, p));
         let Some(q) = point(a, b, p, g) else { continue };
-        // back again, or it holds on to something else now
+        // check back again, or it holds on to something else
         let Some(r) = point(b, a, q, [q[0] - g[0] + p[0], q[1] - g[1] + p[1]]) else { continue };
         if (r[0] - p[0]).hypot(r[1] - p[1]) < (size * 0.01).clamp(0.5, 2.0) {
             from.push(p);
@@ -626,7 +587,6 @@ fn flowed(a: &Views, b: &Views, m: &Mat, guess: &Mat, flat: bool, open: &Parts) 
     Some((mul(&step, m), part * from.len() as f64 / all as f64))
 }
 
-/// where the thing is in a picture
 #[derive(Clone, Copy, Debug)]
 pub struct Seen {
     pub m: Mat,
@@ -636,7 +596,7 @@ pub struct Seen {
 
 /// pictures of it from before besides the first one
 const KEYS: usize = 5;
-/// So long it may look like nothing from before, then something else is there.
+/// pictures hardly recognised in a row before it is given up
 const WEAK: usize = 12;
 
 pub struct Tracker {
@@ -644,25 +604,15 @@ pub struct Tracker {
     m: Mat,
     before: Views,
     filter: Filter,
-    /// the first one is what a person said
     keys: Vec<Key>,
-    /// how it moved last, in pixels
     way: P,
-    /// pictures since it was last seen
     gone: usize,
-    /// how large the box was at first, in pixels
     first: f64,
-    /// how clear the filter usually finds it
     usual: f64,
-    /// pictures it was hardly recognised for
     weak: usize,
-    /// the key that fitted best last time
     fits: usize,
-    /// which part of its points usually agrees where it went
     agree: f64,
-    /// which parts of it were not covered in the last picture
     open: Parts,
-    /// how alike it usually is
     alike: f64,
 }
 
@@ -699,7 +649,6 @@ impl Tracker {
         }
     }
 
-    /// could this be the thing at all
     fn sane(&self, m: &Mat, size: [f64; 2]) -> bool {
         let q = corners(m);
         let c = at(m, [0.0; 2]);
@@ -712,20 +661,16 @@ impl Tracker {
             && (0..4).all(|i| cross(i) > 0.0)
             && (self.first * 0.08..self.first * 12.0).contains(&(w * h).sqrt())
             && (w * h).sqrt() > 5.0
-            // its middle is in the picture
             && (0.0..size[0]).contains(&c[0])
             && (0.0..size[1]).contains(&c[1])
     }
 
-    /// Lay the pictures of before over it, starting at `m`: where it is by the one that fits best, how alike that one is, and which
-    /// part of it does not fit.
+    /// Lays the pictures of before over `m`, and gives the best fit, how alike it is and how much does not fit.
     fn check(&mut self, pic: &Views, m: &Mat, from: usize) -> (Mat, f64, f64) {
         let mut best = (*m, 0.0, 1.0);
         let open = self.open;
         let size = |m: &Mat| sides(m).iter().product::<f64>().sqrt();
-        // Nothing gets much larger or smaller from one picture to the next. On a tiny spot everything looks alike
         let most = if self.gone == 0 { 1.15 } else { 1.6 };
-        // the first one never drifted, and the one that fitted last most likely fits again
         let last = self.fits.min(self.keys.len() - 1);
         let rest = (1..self.keys.len()).rev().filter(|i| *i != last);
         for i in [0, last].into_iter().take(1 + (last > 0) as usize).chain(rest) {
@@ -746,7 +691,6 @@ impl Tracker {
         best
     }
 
-    /// The next picture, before or after the last one.
     pub fn step(&mut self, pic: Views) -> Seen {
         let seen = if self.gone == 0 { self.go_on(&pic) } else { self.search(&pic) };
         let out = match seen {
@@ -769,7 +713,6 @@ impl Tracker {
     fn go_on(&mut self, pic: &Views) -> Option<(Mat, f64)> {
         let [w, h] = sides(&self.m);
         let size = (w * h).sqrt();
-        // where it was, or where it would be if it went on like that
         let mut rough = (self.m, 0.0);
         for from in [self.m, moved(&self.m, self.way)] {
             let (p, clear) = self.filter.find(pic, &from);
@@ -801,14 +744,12 @@ impl Tracker {
             like = like.max(self.keys.iter().map(|k| k.like(pic, &m).0).fold(0.0, f64::max));
         }
         if !self.flat {
-            // A head that turns away looks a little like one that leans. The less it looks like before, the less that is believed.
             let lean = |m: &Mat| m[1][0].atan2(m[0][0]);
             let by = (lean(&m) - lean(&self.m) + TAU * 1.5).rem_euclid(TAU) - TAU / 2.0;
             let (s, c) = (-by * (1.0 - ((like - 0.45) / 0.35).clamp(0.0, 1.0))).sin_cos();
             let [x, y] = at(&m, [0.0; 2]);
             m = mul(&[[c, -s, x - c * x + s * y], [s, c, y - s * x - c * y], [0.0, 0.0, 1.0]], &m);
         }
-        // A surface does not change by itself. When it looks other from further away, its points and the filter still know it
         let known = self.flat && clear > 0.4 * self.usual && flow.is_some_and(|f| f.1 > 0.85);
         self.weak = if like < 0.45 && !known { self.weak + 1 } else { 0 };
         if !self.sane(&m, pic.size()) || like < 0.2 || self.weak > WEAK || clear < 0.3 * self.usual && like < 0.45 {
@@ -818,10 +759,8 @@ impl Tracker {
             self.filter.learn(pic, &m, 0.03);
             self.usual += 0.05 * (clear.min(self.usual * 1.5) - self.usual);
         }
-        // in a noisy picture it never is quite the same
         self.alike += (like - self.alike) * if like > self.alike { 0.3 } else { 0.02 };
         let good = (self.alike - 0.06).min(0.85);
-        // What covers it slowly must not become a part of it. The points on that go another way, so fewer of them agree.
         let part = flow.map_or(0.0, |f| f.1);
         let covered = part < 0.8 * self.agree;
         self.agree += (part - self.agree) * if part > self.agree { 0.3 } else { 0.06 };
@@ -861,7 +800,6 @@ impl Tracker {
         let sizes = [1.0, 0.85, 1.18].map(|k| self.check(pic, &scaled(&best.0, k), 0));
         let (m, like, bad) = sizes.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
         self.weak = 0;
-        // a wall has many places that look alike, and does not change as a face does
         let (enough, most) = if self.flat { (0.75, 0.25) } else { (0.6, 0.4) };
         (like > enough && bad < most && self.sane(&m, pic.size())).then_some((m, like))
     }

@@ -1,6 +1,6 @@
 //! Compound clips and other timelines in the window: going into one and back, the line that says where one is, and small
 //! pictures of them. model/timeline.rs has what they are.
-use crate::media::Thumbs;
+use crate::media::{Frame, Thumbs};
 use crate::model::*;
 use crate::render::Renderer;
 use crate::ui::thumbs::Strip;
@@ -221,6 +221,7 @@ impl Editor {
         let (id, made_of, dur) = (m.id, p.lines_of(m), m.dur);
         let (q, _) = self.seen_from(id);
         self.lines.painting = true;
+        self.exact.get_mut().forget(id);
         let (painter, gpu, bank) = (self.lines.painter.clone(), self.renderer.gpu.clone(), self.bank.clone());
         self.spawn(move || {
             let mut r = painter.lock().unwrap_or_else(|e| e.into_inner());
@@ -229,11 +230,27 @@ impl Editor {
             let t = pictures(r, &q, dur);
             r.pool.close_unused(std::time::Duration::ZERO);
             Msg::Do(Box::new(move |ed| {
-                let strip = t.map(|t| Strip::new(&ed.ctx, &t));
+                let mut strip = t.map(|t| Strip::new(&ed.ctx, &t));
+                strip.iter_mut().for_each(|s| s.exact = true);
                 ed.lines.strips.insert(id, (made_of, strip));
                 ed.lines.painting = false;
             }))
         });
+    }
+
+    /// A job that draws one small picture of a timeline at `secs`.
+    pub(super) fn line_picture(&self, id: Id, secs: f64, size: (u32, u32)) -> impl FnOnce() -> Option<Frame> + Send + use<> {
+        let (q, _) = self.seen_from(id);
+        let (painter, gpu, bank) = (self.lines.painter.clone(), self.renderer.gpu.clone(), self.bank.clone());
+        move || {
+            let mut r = painter.lock().unwrap_or_else(|e| e.into_inner());
+            let r = r.get_or_insert_with(|| Renderer::new(gpu));
+            r.sound = bank;
+            r.draw(&q, ((secs * q.fps.f64() + 0.01) as i64).min(q.length() - 1).max(0), size, true);
+            let data = r.grab(false).read(&r.gpu.clone()).ok();
+            r.pool.close_unused(std::time::Duration::ZERO);
+            Some(Frame { w: size.0, h: size.1, rgba: true, data: data? })
+        }
     }
 
     /// ask for a new name of a timeline

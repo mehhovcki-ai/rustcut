@@ -13,9 +13,7 @@ pub struct Deep {
     pub eye: Eye,
     /// from around its anchor to the world
     world: Aff,
-    /// what following does to it
     carry: Aff,
-    /// `Param::TurnY`
     turn: f64,
 }
 
@@ -24,7 +22,6 @@ pub struct Deep {
 pub enum Hold {
     /// 0 across, 1 up and down, 2 away
     Arrow(usize),
-    /// `Param::TurnX` or `TurnY`
     Ring(Param),
 }
 
@@ -141,7 +138,6 @@ impl Deep {
         };
         let find = |p: Vec2| self.eye.meet([p.x as f64, p.y as f64], on, n);
         let (Some(a), Some(b)) = (find(from), find(to)) else { return vec![] };
-        // into its own numbers
         let back = self.carry.undo();
         let (a, b) = (back.at(a), back.at(b));
         let size = [canvas.x, canvas.y, canvas.y];

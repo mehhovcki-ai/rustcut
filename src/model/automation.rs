@@ -2,7 +2,6 @@
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 
-/// Lines of a strip. While one has no keys the plain value next to it counts.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Auto {
@@ -11,7 +10,6 @@ pub struct Auto {
     pub back: Anim,
 }
 
-/// one value of a strip that can have a line
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Lane {
     Volume,
@@ -31,7 +29,6 @@ static SEND: Value = Value::sound("send", "Send", 0.0, LOUDEST, 1.0, " dB", Scal
 /// where a level sits on faders and meters: much room around 0 dB, little for the quiet end
 const SCALE: [(f32, f32); 8] =
     [(-72.0, 0.0), (-60.0, 0.05), (-40.0, 0.17), (-30.0, 0.29), (-20.0, 0.44), (-10.0, 0.62), (0.0, 0.82), (12.0, 1.0)];
-/// dB below which a fader is closed
 pub const FLOOR: f32 = SCALE[0].0;
 
 fn between(x: f32, from: impl Fn((f32, f32)) -> (f32, f32)) -> f32 {
@@ -42,20 +39,17 @@ fn between(x: f32, from: impl Fn((f32, f32)) -> (f32, f32)) -> f32 {
     }
     out
 }
-/// height on a fader for dB, and back
 pub fn fader_place(db: f32) -> f32 {
     between(db, |s| s)
 }
 pub fn fader_level(place: f32) -> f32 {
     between(place, |(db, p)| (p, db))
 }
-/// the gain of a fader at so many dB
 pub fn fader_gain(db: f32) -> f32 {
     if db <= FLOOR { 0.0 } else { from_db(db).min(LOUDEST) }
 }
 
 impl Value {
-    /// where a number is on a slider or a line, 0 to 1
     pub fn height(&self, v: f32) -> f32 {
         match self.scale {
             Scale::Fader => fader_place(to_db(v)),
@@ -109,7 +103,6 @@ impl Track {
             }
         }
     }
-    /// the value next to the line, which counts while the line is empty
     pub fn plain(&self, l: Lane) -> f32 {
         match l {
             Lane::Volume => self.volume,
@@ -143,7 +136,6 @@ impl Track {
         let Some(a) = self.lane(l).filter(|a| !a.keys.is_empty()) else { return self.plain(l) };
         self.lane_value(l).map_or(0.0, |of| a.at(t).clamp(of.min, of.max))
     }
-    /// change a value: the plain one, or the line at frame `t` when there is one
     pub fn set_value(&mut self, l: Lane, t: i64, v: f32) {
         match self.lane_mut(l).filter(|a| !a.keys.is_empty()) {
             Some(a) => a.key(t, v),
@@ -185,7 +177,6 @@ impl Track {
     }
 }
 
-/// How a strip treats moves of its controls while the video plays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Record {
     /// play what is there
@@ -208,7 +199,6 @@ impl Record {
     ];
 }
 
-/// Leave out points a straight line between others shows as well, none is off by more than `by` of the height.
 pub fn thin(points: &[(i64, f32)], of: &Value, by: f32) -> Vec<Key> {
     let Some(end) = points.len().checked_sub(1) else { return vec![] };
     let mut keep = vec![false; points.len()];
@@ -229,7 +219,6 @@ pub fn thin(points: &[(i64, f32)], of: &Value, by: f32) -> Vec<Key> {
 }
 
 impl Track {
-    /// Put a recorded move into a line. What was there before and after stays, `back`: return to the old line afterwards.
     pub fn record(&mut self, l: Lane, points: &[(i64, f32)], back: bool) {
         let (Some(first), Some(last)) = (points.first(), points.last()) else { return };
         let Some(of) = self.lane_value(l) else { return };

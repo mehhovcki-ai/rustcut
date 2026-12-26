@@ -97,7 +97,6 @@ fn render(args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// what the options say
 fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
     let path = PathBuf::from(out);
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -190,7 +189,6 @@ fn options_of_the_command_line() {
     let s = of("a.mov --codec prores --profile 4444 --size 640x360").unwrap();
     assert_eq!((s.format, s.profile.as_str(), s.w, s.h, s.range), (Format::ProRes, "4444", 640, 360, Some((3, 9))));
     assert_eq!(of("a.mov --codec dnxhr").unwrap().format, Format::Dnxhr);
-    // folders have no ending
     let s = of("shots --codec png").unwrap();
     assert!(s.format == Format::Frames && s.folder());
     let s = of("parts --stems groups --codec flac").unwrap();

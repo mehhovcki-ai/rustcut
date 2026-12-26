@@ -1,7 +1,7 @@
 //! The end of the mix: nothing gets louder than allowed.
 use crate::audio::*;
 
-/// four times as many samples, from the table in ITU-R BS.1770, annex 2
+/// Oversampling filter phases from ITU-R BS.1770, annex 2.
 #[rustfmt::skip]
 const BETWEEN: [[f32; 12]; 4] = [
     [0.001_708_984_4, 0.010_986_328, -0.019_653_32, 0.033_203_125, -0.059_448_242, 0.137_329_1, 0.972_167_97, -0.102_294_92, 0.047_607_422, -0.026_611_328, 0.014_892_578, -0.008_300_781],
@@ -10,7 +10,6 @@ const BETWEEN: [[f32; 12]; 4] = [
     [-0.008_300_781, 0.014_892_578, -0.026_611_328, 0.047_607_422, -0.102_294_92, 0.972_167_97, 0.137_329_1, -0.059_448_242, 0.033_203_125, -0.019_653_32, 0.010_986_328, 0.001_708_984_4],
 ];
 
-/// The loudest point of the wave between the samples, which a sample peak misses.
 #[derive(Default)]
 pub struct TruePeak {
     /// the last twelve samples, written twice so they can be read in one piece
@@ -19,7 +18,7 @@ pub struct TruePeak {
 }
 
 impl TruePeak {
-    /// samples from a peak going in to it being reported
+    /// Samples between a peak going in and it being reported.
     pub const LATE: usize = 6;
 
     pub fn step(&mut self, v: Frame) -> f32 {
@@ -43,17 +42,13 @@ impl TruePeak {
 }
 
 const AHEAD: usize = 96;
-/// samples the limiter holds back
 pub const LATE: usize = AHEAD - 1 + TruePeak::LATE;
 
-/// Turns down before a peak arrives, so nothing gets over the ceiling and nothing is cut off. All speakers together,
-/// or the sound would move about.
+/// Turns the sound down before a peak arrives, so nothing goes over the ceiling.
+/// All speakers share one gain, or the sound moves.
 pub struct Limiter {
-    /// one for each pair of speakers
     pairs: Vec<(TruePeak, [Frame; LATE])>,
-    /// how much each of the last samples has to be turned down
     need: [f32; AHEAD],
-    /// the same with a slow way back up
     env: [f64; AHEAD],
     sum: f64,
     last: f32,
@@ -79,7 +74,6 @@ impl Limiter {
             }
             let slot = self.at % AHEAD;
             self.need[slot] = if on && peak > ceiling { ceiling / peak } else { 1.0 };
-            // cheap while nothing is loud, which is nearly always
             let min = if self.last == 1.0 && self.need[slot] == 1.0 { 1.0 } else { self.need.iter().fold(1f32, |a, b| a.min(*b)) };
             self.last = min.min(self.last + (min - self.last) * back);
             if min == 1.0 && self.last > 0.99999 {

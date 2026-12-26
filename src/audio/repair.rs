@@ -26,7 +26,7 @@ pub(super) fn repair(s: &mut [[i16; 2]], r: &Repair) {
     let more = if filled { AROUND as i64 + 1 } else { 0 };
     let (fft, window) = (Fft::new(n), hann(n));
     let half = n / 2;
-    // a sound that starts or ends inside of a frame: it counts when any part of its time does
+    // a sound that starts or ends inside a frame counts when any part of it does
     let mask = |frame: i64| -> Vec<f32> {
         let t = (frame * hop as i64) as f64 / sr;
         let near = [t.clamp(from, to), (t - reach).clamp(from, to), (t + reach).clamp(from, to)];
@@ -55,7 +55,7 @@ pub(super) fn repair(s: &mut [[i16; 2]], r: &Repair) {
         vec![]
     };
 
-    // the difference to the sound that was there, so what is not touched stays exactly as it was
+    // adds only the change, so untouched samples stay bit for bit
     let mut diff = vec![[0f32; 2]; n];
     let mut frame = first;
     while frame <= last {
@@ -92,7 +92,6 @@ fn gains(x: &[C], mask: &[f32], cure: Cure) -> Vec<f32> {
         Cure::Lower(db) => from_db(db),
         Cure::Remove => 0.0,
         Cure::Fill => {
-            // as loud as what lies above and below
             let n = x.len();
             let size = |k: usize| x[k][0].hypot(x[k][1]).max(x[(n - k) % n][0].hypot(x[(n - k) % n][1]));
             let (Some(a), Some(b)) = (mask.iter().position(|m| *m > 0.0), mask.iter().rposition(|m| *m > 0.0)) else {
@@ -135,12 +134,10 @@ fn fill(x: &[Vec<C>], more: usize, mask: &impl Fn(i64) -> Vec<f32>, first: i64) 
                 continue;
             }
             let end = (i..count).find(|&j| masks[j][k] == 0.0).unwrap_or(count);
-            // frames outside of the hole, counted in `x`
             let (l, r) = (i + more, end + more);
             let mut turn = [None::<f32>; 2];
             for f in i..end {
                 let s = masks[f][k];
-                // mirrored at the edges, so noise stays noise
                 let (a, b) = (l - 1 - (f - i) % (AROUND - 1), (r + (end - 1 - f) % (AROUND - 1)).min(x.len() - 1));
                 let t = (f - i + 1) as f32 / (end - i + 1) as f32;
                 let (va, vb, before) = (split(a, k), split(b, k), split(a - 1, k));
@@ -150,7 +147,6 @@ fn fill(x: &[Vec<C>], more: usize, mask: &impl Fn(i64) -> Vec<f32>, first: i64) 
                     let size = |v: C| v[0].hypot(v[1]).max(1e-6);
                     let phase = |v: C| v[1].atan2(v[0]);
                     let m = size(va[c]).powf(1.0 - t) * size(vb[c]).powf(t);
-                    // a tone goes on turning as fast as it did
                     let p = turn[c].unwrap_or(phase(start[c])) + phase(va[c]) - phase(before[c]);
                     turn[c] = Some(p);
                     let y = [m * p.cos(), m * p.sin()];

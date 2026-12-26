@@ -331,6 +331,12 @@ impl Proxies {
         (f.stage == Stage::Making).then(|| (f.at.len() as f64 / all.max(1.0)).min(1.0) as f32)
     }
 
+    /// The picture of a file at `secs` in this size, None when its proxy does not have it (yet).
+    pub fn thumb(&self, path: &Path, secs: f64, (w, h): (u32, u32)) -> Option<Frame> {
+        let p = self.0.list.lock().unwrap().get(path)?.clone();
+        Some(p.picture(p.index(secs)?)?.shrunk(w, h))
+    }
+
     /// the proxy picture for frame `k` of a clip, None when there is none (yet)
     pub(super) fn find(&self, spec: &Spec, k: i64) -> Option<(Arc<Proxy>, usize)> {
         let p = self.0.list.lock().unwrap().get(&spec.path)?.clone();

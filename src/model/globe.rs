@@ -1,6 +1,5 @@
-//! 360° video: a picture of everything around the camera, twice as wide as it is high. A clip shows the part of it that one looks at, as
-//! any other camera would have filmed it, or a small planet. In a timeline that is 360° itself it stays whole. Like a camera it is
-//! an entry in a table of values, so direction and lens have sliders, limits and keyframes like any effect.
+//! 360° video: a picture of everything around the camera, twice as wide as high. A clip shows the part one looks at, or a small planet.
+//! In a timeline that is 360° itself it stays whole. Like a camera, its direction and lens are table values with sliders and keyframes.
 use crate::model::*;
 
 /// the number of these values, where the effects of the clip count from 1
@@ -93,7 +92,7 @@ impl Project {
             }
         }
     }
-    /// Is a clip looked around in, or a timeline 360° itself? That a file says so is no loss, it says so again.
+    /// Whether a clip or the timeline is 360°.
     pub(super) fn around(&self) -> bool {
         let lines = self.media.iter().any(|m| m.line.as_ref().is_some_and(|l| l.0.globe));
         self.globe || lines || self.all_tracks().any(|t| t.clips.iter().any(|c| c.globe.is_some()))
@@ -133,7 +132,6 @@ mod tests {
         assert_eq!(p.clip_from(m, 0).unwrap().1.globe_at(0.0).unwrap().get("view"), WHOLE);
         p.go_around(false, (1920, 1080));
         assert_eq!(p.clip(id).unwrap().globe_at(0.0).unwrap().get("view"), 0.0);
-        // one that only has the shape gets a hint, and a photo of 100 x 50 not even that
         let (mut p, m) = with(false);
         assert!(p.clip_from(m, 0).unwrap().1.globe.is_none() && p.media[0].may_be_globe());
         assert!(!Media { w: 100, h: 50, ..p.media[0].clone() }.may_be_globe());
@@ -178,7 +176,6 @@ mod tests {
         assert_eq!(p, was);
         let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(back, p);
-        // other timelines have a shape of their own
         assert!(p.globe);
         let line = p.new_line();
         p.open_line(line);
