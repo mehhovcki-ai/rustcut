@@ -109,7 +109,11 @@ pub(super) fn mark(file: &Path) -> Result<(), String> {
     f.read_exact(&mut moov).map_err(io)?;
     let new = marked(&moov).ok_or_else(wrong)?;
     f.seek(SeekFrom::Start(at)).map_err(io)?;
-    f.write_all(&new).map_err(io)
+    f.write_all(&new).map_err(|e| {
+        // The disk is full. Without its description nobody can open the video, so the old one goes back, it had room
+        _ = f.seek(SeekFrom::Start(at)).and_then(|_| f.write_all(&moov)).and_then(|_| f.set_len(end));
+        io(e)
+    })
 }
 
 #[cfg(test)]
