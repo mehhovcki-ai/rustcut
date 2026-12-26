@@ -109,7 +109,7 @@ impl Viewer {
                 return None;
             }
             let mut r = self.making.take()?.join().ok()?;
-            r.pool.keep = 256 << 20;
+            r.pool.keep = crate::media::room_for_pictures(crate::media::memory()) / 2;
             self.renderer = Some(r);
         }
         let r = self.renderer.as_mut()?;

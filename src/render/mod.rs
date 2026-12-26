@@ -45,6 +45,8 @@ mod together_tests;
 mod visual;
 #[cfg(test)]
 mod visual_tests;
+#[cfg(test)]
+mod work_tests;
 
 pub use bake::*;
 pub use chain::*;

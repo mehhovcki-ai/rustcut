@@ -230,6 +230,11 @@ impl Chain {
         all || gone
     }
 
+    /// have the passes ready that the chain needs for itself
+    pub(super) fn own(&mut self, gpu: &Gpu) {
+        self.pipe(gpu, &OWN, 0);
+    }
+
     /// What was made in here for somebody else, and take it over there.
     pub(super) fn pipes(self) -> HashMap<&'static str, Pipes> {
         self.pipes

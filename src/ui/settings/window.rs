@@ -354,6 +354,9 @@ fn playback(ed: &mut Editor, find: Find, ui: &mut Ui) {
         let all = [(360, "360p, fastest"), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "2160p, sharpest")];
         pick(ui, "preview", &mut s.preview_height, &all);
     });
+    row(ui, find, "Smooth before sharp", "Playing gets less sharp when your computer can not keep up, until you stop", |ui| {
+        ui.checkbox(&mut s.smooth, "");
+    });
     row(ui, find, "Proxies", "Small copies of your videos, so moving through them is instant. Exports never use them", |ui| {
         let all = [(UseProxies::Auto, "Automatic"), (UseProxies::Always, "Always play them"), (UseProxies::Never, "Off")];
         pick(ui, "proxies", &mut s.proxies, &all);

@@ -15,6 +15,7 @@ use wgpu::util::DeviceExt;
 mod deep;
 mod globe;
 mod solid;
+mod warm;
 use deep::{Deep, Stage, Stand};
 pub(super) use globe::wide_enough;
 use globe::{Panel, RAW};
@@ -308,6 +309,11 @@ pub struct Renderer {
     pub pool: Pool,
     /// it moves right now: shadows and what is out of focus may be a little rough. Never for an export
     pub quick: bool,
+    /// Decoders go on for a canvas of this size while the one that is drawn is smaller for a while: another size for them would
+    /// be another decoder, and a third of a second without pictures. Never for an export
+    pub footage: Option<(u32, u32)>,
+    /// that size for the timeline that is being drawn
+    films: (u32, u32),
     /// playing goes around between these frames, so the other end has to be ready in time
     pub round: Option<(i64, i64)>,
     text: Text,
@@ -355,6 +361,7 @@ pub struct Renderer {
     seen_around: Option<wgpu::Texture>,
     /// both are being made on the side, with what else a scene in space needs
     building: Option<std::thread::JoinHandle<Building>>,
+    basic: Option<std::thread::JoinHandle<warm::Basics>>,
     /// hands over its work in small pieces, so that others get to draw between them
     polite: bool,
     skins: HashMap<u64, Skin>,
@@ -428,6 +435,8 @@ impl Renderer {
         Renderer {
             pool: Pool::default(),
             quick: false,
+            footage: None,
+            films: (0, 0),
             round: None,
             text: Text::default(),
             texts: HashMap::new(),
@@ -458,6 +467,7 @@ impl Renderer {
             globes: None,
             seen_around: None,
             building: None,
+            basic: None,
             polite: false,
             skins: HashMap::new(),
             parts: HashMap::new(),
@@ -557,7 +567,12 @@ impl Renderer {
     pub fn draw(&mut self, p: &Project, frame: i64, size: (u32, u32), wait: bool) -> bool {
         (self.now, self.inside, self.room) = (frame, 0, (ROOM, 256));
         self.seen.clear();
+        self.films = self.footage.unwrap_or(size);
+        self.pool.turn_page();
         let ready = self.scene(p, frame, size, wait);
+        if !wait {
+            self.pool.thin_out();
+        }
         // textures and text of clips that left the screen
         let seen = |id: &u64| self.seen.contains(id);
         self.pictures.retain(|id, _| seen(id));
@@ -590,8 +605,10 @@ impl Renderer {
         let mine = std::mem::replace(&mut self.target, new);
         let was = self.enter(key, c.rate(k as f64, p.fps), wait);
         let now = std::mem::replace(&mut self.now, n);
+        let films = self.size_inside(p, c, m, (self.films.0 as f32, self.films.1 as f32));
+        let films = std::mem::replace(&mut self.films, films);
         let ready = self.scene(&q, n, size, wait);
-        self.now = now;
+        (self.now, self.films) = (now, films);
         self.leave(was);
         let tex = std::mem::replace(&mut self.target, mine);
         self.drawn(to, tex, !self.full);
@@ -720,7 +737,7 @@ impl Renderer {
                 && let Some((n, away, k)) = next
                 && away < p.fps.f64() as i64 * step.abs().max(1)
             {
-                self.prepare(p, n, k, size, wait);
+                self.prepare(p, n, k, self.films, wait);
             }
             // the last frame before it goes around, and the first one after
             let jump = self.round.map(|(from, to)| if step < 0 { (frame - from, to - 1) } else { (to - 1 - frame, from) });
@@ -730,7 +747,7 @@ impl Renderer {
                 for c in s.leaving.into_iter().chain([s.clip]).map(|i| &track.clips[i]) {
                     if let Some(m) = p.media_of(c).filter(|m| m.video && !m.is_line()) {
                         let key = self.key(c.id);
-                        self.pool.prepare_again(key, &spec(p, c, m, size), to - c.start);
+                        self.pool.prepare_again(key, &spec(p, c, m, self.films), to - c.start);
                     }
                 }
             }
@@ -797,7 +814,7 @@ impl Renderer {
                     }
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
-                        let l = pick(p, c, m, size, frame - c.start);
+                        let l = pick(p, c, m, self.films, frame - c.start);
                         if m.loops {
                             // all of it stays, or a decoder would have to start each time around
                             let all = l.spec.frame_bytes() as f64 * (m.dur * l.spec.fps.f64() + 16.0);
@@ -1091,7 +1108,7 @@ impl Renderer {
                 let (before, after) = track.around(showing.clip);
                 let mut film = Clip::new(guide, Kind::Media(m.id), 0, before + after);
                 film.speed = (m.dur / p.fps.secs(before + after)).max(0.01);
-                let (f, right) = self.pool.get(guide, &spec(p, &film, m, size), gone, wait);
+                let (f, right) = self.pool.get(guide, &spec(p, &film, m, self.films), gone, wait);
                 ready &= right;
                 if let Some(f) = f {
                     // it covers the canvas
@@ -1417,6 +1434,7 @@ impl Renderer {
         let mine = std::mem::replace(&mut self.target, card);
         let now = std::mem::replace(&mut self.now, frame);
         let was = self.enter(CARD, 1.0, true);
+        self.films = (w, h);
         self.scene(p, frame, (w, h), true);
         self.leave(was);
         self.now = now;
@@ -1621,26 +1639,11 @@ impl Renderer {
     }
 
     fn deep(&mut self) -> wgpu::RenderPipeline {
-        let make = || {
-            let d = &self.gpu.device;
-            let shader = d.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
-            let groups = [0, 1].map(|i| self.layer.get_bind_group_layout(i));
-            pipe(d, &shader, &groups.each_ref().map(Some), "layer_v", "layer_f", DEEP, true)
-        };
-        self.deep.get_or_insert_with(make).clone()
+        self.deep.get_or_insert_with(|| deep_pipe(&self.gpu.device, &self.layer)).clone()
     }
 
     fn blender(&mut self) {
-        let d = &self.gpu.device;
-        self.blender.get_or_insert_with(|| {
-            let text = concat!(include_str!("shader.wgsl"), include_str!("blend.wgsl"));
-            let shader = d
-                .create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("blend"), source: wgpu::ShaderSource::Wgsl(text.into()) });
-            let groups = [self.layer.get_bind_group_layout(0), self.layer.get_bind_group_layout(1), self.luma.get_bind_group_layout(0)];
-            let groups = groups.each_ref().map(Some);
-            let make = |f, blend| pipeline(d, &shader, &groups, ["layer_v", f], wgpu::TextureFormat::Rgba8Unorm, true, blend);
-            [make("blend_f", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)), make("adjust_f", None)]
-        });
+        self.blender.get_or_insert_with(|| blend_pipes(&self.gpu.device, &self.layer, &self.luma));
     }
 
     /// the picture of a layer
@@ -1761,7 +1764,7 @@ impl Renderer {
                     ids.extend(right.map(|_| id));
                     continue;
                 }
-                let l = pick(p, c, m, size, k);
+                let l = pick(p, c, m, self.films, k);
                 let bytes = l.spec.w as usize * l.spec.h as usize * if l.spec.alpha { 4 } else { 2 };
                 self.pool.keep = self.pool.keep.max(bytes * (round as usize + 16));
                 self.pool.rate = Some(l.rate);
@@ -1947,6 +1950,8 @@ pub(super) fn planes(d: &wgpu::Device, f: &Frame) -> [wgpu::Texture; 2] {
 }
 
 pub(super) fn fill(q: &wgpu::Queue, tex: &[wgpu::Texture; 2], f: &Frame) {
+    #[cfg(test)]
+    work_tests::count(|w| w.sent += f.data.len());
     let write = |tex: &wgpu::Texture, data: &[u8], row: u32| {
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
         q.write_texture(tex.as_image_copy(), data, layout, tex.size());
@@ -2007,6 +2012,24 @@ fn covers(l: &Layer, turns: &[Turn], (w, h): (f32, f32)) -> bool {
     whole && straight && open && l < 0.01 && t < 0.01 && r > w - 0.01 && b > h - 0.01
 }
 
+/// draws a layer into a texture for effects
+fn deep_pipe(d: &wgpu::Device, layer: &wgpu::RenderPipeline) -> wgpu::RenderPipeline {
+    let shader = d.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
+    let groups = [0, 1].map(|i| layer.get_bind_group_layout(i));
+    pipe(d, &shader, &groups.each_ref().map(Some), "layer_v", "layer_f", DEEP, true)
+}
+
+/// mix a layer with the picture below, and put one in its place
+fn blend_pipes(d: &wgpu::Device, layer: &wgpu::RenderPipeline, luma: &wgpu::RenderPipeline) -> [wgpu::RenderPipeline; 2] {
+    let text = concat!(include_str!("shader.wgsl"), include_str!("blend.wgsl"));
+    let shader =
+        d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("blend"), source: wgpu::ShaderSource::Wgsl(text.into()) });
+    let groups = [layer.get_bind_group_layout(0), layer.get_bind_group_layout(1), luma.get_bind_group_layout(0)];
+    let groups = groups.each_ref().map(Some);
+    let make = |f, blend| pipeline(d, &shader, &groups, ["layer_v", f], wgpu::TextureFormat::Rgba8Unorm, true, blend);
+    [make("blend_f", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)), make("adjust_f", None)]
+}
+
 pub(super) fn pipe(
     d: &wgpu::Device,
     shader: &wgpu::ShaderModule,
@@ -2052,6 +2075,8 @@ fn pipeline(
 }
 
 pub(super) fn canvas(d: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+    #[cfg(test)]
+    work_tests::count(|w| w.textures += 1);
     d.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -2072,6 +2097,11 @@ pub(super) fn begin<'a>(
     view: &wgpu::TextureView,
     load: wgpu::LoadOp<wgpu::Color>,
 ) -> wgpu::RenderPass<'a> {
+    #[cfg(test)]
+    work_tests::count(|w| {
+        w.passes += 1;
+        w.pixels += (view.texture().width() * view.texture().height()) as usize;
+    });
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
