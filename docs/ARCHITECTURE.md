@@ -17,6 +17,7 @@ src/
     timing   what keys do when their clip gets shorter     gesture  keys out of a movement made by hand
     moves    everything that animates a clip, taken off it to be saved and put on others
     live     a clip as it is at one moment: `follow` who goes with whom, `drives` values that something moves, `formula`
+    listen   loops that go by what is heard: what a hit or the loudness does to each of them
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
@@ -60,7 +61,7 @@ src/
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
     spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    room  more of the quiet of a recording    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
-    record   microphone to file      drive  levels that pictures and values follow
+    record   microphone to file      drive  levels that pictures and values follow    listen  hits in a part of the spectrum, and where they stand out
     beats    alike  every sound like one that was pointed at    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format, encoders, settings, run, captions (caption files, read and written)
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
@@ -68,6 +69,7 @@ src/
     export/  the export window, queue: the exports that wait, each with the project as it was
     scopes   the panel for them
     alike    "Find sounds like this": the bar above the timeline and the lines on the wave
+    listen   the rows of a loop that listens, with the equaliser
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
   cli.rs     rustcut render ...
