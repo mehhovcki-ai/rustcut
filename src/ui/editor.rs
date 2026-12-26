@@ -59,6 +59,12 @@ pub enum Msg {
     Said(Result<String, String>),
 }
 
+/// a state of the project, and what was done between it and the next one towards now or away from it
+struct Step {
+    p: Arc<Project>,
+    words: String,
+}
+
 /// Everything the window works with. Panels read it and change it, they keep no project data of their own.
 pub struct Editor {
     pub ctx: egui::Context,
@@ -70,10 +76,12 @@ pub struct Editor {
     pub tried: bool,
     /// The project before the change that is going on. A drag always starts over from this one.
     pub base: Arc<Project>,
-    undo: VecDeque<Arc<Project>>,
+    undo: VecDeque<Step>,
+    /// steps from before that are not kept any more
+    forgotten: bool,
     /// the text field that was active in the last frame
     field: Option<egui::Id>,
-    redo: Vec<Arc<Project>>,
+    redo: Vec<Step>,
     pub path: Option<PathBuf>,
     pub saved: Arc<Project>,
 
@@ -131,11 +139,15 @@ pub struct Editor {
     pub cropping: bool,
     /// the mask whose outline can be pulled in the player
     pub masking: crate::ui::preview::mask::State,
+    /// the details should show this tab next
+    pub open_tab: Option<&'static str>,
     /// a colour is being taken from the picture of this clip, and where it goes
     pub pipette: Option<(Id, Slot)>,
     /// somebody wants to see the keyframes panel
     pub show_keys: bool,
     pub crop_shape: Option<f32>,
+    /// the next drag in the player plays the video and writes down where the clip goes
+    pub capture: bool,
     /// the file the Source panel shows
     pub source: Option<Id>,
     /// the file clicked in the library, its clips are outlined on the timeline
@@ -194,6 +206,7 @@ impl Editor {
             saved: p.clone(),
             p,
             undo: VecDeque::new(),
+            forgotten: false,
             field: None,
             redo: vec![],
             path: None,
@@ -234,8 +247,10 @@ impl Editor {
             cropping: false,
             masking: Default::default(),
             pipette: None,
+            open_tab: None,
             show_keys: false,
             crop_shape: None,
+            capture: false,
             source: None,
             lit: None,
             dropped: vec![],
@@ -314,7 +329,8 @@ impl Editor {
         if Arc::ptr_eq(&self.p, &self.base) {
             return;
         }
-        if *self.p != *self.base {
+        // a command that found nothing to do may have used up a number
+        if (Project { next_id: self.p.next_id, ..(*self.base).clone() }) != *self.p {
             // the first clip shows from start to end, however long it is
             self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
@@ -325,10 +341,12 @@ impl Editor {
             if self.settings.drop_empty_tracks {
                 self.edit().drop_emptied(&base);
             }
-            self.undo.push_back(self.base.clone());
+            let words = step_words(&base, &self.p, &self.selected());
+            self.undo.push_back(Step { p: base, words });
             self.redo.clear();
             while self.undo.len() > self.settings.undo_steps.max(1) {
                 self.undo.pop_front();
+                self.forgotten = true;
             }
         }
         self.base = self.p.clone();
@@ -336,17 +354,40 @@ impl Editor {
     }
 
     pub fn undo(&mut self) {
-        if let Some(p) = self.undo.pop_back() {
-            self.redo.push(std::mem::replace(&mut self.p, p));
+        if let Some(Step { p, words }) = self.undo.pop_back() {
+            self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
         }
     }
     pub fn redo(&mut self) {
-        if let Some(p) = self.redo.pop() {
-            self.undo.push_back(std::mem::replace(&mut self.p, p));
+        if let Some(Step { p, words }) = self.redo.pop() {
+            self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
+        }
+    }
+    /// what each state came from, the oldest first, and which one is now
+    pub fn steps(&self) -> (Vec<&str>, usize) {
+        let first = if self.forgotten { "Older steps are not kept" } else { "As it was opened" };
+        let words = self.undo.iter().chain(self.redo.iter().rev()).map(|s| &s.words[..]);
+        (std::iter::once(first).chain(words).collect(), self.undo.len())
+    }
+    /// the project after `n` steps
+    pub fn step(&self, n: usize) -> Option<Arc<Project>> {
+        let done = self.undo.len();
+        match n.cmp(&done) {
+            std::cmp::Ordering::Less => self.undo.get(n).map(|s| s.p.clone()),
+            std::cmp::Ordering::Equal => Some(self.p.clone()),
+            _ => self.redo.iter().rev().nth(n - done - 1).map(|s| s.p.clone()),
+        }
+    }
+    pub fn go_to_step(&mut self, n: usize) {
+        while self.undo.len() > n && self.can_undo() {
+            self.undo();
+        }
+        while self.undo.len() < n && self.can_redo() {
+            self.redo();
         }
     }
     pub fn can_undo(&self) -> bool {
@@ -367,6 +408,7 @@ impl Editor {
         self.base = self.p.clone();
         self.saved = self.p.clone();
         self.undo.clear();
+        self.forgotten = false;
         self.redo.clear();
         self.sel.clear();
         (self.source, self.lit, self.pasting) = (None, None, None);
@@ -417,6 +459,14 @@ impl Editor {
             self.player.pause();
         }
         self.seek(self.at);
+    }
+
+    /// play while the mouse is down, it holds a clip and not the playhead
+    pub fn play_along(&mut self) {
+        self.play(1.0);
+        self.held = false;
+        let p = self.heard();
+        self.player.play(p, self.at, 1);
     }
 
     /// first and last frame of what plays, a recording goes on after the last clip

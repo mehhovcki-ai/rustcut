@@ -1,9 +1,11 @@
 mod drafts;
 mod saver;
+mod start;
 #[cfg(test)]
 mod tests;
 mod title;
 
+pub use start::show as start_page;
 pub use title::title;
 
 use crate::model::{Id, Project};
@@ -22,6 +24,8 @@ use std::time::{Duration, Instant};
 #[derive(Clone, PartialEq, Debug)]
 enum Then {
     New,
+    /// the page with the last projects
+    Start,
     Open(PathBuf),
     Quit,
 }
@@ -45,6 +49,7 @@ pub struct State {
     /// keeps other windows from opening the same project
     claimed: Option<std::fs::File>,
     looked: bool,
+    pub start: start::Start,
     lost: Vec<Lost>,
     naming: Option<Naming>,
     pick: Pick,
@@ -127,6 +132,11 @@ fn named(folder: &Path, name: &str) -> Result<PathBuf, String> {
 impl Editor {
     pub fn new_project(&mut self) {
         self.leave_for(Then::New);
+    }
+
+    /// away from this project, to the page with the last ones
+    pub fn all_projects(&mut self) {
+        self.leave_for(Then::Start);
     }
 
     pub fn open(&mut self, path: &Path) {
@@ -314,11 +324,16 @@ impl Editor {
     fn go(&mut self, then: Then) {
         let forget = |ed: &Editor| ed.files.saver.iter().for_each(|s| s.forget());
         match then {
-            Then::New => {
+            Then::New | Then::Start => {
+                let page = then == Then::Start;
                 forget(self);
                 self.replace_project(Project::default(), None);
                 self.files.claimed = None;
                 self.files.missing.clear();
+                self.leave_start();
+                if page {
+                    self.start_page();
+                }
             }
             Then::Open(path) => {
                 let same = self.path.as_ref() == Some(&path);
@@ -410,7 +425,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         stop_export(ed, ctx);
     } else if ed.files.naming.is_some() {
         naming(ed, ctx);
-    } else if !ed.files.lost.is_empty() {
+    } else if !ed.files.lost.is_empty() && !ed.files.start.open {
         drafts(ed, ctx);
     }
     if ed.files.show_missing {

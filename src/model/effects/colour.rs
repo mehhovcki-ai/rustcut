@@ -6,7 +6,7 @@ pub static ALL: &[EffectKind] = &[EffectKind {
     key: "colour",
     name: "Colour",
     group: "Colour",
-    search: "color correction temperature grade brightness white balance black and white sepia split toning shadows highlights duotone invert negative lighter darker",
+    search: "color correction exposure contrast warm cold tint fade temperature grade brightness white balance black and white sepia split toning shadows highlights duotone invert negative lighter darker",
     values: &[
         Value { unit: " EV", ..Value::number("exposure", "Exposure", -5.0, 5.0, 0.0) },
         Value::both_ways("contrast", "Contrast", 0.0),

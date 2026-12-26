@@ -114,6 +114,10 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
         if ed.focus_text {
             name = "Text";
         }
+        if let Some(tab) = ed.open_tab.take() {
+            name = tab;
+            ui.data_mut(|d| d.insert_temp(id, tab));
+        }
         let mut open = tabs.iter().position(|t| t.0 == name).unwrap_or(0);
         let names: Vec<_> = tabs.iter().map(|t| (t.0, None)).collect();
         if let Some(i) = widgets::tabs(ui, &names, open) {
@@ -165,6 +169,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let strip = media.and_then(|m| ed.strips.get(&m.path)?.as_ref()).filter(|_| media.is_some_and(|m| m.video));
     let (fill, sign, kind) = match (&first.kind, media) {
         (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, "Text"),
+        (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, "Works on everything below"),
         (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
         (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
         (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, "Picture"),
