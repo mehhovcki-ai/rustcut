@@ -549,6 +549,29 @@ impl VisualEffect {
     }
 }
 
+impl Clip {
+    /// Its picture got another size on the canvas and its own size the other way: lengths of effects and masks stay as they are
+    /// seen, and their points go where `to` says for each axis.
+    pub(super) fn resize_looks(&mut self, k: f32, to: impl Fn(usize, f32) -> f32) {
+        let go = |i: usize, a: Option<&mut Anim>| {
+            let Some(a) = a else { return };
+            a.v = to(i, a.v);
+            a.keys.iter_mut().for_each(|k| k.v = to(i, k.v));
+        };
+        for e in &mut self.effects {
+            e.resize(k);
+            for v in e.kind().into_iter().flat_map(|k| k.values).filter(|v| v.kind == ValueKind::Point) {
+                (0..2).for_each(|i| go(i, e.anim(v, i as u8)));
+            }
+        }
+        self.masks.iter_mut().for_each(|m| m.resize(k));
+        for m in self.masks.iter_mut().chain(self.effects.iter_mut().flat_map(|e| &mut e.masks)) {
+            let centre = m.value("centre");
+            centre.into_iter().for_each(|v| (0..2).for_each(|i| go(i, m.anim(v, i as u8))));
+        }
+    }
+}
+
 impl Mask {
     fn resize(&mut self, k: f32) {
         LENGTHS.into_iter().for_each(|v| times(self.anim(v, 0), k));

@@ -151,6 +151,9 @@ pub struct Clip {
     /// switched off: it keeps its place, and nobody sees or hears it
     #[serde(default)]
     pub off: bool,
+    /// a place in a template, others put their own there. See template.rs
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<Opening>,
 }
 
 impl Clip {
@@ -206,6 +209,7 @@ impl Clip {
             name: String::new(),
             color: None,
             off: false,
+            opening: None,
         }
     }
     pub fn end(&self) -> i64 {
@@ -248,7 +252,7 @@ impl Clip {
             // the keys stay on their pictures
             return a.keys.first().zip(b.keys.first()).map_or(0, |(a, b)| b.t - a.t);
         }
-        if self.len == was.len || self.reverse || self.freeze || self.speed != was.speed || self.ramp != was.ramp {
+        if self.len == was.len || self.done == was.done || self.reverse || self.freeze || self.speed != was.speed || self.ramp != was.ramp {
             return 0;
         }
         (was.run_to(self.src_in) * fps.f64()).round() as i64

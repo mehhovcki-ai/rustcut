@@ -344,7 +344,7 @@ fn files() {
     let mut q = p.clone();
     for name in ["Isolate voice", "Old recording"] {
         q.tracks[0].effects = vec![crate::model::sound_effect::Effect::new(Fx::by_name(name).unwrap())];
-        assert_eq!(number(&q), VERSION);
+        assert_eq!(number(&q), CLEANED);
         assert_eq!(Project::load(&f).unwrap().tracks[0].effects, q.tracks[0].effects);
     }
     let mut q = p.clone();
@@ -357,7 +357,7 @@ fn files() {
     assert_eq!(number(&p), STRETCHED);
     let mut q = p.clone();
     q.tracks[0].clips[0].add_effect(EffectKind::find("people").unwrap());
-    assert_eq!(number(&q), VERSION);
+    assert_eq!(number(&q), CLEANED);
     // a save that fails keeps the old file and leaves nothing behind
     let taken = dir.join("folder.rustcut");
     std::fs::create_dir_all(taken.join("full")).unwrap();

@@ -425,7 +425,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 
 **Library**
 - [ ] Local library for templates, stickers, sounds, music, LUTs, fonts and presets
-- [ ] Templates with slots, where you only drop in your own media
+- [x] Templates with slots, where you only drop in your own media
 - [ ] Free community packs, with the licence of each item shown
 - [ ] Brand kits: logo, colours, fonts and intro in one place
 

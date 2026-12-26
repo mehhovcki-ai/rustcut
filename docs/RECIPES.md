@@ -56,7 +56,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | does a `Media` have a file | not when `m.is_line()`: no path to open, to probe or to look for |
 | small pictures of a file or a timeline | `ed.strip_of(media)` |
 | the small picture of a clip at one moment | `ed.tiles(clip)`, then `at(from, to, ..)`: the exact one once it is made, never one from outside of the clip when there is another |
-| another file in a clip | `Project::replace` |
+| another file in a clip | `Project::replace`, in a slot of a template `Project::fill`, which keeps the length |
+| another song with everything on its beats | `Project::change_song` |
 | how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
 | when something is hit in a part of the sound | `bank.ask(project, Ask::Hit(Hear, Tones, dB), frame, wait)`: how long ago, how strong. All around a frame: `hits_around`. The part where hits stand out most: `stands_out` |
 | the sound a clip plays | `bank.sound(project, media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(project, media, Heard::plain())` |
@@ -228,6 +229,10 @@ One entry in `SHAPE_PRESETS` (model/shape.rs): a form, its size, what differs fr
 - A new form is a variant of `Form` with its nodes (model/mask.rs). Values only it has go into `VALUES` and `known`, then sliders, keys and saving come by themselves. Masks can use it too, once it is in `Form::ALL`.
 - The look (`SHAPES`) and the outline are found under the id `SHAPE`: `Slot::Effect(SHAPE, ..)`, `Slot::Mask((SHAPE, 1), ..)`. After changing the points call `clip.settle_outline`, it keeps everything else where it is.
 - Emoji: `tools/emoji.sh` gets a new font and makes the list. A layout is one entry in `LAYOUTS` (ui/layouts.rs).
+
+## A new template
+
+One entry in `READY` (template/ready.rs): a song as a list of bars, and a function that puts clips on it, in beats. `m.main` for the main track, `m.over` for everything above it, `m.slot` is a place for a picture, `m.text(.., &sample("Words"), ..)` a text to change. `cargo test sheet_of_ready -- --ignored`, `ONLY=trailer` one, writes its pictures and its song into `shots/`. A name in the table needs a translation, so do the words.
 
 ## A new camera move, light or scene in space
 

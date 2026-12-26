@@ -87,7 +87,7 @@ impl Media {
     }
     /// its name for people: a timeline may have one that rustcut gave it, the name of a file is as it is
     pub fn shown(&self) -> Cow<'_, str> {
-        if self.is_line() { crate::lang::given(&self.name) } else { self.name.as_str().into() }
+        if self.is_line() || self.still { crate::lang::given(&self.name) } else { self.name.as_str().into() }
     }
     fn of_line(id: Id, name: String, line: Timeline) -> Media {
         Media { id, name, path: Media::line_path(id, 0), alpha: true, line: Some(Line(Arc::new(line))), born: born(), ..Default::default() }
@@ -722,6 +722,9 @@ impl Project {
         c.takes.retain_mut(|t| self.bring_media(from, t.media, known).is_some_and(|m| (t.media = m) == ()));
         if let Some(t) = &mut c.trans {
             t.picture = t.picture.and_then(|m| self.bring_media(from, m, known));
+        }
+        if let Some(h) = c.opening.as_mut().filter(|h| h.stand != 0) {
+            h.stand = self.bring_media(from, h.stand, known).unwrap_or(0);
         }
         // what it goes with has the number it has here
         if let Some(id) = c.follow.and_then(|f| f.trace)

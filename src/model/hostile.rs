@@ -62,6 +62,7 @@ pub fn full() -> Project {
     let mut b = clip(&mut p, media[1]);
     (b.start, b.len, b.trans, b.speed, b.reverse) = (60, 6, Some(Trans::new("to_blur", 12)), 1.0, true);
     b.look_around(true);
+    b.opening = Some(Opening { stand: media[3], pace: 1.5, again: true });
     let turn = b.effect(GLOBE).unwrap().slot("turn", 0).unwrap();
     keys(b.anim_mut(turn).unwrap());
     let mut n = clip(&mut p, media[2]);

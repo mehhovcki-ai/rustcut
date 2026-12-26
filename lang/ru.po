@@ -806,6 +806,9 @@ msgstr "Веб-камера"
 msgid "Computer"
 msgstr "Компьютер"
 
+msgid "Slot"
+msgstr "Место"
+
 # ---------- media/hardware.rs ----------
 
 msgid "Your graphics card gets the colours or pictures of {name} videos wrong, so the processor reads them now. Settings > Check this computer tells more"
@@ -5176,10 +5179,99 @@ msgstr "В этой сборке rustcut нет части, которая сл�
 msgid "There is nothing to hear on these tracks"
 msgstr "На этих дорожках ничего не слышно"
 
+# ---------- template.rs ----------
+
+msgid "this template is damaged"
+msgstr "этот шаблон повреждён"
+
+msgid "could not open {}: {}"
+msgstr "не удалось открыть {}: {}"
+
+msgid "{} is larger than 8 GB, that is too much for a template"
+msgstr "{} больше 8 ГБ, для шаблона это слишком много"
+
+msgid "{} has changed meanwhile, try it again"
+msgstr "{} за это время изменился, попробуйте ещё раз"
+
+msgid "{} can not go into a template, rustcut does not know this kind of file"
+msgstr "{} нельзя положить в шаблон: такие файлы rustcut не знает"
+
+msgid "a template can have {} files, not more"
+msgstr "в шаблоне может быть не больше {} файлов"
+
+# ---------- template/ready.rs ----------
+
+msgid "Photo dump"
+msgstr "Подборка фото"
+
+msgid "Before and after"
+msgstr "До и после"
+
+msgid "Intro with a name"
+msgstr "Интро с именем"
+
+msgid "Trailer"
+msgstr "Трейлер"
+
+msgid "Short with three points"
+msgstr "Шортс с тремя советами"
+
+msgctxt "in the video"
+msgid "July"
+msgstr "Июль"
+
+msgid "photo dump"
+msgstr "фото за месяц"
+
+msgid "more soon"
+msgstr "скоро ещё"
+
+msgid "DAY 1"
+msgstr "ДЕНЬ 1"
+
+msgid "DAY 30"
+msgstr "ДЕНЬ 30"
+
+msgid "YOUR NAME"
+msgstr "ВАШЕ ИМЯ"
+
+msgid "what this is about"
+msgstr "о чём этот канал"
+
+msgid "ONE SUMMER"
+msgstr "ОДНО ЛЕТО"
+
+msgid "FOUR FRIENDS"
+msgstr "ЧЕТВЕРО ДРУЗЕЙ"
+
+msgid "ONE WAY HOME"
+msgstr "ОДНА ДОРОГА ДОМОЙ"
+
+msgid "coming soon"
+msgstr "скоро"
+
+msgid "3 things I wish I knew sooner"
+msgstr "3 вещи, которые я хотел бы знать раньше"
+
+msgid "Start before you feel ready"
+msgstr "Начните, даже если не готовы"
+
+msgid "Done is better than perfect"
+msgstr "Сделано лучше, чем идеально"
+
+msgid "Ask, most people like to help"
+msgstr "Просите о помощи, вам помогут"
+
 # ---------- ui/actions.rs ----------
 
 msgid "New project"
 msgstr "Новый проект"
+
+msgid "New from a template"
+msgstr "Новый проект из шаблона"
+
+msgid "Save as a template"
+msgstr "Сохранить как шаблон"
 
 msgid "Open project"
 msgstr "Открыть проект"
@@ -5709,6 +5801,9 @@ msgstr "lufs измеритель"
 
 msgid "undo list"
 msgstr "отмена список"
+
+msgid "capcut preset slots placeholder reuse"
+msgstr "шаблон заготовка капкат пресет места"
 
 msgid "room tone"
 msgstr "фон помещения рум тон"
@@ -6347,6 +6442,12 @@ msgstr "Закончить музыку вместе с видео"
 
 msgid "It fades out in the last second"
 msgstr "Она затихнет в последнюю секунду"
+
+msgid "1 slot of the template is still empty, its number would be in the video."
+msgstr "Одно место в шаблоне ещё пустое, в видео попадёт его номер."
+
+msgid "{n} slots of the template are still empty, their numbers would be in the video."
+msgstr "Пустых мест в шаблоне: {n}. В видео попадут их номера."
 
 msgid "1 sound needs credit"
 msgstr "У 1 звука нужно указать автора"
@@ -8089,6 +8190,10 @@ msgstr "Показать ключевые кадры"
 
 msgid "Slowed, with more bass and a soft reverb that rings on after the end"
 msgstr "Замедленно, больше баса и мягкая реверберация, которая звучит и после конца"
+
+msgctxt "in the video"
+msgid "Before"
+msgstr "ДО"
 
 msgid "Before"
 msgstr "Было"
@@ -9942,6 +10047,12 @@ msgstr "{}: {:.0} ударов в минуту"
 msgid "{}: no steady beat found. Play it and press {tap} on every beat to set them by hand"
 msgstr "{}: ровного бита не найдено. Включите музыку и нажимайте {tap} на каждый бит, чтобы расставить их вручную"
 
+msgid "The cuts are on the beats of the new song now"
+msgstr "Склейки теперь на битах новой песни"
+
+msgid "The song is another one, the cuts are where they were"
+msgstr "Песня теперь другая, склейки остались на своих местах"
+
 msgid "Play the music, then press this key on every beat"
 msgstr "Включите музыку и нажимайте эту клавишу на каждый бит"
 
@@ -11315,6 +11426,142 @@ msgstr "Там не слышно, чтобы кто-то говорил"
 msgid "You changed the video while it listened. Captions after that place may be too early or too late"
 msgstr "Пока шло прослушивание, видео изменилось. После этого места субтитры могут спешить или отставать"
 
+# ---------- ui/templates.rs ----------
+
+msgid "All slots are taken. 1 file is left over, it is in Media"
+msgstr "Все места заняты. Один файл лишний, он в «Медиа»"
+
+msgid "All slots are taken. {n} files are left over, they are in Media"
+msgstr "Все места заняты. Лишних файлов: {n}, они в «Медиа»"
+
+msgid "Only videos and photos go into the slots of a template"
+msgstr "На места в шаблоне можно поставить только видео и фото"
+
+msgid "There is nothing in this project yet"
+msgstr "В этом проекте пока ничего нет"
+
+msgid "My template"
+msgstr "Мой шаблон"
+
+msgid "Templates"
+msgstr "Шаблоны"
+
+msgid "Choose one, drop your clips into it, done. Everything in it can be changed."
+msgstr "Выберите шаблон, перетащите в него свои клипы, и видео готово. Изменить можно всё."
+
+msgid "Add from a file"
+msgstr "Добавить из файла"
+
+msgid "A template somebody gave you"
+msgstr "Шаблон, который вам прислали"
+
+msgid "Any project becomes a template: File, Save as a template"
+msgstr "Шаблоном станет любой проект: Файл, Сохранить как шаблон"
+
+msgid "Its card shows the picture that is in the player now, and all of the video in small while the mouse is on it."
+msgstr "На обложке будет кадр, который сейчас в плеере, а под мышкой в ней идёт всё видео в маленьком размере."
+
+msgid "Which clips do others replace with their own?"
+msgstr "Какие клипы другие заменят своими?"
+
+msgid "Which texts are theirs to change?"
+msgstr "Какие тексты они смогут изменить?"
+
+msgid "Tick at least one clip or text, or there is nothing to change in it."
+msgstr "Отметьте хотя бы один клип или текст, иначе в шаблоне нечего менять."
+
+msgid "{name} is one of your templates now. Its three dots save it as a file to send to somebody"
+msgstr "{name} теперь среди ваших шаблонов. Чтобы отправить его кому-то, сохраните его в файл: три точки под обложкой"
+
+msgid "There are no videos or photos in it. Those in compound clips stay as they are."
+msgstr "Видео и фото здесь нет. Те, что в составных клипах, останутся как есть."
+
+msgid "Your own clips with a number do not go along. A picture with that number takes their place."
+msgstr "Ваши клипы с номером в шаблон не попадут. Вместо них будет картинка с этим номером."
+
+msgid " and {} more"
+msgstr " и ещё {}"
+
+msgid "These files go along, {}: {}"
+msgstr "В шаблон попадут файлы, {}: {}"
+
+msgid "There is music or sound among them. Pass it on only if it is yours, or if its licence allows that."
+msgstr "Среди них есть музыка или звук. Отправляйте их другим, только если они ваши или это разрешает лицензия."
+
+# ---------- ui/templates/panel.rs ----------
+
+msgid "Choose a template"
+msgstr "Выберите шаблон"
+
+msgid "Your clips go into its slots, cuts and effects are there already"
+msgstr "Ваши клипы встанут на его места, склейки и эффекты уже готовы"
+
+msgid "Add clips"
+msgstr "Добавить клипы"
+
+msgid "All slots are filled"
+msgstr "Все места заполнены"
+
+msgid "1 slot is still empty"
+msgstr "Ещё одно место пустое"
+
+msgid "{n} slots are still empty"
+msgstr "Пустых мест: {n}"
+
+msgid "Texts"
+msgstr "Тексты"
+
+msgid "The font {font} is not on this computer, another one takes its place."
+msgstr "Шрифта {font} на этом компьютере нет, вместо него взят другой."
+
+msgid "One video or photo, {longest} of it are shown"
+msgstr "Одно видео или фото, в кадре {longest}"
+
+msgid "{n} videos or photos, all at once. Up to {longest} of each are shown"
+msgstr "Все сразу, {n} видео или фото. Каждое в кадре не дольше {longest}"
+
+msgid "Drop your clips here or click"
+msgstr "Перетащите сюда свои клипы или нажмите"
+
+msgid "Empty"
+msgstr "Пусто"
+
+msgid "Short, at {:.0} %"
+msgstr "Короткий, {:.0} %"
+
+msgid "It is shorter than its slot, so it plays slower"
+msgstr "Клип короче своего места, поэтому он идёт медленнее"
+
+msgid "Short, repeats"
+msgstr "Короткий, повтор"
+
+msgid "It is far shorter than its slot, so it begins again"
+msgstr "Клип намного короче своего места, поэтому он начинается заново"
+
+msgid "Another clip"
+msgstr "Другой клип"
+
+msgid "Take it out"
+msgstr "Убрать"
+
+msgid "Show it on the timeline"
+msgstr "Показать на таймлайне"
+
+msgid "Another song"
+msgstr "Другая песня"
+
+msgid "The cuts move to its beats"
+msgstr "Склейки встанут на её биты"
+
+msgid "Heard from {} to {}, of {}"
+msgstr "Звучит с {} по {}, всего {}"
+
+msgid "Seen from {} to {}, of {}"
+msgstr "В кадре с {} по {}, всего {}"
+
+msgid "Pull the frame to choose what is seen"
+msgstr "Сдвиньте рамку, чтобы выбрать, что будет в кадре"
+
 # ---------- ui/theme.rs ----------
 
 msgid "Coral"
@@ -11688,6 +11935,9 @@ msgstr "История"
 
 msgid "Scopes"
 msgstr "Видеоскопы"
+
+msgid "Template"
+msgstr "Шаблон"
 
 msgid "Library, player, details and timeline"
 msgstr "Библиотека, плеер, свойства и таймлайн"

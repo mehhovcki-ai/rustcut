@@ -290,7 +290,7 @@ impl Project {
         let mut a = c.clone();
         a.marks.clear();
         a.group = Some(group);
-        (a.follow, a.kin) = (None, 0);
+        (a.follow, a.kin, a.opening) = (None, 0, None);
         a.drives.retain(|d| matches!(&d.what, Address::Clip(p) if Param::SOUND.contains(p)));
         a.muted = false;
         let mut parts = parts;

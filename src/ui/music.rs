@@ -66,6 +66,19 @@ fn whole(bank: &Bank, p: &Project, m: &Media, sound: u8) -> Option<Arc<Pcm>> {
     bank.sound(p, m, &c, true)
 }
 
+/// Look for the beats of these songs where nobody has done that yet. Waits for it.
+pub fn hear_beats(bank: &Bank, p: &mut Project, clips: &BTreeSet<Id>) {
+    let songs = p.tracks.iter().filter(|t| t.kind == TrackKind::Audio).flat_map(|t| &t.clips).filter(|c| clips.contains(&c.id));
+    let songs: Vec<(Media, u8)> = songs.filter_map(|c| Some((p.media_of(c)?.clone(), c.sound))).collect();
+    for (m, sound) in songs.into_iter().filter(|m| m.0.beats.at.is_empty()) {
+        let found = whole(bank, p, &m, sound).and_then(|s| find_beats(&Onsets::new(s.samples())));
+        let found = found.filter(|f| f.1 >= SURE);
+        if let (Some((beats, _)), Some(m)) = (found, p.media.iter_mut().find(|o| o.id == m.id)) {
+            m.beats = beats;
+        }
+    }
+}
+
 impl Editor {
     pub fn music_act(&mut self, a: Action) {
         let ids = self.selected();
@@ -166,6 +179,9 @@ impl Editor {
                 files.push((m.clone(), c.sound));
             }
         }
+        if files.is_empty() {
+            return then(self);
+        }
         self.music.busy.extend(files.iter().map(|f| f.0.id));
         let (bank, p) = (self.bank.clone(), self.p.clone());
         let tap = keys::bound(&self.settings.keys, Action::TapBeat).to_string();
@@ -194,6 +210,19 @@ impl Editor {
                 }
                 then(ed);
             }))
+        });
+    }
+
+    /// Another song in the place of the one in a template, and all cuts on its beats. The beats of both are looked for first.
+    pub fn another_song(&mut self, clip: Id, media: Id) {
+        let Some(c) = self.p.clip(clip).cloned() else { return };
+        let new = Clip { sound: 0, ..Clip::new(0, Kind::Media(media), 0, 1) };
+        let mut need = vec![c, new];
+        need.retain(|c| self.p.media_of(c).is_some_and(|m| m.audio && m.beats.at.is_empty()));
+        self.find(need, move |ed| match ed.edit().change_song(clip, media, 0) {
+            Ok(true) => ed.say("The cuts are on the beats of the new song now"),
+            Ok(false) => ed.say("The song is another one, the cuts are where they were"),
+            Err(e) => ed.complain(tf!("Not replaced: {e}")),
         });
     }
 

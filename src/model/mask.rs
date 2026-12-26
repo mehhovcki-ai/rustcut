@@ -354,7 +354,7 @@ impl Mask {
             _ => !clip,
         })
     }
-    fn value(&self, key: &str) -> Option<&'static Value> {
+    pub(super) fn value(&self, key: &str) -> Option<&'static Value> {
         VALUES.iter().find(|v| v.key == key)
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {

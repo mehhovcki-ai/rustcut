@@ -34,6 +34,7 @@ mod settings;
 mod source;
 mod spectrum;
 mod speech;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod theme;

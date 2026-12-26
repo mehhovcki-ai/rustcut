@@ -80,7 +80,7 @@ pub fn bin(ed: &mut Editor, ui: &mut Ui, sound: bool) {
     let id = egui::Id::unique(("media bin", sound));
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     view.check(ed);
-    let none = !ed.p.media.iter().any(|m| !sound || is_sound(m));
+    let none = !ed.p.media.iter().any(|m| (!sound || is_sound(m)) && !ed.p.stands_in(m.id));
     if !none || sound {
         tools(ed, ui, &mut view, sound, none);
         ui.add_space(4.0);
@@ -197,7 +197,8 @@ fn empty(ed: &mut Editor, ui: &mut Ui, sound: bool) {
 
 fn items(ed: &Editor, ui: &mut Ui, view: &View, sound: bool) -> Option<Do> {
     let word = view.filter.trim().to_lowercase();
-    let mut files: Vec<&Media> = ed.p.media.iter().filter(|m| (!sound || is_sound(m)) && m.name.to_lowercase().contains(&word)).collect();
+    let mut files: Vec<&Media> =
+        ed.p.media.iter().filter(|m| (!sound || is_sound(m)) && !ed.p.stands_in(m.id) && m.name.to_lowercase().contains(&word)).collect();
     match view.sort {
         Sort::Added => {}
         Sort::Name => files.sort_by_cached_key(|m| m.name.to_lowercase()),

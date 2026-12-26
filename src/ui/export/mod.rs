@@ -341,6 +341,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             };
             ui.label(note);
             if trouble.is_none() && set.range.is_none() {
+                open_slots(&p, ui);
                 rest_of_the_sound(ed, &p, ui);
             }
             if !matches!(c.format, Format::Gif | Format::Frames | Format::Png) {
@@ -412,6 +413,16 @@ fn rest_of_the_sound(ed: &mut Editor, p: &Project, ui: &mut Ui) {
     {
         ed.edit().end_sound(p.ends().0);
     }
+}
+
+/// one line when a template still has slots without a picture of one's own
+fn open_slots(p: &Project, ui: &mut Ui) {
+    let text = match p.openings().iter().filter(|c| c.is_open()).count() {
+        0 => return,
+        1 => t!("1 slot of the template is still empty, its number would be in the video.").into(),
+        n => tf!("{n} slots of the template are still empty, their numbers would be in the video."),
+    };
+    ui.label(RichText::new(text).color(theme::KEY));
 }
 
 /// one line when somebody has to be named for a sound, or did not allow to earn money with it

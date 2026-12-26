@@ -17,6 +17,7 @@ mod model;
 mod presence;
 mod render;
 mod speech;
+mod template;
 mod ui;
 mod update;
 

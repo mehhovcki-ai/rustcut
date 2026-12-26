@@ -35,6 +35,7 @@ src/
     emoji    the list of all emoji, from assets/emoji.txt
     space    what a clip has in 3D, cameras and lights as tables of values, and the ready scenes and camera moves
     put      a marked part of a file onto the timeline, three-point editing
+    template  slots that others fill: a file of any shape and length in the place of another     song  another song, the cuts go to its beats
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache
     spec     which frames to decode, as an ffmpeg command
@@ -84,6 +85,8 @@ src/
     tracing  things that are followed: jobs, corrections, blur and names. The player marks them in preview/trace, the list is in inspector/trace
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
+  template.rs  the file of a template: a tar, written and read here, with limits. template/ready the ones that come with rustcut,
+             template/music the songs for them, computed. The window is ui/templates.rs, the panel ui/templates/panel.rs
   lang.rs    the language of the window: `t!`, `tf!`, plural forms, the language of the system. Every folder may use it. The files are in lang/
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this computer and `rustcut check`

@@ -26,6 +26,8 @@ pub enum Ask {
     /// find a moved file again
     Relink(Id),
     Replace(Swap),
+    /// for the places of a template, the one that is given first
+    Fill(Option<Id>),
 }
 
 /// where another file is shown from now on, with the effects that are there
@@ -170,6 +172,7 @@ pub struct Editor {
     /// what the mouse draws in the player
     pub draw: crate::ui::preview::draw::State,
     pub layouts: crate::ui::layouts::State,
+    pub templates: crate::ui::templates::State,
     /// things in videos that are followed
     pub tracing: crate::ui::tracing::State,
     /// the details should show this tab next
@@ -302,6 +305,7 @@ impl Editor {
             masking: Default::default(),
             draw: Default::default(),
             layouts: Default::default(),
+            templates: Default::default(),
             tracing: Default::default(),
             pipette: None,
             open_tab: None,
@@ -868,6 +872,10 @@ impl Editor {
         if let Some(p) = projects.first() {
             self.open(p);
         }
+        let (files, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| crate::template::is_template(p));
+        if !files.is_empty() {
+            self.add_templates(files);
+        }
         let (files, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| luts::is_lut(p));
         if !files.is_empty() {
             let on = luts::on(looks::clips(self));
@@ -1101,6 +1109,7 @@ impl Editor {
                     // it can be another version, so look at it again
                     Ask::Relink(id) => self.spawn_here(move || Msg::Found(id, probe(&path))),
                     Ask::Replace(what) => self.replace_with(what, path),
+                    Ask::Fill(at) => self.fill_places(paths, at),
                 }
             }
         }
@@ -1124,7 +1133,7 @@ impl Editor {
             Msg::Picked(
                 ask,
                 match ask {
-                    Ask::Import => d.pick_files().unwrap_or_default(),
+                    Ask::Import | Ask::Fill(_) => d.pick_files().unwrap_or_default(),
                     Ask::Captions => d.add_filter(t!("Captions"), &crate::export::captions::ENDINGS).pick_files().unwrap_or_default(),
                     Ask::Open => one(project(d).pick_file()),
                     Ask::SaveAs => one(project(d).set_file_name(name).save_file()),
@@ -1136,7 +1145,7 @@ impl Editor {
 }
 
 /// the files in these folders and the folders in them, by name, everything else as it is
-fn unfold(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+pub(super) fn unfold(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     const KNOWN: &str = " mp4 m4v mov mkv webm avi gif ts mts m2ts flv wmv asf 3gp 3g2 mpg mpeg vob mxf ogv dv \
         mp3 m4a aac flac ogg oga opus wma aif aiff wav mka ac3 caf wv \
         jpg jpeg png apng webp bmp tif tiff tga avif heic heif hif cube ";

@@ -35,6 +35,12 @@ const NEWER: &str = "this project was made with a newer rustcut";
 
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        let text = self.text()?;
+        replace_file(path, text.as_bytes()).map_err(|e| tf!("could not save {}: {}", path.display(), plain(&e)))
+    }
+
+    /// what a project file has in it
+    pub fn text(&self) -> Result<String, String> {
         let p = self.packed();
         let mut text = serde_json::to_string(&p).map_err(|e| e.to_string())?;
         // Older versions can not read these. With the number they say "made with a newer rustcut" and not "no project".
@@ -47,8 +53,9 @@ impl Project {
         let says = self.all_tracks().flat_map(|t| &t.clips).any(says);
         let sounds = ["\"Isolate\"", "\"Aged\""].iter().any(|fx| text.contains(&format!("\"fx\":{{{fx}")));
         let needs = match () {
-            _ if sounds => VERSION,
-            _ if self.all_tracks().flat_map(|t| &t.clips).any(|c| c.hides_background()) => VERSION,
+            _ if self.all_tracks().flat_map(|t| &t.clips).any(|c| c.opening.is_some()) => TEMPLATE,
+            _ if sounds => CLEANED,
+            _ if self.all_tracks().flat_map(|t| &t.clips).any(|c| c.hides_background()) => CLEANED,
             _ if self.all_tracks().flat_map(|t| &t.clips).any(|c| c.stretches()) => STRETCHED,
             _ if says || self.media.iter().any(|m| !m.traces.is_empty()) => TRACED,
             _ if self.media.iter().any(|m| m.credit.as_ref().is_some_and(|c| c.licence != Licence::Zero)) => TRACED,
@@ -61,24 +68,30 @@ impl Project {
         if p.version < needs {
             text = serde_json::to_string(&Project { version: needs, ..p }).map_err(|e| e.to_string())?;
         }
-        replace_file(path, text.as_bytes()).map_err(|e| tf!("could not save {}: {}", path.display(), plain(&e)))
+        Ok(text)
     }
 
     pub fn load(path: &Path) -> Result<Project, String> {
         let text = std::fs::read_to_string(path).map_err(|e| tf!("could not open {}: {e}", path.display()))?;
-        let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > VERSION as u64);
-        let mut p: Project = serde_json::from_str(&text).map_err(|e| {
-            if serde_json::from_str(&text).is_ok_and(|v| newer(&v)) {
-                return NEWER.into();
-            }
-            tf!("{} is not a rustcut project: {e}", path.display())
-        })?;
-        p.check().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
-        // more is only written for older versions, see `save`
-        p.version = if p.open == 0 { 1 } else { LINES };
+        let mut p = Project::read(&text, &path.display().to_string())?;
         if let Some(dir) = path.parent() {
             p.relink(dir);
         }
+        Ok(p)
+    }
+
+    /// the text of a project file that is called `name`
+    pub fn read(text: &str, name: &str) -> Result<Project, String> {
+        let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > VERSION as u64);
+        let mut p: Project = serde_json::from_str(text).map_err(|e| {
+            if serde_json::from_str(text).is_ok_and(|v| newer(&v)) {
+                return NEWER.into();
+            }
+            tf!("{} is not a rustcut project: {e}", name)
+        })?;
+        p.check().map_err(|e| if e == NEWER { e } else { format!("{name} {e}") })?;
+        // more is only written for older versions, see `save`
+        p.version = if p.open == 0 { 1 } else { LINES };
         Ok(p)
     }
 
@@ -199,6 +212,7 @@ impl Project {
                 c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
                 c.marks.truncate(200_000);
                 c.tidy_said();
+                c.opening.iter_mut().for_each(|h| h.tidy(files));
                 tidy_effects(&mut c.effects);
                 tidy_masks(&mut c.masks);
                 c.anims_mut().for_each(Anim::tidy);
