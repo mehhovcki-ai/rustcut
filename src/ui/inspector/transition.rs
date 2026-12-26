@@ -112,7 +112,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ui.weak(if goes >= comes {
             tf!("The file of the clip before ends here, so its last picture stands still for {secs:.2} s. Trim the clip, or choose another place.")
         } else {
-            tf!("The file of this clip begins here, so its last picture stands still for {secs:.2} s. Trim the clip, or choose another place.")
+            tf!("The file of this clip begins here, so its first picture stands still for {secs:.2} s. Trim the clip, or choose another place.")
         });
     }
 }
