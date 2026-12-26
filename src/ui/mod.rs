@@ -4,6 +4,7 @@ mod app;
 mod captions;
 mod editor;
 mod export;
+mod fetching;
 mod files;
 mod history;
 mod inspector;
