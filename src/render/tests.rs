@@ -233,7 +233,11 @@ fn proxies_look_like_the_source() {
         let mut spots = 0;
         for (x, y) in (4..p.w as usize - 4).step_by(7).flat_map(|x| (4..p.h as usize - 4).step_by(7).map(move |y| (x, y))) {
             let a = at(&real, x, y);
-            let flat = |(dx, dy): (i32, i32)| at(&real, (x as i32 + dx) as usize, (y as i32 + dy) as usize) == a;
+            // the encoder leaves a step or two of noise in even areas
+            let flat = |(dx, dy): (i32, i32)| {
+                let o = at(&real, (x as i32 + dx) as usize, (y as i32 + dy) as usize);
+                o.iter().zip(a).all(|(o, a)| o.abs_diff(a) <= 2)
+            };
             if [(-4, 0), (4, 0), (0, -4), (0, 4)].into_iter().all(flat) {
                 let b = at(&small, x, y);
                 assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 5), "{name} at {x},{y}: {b:?} instead of {a:?}");

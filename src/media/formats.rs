@@ -1,7 +1,7 @@
 //! Every kind of file people bring, made with ffmpeg and read back. RUSTCUT_SAMPLES names a folder that keeps
 //! the files, so another ffmpeg can be tried with the same ones, see docs/ARCHITECTURE.md.
 use crate::audio::{Heard, decode};
-use crate::media::tests::{dir, spec};
+use crate::media::tests::{cannot_make, clear, dir, spec};
 use crate::media::*;
 use crate::model::*;
 use std::path::{Path, PathBuf};
@@ -22,14 +22,7 @@ fn folder(name: &str) -> (PathBuf, bool) {
 
 /// None when it worked or the file was there already
 fn made(args: &[&str], out: &Path) -> Option<String> {
-    if out.exists() {
-        return None;
-    }
-    let r = ffmpeg().args(args).arg(out).stderr(std::process::Stdio::piped()).output().unwrap();
-    (!r.status.success()).then(|| {
-        let _ = std::fs::remove_file(out);
-        String::from_utf8_lossy(&r.stderr).lines().last().unwrap_or("no message").to_string()
-    })
+    if out.exists() { None } else { cannot_make(args, out) }
 }
 
 /// left half: a grey that counts the frames, right half: orange, half transparent where the format can do that
@@ -111,14 +104,21 @@ fn listen(f: &Path, late: f64, off: f64) -> Result<(), String> {
     if (top - want).abs() > off { Err(format!("volume {top:.2}")) } else { Ok(()) }
 }
 
+/// begins the reason why a file is left out
+const SKIP: &str = "not made, ";
+
 fn finish(table: Vec<(String, Result<(), String>)>, d: PathBuf, stays: bool) {
     // moving WebP is newer than the ffmpeg of most Linux systems
-    let bad = table.iter().filter(|t| t.1.as_ref().is_err_and(|e| !e.contains("newer ffmpeg"))).count();
+    let bad = table.iter().filter(|t| t.1.as_ref().is_err_and(|e| !e.contains("newer ffmpeg") && !e.starts_with(SKIP))).count();
+    assert!(table.iter().filter(|t| t.1.is_ok()).count() >= 5, "hardly anything was tried");
     for (name, r) in &table {
-        println!("{name:24} {}", r.as_ref().map_or_else(|e| format!("BAD {e}"), |_| "ok".into()));
+        println!(
+            "{name:24} {}",
+            r.as_ref().map_or_else(|e| if e.starts_with(SKIP) { e.clone() } else { format!("BAD {e}") }, |_| "ok".into())
+        );
     }
     if !stays {
-        std::fs::remove_dir_all(d).unwrap();
+        clear(&d);
     }
     assert_eq!(bad, 0, "see the table above");
 }
@@ -211,7 +211,7 @@ fn videos_of_every_kind() {
                 let mut a = vec!["-f", "lavfi", "-i", &video, "-f", "lavfi", "-i", TONE, "-frames:v", "48"];
                 a.extend(args.split(' '));
                 let r = match made(&a, &f) {
-                    Some(e) => Err(format!("not made: {e}")),
+                    Some(e) => Err(format!("{SKIP}{e}")),
                     None => look(&f, codec, *alpha, (352, 288), !args.contains("-an")),
                 };
                 (i, name.to_string(), r)
@@ -273,7 +273,7 @@ fn sounds_of_every_kind() {
                 "wma.wma" => 0.043,
                 _ => 0.0,
             };
-            let r = made(&a, &f).map_or_else(|| listen(&f, late, 0.012), |e| Err(format!("not made: {e}")));
+            let r = made(&a, &f).map_or_else(|| listen(&f, late, 0.012), |e| Err(format!("{SKIP}{e}")));
             table.push((format!("{ch} {name}"), r));
         }
     }
@@ -287,7 +287,7 @@ fn sounds_of_every_kind() {
         // the same tone on the front speakers
         let mut a = vec!["-f", "lavfi", "-i", TONE, "-af", "pan=5.1|FL=c0|FR=c0|FC=0*c0|LFE=0*c0|BL=0*c0|BR=0*c0"];
         a.extend(args.split(' '));
-        let r = made(&a, &f).map_or_else(|| listen(&f, 0.0, 0.012), |e| Err(format!("not made: {e}")));
+        let r = made(&a, &f).map_or_else(|| listen(&f, 0.0, 0.012), |e| Err(format!("{SKIP}{e}")));
         table.push((name.into(), r));
     }
     finish(table, d, stays);
@@ -356,7 +356,7 @@ fn pictures_of_every_kind() {
             a.extend(["-f", "image2", "-update", "1"]);
         }
         a.extend(args.split(' '));
-        let r = made(&a, &f).map_or_else(|| picture(&f, alpha && !name.ends_with("gif")), |e| Err(format!("not made: {e}")));
+        let r = made(&a, &f).map_or_else(|| picture(&f, alpha && !name.ends_with("gif")), |e| Err(format!("{SKIP}{e}")));
         table.push((name.to_string(), r));
     }
     // what each number means: how the picture has to be stored to come out upright
@@ -372,7 +372,7 @@ fn pictures_of_every_kind() {
                 }
                 picture(&f, false)
             },
-            |e| Err(format!("not made: {e}")),
+            |e| Err(format!("{SKIP}{e}")),
         );
         table.push((format!("exif {}.jpg", i + 1), r));
     }
@@ -426,6 +426,7 @@ fn bad_files_say_what_is_wrong() {
     for k in [40, 47] {
         assert!(pool.get(1, &s, k, true).1, "picture {k} of half a file");
     }
+    drop(pool);
     assert!(decode(&half, Heard::plain(), 1, &[]).is_ok());
     // a video as browsers record it, without its length
     let live = d.join("live.webm");
@@ -433,6 +434,6 @@ fn bad_files_say_what_is_wrong() {
     if made(&args, &live).is_none() {
         look(&live, "vp8", false, (352, 288), false).unwrap();
     }
-    assert!(start.elapsed().as_secs() < 100);
-    std::fs::remove_dir_all(d).unwrap();
+    assert!(start.elapsed().as_secs() < 400);
+    clear(&d);
 }

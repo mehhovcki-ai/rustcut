@@ -40,7 +40,7 @@ for p in sorted((p for p in data["packages"] if p["id"] in inside and p["id"] !=
 if bad:
     sys.exit("these licences have to be looked at first:\n" + "\n".join(bad))
 print("rustcut is free software under the GNU General Public License version 3, see LICENSE.txt.")
-print("Source code: https://github.com/mehhovcki-ai/rustcut\n\nIt contains the libraries below, each under its own licence.")
+print("Source code: https://github.com/rustcut/rustcut\n\nIt contains the libraries below, each under its own licence.")
 print("\nWithout a licence file of their own:\n" + "\n".join(none))
 for text, names in sorted(texts.values(), key=lambda t: t[1][0]):
     print("\n" + "=" * 100 + "\n" + ", ".join(names) + "\n" + "=" * 100 + "\n\n" + text)
