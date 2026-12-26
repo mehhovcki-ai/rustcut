@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 const HELP: &str = "rustcut                            open the editor
 rustcut project.rustcut            open a project
 rustcut render project.rustcut out.mp4 [options]
-rustcut encoders                   list the encoders that work on this PC
+rustcut encoders                   list the encoders that work on this computer
 rustcut check                      try all decoders and encoders, playback and export, takes a minute
 
 render options:

@@ -31,8 +31,12 @@ impl Format {
         matches!(self, Format::H264 | Format::Hevc | Format::Av1)
     }
     pub fn encoders(self) -> &'static [&'static str] {
-        // hardware first, the last one runs on any processor
+        // Hardware first, the last one runs on any processor. The chip in Intel Macs knows no quality, only a bitrate.
+        const APPLE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
         match self {
+            Format::H264 if APPLE => &["h264_videotoolbox", "libx264"],
+            Format::Hevc if APPLE => &["hevc_videotoolbox", "libx265"],
+            Format::Av1 if APPLE => &["libsvtav1"],
             Format::H264 => &["h264_nvenc", "h264_amf", "h264_qsv", "libx264"],
             Format::Hevc => &["hevc_nvenc", "hevc_amf", "hevc_qsv", "libx265"],
             Format::Av1 => &["av1_nvenc", "av1_amf", "av1_qsv", "libsvtav1"],

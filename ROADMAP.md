@@ -464,7 +464,7 @@ rustcut counts as production ready when every box above and below is ticked.
 **Everyone can use it**
 - [ ] Full keyboard control, screen reader support, high contrast, reduced motion and colour-blind safe scopes
 - [ ] First-start tour, help inside the app, user guide and video tutorials
-- [ ] Double click on a project opens it, and videos offer "Open with rustcut"
+- [ ] Double click on a project opens it, and videos offer "Open with rustcut". *So far: on a Mac.*
 
 **It is ready to hand out**
 - [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 22 MB, not signed.*
@@ -477,7 +477,7 @@ rustcut counts as production ready when every box above and below is ticked.
 
 ## After 1.0
 
-- [ ] Linux and macOS versions. *So far: Linux builds come with every test version.*
+- [ ] Linux and macOS versions. *So far: Linux builds come with every test version. rustcut.app for Macs with an Apple chip is built and tested at GitHub, nobody has used it on a Mac of their own yet. No version for Intel Macs, no Apple certificate.*
 - [ ] Editing one project together, live
 - [ ] Remote for phones, and sending clips from a phone to the editor
 - [ ] Live production: switching, overlays and streaming

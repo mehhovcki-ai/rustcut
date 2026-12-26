@@ -207,6 +207,12 @@ X"
 
 The window is 1600 x 900, pictures land in `shots/` here. Drags need several small moves with pauses, a jump is not a drag. Read the picture at full size. Put two states below each other with `convert a.png b.png -crop 1600x350+0+550 +repage -append both.png`. There is no window manager and no sound card there, file dialogs and drops from the desktop do not work.
 
+## The Mac
+
+There is none here, so a machine at GitHub stands in (`.github/workflows/mac.yml`, `gh workflow run mac.yml`). It builds our ffmpeg once and keeps it, makes the package with `tools/package-mac.sh`, runs all tests with that ffmpeg, and then `tools/try-mac.sh` uses the package with the mouse. Its pictures are the artifact `shots`, the package is the artifact `package`.
+
+Mistakes in the types show up without it: `tools/remote.sh "cargo check --tests --target aarch64-apple-darwin --target-dir target/mac"`. What only a Mac needs is in `ui/mac.rs`. In texts for people use `keys::CTRL` and `keys::ALT`, there they are called Cmd and Option.
+
 ## Measuring speed curves and made-up frames
 
 ```

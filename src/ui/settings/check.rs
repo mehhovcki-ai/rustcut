@@ -5,7 +5,7 @@ use eframe::egui::{self, Align, Layout, RichText, ScrollArea, Ui, vec2};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// What this PC can do, tried for real. Kept while the program runs.
+/// What this computer can do, tried for real. Kept while the program runs.
 #[derive(Default)]
 pub struct Check {
     report: Option<Shared>,
@@ -70,7 +70,7 @@ impl Check {
                 }
                 if !away.is_empty() {
                     let all: Vec<_> = away.iter().map(|l| l.what.as_str()).collect();
-                    ui.weak(format!("Not in this PC: {}", all.join("; ")));
+                    ui.weak(format!("Not in this computer: {}", all.join("; ")));
                 }
                 ui.add_space(8.0);
             }

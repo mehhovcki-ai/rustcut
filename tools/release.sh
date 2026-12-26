@@ -6,6 +6,7 @@
 #   X
 # The key signs here and never goes to the build machine. Without it no installed rustcut accepts an update,
 # so keep a copy of it somewhere safe.
+# minisign has to be 0.12, from 2.0 on it writes signatures that no rustcut out there can read.
 set -e
 cd "$(dirname "$0")/.."
 key=${RUSTCUT_SIGN_KEY:-~/.config/rustcut-release/minisign.key}
@@ -23,7 +24,18 @@ rm -rf dist && mkdir dist
 rsync -a -e "ssh -o ControlPath=/tmp/rustcut-ssh-$(basename "$PWD")" --include='*.zip' --include='*.tar.gz' --include=sha256.txt --exclude='*' "$host:rustcut/trees/$(basename "$PWD")/dist/" dist/
 cd dist
 sha256sum -c sha256.txt
-for f in "rustcut-$version-windows.zip" "rustcut-$version-linux.tar.gz"; do minisign -S -W -s "$key" -m "$f" -t "rustcut $version" > /dev/null; done
-GH_TOKEN=$(gh auth token -u mehhovcki-ai) gh release create "v$version" -R "$repo" --target "$(git rev-parse HEAD)" --title "rustcut $version" --notes "$notes" $early \
-    "rustcut-$version-windows.zip" "rustcut-$version-windows.zip.minisig" "rustcut-$version-linux.tar.gz" "rustcut-$version-linux.tar.gz.minisig" sha256.txt
-cd .. && python3 -I tools/notify.py "$repo" "$version" <<< "$notes" || true # the release is out either way
+files=("rustcut-$version-windows.zip" "rustcut-$version-linux.tar.gz")
+# GitHub built and tried the one for the Mac when this commit was pushed, see .github/workflows/mac.yml
+export GH_TOKEN=$(gh auth token -u mehhovcki-ai)
+id=$(gh run list -R "$repo" -w mac -c "$(git rev-parse HEAD)" -s success -L 1 --json databaseId --jq '.[0].databaseId // empty')
+if [ -n "$id" ]; then
+    gh run download "$id" -R "$repo" -n package -D mac
+    (cd mac && sha256sum -c sha256-macos.txt) && mv "mac/rustcut-$version-macos.tar.gz" . && cat mac/sha256-macos.txt >> sha256.txt
+    files+=("rustcut-$version-macos.tar.gz")
+else
+    echo "there is no Mac package of this commit, the release goes out without one"
+fi
+for f in "${files[@]}"; do minisign -S -W -s "$key" -m "$f" -t "rustcut $version" > /dev/null; done
+gh release create "v$version" -R "$repo" --target "$(git rev-parse HEAD)" --title "rustcut $version" --notes "$notes" $early \
+    "${files[@]}" "${files[@]/%/.minisig}" sha256.txt
+cd .. && python3 -I tools/notify.py "$repo" "$version" "${files[@]}" <<< "$notes" || true # the release is out either way

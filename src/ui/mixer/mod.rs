@@ -16,7 +16,7 @@ use crate::audio::{Whose, pan};
 use crate::model::*;
 use crate::ui::widgets::{dropdown, empty, icon_at, icons};
 use crate::ui::workspace::move_mixer;
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, keys, theme};
 use eframe::egui::{self, Color32, Id, Pos2, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use parts::Needle;
 use std::collections::HashMap;
@@ -187,8 +187,8 @@ fn strip(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
     if parts::toggle(ui, keys.next().unwrap(), "M", tr.mute, theme::MUTED, "Mute").clicked() {
         ed.edit().strip_mut(t).unwrap().mute = !tr.mute;
     }
-    let hint = "Solo: hear only this one. Ctrl+click: and none of the others";
-    if parts::toggle(ui, keys.next().unwrap(), "S", tr.solo, theme::KEY, hint).clicked() {
+    let hint = format!("Solo: hear only this one. {}+click: and none of the others", keys::CTRL);
+    if parts::toggle(ui, keys.next().unwrap(), "S", tr.solo, theme::KEY, &hint).clicked() {
         let only = ui.input(|i| i.modifiers.command);
         let p = ed.edit();
         for (i, tr) in p.tracks.iter_mut().chain(&mut p.buses).enumerate() {

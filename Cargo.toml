@@ -1,6 +1,6 @@
 [package]
 name = "rustcut"
-version = "0.1.3-beta.9"
+version = "0.1.3-beta.10"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/rustcut/rustcut"
@@ -27,6 +27,13 @@ unicode-script = "0.5"
 # the path renderer cosmic-text draws letters with
 zeno = "0.3"
 zune-jpeg = "0.5"
+
+# all of these come with eframe anyway
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSScreen"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSGeometry", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults"] }
 
 [profile.dev]
 debug = "line-tables-only"

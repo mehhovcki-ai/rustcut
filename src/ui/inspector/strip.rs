@@ -4,7 +4,7 @@ use super::row::{GAP, Num, inside, line, number, seconds, take};
 use crate::audio::Heard;
 use crate::model::*;
 use crate::ui::timeline::{Level, thumbs, wave};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, keys, theme};
 use eframe::egui::{self, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 /// what of the volume is dragged: all of it, or one key
@@ -188,6 +188,6 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     corners(ed, ui, &paint, rect, sel, &c);
     if under.is_some() && held.is_none() {
-        r.on_hover_text_at_pointer("Drag it to change the volume. Alt+click adds a key or takes it away");
+        r.on_hover_text_at_pointer(format!("Drag it to change the volume. {}+click adds a key or takes it away", keys::ALT));
     }
 }
