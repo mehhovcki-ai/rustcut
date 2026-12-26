@@ -31,6 +31,9 @@ pub struct Media {
     /// good parts the user kept, to find them again
     #[serde(default)]
     pub parts: Vec<Part>,
+    /// things in its pictures that were followed, see trace.rs
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "super::trace::sound_ones")]
+    pub traces: Vec<Trace>,
     /// where its music beats
     #[serde(default)]
     pub beats: Beats,

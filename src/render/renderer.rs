@@ -379,7 +379,7 @@ pub struct Renderer {
     /// what no layer covers stays clear and is not black, for files that can be seen through
     pub clear: bool,
     visuals: Visuals,
-    steady: Steady,
+    pub(super) steady: Steady,
 }
 
 type Building = (Option<Stage>, Option<Lathe>, Option<wgpu::RenderPipeline>, Option<MaskPainter>, HashMap<&'static str, chain::Pipes>);

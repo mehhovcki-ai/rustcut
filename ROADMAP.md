@@ -36,11 +36,11 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.5 | Mix, clean up and record sound | 19 | 3 | 22 |
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
-| 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
+| 0.8 | Background removal, tracking and other smart tools | 1 | 3 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 2 | 10 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 128 of 307 done, 65 started.
+**Until production:** 129 of 307 done, 68 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -353,11 +353,11 @@ These run on your PC. Models are downloaded only when you first use a tool.
 
 **Picture**
 - [ ] Background removal without a green screen †
-- [ ] Select any object with a click and follow it through the shot
+- [ ] Select any object with a click and follow it through the shot. *So far: a box drawn around it, or one of a usual size with a click, is followed both ways.*
 - [ ] Remove an object and fill in what was behind it
-- [ ] Point, planar, face and 3D camera tracking
-- [ ] Attach text, stickers, masks and effects to anything tracked
-- [ ] Blur faces and number plates automatically
+- [ ] Point, planar, face and 3D camera tracking. *So far: things and flat surfaces with four corners, not the camera.*
+- [x] Attach text, stickers, masks and effects to anything tracked
+- [ ] Blur faces and number plates automatically. *So far: one that somebody marked is blurred through the whole clip.*
 - [ ] Turn horizontal video into vertical while following the subject
 - [ ] Upscale, restore, denoise, deblur and colourise old footage
 - [ ] Depth maps for relighting, fog and background blur

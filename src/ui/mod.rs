@@ -36,6 +36,7 @@ mod tests;
 mod theme;
 mod thumbs;
 mod timeline;
+mod tracing;
 mod transport;
 mod trouble;
 mod updating;

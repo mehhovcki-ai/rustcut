@@ -163,6 +163,8 @@ pub struct Editor {
     /// what the mouse draws in the player
     pub draw: crate::ui::preview::draw::State,
     pub layouts: crate::ui::layouts::State,
+    /// things in videos that are followed
+    pub tracing: crate::ui::tracing::State,
     /// the details should show this tab next
     pub open_tab: Option<&'static str>,
     /// a colour is being taken from the picture of this clip, and where it goes
@@ -287,6 +289,7 @@ impl Editor {
             masking: Default::default(),
             draw: Default::default(),
             layouts: Default::default(),
+            tracing: Default::default(),
             pipette: None,
             open_tab: None,
             show_keys: false,
@@ -334,6 +337,19 @@ impl Editor {
         let same = Arc::ptr_eq(&self.p, &self.base);
         change(Arc::make_mut(&mut self.p));
         if same { self.base = self.p.clone() } else { change(Arc::make_mut(&mut self.base)) }
+    }
+    /// A result that belongs to a step from before: `change` gives every state that needs it a new one.
+    pub fn in_every_step(&mut self, change: impl Fn(&Project) -> Option<Project>) {
+        let same = Arc::ptr_eq(&self.p, &self.base);
+        let steps = self.undo.iter_mut().chain(&mut self.redo).map(|s| &mut s.p);
+        for p in steps.chain([&mut self.base, &mut self.p]) {
+            if let Some(new) = change(p) {
+                *p = Arc::new(new);
+            }
+        }
+        if same {
+            self.base = self.p.clone();
+        }
     }
     /// Show in the player what a change to these clips would look like, as long as this is called for every frame.
     /// Nothing is changed.

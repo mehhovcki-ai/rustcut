@@ -2,25 +2,32 @@
 use super::Sel;
 use super::row::{Row, group, line};
 use crate::model::*;
-use crate::ui::widgets::{choice, dropdown};
+use crate::ui::widgets::{choice, dropdown, icons, toggle};
 use crate::ui::{Editor, theme};
 use eframe::egui::{Ui, UiBuilder};
 
 enum Pick {
     Nobody,
     New,
-    Clip(Id),
+    /// or a thing in its picture
+    Clip((Id, Option<Id>)),
 }
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let p = ed.p.clone();
-    let (now, mixed) = sel.same(|c| c.follow.map(|f| f.to));
+    let (now, mixed) = sel.same(|c| c.follow.map(|f| (f.to, f.trace)));
     if group(ui, "Follow", now.is_some() || mixed) {
         set(ed, sel, Pick::Nobody);
         return;
     }
     let head = ed.head();
-    let name = |of: Id| p.lead(of, head as f64).map_or("?".into(), |c| p.called(c).to_string());
+    let name = |(of, trace): (Id, Option<Id>)| {
+        let clip = p.lead(of, head as f64).map_or("?".into(), |c| p.called(c).to_string());
+        match trace.and_then(|t| p.trace(t)) {
+            Some((_, t)) => format!("{} in {clip}", t.name),
+            None => clip,
+        }
+    };
     let shown = if mixed { "mixed".into() } else { now.map_or("Nothing".into(), name) };
     let mut pick = None;
     let mut row = Row::new(ui, "Goes with");
@@ -46,8 +53,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         }
         all.sort();
         for (_, _, of) in all {
-            if ui.selectable_label(now == Some(of), name(of)).clicked() {
-                pick = Some(Pick::Clip(of));
+            let traces = p.lead(of, head as f64).and_then(|c| p.media_of(c)).map_or(&[][..], |m| &m.traces);
+            for of in [(of, None)].into_iter().chain(traces.iter().map(|t| (of, Some(t.id)))) {
+                if ui.selectable_label(now == Some(of) && !mixed, name(of)).clicked() {
+                    pick = Some(Pick::Clip(of));
+                }
             }
         }
     });
@@ -65,6 +75,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                     *part = !*part;
                 }
             });
+        }
+        if f.trace.and_then(|t| p.trace(t)).is_some_and(|t| t.1.flat) {
+            let rect = line(ui, theme::ROW);
+            let hint = "Laid onto its four corners, like a picture on a screen. Size and position count from there";
+            if toggle(ui, rect.with_max_x(rect.left() + 130.0), icons::CORNERS_OUT, "Covers it", f.fill).on_hover_text(hint).clicked() {
+                sel.change(ed, |c| c.follow.iter_mut().for_each(|x| x.fill = !f.fill));
+            }
         }
     }
 }
@@ -85,14 +102,14 @@ fn set(ed: &mut Editor, sel: &Sel, pick: Pick) {
                 [Param::X, Param::Y].iter().for_each(|v| c.anim(*v).v = one.get(*v, t));
             }
             p.place_above(c);
-            Some(id)
+            Some((id, None))
         }
     };
     for id in &sel.ids {
-        ed.renderer.follow(&mut p, *id, to, head);
+        ed.renderer.follow_thing(&mut p, *id, to.map(|t| t.0), to.and_then(|t| t.1), head);
     }
     *ed.edit() = p;
-    if let (Pick::New, Some(id)) = (pick, to) {
+    if let (Pick::New, Some((id, _))) = (pick, to) {
         // the next thing one does is to move it
         ed.sel = [id].into();
     }
