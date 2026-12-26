@@ -10,21 +10,12 @@ pub fn working(format: Format) -> Vec<&'static str> {
             .map(|e| {
                 s.spawn(move || {
                     let mut c = ffmpeg();
-                    c.args([
-                        "-f",
-                        "lavfi",
-                        "-i",
-                        "color=black:s=640x360:r=30",
-                        "-frames:v",
-                        "5",
-                        "-pix_fmt",
-                        pixels(e),
-                        "-c:v",
-                        e,
-                        "-f",
-                        "null",
-                        "-",
-                    ]);
+                    c.args(["-f", "lavfi", "-i", "color=black:s=640x360:r=30", "-frames:v", "5"]);
+                    match format.profile("") {
+                        Some(p) => c.args(p.args()),
+                        None => c.args(["-pix_fmt", pixels(e), "-c:v", e]),
+                    };
+                    c.args(["-f", "null", "-"]);
                     c.status().is_ok_and(|r| r.success()).then_some(*e)
                 })
             })
@@ -45,7 +36,7 @@ pub fn encoder_name(encoder: &str) -> &str {
         "amf" => "AMD graphics card",
         "qsv" => "Intel graphics",
         "videotoolbox" => "Apple video chip",
-        "libx264" | "libx265" | "libsvtav1" => "Processor",
+        "libx264" | "libx265" | "libsvtav1" | "ks" | "dnxhd" => "Processor",
         other => other,
     }
 }

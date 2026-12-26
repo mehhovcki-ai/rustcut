@@ -55,6 +55,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
 | open a panel from a command | `ed.show_panel = Some(Panel::...)` |
+| export something | `export::Settings::new(p, path, format)` and what differs, then `export::run`. The end is in `Progress::end` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | a name of a clip, file or project on screen | `widgets::elide`, or `widgets::seen(name)` for a label: words from right to left come out in their order |
 | a letter in the window that our fonts do not have | nothing to do, `theme.rs` finds one (`Others`) |

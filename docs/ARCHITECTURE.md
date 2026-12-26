@@ -62,7 +62,8 @@ src/
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow
     beats    alike  every sound like one that was pointed at    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
-  export/    format, encoders, settings, run, captions (caption files, read and written)
+  export/    format (with the profiles of ProRes and DNxHR), encoders, settings, run, captions (caption files, read and written),
+             frames (a folder of pictures), stems (the sound in several files), globe
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
     captions  the list of captions, all of it works from the keyboard
     export/  the export window, queue: the exports that wait, each with the project as it was
