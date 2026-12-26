@@ -90,5 +90,5 @@ fn adjustment_layers_work_on_what_is_below() {
     let mut q = p.clone();
     q.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.id == id));
     assert!(shot(&q, 15).chunks(4).all(|c| c[..3] == [0; 3]));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

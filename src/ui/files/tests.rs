@@ -36,7 +36,7 @@ fn drafts_belong_to_one_window() {
     assert!(claim(&d, &p).is_none());
     drop(one);
     soon(|| claim(&d, &p));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn projects_save_themselves() {
     s.forget();
     s.flush();
     assert_eq!(files(&d.join("autosave")), 0);
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn ten_backups_per_project() {
         std::fs::read_dir(d.join("b/p")).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect();
     all.sort();
     assert_eq!(all, ["10", "11", "12", "13", "4", "5", "6", "7", "8", "9", "b"]);
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -121,5 +121,5 @@ fn whatever_one_does_leaves_the_start_page() {
         }
         assert!(!ed.starting(), "{a:?}");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

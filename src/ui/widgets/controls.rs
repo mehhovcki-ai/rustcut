@@ -130,13 +130,20 @@ pub fn tab(paint: &Painter, rect: Rect, r: &Response, name: &str, icon: Option<&
     }
 }
 
-/// Tabs over a panel, returns the one that was clicked. A low panel does without the icons.
+/// Tabs over a panel, returns the one that was clicked. A low panel does without the icons, and a narrow one without the
+/// words of all but the open tab, when there are icons.
 pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<usize> {
-    let icons = tabs.iter().any(|t| t.1.is_some()) && ui.available_height() > 260.0;
+    let have = tabs.iter().all(|t| t.1.is_some());
+    let icons = have && ui.available_height() > 260.0;
     let font = if icons { theme::SMALL } else { theme::BODY };
     let area = ui.allocate_exact_size(vec2(ui.available_width(), if icons { 46.0 } else { theme::BAR }), Sense::hover()).0;
     ui.painter().hline(area.x_range(), area.bottom(), Stroke::new(1.0, theme::LINE));
-    let widths: Vec<f32> = tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), font.clone(), theme::TEXT).size().x).collect();
+    let mut widths: Vec<f32> =
+        tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), font.clone(), theme::TEXT).size().x).collect();
+    let narrow = have && widths.iter().sum::<f32>() + 4.0 * tabs.len() as f32 > area.width();
+    if narrow {
+        widths.iter_mut().enumerate().filter(|(i, _)| *i != open).for_each(|(_, w)| *w = 20.0);
+    }
     let pad = ((area.width() - widths.iter().sum::<f32>()) / tabs.len().max(1) as f32).clamp(4.0, 20.0);
     let mut hit = None;
     // the first word stands over the left edge of what is below
@@ -145,7 +152,14 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<u
         let rect = Rect::from_min_size(pos2(x, area.top()), vec2(widths[i] + pad, area.height()));
         let r = ui.interact(rect, ui.scope_id().with(("tab", name)), Sense::click());
         r.widget_info(|| WidgetInfo::selected(Role::Tab, true, i == open, *name));
-        tab(ui.painter(), rect, &r, name, icon.filter(|_| icons), i == open);
+        match icon {
+            Some(icon) if narrow && i != open => {
+                let color = if r.hovered() || r.has_focus() { theme::TEXT } else { theme::DIM };
+                icons::paint(ui.painter(), rect.center(), icon, 18.0, color, false);
+                r.clone().on_hover_text(*name);
+            }
+            _ => tab(ui.painter(), rect, &r, name, icon.filter(|_| icons), i == open),
+        }
         if r.clicked() {
             hit = Some(i);
         }

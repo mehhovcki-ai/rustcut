@@ -209,7 +209,7 @@ fn no_timeline_lies_in_itself() {
     p.save(&f).unwrap();
     let why = Project::load(&f).unwrap_err();
     assert!(why.contains("lies in itself"), "{why}");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn projects_from_before_and_for_others() {
         q.save(&f).unwrap();
         assert!(Project::load(&f).is_err(), "{what}");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 fn behind(to: Id) -> Option<Follow> {

@@ -298,6 +298,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         ("direction", (a.flip_h, a.flip_v) != (b.flip_h, b.flip_v)),
         ("blending", a.blend != b.blend),
         ("masks", a.masks != b.masks),
+        ("track matte", a.matte != b.matte),
         ("motion blur", a.shutter != b.shutter),
         ("loudness", a.gain != b.gain),
         ("sound track", (a.sound, a.side, &a.route) != (b.sound, b.side, &b.route)),

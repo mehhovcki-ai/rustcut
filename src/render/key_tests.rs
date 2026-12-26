@@ -181,7 +181,7 @@ fn green_screens_leave_no_green() {
         assert!(s.screen < 1.0 && s.shadow < 12.0 && s.solid < 7.0 && s.button < 12.0, "{name}: {s:?}");
         assert!(s.edge < 20.0 && s.left < 2.0 && s.faded < 9.0, "{name}: {s:?}");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]

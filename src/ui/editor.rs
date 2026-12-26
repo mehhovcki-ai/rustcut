@@ -906,5 +906,5 @@ fn folders_give_the_files_in_them() {
     let got = unfold(vec![lone.clone(), d.clone()]);
     let want: Vec<_> = ["1.jpg", "2.MP4", "b/3.wav", "b/ü 日本/4.mkv"].iter().map(|f| d.join(f)).collect();
     assert_eq!(got, [vec![lone], want].concat());
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

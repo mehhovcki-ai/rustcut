@@ -53,6 +53,21 @@ impl Part {
         }
     }
 
+    /// is this value a part of it, for what else moves it
+    fn has(self, a: &Address) -> bool {
+        match (self, a) {
+            (Part::Place, Address::Clip(p)) => PLACE.contains(p),
+            (Part::Crop, Address::Clip(p)) => CROP.contains(p),
+            (Part::Look, Address::Clip(p)) => *p == Param::Opacity,
+            (Part::Text, Address::Clip(p)) => Param::TEXT.contains(p),
+            (Part::Sound, Address::Clip(p)) => Param::SOUND.contains(p),
+            (Part::Mask, Address::Mask((of, _), ..)) => *of == 0,
+            (Part::Effects, Address::Mask((of, _), ..)) => *of != 0,
+            (Part::Effects, Address::Effect(of, ..)) => *of != MATERIAL,
+            _ => false,
+        }
+    }
+
     fn put(self, p: &mut Project, from: &Clip, to: &Sel) {
         let Some(to) = self.of(to) else { return };
         for id in &to.ids {
@@ -116,6 +131,16 @@ impl Part {
                         params(c, &Param::TEXT);
                     }
                 }
+            }
+            c.drives.retain(|d| !self.has(&d.what));
+            for mut d in from.drives.iter().filter(|d| self.has(&d.what)).cloned() {
+                // what followed another value of its own clip still does
+                if let Source::Value(of, _) = &mut d.by
+                    && *of == from.family()
+                {
+                    *of = c.family();
+                }
+                c.drives.push(d);
             }
         }
     }
@@ -294,6 +319,27 @@ mod tests {
         reset(&mut p, &sel);
         assert_eq!(p.clip(2).unwrap(), &Clip::new(2, text("b", 96.0), 100, 60));
         assert_eq!(p.clip(1).unwrap(), &a);
+    }
+
+    #[test]
+    fn what_moves_a_value_goes_along_with_it() {
+        let by = Source::Value(1, Address::Clip(Param::Y));
+        let d = Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: false };
+        let mut p = Project::default();
+        let mut a = Clip::new(1, Kind::Text(TextStyle::default()), 0, 100);
+        let e = a.add_effect(EffectKind::find("glow").unwrap());
+        let glow = a.effect(e).unwrap().slots()[0];
+        a.set_drive(Param::X.into(), Some(d.clone()));
+        a.set_drive(glow, Some(Drive { by: Source::Beat { hear: Hear::Mix, every: 1, fall: 0.4 }, ..d }));
+        p.tracks[0].clips = vec![a, Clip::new(2, Kind::Text(TextStyle::default()), 100, 60)];
+        let (copied, sel) = (all(&p, &[1]), all(&p, &[2]));
+        assert!(Part::Place.changed(&copied), "a value that only something else moves is a change too");
+        paste(&mut p, &[Part::Effects], &copied, &sel);
+        assert!(p.clip(2).unwrap().drive(glow).is_some() && p.clip(2).unwrap().drives.len() == 1);
+        paste(&mut p, &[Part::Place], &copied, &sel);
+        assert_eq!(p.clip(2).unwrap().drive(Param::X.into()).unwrap().by, Source::Value(2, Address::Clip(Param::Y)));
+        reset(&mut p, &sel);
+        assert_eq!(p.clip(2).unwrap().drives, []);
     }
 
     #[test]

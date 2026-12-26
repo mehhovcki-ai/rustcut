@@ -128,8 +128,8 @@ pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32), leads: &L
 pub fn placed(p: &Project, c: &Clip, frame: i64, natural: (f32, f32), leads: &Leads) -> Uniform {
     let t = (frame - c.start) as f64;
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
-    let c = &*leads.live(p, c, t);
-    let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
+    let now = &*leads.live(p, c, t);
+    let mut u = place(now, t, &now.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
     if let Some(m) = carry(p, c, natural, frame as f64, leads) {
         m.put(&mut u, 1.0);
     }

@@ -75,7 +75,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.r.clicked() {
             picked = kind.look.key;
         }
-        if card.plus(ui, "Put it on the cut closest to the playhead") {
+        if card.plus(ui, "Put it before the selected clip, or on the cut closest to the playhead") {
             add = Some(kind);
         }
         card.drag(ui, kind, kind.look.name, draw);
@@ -87,7 +87,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
 
     if let Some(kind) = add {
         let head = ed.head();
-        match all.iter().min_by_key(|c| (c.1 - head).abs()) {
+        match all.iter().min_by_key(|c| (!ed.sel.contains(&c.0), (c.1 - head).abs())) {
             Some(&(clip, _)) => {
                 put(ed, kind.look.key, &[clip]);
                 ed.sel = [clip].into();

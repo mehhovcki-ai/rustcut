@@ -618,7 +618,9 @@ impl Editor {
             from.set_fps(self.p.fps);
         }
         let clips = || from.tracks.iter().enumerate().flat_map(|(t, tr)| tr.clips.iter().map(move |c| (t, tr.kind, c)));
-        let clips: Vec<_> = clips().filter(|c| ids.contains(&c.2.id)).collect();
+        let mut clips: Vec<_> = clips().filter(|c| ids.contains(&c.2.id)).collect();
+        // backgrounds last: a new track for them moves all others up by one
+        clips.sort_by_key(|c| from.tracks[c.0].under);
         let Some(first) = clips.iter().map(|c| c.2.start).min() else { return };
         let mut new = BTreeSet::new();
         let mut groups = std::collections::BTreeMap::new();
@@ -639,6 +641,8 @@ impl Editor {
             if p.tracks.get(t).is_some_and(|t| t.kind == kind && !t.lock && t.free(c.start, c.end())) {
                 p.tracks[t].clips.push(c);
                 p.tracks[t].sort();
+            } else if from.tracks[t].under {
+                p.place_under(c);
             } else {
                 p.place(kind, c);
             }

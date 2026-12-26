@@ -111,7 +111,7 @@ fn every_frame_and_sample_lands_right() {
     assert!(go(&p, &old, |s| s.encoder = "libnonsense".into()).is_err());
     assert_eq!(std::fs::read(&old).unwrap(), b"precious");
     assert!(std::fs::read_dir(&d).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("part")));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn odd_sizes_rates_and_encoders() {
     }
     let r = go(&p, &d.join("big.mp4"), |s| s.w = 1 << 20);
     assert!(r.unwrap_err().contains("not possible"));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn sound_longer_than_the_picture() {
     assert_eq!(decode(&out, &["-vf", "scale=2:2,format=gray", "-f", "rawvideo"]).len() / 4, 60);
     let samples = decode(&out, &["-f", "s16le", "-ac", "1"]).len() / 2;
     assert!(samples.abs_diff(96000) < 1200, "{samples}");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn trouble_is_named_and_cleaned_up() {
     std::fs::remove_file(&src).unwrap();
     assert!(go(&p, &out, |_| {}).unwrap_err().contains("a.mp4 is missing"));
     assert_eq!(leftovers(&d), Vec::<String>::new());
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn other_files_are_only_replaced_when_allowed() {
     assert_eq!(go(&p, &out, |s| s.replace = true).unwrap(), out);
     assert!(std::fs::metadata(&out).unwrap().len() > 100);
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing else is left");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn sound_and_picture_stay_together_in_ramps() {
             }
         }
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// What is seen while editing has to be what comes out: transitions on every side of a cut, some that need random numbers or a
@@ -618,5 +618,5 @@ fn an_export_right_after_a_change_inside_of_a_compound_clip() {
     let loud = |from: f32| pcm[(from * 48000.0) as usize..][..2400].iter().map(|v| v.unsigned_abs()).max().unwrap() as f32 / 32768.0;
     // the beeps of the full seconds come half a second earlier now, at half their level
     assert!((loud(0.52) - 0.25).abs() < 0.03 && loud(0.1) < 0.01 && loud(1.1) < 0.01, "{} {} {}", loud(0.52), loud(0.1), loud(1.1));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
