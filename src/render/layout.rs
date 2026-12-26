@@ -342,6 +342,7 @@ impl Uniform {
 
 /// A clip with effects is drawn flat into a texture of its own first, this is where in there.
 /// It lies upright, cropped, and at the size it has on the canvas. Everything else happens to the finished texture.
+#[derive(Clone)]
 pub struct Sheet {
     pub size: (u32, u32),
     /// the picture, or its letters

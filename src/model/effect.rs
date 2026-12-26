@@ -202,6 +202,10 @@ impl std::fmt::Debug for Value {
 }
 
 impl EffectKind {
+    /// It draws light or shadow around the picture and leaves the shape of it alone.
+    pub fn goes_around(&self) -> bool {
+        ["glow", "bloom", "shadow", "long_shadow", "rays", "blur", "reflection"].contains(&self.key)
+    }
     pub fn find(key: &str) -> Option<&'static EffectKind> {
         EffectKind::all().chain(&MATERIALS).chain(&SHAPES).chain(&STAGES).chain([&SOLID]).find(|k| k.key == key)
     }

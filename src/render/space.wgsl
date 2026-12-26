@@ -124,11 +124,12 @@ fn cut(c: vec4f, p: vec2f) -> vec4f {
     if r < 16.0 {
         let mid = vec2i(at / 16.0);
         let last = vec2i(textureDimensions(t2)) - 1;
-        var any = 0.0;
+        // light that a thick layer gives has a colour and no density
+        var any = vec4f(0.0);
         for (var i = 0; i < 9; i++) {
-            any += textureLoad(t2, clamp(mid + vec2i(i % 3 - 1, i / 3 - 1), vec2i(0), last), 0).a;
+            any += textureLoad(t2, clamp(mid + vec2i(i % 3 - 1, i / 3 - 1), vec2i(0), last), 0);
         }
-        if any == 0.0 {
+        if dot(any, vec4f(1.0)) == 0.0 {
             return vec4f(0.0);
         }
     }

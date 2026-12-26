@@ -13,6 +13,8 @@ pub(super) struct Solid {
     /// whose
     pub key: u64,
     stack: usize,
+    /// The one its shape is taken from. It has no effects that only draw something around it: light is no thing
+    shape: usize,
     /// how the picture of the stack is drawn upright, with what animations hide of it
     skin: Uniform,
     size: (u32, u32),
@@ -108,7 +110,7 @@ impl Solid {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         key: u64,
-        (stack, sheet): (usize, &Sheet),
+        ([stack, shape], sheet): ([usize; 2], &Sheet),
         u: &Uniform,
         ways: Vec<(Eye, Aff)>,
         full: [f32; 4],
@@ -142,7 +144,7 @@ impl Solid {
         let bytes = |b: Vec<u8>| [b, bytemuck::bytes_of(&skin).to_vec()].concat();
         let print = print.map(|(pic, b)| Print(pic, bytes(b), sheet.size));
         let half = now.get("thick") as f64 * sheet.unit as f64 / 2.0;
-        Solid { key, stack, skin, size: sheet.size, unit: sheet.unit, moments, full, half, now, shine: space.shine, print }
+        Solid { key, stack, shape, skin, size: sheet.size, unit: sheet.unit, moments, full, half, now, shine: space.shine, print }
     }
     fn mid(&self) -> &(Eye, Aff) {
         &self.moments[self.moments.len() / 2]
@@ -312,12 +314,19 @@ impl Renderer {
             }],
         });
         let view = pic.create_view(&Default::default());
-        let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
-        pass.set_pipeline(&deep);
-        pass.set_bind_group(0, &place, &[0]);
-        pass.set_bind_group(1, &r.stacks[s.stack].1, &[]);
-        pass.draw(0..4, 0..1);
-        drop(pass);
+        let mut upright = |to: &wgpu::TextureView, stack: usize| {
+            let mut pass = begin(enc, to, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+            pass.set_pipeline(&deep);
+            pass.set_bind_group(0, &place, &[0]);
+            pass.set_bind_group(1, &r.stacks[stack].1, &[]);
+            pass.draw(0..4, 0..1);
+        };
+        upright(&view, s.stack);
+        let shape = (s.shape != s.stack).then(|| self.chain.shelf.take(d, s.size.0, s.size.1, DEEP));
+        let shaped = shape.as_ref().map_or(view.clone(), |t| t.create_view(&Default::default()));
+        if shape.is_some() {
+            upright(&shaped, s.shape);
+        }
 
         let (w, h) = (s.size.0.div_ceil(want), s.size.1.div_ceil(want));
         let white = self.chain.white.clone();
@@ -328,7 +337,8 @@ impl Renderer {
             out
         };
         let mut t = self.chain.shelf.take(d, w, h, DEEP);
-        t = run(self, &lathe.seed, &view, 0, t);
+        t = run(self, &lathe.seed, &shaped, 0, t);
+        shape.into_iter().for_each(|t| self.chain.shelf.give(t));
         // a first look at the neighbours makes the few mistakes of this way of doing it fewer
         let mut step = w.max(h).next_power_of_two() / 2;
         let mut steps = vec![1];

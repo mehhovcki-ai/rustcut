@@ -119,6 +119,7 @@ type Made = (wgpu::Texture, wgpu::BindGroup);
 type Pair = (Spec, i64, [(i64, Arc<Frame>); 2]);
 
 /// a clip on its way through its effects
+#[derive(Clone)]
 struct Stack {
     clip: Id,
     sheet: Sheet,
@@ -951,6 +952,11 @@ impl Renderer {
                 };
                 stack.time = older;
                 if let Some(body) = body {
+                    // Both have the same places. Who has no such effect is his own shape
+                    let mut shape = stack.clone();
+                    shape.effects.retain(|e| !e.kind.goes_around());
+                    let own = shape.effects.len() < stack.effects.len();
+                    let from = [stacks.len(), stacks.len() + own as usize];
                     let ends = |t: f64| vec![stack.sheet.place(&whole(t))];
                     let ways = times(shutter, t, end, &ends).into_iter().filter_map(|t| {
                         let at = c.start as f64 + t;
@@ -974,7 +980,7 @@ impl Renderer {
                             [0.0, 0.0, 1.0, 1.0]
                         };
                         let space = c.space.unwrap_or_default();
-                        let solid = Arc::new(Solid::new(key, (stacks.len(), &stack.sheet), &u, ways, full, body, space, print));
+                        let solid = Arc::new(Solid::new(key, (from, &stack.sheet), &u, ways, full, body, space, print));
                         let deep = Deep::alone(&solid, size, self.quick);
                         let mut on = deep.sheet(canvas_px);
                         on.more[0] = u.more[0];
@@ -985,6 +991,7 @@ impl Renderer {
                     }
                     ready &= leads.heard();
                     stacks.push(stack);
+                    stacks.extend(own.then_some(shape));
                     self.source(key, pic, between);
                     continue;
                 }

@@ -109,9 +109,9 @@ fn dense(at: vec2f) -> f32 {
     let last = vec2i(textureDimensions(skin)) - 1;
     var sum = 0.0;
     var all = 0.0;
-    for (var i = 0; i < 49; i++) {
-        let by = vec2i(i % 7 - 3, i / 7 - 3);
-        let k = exp(-f32(dot(by, by)) / 4.5);
+    for (var i = 0; i < 25; i++) {
+        let by = vec2i(i % 5 - 2, i / 5 - 2);
+        let k = exp(-f32(dot(by, by)) / 2.0);
         sum += textureLoad(skin, clamp(at + by, vec2i(0), last), 0).x * k;
         all += k;
     }
@@ -366,14 +366,14 @@ fn row(i: i32, x: f32) -> vec4f {
                 let view = -normalize(way);
                 c = seen(o + d * t, eye + way * t, view, vec2i(pos.xy), px);
             }
-            // what is thinner than half of a picture is no thing: soft shadows and light around letters stay on the front
-            let z = select(-b.form.x, b.form.x, o.z > 0.0);
-            let front = (z - o.z) / d.z;
-            if abs(d.z) > 1e-6 && front >= ends.x - 1e-4 && front <= ends.y + 1e-4 {
-                let p = (o + d * front).xy;
+            // what is no thing lies around the middle of it: the light and the shadow that effects draw, a box half as dense. On the
+            // front it would lie over what is turned away
+            let flat = -o.z / d.z;
+            if abs(d.z) > 1e-6 && flat >= ends.x && flat <= ends.y && c.a < 1.0 {
+                let p = (o + d * flat).xy;
                 if all(p > vec2f(0.0)) && all(p < b.size.xy) {
                     let thin = textureSampleLevel(skin, smp, p / b.size.xy, 0.0) * smoothstep(1.5, 4.0, outline(p));
-                    c = thin + c * (1.0 - thin.a);
+                    c += thin * (1.0 - c.a);
                 }
             }
         }
