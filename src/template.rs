@@ -3,6 +3,7 @@
 mod music;
 mod ready;
 
+use crate::lock::Mutex;
 use crate::media::{cache_dir, ffmpeg};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};
@@ -15,7 +16,6 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use crate::lock::Mutex;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 

@@ -43,6 +43,7 @@ mod timeline;
 mod tracing;
 mod transport;
 mod trouble;
+mod tutorial;
 mod updating;
 mod widgets;
 pub(crate) use widgets::clock;

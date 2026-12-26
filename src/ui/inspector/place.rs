@@ -188,7 +188,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::X, Param::Y]);
     let all = line(ui, theme::ROW);
     let mut rest = all;
-    cell(ed, ui, take(&mut rest, if wide { 84.0 } else { 100.0 }), sel, t!("Size "), Param::Scale);
+    let longer = 60.0 * (crate::lang::now().room - 1.0);
+    cell(ed, ui, take(&mut rest, longer + if wide { 84.0 } else { 100.0 }), sel, t!("Size "), Param::Scale);
     let open = apart(ui, &first);
     let sign = if open { icons::LOCK_SIMPLE_OPEN } else { icons::LOCK_SIMPLE };
     let hint = if open { t!("Width and height change together again") } else { t!("Stretch it in width or height alone") };

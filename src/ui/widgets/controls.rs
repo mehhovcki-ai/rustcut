@@ -312,11 +312,37 @@ pub fn export(text: &str) -> Button<'_> {
     wide(text).fill(theme::accent())
 }
 
+/// Gives Escape to the window on top, which closes when it is drawn next, or to the text field in use. True when one took it.
+pub fn escape(ctx: &Context) -> bool {
+    let pressed = ctx.input(|i| i.key_pressed(egui::Key::Escape) && !i.modifiers.any() && !i.pointer.any_down());
+    let shown = |m: &egui::Memory| m.layer_ids().filter(|l| l.order == egui::Order::Middle && m.areas().visible_last_frame(l)).last();
+    let Some(top) = ctx.memory(shown).filter(|_| pressed) else { return false };
+    if egui::Popup::is_any_open(ctx) {
+        return false;
+    }
+    if !ctx.data(|d| d.get_temp(typing())).unwrap_or(false) {
+        let now = (top.id, ctx.cumulative_pass_nr());
+        ctx.data_mut(|d| d.insert_temp(leaving(), now));
+    }
+    true
+}
+
+/// whether somebody was typing in the last picture: egui takes Escape away from a field before we are asked
+fn typing() -> Id {
+    Id::unique("typing beside a window")
+}
+/// the window that Escape closes, and in which picture
+fn leaving() -> Id {
+    Id::unique("window that closes")
+}
+
 pub fn window(ctx: &Context, title: &str, id: &str, open: &mut bool, width: f32, at: Option<Pos2>, add: impl FnOnce(&mut Ui)) {
+    let me = (Id::unique(id), ctx.cumulative_pass_nr());
+    *open &= ctx.data(|d| d.get_temp(leaving())) != Some(me);
     if !*open {
         return;
     }
-    let w = egui::Window::new(title).id(Id::unique(id)).title_bar(false).collapsible(false).resizable(false);
+    let w = egui::Window::new(title).id(me.0).title_bar(false).collapsible(false).resizable(false);
     let w = match at {
         Some(at) => w.default_pos(at),
         None => w.pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()),
@@ -333,6 +359,8 @@ pub fn window(ctx: &Context, title: &str, id: &str, open: &mut bool, width: f32,
         ui.add_space(4.0);
         scrolls(ui, id, room(ctx), add);
     });
+    let field = ctx.text_edit_focused();
+    ctx.data_mut(|d| d.insert_temp(typing(), field));
 }
 
 pub fn room(ctx: &Context) -> f32 {

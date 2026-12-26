@@ -1,6 +1,7 @@
 mod animation;
 mod arrange;
 mod automation;
+pub mod away;
 mod beat;
 mod blend;
 mod captions;

@@ -271,7 +271,9 @@ impl Project {
         let luts: Vec<&Lut> = effects.filter_map(|e| e.lut.as_ref()).collect();
         let tables: BTreeMap<u64, Arc<Cube>> = luts.iter().filter_map(|l| Some((l.id, l.table.clone()?))).collect();
         let version = if luts.is_empty() { self.version } else { TABLES };
-        Project { version, luts: tables.into_values().collect(), ..self.clone() }
+        let mut p = Project { version, luts: tables.into_values().collect(), ..self.clone() };
+        p.media.iter_mut().for_each(|m| m.path = away::shown(&m.path));
+        p
     }
     pub(super) fn unpack(&mut self) {
         let all: BTreeMap<u64, Arc<Cube>> = std::mem::take(&mut self.luts).into_iter().map(|c| (c.id, c)).collect();

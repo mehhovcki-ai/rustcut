@@ -350,7 +350,9 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let b = widgets::export("Export").min_size(vec2(160.0, 38.0));
-            if ui.add_enabled(trouble.is_none(), b).clicked() {
+            let r = ui.add_enabled(trouble.is_none(), b);
+            crate::ui::tutorial::spot(ui, "export_now", r.rect);
+            if r.clicked() {
                 // look again, the file may be there since a moment ago
                 if st.waits_for(&set.path) || set.folder() && set.path.exists() {
                     set.path = st.free(&set).unwrap_or(set.path);

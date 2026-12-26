@@ -8,7 +8,7 @@ use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
 use crate::ui::{
     Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, search, settings, speech, theme, trouble,
-    updating,
+    tutorial, updating,
 };
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
@@ -34,6 +34,7 @@ struct App {
 pub fn start(open: Option<PathBuf>) -> Result<(), String> {
     // before anything can go wrong and has to be told
     crate::lang::speak(&settings::Settings::load().language);
+    let first = !settings::Settings::there();
     // find out which driver works before the window depends on it
     let found = Gpu::headless()?;
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
@@ -79,6 +80,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         } else if ed.settings.start_page {
             ed.start_page();
         }
+        ed.tutorial.welcome = first;
         Ok(Box::new(App {
             ed,
             screen: Screen::new(state),
@@ -190,6 +192,7 @@ impl App {
             let part = ed.export.progress().map(|p| Doing::Exporting((p * 100.0) as u8));
             Now { doing: part.unwrap_or(self.space.doing()), video: ed.p.fps.secs(ed.p.duration()) }
         }));
+        ed.tutorial_keys();
         for a in keys::pressed(&ctx, &ed.settings.keys) {
             ed.act(a);
         }
@@ -205,7 +208,12 @@ impl App {
             if let Some(p) = ed.show_panel.take() {
                 self.space.open(p);
             }
-            if starting { files::start_page(ed, ui) } else { self.space.show(ed, &mut self.screen, ui) }
+            if starting {
+                files::start_page(ed, ui)
+            } else {
+                self.space.show(ed, &mut self.screen, ui)
+            }
+            tutorial::dim(ed, ui);
         }
         // the timeline took those that were let go over it
         #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
@@ -225,12 +233,15 @@ impl App {
         settings::show(ed, &ctx);
         search::show(ed, &ctx);
         music::show(ed, &ctx);
-        updating::ask(ed, &ctx);
+        if ed.tutorial.tour.is_none() && !ed.tutorial.welcome {
+            updating::ask(ed, &ctx);
+        }
         prompter::window(ed, &ctx);
         super::record::screen::badge(ed, &ctx);
         speech::show(ed, &ctx);
         super::templates::show(ed, &ctx);
         trouble::no_ffmpeg(ed, &ctx);
+        tutorial::show(ed, &ctx);
 
         let mut up = 14.0;
         for (text, bad, at) in &ed.toasts {
@@ -270,6 +281,18 @@ fn pace(begin: std::time::Instant, pictures: u64, ctx: &egui::Context) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
         let _ = writeln!(f, "{now:.4} {:.2} {pictures} {:?}", begin.elapsed().as_secs_f64() * 1e3, ctx.repaint_causes());
     }
+}
+
+fn help(ed: &mut Editor, ui: &mut egui::Ui) {
+    ui.menu_button(t!("Help"), |ui| {
+        ui.set_min_width(220.0);
+        item(ed, ui, Action::Tutorial, true);
+        item(ed, ui, Action::Search, true);
+        ui.separator();
+        if ui.button(t!("Ask on Discord")).clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(tutorial::DISCORD));
+        }
+    });
 }
 
 fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
@@ -320,7 +343,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 }
             });
             if ed.files.start.open {
-                return; // nothing to edit yet, and no panels
+                return help(ed, ui);
             }
             ui.menu_button(t!("Edit"), |ui| {
                 widgets::long_menu(ui, |ui| {
@@ -386,13 +409,18 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 }
             });
             ui.menu_button(t!("View"), |ui| space.menu(ui));
+            help(ed, ui);
             ui.add_space(20.0);
             space.pages(ui);
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let page = ed.files.start.open;
-            if !page && ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), widgets::export(&ed.export.title())).clicked() {
-                ed.act(Action::Export);
+            if !page {
+                let r = ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), widgets::export(&ed.export.title()));
+                tutorial::spot(ui, "export", r.rect);
+                if r.clicked() {
+                    ed.act(Action::Export);
+                }
             }
             if ed.importing > 0 {
                 ui.spinner();
