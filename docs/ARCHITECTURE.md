@@ -97,7 +97,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 
 ## Rules that keep it working
 
-- **One renderer.** `Renderer::draw` makes both the preview and the export. A look that exists only in the preview is a bug. `src/ui/agree.rs` asks every place that shows or plays a film which moment that is, and compares.
+- **One renderer.** `Renderer::draw` makes both the preview and the export. A look that exists only in the preview is a bug. `src/ui/agree_tests.rs` asks every place that shows or plays a film which moment that is, and compares.
 - **Time is in project frames** (`i64`) on the timeline and in seconds only inside a source file. Keyframes count from the start of their clip.
 - **Frame `k` of a clip** shows the source at `clip.source_at(k, fps)`, sound and drawings ask `clip.moment(t, fps)` for places between frames, `frame_at` is the way back. Nobody else computes `src_in + k * speed`: a clip can have a speed curve (`Ramp`, it sits on the source, so cuts do not change it) or be played by keyframes (`Param::Time`, seconds from `src_in`).
 - **`layout::pick` says which decoder and which of its pictures** that is. At a steady speed `Spec` makes ffmpeg put out exactly the frames of the clip. With a curve, or when pictures between the frames are wanted, the decoder puts out every frame of the source and the right one is picked.
