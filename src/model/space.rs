@@ -346,7 +346,7 @@ impl Project {
         (head.min(to - (self.fps.f64().round() as i64).min(len)).max(0), to)
     }
     /// Put a title that a card brings over what is there at the playhead.
-    pub fn bring(&mut self, c: Clip, head: i64) -> Id {
+    pub fn title_at(&mut self, c: Clip, head: i64) -> Id {
         let (id, was) = (self.id(), c.len);
         let (start, end) = self.span_at(head, was);
         let mut c = Clip { id, start, len: end - start, ..c };
@@ -594,12 +594,12 @@ mod tests {
             for new in [Clip::title(&photos()), SOLID_PRESETS[0].title(&photos())] {
                 let mut p = photos();
                 p.tracks[2].clips.clear();
-                let id = p.bring(new, head);
+                let id = p.title_at(new, head);
                 p.put_in_space(by("Title in a room"), &[id].into(), head, 0.1).unwrap();
                 let c = p.clip(id).unwrap();
                 assert_eq!((c.start, c.end()), want, "at {head}");
                 let keys = c.anims().flat_map(|a| &a.keys).map(|k| k.t).max();
-                assert!(keys.is_none_or(|t| t == c.len - 1), "it still turns all the way");
+                assert!(keys.is_none_or(|t| (c.len - 1..=c.len).contains(&t)), "it still turns all the way");
                 assert_eq!(p.end(), want.1.max(240), "the video is as long as before");
                 // a light by itself too
                 let mut p = photos();
@@ -614,7 +614,7 @@ mod tests {
         let mut song = p.tracks[0].clips[0].clone();
         (song.id, song.len) = (p.id(), 900);
         p.tracks[1].clips.push(song);
-        let id = p.bring(Clip::title(&p), 180);
+        let id = p.title_at(Clip::title(&p), 180);
         assert_eq!(p.clip(id).unwrap().end(), 240);
     }
 

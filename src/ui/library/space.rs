@@ -117,7 +117,7 @@ fn thicken(ed: &mut Editor, what: &'static SolidPreset) {
         return;
     }
     let (head, c) = (ed.head(), what.title(&ed.p));
-    let id = ed.edit().bring(c, head);
+    let id = ed.edit().title_at(c, head);
     (ed.sel, ed.focus_text) = ([id].into(), true);
 }
 
@@ -162,7 +162,7 @@ pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
     let title = ids.is_empty() && what.wants_a_thing();
     if title {
         let c = Clip::title(&ed.p);
-        ids = [ed.edit().bring(c, head)].into();
+        ids = [ed.edit().title_at(c, head)].into();
     }
     // the floor is where the lowest of them ends
     let p = ed.p.clone();
