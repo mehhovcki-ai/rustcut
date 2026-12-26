@@ -392,6 +392,10 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     let head = ed.head();
     let Some(first) = sel.clips().next() else { return };
     let slots: Vec<Slot> = slots.iter().flat_map(|s| (*s).into().parts()).collect();
+    // a transition moves by itself
+    if slots.iter().any(|s| matches!(s, Slot::Effect(TRANS, ..))) {
+        return;
+    }
     drive::show(ed, ui, sel, &slots);
     let mine = |c: &Clip| -> Vec<Slot> { slots.iter().filter_map(|s| c.like(first, *s)).collect() };
     let anims = |c: &Clip| -> Vec<Anim> { mine(c).into_iter().filter_map(|s| c.anim_at(s)).cloned().collect() };

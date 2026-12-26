@@ -56,7 +56,8 @@ impl Slot {
     /// None for what nothing can move: the time of the clip, colours and paths
     pub fn address(self) -> Option<Address> {
         match self {
-            Slot::Clip(Param::Time) => None,
+            // a transition moves by itself
+            Slot::Clip(Param::Time) | Slot::Effect(TRANS, ..) => None,
             s if matches!(s.kind(), ValueKind::Colour | ValueKind::Path) => None,
             Slot::Clip(p) => Some(Address::Clip(p)),
             Slot::Effect(id, v, part) => Some(Address::Effect(id, v.key.into(), part)),

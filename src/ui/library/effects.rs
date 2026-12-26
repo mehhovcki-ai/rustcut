@@ -26,7 +26,7 @@ pub struct Reel {
 }
 
 /// pictures per second in there
-pub const RATE: f64 = 12.0;
+pub const RATE: f64 = crate::render::CARD_RATE.num as f64;
 
 impl Reel {
     pub fn put(&mut self, frames: Vec<Frame>) {
@@ -117,14 +117,11 @@ fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
 }
 
-/// every word has to be somewhere in the name, the group or what else people call it
 fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
-    let words = words.to_lowercase();
-    let fits = |k: &&EffectKind| {
-        let all = format!("{} {} {}", k.name, k.group, k.search).to_lowercase();
-        (group.is_empty() || k.group == group) && words.split_whitespace().all(|w| all.contains(w))
-    };
-    EffectKind::all().filter(fits).collect()
+    let mut all: Vec<_> = EffectKind::all().filter(|k| (group.is_empty() || k.group == group) && k.found(words)).collect();
+    // "pin" is also in "spin" and "pincushion", but who types it wants the corner pin
+    all.sort_by_key(|k| !k.name.to_lowercase().contains(&words.trim().to_lowercase()));
+    all
 }
 
 /// Get a piece of the selected clip. Without one the last piece stays, or it is of the first clip there is.
@@ -153,7 +150,7 @@ pub fn film(ed: &mut Editor) {
         }
         None if !have && (ed.reel.from.is_some() || ed.reel.frames.is_empty()) => {
             ed.reel.from = None;
-            ed.reel.put(vec![landscape()]);
+            ed.reel.put(vec![landscape(false)]);
         }
         None => {}
     }
@@ -161,12 +158,12 @@ pub fn film(ed: &mut Editor) {
 
 /// how it looks when these are added, with `mix` of them
 fn picture(ed: &mut Editor, what: &[VisualEffect], frame: usize, time: f64, mix: f32) -> Option<ColorImage> {
-    let pic = ed.reel.frames.get(frame % ed.reel.frames.len().max(1))?.clone();
+    let at = frame.checked_rem(ed.reel.frames.len())?;
     let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 1);
     c.effects = what.to_vec();
     let mut now = c.effects_at(0.0);
     now.iter_mut().for_each(|e| e.mix *= mix);
-    let f = ed.renderer.effect_picture(&pic, &now, time as f32);
+    let f = ed.renderer.effect_picture(&ed.reel.frames, at, &now, time as f32);
     Some(ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data))
 }
 
@@ -178,7 +175,9 @@ pub fn still(ed: &mut Editor, ui: &Ui, name: &str, what: &[VisualEffect], left: 
             return None;
         }
         *left -= 1;
-        let image = picture(ed, what, 0, 0.0, 1.0)?;
+        // the first picture has nothing before it that could echo
+        let looks_back = what.iter().filter_map(|e| e.kind()).any(|k| k.looks_back());
+        let image = picture(ed, what, if looks_back { 20 } else { 0 }, 0.0, 1.0)?;
         ed.reel.cards.insert(name.into(), (what.to_vec(), ui.ctx().load_texture("effect", image, Default::default())));
     }
     ed.reel.cards.get(name).map(|c| c.1.clone())
@@ -200,21 +199,24 @@ pub fn moving(ed: &mut Editor, ui: &Ui, name: &str, what: &[VisualEffect]) -> Op
     ed.reel.moving.as_ref().map(|m| m.1.clone())
 }
 
-/// something to look at while there is no footage: a sun over hills
-fn landscape() -> Frame {
+/// something to look at while there is no footage: a sun over hills, or the moon
+pub fn landscape(night: bool) -> Frame {
     let (w, h) = (320u32, 180u32);
     let mut data = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
+            let x = if night { w - 1 - x } else { x };
             let p = vec2(x as f32 / h as f32, y as f32 / h as f32);
             let hill = |far: f32, high: f32| p.y > high + 0.07 * (p.x * far).sin() + 0.03 * (p.x * far * 2.7).cos();
             let sun = (p - vec2(1.15, 0.4)).length();
-            let c = match () {
+            let c: [u8; 3] = match () {
                 _ if hill(5.0, 0.8) => [24, 44, 52],
                 _ if hill(3.0, 0.62) => [52, 88, 96],
                 _ if sun < 0.13 => [255, 244, 214],
                 _ => [0, 1, 2].map(|i| (([62.0, 116.0, 168.0][i] * (1.0 - p.y)) + [250.0, 172.0, 120.0][i] * p.y) as u8),
             };
+            // the same place later: darker, bluer, and turned around so the hills do not line up
+            let c = if night { [c[0] / 3, c[1] / 2, (c[2] as f32 * 0.7) as u8] } else { c };
             data.extend([c[0], c[1], c[2], 255]);
         }
     }
@@ -232,5 +234,7 @@ mod tests {
         assert_eq!(names("blur dir", ""), ["motion_blur"]);
         assert!(names("", "Blur").contains(&"blur") && !names("", "Blur").contains(&"glow"));
         assert!(names("blur", "Distort").is_empty());
+        assert_eq!(names("pin", "")[0], "corner_pin");
+        assert!(names("", "").into_iter().eq(EffectKind::all().map(|k| k.key)));
     }
 }

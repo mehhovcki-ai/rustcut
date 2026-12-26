@@ -180,12 +180,15 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     }
     let say = |words: &str| vec![Did::Said(words.into())];
     let time = |c: &Clip| c.params.get(&Param::Time).cloned();
-    if a.kind != b.kind {
+    // the keys of a progress bar stretch with it, that is no other look
+    let trimmed = a.len != b.len && a.material().zip(b.material()).is_some_and(|(x, y)| x.kind == y.kind);
+    if a.kind != b.kind && !trimmed {
         return match (&a.kind, &b.kind) {
             (Kind::Text(x), Kind::Text(y)) if x.text != y.text => say("Wrote {}"),
             (Kind::Text(_), Kind::Text(_)) => vec![Did::Set("text style")],
             (Kind::Media(_), Kind::Media(_)) if !b.takes.is_empty() => say("Chose another take for {}"),
             (Kind::Media(_), Kind::Media(_)) => vec![Did::Replaced],
+            (Kind::Material(x), Kind::Material(y)) if x.kind != y.kind => say("Changed the material to {}"),
             _ => vec![Did::Set("look")],
         };
     }
@@ -225,10 +228,10 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     );
     tell(
         a.trans != b.trans,
-        match (a.trans, b.trans) {
+        match (&a.trans, &b.trans) {
             (Some(_), None) => "Removed the transition of {}".into(),
-            (x, Some(y)) if x.is_none_or(|x| x.kind != y.kind) => {
-                format!("Added {} to {{}}", TransKind::ALL.iter().find(|k| k.0 == y.kind).map_or("a transition", |k| k.1))
+            (x, Some(y)) if x.as_ref().is_none_or(|x| x.look.kind != y.look.kind) => {
+                format!("Added {} to {{}}", y.look.kind().map_or("a transition", |k| k.name))
             }
             _ => "Changed the transition of {}".into(),
         },

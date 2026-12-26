@@ -364,9 +364,11 @@ pub fn sheet(
 }
 
 /// Scale to draw a clip with effects at. A growing one takes few steps, each size needs textures of its own.
-pub(super) fn sharpness(c: &Clip, t: f64) -> f32 {
-    let now = c.get(Param::Scale, t).max(0.0001);
-    if c.anim_at(Param::Scale).is_none_or(|a| a.keys.is_empty()) { now } else { 2f32.powf((now.log2() * 4.0).ceil() / 4.0) }
+/// `now` is the clip as it is at that moment.
+pub(super) fn sharpness(c: &Clip, now: &Clip, t: f64) -> f32 {
+    let now = now.get(Param::Scale, t).max(0.0001);
+    let driven = c.drive(Param::Scale.into()).is_some();
+    if !driven && c.anim_at(Param::Scale).is_none_or(|a| a.keys.is_empty()) { now } else { 2f32.powf((now.log2() * 4.0).ceil() / 4.0) }
 }
 
 /// biggest scale the clip reaches, rounded up to a power of two so dragging does not restart decoders
@@ -374,7 +376,9 @@ pub(super) fn detail(p: &Project, c: &Clip) -> f32 {
     let most = |c: &Clip| {
         c.anim_at(Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max))
     };
-    let (mut top, mut follow) = (most(c), c.follow);
+    // nobody knows how far something else moves it, twice as large is still sharp
+    let more = if c.drive(Param::Scale.into()).is_some() { 2.0 } else { 1.0 };
+    let (mut top, mut follow) = (most(c) * more, c.follow);
     // the ones in front may grow too
     for _ in 0..DEEPEST {
         let Some(f) = follow.filter(|f| f.size) else { break };

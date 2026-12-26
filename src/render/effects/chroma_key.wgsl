@@ -18,10 +18,10 @@ fn screen_in(p: vec2f, start: vec2f, narrow: f32) -> f32 {
     let q = p - start;
     return (dot(q, way) - abs(q.x * way.y - q.y * way.x) * narrow) / far;
 }
-fn gone(p: vec2f, start: vec2f, sure: f32) -> f32 {
+fn gone(p: vec2f, start: vec2f, narrow: f32, sure: f32) -> f32 {
     let all = mix(1.0, 0.24, v.strength);
     let least = v.edge * 0.5 * all + sure;
-    return clamp((screen_in(p, start, 1.8 * pow(0.1, v.tolerance)) - least) / (all - least), 0.0, 1.0);
+    return clamp((screen_in(p, start, narrow) - least) / (all - least), 0.0, 1.0);
 }
 // colour is stored coarser than brightness and full of small errors
 fn calm(uv: vec2f) -> vec2f {
@@ -29,12 +29,12 @@ fn calm(uv: vec2f) -> vec2f {
     return plane(pure(orig_at(uv + d) + orig_at(uv - d) + orig_at(uv + vec2f(d.x, -d.y)) + orig_at(uv + vec2f(-d.x, d.y))));
 }
 
-// how much stays, whether it does for sure, and its colour
+// the colours that surely stay, and how much of them there is
 fn first(uv: vec2f) -> vec4f {
     let p = calm(uv);
-    let m = 1.0 - gone(p, vec2f(0.0), 0.0);
+    let m = 1.0 - gone(p, vec2f(0.0), 1.8 * pow(0.1, v.tolerance), 0.0);
     let sure = smoothstep(0.9, 1.0, m) * (1.0 - clamp(screen_in(p, vec2f(0.0), 0.0) * 6.0, 0.0, 1.0));
-    return vec4f(m, sure, p * sure);
+    return vec4f(pure(src_at(uv)), 1.0) * sure;
 }
 fn spread(uv: vec2f, way: vec2f) -> vec4f {
     var sum = vec4f(0.0);
@@ -53,14 +53,28 @@ fn down(uv: vec2f) -> vec4f {
     return spread(uv, vec2f(0.0, 1.0));
 }
 
-// what stays, and how close the edge is
+// What stays, how freely the light of the screen may be taken out here, and the colour that is inside close by.
 fn again(uv: vec2f) -> vec4f {
-    let near = src_at(uv);
+    let narrow = 1.8 * pow(0.1, v.tolerance);
     let p = calm(uv);
-    let close = smoothstep(0.02, 0.1, near.g) * (1.0 - smoothstep(0.75, 0.95, near.r));
-    let inside = near.ba / max(near.g, 1e-4) * close;
-    // white next to something red is greener than red and stays all the same, so the second look has to be surer
-    return vec4f(1.0 - gone(p, inside, 0.12 * close), close, 0.0, 1.0);
+    var screen = 0.0;
+    var all = 0.0;
+    for (var i = 0; i < 32; i++) {
+        let at = flower(i, 32.0);
+        let k = bell(length(at));
+        screen += k * gone(plane(pure(orig_at(uv + to_uv(at * px(0.06))))), vec2f(0.0), narrow, 0.0);
+        all += k;
+    }
+    let close = smoothstep(0.0, 0.12, screen / all);
+    let near = src_at(uv);
+    let inside = near.rgb / max(near.a, 1e-4);
+    // Is it a mixture of what is inside and the screen? White beside yellow is none, though its colour lies between yellow
+    // and blue. A screen with less light on it may be a little off.
+    let part = clamp(screen_in(p, plane(inside), 0.0), 0.0, 1.0);
+    let off = distance(mix(inside, v.colour.rgb, part), pure(orig_at(uv))) / sqrt(3.0) - 0.12 * part;
+    let mixed = close * smoothstep(0.02, 0.1, near.a) * (1.0 - smoothstep(0.06, 0.16, off));
+    let start = plane(inside) * mixed;
+    return vec4f(1.0 - gone(p, start, mix(narrow, 0.2, mixed), 0.03 * mixed), close * mix(0.5, 1.0, mixed), start);
 }
 
 // the edge moves by taking the least or the most around
@@ -101,7 +115,8 @@ fn cut_out(uv: vec2f) -> vec4f {
     // And the light of the screen that fell on what stays. Further inside only what has the very colour of the screen counts,
     // there is green in yellow too.
     let p = plane(left);
-    let more = max(screen_in(p, vec2f(0.0), mix(0.6, 0.0, m.g)), 0.0);
-    left = clamp(colour(luma(left), p - plane(v.colour.rgb) * more), vec3f(0.0), vec3f(a));
+    let start = m.ba * a;
+    let more = max(screen_in(p, start, mix(0.6, 0.0, m.g)), 0.0);
+    left = clamp(colour(luma(left), p - (plane(v.colour.rgb) - start) * more), vec3f(0.0), vec3f(a));
     return vec4f(mix(c.rgb * m.r, left, v.spill), a);
 }

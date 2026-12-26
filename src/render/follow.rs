@@ -130,14 +130,17 @@ fn anchor(p: &Project, c: &Clip, natural: (f32, f32), frame: f64) -> [f32; 2] {
     [x, p.h as f32 * (0.5 + g(Param::Y)) + natural.1 * g(Param::AnchorY) / 2.0]
 }
 
-/// From pixels around the anchor of `l`, at 100 %, to the canvas. Before and after its time it stands still.
+/// From pixels around the anchor of `l`, at 100 %, to the canvas. It is where the clip itself is, whatever a transition
+/// does to the picture. While nobody sees it, before and after its time, it stands still.
 fn stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) -> Option<Mat> {
     let natural = leads.sizes.iter().find(|x| x.0 == l.id)?.1;
     let t = frame - l.start as f64;
-    let there = (0.0..l.len as f64).contains(&t);
-    let t = t.clamp(0.0, l.len as f64);
+    // under a transition it is seen before its start and after its end
+    let (from, to, tail) =
+        p.find(l.id).map_or((l.start, l.end(), 0), |(t, i)| (p.tracks[t].seen(i).0, p.tracks[t].seen(i).1, p.tracks[t].tail(i)));
+    let there = (from as f64..to as f64).contains(&frame);
+    let t = t.clamp((from - l.start) as f64, (to - l.start) as f64);
     let now = leads.live(p, l, t);
-    let tail = p.find(l.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let poses = if there { now.poses(t, tail, p.fps) } else { vec![] };
     let u = place(&now, t, &poses, natural, (p.w as f32, p.h as f32));
     let [ax, ay] = [Param::AnchorX, Param::AnchorY].map(|v| 0.5 + now.get(v, t) / 2.0);

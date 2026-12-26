@@ -42,6 +42,9 @@ pub struct Track {
     /// volume, pan and place over time, in frames of the project
     #[serde(default)]
     pub auto: Auto,
+    /// a video track below the main one, for backgrounds
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub under: bool,
     /// the line drawn under the track
     #[serde(default)]
     pub shown: Option<Lane>,
@@ -71,6 +74,7 @@ impl Track {
             sends: vec![],
             place: Place::default(),
             auto: Auto::default(),
+            under: false,
             shown: None,
         }
     }

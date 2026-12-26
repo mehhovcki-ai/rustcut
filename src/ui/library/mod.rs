@@ -3,9 +3,11 @@ use crate::ui::widgets::{self, icons, ring};
 use eframe::egui::{self, Ui};
 
 pub mod effects;
+mod looks;
+pub mod materials;
 pub mod media;
 mod text;
-mod transitions;
+pub mod transitions;
 mod visuals;
 
 pub use text::{pictures, styles, text_texture};
@@ -13,10 +15,12 @@ pub use text::{pictures, styles, text_texture};
 type Show = fn(&mut Editor, &mut Ui);
 
 /// everything that can be added to the timeline, one line per tab
-const TABS: [(&str, &str, Show); 4] = [
+const TABS: [(&str, &str, Show); 6] = [
     ("Media", icons::FILM_STRIP, media::show),
     ("Text", icons::TEXT_T, text::show),
+    ("Materials", icons::SWATCHES, materials::show),
     ("Effects", icons::SPARKLE, effects::show),
+    ("Looks", icons::PALETTE, looks::show),
     ("Transitions", icons::FLIP_HORIZONTAL, transitions::show),
 ];
 

@@ -81,7 +81,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 paint.set_opacity(0.35);
             }
             let r = Rect::from_min_size(pos2(a, y), vec2((b - a - 0.5).max(0.5), (high - 0.5).max(1.0)));
-            let strip = ed.p.media_of(c).filter(|_| track.kind == TrackKind::Video).and_then(|m| ed.strips.get(&m.path)?.as_ref());
+            let strip = ed.strip(c).filter(|_| track.kind == TrackKind::Video);
             match (&c.kind, strip) {
                 _ if ed.sel.contains(&c.id) && high < 6.0 => paint.rect_filled(r, 0.0, theme::accent()),
                 (_, None) if c.color.is_some() => paint.rect_filled(r, 0.0, theme::clip(c.color.unwrap())),
@@ -89,6 +89,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 (Kind::Adjust, _) => paint.rect_filled(r, 0.0, theme::ADJUST_CLIP),
                 (Kind::Visual(_), _) => paint.rect_filled(r, 0.0, theme::AUDIO_CLIP),
                 (Kind::Controller, _) => paint.rect_filled(r, 0.0, theme::CONTROLLER),
+                (Kind::Material(_), None) => paint.rect_filled(r, 0.0, theme::MATERIAL_CLIP),
                 // the film in its own colours, so a scene is found by how it looks
                 (_, Some(s)) => {
                     let mut mesh = Mesh::default();

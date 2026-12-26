@@ -14,11 +14,12 @@ struct Piece<'a> {
     c: &'a Clip,
     from: i64,
     end: i64,
-    /// a transition keeps it playing under the next one until here
+    /// transitions let it begin before its start, and play on after its end
+    early: i64,
     last: i64,
-    /// frames of the transition at the start, and of the one after it
-    lead: i64,
-    next: Option<i64>,
+    /// Frames of the transition at the start and of the one after it, each before and after the cut.
+    lead: Option<(i64, i64)>,
+    next: Option<(i64, i64)>,
     open: bool,
     shut: bool,
     fps: Fps,
@@ -30,19 +31,24 @@ impl<'a> Piece<'a> {
     fn new(p: &'a Project, track: &'a Track, i: usize) -> Piece<'a> {
         let c = &track.clips[i];
         let after = track.clips.get(i + 1).filter(|n| n.start == c.end() && !n.off);
-        let next = after.and_then(|n| n.trans.map(|t| t.len.min(n.len)));
-        let before = track.before(i).filter(|b| !b.off);
-        let lead = if before.is_some() { c.trans.map_or(0, |t| t.len) } else { 0 };
+        let some = |t: (i64, i64)| Some(t).filter(|t| t.0 + t.1 > 0);
+        let next = after.and_then(|_| some(track.around(i + 1)));
+        let before = track.touching(i);
+        let lead = before.and_then(|_| some(track.around(i)));
+        // without footage there is no sound either, it begins and ends where the file does
+        let missing = p.missing(track, i);
+        let (early, late) = (lead.map_or(0, |t| t.0 - missing.0), next.map_or(0, |t| t.1 - p.missing(track, i + 1).1));
         Piece {
             p,
             c,
             from: p.fps.sample(c.start),
             end: p.fps.sample(c.end()),
-            last: p.fps.sample(c.end() + next.unwrap_or(0)),
+            early: p.fps.sample(c.start - early),
+            last: p.fps.sample(c.end() + late),
             lead,
             next,
-            open: lead == 0 && !before.is_some_and(|b| p.sounds(b)),
-            shut: next.is_none() && !after.is_some_and(|n| p.sounds(n)),
+            open: missing.0 > 0 || lead.is_none() && !before.is_some_and(|b| p.sounds(b)),
+            shut: next.is_some_and(|t| late < t.1) || next.is_none() && !after.is_some_and(|n| p.sounds(n)),
             fps: p.fps,
             first: (c.src_in * SR as f64).round() as i64,
         }
@@ -53,18 +59,18 @@ impl<'a> Piece<'a> {
         let t = (s - self.from) as f64 / SR as f64 * self.fps.f64();
         // no ears here: a sound that is not decoded yet would change the result, see `Slot::heard`
         let value = |v| self.p.value(c, v, t, &|_, _, _, _| None);
-        let mut g = value(Param::Volume) * c.fade(t.min(c.len as f64));
-        if t < self.lead as f64 {
-            g *= (t as f32 / self.lead as f32 * std::f32::consts::FRAC_PI_2).sin();
+        let mut g = value(Param::Volume) * c.fade(t.clamp(0.0, c.len as f64));
+        if let Some((a, b)) = self.lead.filter(|l| t < l.1 as f64) {
+            g *= ((t + a as f64) as f32 / (a + b) as f32 * std::f32::consts::FRAC_PI_2).sin().max(0.0);
         }
-        if let Some(n) = self.next.filter(|_| s >= self.end) {
-            g *= ((t - c.len as f64) as f32 / n as f32 * std::f32::consts::FRAC_PI_2).cos().max(0.0);
+        if let Some((a, b)) = self.next.filter(|n| t >= (c.len - n.0) as f64) {
+            g *= ((t - (c.len - a) as f64) as f32 / (a + b) as f32 * std::f32::consts::FRAC_PI_2).cos().max(0.0);
         }
         if self.open {
-            g *= ((s - self.from) as f32 / EDGE as f32).min(1.0);
+            g *= ((s - self.early) as f32 / EDGE as f32).min(1.0);
         }
         if self.shut {
-            g *= ((self.end - s) as f32 / EDGE as f32).clamp(0.0, 1.0);
+            g *= ((self.last - s) as f32 / EDGE as f32).clamp(0.0, 1.0);
         }
         if c.remapped() {
             // held on one moment there is nothing to hear
@@ -75,9 +81,9 @@ impl<'a> Piece<'a> {
     }
     /// `f` gets every sample of the clip in the chunk at `at`, with its gain
     fn each(&self, at: i64, mut f: impl FnMut(i64, [f32; 3])) {
-        let (a, b) = (self.from.max(at), self.last.min(at + STEP));
+        let (a, b) = (self.early.max(at), self.last.min(at + STEP));
         // gain once per short step counted from the start of the clip, straight lines between
-        let mut s = self.from + (a - self.from) / 64 * 64;
+        let mut s = self.from + (a - self.from).div_euclid(64) * 64;
         if s >= b {
             return;
         }
@@ -250,7 +256,7 @@ impl ClipChains {
         while let Some(c) = track.clips.get(i) {
             let k = i;
             i += 1;
-            if p.fps.sample(c.start) >= to {
+            if p.fps.sample(c.start - track.lead(k)) >= to {
                 break;
             }
             if !p.sounds(c) {
@@ -287,7 +293,7 @@ impl ClipChains {
             let voice = self.voices.entry(pieces[0].c.id).or_default();
             voice.1 = true;
             let n = source.sound.channels;
-            let line = source.line(&mut voice.0, &pieces, at, pieces[0].from, way);
+            let line = source.line(&mut voice.0, &pieces, at, pieces[0].early, way);
             for x in &pieces {
                 let level = if x.c.gain == 0.0 { 1.0 } else { from_db(x.c.gain) } / 32768.0;
                 if source.plain() {
@@ -368,7 +374,7 @@ impl ClipChains {
             let mut b = silence();
             let from = at + (k + late) * STEP * way;
             // before the first one the file goes on, effects that have to swing in hear that
-            let start = if k < 0 { i64::MIN } else { pieces[0].from };
+            let start = if k < 0 { i64::MIN } else { pieces[0].early };
             let n = source.sound.channels;
             let line = source.line(&mut voice.0, &pieces, from, start, way);
             for (x, piece) in pieces.iter().enumerate() {

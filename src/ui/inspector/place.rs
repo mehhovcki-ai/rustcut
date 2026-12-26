@@ -234,6 +234,11 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
         }
         Kind::Media(_) => handles::picture_part(ed, &p, c, t, &u, u.crop, v, paint, tint),
         Kind::Controller => {}
+        Kind::Material(_) => {
+            if let Some(s) = ed.strip(c) {
+                handles::quad(&u, u.crop, s.tex.id(), s.uv(0.0), (c.flip_h, c.flip_v), v, paint, tint);
+            }
+        }
         // the moving picture is in the player, here only its place matters
         Kind::Visual(_) | Kind::Adjust => {
             // one can look through an adjustment layer

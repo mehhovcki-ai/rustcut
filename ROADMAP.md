@@ -31,16 +31,16 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 7 | 4 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 7 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
-| 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
+| 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 91 of 305 done, 49 started.
+**Until production:** 103 of 305 done, 55 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -157,40 +157,40 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] All common blend modes
 - [x] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
-- [ ] Track mattes: use one layer's shape or brightness to cut another
+- [x] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video
-- [ ] Solid colour, gradient, noise and pattern generators
+- [x] Solid colour, gradient, noise and pattern generators. *So far: 38 ready ones under Materials, also paper, film, lights, stars and colour bars.*
 - [ ] Stickers, emoji, GIFs and Lottie animations
 - [ ] Split screens, picture in picture and gameplay with webcam from ready-made layouts
-- [ ] Progress bar, timer and countdown
+- [ ] Progress bar, timer and countdown. *So far: all three are there, with one look each for the timer and the countdown. Their figures are our own, another font is not possible yet.*
 - [ ] Node view for complex compositing
 
 **Masks and keying**
 - [x] Shape and pen masks with feather, expand, invert and combine
 - [x] Animated masks and frame-by-frame rotoscoping
-- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, blue leaves some colour in the edges. Not tried with real footage.*
+- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, thin fair hair before blue loses some of its colour. Not tried with real footage.*
 - [x] Removal by brightness or by any colour
 
 **Effects**
-- [ ] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
-- [ ] Light: glow, bloom, light rays, lens flare and light leaks
-- [ ] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
-- [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise
-- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin
-- [ ] Shadow, stroke, rounded corners, reflection and long shadow
-- [ ] Lens correction, sharpen, noise reduction and flicker removal
+- [x] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
+- [x] Light: glow, bloom, light rays, lens flare and light leaks
+- [x] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
+- [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise. *So far: all but datamosh, which is too slow yet.*
+- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin. *So far: all but displacement by another picture, dragging the points was not tried.*
+- [x] Shadow, stroke, rounded corners, reflection and long shadow
+- [ ] Lens correction, sharpen, noise reduction and flicker removal. *So far: all but flicker removal.*
 - [ ] Shake reduction
-- [ ] Particles: snow, rain, sparks, smoke and confetti
-- [ ] Echo, trails and time displacement
-- [ ] Blurred background fill in one click
-- [ ] Hide an area by blur, pixels or a colour, moved by hand
+- [x] Particles: snow, rain, sparks, smoke and confetti
+- [x] Echo, trails and time displacement
+- [x] Blurred background fill in one click
+- [x] Hide an area by blur, pixels or a colour, moved by hand
 - [x] Effect order, on/off switch, mix amount and mask for every effect
 - [ ] Save effect stacks, and copy them between clips. *So far: saving and applying works, copying was not tried.*
 
 **Transitions**
-- [ ] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9. *So far: 11 kinds.*
-- [ ] Adjustable length, direction, easing and alignment for each one. *So far: length.*
+- [x] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9
+- [x] Adjustable length, direction, easing and alignment for each one
 - [x] Apply one transition to every cut at once
 - [ ] Morph cut that hides a jump in an interview
 
@@ -271,7 +271,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.6: colour
 
 **Correct**
-- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint
+- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint. *So far: all but whites and blacks, as an effect with keyframes.*
 - [ ] White balance picker, automatic balance and matching one clip to another
 - [ ] Wheels for lift, gamma, gain and offset, plus log wheels
 - [ ] RGB curves, and hue, saturation and brightness curves against each other
@@ -281,8 +281,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Skin tone tools
 - [ ] Grading steps you can stack, switch off, mix and reorder
 - [ ] LUTs: import, preview, strength and export
-- [ ] Film looks with grain, halation and bloom
-- [ ] Saved looks, still gallery and split screen comparison
+- [ ] Film looks with grain, halation and bloom. *So far: 28 ready-made looks on your own footage, with grain and glow, no halation.*
+- [ ] Saved looks, still gallery and split screen comparison. *So far: saved looks.*
 - [ ] Grade a clip, a group, a track or the whole timeline
 
 **Measure and manage**

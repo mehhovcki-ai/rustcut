@@ -76,6 +76,7 @@ impl Project {
             t.sort();
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
             t.height = t.height.clamp(24.0, 400.0);
+            t.under &= t.kind == TrackKind::Video;
             top = top.max(t.id);
             for c in &mut t.clips {
                 top = top.max(c.id).max(c.kin).max(c.follow.map_or(0, |f| f.to)).max(c.group.unwrap_or(0));
@@ -96,9 +97,14 @@ impl Project {
                 if let Kind::Visual(v) = &mut c.kind {
                     v.tidy();
                 }
+                if let Kind::Material(m) = &mut c.kind {
+                    m.id = MATERIAL;
+                    m.values.values_mut().for_each(|v| v.truncate(16));
+                }
                 c.tidy_motions();
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);
+                c.trans.iter_mut().for_each(|t| t.tidy());
                 c.limit_sound();
                 c.tidy_repairs();
                 c.tidy_takes(&ids);

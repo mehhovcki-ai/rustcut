@@ -56,7 +56,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 
 ## A new effect
 
-Two things, nothing else: an entry in a table and a shader. Panels, keyframes, saving, previews and the tests find it by themselves.
+Two things, nothing else: an entry in a table and a shader. Tests read the shaders from the source folder, so trying a change needs no build. Panels, keyframes, saving, previews and the tests find it by themselves.
 
 1. The entry, in the file of its group in `src/model/effects/`. A new group is a new file there and a line in `mod.rs`.
 
@@ -91,11 +91,46 @@ fn steps_of(uv: vec2f) -> vec4f {
 - **Something that draws outside the picture** needs `Room`. `Soft`: a full video keeps its edges and only transparent things spread (blur). `Open`: everything spreads (shadow).
 - **Something random** uses `random(cell, salt)` or `noise(p, salt)`, with `e.frame` in the salt when it moves. `e.time` is in seconds. Never `fract(sin(...))`, every graphics card has its own idea of it.
 - For DirectX: `textureSampleLevel` only (the helpers do), and loops with a fixed end of 64 at most.
+- `lit(c, light)` adds light to a colour, `burnt(rgb)` lets too much of it turn white instead of another colour. `seen_from(uv, v.centre)` is the distance to a point in canvas heights.
+- `Value::...more()` folds a value away that few people need.
 - Mixing with the original, masks and the edge of a video are done for you after the last pass.
 
 3. `tools/remote.sh "SHEET=~/some-photo.jpg cargo test sheet_of -- --ignored"` draws it on a full picture, a small turned one and a text, `ONLY="posterise steps=3"` with other values. Look at `shots/effects-posterise.png` at full size: the default has to look good at once.
 
 The test `effects` checks every entry: does something, the same twice, alike at 360 and 1080 lines, halves at half the mix, gone at 0.
+
+## A new transition
+
+The same two things: an entry in `src/model/effects/transition.rs` and `src/render/transitions/<key without to_>.wgsl`. Its key begins with `to_`, no effect may have the same.
+
+```wgsl
+fn wipe(uv: vec2f) -> vec4f {
+    return cross(old_at(uv), new_at(uv), step(uv.x, now()));
+}
+```
+
+- `old_at(uv)` and `new_at(uv)` are the finished pictures of both sides, as large as the canvas and clear where nothing is. `now()` is how far it is with its easing, `clock()` without, `middle()` is 0 at both ends and 1 in the middle. The rest is in `transitions/header.wgsl` and in the header of the effects.
+- It has to begin as the old picture and end as the new one. Mix with `cross`, not `over`: under a text the old one would stay until the last frame and then jump away.
+- `by("name", "radius")` makes the picture smaller for `radius * middle()`, so use that length in the shader too.
+- `picture: true` lets the user choose a file that `src_at` shows in the first pass, `e.solid` is 1 when there is one.
+- Length, place on the cut, easing, the details panel, the card in the library, preview and export come by themselves.
+
+`SHEET=one.mp4 NEXT=other.mp4 cargo test sheet_of_transitions -- --ignored` draws six moments of each into `shots/turn-*.png`. Test programs read the shaders from the source folder, so after a change in a shader run the same program again, nothing has to be built.
+
+`Track::showing(frame)` says what is seen at a frame and how far a transition is, `around(i)` how many frames it takes on both sides of the cut. Never compute that from `Trans::len`: a short clip has room for less.
+
+## A new look
+
+One entry in `model/looks.rs`: effects that exist, with the values that differ from their defaults. Mix is not among them, it is the strength of the look. `tools/remote.sh "SHEET='dark.mp4 bright.mp4' ONLY=noir cargo test sheet_of_looks -- --ignored"` draws it. Look at faces, skies, a dark shot and a bright one, and leave it out when it is hard to tell from another.
+
+## A new material
+
+A material is an effect that is given no picture: a line in `MATERIALS` (model/material.rs, its key starts with "mat_"), a shader in `render/materials/` with `fn made(uv) -> vec4f`, and at least one entry in `MATERIAL_PRESETS`, which is what people see. `top` says whether a click puts it over the video or behind it.
+
+- The shader has everything of `effects/header.wgsl` except a picture, and `materials/common.wgsl`: `spot(uv)` is the place in canvas heights, `cover(distance)` a smooth edge, `ink(colour, how much)`, figures, noise, Oklab.
+- It moves by `e.time` only, so the same frame is always the same picture. Random things have a value `variation`, not the id of the clip: the card shows what one gets.
+- `cargo test material_sheet -- --ignored --nocapture` draws all of them in 16:9 and 9:16 into `shots/` and says how long each takes, `ONLY=stars` only one.
+- Backgrounds under the main track lie on tracks with `under`. `of_kind` leaves those out, so its first one is still the main track, `Project::under` has them.
 
 ## A new sound effect
 

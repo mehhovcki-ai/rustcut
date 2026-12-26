@@ -10,12 +10,14 @@ pub enum Kind {
     Visual(Visual),
     /// never seen, it is there for others to follow
     Controller,
+    /// a picture without a file: a colour, a pattern, a clock
+    Material(VisualEffect),
     /// An adjustment layer: shows nothing itself, its effects work on everything below it.
     Adjust,
 }
 
 impl Kind {
-    /// made by rustcut and not from a file: always there, without sound, and it belongs on top of the picture
+    /// made by rustcut and not from a file: always there and without sound
     pub fn drawn(&self) -> bool {
         !matches!(self, Kind::Media(_))
     }
@@ -107,6 +109,8 @@ pub struct Clip {
     /// which part of the picture is seen, before any effect
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<Mask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matte: Option<Matte>,
     #[serde(default)]
     pub blend: Blend,
     /// Frames cut off the front so far and what random things come from, 0 takes the id of the clip.
@@ -167,6 +171,7 @@ impl Clip {
             takes: vec![],
             effects: vec![],
             masks: vec![],
+            matte: None,
             blend: Blend::Normal,
             done: 0,
             seed: 0,

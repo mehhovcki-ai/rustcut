@@ -114,6 +114,9 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             } else {
                 p.place_on_top(Clip::new(id, Kind::Adjust, at.max(0), len));
             }
+            let c = MATERIAL_PRESETS[d.below(MATERIAL_PRESETS.len())].clip(p.fps, end - at);
+            let c = Clip { id: p.id(), start: at.max(0), ..c };
+            if d.yes() { p.place_on_top(c) } else { _ = p.place_ground(c) }
         }
         20..=22 => {
             let secs = |d: &mut Dice| d.yes().then(|| d.below(1200) as f64 / 100.0);
@@ -170,9 +173,14 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(10) {
+                match d.below(11) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
+                    2 => {
+                        let kind = TransKind::all().nth(d.below(TransKind::all().count())).unwrap();
+                        let t = Trans::new(kind.look.key, 1 + d.below(60) as i64);
+                        c.trans = Some(Trans { sits: Sits::ALL[d.below(3)].0, ..t });
+                    }
                     6 => _ = c.add_mask(0, Form::ALL[d.below(6)].0, [1.6, 1.0]),
                     7 => {
                         // draw on a mask, or give it keys
@@ -188,8 +196,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                             }
                         }
                     }
-                    2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
-                    9 => {
+                    10 => {
                         let by = [
                             Source::Beat { hear: Hear::Mix, every: 2, fall: 0.3 },
                             Source::Formula("value + time".into()),
@@ -201,6 +208,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                         );
                     }
                     8 if d.yes() => c.orient = !c.orient,
+                    9 => c.matte = d.yes().then(|| Matte { track: d.below(9) as Id, luma: d.yes(), invert: d.yes() }),
                     8 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => {

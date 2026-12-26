@@ -199,7 +199,7 @@ fn busy(name: &str) -> Studio {
     let voice = s.media(4.0, |i| if (i / 9000.0) as i32 % 3 == 0 { 0.0 } else { 0.6 * (i * 0.031).sin() + 0.2 * noise(i) });
     let music = s.media(4.0, |i| 0.8 * (i * 0.009).sin() + 0.15 * noise(i + 7.0));
     s.clip(0, voice, 3, 50, 5).fade_in = 10;
-    s.clip(0, voice, 53, 40, 60).trans = Some(Trans { kind: TransKind::Black, len: 9 });
+    s.clip(0, voice, 53, 40, 60).trans = Some(Trans { sits: Sits::After, ..Trans::new("to_black", 9) });
     s.clip(1, music, 0, 100, 0);
     s.clip(2, music, 20, 30, 11).reverse = true;
     s.p.tracks[0].effects = first_six();

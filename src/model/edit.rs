@@ -290,7 +290,7 @@ impl Project {
             a.trans = None;
             (a.anim_in, a.anim_out, a.anim_loop) = (vec![], vec![], vec![]);
             a.params.retain(|p, _| Param::SOUND.contains(p) || *p == Param::Time);
-            (a.effects, a.masks, a.blend) = (vec![], vec![], Blend::Normal);
+            (a.effects, a.masks, a.matte, a.blend) = (vec![], vec![], None, Blend::Normal);
         } else if let [(sound, side), rest @ ..] = parts {
             // the clip itself becomes the first part
             let c = &mut self.tracks[t].clips[i];
