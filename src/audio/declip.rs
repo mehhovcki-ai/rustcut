@@ -91,8 +91,8 @@ fn cut(tops: &[Top]) -> (f32, f32) {
     let mut high: Vec<f32> = tops.iter().map(|t| t.peak).collect();
     high.sort_unstable_by(f32::total_cmp);
     // Hardly any top is flat by nature, not one in a hundred. All of them are when a synthesiser makes them so.
-    // a click may be higher than everything else
-    let highest = high[high.len() - 1 - high.len() / 2000];
+    // a few clicks may be higher than everything else, more would be the one shout in an hour
+    let highest = high[high.len() - 1 - (high.len() / 2000).min(3)];
     let mut flat: Vec<Top> = tops.iter().copied().filter(|t| t.flat && t.level > highest * 0.6).collect();
     flat.sort_unstable_by(|a, b| a.level.total_cmp(&b.level));
     // where most of them are alike

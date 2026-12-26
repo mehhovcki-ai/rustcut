@@ -138,6 +138,8 @@ fn end_of(p: &Project, c: &Clip, pcm: &Pcm, start: bool) -> Option<Vec<Frame>> {
 }
 
 /// The noise for a hole, as long as the clip that `Project::fill_hole` makes for it.
+/// ponytail: of a sound with more than two channels it is made in stereo, quieter than the middle speaker alone. Do every
+/// pair for itself once somebody cuts speech in 5.1
 pub fn room(p: &Project, bank: &Bank, h: &Hole) -> Result<Vec<Frame>, String> {
     let c = p.clip(h.like).ok_or("The clip is gone.")?;
     let (t, _) = p.find(h.like).ok_or("The clip is gone.")?;

@@ -119,6 +119,11 @@ impl Lines {
         let Some([y, h, from, to]) = self.0.get(i) else { return 0.0 };
         y + h * ((pos - from) / (to - from).max(1e-9)).clamp(0.0, 1.0)
     }
+    /// the upper edge of the line a position is in
+    fn top(&self, pos: f64) -> f64 {
+        let i = self.0.partition_point(|l| l[3] <= pos).min(self.0.len().saturating_sub(1));
+        self.0.get(i).map_or(0.0, |l| l[0])
+    }
     fn pos(&self, y: f64) -> f64 {
         let i = self.0.partition_point(|l| l[0] + l[1] <= y).min(self.0.len().saturating_sub(1));
         let Some([top, h, from, to]) = self.0.get(i) else { return 0.0 };
@@ -328,7 +333,7 @@ fn write(ed: &mut Editor, ui: &mut Ui, area: Rect) {
             let field = TextEdit::multiline(&mut text)
                 .hint_text("Write or paste here what you want to say. Then press Read, and it runs in large letters while you record.")
                 .desired_width(f32::INFINITY)
-                .desired_rows(((area.height() - 12.0) / 18.0) as usize);
+                .desired_rows(((area.height() - 12.0) / 16.0) as usize);
             if ui.add(field).changed() {
                 ed.prompter.writing = true; // the first letter must not take the field away
                 ed.edit().script = text;
@@ -368,8 +373,6 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
     } else {
         ui.ctx().request_repaint();
     }
-    // the line that is read stands still in the middle of its way
-    let half = g.rows.first().map_or(size, |r| r.size.y) / 2.0;
     let top = eye - lines.y(s.shown) as f32;
     if r.clicked()
         && let Some(at) = r.interact_pointer_pos()
@@ -381,7 +384,7 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
 
     let origin = pos2(left, top);
     // what was said is dark, so one finds the place again after looking away
-    let edge = eye - half;
+    let edge = top + lines.top(s.shown) as f32;
     for (part, color) in [(area.with_max_y(edge), theme::ON), (area.with_min_y(edge), theme::TEXT)] {
         let paint = paint.with_clip_rect(part.intersect(paint.clip_rect()));
         if choice.mirror {

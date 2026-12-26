@@ -33,14 +33,14 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 8 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
-| 0.5 | Mix, clean up and record sound | 15 | 4 | 21 |
+| 0.5 | Mix, clean up and record sound | 18 | 3 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 112 of 305 done, 53 started.
+**Until production:** 115 of 305 done, 52 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -257,7 +257,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 
 **Tools**
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring. *So far: all built and tested with a computed microphone, nobody has tried a real one.*
-- [ ] Teleprompter next to the recording
+- [x] Teleprompter next to the recording
 - [x] Hear the sound while scrubbing
 - [x] Fill holes in speech with the quiet of the same room
 - [x] Lower the music automatically when someone speaks

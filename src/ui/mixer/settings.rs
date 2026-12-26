@@ -304,8 +304,11 @@ fn listen(ed: &mut Editor, ui: &mut Ui, fx: &Fx, k: &Keys) {
         ui.label(text);
     });
     ui.horizontal(|ui| {
-        let hint =
-            if matches!(fx, Fx::Declip(_)) { "Goes through the whole sound" } else { "Finds the quietest moments of the whole sound" };
+        let hint = if matches!(fx, Fx::Declip(_)) {
+            "Goes through the loudest places of the sound"
+        } else {
+            "Finds the quietest moments of the whole sound"
+        };
         if ui.add_enabled(!busy, egui::Button::new("Listen again")).on_hover_text(hint).clicked() {
             learning::start(ed, k.whose, k.i, None, true);
         }

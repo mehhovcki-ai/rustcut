@@ -3,6 +3,7 @@ mod curves;
 mod declip;
 mod effects;
 mod examples;
+mod files;
 mod mixing;
 mod nested;
 mod room;
