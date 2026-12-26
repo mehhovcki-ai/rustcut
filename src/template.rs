@@ -15,7 +15,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
+use crate::lock::Mutex;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
@@ -277,7 +277,7 @@ impl Ready {
         (EDITION, serde_json::to_string(&p).map_err(|e| e.to_string())?).hash(&mut h);
         let dir = cache_dir().join("templates");
         let to = dir.join(format!("{}-{:016x}.{ENDING}", self.key, h.finish()));
-        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = ONE.lock().unwrap();
         if to.exists() {
             return Ok(to);
         }

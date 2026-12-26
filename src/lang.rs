@@ -80,7 +80,7 @@ thread_local!(static NOW: std::cell::Cell<usize> = std::cell::Cell::new(std::env
 /// speaks Russian: others that it starts, or that work for the test beside it, speak English, and what they say is seen in its
 /// window. That is no missing translation.
 #[cfg(test)]
-static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+static SAID: crate::lock::Mutex<std::collections::BTreeSet<String>> = crate::lock::Mutex::new(std::collections::BTreeSet::new());
 #[cfg(test)]
 fn said(text: &str) {
     // of another test only whole sentences count, its words are the same as ours
