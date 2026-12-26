@@ -125,11 +125,11 @@ fn animations() {
 
     for (n, kind) in MotionKind::IN.into_iter().chain(MotionKind::LOOP).enumerate() {
         let mut p = p.clone();
-        let m = Some(Motion { len: 20, ..Motion::new(kind, p.fps) });
+        let m = vec![Motion { len: 20, ..Motion::new(kind, p.fps) }];
         let round = n >= MotionKind::IN.len();
         for id in [video, text] {
             let c = p.clip_mut(id).unwrap();
-            if round { c.anim_loop = m } else { (c.anim_in, c.anim_out) = (m, m) }
+            if round { c.anim_loop = m.clone() } else { (c.anim_in, c.anim_out) = (m.clone(), m.clone()) }
         }
         let a = shot(&mut r, &p, 6, small);
         if round {
@@ -156,30 +156,25 @@ fn animations_as_keys() {
     let mut baked = 0;
     for kind in MotionKind::IN.into_iter().chain(MotionKind::LOOP) {
         let round = MotionKind::LOOP.contains(&kind);
-        for slot in if round { 0..1 } else { 1..3 } {
+        for when in if round { &[When::Loop][..] } else { &[When::In, When::Out] } {
             let mut p = Project::default();
             let mut c = Clip::new(5, Kind::Text(TextStyle::default()), 0, 90);
-            let m = Some(Motion { done: 7, ..Motion::new(kind, p.fps) });
-            match slot {
-                0 => c.anim_loop = m,
-                1 => c.anim_in = m,
-                _ => c.anim_out = m,
-            }
+            *c.moves_mut(*when) = vec![Motion { done: 7, ..Motion::new(kind, p.fps) }];
             c.anim(Param::Rotation).v = 20.0;
             c.anim(Param::AnchorX).v = 0.4;
             c.anim(Param::X).keys = vec![Key { t: 0, v: 0.0, ease: Ease::Linear }, Key { t: 80, v: 0.1, ease: Ease::Linear }];
             p.tracks[0].clips.push(c.clone());
-            let Some(k) = bake(&p, &c, slot, natural) else { continue };
+            let Some(k) = bake(&p, &c, *when, 0, natural) else { continue };
             baked += 1;
-            assert_eq!([k.anim_loop, k.anim_in, k.anim_out], [None; 3]);
-            let half = if slot == 0 { 0.0 } else { 0.5 };
+            assert!(When::ALL.iter().all(|w| k.moves(*w).is_empty()));
+            let half = if round { 0.0 } else { 0.5 };
             for t in 0..90 {
                 let a = place(&c, t as f64, &c.poses(t as f64 - half, 0, p.fps), natural, (1920.0, 1080.0));
                 let b = place(&k, t as f64, &[], natural, (1920.0, 1080.0));
                 for (a, b) in a.corners().iter().zip(b.corners()) {
-                    assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 9.0, "{kind:?} {slot} frame {t}: {a:?} {b:?}");
+                    assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 9.0, "{kind:?} {when:?} frame {t}: {a:?} {b:?}");
                 }
-                assert!((a.more[0] - b.more[0]).abs() < 0.03, "{kind:?} {slot} opacity at {t}");
+                assert!((a.more[0] - b.more[0]).abs() < 0.03, "{kind:?} {when:?} opacity at {t}");
             }
         }
     }
@@ -187,10 +182,10 @@ fn animations_as_keys() {
     // the simple ones stay simple
     let p = Project::default();
     let mut c = Clip::new(5, Kind::Text(TextStyle::default()), 0, 90);
-    (c.anim_in, c.anim_out) = (Some(Motion::new(MotionKind::Slide, p.fps)), Some(Motion::new(MotionKind::Slide, p.fps)));
-    let k = bake(&p, &c, 1, natural).unwrap();
+    (c.anim_in, c.anim_out) = (vec![Motion::new(MotionKind::Slide, p.fps)], vec![Motion::new(MotionKind::Slide, p.fps)]);
+    let k = bake(&p, &c, When::In, 0, natural).unwrap();
     assert_eq!(k.params[&Param::X].keys.len(), 2);
-    assert_eq!(bake(&p, &k, 2, natural).unwrap().params[&Param::X].keys.len(), 4);
+    assert_eq!(bake(&p, &k, When::Out, 0, natural).unwrap().params[&Param::X].keys.len(), 4);
 }
 
 #[test]
@@ -237,7 +232,11 @@ fn proxies_look_like_the_source() {
         let mut spots = 0;
         for (x, y) in (4..p.w as usize - 4).step_by(7).flat_map(|x| (4..p.h as usize - 4).step_by(7).map(move |y| (x, y))) {
             let a = at(&real, x, y);
-            let flat = |(dx, dy): (i32, i32)| at(&real, (x as i32 + dx) as usize, (y as i32 + dy) as usize) == a;
+            // the encoder leaves a step or two of noise in even areas
+            let flat = |(dx, dy): (i32, i32)| {
+                let o = at(&real, (x as i32 + dx) as usize, (y as i32 + dy) as usize);
+                o.iter().zip(a).all(|(o, a)| o.abs_diff(a) <= 2)
+            };
             if [(-4, 0), (4, 0), (0, -4), (0, 4)].into_iter().all(flat) {
                 let b = at(&small, x, y);
                 assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 5), "{name} at {x},{y}: {b:?} instead of {a:?}");
@@ -486,7 +485,7 @@ fn effect_stacks() {
     let mut q = with(text, &["glow"]);
     let fps = q.fps;
     let c = q.clip_mut(text).unwrap();
-    (c.blend, c.anim_in) = (Blend::Screen, Some(Motion::new(MotionKind::LettersGather, fps)));
+    (c.blend, c.anim_in) = (Blend::Screen, vec![Motion::new(MotionKind::LettersGather, fps)]);
     assert!(far(&shot(&mut r, &q, 9), &plain, 640, 1) > 0.5);
 
     // masks: the right half of the video, then of an effect

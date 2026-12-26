@@ -125,23 +125,25 @@ impl Project {
         let fps = self.fps;
         let new = self.id();
         let left = &mut self.tracks[t].clips[i];
-        let mut right = left.clone();
         let d = at - left.start;
+        // a cut changes nothing one can see, only trims move keys
+        let timing = std::mem::take(&mut left.timing).cut(d, left.len);
+        let mut right = left.clone();
         right.id = new;
         right.shift_head(d, fps);
         right.start = at;
         right.trans = None;
         right.fade_in = 0;
-        right.anim_in = None;
+        right.anim_in.clear();
         if right.seed == 0 {
             right.seed = id;
         }
-        if let Some(m) = right.anim_loop.as_mut().filter(|m| m.seed == 0) {
-            m.seed = id; // or a random loop would jump at the cut
-        }
+        // or a random loop would jump at the cut
+        right.anim_loop.iter_mut().filter(|m| m.seed == 0).for_each(|m| m.seed = id);
         left.set_tail(d, fps);
         left.fade_out = 0;
-        left.anim_out = None;
+        left.anim_out.clear();
+        (left.timing, right.timing) = (timing[0], timing[1]);
         self.tracks[t].clips.insert(i + 1, right);
         Some(new)
     }
@@ -283,7 +285,7 @@ impl Project {
         if self.tracks[t].kind == TrackKind::Video {
             self.tracks[t].clips[i].muted = true;
             a.trans = None;
-            (a.anim_in, a.anim_out, a.anim_loop) = (None, None, None);
+            (a.anim_in, a.anim_out, a.anim_loop) = (vec![], vec![], vec![]);
             a.params.retain(|p, _| Param::SOUND.contains(p) || *p == Param::Time);
             (a.effects, a.masks, a.blend) = (vec![], vec![], Blend::Normal);
         } else if let [(sound, side), rest @ ..] = parts {
@@ -323,9 +325,9 @@ impl Project {
         c.done += k;
         c.seed = if c.seed == 0 { c.id } else { c.seed };
         (c.freeze, c.start, c.len, c.trans, c.fade_in, c.fade_out) = (true, at, len, None, 0, 0);
-        (c.anim_in, c.anim_out) = (None, None);
+        (c.anim_in, c.anim_out) = (vec![], vec![]);
         c.marks.clear();
-        if let Some(m) = &mut c.anim_loop {
+        for m in &mut c.anim_loop {
             m.done += k;
             m.seed = if m.seed == 0 { c.id } else { m.seed };
         }

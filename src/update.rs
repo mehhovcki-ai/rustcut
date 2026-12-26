@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 /// Where releases come from. It has to be readable without an account.
-const RELEASES: &str = "https://api.github.com/repos/mehhovcki-ai/rustcut/releases?per_page=50";
+const RELEASES: &str = "https://api.github.com/repos/rustcut/rustcut/releases?per_page=50";
 /// Only files signed with the other half of this key are installed, whoever gets hold of the download page.
 const KEY: &str = "RWTxXQkIoiBMjg4anwdhfPbGZGTEL0f6ySj3wtNTNWkjjlldiAunhvr7";
 const SYSTEM: &str = if cfg!(windows) { "windows" } else { "linux" };

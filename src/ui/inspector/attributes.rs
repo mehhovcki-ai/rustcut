@@ -77,8 +77,9 @@ impl Part {
                 Part::Animation => {
                     // letters only move in text
                     let text = matches!(c.kind, Kind::Text(_));
-                    let fits = |m: Option<Motion>| m.filter(|m| text || !m.kind.info().letters);
-                    (c.anim_in, c.anim_out, c.anim_loop) = (fits(from.anim_in), fits(from.anim_out), fits(from.anim_loop));
+                    for w in When::ALL {
+                        *c.moves_mut(w) = from.moves(w).iter().filter(|m| text || !m.kind.info().letters).copied().collect();
+                    }
                 }
                 Part::Effects => c.effects = from.effects.clone(),
                 Part::Text => {

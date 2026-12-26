@@ -244,15 +244,14 @@ impl View {
 /// write the ready-made animations of a clip as keyframes
 fn to_keys(ed: &mut Editor, id: Id) {
     let mut left = false;
-    // loop, in, out
-    for slot in 0..3 {
+    let count = |when| ed.p.clip(id).map_or(0, |c| c.moves(when).len());
+    // from the last one, so those that stay keep their place
+    let all: Vec<(When, usize)> = When::ALL.into_iter().flat_map(|w| (0..count(w)).rev().map(move |i| (w, i))).collect();
+    for (when, i) in all {
         let p = ed.p.clone();
         let Some(c) = p.clip(id) else { return };
-        if [c.anim_loop, c.anim_in, c.anim_out][slot].is_none() {
-            continue;
-        }
         let natural = ed.renderer.natural(&p, c);
-        match (bake(&p, c, slot, natural), ops::open(ed.edit(), id)) {
+        match (bake(&p, c, when, i, natural), ops::open(ed.edit(), id)) {
             (Some(new), Some(c)) => *c = new,
             _ => left = true,
         }

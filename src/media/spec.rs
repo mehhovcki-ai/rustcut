@@ -37,8 +37,8 @@ impl Spec {
 
     /// ffmpeg that writes frames `first..` of the clip, always going forward in the source
     pub(super) fn command(&self, first: i64, count: Option<usize>, hwaccel: bool) -> Command {
-        let out = if self.alpha { ",format=rgba" } else { ":out_color_matrix=bt709:out_range=tv,format=nv12" };
-        let mut c = self.filtered(ffmpeg(), first, hwaccel, out);
+        let (to, out) = if self.alpha { (None, ",format=rgba") } else { (Some("bt709"), ":out_range=tv,format=nv12") };
+        let mut c = self.filtered(ffmpeg(), first, hwaccel, to, out);
         if let Some(n) = count {
             c.args(["-frames:v", &n.to_string()]);
         }
@@ -47,8 +47,8 @@ impl Spec {
     }
 
     /// Adds to `c` how to read the source, which of its frames are shown when, their size and colours.
-    /// `out` ends the scale filter and says what the pictures come out as.
-    pub(super) fn filtered(&self, mut c: Command, first: i64, hwaccel: bool, out: &str) -> Command {
+    /// `to` and `out` are those of `scaled`.
+    pub(super) fn filtered(&self, mut c: Command, first: i64, hwaccel: bool, to: Option<&str>, out: &str) -> Command {
         let mut vf = String::new();
         if !self.still {
             // -noaccurate_seek starts at the key frame before `at` and gives what comes earlier a
@@ -74,20 +74,36 @@ impl Spec {
             vf = format!("settb=AVTB,setpts=(PTS-{:.0})/{},fps={num}/{den}:start_time=0:round=up,", zero * 1e6 + 1000.0, self.speed);
         }
         open(&mut c, &self.path);
-        vf += &scaled(&self.path, (!self.hdr).then_some(self.matrix.as_str()), self.alpha, (self.w, self.h), "bicubic", out);
+        vf += &scaled(&self.path, (!self.hdr).then_some(self.matrix.as_str()), self.alpha, (self.w, self.h), "bicubic", to, out);
         filter(&mut c, &self.path, &vf);
         c
     }
 }
 
-/// Filters for the size and Rec.709 colours. HDR has no `matrix` here, it is always BT.2020. `out` ends the last
-/// filter and says what the pictures come out as.
-pub(super) fn scaled(path: &Path, matrix: Option<&str>, alpha: bool, (w, h): (u32, u32), flags: &str, out: &str) -> String {
+/// Filters for the size and Rec.709 colours. HDR has no `matrix` here, it is always BT.2020. `to` is the matrix of
+/// the pictures that come out, None for RGB. `out` ends the last filter and says what else they are.
+pub(super) fn scaled(
+    path: &Path,
+    matrix: Option<&str>,
+    alpha: bool,
+    (w, h): (u32, u32),
+    flags: &str,
+    to: Option<&str>,
+    out: &str,
+) -> String {
+    let end = to.map(|m| format!(":out_color_matrix={m}")).unwrap_or_default();
     let size = format!("scale={w}:{h}:flags={flags}");
     let Some(matrix) = matrix else {
         let deep = if alpha { "gbrap10le" } else { "gbrp10le" };
         let table = hdr::table(inside(path).hlg);
-        return format!("{size}:in_color_matrix=bt2020,format={deep},lut3d={table}:interp=tetrahedral,scale=flags={flags}{out}");
+        return format!("{size}:in_color_matrix=bt2020,format={deep},lut3d={table}:interp=tetrahedral,scale=flags={flags}{end}{out}");
     };
-    format!("{size}:in_color_matrix={matrix}{out}")
+    match to {
+        // `scale` makes greys up to two steps darker on the way from one matrix to another, and takes longer
+        Some(to) if to != matrix => format!(
+            "{size}:in_color_matrix={matrix}:out_color_matrix={matrix}:out_range=tv,format=yuv420p,\
+             colormatrix={matrix}:{to},scale=in_color_matrix={to}{end}{out}"
+        ),
+        _ => format!("{size}:in_color_matrix={matrix}{end}{out}"),
+    }
 }

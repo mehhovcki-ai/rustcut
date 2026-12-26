@@ -345,6 +345,7 @@ impl View {
         }
 
         self.paint(ui, &p, lines, &ax, &dots, ruler, (from, to));
+        self.grips(ed, ui, ruler, body, |t| ax.x(t as f64), |x| ax.t(x).round() as i64);
         let paint = ui.painter_at(area.intersect(ui.clip_rect()));
         if let Some(t) = snapped {
             paint.vline(ax.x(t as f64), body.y_range(), Stroke::new(1.0, theme::KEY));

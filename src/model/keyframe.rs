@@ -14,6 +14,8 @@ pub struct Key {
 pub enum After {
     #[default]
     Hold,
+    /// back to where it began, with the frame after the last key
+    Start,
     Loop,
     /// there and back again
     PingPong,
@@ -24,8 +26,9 @@ pub enum After {
 }
 
 impl After {
-    pub const ALL: [(After, &'static str); 5] = [
+    pub const ALL: [(After, &'static str); 6] = [
         (After::Hold, "Hold"),
+        (After::Start, "Back to the start value"),
         (After::Loop, "Loop"),
         (After::PingPong, "Ping-pong"),
         (After::Times(2), "Repeat"),
@@ -60,7 +63,8 @@ impl Anim {
             return self.between(t, step);
         }
         match self.after {
-            After::Hold => last.v,
+            After::Start if over >= len + 1.0 => first.v,
+            After::Hold | After::Start => last.v,
             After::Loop => self.between(from + over % len, step),
             After::Times(n) if over < len * n as f64 => self.between(from + over % len, step),
             After::Times(_) => last.v,
