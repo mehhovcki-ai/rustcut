@@ -102,7 +102,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         c.start = ed.head();
         let p = ed.edit();
         c.id = p.id();
-        ed.sel = [c.id].into();
+        // ready to type over it, or the letters would be shortcuts
+        (ed.sel, ed.focus_text) = ([c.id].into(), true);
         ed.edit().place_above(c);
     }
 }

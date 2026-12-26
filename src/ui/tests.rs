@@ -413,6 +413,7 @@ fn menus_only_offer_what_does_something() {
     assert!(only_with_clips.iter().all(|a| !ed.can(*a)));
     ed.act(Action::AddText);
     ed.act(Action::AddText);
+    assert!(ed.focus_text, "what is typed now is the text and no shortcut");
     assert!(ed.can(Action::Copy) && ed.can(Action::Split) && !ed.can(Action::Group) && !ed.can(Action::Paste));
     ed.act(Action::SelectAll);
     assert!(ed.can(Action::Group) && !ed.can(Action::Ungroup) && !ed.can(Action::OpenCompound));
