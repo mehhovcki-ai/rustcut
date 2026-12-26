@@ -182,7 +182,7 @@ fn chase(m: &Media, c: &Chase, back: bool, watch: &Watch) -> bool {
         spots.insert(n, spot);
         way.push((n, spot.sure));
         gone = if spot.sure == 0.0 { gone + 1 } else { 0 };
-        let agrees = |o: &Sight| spot.sure > UNSURE && o.sure > UNSURE && apart(&o.at, &spot.at, aspect) < (off * 0.15).max(1e-3);
+        let agrees = |o: &Sight| spot.sure > DOUBTFUL && o.sure > DOUBTFUL && apart(&o.at, &spot.at, aspect) < (off * 0.15).max(1e-3);
         same = if old(n).is_some_and(agrees) { same + 1 } else { 0 };
         if gone > most || same >= 6 {
             break;
