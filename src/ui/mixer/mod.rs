@@ -59,6 +59,11 @@ impl State {
         self.gave_up.clear();
         self.close();
     }
+    /// an effect listens to its sound right now
+    #[cfg(test)]
+    pub fn listens(&self) -> bool {
+        self.learning.is_some()
+    }
     #[cfg(test)]
     pub fn open_effect(&mut self, strip: usize, i: usize) {
         self.open = Some(Open::Effect(Whose::Strip(strip), i));

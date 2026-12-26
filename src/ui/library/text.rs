@@ -8,7 +8,7 @@ const WHITE: [u8; 4] = [255; 4];
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 const YELLOW: [u8; 4] = [255, 222, 60, 255];
 
-/// name, look, and where it sits on the canvas
+/// name, look, and where it sits on the canvas. All in English, `written` has it for the video
 pub fn styles() -> Vec<Style<&'static str>> {
     let s = |text: &str, size: f32, bold: bool| TextStyle { text: text.into(), size, bold, ..Default::default() };
     vec![
@@ -27,13 +27,17 @@ pub fn styles() -> Vec<Style<&'static str>> {
     ]
 }
 
+fn written(look: &TextStyle) -> TextStyle {
+    TextStyle { text: crate::lang::sample(&look.text), ..look.clone() }
+}
+
 /// What the styles look like. One is drawn per frame, so opening them does not stop the window.
 pub fn pictures(ed: &mut Editor, ui: &Ui) -> BTreeMap<usize, TextureHandle> {
-    let id = egui::Id::unique("text styles");
+    let id = egui::Id::unique(("text styles", crate::lang::now().code));
     let mut all: BTreeMap<usize, TextureHandle> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let styles = styles();
     if let Some(i) = (0..styles.len()).find(|i| !all.contains_key(i)) {
-        all.insert(i, draw(ed, ui, &styles[i].1));
+        all.insert(i, draw(ed, ui, &written(&styles[i].1)));
         ui.data_mut(|d| d.insert_temp(id, all.clone()));
         ui.ctx().request_repaint();
     }
@@ -137,7 +141,7 @@ fn behind(ed: &Editor, paint: &Painter, rect: Rect) {
 }
 
 fn clip(look: &TextStyle, x: f32, y: f32, fps: Fps) -> Clip {
-    let mut c = Clip::new(0, Kind::Text(look.clone()), 0, (fps.f64() * 3.0).round() as i64);
+    let mut c = Clip::new(0, Kind::Text(written(look)), 0, (fps.f64() * 3.0).round() as i64);
     for (p, v) in [(Param::X, x), (Param::Y, y)] {
         if v != 0.0 {
             c.anim(p).v = v;

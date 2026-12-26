@@ -112,3 +112,17 @@ fn found_in_both_languages() {
     assert_eq!(given("Video 2"), "Видео 2");
     assert_eq!((given("Video by me"), given("holiday 2")), ("Video by me".into(), "holiday 2".into()));
 }
+
+#[test]
+fn what_another_thread_says_is_known() {
+    speak("ru");
+    let (n, e) = (3, "no such file");
+    let there = std::thread::spawn(move || (tf!("The microphone could not be opened: {e}"), tf!("{n} clips"))).join().unwrap();
+    assert_eq!(there, ("The microphone could not be opened: no such file".into(), "3 clips".into()), "it speaks English");
+    // alone and in the middle of a sentence of ours
+    assert_eq!(without_others(&there.0), "");
+    assert_eq!(without_others(&format!("Беда: {}", there.0)), "Беда: ");
+    assert_eq!(without_others(&there.1), "");
+    // nobody has said this one with t!( )
+    assert_eq!(without_others("A sentence that nobody has wrapped"), "A sentence that nobody has wrapped");
+}

@@ -706,7 +706,7 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
                 });
             }
             Ease::Steps(n) => {
-                done |= widgets::slider(ui, egui::Slider::new(n, 1..=60).text("steps")).drag_stopped();
+                done |= widgets::slider(ui, egui::Slider::new(n, 1..=60).text(t!("steps"))).drag_stopped();
             }
             Ease::Spring { stiffness, damping, mass } => {
                 ui.horizontal(|ui| {
