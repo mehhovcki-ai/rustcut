@@ -116,8 +116,59 @@ fn run(mut c: Command) -> Result<Vec<u8>, String> {
     if o.status.success() { Ok(o.stdout) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
 }
 
+/// the way to GitHub for people who have trouble reaching it, empty: as the system is set up
+static PROXY: Mutex<String> = Mutex::new(String::new());
+
+/// Err says what is wrong with it, then nothing changes.
+pub fn set_proxy(p: &str) -> Result<(), String> {
+    let p = proxy(p)?;
+    *PROXY.lock().unwrap() = p;
+    Ok(())
+}
+
+/// an address as curl takes it
+pub fn proxy(p: &str) -> Result<String, String> {
+    let p = p.trim();
+    if p.is_empty() {
+        return Ok(String::new());
+    }
+    let (kind, rest) = p.split_once("://").unwrap_or(("http", p));
+    let kind = match kind.to_lowercase().as_str() {
+        // the h lets the proxy look up names too, where GitHub is blocked that is often half of it
+        "socks" | "socks5" | "socks5h" => "socks5h",
+        "socks4" | "socks4a" => "socks4a",
+        "http" | "https" => "http",
+        _ => return Err("This has to begin with http:// or socks5://".into()),
+    };
+    let rest = rest.trim_end_matches('/');
+    let port = rest.rsplit_once(':').filter(|(host, _)| !host.is_empty()).and_then(|(_, port)| port.parse::<u16>().ok());
+    if port.is_none_or(|p| p == 0) || rest.contains(|c: char| c.is_whitespace() || c.is_control() || c == '/') {
+        return Err("This has to look like socks5://127.0.0.1:1080".into());
+    }
+    Ok(format!("{kind}://{rest}"))
+}
+
 fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
+    let mut r = once(url, to);
+    // a slow line breaks now and then, go on where it stopped as long as more comes in
+    let size = || to.and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+    let (mut had, mut left) = (size(), if to.is_some() { 5 } else { 2 });
+    while r.is_err() && (had > 0 || to.is_none()) && left > 0 {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        r = once(url, to);
+        left = if size() > had { 5 } else { left - 1 };
+        had = size();
+    }
+    r
+}
+
+fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
     let mut c = tool("curl");
+    let proxy = PROXY.lock().unwrap().clone();
+    if !proxy.is_empty() {
+        // not as an argument, other programs can read those and it may hold a password
+        c.env("https_proxy", &proxy).env("HTTPS_PROXY", &proxy).env_remove("no_proxy").env_remove("NO_PROXY");
+    }
     let only = if cfg!(debug_assertions) { "=https,file" } else { "=https" };
     c.args([
         "-fsSL",
@@ -126,15 +177,18 @@ fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
         "--proto-redir",
         "=https",
         "--connect-timeout",
-        "15",
-        "--max-time",
-        "900",
+        "20",
+        // slow is fine, standing still is not
+        "--speed-limit",
+        "200",
+        "--speed-time",
+        "60",
         "--max-filesize",
         "500000000",
     ]);
     c.args(["-A", "rustcut"]);
     if let Some(p) = to {
-        c.arg("-o").arg(p);
+        c.args(["-C", "-", "-o"]).arg(p);
     }
     c.arg("--").arg(url);
     run(c)
@@ -397,6 +451,45 @@ mod tests {
         assert_eq!(o.required.as_deref(), Some("a broken video could run code"));
         assert_eq!(newer(&all, version("0.1.5").unwrap(), Channel::Release).unwrap().required, None);
         assert_eq!(newer(&all, version("0.1.10").unwrap(), Channel::Release), None);
+    }
+
+    #[test]
+    fn proxies_are_understood_and_used() {
+        for (typed, want) in [
+            ("", ""),
+            (" 10.0.0.1:3128 ", "http://10.0.0.1:3128"),
+            ("socks5://127.0.0.1:1080/", "socks5h://127.0.0.1:1080"),
+            ("HTTP://me:secret@proxy.example:8080", "http://me:secret@proxy.example:8080"),
+            ("socks5://[::1]:1080", "socks5h://[::1]:1080"),
+        ] {
+            assert_eq!(proxy(typed).unwrap(), want);
+        }
+        for bad in ["10.0.0.1", "ftp://a:1", "a b:1", "a:0", "a:99999", ":80", "a:80/x"] {
+            assert!(proxy(bad).is_err(), "{bad}");
+        }
+        // curl knocks there and names the place it wants to go to
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        set_proxy(&door.local_addr().unwrap().to_string()).unwrap();
+        let guest = std::thread::spawn(move || {
+            let mut said = [0; 64];
+            let n = std::io::Read::read(&mut door.accept().unwrap().0, &mut said).unwrap();
+            String::from_utf8_lossy(&said[..n]).into_owned()
+        });
+        assert!(once("https://github.invalid/x", None).is_err());
+        set_proxy("").unwrap();
+        assert!(guest.join().unwrap().starts_with("CONNECT github.invalid:443"));
+    }
+
+    #[test]
+    fn a_download_goes_on_where_it_stopped() {
+        let d = crate::media::tests::dir("resume").canonicalize().unwrap();
+        let (from, to) = (d.join("from"), d.join("to"));
+        std::fs::write(&from, "first half, second half").unwrap();
+        std::fs::write(&to, "FIRST HALF").unwrap();
+        let path = from.to_string_lossy().trim_start_matches(r"\\?\").trim_start_matches('/').replace('\\', "/");
+        once(&format!("file:///{path}"), Some(&to)).unwrap();
+        assert_eq!(read(to), "FIRST HALF, second half");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

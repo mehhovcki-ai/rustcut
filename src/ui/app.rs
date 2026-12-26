@@ -54,6 +54,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         ed.renderer.pool.keep = 512 << 20;
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
         theme::set_accent(ed.settings.accent);
+        let _ = crate::update::set_proxy(&ed.settings.proxy); // the settings say when it is wrong
         cc.egui_ctx.set_zoom_factor(ed.settings.ui_scale.clamp(0.5, 3.0));
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));

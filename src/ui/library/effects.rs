@@ -1,8 +1,8 @@
 use crate::media::Frame;
 use crate::model::*;
 use crate::ui::editor::Msg;
-use crate::ui::library::visuals;
 use crate::ui::inspector::effects::{TAB, targets};
+use crate::ui::library::visuals;
 use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};

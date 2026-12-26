@@ -2,7 +2,7 @@ use super::{UseProxies, config_dir, presets};
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
 use crate::ui::widgets::{dropdown, window};
 use crate::ui::{Action, Editor, Settings, export, keys, theme, updating};
-use crate::update::{Channel, State};
+use crate::update::{self, Channel, State};
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -103,6 +103,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
         ctx.set_zoom_factor(ed.settings.ui_scale);
         theme::set_accent(ed.settings.accent);
+        let _ = update::set_proxy(&ed.settings.proxy);
         if let Err(e) = ed.settings.save() {
             ed.complain(e);
         }
@@ -166,9 +167,15 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
             ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
         },
     );
-    row(ui, words, "Remove tracks that become empty", "When their last clip is moved away or deleted. Tracks you add yourself stay", |ui| {
-        ui.checkbox(&mut s.drop_empty_tracks, "");
-    });
+    row(
+        ui,
+        words,
+        "Remove tracks that become empty",
+        "When their last clip is moved away or deleted. Tracks you add yourself stay",
+        |ui| {
+            ui.checkbox(&mut s.drop_empty_tracks, "");
+        },
+    );
     row(ui, words, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });
@@ -189,6 +196,11 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         let s = &mut ed.settings;
         ui.add_enabled(s.poll_update, DragValue::new(&mut s.poll_minutes).range(5..=1440).prefix("every ").suffix(" min"));
         ui.checkbox(&mut s.poll_update, "");
+    });
+    let wrong = update::proxy(&ed.settings.proxy).err();
+    let hint = wrong.unwrap_or("When GitHub is slow or blocked for you. Empty: as your system is set up".into());
+    row(ui, words, "Proxy for updates", &hint, |ui| {
+        ui.add(TextEdit::singleline(&mut ed.settings.proxy).hint_text("socks5://127.0.0.1:1080").desired_width(190.0));
     });
     let mut channel = ed.channel();
     row(ui, words, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));

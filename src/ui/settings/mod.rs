@@ -64,6 +64,8 @@ pub struct Settings {
     /// keep looking while the program is open, every so many minutes
     pub poll_update: bool,
     pub poll_minutes: u32,
+    /// for updates only, empty: as the system is set up
+    pub proxy: String,
     /// None: the channel this version comes from
     pub channel: Option<Channel>,
     /// the version that ran last, to say when it has changed
@@ -98,6 +100,7 @@ impl Default for Settings {
             ask_update: true,
             poll_update: true,
             poll_minutes: 10,
+            proxy: String::new(),
             channel: None,
             last_version: String::new(),
             recent: vec![],
