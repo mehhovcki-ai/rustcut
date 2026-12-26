@@ -44,9 +44,11 @@ pub struct Project {
     pub luts: Vec<Arc<Cube>>,
 }
 
-/// The newest version a file can have: it has a LUT, a track for captions or something 360° in it. An older rustcut would forget
-/// the table, what the track is for, and where one looks.
-pub const VERSION: u32 = 4;
+/// The newest version a file can have: a value in it follows markers, which an older rustcut can not read.
+pub const VERSION: u32 = 5;
+/// It has a LUT, a track for captions or something 360° in it. An older rustcut would forget the table, what the track is for,
+/// and where one looks.
+pub const TABLES: u32 = 4;
 /// Something in it stands in space. Those with several timelines, or with other things an older rustcut can not read, are
 /// `LINES`, all others are 1 and open in every one.
 pub const SPACE: u32 = 3;

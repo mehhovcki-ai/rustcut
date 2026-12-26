@@ -120,6 +120,7 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
         Source::Beat { .. } => (icons::WAVEFORM, "follows the beat"),
         Source::Value(..) => (icons::LINK_SIMPLE_HORIZONTAL, "follows"),
         Source::Formula(_) => (icons::MAGIC_WAND, "follows a formula"),
+        Source::Marks { .. } => (icons::FLAG_PENNANT, "follows markers"),
     };
     icons::paint(ui.painter(), head.left_center() + egui::vec2(12.0, 0.0), sign, 14.0, theme::KEY, false);
     let shown = now.as_ref().map_or(String::new(), |v| format!("{:.1}{}", v, s.info().unit));
@@ -143,7 +144,15 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
     let much = |ui: &mut Ui, v: &mut f32| {
         plain(ui, "Amount", (*v as f64, false), &number((-wide, wide), i.unit), 0.0).into_iter().for_each(|x| *v = x as f32);
     };
+    if matches!(d.by, Source::Beat { .. } | Source::Marks { .. }) {
+        pushes(ui, &p, &mut d.by);
+    }
     match &mut d.by {
+        Source::Marks { fall, .. } => {
+            much(ui, &mut d.factor);
+            secs(ui, "Falls in", fall);
+            fold(ui, "More", "drive", |ui| add(ui, &mut d.replace));
+        }
         Source::Sound { hear, tones, smooth } => {
             const ALL: [(&str, &str, Tones); 4] = [
                 ("All", "How loud it is", Tones::All),
@@ -203,6 +212,27 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
     if d != *old {
         each(ed, sel, s, |c, s, _| c.set_drive(s, Some(d.clone())));
     }
+}
+
+/// the beat, or the markers that a search has put there, when there are any
+fn pushes(ui: &mut Ui, p: &Project, by: &mut Source) {
+    let all = p.found_marks();
+    let now = if let Source::Marks { name, .. } = by { Some(name.clone()) } else { None };
+    if all.is_empty() && now.is_none() {
+        return;
+    }
+    let area = Row::new(ui, "On").wide();
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(area).id_salt("pushes"));
+    dropdown("pushes", area.width() - 8.0, now.clone().unwrap_or("Every beat".into())).height(300.0).show_ui(&mut ui, |ui| {
+        if ui.selectable_label(now.is_none(), "Every beat").clicked() && now.is_some() {
+            *by = Source::Beat { hear: Hear::Mix, every: 1, fall: 0.4 };
+        }
+        for (name, ..) in all {
+            if ui.selectable_label(now.as_ref() == Some(&name), &name).clicked() {
+                *by = Source::Marks { name, fall: 0.4 };
+            }
+        }
+    });
 }
 
 /// which sound

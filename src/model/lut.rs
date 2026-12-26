@@ -270,7 +270,7 @@ impl Project {
         let effects = self.all_tracks().flat_map(|t| &t.clips).flat_map(|c| &c.effects);
         let luts: Vec<&Lut> = effects.filter_map(|e| e.lut.as_ref()).collect();
         let tables: BTreeMap<u64, Arc<Cube>> = luts.iter().filter_map(|l| Some((l.id, l.table.clone()?))).collect();
-        let version = if luts.is_empty() { self.version } else { VERSION };
+        let version = if luts.is_empty() { self.version } else { TABLES };
         Project { version, luts: tables.into_values().collect(), ..self.clone() }
     }
     /// the other way

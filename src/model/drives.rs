@@ -32,6 +32,11 @@ pub enum Source {
         fall: f32,
     },
     Formula(String),
+    /// every marker with this name, those that a search has found or others
+    Marks {
+        name: String,
+        fall: f32,
+    },
 }
 
 /// All numbers are those one sees in the window, percent and degrees.
@@ -118,6 +123,12 @@ impl Clip {
                     fix(fall, 0.02, 10.0, 0.4);
                 }
                 Source::Formula(text) if text.len() > LONGEST => text.clear(),
+                Source::Marks { name, fall } => {
+                    if name.len() > LONGEST {
+                        name.clear();
+                    }
+                    fix(fall, 0.02, 10.0, 0.4);
+                }
                 _ => {}
             }
         }
@@ -255,7 +266,8 @@ impl Project {
                 of(l, s, way)
             }
             Source::Sound { hear, tones, smooth } => ears(*hear, *tones, *smooth)?,
-            Source::Beat { hear, every, fall } => self.push(*hear, *every, *fall, now),
+            Source::Beat { hear, every, fall } => self.push(self.beat_around(*hear, *every, now).map(|b| b.0), *fall),
+            Source::Marks { name, fall } => self.push(self.since_mark(name, now), *fall),
             Source::Formula(text) => {
                 let wrong = Cell::new(None);
                 let way = RefCell::new(way);
@@ -283,7 +295,7 @@ impl Project {
                         "since" => secs(t + c.done as f64),
                         "left" => secs(c.len as f64 - t),
                         "length" => secs(c.len as f64),
-                        "beat" => self.push(Hear::Mix, 1, 0.4, now) as f64,
+                        "beat" => self.push(self.beat_around(Hear::Mix, 1, now).map(|b| b.0), 0.4) as f64,
                         "sound" => level(Tones::All),
                         "bass" => level(Tones::Low),
                         "voice" => level(Tones::Mid),
@@ -300,9 +312,9 @@ impl Project {
         Ok(own + got * d.factor + d.offset)
     }
 
-    /// 1 on a beat, then down to 0
-    fn push(&self, hear: Hear, every: u32, fall: f32, t: f64) -> f32 {
-        let Some((since, _)) = self.beat_around(hear, every, t) else { return 0.0 };
+    /// 1 on a beat or marker, then down to 0. `since` counts frames
+    fn push(&self, since: Option<f64>, fall: f32) -> f32 {
+        let Some(since) = since else { return 0.0 };
         (1.0 - (since / self.fps.f64()) as f32 / fall.max(0.02)).max(0.0).powi(2)
     }
 
