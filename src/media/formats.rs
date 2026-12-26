@@ -110,7 +110,7 @@ const SKIP: &str = "not made, ";
 fn finish(table: Vec<(String, Result<(), String>)>, d: PathBuf, stays: bool) {
     // moving WebP is newer than the ffmpeg of most Linux systems
     let bad = table.iter().filter(|t| t.1.as_ref().is_err_and(|e| !e.contains("newer ffmpeg") && !e.starts_with(SKIP))).count();
-    assert!(table.iter().filter(|t| t.1.is_ok()).count() * 5 > table.len(), "hardly anything was tried");
+    assert!(table.iter().filter(|t| t.1.is_ok()).count() >= 5, "hardly anything was tried");
     for (name, r) in &table {
         println!(
             "{name:24} {}",
