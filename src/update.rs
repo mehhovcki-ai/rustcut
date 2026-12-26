@@ -37,6 +37,8 @@ pub struct Offer {
     pub required: Option<String>,
     file: String,
     signature: String,
+    /// bytes of the download, 0 when unknown
+    size: u64,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -114,8 +116,59 @@ fn run(mut c: Command) -> Result<Vec<u8>, String> {
     if o.status.success() { Ok(o.stdout) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
 }
 
+/// the way to GitHub for people who have trouble reaching it, empty: as the system is set up
+static PROXY: Mutex<String> = Mutex::new(String::new());
+
+/// Err says what is wrong with it, then nothing changes.
+pub fn set_proxy(p: &str) -> Result<(), String> {
+    let p = proxy(p)?;
+    *PROXY.lock().unwrap() = p;
+    Ok(())
+}
+
+/// an address as curl takes it
+pub fn proxy(p: &str) -> Result<String, String> {
+    let p = p.trim();
+    if p.is_empty() {
+        return Ok(String::new());
+    }
+    let (kind, rest) = p.split_once("://").unwrap_or(("http", p));
+    let kind = match kind.to_lowercase().as_str() {
+        // the h lets the proxy look up names too, where GitHub is blocked that is often half of it
+        "socks" | "socks5" | "socks5h" => "socks5h",
+        "socks4" | "socks4a" => "socks4a",
+        "http" | "https" => "http",
+        _ => return Err("This has to begin with http:// or socks5://".into()),
+    };
+    let rest = rest.trim_end_matches('/');
+    let port = rest.rsplit_once(':').filter(|(host, _)| !host.is_empty()).and_then(|(_, port)| port.parse::<u16>().ok());
+    if port.is_none_or(|p| p == 0) || rest.contains(|c: char| c.is_whitespace() || c.is_control() || c == '/') {
+        return Err("This has to look like socks5://127.0.0.1:1080".into());
+    }
+    Ok(format!("{kind}://{rest}"))
+}
+
 fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
+    let mut r = once(url, to);
+    // a slow line breaks now and then, go on where it stopped as long as more comes in
+    let size = || to.and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+    let (mut had, mut left) = (size(), if to.is_some() { 5 } else { 2 });
+    while r.is_err() && (had > 0 || to.is_none()) && left > 0 {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        r = once(url, to);
+        left = if size() > had { 5 } else { left - 1 };
+        had = size();
+    }
+    r
+}
+
+fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
     let mut c = tool("curl");
+    let proxy = PROXY.lock().unwrap().clone();
+    if !proxy.is_empty() {
+        // not as an argument, other programs can read those and it may hold a password
+        c.env("https_proxy", &proxy).env("HTTPS_PROXY", &proxy).env_remove("no_proxy").env_remove("NO_PROXY");
+    }
     let only = if cfg!(debug_assertions) { "=https,file" } else { "=https" };
     c.args([
         "-fsSL",
@@ -124,15 +177,18 @@ fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
         "--proto-redir",
         "=https",
         "--connect-timeout",
-        "15",
-        "--max-time",
-        "900",
+        "20",
+        // slow is fine, standing still is not
+        "--speed-limit",
+        "200",
+        "--speed-time",
+        "60",
         "--max-filesize",
         "500000000",
     ]);
     c.args(["-A", "rustcut"]);
     if let Some(p) = to {
-        c.arg("-o").arg(p);
+        c.args(["-C", "-", "-o"]).arg(p);
     }
     c.arg("--").arg(url);
     run(c)
@@ -149,13 +205,12 @@ fn newer(releases: &serde_json::Value, now: Version, channel: Channel) -> Option
     all.iter().find_map(|(_, r)| {
         let version = r["tag_name"].as_str()?.trim_start_matches('v').to_string();
         let name = format!("rustcut-{version}-{SYSTEM}.{PACKED}");
-        let url = |name: String| {
-            let a = r["assets"].as_array()?.iter().find(|a| a["name"] == name.as_str())?;
-            Some(a["browser_download_url"].as_str()?.to_string())
-        };
+        let asset = |name: &str| r["assets"].as_array()?.iter().find(|a| a["name"] == name);
+        let url = |name: &str| Some(asset(name)?["browser_download_url"].as_str()?.to_string());
         let notes = text(r).lines().filter(|l| !l.trim().starts_with("Required:")).collect::<Vec<_>>().join("\n");
         let notes = notes.trim().chars().take(1500).collect();
-        Some(Offer { version, notes, required: required.clone(), file: url(name.clone())?, signature: url(name + ".minisig")? })
+        let (file, signature) = (url(&name)?, url(&format!("{name}.minisig"))?);
+        Some(Offer { version, notes, required: required.clone(), file, signature, size: asset(&name)?["size"].as_u64().unwrap_or(0) })
     })
 }
 
@@ -163,6 +218,20 @@ fn find(releases: &str, now: &str, channel: Channel) -> Result<Option<Offer>, St
     let list = fetch(releases, None).map_err(|e| format!("Could not look for updates: {e}"))?;
     let list = serde_json::from_slice(&list).map_err(|e| format!("Could not look for updates: {e}"))?;
     Ok(newer(&list, version(now).ok_or("no version")?, channel))
+}
+
+/// the download on its way
+fn part(dir: &Path) -> PathBuf {
+    dir.join(FOLDER).join(format!("new.{PACKED}"))
+}
+
+/// Bytes that are there and bytes there will be, None when nobody can say. Looks at the file, curl reports to nobody.
+pub fn progress(o: &Offer) -> Option<(u64, u64)> {
+    here(&home()?, o)
+}
+fn here(dir: &Path, o: &Offer) -> Option<(u64, u64)> {
+    let got = std::fs::metadata(part(dir)).map_or(0, |m| m.len());
+    (o.size > 0).then_some((got.min(o.size), o.size))
 }
 
 /// Download and check a version into the program's folder.
@@ -173,7 +242,7 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     let blocked = |e| format!("Version {version} can not be installed, {} can not be written to: {e}", dir.display());
     std::fs::create_dir(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
-        let packed = work.join(format!("new.{PACKED}"));
+        let packed = part(dir);
         fetch(&offer.file, Some(&packed))?;
         let sig = String::from_utf8_lossy(&fetch(&offer.signature, None)?).into_owned();
         let bytes = std::fs::read(&packed).map_err(|e| e.to_string())?;
@@ -305,7 +374,8 @@ mod tests {
             .map(|x| {
                 std::fs::copy(from.join(format!("{real}{x}")), d.join(format!("{real}{x}"))).unwrap();
                 let name = format!("rustcut-{}-{SYSTEM}.{PACKED}{x}", tag.trim_start_matches('v'));
-                serde_json::json!({ "name": name, "browser_download_url": url(&d.join(format!("{real}{x}"))) })
+                let size = std::fs::metadata(d.join(format!("{real}{x}"))).unwrap().len();
+                serde_json::json!({ "name": name, "size": size, "browser_download_url": url(&d.join(format!("{real}{x}"))) })
             })
             .into();
         change(&d.join(&real));
@@ -322,7 +392,13 @@ mod tests {
     fn fetches_checks_and_installs() {
         let (app, list, key) = setup("update", "v9.9.9", |_| {});
         assert_eq!(find(&list, "9.9.9", Channel::Release).unwrap(), None, "nothing to do for the same version");
-        let r = load(&app, &find(&list, "0.1.3", Channel::Release).unwrap().unwrap(), &key).unwrap();
+        let offer = find(&list, "0.1.3", Channel::Release).unwrap().unwrap();
+        // half of it is there
+        std::fs::create_dir(app.join(FOLDER)).unwrap();
+        assert_eq!(here(&app, &offer), Some((0, offer.size)));
+        std::fs::write(part(&app), vec![0; offer.size as usize / 2]).unwrap();
+        assert_eq!(here(&app, &offer), Some((offer.size / 2, offer.size)));
+        let r = load(&app, &offer, &key).unwrap();
         assert_eq!((r.version.as_str(), read(app.join(EXE)).as_str()), ("9.9.9", "old program"), "nothing changes before the end");
         // the program is running while it is replaced
         let running = std::fs::File::open(app.join(EXE)).unwrap();
@@ -375,6 +451,45 @@ mod tests {
         assert_eq!(o.required.as_deref(), Some("a broken video could run code"));
         assert_eq!(newer(&all, version("0.1.5").unwrap(), Channel::Release).unwrap().required, None);
         assert_eq!(newer(&all, version("0.1.10").unwrap(), Channel::Release), None);
+    }
+
+    #[test]
+    fn proxies_are_understood_and_used() {
+        for (typed, want) in [
+            ("", ""),
+            (" 10.0.0.1:3128 ", "http://10.0.0.1:3128"),
+            ("socks5://127.0.0.1:1080/", "socks5h://127.0.0.1:1080"),
+            ("HTTP://me:secret@proxy.example:8080", "http://me:secret@proxy.example:8080"),
+            ("socks5://[::1]:1080", "socks5h://[::1]:1080"),
+        ] {
+            assert_eq!(proxy(typed).unwrap(), want);
+        }
+        for bad in ["10.0.0.1", "ftp://a:1", "a b:1", "a:0", "a:99999", ":80", "a:80/x"] {
+            assert!(proxy(bad).is_err(), "{bad}");
+        }
+        // curl knocks there and names the place it wants to go to
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        set_proxy(&door.local_addr().unwrap().to_string()).unwrap();
+        let guest = std::thread::spawn(move || {
+            let mut said = [0; 64];
+            let n = std::io::Read::read(&mut door.accept().unwrap().0, &mut said).unwrap();
+            String::from_utf8_lossy(&said[..n]).into_owned()
+        });
+        assert!(once("https://github.invalid/x", None).is_err());
+        set_proxy("").unwrap();
+        assert!(guest.join().unwrap().starts_with("CONNECT github.invalid:443"));
+    }
+
+    #[test]
+    fn a_download_goes_on_where_it_stopped() {
+        let d = crate::media::tests::dir("resume").canonicalize().unwrap();
+        let (from, to) = (d.join("from"), d.join("to"));
+        std::fs::write(&from, "first half, second half").unwrap();
+        std::fs::write(&to, "FIRST HALF").unwrap();
+        let path = from.to_string_lossy().trim_start_matches(r"\\?\").trim_start_matches('/').replace('\\', "/");
+        once(&format!("file:///{path}"), Some(&to)).unwrap();
+        assert_eq!(read(to), "FIRST HALF, second half");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

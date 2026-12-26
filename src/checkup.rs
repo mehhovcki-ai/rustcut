@@ -433,7 +433,7 @@ fn ffmpeg_version() -> String {
 }
 
 /// What a program said, without names of people, files and folders, and without addresses in memory.
-fn tidy(said: &str) -> String {
+pub fn tidy(said: &str) -> String {
     let user = ["USERNAME", "USER", "COMPUTERNAME", "HOSTNAME"].map(|k| std::env::var(k).unwrap_or_default().to_lowercase()).join(" ");
     fn word<'a>(w: &'a str, user: &str) -> Option<&'a str> {
         let path = w.contains('/') || w.contains('\\');

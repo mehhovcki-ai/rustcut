@@ -3,7 +3,7 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, music, preview, settings, theme, updating};
+use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, music, preview, settings, theme, trouble, updating};
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -16,6 +16,8 @@ struct App {
     screen: Screen,
     space: Workspace,
     title: String,
+    /// how many pictures in a row ended in a panic
+    broken: u32,
     /// files from another program were over the window
     outside: bool,
     /// looked up at the start, later the running file has moved away
@@ -45,12 +47,14 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
     };
     let make = move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
         theme::apply(&cc.egui_ctx);
+        trouble::watch(&cc.egui_ctx);
         let state = cc.wgpu_render_state.clone().ok_or("no graphics")?;
         let gpu = Gpu { device: state.device.clone(), queue: state.queue.clone(), backend: state.adapter.get_info().backend, name };
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
         ed.renderer.pool.keep = 512 << 20;
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
         theme::set_accent(ed.settings.accent);
+        let _ = crate::update::set_proxy(&ed.settings.proxy); // the settings say when it is wrong
         cc.egui_ctx.set_zoom_factor(ed.settings.ui_scale.clamp(0.5, 3.0));
         let max = ed.settings.cache_gb << 30;
         std::thread::spawn(move || crate::media::clean_cache(max));
@@ -65,6 +69,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
             screen: Screen::new(state),
             space: Workspace::load(),
             title: String::new(),
+            broken: 0,
             outside: false,
             exe: std::env::current_exe(),
         }))
@@ -134,6 +139,18 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        // a bug in one panel should not take the window and the work with it
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.draw(ui)));
+        self.broken = if r.is_err() { self.broken + 1 } else { 0 };
+        if let Some(e) = r.err().filter(|_| self.broken > 20) {
+            std::panic::resume_unwind(e); // nothing works any more, the project is saved all the time
+        }
+        trouble::show(&mut self.ed, ui.ctx());
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ed = &mut self.ed;
         ed.tick();
@@ -271,6 +288,12 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     ed.restart = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+            }
+            if let State::Loading(o) = &*ed.update.clone().lock().unwrap() {
+                let (part, about) = updating::progress(&o.version, crate::update::progress(o));
+                updating::bar(ui, o, 80.0);
+                ui.weak(if part < 1.0 { format!("Updating {:.0}%", (part * 100.0).floor()) } else { "Checking".into() })
+                    .on_hover_text(about);
             }
             let mut accept = None;
             if let State::Found(o) = &*ed.update.clone().lock().unwrap()

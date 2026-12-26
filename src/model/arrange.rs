@@ -194,6 +194,21 @@ impl Project {
         self.tracks[t].sort();
     }
 
+    /// Take away tracks that had clips in `before` and have none any more. Those stay that somebody added empty, locked or
+    /// gave settings of their own, and there is always a main track and one for sound.
+    pub fn drop_emptied(&mut self, before: &Project) {
+        let same = |a: &Track, b: &Track| (a.kind, &a.name) == (b.kind, &b.name);
+        for i in (0..self.tracks.len()).rev() {
+            let t = &self.tracks[i];
+            let plain = Track { height: t.height, shown: t.shown.clone(), ..Track::new(t.kind, t.name.clone()) };
+            let old = || before.tracks.iter().filter(|o| same(o, t));
+            let emptied = *t == plain && old().count() > 0 && old().all(|o| !o.clips.is_empty());
+            if emptied && self.of_kind(t.kind)[0] != i {
+                self.tracks.remove(i);
+            }
+        }
+    }
+
     /// Put a new clip on the `row`-th track of its kind, 0 is the main one, as letting go of the mouse there does.
     /// Returns where it begins, None when there was no room and it went to another track.
     pub fn drop_in(&mut self, kind: TrackKind, mut c: Clip, row: usize, at: i64, how: Landing) -> Option<i64> {

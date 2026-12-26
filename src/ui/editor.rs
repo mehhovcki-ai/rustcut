@@ -162,6 +162,8 @@ pub struct Editor {
     busy: f64,
     /// they said yes, so they want to hear when it goes wrong
     pub updating: bool,
+    /// they also want the restart as soon as it is ready
+    pub restart_after: bool,
     /// start again after the program has ended
     pub restart: bool,
     /// results that came during a drag, which starts over from before it all the time
@@ -241,6 +243,7 @@ impl Editor {
             declined: None,
             looked: Instant::now(),
             updating: false,
+            restart_after: false,
             busy: 0.0,
             restart: false,
             tx,
@@ -307,6 +310,9 @@ impl Editor {
             p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
             p.pack_main();
             p.follow_main(&base);
+            if self.settings.drop_empty_tracks {
+                self.edit().drop_emptied(&base);
+            }
             self.undo.push_back(self.base.clone());
             self.redo.clear();
             while self.undo.len() > self.settings.undo_steps.max(1) {
@@ -495,7 +501,13 @@ impl Editor {
     /// nothing is going on that a question would interrupt
     pub fn idle(&self) -> bool {
         let quiet = self.ctx.input(|i| !i.pointer.any_down() && i.time - self.busy > 3.0);
-        quiet && self.rate == 0.0 && self.viewer.rate == 0.0 && !self.fullscreen && !self.export.running() && !self.ctx.text_edit_focused()
+        quiet
+            && self.rate == 0.0
+            && self.viewer.rate == 0.0
+            && !self.fullscreen
+            && !self.export.running()
+            && !self.recording()
+            && !self.ctx.text_edit_focused()
     }
 
     // files and background work

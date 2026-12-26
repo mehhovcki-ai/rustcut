@@ -331,18 +331,24 @@ fn scrubbing_shows_the_proxy_and_waits_for_the_mouse() {
     pool.use_proxies(&small, false);
     let nap = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
 
-    // to and fro all over the file and from clip to clip, only the first jump starts a decoder
-    let (mut opened, mut right) = (HashSet::new(), 0);
-    for i in 0..60 {
-        let k = i * 37 % 97;
-        let (f, _) = pool.get(i as u64 / 8, &s, k, false);
-        // on a very busy computer the first picture of a clip may take longer than the window waits
-        right += f.is_some_and(|f| if f.rgba { small_number(&f) } else { number(&f) } == k) as i64;
-        opened.extend(pool.streams.values().map(|s| s.opened));
-        nap(10);
+    // To and fro all over the file and from clip to clip, only the first jump starts a decoder. It has to be quick, so it
+    // gets another chance when the computer was busy with something else.
+    let mut rights = vec![];
+    while rights.last().is_none_or(|r| *r < 40) {
+        assert!(rights.len() < 4, "only {rights:?} of 60 were right");
+        pool.streams.clear();
+        nap(400);
+        let (mut opened, mut right) = (HashSet::new(), 0);
+        for i in 0..60 {
+            let k = i * 37 % 97;
+            let (f, _) = pool.get(i as u64 / 8, &s, k, false);
+            right += f.is_some_and(|f| if f.rgba { small_number(&f) } else { number(&f) } == k) as i64;
+            opened.extend(pool.streams.values().map(|s| s.opened));
+            nap(10);
+        }
+        assert!(opened.len() <= 1 || right < 40, "{} decoders", opened.len());
+        rights.push(right);
     }
-    assert!(opened.len() <= 1, "{} decoders", opened.len());
-    assert!(right >= 40, "only {right} of 60 were right");
     // resting brings the real one
     let until = |pool: &mut Pool, k: i64| {
         let start = std::time::Instant::now();

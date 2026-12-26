@@ -106,6 +106,35 @@ fn a_block_of_clips_keeps_its_shape() {
 }
 
 #[test]
+fn emptied_tracks_go() {
+    let (mut p, id) = setup();
+    let (audio, up) = (p.of_kind(TrackKind::Audio)[0], p.add_track(TrackKind::Video));
+    let c = Clip::new(p.id(), Kind::Media(100), 0, 30);
+    let top = c.id;
+    p.tracks[up].clips.push(c);
+    let spare = p.add_track(TrackKind::Video);
+    let names = |p: &Project| p.tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    let all = names(&p);
+    let after = |change: &dyn Fn(&mut Project)| {
+        let mut q = p.clone();
+        change(&mut q);
+        q.drop_emptied(&p);
+        names(&q)
+    };
+    let without = |i: usize| all.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, n)| n.clone()).collect::<Vec<_>>();
+    // the spare one was empty before, so somebody wants it
+    assert_eq!(after(&|q| q.tracks[up].clips.clear()), without(up));
+    assert_eq!(after(&|_| {}), all);
+    // a new one is empty on purpose
+    assert_eq!(after(&|q| _ = q.add_track(TrackKind::Audio)).len(), all.len() + 1);
+    assert_eq!(after(&|q| (q.tracks[up].lock, q.tracks[up].clips) = (true, vec![])), all);
+    assert_eq!(after(&|q| (q.tracks[up].volume, q.tracks[up].clips) = (0.5, vec![])), all);
+    // the main one and one for sound are always there
+    assert_eq!(after(&|q| q.tracks.iter_mut().for_each(|t| t.clips.clear())), without(up));
+    assert!(p.find(id[0]).unwrap().0 != up && p.find(top).unwrap().0 == up && audio != spare);
+}
+
+#[test]
 fn new_clips_land_where_they_are_dropped() {
     let (p, id) = setup();
     let at = |p: &Project, c: Id| p.find(c).map(|(t, i)| (t, p.tracks[t].clips[i].start)).unwrap();

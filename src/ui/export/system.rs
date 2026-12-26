@@ -13,6 +13,14 @@ pub fn open_with_system(path: &Path) {
     run(Command::new("xdg-open").arg(path));
 }
 
+/// a web page in the browser
+pub fn open_page(url: &str) {
+    #[cfg(windows)]
+    run(Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]));
+    #[cfg(not(windows))]
+    run(Command::new("xdg-open").arg(url));
+}
+
 /// The folder of a file, with the file selected where the system can do that.
 pub fn show_in_folder(path: &Path) {
     #[cfg(windows)]

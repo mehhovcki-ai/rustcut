@@ -187,7 +187,12 @@ impl Player {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
-                mix_at(&mut mixer, &project, &bank, at, speed, channels, &mut wide, &mut block[..n]);
+                // A bug in here must not end this thread: without it nothing ever plays again, and the picture waits for the sound.
+                let mix = || mix_at(&mut mixer, &project, &bank, at, speed, channels, &mut wide, &mut block[..n]);
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(mix)).is_err() {
+                    mixer = Mixer::new(Some(me.1.clone()));
+                    block.fill(Wide::default());
+                }
                 let mut s = me.0.lock().unwrap();
                 if s.turn == turn {
                     s.put(&block[..n]);
