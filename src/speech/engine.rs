@@ -295,7 +295,8 @@ fn cleaned(mut words: Vec<Said>) -> Vec<Said> {
         };
         match (1..=12).find_map(|n| round(&n)) {
             Some((n, times)) => {
-                keep[i + n..i + n * times].fill(false);
+                // "yeah" ten times over is what they hear in a melody, a sentence was said once at least
+                keep[if n < 3 { i } else { i + n }..i + n * times].fill(false);
                 i += n * times;
             }
             None => i += 1,
@@ -312,6 +313,6 @@ fn words_that_go_round_and_round() {
     let text = |t: &str| cleaned(words(t)).iter().map(|w| w.text.clone()).collect::<Vec<_>>().join(" ");
     assert_eq!(text("No no no, I said"), "No no no, I said");
     assert_eq!(text(&format!("Well{} and on", " it goes on.".repeat(20))), "Well it goes on. and on");
-    assert_eq!(text(&["да"; 30].join(" ")), "да");
+    assert_eq!(text(&format!("Listen {}", ["yeah,"; 10].join(" "))), "Listen");
     assert_eq!(text(""), "");
 }
