@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build rustcut.app and pack it into dist/. Runs on a Mac with Rust, after tools/ffmpeg.sh:
 #   tools/package-mac.sh
-# It is signed without an Apple account ("ad hoc"), so a Mac asks before the first start, README.md says what to click.
+# It is signed without an Apple account ("ad hoc"), so a Mac asks before the first start, docs/INSTALL.md says what to click.
 set -eo pipefail
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=11.0 COPYFILE_DISABLE=1
