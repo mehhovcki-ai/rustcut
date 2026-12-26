@@ -151,6 +151,19 @@ fn examples() {
     s.p.fill_hole(&h, id).unwrap();
     write("ex-50-hole-after", &s.mix(0, 9 * SR as usize, 1000));
 
+    // the playhead moved by hand over a voice and over music: slowly, as fast as playing, quickly, back, frame by frame
+    for (name, sound) in [("voice", &voice), ("music", &song)] {
+        let mut s = Studio::new("examples-scrub");
+        let m = s.media(8.0, |i| sound[i as usize][0]);
+        s.clip(0, m, 0, 240, 0);
+        let drag = |from: f64, speed: f64| move |t: i64| (from + (t.min(3000) as f64 / 1000.0) * 30.0 * speed) as i64;
+        write(&format!("ex-60-scrub-{name}-1-slow"), &super::scrub::heard(&s, 3500, drag(20.0, 0.4)));
+        write(&format!("ex-60-scrub-{name}-2-as-playing"), &super::scrub::heard(&s, 3500, drag(20.0, 1.0)));
+        write(&format!("ex-60-scrub-{name}-3-quick"), &super::scrub::heard(&s, 3500, drag(20.0, 2.0)));
+        write(&format!("ex-60-scrub-{name}-4-back"), &super::scrub::heard(&s, 3500, drag(115.0, -1.0)));
+        write(&format!("ex-60-scrub-{name}-5-frame-by-frame"), &super::scrub::heard(&s, 3500, |t| 30 + t / 300));
+    }
+
     // a project that has something of everything, for pictures
     let mut p = Project { w: 1280, h: 720, ..Default::default() };
     let here = std::env::current_dir().unwrap().join("shots");
