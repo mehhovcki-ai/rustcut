@@ -319,4 +319,4 @@ fn bars(png: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

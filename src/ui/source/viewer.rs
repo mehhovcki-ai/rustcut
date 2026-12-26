@@ -131,7 +131,7 @@ impl Viewer {
 }
 
 /// a project that shows all of one file
-fn whole(m: &Media, fps: Fps, all: &[Media]) -> Project {
+pub fn whole(m: &Media, fps: Fps, all: &[Media]) -> Project {
     let mut p = Project { fps, next_id: m.id, ..Default::default() }; // every file gets its own decoder
     if m.video {
         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
@@ -286,6 +286,7 @@ impl Editor {
 
     /// The timeline is about to use the player. Everything that stops the source goes through `play()`.
     pub(in crate::ui) fn source_halt(&mut self) {
+        self.freesound.halt();
         self.viewer.at = self.source_head();
         self.viewer.rate = 0.0;
     }

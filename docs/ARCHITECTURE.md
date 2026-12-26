@@ -77,6 +77,7 @@ src/
   checkup.rs tries every decoder and encoder, for Settings > Check this computer and `rustcut check`
   update.rs  finds, checks and installs new releases, made by tools/release.sh
   fetch.rs   the large files some tools need: a table with address, size and sum, fetched after a click (ui/fetching), kept until somebody deletes them
+  freesound.rs  sounds of freesound.org: asking with the key of the user, reading the answer, one file for each sound. The window is ui/library/freesound.rs, whose sound it is stays in `Media::credit`
 ```
 
 Lower folders never use higher ones: `model` knows nothing else, `ui` may use everything.

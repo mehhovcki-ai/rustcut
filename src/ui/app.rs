@@ -335,7 +335,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
+                for a in [ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom, CopyCredits] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();

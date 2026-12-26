@@ -7,7 +7,8 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 
-/// `answer` says for the first line of a question which number and bytes come back. What was asked is written down.
+/// `answer` says for the address in a question which number and bytes come back, `HERE` in them becomes the address of the server.
+/// What was asked is written down.
 pub struct Server {
     pub home: String,
     asked: Arc<Mutex<Vec<String>>>,
@@ -17,7 +18,7 @@ impl Server {
         let door = TcpListener::bind("127.0.0.1:0").unwrap();
         let home = format!("http://{}", door.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(vec![]));
-        let list = asked.clone();
+        let (list, here) = (asked.clone(), home.clone());
         std::thread::spawn(move || {
             for guest in door.incoming() {
                 let Ok(mut guest) = guest else { continue };
@@ -31,7 +32,10 @@ impl Server {
                 let said = String::from_utf8_lossy(&said).into_owned();
                 let path = said.split(' ').nth(1).unwrap_or("").to_string();
                 list.lock().unwrap().push(said);
-                let (number, body) = answer(&path);
+                let (number, mut body) = answer(&path);
+                if let Some(text) = std::str::from_utf8(&body).ok().filter(|t| t.contains(HERE)) {
+                    body = text.replace(HERE, &here).into_bytes();
+                }
                 let more = if number == 302 { "Location: https://example.org/\r\n" } else { "" };
                 let head = format!("HTTP/1.1 {number} X\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
                 let _ = guest.write_all(head.as_bytes()).and_then(|_| guest.write_all(&body));
@@ -47,8 +51,10 @@ impl Server {
     }
 }
 
+pub const HERE: &str = "http://here";
+
 /// one sound as the documentation describes it
-fn sound(home: &str, id: u64, name: &str, licence: &str, secs: f64) -> Value {
+pub fn sound(home: &str, id: u64, name: &str, licence: &str, secs: f64) -> Value {
     json!({
         "id": id, "name": name, "username": "alice", "license": licence, "duration": secs,
         "previews": {
@@ -62,7 +68,7 @@ const ZERO: &str = "http://creativecommons.org/publicdomain/zero/1.0/";
 const BY: &str = "https://creativecommons.org/licenses/by/4.0/";
 const BY_NC: &str = "https://creativecommons.org/licenses/by-nc/4.0/";
 
-fn answer(sounds: Vec<Value>) -> Vec<u8> {
+pub fn answer(sounds: Vec<Value>) -> Vec<u8> {
     json!({ "count": 1204, "next": "https://freesound.org/apiv2/search/?&query=whoosh&page=2", "previous": null, "results": sounds })
         .to_string()
         .into_bytes()

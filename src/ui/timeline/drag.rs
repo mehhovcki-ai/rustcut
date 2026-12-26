@@ -1,5 +1,6 @@
 use super::speed::Speed;
 use super::{Lanes, Row, View, ZOOM, overview};
+use crate::freesound::Found;
 use crate::model::*;
 use crate::ui::inspector::effects::TAB;
 use crate::ui::inspector::ramp::times;
@@ -835,7 +836,9 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     // a file, or a clip that only needs an id and a place on a track of that kind
     let file = area.dnd_hover_payload::<Id>();
     let ready = area.dnd_hover_payload::<(TrackKind, Clip)>();
-    let Some(pos) = pos.filter(|_| file.is_some() || ready.is_some()) else {
+    // a sound that is fetched once it is let go
+    let far = area.dnd_hover_payload::<Found>();
+    let Some(pos) = pos.filter(|_| file.is_some() || ready.is_some() || far.is_some()) else {
         if std::mem::take(&mut v.dropping) {
             ed.p = ed.base.clone();
             v.snap = None;
@@ -876,7 +879,11 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         let made = match (&file, &ready) {
             (Some(m), _) => p.clip_from(**m, at.max(0)),
             (_, Some(c)) => Some((c.0, Clip { id: p.id(), start: at.max(0), ..c.1.clone() })),
-            _ => None,
+            _ => far.as_ref().and_then(|f| {
+                let id = p.id();
+                p.media.push(f.soon(id));
+                p.clip_from(id, at.max(0))
+            }),
         };
         let Some((kind, mut c)) = made else {
             // a timeline that can not lie in this one
@@ -911,6 +918,18 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     });
     v.note = refused.map(String::from);
     v.dropping = true;
+    if let Some(f) = far {
+        if area.dnd_release_payload::<Found>().is_some() {
+            let place = new.and_then(|id| Some((ed.p.find(id)?.0, ed.p.clip(id)?.start)));
+            let row = place.and_then(|p| ed.p.of_kind(TrackKind::Audio).iter().position(|t| *t == p.0));
+            ed.p = base;
+            (v.dropping, v.snap, v.note) = (false, None, None);
+            if let Some((_, frame)) = place {
+                ed.add_found((*f).clone(), Some(crate::ui::Drop { row: row.map(|r| (TrackKind::Audio, r)), frame }));
+            }
+        }
+        return;
+    }
     // asking for the wrong type would throw the payload away
     let released =
         if file.is_some() { area.dnd_release_payload::<Id>().is_some() } else { area.dnd_release_payload::<(TrackKind, Clip)>().is_some() };

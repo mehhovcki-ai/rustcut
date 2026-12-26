@@ -269,6 +269,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Spectrogram view, with repair by painting
 - [ ] Fit music to a chosen length. *So far: works on computed songs, not tried with real music.*
 - [x] Audio visualisers: bars, waves and circles
+- [ ] Search sounds at freesound.org, listen, add them, and copy the credits. *So far: all built and tried with a stand-in for Freesound, nobody has tried the real one. Everybody needs a key of their own.*
 
 ## 0.6: colour
 

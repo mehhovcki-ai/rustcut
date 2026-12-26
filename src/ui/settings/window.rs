@@ -280,11 +280,21 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
         ui.checkbox(&mut s.poll_update, "");
     });
     let wrong = update::proxy(&ed.settings.proxy).err();
-    let hint =
-        wrong.unwrap_or("For updates and models, when their address is slow or blocked for you. Empty: as your system is set up".into());
+    let hint = wrong.unwrap_or(
+        "For updates, models and Freesound, when their address is slow or blocked for you. Empty: as your system is set up".into(),
+    );
     row(ui, find, "Proxy for downloads", &hint, |ui| {
         ui.add(TextEdit::singleline(&mut ed.settings.proxy).hint_text("socks5://127.0.0.1:1080").desired_width(190.0));
     });
+    row(
+        ui,
+        find,
+        "Freesound key",
+        "To search sounds in the library, under Sound. You get one for free at freesound.org/apiv2/apply",
+        |ui| {
+            ui.add(TextEdit::singleline(&mut ed.settings.freesound_key).password(true).hint_text("Paste the key").desired_width(190.0));
+        },
+    );
     let mut channel = ed.channel();
     row(ui, find, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
     if channel != ed.channel() {
