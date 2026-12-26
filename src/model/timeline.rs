@@ -305,6 +305,8 @@ impl Project {
         let path = Media::line_path(id, self.sound_key());
         let (w, h, fps, channels) = (self.w, self.h, self.fps.f64(), self.speakers.channels() as u8);
         if let Some(m) = self.media.iter_mut().find(|m| m.id == id) {
+            // a file from a stranger could say this
+            (m.still, m.loops, m.hdr) = (false, false, false);
             let sounds = if audio { vec![Sound { name: String::new(), channels }] } else { vec![] };
             (m.w, m.h, m.fps, m.dur, m.video, m.audio, m.sounds, m.alpha, m.path) = (w, h, fps, dur, video, audio, sounds, true, path);
         }

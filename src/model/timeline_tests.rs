@@ -221,6 +221,19 @@ fn no_timeline_lies_in_itself() {
 }
 
 #[test]
+fn a_timeline_is_no_file_whatever_the_project_says() {
+    let d = crate::media::tests::dir("tampered");
+    let f = d.join("a.rustcut");
+    let (mut p, [_, b, _, _, _]) = film();
+    compound(&mut p, &[b]);
+    let good = p.clone();
+    p.media.iter_mut().filter(|m| m.is_line()).for_each(|m| (m.still, m.loops, m.dur, m.path) = (true, true, 1e6, "/etc/passwd".into()));
+    p.save(&f).unwrap();
+    assert_eq!(Project::load(&f).unwrap(), good);
+    crate::media::tests::clear(&d);
+}
+
+#[test]
 fn not_too_deep() {
     let (mut p, [_, b, _, _, _]) = film();
     let mut id = b;
