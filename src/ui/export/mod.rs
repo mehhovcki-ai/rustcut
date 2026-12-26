@@ -825,7 +825,7 @@ fn running(st: &State, ui: &mut Ui) -> bool {
     let text = if r.prog.stop.load(Ordering::Relaxed) {
         t!("Stopping").to_string()
     } else if !stage.is_empty() {
-        stage.to_string()
+        t!(stage).to_string()
     } else if let Some((since, first)) = r.first.filter(|f| done > f.1 && f.0.elapsed().as_secs_f64() > 1.0) {
         let speed = (done - first) as f64 / since.elapsed().as_secs_f64();
         tf!("{} left, {speed:.0} pictures per second", clock((total - done) as f64 / speed))

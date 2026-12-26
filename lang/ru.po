@@ -411,6 +411,15 @@ msgstr "в rustcut произошла ошибка во время экспор�
 msgid "The encoder of the {name} gave up, so the processor made this video. It is slower and looks the same."
 msgstr "Кодировщик не справился ({name}), поэтому видео сделал процессор. Это дольше, но выглядит так же."
 
+msgid "\"No background\" has to fetch what finds people first. Its button is in the details of the clip, under Effects"
+msgstr "Для эффекта «Без фона» нужно сначала загрузить модель, которая находит людей. Кнопка в свойствах клипа, на вкладке «Эффекты»"
+
+msgid "Looking for people"
+msgstr "Поиск людей"
+
+msgid "{}: looking for people did not work: {e}"
+msgstr "{}: не удалось найти людей: {e}"
+
 msgid "there is a file with this name"
 msgstr "файл с таким именем уже есть"
 
@@ -510,6 +519,12 @@ msgstr "Whisper, от OpenAI"
 
 msgid "Writes down what is said in 99 languages"
 msgstr "Записывает речь на 99 языках"
+
+msgid "Robust Video Matting, by Lin, Yang, Saleemi and Sengupta"
+msgstr "Robust Video Matting, авторы Lin, Yang, Saleemi и Sengupta"
+
+msgid "Finds people in a video, to take the background away"
+msgstr "Находит людей в видео, чтобы убрать фон"
 
 msgid "Another window of rustcut is fetching it"
 msgstr "Это уже загружает другое окно rustcut"
@@ -714,6 +729,14 @@ msgstr "Она должна быть внутри rustcut. Скачайте rust
 
 msgid "Install the package ffmpeg, the way you install other programs on this system."
 msgstr "Установите пакет ffmpeg так же, как другие программы в этой системе."
+
+# ---------- media/people.rs ----------
+
+msgid "The part of rustcut that finds people does not work here"
+msgstr "поиск людей не работает на этом компьютере"
+
+msgid "there are no pictures in it that can be read"
+msgstr "в файле нет кадров, которые можно прочитать"
 
 # ---------- media/probe.rs ----------
 
@@ -1667,6 +1690,30 @@ msgstr "Результат"
 msgid "What stays"
 msgstr "Что остаётся"
 
+msgid "No background"
+msgstr "Без фона"
+
+msgid "remove background auto cutout cut out people person body matte ai without green screen rotobrush magic mask transparent portrait"
+msgstr "убрать удалить фон без зелёного экрана вырезать человека людей хромакей автоматически нейросеть маска прозрачный портрет"
+
+msgid "Keep"
+msgstr "Оставить"
+
+msgid "People"
+msgstr "Людей"
+
+msgid "Background"
+msgstr "Фон"
+
+msgid "Shrink"
+msgstr "Сжать"
+
+msgid "Soften"
+msgstr "Смягчить"
+
+msgid "Colour cast"
+msgstr "Цветной оттенок"
+
 msgid "Green screen"
 msgstr "Зелёный экран"
 
@@ -1678,15 +1725,6 @@ msgstr "Допуск"
 
 msgid "Keep more"
 msgstr "Сохранить больше"
-
-msgid "Shrink"
-msgstr "Сжать"
-
-msgid "Soften"
-msgstr "Смягчить"
-
-msgid "Colour cast"
-msgstr "Цветной оттенок"
 
 msgid "Black screen"
 msgstr "Чёрный экран"
@@ -3093,9 +3131,6 @@ msgstr "линия время осталось смотреть наложени
 
 msgid "clock stopwatch seconds minutes count time overlay"
 msgstr "часы секундомер секунды минуты счёт время наложение"
-
-msgid "Background"
-msgstr "Фон"
 
 # ---------- model/pace.rs ----------
 
@@ -5151,6 +5186,9 @@ msgstr "Отследить плоскость по четырём углам"
 msgid "Hide a face or a number plate"
 msgstr "Скрыть лицо или номер машины"
 
+msgid "Remove the background"
+msgstr "Убрать фон"
+
 msgid "Swap the places of two clips"
 msgstr "Поменять два клипа местами"
 
@@ -5433,6 +5471,9 @@ msgstr "трекинг отслеживание трекер движение л
 msgid "censor pixelate privacy tracking moving"
 msgstr "цензура пиксели размыть приватность отслеживание движется"
 
+msgid "auto cutout cut out person matte without green screen"
+msgstr "удалить фон вырезать человека хромакей без зелёного экрана"
+
 msgid "tracking planar corner pin screen replace phone sign wall"
 msgstr "трекинг плоскость углы экран заменить телефон вывеска стена"
 
@@ -5522,6 +5563,9 @@ msgstr "Магнит закрыл промежуток. Чтобы его ост
 
 msgid "Select the clip to crop, or move the playhead over it"
 msgstr "Выберите клип для кадрирования или наведите на него плейхед"
+
+msgid "Select a video or a photo first, or move the playhead over one. In a compound clip it goes on the videos inside"
+msgstr "Сначала выберите видео или фото или поставьте на него плейхед. В составном клипе эффект нужно добавить к видео внутри"
 
 msgid "Not pasted: {}"
 msgstr "Не вставлено: {}"
@@ -7034,6 +7078,27 @@ msgstr "Этот файл не удалось прочитать до конца
 
 msgid "Looking at the whole video, {:.0} %"
 msgstr "Просмотр всего видео, {:.0} %"
+
+msgid "It needs a video or a photo. In a compound clip it goes on the videos inside."
+msgstr "Работает на видео и фото. В составном клипе эффект нужно добавить к видео внутри."
+
+msgid "Finds people by itself, without a green screen. Your video stays on this computer."
+msgstr "Сам находит людей, зелёный экран не нужен. Видео остаётся на этом компьютере."
+
+msgid "Looking for people did not work: {e}"
+msgstr "Не удалось найти людей: {e}"
+
+msgid "Nobody was found in this clip, so nothing is taken away."
+msgstr "В этом клипе никого не нашлось, поэтому фон остался на месте."
+
+msgid "Go on looking"
+msgstr "Продолжить"
+
+msgid "The rest of the clip keeps its background."
+msgstr "На остальной части клипа фон остаётся."
+
+msgid "Looking for people, from the playhead on. What is ready can be seen already, you can go on editing."
+msgstr "Идёт поиск людей, начиная от плейхеда. Готовое уже видно, можно монтировать дальше."
 
 msgid "Add effect"
 msgstr "Добавить эффект"

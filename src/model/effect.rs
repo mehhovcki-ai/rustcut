@@ -275,6 +275,8 @@ pub struct EffectNow {
     /// What is known about the footage at this moment, for the few that need it. See render/steady.rs
     pub turn: [f32; 4],
     pub lut: Option<Arc<Cube>>,
+    /// where people are in the picture
+    pub people: Option<Arc<People>>,
     /// one for each value that is a curve, whose place in `values` means nothing
     pub curves: Vec<Bends>,
 }
@@ -284,7 +286,7 @@ impl EffectNow {
     pub fn plain(kind: &'static EffectKind) -> EffectNow {
         let values = kind.values.iter().map(|v| v.default).collect();
         let curves = kind.curves().map(|v| std::array::from_fn(|i| v.first(i as u8))).collect();
-        EffectNow { id: 0, kind, values, mix: 1.0, masks: vec![], turn: [1.0; 4], lut: None, curves }
+        EffectNow { id: 0, kind, values, mix: 1.0, masks: vec![], turn: [1.0; 4], lut: None, people: None, curves }
     }
     /// It leaves the picture as it is, so it is not drawn at all: there and back again through a shader is not the same to the bit.
     fn idle(&self) -> bool {

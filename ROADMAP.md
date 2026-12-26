@@ -352,7 +352,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 These run on your PC. Models are downloaded only when you first use a tool.
 
 **Picture**
-- [ ] Background removal without a green screen †
+- [ ] Background removal without a green screen † *So far: finds people in videos and photos, in the background and without a graphics card. Not things or animals, and one can not paint what was missed.*
 - [ ] Select any object with a click and follow it through the shot. *So far: a box drawn around it, or one of a usual size with a click, is followed both ways.*
 - [ ] Remove an object and fill in what was behind it
 - [ ] Point, planar, face and 3D camera tracking. *So far: things and flat surfaces with four corners, not the camera.*

@@ -95,6 +95,9 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     });
     ui.separator();
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
+    if ed.p.film_of(&c).is_some() {
+        item(ed, ui, Action::CutOut, true);
+    }
     let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
     ui.menu_button(t!("Speed"), |ui| {
         ui.set_min_width(230.0);

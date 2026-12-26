@@ -1,9 +1,10 @@
 use super::row::{self, GAP, line, take};
 use super::{Sel, grading, mask, picture, trace};
+use crate::media::{people_going, people_ready, people_stop};
 use crate::model::*;
 use crate::ui::widgets::{elide, empty, fold, icon_at, icons, toggle_room};
-use crate::ui::{Editor, saved, theme};
-use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, Sense, Stroke, Ui, pos2, vec2};
+use crate::ui::{Editor, fetching, saved, theme};
+use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -129,6 +130,9 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
     if e.kind().is_some_and(|k| k.knows_footage()) {
         footage(ed, ui, first);
     }
+    if e.kind().is_some_and(|k| k.finds_people()) {
+        people(ed, ui, first);
+    }
     ui.push_id(id, |ui| {
         if e.kind == LUT {
             grading::lut(ed, ui, sel, first, e);
@@ -199,6 +203,43 @@ fn footage(ed: &Editor, ui: &mut Ui, c: &Clip) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
         }
         Some(None) => {}
+    }
+}
+
+/// What it takes to find people, and how far looking for them in this clip is.
+fn people(ed: &mut Editor, ui: &mut Ui, c: &Clip) {
+    let Some((track, i)) = ed.p.tracks.iter().find_map(|t| Some((t, t.clips.iter().position(|x| x.id == c.id)?))) else { return };
+    let Some(m) = ed.p.film_of(c).cloned() else {
+        _ = ui.weak(t!("It needs a video or a photo. In a compound clip it goes on the videos inside."));
+        return;
+    };
+    let part = track.part_shown(i, &m, ed.p.fps);
+    let g = people_going(&m, part);
+    if g.done < g.all && !people_ready() && g.failed.is_none() {
+        ui.weak(t!("Finds people by itself, without a green screen. Your video stays on this computer."));
+        fetching::show(ed, ui, crate::fetch::PEOPLE);
+        return;
+    }
+    if let Some(e) = &g.failed {
+        ui.label(RichText::new(tf!("Looking for people did not work: {e}")).color(theme::KEY));
+    } else if g.nobody {
+        ui.label(RichText::new(t!("Nobody was found in this clip, so nothing is taken away.")).color(theme::KEY));
+    } else if g.done < g.all {
+        let x = g.done as f32 / g.all as f32;
+        ui.horizontal(|ui| {
+            let words = if g.stopped { t!("Go on looking") } else { t!("Stop") };
+            if ui.button(words).clicked() {
+                people_stop(&m, !g.stopped);
+            }
+            fetching::bar(ui, x, (ui.available_width() - 44.0).max(40.0));
+            ui.label(format!("{:.0} %", (x * 100.0).floor()));
+        });
+        ui.weak(if g.stopped {
+            t!("The rest of the clip keeps its background.")
+        } else {
+            t!("Looking for people, from the playhead on. What is ready can be seen already, you can go on editing.")
+        });
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
 }
 

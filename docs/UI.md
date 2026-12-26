@@ -62,6 +62,7 @@ Show the thing and let people grab it, numbers come second. No long list of slid
 - **3D:** a switch, and below it a sheet one turns by dragging it. In the player there are arrows for the three ways and rings to turn. While a camera is selected the whole player moves it: drag to go around, right button to the side, wheel to go closer.
 - **A text:** its styles stand below its words, for flat letters or for those in 3D, whichever it is. The switch between the two is the one of "3D" under Position. Below are only values one can see on it: gold has no outline.
 - **Tracking** is a tab of a video: mark a thing in the player, and it is there as a line with a bar that shows how sure it was. The box in the player can be pulled where it is wrong, and it goes on from there. What can go along says so in a row "Goes with", which masks, effects and clips have.
+- **Remove the background** is a command, in the menu of a clip too, and puts the effect "No background" on it. Its first line fetches what finds people, or says how far that is, with Stop. What is ready shows in the player at once, from the playhead on.
 - **A caption:** below its words stands "Same look for all captions", and it is on.
 - One switch for on and off (`widgets::toggle`), never a pair of buttons.
 - The diamond of a value shows under the mouse, or always once the value has keys. In a narrow panel the way to the next key is in its right click menu.

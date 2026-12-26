@@ -312,6 +312,8 @@ pub struct Renderer {
     /// Decoders go on for a canvas of this size while the one that is drawn is smaller for a while: another size for them would
     /// be another decoder, and a third of a second without pictures. Never for an export
     pub footage: Option<(u32, u32)>,
+    /// Something in the last picture is not as it will be: nobody has looked for people there yet.
+    pub looking: bool,
     /// that size for the timeline that is being drawn
     films: (u32, u32),
     /// playing goes around between these frames, so the other end has to be ready in time
@@ -438,6 +440,7 @@ impl Renderer {
             pool: Pool::default(),
             quick: false,
             footage: None,
+            looking: false,
             films: (0, 0),
             round: None,
             text: Text::default(),
@@ -570,6 +573,7 @@ impl Renderer {
     pub fn draw(&mut self, p: &Project, frame: i64, size: (u32, u32), wait: bool) -> bool {
         (self.now, self.inside, self.room) = (frame, 0, (ROOM, 256));
         self.seen.clear();
+        self.looking = false;
         self.films = self.footage.unwrap_or(size);
         self.chain.quick = self.quick;
         self.pool.turn_page();
@@ -773,6 +777,7 @@ impl Renderer {
                 let line = p.media_of(c).is_some_and(|m| m.is_line());
                 // before the picture of now, so the decoder only has to go forwards
                 ready &= self.steady.tell(p, track, i, t, &mut effects, wait);
+                self.looking |= !super::people::tell(p, track, i, frame - c.start, &mut effects);
                 let older = self.older(p, c, key, &mut effects, frame, size, wait, &mut ready);
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
@@ -1371,7 +1376,8 @@ impl Renderer {
         ground.fill = [0.45, 0.45, 0.45, 1.0];
         let (behind, effects): (Vec<_>, Vec<_>) = effects.iter().cloned().partition(|e| e.kind.key == BACKDROP);
         let (back, effects): (Vec<_>, Vec<_>) = effects.into_iter().partition(|e| e.kind.looks_back());
-        let effects: Vec<_> = effects.into_iter().filter(|e| !e.kind.knows_footage()).collect();
+        let effects: Vec<_> =
+            effects.into_iter().filter(|e| !e.kind.knows_footage() && (!e.kind.finds_people() || e.people.is_some())).collect();
         let open = effects.iter().any(|e| matches!(e.kind.room, Room::Open(_)));
         let k = if open { 0.7 } else { 1.0 };
         u.shift(k, [size.0 * (1.0 - k) / 2.0, size.1 * (1.0 - k) / 2.0]);

@@ -133,6 +133,11 @@ fn from_lab(c: vec4f) -> vec4f {
     return vec4f(select(1.055 * pow(r, vec3f(1.0 / 2.4)) - 0.055, r * 12.92, r <= vec3f(0.0031308)), c.a);
 }
 
+// place `i` of `n` that are spread evenly over a disc of size 1
+fn flower(i: i32, n: f32) -> vec2f {
+    let a = f32(i) * 2.3999632;
+    return sqrt((f32(i) + 0.5) / n) * vec2f(cos(a), sin(a));
+}
 // weight in a blur that ends at 1
 fn bell(x: f32) -> f32 {
     return exp(-3.0 * x * x);

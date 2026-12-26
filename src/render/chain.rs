@@ -360,7 +360,9 @@ impl Chain {
             let orig = done.take().unwrap_or_else(|| input.clone());
             solid &= !matches!(e.kind.room, Room::Open(_));
             let mask = masks.get(&(scene.clip, e.id)).unwrap_or(&white);
-            done = Some(self.passes(gpu, enc, [&orig, &orig], mask, (e, Scene { solid, turn: e.turn, ..scene })));
+            let known = e.people.as_ref().map(|l| self.tables.lines(gpu, l));
+            let masks = [known.as_ref().unwrap_or(mask), mask];
+            done = Some(self.passes(gpu, enc, [&orig, &orig], masks, (e, Scene { solid, turn: e.turn, ..scene })));
             if orig != *input {
                 self.shelf.give(orig);
             }
@@ -463,16 +465,16 @@ impl Chain {
     ) -> Option<wgpu::Texture> {
         self.pipe(gpu, now.0.kind, 0)?;
         let new = new.create_view(&Default::default());
-        Some(self.passes(gpu, enc, [picture.unwrap_or(old), old], &new, now))
+        Some(self.passes(gpu, enc, [picture.unwrap_or(old), old], [&new, &new], now))
     }
 
-    /// All passes of one effect, the first one gets `first`.
+    /// All passes of one effect, the first one gets `first`. The second mask is for the last pass, the first one for all before.
     fn passes(
         &mut self,
         gpu: &Gpu,
         enc: &mut wgpu::CommandEncoder,
         [first, orig]: [&wgpu::Texture; 2],
-        mask: &wgpu::TextureView,
+        masks: [&wgpu::TextureView; 2],
         (e, scene): (&EffectNow, Scene),
     ) -> wgpu::Texture {
         // the picture so far and how often it was halved
@@ -492,6 +494,7 @@ impl Chain {
                 // a transition has nothing to mix with
                 let last = last && pass == i && kind.key == e.kind.key && e.id != TRANS;
                 let size = (orig.width().div_ceil(1 << n), orig.height().div_ceil(1 << n));
+                let mask = masks[(i + 1 == e.kind.passes.len()) as usize];
                 let now = self.pass(gpu, enc, &pipe, [&src, orig], mask, (e, scene, last), size);
                 let old = std::mem::replace(&mut src, now);
                 if old != *first {

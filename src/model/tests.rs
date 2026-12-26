@@ -337,7 +337,7 @@ fn files() {
     };
     p.tracks[0].clips[0].speed = 1.0;
     let mut q = p.clone();
-    assert!(number(&q) < VERSION);
+    assert!(number(&q) < STRETCHED);
     q.tracks[0].clips[0].anim(Param::Width).v = 1.5;
     assert_eq!(number(&q), STRETCHED);
     assert_eq!(Project::load(&f).unwrap().tracks[0].clips[0].ratio(0.0), [1.5, 1.0]);
@@ -353,6 +353,9 @@ fn files() {
     p.tracks[0].clips[0]
         .set_drive(Param::X.into(), Some(Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: false }));
     assert_eq!(number(&p), STRETCHED);
+    let mut q = p.clone();
+    q.tracks[0].clips[0].add_effect(EffectKind::find("people").unwrap());
+    assert_eq!(number(&q), VERSION);
     // a save that fails keeps the old file and leaves nothing behind
     let taken = dir.join("folder.rustcut");
     std::fs::create_dir_all(taken.join("full")).unwrap();
