@@ -15,6 +15,7 @@ pub mod fuzz;
 mod gaps;
 mod keyframe;
 mod marker;
+mod match_frame;
 mod media;
 mod pace;
 mod param;

@@ -714,6 +714,9 @@ fn frames_through_ramps_are_exact() {
             // exactly between two frames either is right
             let right = [s, s + 0.06].iter().any(|s| n == count[(s.floor() as usize).min(99)]);
             assert!(right, "{name} reverse {} frame {k}: {n} instead of {s}", c.reverse);
+            // the Source panel goes to the same picture, `count` is what it shows
+            let own = p.picture_at(&c, k).unwrap();
+            assert!(n == count[own.min(99) as usize], "{name} reverse {} frame {k}: {n} is not picture {own}", c.reverse);
         }
     }
     std::fs::remove_dir_all(d).unwrap();

@@ -1437,3 +1437,72 @@ fn a_range_is_taken_out() {
     assert!(p.take_out((250, 290), true) && places(&p, &[3, 5]) == [200, 260]);
     assert!(fuzz::sound(&p).is_ok());
 }
+
+#[test]
+fn a_frame_is_found_in_its_file_and_back() {
+    let rates = [(30, 1), (60, 1), (24000, 1001), (25, 1), (120, 1)].map(|(num, den)| Fps { num, den });
+    let ready = Ramp::ready();
+    for (own, fps) in rates.iter().flat_map(|a| rates.iter().map(move |b| (*a, *b))) {
+        let mut p = Project { fps, magnetic: false, ..Default::default() };
+        p.media.push(Media { id: 100, dur: 20.0, video: true, w: 64, h: 36, fps: own.f64(), ..Default::default() });
+        p.next_id = 101;
+        for how in 0..8 {
+            p.tracks[0].clips = vec![Clip { src_in: 4.0, ..Clip::new(1, Kind::Media(100), 50, (fps.f64() * 3.0) as i64) }];
+            let part = p.clip(1).unwrap().part(fps);
+            match how {
+                0 => {}
+                1 => p.set_speed(1, 0.4),
+                2 => p.set_speed(1, 2.5),
+                3 => p.clip_mut(1).unwrap().reverse = true,
+                4 => p.set_ramp(1, Some(Ramp::new(&ready[0].1, part, false))),
+                5 | 6 => {
+                    // there, a rest, and back again
+                    p.remap(1);
+                    let key = |t, v, ease| Key { t, v, ease };
+                    let ways =
+                        [key(0, 0.0, Ease::Linear), key(40, 1.0, Ease::Hold), key(60, 1.0, Ease::Linear), key(100, 0.2, Ease::Linear)];
+                    p.clip_mut(1).unwrap().params.get_mut(&Param::Time).unwrap().keys = ways.into();
+                    if how == 6 {
+                        p.clip_mut(1).unwrap().turn_around();
+                    }
+                }
+                _ => _ = p.clip_mut(1).map(|c| (c.freeze, c.src_in) = (true, 7.3)),
+            }
+            let c = p.clip(1).unwrap().clone();
+            for k in 0..c.len {
+                let what = format!("way {how}, {own:?} in {fps:?}, frame {k}");
+                let (id, n) = p.match_frame(50 + k, &set(&[])).unwrap();
+                // the picture is on screen at that moment of the file, by the clock of the file
+                let secs = c.source_at(k as f64, fps);
+                assert!(id == 1 && own.secs(n) <= secs + 0.0011 && secs < own.secs(n + 1), "{what}: {n} at {secs}");
+                // and back to where it is seen, here or an earlier time it comes up
+                let all = p.uses_of(100, n);
+                assert!(all.iter().any(|u| u.0 <= 50 + k), "{what}: {n} is at {all:?}");
+                assert!(all.iter().all(|u| p.match_frame(u.0, &set(&[])) == Some((1, n))), "{what}: {n} is not at {all:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn which_clip_a_frame_is_matched_from() {
+    let mut p = gappy();
+    let text = Clip::new(7, Kind::Text(TextStyle::default()), 0, 500);
+    p.add_track(TrackKind::Video);
+    p.tracks[4].clips = vec![text];
+    // under the title is the clip on top, below that the main one, then the sound
+    assert_eq!(p.match_frame(125, &set(&[])), Some((4, 5)));
+    p.clip_mut(4).unwrap().off = true;
+    assert_eq!(p.match_frame(125, &set(&[])), Some((2, 25)));
+    assert_eq!(p.match_frame(125, &set(&[4])), Some((4, 5)), "chosen by hand");
+    assert_eq!((p.match_frame(310, &set(&[])), p.match_frame(270, &set(&[]))), (Some((5, 10)), None));
+    // a chosen clip that is somewhere else gives its closest frame
+    assert_eq!((p.match_frame(270, &set(&[2])), p.match_frame(0, &set(&[2]))), (Some((2, 49)), Some((2, 0))));
+    // clips 1, 2, 3, 5, 6 all begin at the same picture, 4 too
+    assert_eq!(p.uses_of(100, 0).iter().map(|u| u.0).collect::<Vec<_>>(), [10, 90, 100, 120, 200, 300]);
+    assert!(p.uses_of(100, 70).is_empty() && p.uses_of(5, 0).is_empty());
+    // faster than its pictures: the one on screen at that moment
+    p.tracks.truncate(1);
+    p.tracks[0].clips = vec![Clip { speed: 4.0, ..Clip::new(1, Kind::Media(100), 0, 50) }];
+    assert_eq!((p.uses_of(100, 40), p.uses_of(100, 42)), (vec![(10, 1)], vec![(10, 1)]));
+}

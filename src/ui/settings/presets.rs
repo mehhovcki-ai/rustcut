@@ -24,6 +24,7 @@ pub fn all() -> [(&'static str, Keys); 6] {
         (Ripple, "B"),
         (Fullscreen, "Ctrl+Backtick"),
         (OnOff, "Shift+E"),
+        (MatchBack, "Shift+R"),
         (SelectBefore, "Shift+A"),
         (SelectAfter, "A"),
     ];
@@ -49,6 +50,7 @@ pub fn all() -> [(&'static str, Keys); 6] {
         (TrimStart, "Alt+OpenBracket"),
         (TrimEnd, "Alt+CloseBracket"),
         (Freeze, "Alt+F"),
+        (MatchFrame, "Shift+F"),
         (Group, "Alt+G"),
         (RangeClear, "Alt+X"),
         (Fullscreen, "Ctrl+Shift+F"),

@@ -97,6 +97,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     });
     ui.menu_button("Sound", |ui| sounds(ed, ui, &c, kind));
     ui.separator();
+    item(ed, ui, Action::MatchFrame, media);
     if ui
         .add_enabled(media, egui::Button::new("Replace file"))
         .on_hover_text("Effects and keyframes stay. Or hold Alt and drop a file on the clip")
