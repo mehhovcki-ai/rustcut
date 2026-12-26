@@ -32,6 +32,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | the gain of a clip | `clip.set_gain(db)`, what its effects learned moves along |
 | write a sound file | `audio::write_sound(samples, folder, name)` |
 | what would go to the speakers, on a machine without any | `RUSTCUT_HEAR=file` in a debug build: f32, two channels, silence included |
+| captions from anywhere: a file, later speech | `p.add_captions(name, cues, frame, like)`, all of them as they are seen: `p.captions(name)`, `ui/captions.rs` has the list |
+| what a text clip says | `clip.words()`, `clip.write(text)` |
 | markers, also those of clips | `Project::marks`, `mark_mut`, `remove_mark`, `chapters` |
 | something in every timeline, not only the open one | `p.in_all_lines(\|p\| ...)`, only looking: `p.all_tracks()`, clips that use a file: `p.uses(media)` |
 | can this lie in the open timeline | `p.refuses(media)`, `clip_from` and `replace` ask it themselves |
@@ -208,7 +210,7 @@ xdotool mouseup 1; sleep 0.5
 X"
 ```
 
-The window is 1600 x 900, pictures land in `shots/` here. Drags need several small moves with pauses, a jump is not a drag. Read the picture at full size. Put two states below each other with `convert a.png b.png -crop 1600x350+0+550 +repage -append both.png`. There is no window manager and no sound card there, file dialogs and drops from the desktop do not work.
+The window is 1600 x 900, pictures land in `shots/` here. Drags need several small moves with pauses, a jump is not a drag. Read the picture at full size. Put two states below each other with `convert a.png b.png -crop 1600x350+0+550 +repage -append both.png`. There is no window manager and no sound card there, file dialogs do not work. Files are dropped with `python3 tools/drop.py x y file...`.
 
 ## The Mac
 

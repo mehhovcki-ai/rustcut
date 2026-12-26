@@ -30,6 +30,8 @@ pub struct Choice {
     pub encoder: String,
     pub folder: PathBuf,
     pub chapters: bool,
+    /// a video as MKV and not as MP4
+    pub mkv: bool,
     /// only the marked range, never remembered: next time it would cut off a video by surprise
     #[serde(skip)]
     pub marked: bool,
@@ -49,6 +51,7 @@ impl Default for Choice {
             encoder: String::new(),
             folder: PathBuf::new(),
             chapters: false, // notes for oneself do not belong into a video by surprise
+            mkv: false,
             marked: false,
         }
     }
@@ -77,6 +80,11 @@ pub fn exact_fps(x: f64) -> Fps {
 }
 
 impl Choice {
+    /// the ending of the file
+    pub fn ext(&self) -> &'static str {
+        if self.mkv && self.format.video() { "mkv" } else { self.format.ext() }
+    }
+
     pub fn size_of(&self, (w, h): (u32, u32)) -> (u32, u32) {
         let (w, h) = match self.size {
             Size::Project => (w, h),
@@ -106,6 +114,7 @@ impl Choice {
             stereo: self.stereo,
             range,
             chapters: self.chapters,
+            captions: vec![],
         }
     }
 }

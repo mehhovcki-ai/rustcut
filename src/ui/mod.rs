@@ -1,5 +1,6 @@
 mod actions;
 mod app;
+mod captions;
 mod editor;
 mod export;
 mod files;

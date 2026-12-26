@@ -37,9 +37,11 @@ pub struct Project {
     pub open: Id,
 }
 
-/// The newest version a file can have: something in it stands in space. Those with several timelines, or with other things an
+/// The newest version a file can have: it has a track for captions, an older rustcut would forget what the track is for.
+pub const VERSION: u32 = 4;
+/// Something in it stands in space. Those with several timelines, or with other things an
 /// older rustcut can not read, are `LINES`, all others are 1 and open in every one.
-pub const VERSION: u32 = 3;
+pub const SPACE: u32 = 3;
 pub const LINES: u32 = 2;
 
 fn none(id: &Id) -> bool {
@@ -91,17 +93,23 @@ impl Project {
         (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind && !self.tracks[i].under).collect()
     }
 
-    /// how long the video is, what is switched off at its end does not count
+    /// How long the video is. What is switched off at its end does not count, and captions only when there is nothing else:
+    /// nobody wants a black end with captions on it.
     pub fn duration(&self) -> i64 {
         // echoes of a clip ring on after it
         let end = |c: &Clip| c.end() + if self.sounds(c) { (c.tail() * self.fps.f64()).ceil() as i64 } else { 0 };
-        self.tracks.iter().flat_map(|t| t.clips.iter().rev().filter(|c| !c.off).take(4)).map(end).max().unwrap_or(0)
+        let ends = |captions: bool| {
+            let tracks = self.tracks.iter().filter(move |t| t.captions == captions);
+            tracks.flat_map(|t| t.clips.iter().rev().filter(|c| !c.off).take(4)).map(end).max()
+        };
+        ends(false).or_else(|| ends(true)).unwrap_or(0)
     }
 
     /// Where the last picture ends, and the last sound on a track for sound. Music that is longer leaves black behind the video.
     pub fn ends(&self) -> (i64, i64) {
         let seen = |c: &&Clip| !c.off && !c.unseen() && c.kind != Kind::Adjust;
-        let video = self.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide).flat_map(|t| t.clips.iter().filter(seen));
+        let video = self.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide && !t.captions);
+        let video = video.flat_map(|t| t.clips.iter().filter(seen));
         let sound = self.tracks.iter().filter(|t| t.kind == TrackKind::Audio && self.hears(t));
         let sound = sound.flat_map(|t| t.clips.iter().filter(|c| self.sounds(c)));
         (video.map(|c| c.end()).max().unwrap_or(0), sound.map(|c| c.end()).max().unwrap_or(0))

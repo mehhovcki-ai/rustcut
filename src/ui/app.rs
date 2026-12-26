@@ -198,7 +198,7 @@ impl App {
         dropped.extend(mac::frame(ed, &ctx));
         if !dropped.is_empty() {
             // into an empty project they go straight on the timeline
-            let at = (ed.p.end() == 0).then_some(Drop { row: None, frame: 0 });
+            let at = ed.p.only_captions().then_some(Drop { row: None, frame: 0 });
             ed.import(dropped, at);
         }
         files::show(ed, &ctx);
@@ -256,6 +256,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     Action::Save,
                     Action::SaveAs,
                     Action::Import,
+                    Action::ImportCaptions,
                     Action::Export,
                     Action::Settings,
                 ] {
@@ -324,7 +325,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.menu_button("Tools", |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [Record, ShowPrompter, SyncSound, FillRoom] {
+                for a in [ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();

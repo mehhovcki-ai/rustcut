@@ -59,6 +59,7 @@ Show the thing and let people grab it, numbers come second. No long list of slid
 - **Speed:** chips, slider, and a length that can be typed: the speed follows.
 - **A right click on a value** says what else can move it: music, beat, another value, a formula. Its settings open right below the value (`inspector/drive.rs`).
 - **3D:** a switch, and below it a sheet one turns by dragging it. In the player there are arrows for the three ways and rings to turn. While a camera is selected the whole player moves it: drag to go around, right button to the side, wheel to go closer.
+- **A caption:** below its words stands "Same look for all captions", and it is on.
 - One switch for on and off (`widgets::toggle`), never a pair of buttons.
 - The diamond of a value shows under the mouse, or always once the value has keys. In a narrow panel the way to the next key is in its right click menu.
 - Everything works from 240 wide and for several clips, "mixed" stands where they differ.

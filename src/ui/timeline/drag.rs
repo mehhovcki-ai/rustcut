@@ -695,6 +695,20 @@ fn from_outside(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &
         ed.over_tracks = false;
         return false;
     };
+    if crate::export::captions::is_captions(&path) {
+        // Their times count from the start of a video. When the clip under the mouse begins one, from there, and not from
+        // a later piece of it.
+        let frame = l.frame(pos.x).round() as i64;
+        let main = ed.p.of_kind(TrackKind::Video).first().map(|&t| &ed.p.tracks[t]);
+        let at = main.and_then(|t| Some(&t.clips[t.at(frame)?])).filter(|c| c.src_in < 0.1).map_or(0, |c| c.start);
+        ed.over_tracks = ed.dropped.is_empty();
+        (v.dropping, v.snap) = (ed.over_tracks, ed.over_tracks.then_some(at));
+        if !ed.over_tracks {
+            let files = std::mem::take(&mut ed.dropped);
+            ed.import(files, Some(crate::ui::Drop { row: None, frame: at }));
+        }
+        return true;
+    }
     // Alt shows the file in this clip instead of the one that is there
     if ed.dropped.is_empty() {
         v.swap = clip_at(&ed.p, l, pos).filter(|_| ui.input(|i| i.modifiers.alt));

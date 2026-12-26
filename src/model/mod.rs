@@ -3,6 +3,9 @@ mod arrange;
 mod automation;
 mod beat;
 mod blend;
+mod captions;
+#[cfg(test)]
+mod captions_tests;
 mod clip;
 mod drive;
 mod drives;
@@ -66,6 +69,7 @@ pub use arrange::Landing;
 pub use automation::*;
 pub use beat::*;
 pub use blend::*;
+pub use captions::*;
 pub use clip::*;
 pub use drive::*;
 pub use drives::*;

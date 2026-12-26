@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// what a dropped clip does to those that are there already
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -161,8 +161,8 @@ impl Project {
         };
         for (t, mut c) in moving {
             c.start += d;
-            self.tracks[t].clips.push(c);
-            self.tracks[t].sort();
+            let clips = &mut self.tracks[t].clips;
+            clips.insert(clips.partition_point(|o| o.start <= c.start), c);
         }
     }
 
@@ -205,7 +205,8 @@ impl Project {
 
     /// drop the clip on the first track of its kind with room at that time
     pub fn place(&mut self, kind: TrackKind, clip: Clip) {
-        let free = self.of_kind(kind).into_iter().find(|&t| !self.tracks[t].lock && self.tracks[t].free(clip.start, clip.end()));
+        let open = |t: &Track| !t.lock && !t.captions && t.free(clip.start, clip.end());
+        let free = self.of_kind(kind).into_iter().find(|&t| open(&self.tracks[t]));
         let t = free.unwrap_or_else(|| self.add_track(kind));
         self.tracks[t].clips.push(clip);
         self.tracks[t].sort();
@@ -217,7 +218,13 @@ impl Project {
         let same = |a: &Track, b: &Track| (a.kind, &a.name) == (b.kind, &b.name);
         for i in (0..self.tracks.len()).rev() {
             let t = &self.tracks[i];
-            let plain = Track { height: t.height, shown: t.shown.clone(), under: t.under, ..Track::new(t.kind, t.name.clone()) };
+            let plain = Track {
+                height: t.height,
+                shown: t.shown.clone(),
+                under: t.under,
+                captions: t.captions,
+                ..Track::new(t.kind, t.name.clone())
+            };
             let old = || before.tracks.iter().filter(|o| same(o, t));
             let emptied = *t == plain && old().count() > 0 && old().all(|o| !o.clips.is_empty());
             if emptied && self.of_kind(t.kind).first() != Some(&i) {
@@ -265,7 +272,11 @@ impl Project {
         let used = |t: &usize| !self.tracks[*t].free(clip.start, clip.end());
         let video = self.of_kind(TrackKind::Video);
         let over = video.iter().rposition(used).map_or(1, |i| i + 1).max(1);
-        let t = video.into_iter().skip(over).find(|&t| !self.tracks[t].lock).unwrap_or_else(|| self.add_track(TrackKind::Video));
+        let t = video
+            .into_iter()
+            .skip(over)
+            .find(|&t| !self.tracks[t].lock && !self.tracks[t].captions)
+            .unwrap_or_else(|| self.add_track(TrackKind::Video));
         self.tracks[t].clips.push(clip);
         self.tracks[t].sort();
     }
@@ -273,7 +284,8 @@ impl Project {
     /// Drop the clip on the first track over the main one that has room there. Text belongs on top of the picture.
     pub fn place_above(&mut self, clip: Clip) {
         let video = self.of_kind(TrackKind::Video);
-        let above = video.iter().copied().skip(1).find(|&t| !self.tracks[t].lock && self.tracks[t].free(clip.start, clip.end()));
+        let open = |t: &Track| !t.lock && !t.captions && t.free(clip.start, clip.end());
+        let above = video.iter().copied().skip(1).find(|&t| open(&self.tracks[t]));
         let t = above.unwrap_or_else(|| {
             if video.is_empty() {
                 self.add_track(TrackKind::Video);
@@ -315,10 +327,13 @@ impl Project {
         if !self.linked {
             return;
         }
-        let mut moves: Vec<(i64, Id)> = vec![];
+        // a film can have thousands of captions, and this runs while the mouse drags
+        let place = before.tracks.iter().enumerate().flat_map(|(t, tr)| tr.clips.iter().enumerate().map(move |(i, c)| (c.id, (t, i))));
+        let place: HashMap<Id, (usize, usize)> = place.collect();
+        let mut moves: HashMap<Id, i64> = HashMap::new();
         for (t, track) in self.tracks.iter().enumerate().filter(|(t, tr)| *t != main && !tr.lock) {
             for c in &track.clips {
-                let Some((was_t, i)) = before.find(c.id) else { continue };
+                let Some(&(was_t, i)) = place.get(&c.id) else { continue };
                 let was = &before.tracks[was_t].clips[i];
                 let own = c.cut_since(was, self.fps);
                 if was_t != t || (c.start != was.start && c.start != was.start + own) {
@@ -330,17 +345,16 @@ impl Project {
                 let to = was.start + own + now.start - host.start - now.cut_since(host, self.fps);
                 let to = to.max(now.start.min(was.start + own));
                 if to != c.start {
-                    moves.push((to - c.start, c.id));
+                    moves.insert(c.id, to - c.start);
                 }
             }
         }
         // lift all of them first, so two clips can trade places
         let mut lifted: Vec<(usize, Clip)> = vec![];
-        for (d, id) in moves {
-            let (t, i) = self.find(id).unwrap();
-            let mut c = self.tracks[t].clips.remove(i);
-            c.start += d;
-            lifted.push((t, c));
+        for (t, track) in self.tracks.iter_mut().enumerate().filter(|_| !moves.is_empty()) {
+            let (out, stay): (Vec<Clip>, _) = std::mem::take(&mut track.clips).into_iter().partition(|c| moves.contains_key(&c.id));
+            track.clips = stay;
+            lifted.extend(out.into_iter().map(|c| (t, Clip { start: c.start + moves[&c.id], ..c })));
         }
         lifted.sort_by_key(|(_, c)| c.start);
         for one in lifted {

@@ -31,6 +31,7 @@ Editors that are easy keep moving the export behind a subscription. Editors that
 - **3D:** turn clips in space and add a camera, lights and shadows, or start from a ready scene.
 - **Sound:** a mixer with groups and effects, noise and hum removal, recording, cutting to the beat, loudness for YouTube and TV.
 - **Text** with styles, outlines and letter by letter animation.
+- **Captions:** drop an SRT, VTT or ASS file into the window, correct it in a list, change the look of all at once. In the picture, as a track to switch on, or as a file.
 - **Export** to H.264, HEVC, AV1, GIF, MP3, WAV and FLAC, on the graphics card or the processor.
 - **Make it yours:** move every panel, build your own pages, change every shortcut or take those of Premiere, Resolve, Final Cut, After Effects, Vegas or CapCut.
 

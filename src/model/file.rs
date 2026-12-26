@@ -40,7 +40,8 @@ impl Project {
         // A text with one of the words in it costs nothing.
         const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
         let needs = match () {
-            _ if self.spacious() => VERSION,
+            _ if self.all_tracks().any(|t| t.captions) => VERSION,
+            _ if self.spacious() => SPACE,
             _ if NEW.iter().any(|w| text.contains(w)) => LINES,
             _ => 1,
         };
@@ -117,6 +118,7 @@ impl Project {
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
             t.height = t.height.clamp(24.0, 400.0);
             t.under &= t.kind == TrackKind::Video;
+            t.captions &= t.kind == TrackKind::Video && !t.under;
             top = top.max(t.id);
             for c in &mut t.clips {
                 top = top
@@ -169,6 +171,7 @@ impl Project {
         if bad || top.max(p.next_id) >= FAR as Id {
             return Err("is damaged".into());
         }
+        p.keep_a_main();
         p.tidy_follow();
         p.markers.retain(|m| (0..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
         p.range = p.range.filter(|&(a, b)| 0 <= a && a < b && b < FAR);
