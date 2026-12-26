@@ -151,7 +151,13 @@ impl Clip {
     /// everything of its material or shape, masks and effects that can have keys, for lists
     pub fn picture_slots(&self) -> Vec<Slot> {
         let outline = self.shape().and_then(|s| s.outline()).into_iter().flat_map(|m| m.slots(SHAPE));
-        let own = self.own_look().into_iter().chain(&self.body).flat_map(|m| m.slots()).chain(outline).chain(self.masks.iter().flat_map(|m| m.slots(0)));
+        let own = self
+            .own_look()
+            .into_iter()
+            .chain(&self.body)
+            .flat_map(|m| m.slots())
+            .chain(outline)
+            .chain(self.masks.iter().flat_map(|m| m.slots(0)));
         own.chain(self.effects.iter().flat_map(|e| e.slots().into_iter().chain(e.masks.iter().flat_map(|m| m.slots(e.id))))).collect()
     }
     pub fn sound_effect(&self, id: Id) -> Option<&Effect> {

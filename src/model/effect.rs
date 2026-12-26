@@ -269,8 +269,11 @@ impl VisualEffect {
     pub fn slots(&self) -> Vec<Slot> {
         let shown = |v: &Value| if v.kind == ValueKind::Colour { 1 } else { v.parts() };
         // a material has nothing to be mixed with, its clip has an opacity
-        let values =
-            self.kind().into_iter().flat_map(|k| k.values()).filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE | BODY) || v.key != MIX.key);
+        let values = self
+            .kind()
+            .into_iter()
+            .flat_map(|k| k.values())
+            .filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE | BODY) || v.key != MIX.key);
         values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
     }
     /// what it is at a moment, `get` knows the values

@@ -47,7 +47,8 @@ impl Clip {
             let mut c = Clip { body: Some(VisualEffect::new(BODY, &SOLID)), ..Clip::new(0, Kind::Text(TextStyle::default()), 0, 1) };
             p.put(&mut c);
             let all = SOLID.values.iter().flat_map(|v| (0..v.parts()).map(move |i| Slot::Effect(BODY, v, i)));
-            all.into_iter().all(|s| (c.get(s, 0.0) - self.get(s, 0.0)).abs() < 1e-4) && body.values.values().flatten().all(|a| a.keys.is_empty())
+            all.into_iter().all(|s| (c.get(s, 0.0) - self.get(s, 0.0)).abs() < 1e-4)
+                && body.values.values().flatten().all(|a| a.keys.is_empty())
         };
         SOLID_PRESETS.iter().find(same).map(|p| p.name)
     }
@@ -92,48 +93,131 @@ pub static SOLID_PRESETS: [SolidPreset; 14] = {
         SolidPreset { name, search, values }
     }
     [
-        p("Gold", "metal shiny award luxury", &[
-            ("stuff", n(2.0)), ("front", ONE), ("front_colour", rgb(1.0, 0.76, 0.30)), ("edge", n(0.016)), ("polish", n(0.75)),
-        ]),
-        p("Chrome", "metal silver steel shiny car", &[
-            ("stuff", n(2.0)), ("front", ONE), ("front_colour", rgb(0.93, 0.95, 1.0)), ("edge", n(0.02)), ("polish", n(1.0)),
-        ]),
-        p("Copper", "metal rose gold bronze", &[
-            ("stuff", n(2.0)), ("front", ONE), ("front_colour", rgb(0.96, 0.58, 0.44)), ("edge", n(0.012)), ("cut", ONE), ("polish", n(0.5)),
-        ]),
-        p("Paper", "matte white clean plain simple", &[("thick", n(0.2)), ("edge", n(0.0)), ("front", ONE), ("front_colour", rgb(0.97, 0.96, 0.93))]),
-        p("Block", "comic game retro bold yellow red", &[
-            ("thick", n(0.26)), ("edge", n(0.0)), ("front", ONE), ("front_colour", rgb(1.0, 0.85, 0.2)), ("side", ONE),
-            ("side_colour", rgb(0.86, 0.2, 0.16)),
-        ]),
-        p("Toy", "plastic brick kids play blue", &[
-            ("stuff", ONE), ("front", ONE), ("front_colour", rgb(0.16, 0.5, 0.95)), ("edge", n(0.02)), ("polish", n(0.7)),
-        ]),
-        p("Balloon", "round party birthday soft puffy pink", &[
-            ("stuff", ONE), ("front", ONE), ("front_colour", rgb(1.0, 0.36, 0.55)), ("thick", n(0.16)), ("edge", n(0.08)), ("polish", n(0.9)),
-        ]),
-        p("Black gloss", "piano dark luxury product", &[
-            ("stuff", ONE), ("front", ONE), ("front_colour", rgb(0.06, 0.06, 0.07)), ("edge", n(0.014)), ("polish", n(1.0)),
-        ]),
-        p("Glass", "clear transparent window see through", &[
-            ("stuff", n(3.0)), ("front", ONE), ("front_colour", rgb(0.93, 0.98, 1.0)), ("edge", n(0.025)), ("polish", n(1.0)),
-        ]),
-        p("Ice", "frozen cold blue winter", &[
-            ("stuff", n(3.0)), ("front", ONE), ("front_colour", rgb(0.55, 0.85, 1.0)), ("edge", n(0.02)), ("cut", ONE), ("polish", n(0.6)),
-            ("thick", n(0.18)),
-        ]),
-        p("Neon pink", "light glow sign night tube", &[
-            ("stuff", n(4.0)), ("front", ONE), ("front_colour", rgb(1.0, 0.18, 0.62)), ("thick", n(0.05)), ("edge", n(0.025)), ("glow", n(0.8)),
-        ]),
-        p("Neon blue", "light glow sign night tube cyan", &[
-            ("stuff", n(4.0)), ("front", ONE), ("front_colour", rgb(0.1, 0.72, 1.0)), ("thick", n(0.05)), ("edge", n(0.025)), ("glow", n(0.8)),
-        ]),
-        p("Chocolate", "sweet brown food dessert", &[
-            ("stuff", n(5.0)), ("front", ONE), ("front_colour", rgb(0.36, 0.19, 0.11)), ("edge", n(0.03)), ("polish", n(0.55)),
-        ]),
+        p(
+            "Gold",
+            "metal shiny award luxury",
+            &[("stuff", n(2.0)), ("front", ONE), ("front_colour", rgb(1.0, 0.76, 0.30)), ("edge", n(0.016)), ("polish", n(0.75))],
+        ),
+        p(
+            "Chrome",
+            "metal silver steel shiny car",
+            &[("stuff", n(2.0)), ("front", ONE), ("front_colour", rgb(0.93, 0.95, 1.0)), ("edge", n(0.02)), ("polish", n(1.0))],
+        ),
+        p(
+            "Copper",
+            "metal rose gold bronze",
+            &[
+                ("stuff", n(2.0)),
+                ("front", ONE),
+                ("front_colour", rgb(0.96, 0.58, 0.44)),
+                ("edge", n(0.012)),
+                ("cut", ONE),
+                ("polish", n(0.5)),
+            ],
+        ),
+        p(
+            "Paper",
+            "matte white clean plain simple",
+            &[("thick", n(0.2)), ("edge", n(0.0)), ("front", ONE), ("front_colour", rgb(0.97, 0.96, 0.93))],
+        ),
+        p(
+            "Block",
+            "comic game retro bold yellow red",
+            &[
+                ("thick", n(0.26)),
+                ("edge", n(0.0)),
+                ("front", ONE),
+                ("front_colour", rgb(1.0, 0.85, 0.2)),
+                ("side", ONE),
+                ("side_colour", rgb(0.86, 0.2, 0.16)),
+            ],
+        ),
+        p(
+            "Toy",
+            "plastic brick kids play blue",
+            &[("stuff", ONE), ("front", ONE), ("front_colour", rgb(0.16, 0.5, 0.95)), ("edge", n(0.02)), ("polish", n(0.7))],
+        ),
+        p(
+            "Balloon",
+            "round party birthday soft puffy pink",
+            &[
+                ("stuff", ONE),
+                ("front", ONE),
+                ("front_colour", rgb(1.0, 0.36, 0.55)),
+                ("thick", n(0.16)),
+                ("edge", n(0.08)),
+                ("polish", n(0.9)),
+            ],
+        ),
+        p(
+            "Black gloss",
+            "piano dark luxury product",
+            &[("stuff", ONE), ("front", ONE), ("front_colour", rgb(0.06, 0.06, 0.07)), ("edge", n(0.014)), ("polish", n(1.0))],
+        ),
+        p(
+            "Glass",
+            "clear transparent window see through",
+            &[("stuff", n(3.0)), ("front", ONE), ("front_colour", rgb(0.93, 0.98, 1.0)), ("edge", n(0.025)), ("polish", n(1.0))],
+        ),
+        p(
+            "Ice",
+            "frozen cold blue winter",
+            &[
+                ("stuff", n(3.0)),
+                ("front", ONE),
+                ("front_colour", rgb(0.55, 0.85, 1.0)),
+                ("edge", n(0.02)),
+                ("cut", ONE),
+                ("polish", n(0.6)),
+                ("thick", n(0.18)),
+            ],
+        ),
+        p(
+            "Neon pink",
+            "light glow sign night tube",
+            &[
+                ("stuff", n(4.0)),
+                ("front", ONE),
+                ("front_colour", rgb(1.0, 0.18, 0.62)),
+                ("thick", n(0.05)),
+                ("edge", n(0.025)),
+                ("glow", n(0.8)),
+            ],
+        ),
+        p(
+            "Neon blue",
+            "light glow sign night tube cyan",
+            &[
+                ("stuff", n(4.0)),
+                ("front", ONE),
+                ("front_colour", rgb(0.1, 0.72, 1.0)),
+                ("thick", n(0.05)),
+                ("edge", n(0.025)),
+                ("glow", n(0.8)),
+            ],
+        ),
+        p(
+            "Chocolate",
+            "sweet brown food dessert",
+            &[("stuff", n(5.0)), ("front", ONE), ("front_colour", rgb(0.36, 0.19, 0.11)), ("edge", n(0.03)), ("polish", n(0.55))],
+        ),
         p("Own colours", "thick photo emoji logo picture phone", &[("stuff", ONE), ("polish", n(0.4))]),
     ]
 };
+
+/// how a new title leans and turns, from the one side to the other
+const SWING: (f32, f32) = (8.0, 32.0);
+
+impl Clip {
+    /// Without the movement a new thick title has, when it still is that one. In a room the camera moves.
+    pub(super) fn calm_down(&mut self) {
+        let swings = |a: &Anim| a.keys.iter().map(|k| k.v).eq([-SWING.1, SWING.1]);
+        if self.is_solid() && self.params.get(&Param::TurnY).is_some_and(swings) && self.get(Param::TurnX, 0.0) == SWING.0 {
+            self.params.remove(&Param::TurnX);
+            self.params.remove(&Param::TurnY);
+        }
+    }
+}
 
 impl SolidPreset {
     pub fn found(&self, words: &str) -> bool {
@@ -155,11 +239,11 @@ impl SolidPreset {
     pub fn title(&self, p: &Project) -> Clip {
         let mut c = Clip::title(p);
         self.put(&mut c);
-        let last = c.len - 1;
         let ease = Ease::Curve(Curve::Sine, Dir::InOut);
-        c.anim(Param::TurnX).v = 8.0;
+        let keys = [(0, -SWING.1), (c.len - 1, SWING.1)].map(|(t, v)| Key { t, v, ease });
+        c.anim(Param::TurnX).v = SWING.0;
         let a = c.anim(Param::TurnY);
-        (a.v, a.keys) = (-32.0, [(0, -32.0), (last, 32.0)].map(|(t, v)| Key { t, v, ease }).into());
+        (a.v, a.keys) = (-SWING.1, keys.into());
         c.timing = Timing::Stretch;
         c
     }
@@ -212,6 +296,19 @@ mod tests {
             }
         }
         assert!(SOLID_PRESETS.iter().filter(|s| s.found("metal")).count() >= 3);
+    }
+
+    #[test]
+    fn in_a_room_only_the_camera_moves() {
+        let room = SPACE_PRESETS.iter().find(|w| w.name == "Title in a room").unwrap();
+        let mut p = Project::default();
+        let id = p.title_at(SOLID_PRESETS[0].title(&p), 0);
+        let mut own = p.clone();
+        own.clip_mut(id).unwrap().anim(Param::TurnY).keys[1].v = 40.0;
+        for (p, calm) in [(&mut p, true), (&mut own, false)] {
+            p.put_in_space(room, &[id].into(), 0, 0.1).unwrap();
+            assert_eq!(p.clip(id).unwrap().params.contains_key(&Param::TurnY), !calm, "what somebody made stays");
+        }
     }
 
     #[test]

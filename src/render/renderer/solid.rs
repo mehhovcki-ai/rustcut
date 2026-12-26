@@ -208,7 +208,17 @@ impl Solid {
     }
     /// all the shader has to know to draw it
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&self, eye: &Eye, lights: &[LampNow], fill: f32, cuts: &[[f64; 4]], area: Area, room: u32, size: (u32, u32), quick: bool) -> Body {
+    pub fn draw(
+        &self,
+        eye: &Eye,
+        lights: &[LampNow],
+        fill: f32,
+        cuts: &[[f64; 4]],
+        area: Area,
+        room: u32,
+        size: (u32, u32),
+        quick: bool,
+    ) -> Body {
         let mut b = self.body();
         let ray = eye.ray();
         b.ray = [0, 1, 2].map(|i| [ray[i][0] as f32, ray[i][1] as f32, ray[i][2] as f32, eye.at[i] as f32]);
@@ -335,7 +345,14 @@ impl Renderer {
         let mut run = |me: &mut Renderer, pipe: &wgpu::RenderPipeline, from: &wgpu::TextureView, step: u32, out: wgpu::Texture| {
             let how = [step as f32, want as f32, 0.0, 0.0];
             let to = out.create_view(&Default::default());
-            me.lathed(enc, &lathe, pipe, (bytemuck::bytes_of(&how), [from, &white, &white, &white]), &to, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+            me.lathed(
+                enc,
+                &lathe,
+                pipe,
+                (bytemuck::bytes_of(&how), [from, &white, &white, &white]),
+                &to,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
             out
         };
         let mut t = self.chain.shelf.take(d, w, h, DEEP);

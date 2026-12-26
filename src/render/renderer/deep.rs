@@ -395,9 +395,18 @@ impl Renderer {
         let lamps = if s.space.takes == Takes::Nothing { &[] } else { lamps };
         if lamps.is_empty() && s.space.takes == Takes::Shadows && me.solid.is_none() {
             // there are no shadows without a light, so there is nothing to see of it
-            return Some(Deep { lists: [vec![], vec![]], at: [0; 2], solid: None, casts: vec![], how: bytemuck::Zeroable::zeroed(), room: 0, area: [0, 0, 1, 1] });
+            return Some(Deep {
+                lists: [vec![], vec![]],
+                at: [0; 2],
+                solid: None,
+                casts: vec![],
+                how: bytemuck::Zeroable::zeroed(),
+                room: 0,
+                area: [0, 0, 1, 1],
+            });
         }
-        let (on, mut n) = me.solid.as_ref().map_or_else(|| (s.world.axis(3), unit(cross(s.world.axis(0), s.world.axis(1)))), |s| s.face(eye));
+        let (on, mut n) =
+            me.solid.as_ref().map_or_else(|| (s.world.axis(3), unit(cross(s.world.axis(0), s.world.axis(1)))), |s| s.face(eye));
         let to = dot(n, less(eye.at, on));
         if to < 0.0 {
             n = times(n, -1.0);

@@ -437,6 +437,7 @@ impl Project {
                     }
                 }
                 if matches!(what.thing, Thing::Room) {
+                    ids.iter().for_each(|id| self.clip_mut(*id).into_iter().for_each(|c| c.calm_down()));
                     return Some(self.film(find("Go past"), span, head));
                 }
                 if self.camera_at(head).is_none() {
@@ -590,7 +591,8 @@ mod tests {
     fn what_a_card_brings_ends_with_the_video() {
         let by = |name: &str| SPACE_PRESETS.iter().find(|w| w.name == name).unwrap();
         // four photos of two seconds, 240 frames
-        for (head, want) in [(60, (60, 210)), (180, (180, 240)), (230, (210, 240)), (239, (210, 240)), (240, (240, 390)), (400, (400, 550))] {
+        for (head, want) in [(60, (60, 210)), (180, (180, 240)), (230, (210, 240)), (239, (210, 240)), (240, (240, 390)), (400, (400, 550))]
+        {
             for new in [Clip::title(&photos()), SOLID_PRESETS[0].title(&photos())] {
                 let mut p = photos();
                 p.tracks[2].clips.clear();

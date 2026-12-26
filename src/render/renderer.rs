@@ -894,7 +894,8 @@ impl Renderer {
                     continue;
                 }
                 if let Some(e) = behind.into_iter().next().filter(|_| matches!(c.kind, Kind::Media(_))) {
-                    let look = Look { clip: key, seed: c.id, solid: !pic.rgba, body: false, time: p.fps.secs(run) as f32, frame: run as i32 };
+                    let look =
+                        Look { clip: key, seed: c.id, solid: !pic.rgba, body: false, time: p.fps.secs(run) as f32, frame: run as i32 };
                     let mut u = whole(t);
                     u.more[0] *= e.mix;
                     let shown = u.crop;
@@ -925,12 +926,18 @@ impl Renderer {
                         depth: [0.0, 0.0, 1.0, 0.0],
                         ..u
                     });
-                    stands.insert(key, Stand { world, space: c.space.unwrap_or_default(), clip: key, from, boxes, other: None, solid: None });
+                    stands
+                        .insert(key, Stand { world, space: c.space.unwrap_or_default(), clip: key, from, boxes, other: None, solid: None });
                 };
 
                 let masks = now.masks_at(t);
                 // letters that mix with the picture below have to become one picture first, they overlap
-                if body.is_none() && effects.is_empty() && older.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
+                if body.is_none()
+                    && effects.is_empty()
+                    && older.is_empty()
+                    && masks.is_empty()
+                    && (letters.is_none() || c.blend == Blend::Normal)
+                {
                     show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));
                     stand(From::Clip, &|u| split(u, t));
                     ready &= leads.heard();

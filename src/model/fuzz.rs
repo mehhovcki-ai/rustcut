@@ -198,6 +198,8 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         56 => {
             let ids = p.for_space(&some, at.max(0));
             _ = p.put_in_space(&SPACE_PRESETS[d.below(SPACE_PRESETS.len())], &ids, at.max(0), 0.3);
+            let look = &SOLID_PRESETS[d.below(SOLID_PRESETS.len())];
+            ids.iter().filter(|_| d.yes()).for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| look.put(c)));
         }
         36 => p.choose_take(id, d.below(4)),
         37 => p.drop_take(id, d.below(4)),

@@ -22,7 +22,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut thick: bool = ui.data(|d| d.get_temp(part)).unwrap_or(false);
     if word.trim().is_empty() {
         let row = ui.allocate_exact_size(vec2(wide, theme::ROW), Sense::hover()).0;
-        let parts = [("Scenes", "A room, cameras, lights, a floor", !thick), ("Thick", "Titles, logos and photos made of gold, glass, neon", thick)];
+        let parts = [
+            ("Scenes", "A room, cameras, lights, a floor", !thick),
+            ("Thick", "Titles, logos and photos made of gold, glass, neon", thick),
+        ];
         if let Some(i) = choice(ui, row, &parts) {
             thick = i == 1;
             ui.data_mut(|d| d.insert_temp(part, thick));
@@ -86,6 +89,15 @@ impl What {
             What::Scene(s) => film(s),
             What::Solid(s) => {
                 let mut p = Project { magnetic: false, ..Default::default() };
+                // black on black shows nothing, nor does glass with nothing behind it
+                let behind = match s.name {
+                    "Black gloss" | "Chocolate" | "Block" => "Studio",
+                    "Glass" | "Ice" | "Paper" => "Ocean",
+                    _ => "Night",
+                };
+                let ground = MATERIAL_PRESETS.iter().find(|m| m.name == behind).expect("it is in the table");
+                let ground = Clip { id: p.id(), len: LEN, ..ground.clip(p.fps, 0) };
+                p.place_on_top(ground);
                 let mut c = s.title(&p);
                 if let Kind::Text(t) = &mut c.kind {
                     (t.text, t.size) = ("Abc".into(), 560.0);
