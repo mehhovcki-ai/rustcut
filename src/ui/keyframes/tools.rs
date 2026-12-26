@@ -90,6 +90,9 @@ impl View {
             {
                 self.zoomed = false;
             }
+            if wide >= 520.0 {
+                self.timing(ed, ui);
+            }
             if self.curves {
                 let b = Button::selectable(self.speed, "Speed").min_size(vec2(0.0, theme::BAR));
                 if ui.add(b).on_hover_text("Show how fast the values change").clicked() {
