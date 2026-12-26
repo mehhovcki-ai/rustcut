@@ -66,16 +66,17 @@ fn usual(name: &str) -> bool {
 }
 
 impl Media {
-    /// Stands for its file wherever things are kept by path. No file is called like that.
-    pub fn line_path(id: Id) -> PathBuf {
-        PathBuf::from(format!("//timeline/{id}"))
+    /// Stands for its file wherever sounds are kept by path. No file is called like that. `sound` stands for all that can be
+    /// heard in it, so another sound is another file.
+    fn line_path(id: Id, sound: u64) -> PathBuf {
+        PathBuf::from(format!("<timeline>/{id}/{sound:016x}"))
     }
     /// has a timeline inside instead of a file
     pub fn is_line(&self) -> bool {
         self.line.is_some()
     }
     fn of_line(id: Id, name: String, line: Timeline) -> Media {
-        Media { id, name, path: Media::line_path(id), alpha: true, line: Some(Line(Arc::new(line))), born: born(), ..Default::default() }
+        Media { id, name, path: Media::line_path(id, 0), alpha: true, line: Some(Line(Arc::new(line))), born: born(), ..Default::default() }
     }
 }
 
@@ -199,12 +200,25 @@ impl Project {
         self.tracks.iter().chain(closed.flat_map(|l| &l.0.tracks))
     }
 
+    /// the files that are seen or heard in the open timeline, also deep inside of its compound clips
+    pub fn needs(&self) -> Vec<&Media> {
+        let (mut seen, mut todo) = (BTreeSet::new(), vec![&self.tracks]);
+        while let Some(tracks) = todo.pop() {
+            for m in tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.media()) {
+                if seen.insert(m) {
+                    todo.extend(self.media(m).and_then(|m| m.line.as_ref()).map(|l| &l.0.tracks));
+                }
+            }
+        }
+        self.media.iter().filter(|m| !m.is_line() && seen.contains(&m.id)).collect()
+    }
+
     /// Which timelines lie directly in which.
     fn lines_in(&self) -> HashMap<Id, BTreeSet<Id>> {
         let lines: BTreeSet<Id> = self.media.iter().filter(|m| m.is_line()).map(|m| m.id).collect();
         let used = |tracks: &[Track]| {
-            let clips = tracks.iter().flat_map(|t| &t.clips);
-            clips.filter_map(|c| if let Kind::Media(m) = c.kind { lines.contains(&m).then_some(m) } else { None }).collect()
+            let shown = tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.media());
+            shown.filter(|m| lines.contains(m)).collect()
         };
         let all = self.media.iter().filter_map(|m| Some((m.id, m.line.as_ref()?)));
         all.map(|(id, l)| (id, used(if id == self.open { &self.tracks } else { &l.0.tracks }))).collect()
@@ -266,11 +280,58 @@ impl Project {
         let clips = || self.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (t, c))).filter(|(_, c)| !c.off);
         let video = clips().any(|(t, _)| t.kind == TrackKind::Video);
         let audio = clips().any(|(t, c)| self.hears(t) && self.sounds(c));
+        let path = Media::line_path(id, self.sound_key());
         let (w, h, fps, channels) = (self.w, self.h, self.fps.f64(), self.speakers.channels() as u8);
         if let Some(m) = self.media.iter_mut().find(|m| m.id == id) {
             let sounds = if audio { vec![Sound { name: String::new(), channels }] } else { vec![] };
-            (m.w, m.h, m.fps, m.dur, m.video, m.audio, m.sounds, m.alpha) = (w, h, fps, dur, video, audio, sounds, true);
+            (m.w, m.h, m.fps, m.dur, m.video, m.audio, m.sounds, m.alpha, m.path) = (w, h, fps, dur, video, audio, sounds, true, path);
         }
+    }
+
+    /// The same number for all timelines that sound the same. What one can only see does not count, or every new colour
+    /// would make a new mix.
+    fn sound_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut used = BTreeSet::new();
+        let track = |t: &Track| {
+            let clips = t.clips.iter().map(|c| {
+                // one that is not heard still is the neighbour of others
+                let kind = if self.sounds(c) { c.kind.clone() } else { Kind::Adjust };
+                let trans = c.trans.as_ref().map(|t| Trans { len: t.len, sits: t.sits, ..Trans::dissolve(1) });
+                let bare = Clip { trans, off: c.off, ..Clip::new(0, kind.clone(), c.start, c.len) };
+                if kind == Kind::Adjust {
+                    return bare;
+                }
+                let heard = |p: &Param| matches!(p, Param::Volume | Param::Pan | Param::Time);
+                Clip {
+                    src_in: c.src_in,
+                    speed: c.speed,
+                    reverse: c.reverse,
+                    fade_in: c.fade_in,
+                    fade_out: c.fade_out,
+                    params: c.params.iter().filter(|p| heard(p.0)).map(|(p, a)| (*p, a.clone())).collect(),
+                    tape: c.tape,
+                    ramp: c.ramp.clone(),
+                    sound: c.sound,
+                    side: c.side,
+                    gain: c.gain,
+                    sound_effects: c.sound_effects.clone(),
+                    route: c.route.clone(),
+                    repairs: c.repairs.clone(),
+                    ..bare
+                }
+            });
+            Track { name: String::new(), height: 0.0, hide: false, lock: false, shown: None, clips: clips.collect(), ..t.clone() }
+        };
+        used.extend(self.tracks.iter().flat_map(|t| &t.clips).filter(|c| self.sounds(c)).filter_map(|c| Some(&self.media_of(c)?.path)));
+        // a volume that something else moves can depend on anything
+        let moved = |d: &Drive| matches!(d.what, Address::Clip(Param::Volume | Param::Pan));
+        let driven = self.tracks.iter().flat_map(|t| &t.clips).any(|c| c.drives.iter().any(moved));
+        let tracks: Vec<Track> = if driven { self.tracks.clone() } else { self.tracks.iter().map(track).collect() };
+        let mut h = std::hash::DefaultHasher::new();
+        serde_json::to_string(&(self.fps, &tracks, &self.buses, &self.master, self.speakers)).unwrap_or_default().hash(&mut h);
+        used.hash(&mut h);
+        h.finish()
     }
 
     /// After a change of the open timeline: compound clips that show it to its end stay that long, and what comes after
@@ -279,11 +340,11 @@ impl Project {
         if self.open == 0 {
             return;
         }
-        let was = self.media(self.open).map_or(0.0, |m| m.dur);
+        let about = |p: &Project, id| p.media(id).map_or(Default::default(), |m| (m.dur, m.path.clone()));
+        let (was, old) = about(self, self.open);
         self.count_open();
-        let now = self.media(self.open).map_or(0.0, |m| m.dur);
-        let half = |fps: Fps| fps.secs(1) * 0.5;
-        if (was - now).abs() < half(self.fps) || was == 0.0 || now == 0.0 {
+        let (now, new) = about(self, self.open);
+        if was == now && old == new {
             return;
         }
         let mut changed = HashMap::from([(self.open, (was, now))]);
@@ -294,15 +355,15 @@ impl Project {
                 continue;
             }
             let open = std::mem::replace(&mut self.open, id);
-            let was = self.media(id).map_or(0.0, |m| m.dur);
+            let (was, old) = about(self, id);
             let new = self.with_line(line, |p| {
                 p.fit_to_lines(&changed);
                 p.count_open();
             });
             self.open = open;
             new.into_iter().for_each(|l| self.keep_line(id, l));
-            let now = self.media(id).map_or(0.0, |m| m.dur);
-            if (now - was).abs() > 1e-6 {
+            let (now, new) = about(self, id);
+            if now != was || old != new {
                 changed.insert(id, (was, now));
             }
         }
@@ -320,6 +381,9 @@ impl Project {
                 let Kind::Media(m) = c.kind else { continue };
                 let Some(&(was, now)) = changed.get(&m) else { continue };
                 let frame = fps.secs(1);
+                if (was - now).abs() < frame * 0.5 || was == 0.0 || now == 0.0 {
+                    continue;
+                }
                 let (from, to) = c.part(fps);
                 let whole = (to - was).abs() < 0.6 * frame.max(c.speed * frame) || to > now;
                 if c.freeze || c.bent() || !whole || from > now - frame {
@@ -755,7 +819,8 @@ impl Project {
         };
         let line = self.with_line(line.clone(), |p| p.fresh_ids()).unwrap_or(line);
         let (id, name) = (self.id(), self.free_name(m.name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end(), 2));
-        self.media.push(Media { id, name, path: Media::line_path(id), line: Some(line), born: born(), ..m });
+        self.media.push(Media { id, name, line: Some(line), born: born(), ..m });
+        self.count_line(id);
         Some(id)
     }
 

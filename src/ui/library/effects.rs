@@ -127,7 +127,7 @@ fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
 /// Get a piece of the selected clip. Without one the last piece stays, or it is of the first clip there is.
 pub fn film(ed: &mut Editor) {
     let p = ed.p.clone();
-    let video = |c: &&Clip| p.media_of(c).is_some_and(|m| m.video);
+    let video = |c: &&Clip| p.media_of(c).is_some_and(|m| m.video && !m.is_line());
     let of = |c: &Clip| {
         let m = p.media_of(c)?;
         let middle = c.moment(c.len as f64 / 2.0, p.fps);
@@ -136,7 +136,7 @@ pub fn film(ed: &mut Editor) {
     let chosen = ed.sel.iter().filter_map(|id| p.clip(*id)).find(video).and_then(of);
     let any = || {
         let clip = p.tracks.iter().flat_map(|t| &t.clips).find(video).and_then(of);
-        clip.or_else(|| Some((p.media.iter().find(|m| m.video)?.clone(), 0)))
+        clip.or_else(|| Some((p.media.iter().find(|m| m.video && !m.is_line())?.clone(), 0)))
     };
     let have = ed.reel.from.as_ref().is_some_and(|f| p.media.iter().any(|m| m.path == f.0));
     let want = if have { chosen } else { chosen.or_else(any) };

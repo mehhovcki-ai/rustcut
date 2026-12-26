@@ -1,5 +1,5 @@
 use crate::audio::repair::repair;
-use crate::audio::{Bands, Heard, bands};
+use crate::audio::{Bands, Bank, Heard, Mixer, bands};
 use crate::media::{cache_dir, ffmpeg, input, inside};
 use crate::model::*;
 use memmap2::{Mmap, MmapMut};
@@ -12,6 +12,8 @@ use std::sync::{Arc, OnceLock};
 pub struct Pcm {
     map: Option<Mmap>,
     pub channels: usize,
+    /// How much louder it is than its samples. Above 1 only for the mix of a timeline that would not fit into them.
+    pub gain: f32,
     /// loudest sample of every 10 ms, 0..255
     pub peaks: Vec<u8>,
     bands: OnceLock<Bands>,
@@ -31,14 +33,29 @@ impl Pcm {
         let _ = f.set_modified(std::time::SystemTime::now()); // the cache drops what was not used for longest
         // an empty file can not be mapped
         let map = if f.metadata()?.len() >= 4 { Some(unsafe { Mmap::map(&f)? }) } else { None };
-        let mut pcm =
-            Pcm { map, channels, peaks: vec![], bands: OnceLock::new(), looking: AtomicBool::new(false), path: path.into(), _file: f };
+        let gain = std::fs::read(path.with_extension("gain")).ok().and_then(|b| Some(f32::from_le_bytes(b.try_into().ok()?)));
+        let gain = gain.unwrap_or(1.0);
+        let mut pcm = Pcm {
+            map,
+            channels,
+            gain,
+            peaks: vec![],
+            bands: OnceLock::new(),
+            looking: AtomicBool::new(false),
+            path: path.into(),
+            _file: f,
+        };
         pcm.peaks = pcm
             .all()
             .chunks(PEAK as usize * channels)
-            .map(|c| (c.iter().map(|s| s.unsigned_abs()).max().unwrap() >> 7).min(255) as u8)
+            .map(|c| ((c.iter().map(|s| s.unsigned_abs()).max().unwrap() >> 7) as f32 * gain).min(255.0) as u8)
             .collect();
         Ok(pcm)
+    }
+    /// nobody will ask for this one again
+    pub(super) fn forget(&self) {
+        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_file(self.path.with_extension("gain"));
     }
     /// a stereo sound
     pub fn samples(&self) -> &[[i16; 2]] {
@@ -64,18 +81,11 @@ impl Pcm {
 
 /// The sound of a file, decoded and repaired. Every step is a file in the cache. From one channel two are made.
 pub fn decode(path: &Path, how: Heard, channels: u8, repairs: &[Repair]) -> Result<Pcm, String> {
-    use std::hash::{Hash, Hasher};
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    let mut h = std::hash::DefaultHasher::new();
-    // the first number changes when sounds are decoded in another way
-    (2, path, meta.len(), meta.modified().ok(), how, channels).hash(&mut h);
-    let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
-    let count = channels.max(2) as usize;
-    if let Ok(p) = Pcm::load(&file, count) {
-        return Ok(p);
+    let of = stamp(path)?;
+    if how.repairs != 0 {
+        return repaired((path, &[of]), how, channels, repairs, &|| decode(path, Heard { repairs: 0, ..how }, channels, &[]));
     }
-    let part = file.with_extension(format!("{}.part", std::process::id()));
-    let made = if how.repairs == 0 {
+    cached((path, &[of]), how, channels, |part, count| {
         // the clock of the file and not the one of this sound, which may start later than the picture
         let mut af = format!("asetpts=PTS-({:.6})/TB,aresample=48000:async=1:first_pts=0", inside(path).start);
         if channels == 1 {
@@ -83,16 +93,93 @@ pub fn decode(path: &Path, how: Heard, channels: u8, repairs: &[Repair]) -> Resu
             af += ",pan=stereo|c0=c0|c1=c0";
         }
         let sound = format!("0:a:{}", how.sound);
-        convert(ffmpeg().args(["-copyts", "-i"]).arg(input(path)).args(["-map", &sound]), &af, count, &part)
-    } else {
-        decode(path, Heard { repairs: 0, ..how }, channels, &[]).and_then(|p| patch(&p.path, &part, repairs).map_err(|e| plain(&e)))
-    };
-    let made = made.and_then(|_| std::fs::rename(&part, &file).map_err(|e| e.to_string()));
+        convert(ffmpeg().args(["-copyts", "-i"]).arg(input(path)).args(["-map", &sound]), &af, count, part).map(|_| 1.0)
+    })
+}
+
+/// The mix of a timeline that lies in another one. `path` says what is heard in there, `q` is that timeline.
+pub(super) fn mixed(bank: &Bank, q: &Project, path: &Path, how: Heard, channels: u8, repairs: &[Repair]) -> Result<Pcm, String> {
+    // the files could be others than the last time
+    let files: Vec<Stamp> = q.media.iter().filter(|m| !m.is_line()).filter_map(|m| stamp(&m.path).ok()).collect();
+    let plain = Heard { repairs: 0, ..how };
+    if how.repairs != 0 {
+        return repaired((path, &files), how, channels, repairs, &|| mixed(bank, q, path, plain, channels, &[]));
+    }
+    cached((path, &files), how, channels, |part, count| {
+        let _all = bank.wait_all(q, &AtomicBool::new(false))?;
+        let say = |e: std::io::Error| crate::model::plain(&e);
+        let mut gain = 1f32;
+        loop {
+            let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(part).map_err(say)?);
+            let (mut mixer, mut top) = (Mixer::new(None), 0f32);
+            let (mut at, end) = (0, q.fps.sample(q.duration()));
+            let mut block = vec![0f32; SR as usize / 2 * count];
+            while at < end {
+                let n = (end - at).min(SR / 2) as usize;
+                let now = &mut block[..n * count];
+                mixer.mix_to(q, bank, at, 1, now, count);
+                top = now.iter().fold(top, |a, v| a.max(v.abs()));
+                let out: Vec<i16> = now.iter().map(|v| (v / gain * 32768.0).round() as i16).collect();
+                std::io::Write::write_all(&mut f, bytemuck::cast_slice(&out)).map_err(say)?;
+                at += n as i64;
+            }
+            std::io::Write::flush(&mut f).map_err(say)?;
+            // too loud for the samples: once more with room for it
+            if top <= gain * 32767.0 / 32768.0 {
+                return Ok(gain);
+            }
+            gain = top * 1.0001;
+        }
+    })
+}
+
+/// when a file was made and how long it is
+type Stamp = (u64, Option<std::time::SystemTime>);
+
+fn stamp(path: &Path) -> Result<Stamp, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    Ok((meta.len(), meta.modified().ok()))
+}
+
+/// A sound from the cache, `make` writes it there when it is missing and says its gain.
+fn cached(of: (&Path, &[Stamp]), how: Heard, channels: u8, make: impl FnOnce(&Path, usize) -> Result<f32, String>) -> Result<Pcm, String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    // the first number changes when sounds are decoded in another way
+    match of.1 {
+        [(len, when)] => (2, of.0, len, when, how, channels).hash(&mut h),
+        all => (2, of.0, all, how, channels).hash(&mut h),
+    }
+    let file = cache_dir().join(format!("{:016x}.pcm", h.finish()));
+    let count = channels.max(2) as usize;
+    if let Ok(p) = Pcm::load(&file, count) {
+        return Ok(p);
+    }
+    let part = file.with_extension(format!("{}.part", std::process::id()));
+    let made = make(&part, count).and_then(|gain| {
+        if gain != 1.0 {
+            std::fs::write(file.with_extension("gain"), gain.to_le_bytes()).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&part, &file).map_err(|e| e.to_string())
+    });
     if let Err(e) = made {
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
     Pcm::load(&file, count).map_err(|e| e.to_string())
+}
+
+fn repaired(
+    of: (&Path, &[Stamp]),
+    how: Heard,
+    channels: u8,
+    repairs: &[Repair],
+    whole: &dyn Fn() -> Result<Pcm, String>,
+) -> Result<Pcm, String> {
+    cached(of, how, channels, |part, _| {
+        let p = whole()?;
+        patch(&p.path, part, repairs).map_err(|e| plain(&e)).map(|_| p.gain)
+    })
 }
 
 /// a copy with everything that was painted on the spectrogram done to it

@@ -261,6 +261,7 @@ fn a_nest_from_a_stranger_costs_nothing() {
             break;
         }
     }
+    p.settle_lines(); // the clips since the last one
     let t = Instant::now();
     let text = serde_json::to_string(&p).unwrap();
     let mut q: Project = serde_json::from_str(&text).unwrap();

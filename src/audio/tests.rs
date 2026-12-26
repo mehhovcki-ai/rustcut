@@ -4,6 +4,7 @@ mod declip;
 mod effects;
 mod examples;
 mod mixing;
+mod nested;
 mod scrub;
 use crate::media::ffmpeg;
 use crate::media::tests::dir;

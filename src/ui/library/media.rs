@@ -33,12 +33,12 @@ impl View {
     /// Which files are gone. Looks on the disk in the background, a network drive can take seconds.
     fn check(&mut self, ed: &Editor) {
         let old = |(at, files): &(Instant, Vec<PathBuf>)| {
-            at.elapsed() > Duration::from_secs(3) || !files.iter().eq(ed.p.media.iter().map(|m| &m.path))
+            at.elapsed() > Duration::from_secs(3) || !files.iter().eq(ed.p.media.iter().filter(|m| !m.is_line()).map(|m| &m.path))
         };
         if !self.looked.as_ref().is_none_or(old) {
             return;
         }
-        let files: Vec<PathBuf> = ed.p.media.iter().map(|m| m.path.clone()).collect();
+        let files: Vec<PathBuf> = ed.p.media.iter().filter(|m| !m.is_line()).map(|m| m.path.clone()).collect();
         self.looked = Some((Instant::now(), files.clone()));
         let (missing, ctx) = (self.missing.clone(), ed.ctx.clone());
         std::thread::spawn(move || {

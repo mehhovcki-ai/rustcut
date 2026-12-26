@@ -282,7 +282,7 @@ pub struct Renderer {
     layer: wgpu::RenderPipeline,
     /// the same into a texture for effects, and one that mixes with the picture below. Made when first needed.
     deep: Option<wgpu::RenderPipeline>,
-    blender: Option<wgpu::RenderPipeline>,
+    blender: Option<[wgpu::RenderPipeline; 2]>,
     pub chain: Chain,
     /// made when the first mask is drawn
     masks: Option<MaskPainter>,
@@ -291,6 +291,13 @@ pub struct Renderer {
     /// The key of the clip whose timeline is being drawn, 0 for the one on the canvas, and the keys of the clips in there.
     inside: u64,
     keys: HashMap<(u64, Id), u64>,
+    insides: Insides,
+    /// what was drawn in this frame, on the canvas and in all timelines inside
+    seen: HashSet<u64>,
+    /// how many pixels timelines inside may still take in this frame, and how many may still get their decoders ready
+    room: (i64, i32),
+    /// what was drawn last has no hole
+    full: bool,
     luma: wgpu::RenderPipeline,
     chroma: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
@@ -308,6 +315,9 @@ pub struct Renderer {
 pub const CARD_RATE: Fps = Fps { num: 12, den: 1 };
 /// Keys of clips inside of others begin here. Above are the bits for `OLDER` and the like.
 const NESTED: u64 = 1 << (SLOT - 1);
+/// Pixels that all timelines inside of one frame can have together, that is 1 GB. A project from a stranger can show the
+/// same clip billions of times.
+const ROOM: i64 = 250_000_000;
 /// stands for the clip in the numbers of their earlier pictures
 const CARD_OLDER: Id = (1 << 40) - 1;
 
@@ -369,6 +379,10 @@ impl Renderer {
             now: 0,
             inside: 0,
             keys: HashMap::new(),
+            insides: Insides::default(),
+            seen: HashSet::new(),
+            room: (0, 0),
+            full: false,
             luma,
             chroma,
             sampler,
@@ -415,7 +429,7 @@ impl Renderer {
     /// size at 100% scale on the project canvas
     pub fn natural(&mut self, p: &Project, c: &Clip) -> (f32, f32) {
         match &c.kind {
-            Kind::Media(m) => p.media(*m).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32))),
+            Kind::Media(_) => fit_of(p, c, (p.w as f32, p.h as f32)),
             Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
             Kind::Controller => (p.h as f32 * 0.15, p.h as f32 * 0.15),
             Kind::Material(_) => (p.w as f32, p.h as f32),
@@ -431,6 +445,118 @@ impl Renderer {
 
     /// Draw one frame of the project into `target`. False when some pictures were not ready.
     pub fn draw(&mut self, p: &Project, frame: i64, size: (u32, u32), wait: bool) -> bool {
+        (self.now, self.inside, self.room) = (frame, 0, (ROOM, 256));
+        self.seen.clear();
+        let ready = self.scene(p, frame, size, wait);
+        // textures and text of clips that left the screen
+        let seen = |id: &u64| self.seen.contains(id);
+        self.pictures.retain(|id, _| seen(id));
+        self.letters.retain(|id, _| seen(id));
+        self.pairs.retain(|id, _| seen(id));
+        self.tweens.retain(|id, _| seen(id));
+        if self.texts.len() > 200 {
+            self.texts.retain(|t, _| seen(&t.0));
+        }
+        ready
+    }
+
+    /// The picture of a compound clip: what its timeline shows at frame `k` of the clip, on a clear canvas as large as the clip
+    /// will be. It becomes the picture `to`. None when there is nothing, else whether it is complete.
+    #[allow(clippy::too_many_arguments)]
+    fn nested(&mut self, p: &Project, c: &Clip, (key, to): (u64, u64), k: i64, canvas_px: (f32, f32), wait: bool) -> Option<bool> {
+        let m = p.media_of(c)?;
+        let (n, q) = (p.frame_inside(c, m, k)?, self.insides.of(p, m)?);
+        let size = self.size_inside(p, c, m, canvas_px);
+        self.room.0 -= size.0 as i64 * size.1 as i64;
+        if self.room.0 < 0 {
+            return None;
+        }
+        let old = self.pictures.remove(&to).map(|p| p.tex[0].clone());
+        let old = old.filter(|t| (t.width(), t.height()) == size && t.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT));
+        let new = old.unwrap_or_else(|| canvas(&self.gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm));
+        let mine = std::mem::replace(&mut self.target, new);
+        let was = self.enter(key, c.rate(k as f64, p.fps), wait);
+        let now = std::mem::replace(&mut self.now, n);
+        let ready = self.scene(&q, n, size, wait);
+        self.now = now;
+        self.leave(was);
+        let tex = std::mem::replace(&mut self.target, mine);
+        self.drawn(to, tex, !self.full);
+        Some(ready)
+    }
+
+    fn size_inside(&self, p: &Project, c: &Clip, m: &Media, canvas_px: (f32, f32)) -> (u32, u32) {
+        material::size(fit(m.w as f32, m.h as f32, canvas_px), detail(p, c), self.gpu.device.limits().max_texture_dimension_2d)
+    }
+
+    /// From here on everything belongs to the timeline in this clip. `rate` is how fast that one goes by, below zero backwards.
+    fn enter(&mut self, key: u64, rate: f64, wait: bool) -> (u64, i64, Option<(i64, i64)>) {
+        let was = (self.inside, self.pool.step, self.round.take());
+        self.inside = key;
+        self.pool.step = match was.1 {
+            _ if rate.abs() < 1e-6 => 0,
+            // an export stands still for the decoders, but they have to know when it goes backwards
+            s if wait => {
+                if rate < 0.0 {
+                    -1
+                } else {
+                    s.max(0)
+                }
+            }
+            s => s * rate.signum() as i64 * rate.abs().round().max(1.0) as i64,
+        };
+        was
+    }
+    fn leave(&mut self, was: (u64, i64, Option<(i64, i64)>)) {
+        (self.inside, self.pool.step, self.round) = was;
+    }
+
+    /// Start the decoders of a clip before it is on screen, for its frame `k`.
+    fn prepare(&mut self, p: &Project, c: &Clip, k: i64, size: (u32, u32), wait: bool) {
+        let Some(m) = p.media_of(c).filter(|m| m.video) else { return };
+        let key = self.key(c.id);
+        if !m.is_line() {
+            let l = pick(p, c, m, size, k);
+            self.pool.rate = Some(l.rate);
+            return self.pool.prepare(key, &l.spec, l.k);
+        }
+        self.room.1 -= 1;
+        let (Some(n), Some(q), true) = (p.frame_inside(c, m, k), self.insides.of(p, m), self.room.1 >= 0) else { return };
+        let size = self.size_inside(p, c, m, (size.0 as f32, size.1 as f32));
+        let was = self.enter(key, c.rate(k as f64, p.fps), wait);
+        for t in q.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide) {
+            for i in t.showing(n).into_iter().flat_map(|s| s.leaving.into_iter().chain([s.clip])) {
+                self.prepare(&q, &t.clips[i], n - t.clips[i].start, size, wait);
+            }
+        }
+        self.leave(was);
+    }
+
+    /// Give up decoders of clips that are far from this frame, `secs` after they were seen.
+    pub fn close_far(&mut self, p: &Project, frame: i64, secs: f64) {
+        (self.inside, self.room.1) = (0, 10_000);
+        let mut near = HashSet::new();
+        self.near(p, (frame - (secs * p.fps.f64()) as i64, frame + (2.0 * p.fps.f64()) as i64), &mut near);
+        self.pool.keep_only(&near);
+    }
+    fn near(&mut self, p: &Project, (from, to): (i64, i64), out: &mut HashSet<u64>) {
+        for c in p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.start <= to && c.end() >= from) {
+            let key = self.key(c.id);
+            out.insert(key);
+            let Some(m) = p.media_of(c).filter(|m| m.is_line()) else { continue };
+            self.room.1 -= 1;
+            let (Some(q), true) = (self.insides.of(p, m), self.room.1 >= 0) else { continue };
+            // with keyframes for the time it can be anywhere
+            let ends = if c.remapped() { c.part(p.fps).into() } else { [from, to].map(|t| c.moment((t - c.start) as f64, p.fps)) };
+            let [a, b] = ends.map(|s| (s * q.fps.f64()) as i64);
+            let was = std::mem::replace(&mut self.inside, key);
+            self.near(&q, (a.min(b) - 1, a.max(b) + 1), out);
+            self.inside = was;
+        }
+    }
+
+    /// Draw a timeline into `target`, and first of all everything that lies in its compound clips.
+    fn scene(&mut self, p: &Project, frame: i64, size: (u32, u32), wait: bool) -> bool {
         let canvas_px = (size.0 as f32, size.1 as f32);
         let mut ready = true;
         let mut layers: Vec<Layer> = vec![];
@@ -438,7 +564,6 @@ impl Renderer {
         let mut moving: Vec<Moving> = vec![];
         let mut turns: Vec<Turn> = vec![];
         let mut adjusts: Vec<Adjust> = vec![];
-        self.now = frame;
         if self.passes.is_none() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.between != Between::Repeat) {
             let d = self.gpu.device.clone();
             let making = self.making.take().unwrap_or_else(|| std::thread::spawn(move || Passes::new(&d)));
@@ -478,12 +603,8 @@ impl Renderer {
             if (wait || step != 0)
                 && let Some((n, away, k)) = next
                 && away < p.fps.f64() as i64 * step.abs().max(1)
-                && let Some(m) = p.media_of(n).filter(|m| m.video)
             {
-                let l = pick(p, n, m, size, k);
-                self.pool.rate = Some(l.rate);
-                let key = self.key(n.id);
-                self.pool.prepare(key, &l.spec, l.k);
+                self.prepare(p, n, k, size, wait);
             }
             // the last frame before it goes around, and the first one after
             let jump = self.round.map(|(from, to)| if step < 0 { (frame - from, to - 1) } else { (to - 1 - frame, from) });
@@ -491,7 +612,7 @@ impl Renderer {
                 && let Some(s) = track.showing(to)
             {
                 for c in s.leaving.into_iter().chain([s.clip]).map(|i| &track.clips[i]) {
-                    if let Some(m) = p.media_of(c).filter(|m| m.video) {
+                    if let Some(m) = p.media_of(c).filter(|m| m.video && !m.is_line()) {
                         let key = self.key(c.id);
                         self.pool.prepare_again(key, &spec(p, c, m, size), to - c.start);
                     }
@@ -511,6 +632,7 @@ impl Renderer {
                 let style = now.style(t);
                 let mut between = None;
                 let mut effects = now.effects_at(t);
+                let line = p.media_of(c).is_some_and(|m| m.is_line());
                 // before the picture of now, so the decoder only has to go forwards
                 ready &= self.steady.tell(p, track, i, t, &mut effects, wait);
                 let older = self.older(p, c, key, &mut effects, frame, size, wait, &mut ready);
@@ -537,6 +659,11 @@ impl Renderer {
                         (self.pictures.get(&key).map(|p| p.frame.clone()), canvas_px)
                     }
                     Kind::Adjust => (Some(Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] })), canvas_px),
+                    Kind::Media(_) if line => {
+                        let Some(right) = self.nested(p, c, (key, key), frame - c.start, canvas_px, wait) else { continue };
+                        ready &= right;
+                        (self.pictures.get(&key).map(|p| p.frame.clone()), fit_of(p, c, canvas_px))
+                    }
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
                         let l = pick(p, c, m, size, frame - c.start);
@@ -560,7 +687,7 @@ impl Renderer {
                 };
                 let Some(pic) = pic else { continue };
                 let kind = match () {
-                    _ if c.material().is_some() => 3.0 - pic.rgba as u8 as f32,
+                    _ if c.material().is_some() || line => 3.0 - pic.rgba as u8 as f32,
                     _ if c.kind == Kind::Adjust => 4.0,
                     _ if pic.rgba => 1.0,
                     // what was made of two video pictures has nothing transparent either
@@ -700,7 +827,7 @@ impl Renderer {
                 clip: key,
                 ..Scene::of_turn(size, t.at(x), x)
             };
-            if let Some(m) = t.picture.filter(|_| t.kind().picture).and_then(|id| p.media(id)).filter(|m| m.video) {
+            if let Some(m) = t.picture.filter(|_| t.kind().picture).and_then(|id| p.media(id)).filter(|m| m.video && !m.is_line()) {
                 // a video is played once from its start to its end, however long the transition is
                 let guide = key | GUIDE;
                 let (before, after) = track.around(showing.clip);
@@ -726,7 +853,7 @@ impl Renderer {
         }
         let drawn = layers.iter().chain(turns.iter().flat_map(|t| t.sides.iter().flatten())).map(|l| l.clip);
         let older = stacks.iter().flat_map(|s| &s.time).flat_map(|t| &t.1).copied();
-        let drawn: HashSet<Id> = drawn.chain(older).collect();
+        self.seen.extend(drawn.chain(older));
         let mut matted = vec![];
         let showing = video.iter().filter_map(|(n, t)| Some((*n, *t, t.showing(frame)?)));
         let showing = showing.flat_map(|(n, t, s)| s.leaving.into_iter().chain([s.clip]).map(move |i| (n, t, i)));
@@ -754,16 +881,7 @@ impl Renderer {
             layers = all;
         }
         self.compose(&mut layers, (&stacks, &adjusts, &mut matted), &moving, &mut turns, size);
-
-        // textures and text of clips that left the screen
-        let seen = |id: &Id| drawn.contains(id);
-        self.pictures.retain(|id, _| seen(id));
-        self.letters.retain(|id, _| seen(id));
-        self.pairs.retain(|id, _| seen(id));
-        self.tweens.retain(|id, _| seen(id));
-        if self.texts.len() > 200 {
-            self.texts.retain(|t, _| seen(&t.0));
-        }
+        self.full = layers.iter().any(|l| covers(l, &turns, canvas_px));
         ready
     }
 
@@ -820,14 +938,18 @@ impl Renderer {
         let made = self.stacks(&mut enc, &uniforms, layers.len(), stacks);
         let first = layers.len() + stacks.iter().map(|s| s.sheet.parts.len()).sum::<usize>();
         let blurred = self.moving(&mut enc, &uniforms, first, moving, &made, size);
-        if layers.iter().any(|l| l.blend != Blend::Normal) {
+        // Something that takes the place of the canvas, and one can see through that: laying it on top would make it thicker.
+        let clear = self.inside != 0;
+        let changes = |l: &Layer| clear && matches!(l.from, From::Below(_));
+        let mixes = |l: &Layer| l.blend != Blend::Normal || changes(l);
+        if layers.iter().any(mixes) {
             self.blender();
         }
         let view = self.target.create_view(&Default::default());
         let mut below = None;
         let mut i = 0;
-        let mut load = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
-        if layers.first().is_some_and(|l| l.blend != Blend::Normal) {
+        let mut load = wgpu::LoadOp::Clear(if clear { wgpu::Color::TRANSPARENT } else { wgpu::Color::BLACK });
+        if layers.first().is_some_and(mixes) {
             begin(&mut enc, &view, load);
             load = wgpu::LoadOp::Load;
         }
@@ -836,7 +958,7 @@ impl Renderer {
         let ready = Ready { uniforms: &uniforms, stacks: &made, blurred: &blurred, adjusts, matted, turns, size };
         let mut adjusted: Vec<Made> = vec![];
         while i < layers.len() || load != wgpu::LoadOp::Load {
-            if layers.get(i).is_some_and(|l| l.blend != Blend::Normal) {
+            if layers.get(i).is_some_and(mixes) {
                 let t = below
                     .get_or_insert_with(|| self.chain.shelf.take(&self.gpu.device, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm))
                     .clone();
@@ -853,7 +975,8 @@ impl Renderer {
             let from = i;
             while let Some(l) = layers.get(i).filter(|l| i == from || !alone(l)) {
                 pass.set_pipeline(&self.layer);
-                if let (true, Some(t), Some(pipe)) = (l.blend != Blend::Normal, &below, &self.blender) {
+                if let (true, Some(t), Some(pipes)) = (mixes(l), &below, &self.blender) {
+                    let pipe = &pipes[changes(l) as usize];
                     pass.set_pipeline(pipe);
                     pass.set_bind_group(2, &one(&self.gpu.device, &pipe.get_bind_group_layout(2), t), &[]);
                 }
@@ -1148,7 +1271,9 @@ impl Renderer {
             let shader = d
                 .create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("blend"), source: wgpu::ShaderSource::Wgsl(text.into()) });
             let groups = [self.layer.get_bind_group_layout(0), self.layer.get_bind_group_layout(1), self.luma.get_bind_group_layout(0)];
-            pipe(d, &shader, &groups.each_ref().map(Some), "layer_v", "blend_f", wgpu::TextureFormat::Rgba8Unorm, true)
+            let groups = groups.each_ref().map(Some);
+            let make = |f, blend| pipeline(d, &shader, &groups, ["layer_v", f], wgpu::TextureFormat::Rgba8Unorm, true, blend);
+            [make("blend_f", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)), make("adjust_f", None)]
         });
     }
 
@@ -1257,13 +1382,22 @@ impl Renderer {
             for b in &back {
                 // before the clip there is nothing, unless it is the second half of one that was split
                 let k = (frame - c.start - b).max(-c.done.max(0));
+                let id = OLDER | (k.rem_euclid(round.min(4096)) as u64) << SLOT | key;
+                if m.is_line() {
+                    // what lies in there was shown a moment ago
+                    let tracks = m.line.as_ref().map_or(1, |l| l.0.tracks.len());
+                    self.pool.keep = self.pool.keep.max(size.0 as usize * size.1 as usize * 4 * tracks * (round as usize + 16));
+                    let right = self.nested(p, c, (key, id), k, (size.0 as f32, size.1 as f32), wait);
+                    *ready &= right.unwrap_or(true);
+                    ids.extend(right.map(|_| id));
+                    continue;
+                }
                 let l = pick(p, c, m, size, k);
                 let bytes = l.spec.w as usize * l.spec.h as usize * if l.spec.alpha { 4 } else { 2 };
                 self.pool.keep = self.pool.keep.max(bytes * (round as usize + 16));
                 self.pool.rate = Some(l.rate);
                 let (f, right) = self.pool.get(key, &l.spec, l.k, wait);
                 *ready &= right;
-                let id = OLDER | (k.rem_euclid(round.min(4096)) as u64) << SLOT | key;
                 if let Some(f) = f {
                     self.upload(id, f);
                 }
@@ -1457,6 +1591,27 @@ pub(super) fn one(d: &wgpu::Device, layout: &wgpu::BindGroupLayout, t: &wgpu::Te
     })
 }
 
+/// how large the picture of a clip is at 100 %
+fn fit_of(p: &Project, c: &Clip, canvas: (f32, f32)) -> (f32, f32) {
+    p.media_of(c).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, canvas))
+}
+
+/// Can nothing be seen behind this layer? Then blur and shadow treat the whole like a video, which keeps its edges.
+fn covers(l: &Layer, turns: &[Turn], (w, h): (f32, f32)) -> bool {
+    let (u, plain) = (&l.u, Uniform::sheet((w, h)));
+    if l.blend != Blend::Normal || u.more[0] < 1.0 {
+        return false;
+    }
+    if let From::Turn(n) = l.from {
+        return turns[n].sides[..2].iter().all(|s| s.iter().any(|l| covers(l, turns, (w, h))));
+    }
+    let whole = u.more[1] == 0.0 || u.more[1] == 3.0;
+    let straight = u.ax[1] == 0.0 && u.ax[2] == 0.0 && u.depth == plain.depth && u.window == plain.window;
+    let open = u.mask == plain.mask && u.iris[2] >= plain.iris[2] && u.blur == plain.blur && u.fx[..3] == [0.0; 3] && u.fill[3] == 0.0;
+    let ([l, t], [r, b]) = (u.at(u.crop[0], u.crop[1]), u.at(u.crop[2], u.crop[3]));
+    whole && straight && open && l < 0.01 && t < 0.01 && r > w - 0.01 && b > h - 0.01
+}
+
 pub(super) fn pipe(
     d: &wgpu::Device,
     shader: &wgpu::ShaderModule,
@@ -1465,6 +1620,19 @@ pub(super) fn pipe(
     f: &str,
     format: wgpu::TextureFormat,
     strip: bool,
+) -> wgpu::RenderPipeline {
+    let blend = strip.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    pipeline(d, shader, groups, [v, f], format, strip, blend)
+}
+
+fn pipeline(
+    d: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    groups: &[Option<&wgpu::BindGroupLayout>],
+    [v, f]: [&str; 2],
+    format: wgpu::TextureFormat,
+    strip: bool,
+    blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
     let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: groups, immediate_size: 0 });
     d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1481,11 +1649,7 @@ pub(super) fn pipe(
             module: shader,
             entry_point: Some(f),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: strip.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
         }),
         multiview_mask: None,
         cache: None,
