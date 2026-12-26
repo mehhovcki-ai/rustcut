@@ -180,7 +180,7 @@ fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
         let b = egui::Button::new(format!("{}     ", seen(&m.shown()))).truncate().fill(Color32::TRANSPARENT);
         let (r, _) = egui::containers::menu::MenuButton::from_button(b).ui(ui, |ui| files(ed, ui));
         icons::paint(ui.painter(), pos2(r.rect.right() - 12.0, r.rect.center().y), icons::CARET_DOWN, 12.0, theme::DIM, false);
-        r.on_hover_text(tf!("{}\nClick for the other files", m.path.display()));
+        r.on_hover_text(tf!("{}\nClick for the other files", crate::model::away::shown(&m.path).display()));
     });
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         if icon_button(ui, icons::CROSSHAIR_SIMPLE, None, "Find on the timeline").on_hover_text(tip(ed, Action::MatchBack)).clicked() {

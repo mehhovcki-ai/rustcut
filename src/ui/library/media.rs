@@ -484,7 +484,7 @@ fn details(ed: &Editor, view: &mut View) {
     let n = ed.p.uses(m.id);
     lines.push((t!("Used"), if n == 1 { t!("once").into() } else { tf!("{n} times") }));
     if !m.is_line() {
-        lines.push((t!("File"), m.path.display().to_string()));
+        lines.push((t!("File"), crate::model::away::shown(&m.path).display().to_string()));
     }
     let r = modal(&ed.ctx, "media details", 360.0, |ui| {
         ui.add(egui::Label::new(RichText::new(seen(&m.shown())).heading()).truncate());

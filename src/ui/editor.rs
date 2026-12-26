@@ -859,8 +859,14 @@ impl Editor {
         self.spawn(move || Msg::Here(now, Box::new(job())));
     }
 
+    /// Whoever takes a file from another computer by hand knows that computer.
+    fn chosen(&mut self, paths: &[PathBuf]) {
+        paths.iter().filter_map(|p| away::computer(p)).for_each(|c| self.connect(&c));
+    }
+
     /// Files come in one after the other in this order, a few are looked at together. Folders give what is in them.
     pub fn import(&mut self, paths: Vec<PathBuf>, at: Option<Drop>) {
+        self.chosen(&paths);
         let (projects, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "rustcut"));
         if let Some(p) = projects.first() {
             self.open(p);
@@ -1090,6 +1096,7 @@ impl Editor {
             Msg::Replaced(_, Err(e)) | Msg::Found(_, Err(e)) => self.complain(e),
             Msg::Picked(ask, paths) => {
                 let Some(path) = paths.first().cloned() else { return };
+                self.chosen(&paths);
                 match ask {
                     Ask::Import | Ask::Captions => self.import(paths, None),
                     Ask::Open => self.open(&path),

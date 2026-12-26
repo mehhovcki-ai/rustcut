@@ -445,7 +445,7 @@ rustcut counts as production ready when every box above and below is ticked.
 - [x] A full disk, a missing file or a broken video gives a clear message, not a crash
 - [ ] Projects from any earlier release still open. *So far: tested for the versions so far.*
 - [x] Rolling backups of every project
-- [ ] A project file from a stranger cannot run code or reach the network. *So far: only local files are opened and all values are checked, nobody has attacked it yet.*
+- [ ] A project file from a stranger cannot run code or reach the network. *So far: files on other computers are only opened after a yes to that computer, and all values are checked.*
 
 **Exports are right**
 - [x] Automatic tests compare exported frames, colours and sound with known results
