@@ -161,6 +161,39 @@ fn everything_at_once() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// Turned by a leader but not taken along, a clip turns around its own place, also when a formula says where that is.
+#[test]
+fn turning_around_a_place_that_is_driven() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let mut p = Project { w: 640, h: 360, magnetic: false, ..Default::default() };
+    p.add_track(TrackKind::Video);
+    let (lead, own) = (p.id(), p.id());
+    let mut l = Clip::new(lead, Kind::Controller, 0, 100);
+    l.anim(Param::Rotation).keys = line((0, 0.0), (90, 90.0));
+    p.tracks[2].clips.push(l);
+    let mut c = Clip { id: own, len: 100, ..MATERIAL_PRESETS[0].clip(p.fps, 100) };
+    c.anim(Param::Scale).v = 0.2;
+    c.follow = Some(Follow { to: lead, place: false, size: false, turn: true, rest: [0.5, 0.5, 1.0, 0.0] });
+    let by = Source::Formula("25".into());
+    c.set_drive(Param::X.into(), Some(Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: true }));
+    p.tracks[0].clips.push(c);
+    let c = p.clip(own).unwrap();
+    let (n, leads) = (r.natural(&p, c), r.leads(&p, c));
+    for t in [0, 45, 90] {
+        // the frame in the player and the picture itself
+        let k = placed(&p, c, t, n, &leads).corners();
+        let mid = [(k[0][0] + k[2][0]) / 2.0, (k[0][1] + k[2][1]) / 2.0];
+        let px = &frames(&mut r, &p, &[t])[0];
+        let lit = |x: usize, y: usize| px[(y * 640 + x) * 4..][..3].iter().any(|v| *v > 8);
+        let all: Vec<_> = (0..360).flat_map(|y| (0..640).map(move |x| (x, y))).filter(|(x, y)| lit(*x, *y)).collect();
+        let sum = all.iter().fold([0, 0], |s, a| [s[0] + a.0, s[1] + a.1]).map(|s| s as f32 / all.len() as f32);
+        for at in [mid, sum] {
+            assert!((at[0] - 480.0).abs() < 2.0 && (at[1] - 180.0).abs() < 2.0, "frame {t}: {mid:?} {sum:?}");
+        }
+    }
+}
+
 /// Draws the files of model/hostile.rs, FROM and SECS say which: cargo test draws_numbers -- --ignored --nocapture
 #[test]
 #[ignore = "takes long"]
