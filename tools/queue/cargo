@@ -3,12 +3,17 @@
 # a time, the rest wait in line. A program and not a function, or `timeout 100 cargo test` would walk past the line.
 # Each has a third of the cores to itself. ffmpeg starts threads for all it sees, several times, and the machine has
 # room for about 3000: beyond that programs fail to start or freeze.
+case $1 in fmt | metadata) exec ~/rustcut/tools/cargo/bin/cargo "$@" ;; esac # done in a second
 all=($(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)))'))
 n=$((${#all[@]} / 3))
+# whoever came first is the only one who looks for a free place, the others wait behind this
+exec 8> ~/rustcut/line.lock
+flock 8
 while :; do
     for i in 1 2 3; do
         exec 9> ~/rustcut/build-$i.lock
         if flock -n 9; then
+            exec 8>&-
             taskset -c "$(IFS=,; echo "${all[*]:$(((i - 1) * n)):n}")" ~/rustcut/tools/cargo/bin/cargo "$@" 9>&-
             exit
         fi
