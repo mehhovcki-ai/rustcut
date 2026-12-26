@@ -543,7 +543,7 @@ pub mod tests {
     /// a folder with an old program, and a list of releases on disk with the signed files of tests/update
     fn setup(name: &str, tag: &str, change: impl Fn(&Path)) -> (PathBuf, String, String) {
         let d = crate::media::tests::dir(name).canonicalize().unwrap();
-        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/update");
+        let from = Path::new("tests/update");
         let app = d.join("app");
         std::fs::create_dir_all(app.join(EXE).parent().unwrap()).unwrap();
         std::fs::write(app.join(EXE), "old program").unwrap();

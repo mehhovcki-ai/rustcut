@@ -1,12 +1,14 @@
 # All tests on a real Windows, mac.yml does the same on a Mac. Wine and Linux let things pass that those do not, file locks
-# for example.
+# for example. Started by tools/try-windows.sh, which has built the tests already: building them here took longer than running
+# them, on every machine anew.
 name: tests
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["src/**", "tests/**", "Cargo.*", "tools/ffmpeg.sh", ".github/workflows/tests.yml"]
-concurrency: # a newer push makes the older run pointless
+    inputs:
+      program:
+        description: the tests, a file of the release "tests"
+        required: true
+concurrency: # a newer one makes the older pointless
   group: tests
   cancel-in-progress: true
 permissions:
@@ -16,35 +18,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     name: windows ${{ matrix.part }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: windows-latest-${{ hashFiles('Cargo.lock') }}
-          # every new version of rustcut changes that file. Without this line all libraries were built anew each time
-          restore-keys: windows-latest-
-      - name: ffmpeg for Windows, the one we ship
+      - name: the tests, and the ffmpeg that we ship
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          PROGRAM: ${{ inputs.program }}
         run: |
-          gh release download ffmpeg-small -p ffmpeg-small.zip
-          mkdir -p ffmpeg-small && 7z x -offmpeg-small ffmpeg-small.zip > /dev/null
+          gh release download tests -p "$PROGRAM" -O tests.zip & gh release download ffmpeg-small -p ffmpeg-small.zip & wait
+          mkdir ffmpeg-small && 7z x -offmpeg-small ffmpeg-small.zip > /dev/null && 7z x tests.zip > /dev/null
           echo "$(cygpath -w "$PWD/ffmpeg-small")" >> "$GITHUB_PATH"
-      - run: rustup toolchain install stable --profile minimal
-      - run: cargo +stable test --no-run
-      - name: every eighth test
+      - name: every twelfth test
         shell: bash
         run: |
-          cargo +stable test -- --list --format terse 2> /dev/null | tr -d '\r' | sed -n 's/: test$//p' > all.txt
-          mapfile -t mine < <(awk 'NR % 8 == ${{ matrix.part }}' all.txt)
+          ./tests.exe --list --format terse 2> /dev/null | tr -d '\r' | sed -n 's/: test$//p' > all.txt
+          mapfile -t mine < <(awk 'NR % 12 == ${{ matrix.part }}' all.txt)
           echo "${#mine[@]} of $(wc -l < all.txt)"
           [ ${#mine[@]} -gt 20 ]
-          cargo +stable test --no-fail-fast -- --exact "${mine[@]}"
+          ./tests.exe --exact "${mine[@]}"

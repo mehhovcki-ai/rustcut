@@ -312,7 +312,7 @@ mod tests {
             }
         }
         let mut all = vec![];
-        files(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui").into(), &mut all);
+        files("src/ui".into(), &mut all);
         // the last one is a colour the user made: a marker, a swatch, or a picture's own
         let mine = ["theme.rs", "mark.rs", "thumbs.rs", "icons.rs"];
         for f in all.iter().filter(|f| !mine.iter().any(|m| f.ends_with(m))) {

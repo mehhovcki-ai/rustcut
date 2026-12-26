@@ -6,6 +6,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ffmpeg=~/rustcut/ffmpeg-small # made by tools/ffmpeg.sh
 speech=~/rustcut/speech-small # made by tools/speech.sh
 [ -x "$speech/linux/rustcut-speech" ] && [ -f "$speech/windows/rustcut-speech.exe" ] || { echo "run tools/speech.sh first"; exit 1; }
+export RUSTFLAGS="--remap-path-prefix=$HOME=" # or every program tells the folders of the build machine
 (cargo build --locked --profile dist --target x86_64-pc-windows-gnullvm --target-dir target/win 2>&1 | grep -E '^error|Finished' -A9) &
 windows=$!
 (cargo build --locked --profile dist 2>&1 | grep -E '^error|Finished' -A9) &

@@ -97,7 +97,7 @@ impl Shelf {
 /// Tests take the file as it is now, so a shader can be tried without building anything: run the test program again.
 fn shader_of(kind: &EffectKind) -> std::borrow::Cow<'static, str> {
     if cfg!(test) {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/render");
+        let root = std::path::Path::new("src/render");
         let file = kind.key.strip_prefix("to_").map_or(format!("effects/{}.wgsl", kind.key), |k| format!("transitions/{k}.wgsl"));
         if let Ok(text) = std::fs::read_to_string(root.join(file)) {
             return text.into();
