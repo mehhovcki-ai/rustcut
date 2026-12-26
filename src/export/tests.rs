@@ -843,3 +843,103 @@ fn stems_are_files_that_add_up_to_the_mix() {
     assert_eq!((leftovers(&d), d.join("stop").exists(), d.join("quiet").exists()), (vec![], false, false));
     clear(&d);
 }
+
+#[test]
+fn formats_for_editing_keep_frames_colours_and_sound() {
+    let d = dir("editing");
+    let src = d.join("a.mov");
+    beeps(&src);
+    // colours next to each other, 40 pixels each, thin enough to show when they are smeared
+    let colours = [[255u8, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255], [255, 255, 255], [200, 120, 60]];
+    let bars: Vec<String> = colours.iter().map(|c| format!("color=0x{:02x}{:02x}{:02x}:s=40x180", c[0], c[1], c[2])).collect();
+    let still = d.join("bars.png");
+    let mut a: Vec<&str> = bars.iter().flat_map(|b| ["-f", "lavfi", "-i", b]).collect();
+    a.extend([
+        "-filter_complex",
+        "xstack=inputs=8:layout=0_0|w0_0|w0+w1_0|w0+w1+w2_0|w0+w1+w2+w3_0|w0+w1+w2+w3+w4_0|w0+w1+w2+w3+w4+w5_0|w0+w1+w2+w3+w4+w5+w6_0",
+    ]);
+    a.extend(["-frames:v", "1", "-update", "1"]);
+    make(&a, &still);
+    // what ffmpeg made of them, it goes through YUV itself
+    let real = decode(&still, &["-pix_fmt", "rgb24", "-f", "rawvideo"]);
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+    put(&mut p, 0, &src, 0, 20, 50);
+    put(&mut p, 0, &still, 20, 5, 0);
+    for q in &PROFILES {
+        let name = format!("{:?} {}", q.format, q.name);
+        assert_eq!(working(q.format), q.format.encoders(), "{name}");
+        let out = go(&p, &d.join(format!("{name}.mov")), |s| (s.format, s.profile, s.encoder) = (q.format, q.key.into(), String::new()));
+        let out = out.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut c = tool("ffprobe");
+        c.args(["-v", "error", "-show_streams", "-of", "json"]).arg(&out);
+        let j: serde_json::Value = serde_json::from_slice(&c.stdout(Stdio::piped()).output().unwrap().stdout).unwrap();
+        let (v, s) = (&j["streams"][0], &j["streams"][1]);
+        println!("{name}: {} {} {} {}", v["codec_name"], v["profile"], v["pix_fmt"], v["codec_tag_string"]);
+        assert_eq!((v["nb_frames"].as_str(), v["color_space"].as_str()), (Some("25"), Some("bt709")), "{name}");
+        assert_eq!((v["width"].as_i64(), v["height"].as_i64(), s["codec_name"].as_str()), (Some(320), Some(180), Some("pcm_s24le")));
+        // The numbers in the file, with the formulas of BT.709 here: ffmpeg takes a short cut from 10 bits to RGB that is 2 off.
+        let film: Vec<u16> = bytemuck::pod_collect_to_vec(&decode(&out, &["-pix_fmt", "yuv444p10le", "-f", "rawvideo"]));
+        let plane = 320 * 180;
+        assert_eq!(film.len(), 25 * plane * 3, "{name}");
+        let rgb = |frame: usize, x: usize| {
+            let [y, u, v] = [0, 1, 2].map(|k| film[(frame * 3 + k) * plane + 90 * 320 + x] as f64);
+            let (y, u, v) = ((y - 64.0) / 876.0, (u - 512.0) / 896.0, (v - 512.0) / 896.0);
+            [y + 1.5748 * v, y - 0.187_324 * u - 0.468_124 * v, y + 1.8556 * u].map(|c| c * 255.0)
+        };
+        let far = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+        // the number of each frame is its grey, the next one is 2.3 brighter
+        let grey = (0..20).map(|f| far(rgb(f, 160), [2.0 * (50 + f) as f64 * 255.0 / 219.0; 3])).fold(0.0, f64::max);
+        let bar = |i: usize| far(rgb(22, i * 40 + 20), [0, 1, 2].map(|k| real[(90 * 320 + i * 40 + 20) * 3 + k] as f64));
+        let colour = (0..8).map(bar).fold(0.0, f64::max);
+        println!("    grey {grey:.2} off, colours {colour:.2}");
+        assert!(grey < 1.1 && colour < 2.0, "{name}: grey is {grey} off, colours {colour}");
+        let pcm = samples(&out);
+        let first = pcm.iter().position(|v| v.abs() > 0.06).unwrap();
+        assert!((pcm.len(), first / 2 / 160) == (40000 * 2, 100), "{name}: {} samples, first beep at {first}", pcm.len());
+    }
+    // what can not be is said before the work
+    let bad = |out: &str, format, w| go(&p, &d.join(out), |s| (s.format, s.w) = (format, w)).unwrap_err();
+    assert!(bad("x.mp4", Format::ProRes, 320).contains(".mov") && bad("x.mov", Format::Dnxhr, 200).contains("256"));
+    assert_eq!(leftovers(&d), Vec::<String>::new());
+    clear(&d);
+}
+
+#[test]
+fn what_is_empty_stays_transparent() {
+    let d = dir("seethrough");
+    let f = d.join("a.png");
+    make(&["-f", "lavfi", "-i", "color=0xc86428:s=320x180", "-frames:v", "1", "-update", "1"], &f);
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    let id = put(&mut p, 0, &f, 0, 6, 0);
+    p.clip_mut(id).unwrap().anim(Param::Opacity).v = 0.5;
+    p.clip_mut(id).unwrap().anim(Param::Scale).v = 0.5;
+    let film = go(&p, &d.join("o.mov"), |s| (s.format, s.profile) = (Format::ProRes, "4444".into())).unwrap();
+    let folder = go(&p, &d.join("100% %03d pictures"), |s| (s.format, s.replace) = (Format::Frames, true)).unwrap();
+    let mut all: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()).collect();
+    all.sort();
+    let names: Vec<_> = all.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, (1..=6).map(|n| format!("100% %03d_00000{n}.png")).collect::<Vec<_>>());
+    std::fs::copy(&all[3], d.join("four.png")).unwrap(); // ffmpeg would take the % in the name for a number
+    for (file, frames) in [(film, 6), (d.join("four.png"), 1)] {
+        let px = decode(&file, &["-pix_fmt", "rgba", "-f", "rawvideo"]);
+        assert_eq!(px.len(), frames * 320 * 180 * 4, "{}", file.display());
+        for frame in px.chunks(320 * 180 * 4) {
+            let at = |x: usize, y: usize| <[u8; 4]>::try_from(&frame[(y * 320 + x) * 4..][..4]).unwrap();
+            let (middle, corner) = (at(160, 90), at(10, 10));
+            println!("{}: {middle:?} {corner:?}", file.display());
+            assert!([200, 100, 40, 128].iter().zip(middle).all(|(a, b)| b.abs_diff(*a) <= 3), "{middle:?}");
+            assert_eq!(corner[3], 0);
+        }
+    }
+    // the same in the 422 is on black
+    let film = go(&p, &d.join("b.mov"), |s| s.format = Format::ProRes).unwrap();
+    let px = decode(&film, &["-pix_fmt", "rgba", "-f", "rawvideo"]);
+    let middle = &px[(90 * 320 + 160) * 4..][..4];
+    assert!([100, 50, 20, 255].iter().zip(middle).all(|(a, b)| b.abs_diff(*a) <= 3), "{middle:?}");
+    // a folder that is there is left alone, and an old one is never mixed with new pictures
+    let again = go(&p, &folder, |s| (s.format, s.replace, s.range) = (Format::Frames, true, Some((0, 2)))).unwrap();
+    assert_eq!(again, d.join("100% %03d pictures 2"));
+    assert_eq!([&folder, &again].map(|f| std::fs::read_dir(f).unwrap().count()), [6, 2]);
+    assert_eq!(leftovers(&d), Vec::<String>::new());
+    clear(&d);
+}

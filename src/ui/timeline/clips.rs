@@ -90,7 +90,8 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         let mut body = below;
         let sound = media.filter(|m| m.audio && !c.muted && !c.freeze);
         if kind == TrackKind::Video {
-            let wave = if sound.is_some() && body.height() > 26.0 { body.height() * 0.35 } else { 0.0 };
+            let share = if ed.searched(c) { 1.0 } else { 0.35 };
+            let wave = if sound.is_some() && body.height() > 26.0 { body.height() * share } else { 0.0 };
             let mut pics = body;
             pics.max.y -= wave;
             body.min.y = pics.max.y;
@@ -125,8 +126,10 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         beats(ed, l, paint, c, below);
     }
 
-    let line = c.params.get(&level(kind));
-    if (selected || line.is_some())
+    crate::ui::alike::paint(ed, paint, c, below, rect.left(), l.scale);
+
+    let line = c.params.get(&level(kind)).filter(|_| !ed.searched(c));
+    if (selected && !ed.searched(c) || line.is_some())
         && let Some(on) = Level::new(kind, rect, l, c)
     {
         let info = on.param.info();
@@ -203,8 +206,15 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         }
     }
 
-    for m in c.marks.iter().filter(|m| (0..c.len).contains(&m.t)) {
+    // hundreds from a search would hide the name, so far out only their lines are left
+    let near = |m: &&Marker| (0..c.len).contains(&m.t) && l.rect.expand(8.0).x_range().contains(l.x(c.start + m.t));
+    let crowded = c.marks.iter().filter(near).filter(|m| m.found).count() as f32 * 16.0 > seen.width();
+    for m in c.marks.iter().filter(near) {
         let (x, color) = (l.x(c.start + m.t), super::ruler::color(m.color));
+        if m.found && crowded {
+            paint.vline(x, below.center().y..=below.bottom(), Stroke::new(1.0, color.gamma_multiply(0.8)));
+            continue;
+        }
         if m.len > 0 {
             let to = l.x(c.start + (m.t + m.len).min(c.len));
             paint.rect_filled(Rect::from_x_y_ranges(x..=to, name.bottom() - 3.0..=name.bottom()), 0.0, color);
@@ -325,6 +335,9 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
 /// the pictures of a clip next to each other in `rect`, where it is `scale` points a frame wide
 pub fn thumbs(paint: &Painter, c: &Clip, strip: &Strip, rect: Rect, seen: Rangef, scale: f32, fps: Fps) {
     let wide = rect.height() * strip.aspect;
+    if wide < 1.0 {
+        return; // no room, and the steps below would never get to the end
+    }
     let mut mesh = Mesh::with_texture(strip.tex.id());
     let mut i = ((seen.min - rect.left()) / wide).floor().max(0.0);
     let end = rect.right().min(seen.max);

@@ -102,7 +102,7 @@ fn version(s: &str) -> Option<Version> {
     parts.next().is_none().then_some((v, channel, n.parse().ok()?))
 }
 
-/// Windows brings curl and tar since 2018, with its own certificates and proxy settings. The full path keeps
+/// Windows brings curl and tar since 2018, with the certificates of the system. The full path keeps
 /// a program of the same name in another folder from being started instead.
 fn tool(name: &str) -> Command {
     let mut c = if cfg!(windows) {
@@ -154,6 +154,50 @@ pub fn proxy(p: &str) -> Result<String, String> {
     Ok(format!("{kind}://{rest}"))
 }
 
+/// What the system says when nobody typed anything. Browsers ask it, curl does not and only knows the variables of the environment,
+/// which is all there is on Linux.
+fn system_proxy() -> String {
+    if ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"].iter().any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty())) {
+        return String::new(); // curl takes it from there
+    }
+    let ask = |name: &str, args: &[&str]| {
+        let mut c = tool(name);
+        c.args(args);
+        run(c).map(|o| String::from_utf8_lossy(&o).into_owned()).unwrap_or_default()
+    };
+    let found = if cfg!(windows) {
+        of_windows(&ask("reg", &["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"]))
+    } else if cfg!(target_os = "macos") {
+        of_mac(&ask("scutil", &["--proxy"]))
+    } else {
+        None
+    };
+    found.and_then(|p| proxy(&p).ok()).unwrap_or_default()
+}
+
+/// `ProxyEnable REG_DWORD 0x1` and `ProxyServer REG_SZ` with one address for all, or some like `https=127.0.0.1:1;socks=127.0.0.1:2`.
+/// ponytail: a script that picks the proxy (AutoConfigURL) is not run, then one has to type it
+fn of_windows(text: &str) -> Option<String> {
+    let value = |name: &str| {
+        let mut words = text.lines().map(str::split_whitespace).find(|w| w.clone().next() == Some(name))?;
+        words.nth(2).map(str::to_string)
+    };
+    let all = value("ProxyServer").filter(|_| value("ProxyEnable").is_some_and(|v| v != "0x0"))?;
+    let part = |kind: &str| all.split(';').find_map(|p| p.trim().strip_prefix(kind)?.strip_prefix('=').map(str::to_string));
+    let socks = || part("socks").map(|p| if p.contains("://") { p } else { format!("socks5://{p}") });
+    part("https").or_else(socks).or_else(|| (!all.contains('=')).then(|| all.clone()))
+}
+
+/// lines like `HTTPSEnable : 1`
+fn of_mac(text: &str) -> Option<String> {
+    let value = |name: &str| text.lines().filter_map(|l| l.split_once(" : ")).find(|l| l.0.trim() == name).map(|l| l.1.trim());
+    let of = |kind: &str, scheme: &str| {
+        let on = value(&format!("{kind}Enable")) == Some("1");
+        on.then(|| Some(format!("{scheme}://{}:{}", value(&format!("{kind}Proxy"))?, value(&format!("{kind}Port"))?))).flatten()
+    };
+    of("HTTPS", "http").or_else(|| of("SOCKS", "socks5"))
+}
+
 fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
     let mut r = once(url, to);
     // a slow line breaks now and then, go on where it stopped as long as more comes in
@@ -170,7 +214,8 @@ fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
 
 fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
     let mut c = tool("curl");
-    let proxy = PROXY.lock().unwrap().clone();
+    let typed = PROXY.lock().unwrap().clone();
+    let proxy = if typed.is_empty() { system_proxy() } else { typed };
     if !proxy.is_empty() {
         // not as an argument, other programs can read those and it may hold a password
         c.env("https_proxy", &proxy).env("HTTPS_PROXY", &proxy).env_remove("no_proxy").env_remove("NO_PROXY");
@@ -583,5 +628,28 @@ mod tests {
         assert_eq!(get(Channel::Alpha), "0.2.0-beta.1", "a beta is further than an alpha of the same version");
         // back from beta to releases: nothing until a release has overtaken it
         assert_eq!(newer(&all, version("0.2.0-beta.1").unwrap(), Channel::Release), None);
+    }
+
+    #[test]
+    fn the_proxy_of_the_system_is_understood() {
+        let win = |on: &str, server: &str| {
+            let head = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+            let text = format!(
+                "\r\n{head}\r\n    ProxyEnable    REG_DWORD    {on}\r\n    ProxyServer    REG_SZ    {server}\r\n    User Agent    REG_SZ    x\r\n"
+            );
+            of_windows(&text).map(|p| proxy(&p).unwrap())
+        };
+        let some = |p: &str| Some(p.to_string());
+        assert_eq!(win("0x1", "127.0.0.1:10809"), some("http://127.0.0.1:10809"));
+        assert_eq!(win("0x1", "http://127.0.0.1:10809"), some("http://127.0.0.1:10809"));
+        assert_eq!(win("0x1", "http=127.0.0.1:1;https=127.0.0.1:2;socks=127.0.0.1:3"), some("http://127.0.0.1:2"));
+        assert_eq!(win("0x1", "socks=127.0.0.1:10808"), some("socks5h://127.0.0.1:10808"));
+        // switched off the address stays there
+        assert_eq!((win("0x0", "127.0.0.1:10809"), win("0x1", "ftp=127.0.0.1:4"), of_windows("")), (None, None, None));
+
+        let mac = "<dictionary> {\n  HTTPSEnable : 0\n  HTTPSPort : 1\n  HTTPSProxy : 127.0.0.1\n  SOCKSEnable : 1\n  SOCKSPort : 10808\n  SOCKSProxy : 127.0.0.1\n}";
+        assert_eq!(of_mac(mac), some("socks5://127.0.0.1:10808"));
+        assert_eq!(of_mac(&mac.replace("HTTPSEnable : 0", "HTTPSEnable : 1")), some("http://127.0.0.1:1"));
+        assert_eq!(of_mac("<dictionary> {\n}"), None);
     }
 }

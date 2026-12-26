@@ -50,10 +50,13 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | the last and the next beat at a moment | `Project::beat_around(hear, every, t)` |
 | the pieces of a clip that was cut, and the one at a frame | `Project::family(clip.family())`, `Project::lead` |
 | something users save under a name and share | `ui/saved.rs`: a `Saved` with a folder and a check, then `all`, `field`, `menu` |
+| every sound like one | `Alike::new(pcm)`, then `near` and `exact` for what somebody points at, `find`, and `border` for where to stop |
+| put many markers at once | `p.put_found(clip, name, colour, seconds of the file)`, those of a search are no chapters. Where they are: `mark_frames(name)` |
 | beats on the timeline | `Project::beats(clip)`, `beat_frames(ids, every)`, both follow trims and speed |
 | Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
 | open a panel from a command | `ed.show_panel = Some(Panel::...)` |
+| export something | `export::Settings::new(p, path, format)` and what differs, then `export::run`. The end is in `Progress::end` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | a name of a clip, file or project on screen | `widgets::elide`, or `widgets::seen(name)` for a label: words from right to left come out in their order |
 | a letter in the window that our fonts do not have | nothing to do, `theme.rs` finds one (`Others`) |

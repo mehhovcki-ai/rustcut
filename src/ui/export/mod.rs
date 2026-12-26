@@ -7,7 +7,7 @@ pub use choice::Choice;
 pub use system::*;
 
 use crate::audio::{By, stems};
-use crate::export::{self, Format, Progress, encoder_name, estimate};
+use crate::export::{self, Format, PROFILES, Progress, encoder_name, estimate};
 use crate::model::{Fps, Project};
 use crate::render::Renderer;
 use crate::ui::files::{Pick, clock, name_trouble, videos};
@@ -183,6 +183,12 @@ fn fps_name(f: Fps) -> String {
 
 /// the kind of file in words
 fn what(p: &Project, set: &export::Settings) -> String {
+    if set.format == Format::Frames {
+        return "PNG pictures in a new folder".into();
+    }
+    if let Some(q) = set.format.profile(&set.profile) {
+        return format!("MOV video, {} {}", if set.format == Format::ProRes { "ProRes" } else { "DNxHR" }, q.name);
+    }
     if set.folder() {
         return format!("{} {} files in a new folder", files(p, set), set.format.ext().to_uppercase());
     }
@@ -199,13 +205,15 @@ fn what(p: &Project, set: &export::Settings) -> String {
         Format::Mp3 => "MP3 sound",
         Format::Flac => "FLAC sound",
         Format::Png => "Picture of this frame",
+        Format::Frames | Format::ProRes | Format::Dnxhr => "",
     }
     .into()
 }
 
 /// how many files it makes
 fn files(p: &Project, set: &export::Settings) -> usize {
-    set.stems.filter(|_| set.folder()).map_or(1, |by| stems(p.ended().as_ref().unwrap_or(p), by).len())
+    let by = set.stems.filter(|_| set.folder() && set.format.sound_only());
+    by.map_or(1, |by| stems(p.ended().as_ref().unwrap_or(p), by).len())
 }
 
 /// one export in a few words, to tell those in the list apart
@@ -287,6 +295,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         Some(e)
     } else if !folder {
         Some("There is no folder with this name. Change shows the ones there are.")
+    } else if c.format == Format::Dnxhr && (set.w < 256 || set.h < 120) {
+        Some("DNxHR has to be at least 256 x 120. ProRes takes smaller pictures.")
     } else if none {
         Some("This computer can not write this format. Choose another one under More.")
     } else if secs <= 0.0 {
@@ -371,7 +381,7 @@ fn rest_of_the_sound(ed: &mut Editor, p: &Project, ui: &mut Ui) {
     let (format, Some(left)) = (ed.settings.export.format, sound_left(p)) else { return };
     let long = widgets::length(p.fps.secs(left));
     if p.duration() == p.ends().0 {
-        if format != Format::Gif {
+        if !matches!(format, Format::Gif | Format::Frames) {
             ui.weak(format!("The sound is {long} longer than the video and fades out with the last picture."));
         }
         return;
@@ -475,6 +485,19 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     }
 
     ui.weak("Quality");
+    if let Some(now) = c.format.profile(&c.profile) {
+        let all: Vec<_> = PROFILES.iter().filter(|q| q.format == c.format).collect();
+        let (rect, _) = ui.allocate_exact_size(vec2(WIDE, theme::ROW), egui::Sense::hover());
+        if let Some(i) = widgets::choice(ui, rect, &all.iter().map(|q| (q.name, q.hint, q.key == now.key)).collect::<Vec<_>>()) {
+            c.profile = all[i].key.into();
+        }
+        ui.end_row();
+        ui.label("");
+        ui.add(egui::Label::new(RichText::new(format!("{}.", now.hint)).weak()).wrap());
+        ui.end_row();
+        captions(st, p, ui);
+        return;
+    }
     let all = [
         (SMALL, "Smaller file", "For sending in a chat"),
         (GOOD, "Recommended", "Looks very good everywhere"),
@@ -582,7 +605,9 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
     });
     ui.end_row();
 
-    if c.format.video() {
+    // the ones people look at, with a quality and an encoder to choose
+    let coded = c.format.video() && !c.format.editing();
+    if coded {
         ui.weak("File");
         ui.horizontal(|ui| {
             ui.radio_value(&mut c.mkv, false, "MP4").on_hover_text("Plays everywhere");
@@ -623,7 +648,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         });
         ui.end_row();
     }
-    if c.format.video() || c.format == Format::Gif {
+    if c.format.video() || matches!(c.format, Format::Gif | Format::Frames) {
         ui.weak("Exact frame rate");
         let mut x = c.fps.unwrap_or(p.fps).f64();
         if ui.add(DragValue::new(&mut x).range(1.0..=480.0).speed(0.1).max_decimals(3)).changed() {
@@ -631,7 +656,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         }
         ui.end_row();
     }
-    if c.format.video() {
+    if coded {
         ui.weak("Set size by");
         ui.horizontal(|ui| {
             ui.radio_value(&mut c.by_rate, false, "Quality");
@@ -678,7 +703,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         });
         ui.end_row();
     }
-    let marks = p.marks().len() + p.marks_inside().len();
+    let marks = p.marks().iter().filter(|m| !m.2.found).count() + p.marks_inside().len();
     if c.format.video() && marks > 0 {
         ui.weak("Chapters");
         ui.checkbox(&mut c.chapters, format!("Make chapters of the {marks} markers"))
@@ -694,7 +719,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         });
         ui.end_row();
     }
-    if c.format.video() || c.format == Format::Mp3 {
+    if coded || c.format == Format::Mp3 {
         ui.weak("Sound quality");
         dropdown("sound", 140.0, format!("{} kbit/s", c.sound_kbit)).show_ui(ui, |ui| {
             for k in [96, 128, 192, 256, 320] {

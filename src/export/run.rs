@@ -32,7 +32,12 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     // Graphics cards say yes to a short test and give up on the real thing: too many exports at a time, a size
     // they do not take, a driver that crashes. The processor can always do it.
     let (enc, said) = (prog.encoder.lock().unwrap().clone(), std::mem::take(&mut *prog.said.lock().unwrap()));
-    let slow = set.format.encoders().last().filter(|_| r.is_err() && !said.is_empty() && !enc.starts_with("lib") && is_encoder(&said));
+    let slow = set
+        .format
+        .encoders()
+        .last()
+        .filter(|_| r.is_err() && !said.is_empty() && !enc.starts_with("lib") && is_encoder(&said))
+        .filter(|s| **s != enc);
     if let Some(slow) = slow.filter(|_| !prog.stop.load(Ordering::Relaxed)) {
         let name = encoder_name(&enc);
         *prog.note.lock().unwrap() =
@@ -164,6 +169,13 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if set.w.max(set.h) > most || set.w.min(set.h) < 16 {
         return Err(format!("{} x {} is not possible, each side has to be between 16 and {most}", set.w, set.h));
     }
+    let profile = set.format.profile(&set.profile);
+    if set.format == Format::Dnxhr && (set.w < 256 || set.h < 120) {
+        return Err("DNxHR has to be at least 256 x 120. ProRes takes smaller pictures".into());
+    }
+    if set.format.editing() && !set.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mov")) {
+        return Err("ProRes and DNxHR go into a file that ends with .mov".into());
+    }
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);
     let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
@@ -173,7 +185,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let heard = ended.as_ref().unwrap_or(&p);
     let has_sound = heard.tracks.iter().filter(|t| heard.hears(t)).flat_map(|t| &t.clips).any(|c| heard.sounds(c));
     let picture = !set.format.sound_only();
-    let wants_sound = !matches!(set.format, Format::Gif | Format::Png);
+    let wants_sound = !matches!(set.format, Format::Gif | Format::Png | Format::Frames);
     // mp3 knows no more than two
     let speakers = if p.speakers.wide() && (set.stereo || set.format == Format::Mp3) { Speakers::Stereo } else { p.speakers };
     let channels = speakers.channels();
@@ -207,10 +219,13 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let rate = SR.to_string();
     let mut c = ffmpeg();
     let (w, h) = (set.w / 2 * 2, set.h / 2 * 2);
+    let nv12 = set.format.video() && !set.format.editing();
+    // the only ones that can be seen through
+    let clear = set.format == Format::Frames || profile.is_some_and(|p| p.clear());
     if picture {
-        let fmt = if set.format.video() { "nv12" } else { "rgba" };
+        let fmt = if nv12 { "nv12" } else { "rgba" };
         c.args(["-f", "rawvideo", "-pix_fmt", fmt, "-s", &format!("{w}x{h}"), "-framerate", &format!("{}/{}", set.fps.num, set.fps.den)]);
-        if set.format.video() {
+        if nv12 {
             c.args(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
         }
         c.args(["-i", "pipe:0"]).stdin(Stdio::piped());
@@ -273,6 +288,15 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                 c.args(["-movflags", "+faststart"]);
             }
         }
+        Format::ProRes | Format::Dnxhr => {
+            *prog.encoder.lock().unwrap() = set.format.encoders()[0].into();
+            c.args(profile.map(|p| p.args()).unwrap_or_default());
+            c.args(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
+            c.args(["-c:a", "pcm_s24le"]);
+        }
+        Format::Frames => {
+            c.args(["-fps_mode", "passthrough", "-pix_fmt", "rgba", "-f", "image2", "-start_number", "1"]);
+        }
         Format::Gif => {
             // The colours of whole pictures count, not only of what moves in them: something bright that stands still came out
             // in the colours of the rest. The files get smaller too.
@@ -291,8 +315,9 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             c.args(["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"]);
         }
     }
+    let out = if set.format == Format::Frames { frames::pattern(part, &set.path) } else { part.into() };
     let mut child = c
-        .arg(input(part))
+        .arg(input(&out))
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
@@ -308,11 +333,15 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         let mut pipe = child.stdin.take().unwrap();
         let mut r = Renderer::new(gpu.clone());
         r.sound = bank.clone();
+        r.clear = clear;
         std::thread::scope(|s| {
             // draw, read back and write overlap: three frames are on the way at any time
             let (tx, rx) = sync_channel::<Vec<u8>>(4);
             let writer = s.spawn(move || {
-                for f in rx {
+                for mut f in rx {
+                    if clear {
+                        frames::straight(&mut f);
+                    }
                     if pipe.write_all(&f).is_err() {
                         return; // ffmpeg quit, its own message says why
                     }
@@ -329,7 +358,6 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                 std::thread::sleep(Duration::from_millis(1));
             };
             let mut grabs = VecDeque::new();
-            let nv12 = set.format.video();
             for f in from..to {
                 if stopped() {
                     break;
@@ -392,6 +420,11 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if !status.success() {
         *prog.said.lock().unwrap() = if errors.is_empty() { "no message".into() } else { errors.clone() };
         return Err(explain(&errors));
+    }
+    if set.format == Format::Frames {
+        frames::check(part, to - from)?;
+        let fps = (set.fps.f64() * 1000.0).round() / 1000.0;
+        *prog.note.lock().unwrap() = Some(format!("Pictures know no speed: open them with {fps} per second. They have no sound."));
     }
     if p.globe && set.format.video() && globe::mark(part).is_err() {
         let why = "The video is finished, but players will not know that it is a 360° video. Export it as mp4 for that";

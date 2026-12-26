@@ -3,6 +3,7 @@ mod encoders;
 mod errors;
 mod estimate;
 mod format;
+mod frames;
 mod globe;
 mod run;
 mod settings;

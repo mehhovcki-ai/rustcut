@@ -68,7 +68,7 @@ impl Project {
     /// The markers with a name on clips in compound clips, where they are seen on this timeline.
     pub fn marks_inside(&self) -> Vec<(i64, String)> {
         let own = |c: &Clip, _: Fps, _: bool| {
-            let named = c.marks.iter().filter(|m| !c.off && !m.name.trim().is_empty());
+            let named = c.marks.iter().filter(|m| !c.off && !m.found && !m.name.trim().is_empty());
             (named.map(|m| (m.t as f64, m.name.clone())).collect(), !c.off)
         };
         let (mut known, mut all) = (HashMap::new(), vec![]);
@@ -160,7 +160,7 @@ impl Project {
                     beats.extend(has("beat").then_some(Hear::Mix));
                     sounds.extend(["sound", "bass", "voice", "treble"].iter().any(|w| has(w)).then_some(Hear::Mix));
                 }
-                Source::Value(..) => {}
+                Source::Value(..) | Source::Marks { .. } => {}
             }
         }
         let mut out = BTreeSet::new();

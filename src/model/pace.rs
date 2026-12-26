@@ -313,9 +313,11 @@ impl Clip {
 
     /// change the direction
     pub fn turn_around(&mut self) {
+        let len = self.len;
+        // a marker on the first frame is on the last one then
+        self.marks.iter_mut().for_each(|m| m.t = if m.t == 0 { len - 1 } else { len - m.t - m.len });
         match self.params.get_mut(&Param::Time) {
             Some(a) if !a.keys.is_empty() => {
-                let len = self.len;
                 // each way between two keys is walked backwards, so its curve is turned too
                 let mut keys: Vec<Key> = a.keys.iter().rev().map(|k| Key { t: len - k.t, ..*k }).collect();
                 for i in 0..keys.len().saturating_sub(1) {

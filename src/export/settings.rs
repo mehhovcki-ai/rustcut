@@ -20,6 +20,8 @@ pub struct Settings {
     pub quality: u32,
     /// kbit/s, used instead of quality when set
     pub bitrate: Option<u32>,
+    /// one of `PROFILES`, for the formats that have some
+    pub profile: String,
     /// kbit/s of the sound next to a picture and in mp3
     pub sound_bitrate: u32,
     /// fold a surround project down to two speakers
@@ -47,6 +49,7 @@ impl Settings {
             encoder: String::new(),
             quality: 70,
             bitrate: None,
+            profile: String::new(),
             sound_bitrate: 256,
             stereo: false,
             range: None,
@@ -57,7 +60,7 @@ impl Settings {
     }
     /// Does it make a folder of files? That one is always new, nothing is put into one that is there.
     pub fn folder(&self) -> bool {
-        matches!(self.format, Format::Wav | Format::Flac) && self.stems.is_some()
+        self.format == Format::Frames || matches!(self.format, Format::Wav | Format::Flac) && self.stems.is_some()
     }
 }
 

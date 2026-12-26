@@ -14,7 +14,8 @@ fn moves_along(d: &Drive) -> bool {
     let all = |h: &Hear| *h == Hear::Mix;
     matches!(&d.what, Address::Clip(p) if travels(*p))
         && match &d.by {
-            Source::Value(..) => false,
+            // markers are somewhere else in every project
+            Source::Value(..) | Source::Marks { .. } => false,
             Source::Sound { hear, .. } | Source::Beat { hear, .. } => all(hear),
             Source::Formula(_) => true,
         }

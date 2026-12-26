@@ -83,26 +83,35 @@ impl Project {
 
     /// Cut the selected clips at every `n`th beat. With only the music selected, the main track. Returns the number of cuts.
     pub fn cut_at_beats(&mut self, ids: &BTreeSet<Id>, n: usize) -> usize {
-        let beats = self.beat_frames(ids, n);
-        let mut cut = self.on_beats(ids);
+        let music = self.music(ids).iter().map(|c| c.id).collect();
+        self.cut_at(&self.beat_frames(ids, n), self.meant(ids, music))
+    }
+
+    /// Cut them at every marker, or at those with this name. With nothing or only the marked music selected, the main track.
+    pub fn cut_at_marks(&mut self, ids: &BTreeSet<Id>, name: Option<&str>) -> usize {
+        self.cut_at(&self.mark_frames(name), self.meant(ids, self.marked_sounds(name)))
+    }
+
+    fn cut_at(&mut self, frames: &BTreeSet<i64>, mut cut: BTreeSet<Id>) -> usize {
         let mut count = 0;
-        for at in beats {
+        for &at in frames {
+            let fresh = self.next_id;
             for id in cut.clone() {
                 // a piece of a single frame is of no use to anybody
                 let fits = self.clip(id).is_some_and(|c| c.start + 1 < at && at < c.end() - 1);
                 count += (fits && self.split(id, at).is_some()) as usize;
             }
-            // what was cut off goes on being cut, also when it belongs to a group
-            let new = self.tracks.iter().flat_map(|t| t.clips.windows(2).filter(|w| w[1].start == at && cut.contains(&w[0].id)));
+            // what was cut off goes on being cut, also when it belongs to a group. Not a clip that began there before
+            let new = |w: &&[Clip]| w[1].start == at && w[1].id >= fresh && cut.contains(&w[0].id);
+            let new = self.tracks.iter().flat_map(|t| t.clips.windows(2).filter(new));
             let new: Vec<Id> = new.map(|w| w[1].id).collect();
             cut.extend(new);
         }
         count
     }
 
-    /// what a command about beats changes: the selection without the music
-    fn on_beats(&self, ids: &BTreeSet<Id>) -> BTreeSet<Id> {
-        let music: BTreeSet<Id> = self.music(ids).iter().map(|c| c.id).collect();
+    /// what a command about beats or markers changes: the selection without the music
+    fn meant(&self, ids: &BTreeSet<Id>, music: BTreeSet<Id>) -> BTreeSet<Id> {
         let rest: BTreeSet<Id> = ids.difference(&music).copied().collect();
         if !rest.is_empty() {
             return rest;
@@ -117,9 +126,19 @@ impl Project {
     /// Give the selected clips or pictures of one track new lengths, one after the other, so that every cut
     /// between them falls on an `n`th beat. Returns how many were placed.
     pub fn place_on_beats(&mut self, ids: &BTreeSet<Id>, n: usize) -> usize {
-        let beats: Vec<i64> = self.beat_frames(ids, n).into_iter().collect();
-        let every = self.beat_frames(ids, 1);
-        let on = self.on_beats(ids);
+        let music = self.music(ids).iter().map(|c| c.id).collect();
+        self.place_on(&self.beat_frames(ids, n), &self.beat_frames(ids, 1), self.meant(ids, music))
+    }
+
+    /// The same with every cut on a marker, see `cut_at_marks`.
+    pub fn place_on_marks(&mut self, ids: &BTreeSet<Id>, name: Option<&str>) -> usize {
+        let marks = self.mark_frames(name);
+        self.place_on(&marks, &marks, self.meant(ids, self.marked_sounds(name)))
+    }
+
+    /// `every`: where a clip may end that is too short for the next of `frames`
+    fn place_on(&mut self, frames: &BTreeSet<i64>, every: &BTreeSet<i64>, on: BTreeSet<Id>) -> usize {
+        let beats: Vec<i64> = frames.iter().copied().collect();
         let all =
             self.tracks.iter().enumerate().filter(|(_, t)| !t.lock).flat_map(|(i, t)| t.clips.iter().map(move |c| (c.start, i, c.id)));
         let Some((mut at, t, _)) = all.filter(|c| on.contains(&c.2)).min() else { return 0 };

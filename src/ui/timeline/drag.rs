@@ -157,7 +157,9 @@ fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
     let c = &track.clips[track.at(l.frame(pos.x).floor() as i64).filter(|_| !track.lock)?];
     let (a, b) = (l.x(c.start), l.x(c.end()));
     let mark = c.marks.iter().position(|m| (0..c.len).contains(&m.t) && (l.x(c.start + m.t) - pos.x).abs() <= 5.0);
-    if let Some(i) = mark.filter(|_| pos.y < row.top + BAR) {
+    // so many that nobody can aim at one: then the clip is meant, or it could not be taken anywhere
+    let many = c.marks.iter().filter(|m| (l.x(c.start + m.t) - pos.x).abs() <= 12.0).count() > 1;
+    if let Some(i) = mark.filter(|_| pos.y < row.top + BAR && !many) {
         return Some((c.id, Part::Mark(i)));
     }
     if pos.y < row.top + BAR
@@ -226,6 +228,13 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
     let more = m.command || m.shift;
 
     v.cut = None;
+    if v.drag.is_none() && listens(ed, l, area, origin.filter(|_| area.dragged())) {
+        v.hover = None;
+        if let Some((pos, c)) = area.hover_pos().and_then(|pos| Some((pos, searched(ed, l, pos)?))) {
+            v.note = crate::ui::alike::point(ed, ui, area, &c, l.frame(pos.x) - c.start as f64, l.scale);
+        }
+        return;
+    }
     if ed.blade {
         blade(ed, v, l, ui, area, under.map(|h| h.0));
         return;
@@ -372,6 +381,18 @@ fn grab_speed(p: &Project, l: &Lanes, id: Id, i: Option<usize>, x: f32) -> Optio
         i
     });
     Some((i, bend))
+}
+
+/// the wave of a clip in which sounds are looked for, below its name
+fn searched(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<Clip> {
+    let row = l.rows(&ed.p).into_iter().find(|r| (r.top + BAR..r.bottom).contains(&pos.y))?;
+    let track = &ed.p.tracks[row.t];
+    track.at(l.frame(pos.x).floor() as i64).map(|i| &track.clips[i]).filter(|c| ed.searched(c)).cloned()
+}
+
+/// Such a wave takes the mouse, also for a drag that began on it: a click that slips must not move the music.
+fn listens(ed: &Editor, l: &Lanes, area: &Response, from: Option<Pos2>) -> bool {
+    [area.hover_pos(), from].into_iter().flatten().any(|pos| searched(ed, l, pos).is_some())
 }
 
 /// a line over the clip under the mouse, and a click cuts there

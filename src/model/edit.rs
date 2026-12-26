@@ -80,8 +80,10 @@ impl Project {
         let room = |secs: f64| ((secs / speed * self.fps.f64() + 0.01).floor() as i64).max(0);
         let d = self.fps.secs(frames.clamp(-room(from), room(dur - to))) * speed;
         let c = &mut self.tracks[t].clips[i];
+        let was = c.clone();
         c.move_source(d);
         c.settle_source();
+        c.keep_marks(&was, self.fps);
     }
 
     /// move a clip between two neighbours that give and take the time
@@ -183,16 +185,17 @@ impl Project {
         let fps = self.fps;
         let Some(dur) = self.media_of(&self.tracks[t].clips[i]).filter(|m| !m.still).map(|m| m.dur) else { return };
         let c = &mut self.tracks[t].clips[i];
+        let was = c.clone();
         let (from, to) = c.part(fps);
         let (from, to) = (from.clamp(0.0, dur), to.clamp(0.0, dur));
         c.params.remove(&Param::Time);
         (c.src_in, c.speed, c.ramp) = (from, 1.0, ramp);
         c.ramp.iter_mut().for_each(|r| r.tidy());
-        if c.ramp.as_ref().is_some_and(|r| r.keep) {
-            return;
+        if !c.ramp.as_ref().is_some_and(|r| r.keep) {
+            let len = (c.run_to(to) * fps.f64()).round() as i64;
+            self.resize(t, i, len);
         }
-        let len = (c.run_to(to) * fps.f64()).round() as i64;
-        self.resize(t, i, len);
+        self.tracks[t].clips[i].keep_marks(&was, fps);
     }
 
     /// a curve to bend, which plays as the clip does now

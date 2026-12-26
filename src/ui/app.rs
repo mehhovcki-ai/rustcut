@@ -340,6 +340,10 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
+                for a in [FindAlike, CutMarkers, PlaceMarkers] {
+                    item(ed, ui, a, true);
+                }
+                ui.separator();
                 for a in [FitMusic, ShowTones, ShowLoudness, ShowScopes] {
                     item(ed, ui, a, true);
                 }

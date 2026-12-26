@@ -369,6 +369,8 @@ pub struct Renderer {
     nv12: Option<[wgpu::Texture; 2]>,
     /// where pictures that move with the sound listen, the one of the player and the export
     pub sound: Bank,
+    /// what no layer covers stays clear and is not black, for files that can be seen through
+    pub clear: bool,
     visuals: Visuals,
     steady: Steady,
 }
@@ -465,6 +467,7 @@ impl Renderer {
             card: None,
             nv12: None,
             sound: Bank::default(),
+            clear: false,
             visuals: Visuals::default(),
             steady: Steady::default(),
             gpu,
@@ -1214,7 +1217,7 @@ impl Renderer {
         let blurred: Vec<Option<Made>> =
             moving.iter().map(|m| (!m.alone).then(|| self.moving(&mut enc, &uniforms, m, &made, size))).collect();
         // Something that takes the place of the canvas, and one can see through that: laying it on top would make it thicker.
-        let clear = self.inside != 0;
+        let clear = self.inside != 0 || self.clear;
         let changes = |l: &Layer| clear && matches!(l.from, From::Below(_));
         let mixes = |l: &Layer| l.blend != Blend::Normal || changes(l);
         if layers.iter().any(mixes) {
