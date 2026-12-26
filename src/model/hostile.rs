@@ -145,7 +145,13 @@ fn numbers_nobody_wrote() {
     let mut wrong = vec![];
     let mut n = 0;
     let all = spoiled();
-    std::panic::set_hook(Box::new(|_| {}));
+    // quiet only for this thread, others run at the same time and have something to say
+    let (before, me) = (std::panic::take_hook(), std::thread::current().id());
+    std::panic::set_hook(Box::new(move |p| {
+        if std::thread::current().id() != me {
+            before(p)
+        }
+    }));
     for (what, p) in all {
         n += 1;
         if std::env::var_os("SLOW").is_some() {
