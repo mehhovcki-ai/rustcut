@@ -47,8 +47,7 @@ pub fn set(ed: &mut Editor, sel: &Sel, bend: &Bend, keep: bool) {
     });
 }
 
-/// a point that is being dragged: which one, the curve when it was grabbed, how far the mouse was from it, and the
-/// height of the editor, which must not change under the mouse
+/// a point being dragged: which one, the curve when it was grabbed, the mouse's offset from it, and the editor's height.
 #[derive(Clone)]
 struct Held {
     i: usize,
@@ -212,7 +211,6 @@ fn editor(ed: &mut Editor, ui: &mut Ui, sel: &Sel, c: &Clip, now: &Ramp, bend: &
     };
     let share = |x: f32| (((x - rect.left()) / rect.width()) as f64).clamp(0.0, 1.0);
     let secs = |x: f64| part.0 + x * (part.1 - part.0);
-    // a new point where the curve is, so nothing changes until it is moved
     let with_point = |x: f64| {
         let mut b = bend.clone();
         let i = b.partition_point(|p| p.0 < x).clamp(1, b.len() - 1);

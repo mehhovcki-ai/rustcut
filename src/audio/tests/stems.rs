@@ -6,7 +6,6 @@ impl Studio {
         let all = stems(&self.p, by);
         let mut s = Splitter::new(&self.p, &all, by, 1.0);
         let mut out = vec![vec![]; all.len()];
-        // pieces of an odd size, as the end of a range is
         for i in 0..13 {
             let mut now = vec![vec![0f32; 2 * 7001]; all.len()];
             s.mix(&self.p, &self.bank, i * 7001, &mut now, 2);
@@ -14,7 +13,6 @@ impl Studio {
         }
         all.into_iter().zip(out).map(|(s, o)| (s.name, bytemuck::cast_slice(&o).to_vec())).collect()
     }
-    /// how far the sum of the parts is from the mix, as an amplitude
     fn off(&self, by: By) -> f32 {
         let whole = self.mix(0, 13 * 7001, 5000);
         assert!(peak(&whole) > 0.05, "there is nothing to compare");
@@ -65,23 +63,19 @@ fn together_they_are_the_mix() {
     }
     let (tracks, groups) = (s.split(By::Track), s.split(By::Group));
     assert_eq!((names(&tracks), names(&groups)), (vec!["Music", "Anna", "Ben"], vec!["Music", "Voices", "Hall"]));
-    // the music alone is lowered as in the mix, though nobody speaks in its file: 12 dB, and pan and master are on it
     let by = std::mem::take(&mut s.p.tracks[0].duck.by);
     let up = s.split(By::Track);
     s.p.tracks[0].duck.by = by;
     let level = |all: &[(String, Vec<Frame>)]| rms(&all[0].1[15000..19800])[1];
     near(to_db(level(&tracks) / level(&up)), -12.0, 0.3);
-    // the hall alone: only what was sent there
     assert!(peak(&groups[2].1[..40000]) < 1e-6 && peak(&groups[2].1[50000..]) > 0.01);
 
-    // a compressor listens to all of its group: the group is still exact, and the tracks say that they are not
     assert!(bent(&s.p, &stems(&s.p, By::Track)).is_empty());
     s.p.buses[0].effects.push(effect(Fx::Compressor(Compressor { threshold: -30.0, ..Default::default() })));
     assert!(s.off(By::Group) < 1e-5);
     assert!(s.off(By::Track) > 1e-3);
     assert_eq!(bent(&s.p, &stems(&s.p, By::Track)), ["Voices"]);
     assert!(bent(&s.p, &stems(&s.p, By::Group)).is_empty());
-    // solo leaves only what is heard
     s.p.tracks[2].solo = true;
     assert_eq!(stems(&s.p, By::Track).iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Ben"]);
     assert!(s.off(By::Track) < 1e-5);
@@ -116,7 +110,6 @@ fn stems_of_a_surround_project_and_the_limiter() {
     let mut whole = vec![0f32; 6 * 9000];
     Mixer::new(None).mix_to(&s.p, &s.bank, 48000, 1, &mut whole, 6);
     assert!(whole.iter().zip(six[0].iter().zip(&six[1])).all(|(w, (a, b))| (w - a - b).abs() < 1e-5));
-    // too loud together: the mix is held down, the parts are left as they are and all get the same boost
     s.p.speakers = Speakers::Stereo;
     s.p.master.limiter = true;
     let mut out = vec![vec![0f32; 2 * 48000]; 2];

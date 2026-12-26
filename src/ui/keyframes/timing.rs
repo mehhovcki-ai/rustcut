@@ -20,9 +20,7 @@ fn number(t: Timing) -> usize {
     }
 }
 
-/// a clip with its keys, and below it the same one shorter
 fn picture(paint: &Painter, rect: Rect, way: usize, color: Color32) {
-    // out of 100 frames 60 are left
     let keys = [8, 20, 80, 92];
     let to = |t: i64| match way {
         0 => t,
@@ -85,9 +83,7 @@ impl View {
         }
     }
 
-    /// Where the parts end that keep their length, to be moved with the mouse. `x` says where a frame of the timeline is.
     pub(super) fn grips(&self, ed: &mut Editor, ui: &Ui, ruler: Rect, body: Rect, x: impl Fn(i64) -> f32, frame: impl Fn(f32) -> i64) {
-        // with several clips on top of each other nobody could tell whose they are
         let [id] = self.clips[..] else { return };
         let Some(c) = ed.p.clip(id) else { return };
         let Timing::Ends { intro, outro } = c.timing else { return };
@@ -98,11 +94,10 @@ impl View {
             let part = Rect::from_x_y_ranges(x(at).min(x(to))..=x(at).max(x(to)), body.y_range());
             paint.rect_filled(part, 0.0, theme::KEY.gamma_multiply(0.05));
             paint.vline(x(at), body.y_range(), Stroke::new(1.0, theme::KEY.gamma_multiply(0.35)));
-            // a flag that points at its end of the clip
             let d = if left { -1.0 } else { 1.0 };
             let flag = [pos2(x(at), ruler.top() + 2.0), pos2(x(at) + 9.0 * d, ruler.top() + 2.0), pos2(x(at), ruler.top() + 11.0)];
             let grip = Rect::from_center_size(pos2(x(at) + 3.0 * d, ruler.top() + 7.0), vec2(18.0, 14.0));
-            // clicks too, or they would go to the ruler below and move the playhead
+            // clicks too, or the ruler below gets them and moves the playhead
             let r = ui.interact(grip.intersect(ruler), ui.scope_id().with(("grip", left)), Sense::click_and_drag());
             let held = r.hovered() || r.dragged();
             paint.vline(x(at), ruler.y_range(), Stroke::new(1.0, theme::KEY.gamma_multiply(0.35)));

@@ -1,3 +1,4 @@
+//! Handles on the picture: move, scale, turn and crop a clip, and drag its keys or points.
 use super::space::{Deep, Hold};
 use crate::model::*;
 use crate::render::{Leads, Renderer, Uniform, carry, carry_in_space, eye, outline, own, place, placed, room_around};
@@ -11,15 +12,12 @@ use eframe::egui::{
 };
 use std::collections::BTreeSet;
 
-/// Where the canvas is on the screen. Everything here is counted in canvas pixels until it is painted.
 #[derive(Clone, Copy)]
 pub struct View {
     pub canvas: Rect,
-    /// screen points per canvas pixel
     pub k: f32,
-    /// the frame it shows
     pub head: i64,
-    /// Clicks choose a clip. Not in the small picture of the details, which is only about the selected ones.
+    /// Clicks choose a clip; the small picture in the details does not.
     pub pick: bool,
 }
 
@@ -42,21 +40,16 @@ struct Seen {
     /// a line has its ends to be pulled at, and no box around it
     line: bool,
     quad: [Vec2; 4],
-    /// the clips it follows
     leads: Leads,
-    /// a controller, which only the handles show
     hidden: bool,
-    /// for what stands in space
     deep: Option<Deep>,
 }
 
 impl Seen {
-    /// a camera and a light have no edges
     fn unboxed(&self, p: &Project) -> bool {
         p.clip(self.id).is_some_and(|c| c.camera().is_some() || c.light().is_some())
     }
     fn has(&self, p: Vec2, v: View) -> bool {
-        // a thin line can be held a little beside it
         let quad = if self.line { self.wide(5.0 / v.k) } else { self.quad };
         let side = |i: usize| {
             let (a, b) = (quad[i], quad[(i + 1) % 4]);
@@ -76,7 +69,6 @@ impl Seen {
     }
 }
 
-/// all pictures and texts at `head`, bottom to top
 fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
     let head = v.head;
     let mut out = vec![];
@@ -85,14 +77,12 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
         if p.media_of(c).is_none_or(|m| m.video) && (!v.pick || c.get(Param::Opacity, (head - c.start) as f64) > 0.01) {
             let natural = r.natural(p, c);
             let leads = r.leads(p, c);
-            // to know where it stands one has to know its own size too
             let deep = c.space.and_then(|_| Deep::new(p, c, head, natural, &r.leads_with(p, c, Some(c.family()))));
             let quad = outline(p, c, head, natural, &leads).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
             out.push(Seen {
                 id: c.id,
                 natural: natural.into(),
                 lock: t.lock,
-                // and a camera is not in the picture it makes
                 adjust: c.kind == Kind::Adjust || c.camera().is_some(),
                 line: c.shape().and_then(|s| s.outline()).is_some_and(|m| m.aims((head - c.start) as f64)),
                 quad,
@@ -109,16 +99,12 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
 pub(super) enum Grab {
     Move,
     Scale,
-    /// one direction alone, by its left, top, right or bottom side
     Stretch(usize),
     Rotate,
     /// left, top, right, bottom
     Crop(usize),
-    /// a keyframe of the position, by its time in the clip
     Key(i64),
-    /// a point of an effect, its x
     Point(Slot),
-    /// an arrow or a ring of something in space
     Deep(Hold),
 }
 
@@ -127,15 +113,10 @@ pub struct Drag {
     id: Id,
     from: Vec2,
     last: Vec2,
-    /// degrees turned so far, it can be more than once around
     turn: f32,
-    /// the playhead when it began
     head: i64,
-    /// where the guides are while snapped, across and down
     snapped: [Option<f32>; 2],
-    /// the clip it changes places with when it is let go
     swap: Option<Id>,
-    /// the movement so far when it is being recorded: frames of the timeline and what the drag said there
     seen: Option<Vec<(i64, Vec<(Param, f32)>)>>,
 }
 
@@ -145,7 +126,6 @@ impl Drag {
     }
 }
 
-/// The handles are for one clip at a time.
 struct Handles {
     corners: [Pos2; 4],
     turn: Pos2,
@@ -159,7 +139,6 @@ impl Handles {
         let corners = s.quad.map(|q| v.show(q));
         let top = corners[0].lerp(corners[1], 0.5);
         let up = (top - corners[2].lerp(corners[3], 0.5)).normalized() * 26.0;
-        // inside the picture when there is no room above it
         // the small picture has no room for it, there is a dial next to it
         let turn = if !v.pick {
             Pos2::new(-1e4, -1e4)
@@ -170,30 +149,25 @@ impl Handles {
         };
         Handles { corners, turn, top }
     }
-    /// ends of the left, top, right and bottom edge
     fn edge(&self, side: usize) -> (Pos2, Pos2) {
         (self.corners[(side + 3) % 4], self.corners[side])
     }
-    /// a side that can be pulled
     fn bar(&self, side: usize, painter: &Painter) {
         let ((a, b), m) = (self.edge(side), self.middle(side));
         let d = (b - a).normalized() * ((b - a).length() / 6.0).min(14.0);
         painter.line_segment([m - d, m + d], Stroke::new(6.0, theme::BACK));
         painter.line_segment([m - d, m + d], Stroke::new(4.0, theme::TEXT));
     }
-    /// the middle of a side
     fn middle(&self, side: usize) -> Pos2 {
         let (a, b) = self.edge(side);
         a.lerp(b, 0.5)
     }
-    /// The sides with a dot in their middle, not when it would lie on the others. A text has none above and below, there it only
-    /// gets longer lines.
+    /// Sides with a dot: only where it does not crowd the others. A text gets dots on its left and right only.
     fn dots(&self, text: bool) -> impl Iterator<Item = usize> {
         let long = [0, 1].map(|side| (self.edge(side).1 - self.edge(side).0).length());
         (0..4).filter(move |side| long[side % 2] >= 40.0 && long[1 - side % 2] >= 24.0 && !(text && side % 2 == 1))
     }
     fn at(&self, p: Pos2, crop: bool, dots: Option<bool>, inside: bool) -> Option<Grab> {
-        // leave room to move a small clip
         let short = (self.corners[1] - self.corners[0]).length().min((self.corners[3] - self.corners[0]).length());
         let reach = if inside { (short / 4.0).min(10.0) } else { 10.0 };
         if crop {
@@ -211,12 +185,10 @@ impl Handles {
         if self.corners.iter().any(|c| c.distance(p) < reach) {
             return Some(Grab::Scale);
         }
-        // smaller than the corners, a clip is also moved by its edge
         dots.and_then(|text| self.dots(text).find(|side| self.middle(*side).distance(p) < reach.min(8.0))).map(Grab::Stretch)
     }
 }
 
-/// The new values of clip `c` when the mouse went `from` .. `to` in canvas pixels.
 pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2, from: Vec2, to: Vec2, turn: f32) -> Vec<(Param, f32)> {
     let g = |p| c.get(p, t);
     let anchor = anchor(c, t, natural, canvas);
@@ -230,7 +202,6 @@ pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2,
         // not about the place of the clip, see `pull`
         Grab::Point(_) | Grab::Deep(_) => vec![],
         Grab::Scale => {
-            // distance from the anchor, along the line to the corner
             let d = from - anchor;
             vec![(Param::Scale, g(Param::Scale) * (to - anchor).dot(d) / d.length_sq().max(1.0))]
         }
@@ -255,13 +226,11 @@ pub(super) fn dragged(c: &Clip, t: f64, grab: Grab, natural: Vec2, canvas: Vec2,
     out
 }
 
-/// where the anchor of the clip is on the canvas
 fn anchor(c: &Clip, t: f64, natural: Vec2, canvas: Vec2) -> Vec2 {
     let g = |p| c.get(p, t);
     canvas * (vec2(0.5, 0.5) + vec2(g(Param::X), g(Param::Y))) + natural * vec2(g(Param::AnchorX), g(Param::AnchorY)) / 2.0
 }
 
-/// the same as one sees it, when it follows another clip or stands in space
 fn goes(p: &Project, c: &Clip, t: f64, natural: Vec2, canvas: Vec2, leads: &Leads) -> Vec2 {
     if c.space.is_some() {
         let frame = c.start as f64 + t;
@@ -274,12 +243,10 @@ fn goes(p: &Project, c: &Clip, t: f64, natural: Vec2, canvas: Vec2, leads: &Lead
     carry(p, c, natural.into(), c.start as f64 + t, leads).map_or(at, |m| m.apply(at.into()).into())
 }
 
-/// times of the keyframes of the position
 pub(super) fn stops(c: &Clip) -> BTreeSet<i64> {
     [Param::X, Param::Y].iter().filter_map(|p| c.params.get(p)).flat_map(|a| &a.keys).map(|k| k.t).collect()
 }
 
-/// the smallest way that brings one of `ours` onto one of `lines`, and that line
 pub(super) fn snap(ours: [f32; 3], lines: &[f32], reach: f32) -> Option<(f32, f32)> {
     let all = lines.iter().flat_map(|l| ours.map(|o| (l - o, *l)));
     all.filter(|(d, _)| d.abs() <= reach).min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
@@ -291,7 +258,6 @@ pub fn angle(m: Vec2, a: Vec2, b: Vec2) -> f32 {
     a.rot90().dot(b).atan2(a.dot(b)).to_degrees() * -1.0
 }
 
-/// points of effects that are open in the details, on the screen
 fn points(ed: &Editor, p: &Project, s: &Seen, v: View) -> Vec<(Pos2, Slot)> {
     let Some(c) = p.clip(s.id) else { return vec![] };
     let u = placed(p, c, v.head, s.natural.into(), &s.leads);
@@ -299,7 +265,6 @@ fn points(ed: &Editor, p: &Project, s: &Seen, v: View) -> Vec<(Pos2, Slot)> {
     mine.filter_map(|(_, slot)| Some((v.show(point(p, c, &u, *slot, (v.head - c.start) as f64)?), *slot))).collect()
 }
 
-/// the one selected clip that gets handles
 fn sole<'a>(ed: &Editor, seen: &'a [Seen]) -> Option<&'a Seen> {
     let sel = ed.selected();
     let mut some = seen.iter().filter(|s| !s.lock && sel.contains(&s.id));
@@ -353,7 +318,6 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             ed.play(0.0);
         }
         if let (Grab::Stretch(_), Some(false)) = (grab, p.clip(id).and_then(dotted)) {
-            // the panel shows what is happening
             ui.data_mut(|d| d.insert_temp(lock(id), true));
         }
         let from = v.find(at);
@@ -364,7 +328,6 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         }
     }
     if let Some(d) = drag.as_ref().filter(|d| d.recording()) {
-        // stopped, around the loop, or past the end of the clip
         let end = ed.base.clip(d.id).map_or(0, |c| c.end());
         let last = d.seen.iter().flatten().last().map_or(d.head, |s| s.0);
         let over = ed.rate <= 0.0 || ed.head() >= end || ed.head() < last;
@@ -372,7 +335,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             let d = drag.take().unwrap();
             let from = d.head;
             written(ed, d);
-            // back to where it began, to look at it. One movement at a time, or the next plain drag would replace it
+            // back where it began; one movement at a time, or the next drag replaces it
             ed.play(0.0);
             ed.seek(from);
             ed.capture = false;
@@ -386,7 +349,6 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         ed.redo_drag(|p| _ = layouts::swap(p, [d.id, other], d.head));
     }
     if let (Some(d), Some(at)) = (drag.as_mut(), r.interact_pointer_pos()) {
-        // a guide that catches the clip would be a jerk in a recorded movement
         let free = keys.command || d.recording();
         pull(ed, d, v, v.find(at), keys.shift, free);
         let alone = v.pick && d.grab == Grab::Move && !free && mine.len() == 1;
@@ -395,7 +357,6 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
 
     let dot = r.interact_pointer_pos().filter(|_| r.clicked_by(PointerButton::Primary) && !keys.shift && !keys.command);
     if let Some((Grab::Stretch(_), id)) = dot.and_then(|at| grab(ed, at, keys.alt)) {
-        // twice on a dot is the way back, and once is no click on what lies there
         match p.clip(id).and_then(dotted) {
             _ if !r.double_clicked() => {}
             Some(true) => {
@@ -455,9 +416,8 @@ fn dotted(c: &Clip) -> Option<bool> {
     (c.kind != Kind::Controller).then_some(text)
 }
 
-/// How long the lines of a text get when its picture, `natural` large, becomes `k` times as wide.
 pub(super) fn lines_of(s: &TextStyle, natural: Vec2, canvas: Vec2, k: f32) -> f32 {
-    // as large as `Renderer::natural` has it
+    // the same margin as Renderer::natural
     let around = room_around(s, 540.0).0 as f32 * canvas.y / 540.0;
     let mut wide = natural.x * k - 2.0 * around;
     if k >= 1.0 && s.wide.is_none() {
@@ -467,7 +427,6 @@ pub(super) fn lines_of(s: &TextStyle, natural: Vec2, canvas: Vec2, k: f32) -> f3
     (wide / canvas.x).clamp(LINES_FROM, LINES_TO)
 }
 
-/// the double arrow closest to a direction
 pub(super) fn arrow(d: Vec2) -> CursorIcon {
     let i = (d.angle().to_degrees() / 45.0).round() as i32;
     [CursorIcon::ResizeHorizontal, CursorIcon::ResizeNwSe, CursorIcon::ResizeVertical, CursorIcon::ResizeNeSw][i.rem_euclid(4) as usize]
@@ -486,12 +445,10 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let t = at as f64;
     if let Grab::Point(Slot::Effect(id, value, _)) = d.grab {
         let Some(to) = placed(&base, c, d.head, natural.into(), &leads).find(to.x, to.y) else { return };
-        // without what takes the effect along
         let to = base.before_going(c, c.effect(id).and_then(|e| e.stick.as_ref()), to.map(|v| v - 0.5), t).map(|v| v + 0.5);
         ed.redo_drag(|p| {
             let Some(c) = p.clip_mut(d.id) else { return };
             for i in 0..2 {
-                // the middle holds on a little
                 let x = to[i as usize] - 0.5;
                 let x = if x.abs() < 0.012 && !free { 0.0 } else { x.clamp(value.min, value.max) };
                 if let Some(a) = c.anim_mut(Slot::Effect(id, value, i)) {
@@ -541,15 +498,12 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
         turn = ((was + turn) / 15.0).round() * 15.0 - was;
     }
     let ids: Vec<Id> = match d.grab {
-        // from the details it is for everything selected, wherever that is on the timeline
         _ if !v.pick => sel.into_iter().filter(|id| base.find(*id).is_some_and(|(t, _)| base.tracks[t].kind == TrackKind::Video)).collect(),
-        // who follows one that is moved is taken along by it
         Grab::Move => {
             seen.iter().filter(|s| !s.lock && sel.contains(&s.id) && (s.id == d.id || !base.goes_with(s.id, &sel))).map(|s| s.id).collect()
         }
         _ => vec![d.id],
     };
-    // From here on in the space of its own numbers, where nobody carries it.
     // ponytail: the others that are moved along use the same one, and a leader that moves during a recording is not seen
     let m = carry(&base, c, natural.into(), c.start as f64 + t, &leads);
     let m = m.filter(|_| c.space.is_none());
@@ -557,12 +511,10 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let on_canvas = to;
     let (from, to) = (own(d.from), own(to));
     if let Some(seen) = d.seen.as_mut().filter(|s| s.is_empty()) {
-        // it begins where the clip was, the mouse is some way ahead by now
         seen.push((d.head, dragged(c, t, d.grab, natural, canvas, from, from, 0.0)));
     }
     let mut new = dragged(c, t, d.grab, natural, canvas, from, to, turn);
     if let Some(deep) = seen.iter().find(|s| s.id == d.id).and_then(|s| s.deep.as_ref()) {
-        // what is pulled on the canvas is somewhere else in space
         new = match d.grab {
             Grab::Move | Grab::Key(_) => deep.moved(c, t, canvas, d.from, on_canvas),
             Grab::Deep(h) => deep.pulled(c, t, canvas, h, d.from, on_canvas),
@@ -619,21 +571,18 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
             let at = if c.id == d.id { at } else { (d.head - c.start).clamp(0, c.len - 1) };
             for &(param, value) in &new {
                 let value = as_far(c, at, &was, t, param, value);
-                // while it is recorded only the hand counts, not the keys that are there
                 if held { *c.anim(param) = Anim { v: value, ..Default::default() } } else { c.anim(param).set(at, value) }
             }
         }
     });
 }
 
-/// The grabbed clip `was` gets `value`, `c` goes as far or grows by as much.
 fn as_far(c: &Clip, at: i64, was: &Clip, t: f64, param: Param, value: f32) -> f32 {
     let (old, first) = (c.get(param, at as f64), was.get(param, t));
     let value = if param.grows() { old * value / first.max(1e-4) } else { old + value - first };
     value.clamp(param.info().min, param.info().max)
 }
 
-/// A recorded drag is over: its movement becomes keys of every clip that went along, in one undo step.
 fn written(ed: &mut Editor, d: Drag) {
     let base = ed.base.clone();
     let (Some(was), Some(seen)) = (base.clip(d.id).cloned(), d.seen) else { return };
@@ -665,12 +614,9 @@ fn written(ed: &mut Editor, d: Drag) {
     });
 }
 
-/// Keeps the shape while one side of a crop is dragged: the sides across from it follow evenly. `ratio` is width by
-/// height of what is left, both counted as parts of the picture.
 pub(super) fn shaped([l, t, r, b]: [f32; 4], side: usize, ratio: f32) -> [f32; 4] {
     let (w, h) = (1.0 - l - r, 1.0 - t - b);
     if side % 2 == 0 {
-        // as wide as was asked for, unless that needs more height than there is
         let (high, middle) = ((w / ratio).min(1.0), t + h / 2.0);
         let top = (middle - high / 2.0).clamp(0.0, 1.0 - high);
         let less = w - high * ratio;
@@ -691,13 +637,11 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let sel = ed.selected();
     for s in seen.iter().filter(|s| s.hidden && v.pick && ed.rate == 0.0) {
         if let Some((c, deep)) = p.clip(s.id).filter(|c| c.light().is_some()).zip(s.deep.as_ref()) {
-            // its handles are drawn below, when it is the one
             if !sel.contains(&s.id) {
                 deep.lamp(c, v, painter);
             }
             continue;
         }
-        // nothing else shows where a controller is
         let q = s.quad.map(|q| v.show(q));
         let mid = q[0].lerp(q[2], 0.5);
         for (width, color) in [(3.0, theme::BACK), (1.0, theme::TEXT)] {
@@ -723,7 +667,6 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         }
         let mine = seen.iter().find(|s| s.id == d.id).map(|s| (s.natural, &s.leads));
         if let (Some(way), Some(c), Some((natural, leads))) = (&d.seen, ed.base.clip(d.id), mine) {
-            // the way it went so far
             let canvas = vec2(p.w as f32, p.h as f32);
             for s in way {
                 let mut c = c.clone();
@@ -790,7 +733,6 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     }
 }
 
-/// what the crop takes away, dark, so there is something to pull the edges back to
 fn rest(ed: &Editor, c: &Clip, leads: &Leads, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
     let t = (v.head - c.start) as f64;
     let u = place(&leads.live(&ed.p, c, t), t, &[], natural.into(), canvas.into());
@@ -800,7 +742,6 @@ fn rest(ed: &Editor, c: &Clip, leads: &Leads, natural: Vec2, canvas: Vec2, v: Vi
     }
 }
 
-/// A part of the small pictures of a clip, put where the clip has it on the canvas.
 #[allow(clippy::too_many_arguments)]
 pub fn picture_part(
     ed: &Editor,
@@ -817,7 +758,6 @@ pub fn picture_part(
     quad(u, [l, t0, r, b], strip.tex.id(), strip.uv(c.moment(t, p.fps)), (c.flip_h, c.flip_v), v, painter, tint);
 }
 
-/// a picture bent into the place a layer has on the canvas
 #[allow(clippy::too_many_arguments)]
 pub fn quad(u: &Uniform, [l, t, r, b]: [f32; 4], tex: TextureId, uv: Rect, flip: (bool, bool), v: View, painter: &Painter, tint: Color32) {
     if r <= l || b <= t {
@@ -833,17 +773,14 @@ pub fn quad(u: &Uniform, [l, t, r, b]: [f32; 4], tex: TextureId, uv: Rect, flip:
     painter.add(mesh);
 }
 
-/// The way the clip goes: a dot for every frame, so close dots are slow, and a square for every keyframe.
+/// The way the clip goes: a dot per frame, a square per keyframe.
 fn path(p: &Project, c: &Clip, s: &Seen, canvas: Vec2, v: View, painter: &Painter) {
     let at = |t: i64| v.show(goes(p, c, t as f64, s.natural, canvas, &s.leads));
     let stops = stops(c);
-    // after the last keyframe it can go on or repeat
     let (from, to) = (stops.first().copied().unwrap_or(0).max(0), c.len - 1);
     let mut last = None;
-    // very long ways get fewer dots, nobody can tell thousands apart
     for t in (from..=to).step_by((to - from).max(0) as usize / 2000 + 1) {
         let p = at(t);
-        // the clip stands still here
         if last != Some(p) {
             painter.circle(p, 1.5, theme::TEXT, Stroke::new(0.5, theme::BACK));
         }
@@ -854,7 +791,6 @@ fn path(p: &Project, c: &Clip, s: &Seen, canvas: Vec2, v: View, painter: &Painte
     }
 }
 
-/// guides that help to place things, chosen in the bar below
 pub fn overlays(o: super::Overlay, canvas: Rect, painter: &Painter) {
     let line = |a: f32| Stroke::new(1.0, theme::TEXT.gamma_multiply(a));
     let part = |x: f32, y: f32| canvas.min + canvas.size() * vec2(x, y);

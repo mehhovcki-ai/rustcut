@@ -58,13 +58,11 @@ fn look(f: &Path, codec: &str, alpha: bool, size: (u32, u32), sound: bool) -> Re
     let mut pool = Pool::default();
     let s = Spec { w: 176, h: 144, ..spec(&m, FPS) };
     let number = |f: &Frame| (pixel(f, 0.25, 0.5)[..3].iter().sum::<f64>() / 3.0 - 16.0) / 4.0;
-    // Some formats let the sound start a moment before the picture. The grid of frames can only follow
-    // that in whole frames, what counts is that sound and picture fit together.
+    // the grid of frames follows only in whole frames, so sound and picture just have to fit together
     let late = 5 - pool.get(2, &s, 5, true).0.map_or(0, |f| number(&f).round() as i64);
     if !(0..=1).contains(&late) {
         return Err(format!("{late} pictures late"));
     }
-    // from the start, a jump, on from there, back, the last one
     for k in [0, 1, 2, 30, 31, 13, FRAMES - 1] {
         let (f, right) = pool.get(1, &s, k, true);
         let Some(f) = f.filter(|_| right) else { return Err(format!("no picture {k}, came to an end: {right}")) };
@@ -129,7 +127,6 @@ const TONE: &str = "aevalsrc=0.5*gte(t\\,0.5)*sin(2*PI*440*t):s=48000:d=1.92";
 fn videos_of_every_kind() {
     let (d, stays) = folder("videos");
     let x264 = "-c:v libx264 -preset veryfast -crf 12 -g 12";
-    // name, codec, alpha, what makes it
     let all: Vec<(&str, &str, bool, String)> = vec![
         ("h264.mp4", "h264", false, format!("{x264} -pix_fmt yuv420p -c:a aac")),
         ("h264.mov", "h264", false, format!("{x264} -pix_fmt yuv420p -c:a pcm_s16le")),
@@ -284,7 +281,6 @@ fn sounds_of_every_kind() {
         ("surround.flac", "-c:a flac"),
     ] {
         let f = d.join(name);
-        // the same tone on the front speakers
         let mut a = vec!["-f", "lavfi", "-i", TONE, "-af", "pan=5.1|FL=c0|FR=c0|FC=0*c0|LFE=0*c0|BL=0*c0|BR=0*c0"];
         a.extend(args.split(' '));
         let r = made(&a, &f).map_or_else(|| listen(&f, 0.0, 0.012), |e| Err(format!("{SKIP}{e}")));
@@ -410,11 +406,9 @@ fn bad_files_say_what_is_wrong() {
         assert!(e.starts_with(name) && e.contains(says), "{name}: {e}");
         assert!(!e.contains(d.to_str().unwrap()), "{e}");
     }
-    // the ending does not matter
     for name in ["movie.png", "movie.txt", "movie", "movie.mp3", "Film ü 100%d [1] 'x'.mkv"] {
         look(&write(name, &whole), "h264", false, (352, 288), true).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
-    // half of a file that can be read from the front shows what is there, holds the last picture and ends
     let mkv = d.join("whole.mkv");
     assert_eq!(made(&["-i", good.to_str().unwrap(), "-c", "copy"], &mkv), None);
     let bytes = std::fs::read(&mkv).unwrap();
@@ -428,7 +422,6 @@ fn bad_files_say_what_is_wrong() {
     }
     drop(pool);
     assert!(decode(&half, Heard::plain(), 1, &[]).is_ok());
-    // a video as browsers record it, without its length
     let live = d.join("live.webm");
     let args = ["-f", "lavfi", "-i", &video, "-frames:v", "48", "-c:v", "libvpx", "-b:v", "4M", "-pix_fmt", "yuv420p", "-live", "1"];
     if made(&args, &live).is_none() {

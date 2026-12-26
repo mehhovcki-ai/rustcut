@@ -1,6 +1,5 @@
-//! Writes down what is said on the timeline. The sound is the mix that one hears, so cuts, speed and gaps are in it already and
-//! every word comes back at its place. A program of its own does the listening (engine.rs), here it gets its sound in small
-//! pieces: two hours of film take no more memory than a minute.
+//! Writes down what is said on the timeline. The sound is the mix one hears, so cuts, speed and gaps are in it already.
+//! engine.rs does the listening. Sound comes in small pieces: two hours of film take no more memory than a minute.
 mod engine;
 #[cfg(test)]
 mod tests;
@@ -19,9 +18,7 @@ use std::time::Instant;
 /// what listens, a file that is fetched
 pub struct Model {
     pub item: &'static Item,
-    /// for whom it is, a word for the button
     pub name: &'static str,
-    /// size, speed and how exact it is, in one sentence
     pub about: &'static str,
     pub languages: &'static [&'static str],
 }
@@ -124,7 +121,6 @@ impl Model {
 pub enum Who {
     /// tracks by their place
     Tracks(BTreeSet<usize>),
-    /// only these clips
     Clips(BTreeSet<Id>),
 }
 
@@ -147,7 +143,6 @@ pub struct Progress {
     pub all: AtomicI64,
     /// when the first piece came back, and how much was done then. The time left is reckoned from there
     pub first: Mutex<Option<(Instant, i64)>>,
-    /// the language that was found out
     pub language: Mutex<Option<String>>,
 }
 

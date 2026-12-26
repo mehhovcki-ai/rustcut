@@ -1,6 +1,5 @@
 //! Shapes and drawings: pictures made of lines. What can be set on one is an entry of the tables that describe effects, and
-//! the outline of a shape is that of a mask, so points, keys and handles are the same code for both. Lengths are parts of the
-//! canvas height.
+//! the outline of a shape is that of a mask, so points, keys and handles are the same code for both. Lengths are parts of the canvas height.
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -83,21 +82,18 @@ pub struct ShapeNow {
     pub what: Lines,
     pub from: f32,
     pub to: f32,
-    /// half of the size of the picture, its middle is where the clip is
     pub half: [f32; 2],
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Lines {
     Form(Box<FormNow>),
-    /// the strokes, and the place among them that is the middle of the picture
     Ink(Vec<Arc<Ink>>, [f32; 2]),
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct FormNow {
     pub outline: MaskNow,
-    /// size of the outline without its line
     pub size: [f32; 2],
     /// 0 none, 1 a colour, 2 a gradient, 3 a round one
     pub fill: u8,
@@ -107,7 +103,6 @@ pub struct FormNow {
     pub width: f32,
     pub dash: [f32; 2],
     pub round: bool,
-    /// at the start and at the end
     heads: [bool; 2],
     pub filled: bool,
     head: f32,
@@ -177,7 +172,6 @@ impl FormNow {
             let a = (from + self.shift).rem_euclid(1.0);
             let b = a + amount;
             let first = Run { points: part(&line, a * all, b.min(1.0) * all), closed: false, at: from * all };
-            // over the end of the line and on from its start
             let rest = if b > 1.0 { part(&line, 0.0, (b - 1.0) * all) } else { vec![] };
             match closed {
                 true => vec![Run { points: first.points.into_iter().chain(rest.into_iter().skip(1)).collect(), ..first }],
@@ -191,7 +185,6 @@ impl FormNow {
             for start in [true, false].into_iter().filter(|s| self.heads[!*s as usize]) {
                 let run = if start { runs.first_mut() } else { runs.last_mut() }.expect("one is left");
                 let long = length(&run.points);
-                // it grows out of the start of a line that is being drawn
                 let head = (self.head * unit).min(long / (1.0 + both));
                 let at = |x: f32| if start { x } else { long - x };
                 let back = *part(&run.points, at(head).min(long * 0.999), long).first().unwrap_or(&run.points[0]);
@@ -227,13 +220,11 @@ impl FormNow {
             // sine and cosine of half of what the line turns by
             let sin = (out_way[0].hypot(out_way[1]) / 2.0).clamp(0.0, 1.0);
             let cos = (1.0 - sin * sin).sqrt();
-            // curves turn a little everywhere
             if sin < 0.1 || cos * MITER < 1.0 {
                 continue;
             }
             let long = thick / cos;
             let tip = [0, 1].map(|k| p[k] + out_way[k] / (2.0 * sin) * long);
-            // from the tip back along the outer side of both lines, past the corner
             let beside = |way: [f32; 2], len: f32, side: f32| {
                 let by = long * sin + (len / 2.0).min(thick);
                 [0, 1].map(|k| tip[k] + way[k] * side * by)
@@ -302,7 +293,6 @@ impl Ink {
     }
     /// The way of a hand, without its shaking. Both ends stay where they are.
     pub fn smooth(raw: &[[f32; 3]]) -> Vec<[f32; 3]> {
-        // first at even steps, a slow hand leaves many points close together
         const STEP: f32 = 0.004;
         let mut line: Vec<[f32; 3]> = raw.first().copied().into_iter().collect();
         for w in raw.windows(2) {
@@ -315,7 +305,6 @@ impl Ink {
                 line[i] = std::array::from_fn(|k| (was[i - 1][k] + 2.0 * was[i][k] + was[i + 1][k]) / 4.0);
             }
         }
-        // then only as many as it takes, a tenth of a pixel does not matter
         let mut out: Vec<[f32; 3]> = vec![];
         thin(&line, &mut out);
         out.extend(line.last());
@@ -334,11 +323,9 @@ fn thin(line: &[[f32; 3]], out: &mut Vec<[f32; 3]>) {
             let (p, q, m) = (line[a], line[b], line[i]);
             let d = [q[0] - p[0], q[1] - p[1]];
             let x = (((m[0] - p[0]) * d[0] + (m[1] - p[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-12)).clamp(0.0, 1.0);
-            // a change of the pressure counts too
             far([m[0], m[1]], [p[0] + d[0] * x, p[1] + d[1] * x]) + (m[2] - p[2] - (q[2] - p[2]) * x).abs() * 0.01
         };
         match (a + 1..b).map(|i| (i, off(i))).max_by(|x, y| x.1.total_cmp(&y.1)).filter(|m| m.1 > 1e-4) {
-            // the first half is next
             Some((m, _)) => todo.extend([(m, b), (a, m)]),
             None => out.push(line[a]),
         }
@@ -376,7 +363,6 @@ impl Figure {
             return SHAPES[1].name;
         }
         let Some(m) = self.outline() else { return SHAPES[0].name };
-        // a path that is still about the one of a card, arrows and lines are all the same two points
         let own = |p: &&ShapePreset| {
             let mut both = p.path.iter().flatten().zip(m.path.iter().flatten());
             p.path.len() == m.path.len() && both.all(|(a, b)| (a - b.v).abs() < 0.06)
@@ -460,7 +446,6 @@ impl Clip {
         now.heads = now.heads.map(|h| h && m.line);
         let mut half = now.half();
         if m.open {
-            // while it is drawn its picture is the canvas
             half = [wide / 2.0, 0.5];
         } else if m.shape == Form::Path {
             // the picture is as large as it ever gets, or things that turn around a point of it would shake
@@ -540,10 +525,8 @@ impl Clip {
             }
             return;
         };
-        // a hand goes on at one speed from line to line, a single one looks better when it slows down
         let ease = if drawing { Ease::Linear } else { Ease::Curve(Curve::Cubic, Dir::InOut) };
         a.keys = [(0, 0.0), (n, 1.0)].map(|(t, v)| Key { t, v, ease }).into();
-        // however long the clip gets
         self.timing = if n == len { Timing::Stretch } else { Timing::Ends { intro: n, outro: 0 } };
     }
     /// how many frames that takes, None when it does not
@@ -564,10 +547,8 @@ impl Figure {
 /// a shape as it is offered
 pub struct ShapePreset {
     pub name: &'static str,
-    /// what else people call it
     pub search: &'static str,
     form: Form,
-    /// how large it is when nobody pulls it
     size: [f32; 2],
     /// what differs from the defaults, also of its outline
     values: &'static [(&'static str, [f32; 4])],
@@ -608,7 +589,6 @@ pub static SHAPE_PRESETS: [ShapePreset; 28] = [
         search: "ring mark highlight hand drawn round here look",
         form: Form::Path,
         size: [0.5, 0.36],
-        // once around by hand: it ends a little beside where it began
         path: &[
             [-0.12, -0.44, 0.0, 0.0, -0.22, 0.0],
             [-0.5, 0.02, 0.0, -0.27, 0.0, 0.28],
@@ -802,7 +782,6 @@ pub static SHAPE_PRESETS: [ShapePreset; 28] = [
         name: "Focus corners",
         search: "camera viewfinder frame target",
         size: [0.4, 0.4],
-        // four pieces with a gap in the middle of each side
         values: &[("ink", WHITE), ("dash", n(0.16)), ("gap", n(0.24)), ("shift", n(-0.05)), ("ends", NONE), ("thick", n(0.01))],
         ..BOX
     },

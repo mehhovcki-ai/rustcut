@@ -28,7 +28,6 @@ enum Tool {
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 struct Look {
-    /// seconds of the file at the left and right edge
     time: (f64, f64),
     hz: (f32, f32),
 }
@@ -39,20 +38,16 @@ type Made = (Look, ColorImage);
 pub struct State {
     clip: Option<Id>,
     look: Look,
-    /// the picture, what it shows, and of which sound
     tex: Option<(TextureHandle, Look, usize)>,
     job: Option<(Receiver<Made>, Look, usize)>,
     tool: Tool,
     cure: Option<Cure>,
     /// how much quieter "Lower" makes it
     db: f32,
-    /// radius of the brush in points
     brush: f32,
-    /// what is being painted
     line: Vec<Pos2>,
 }
 
-/// where seconds and Hz are on the screen
 #[derive(Clone, Copy)]
 struct Map {
     rect: Rect,
@@ -125,7 +120,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     paint_over(ed, ui, &r, map, &c);
     scales(ui, map);
 
-    // the playhead, and a click under the picture moves it
     let head = c.moment((ed.head() - c.start) as f64, ed.p.fps);
     let clip = ui.painter().with_clip_rect(area.with_max_y(all.bottom()));
     if (c.start..c.end()).contains(&ed.head()) {
@@ -239,13 +233,11 @@ fn navigate(ed: &mut Editor, ui: &Ui, r: &egui::Response, area: Rect, own: (f64,
         }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     }
-    // stay on the clip
     let span = (look.time.1 - look.time.0).min(own.1 - own.0);
     let from = look.time.0.clamp(own.0, own.1 - span);
     look.time = (from, from + span);
 }
 
-/// The last picture is stretched to where it belongs until the exact one is ready.
 fn picture(ed: &mut Editor, ui: &Ui, map: Map, pcm: Option<Arc<Pcm>>) {
     let s = &mut ed.spectrum;
     if let Some((rx, look, of)) = &s.job
@@ -284,7 +276,6 @@ fn picture(ed: &mut Editor, ui: &Ui, map: Map, pcm: Option<Arc<Pcm>>) {
 fn paint_over(ed: &mut Editor, ui: &Ui, r: &egui::Response, map: Map, c: &Clip) {
     let paint = ui.painter_at(map.rect);
     let hover = r.hover_pos();
-    // what is there already, the one under the mouse stands out
     let under = hover.map(|p| map.spot(p)).and_then(|s| c.repairs.iter().rposition(|x| x.area.at(s[0], s[1]) > 0.0));
     for (i, x) in c.repairs.iter().enumerate() {
         let line = Stroke::new(1.0, theme::TEXT.gamma_multiply(if under == Some(i) { 0.9 } else { 0.35 }));

@@ -8,15 +8,12 @@ use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{self, Align2, Button, Color32, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 
 const ROW: f32 = theme::ROW;
-/// above all others
 const ENHANCE: &str = "Enhance voice";
 pub(super) const LOWERED: &str = "Lower under others";
 
-/// an effect that is dragged
 #[derive(Clone, Copy)]
 struct Held(Whose, usize);
 
-/// for strips without room for the list
 pub fn button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     let Some(tr) = ed.p.strip(t) else { return };
     let n = tr.effects.len() + !tr.duck.by.is_empty() as usize;
@@ -31,7 +28,6 @@ pub fn button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     b.0.on_hover_text(t!("Effects"));
 }
 
-/// The list in the details of a clip, as high as it has to be. True when it was changed.
 pub fn for_clip(ed: &mut Editor, ui: &mut Ui, id: Id) {
     let n = ed.p.clip(id).map_or(0, |c| c.sound_effects.len());
     let rect = ui.allocate_exact_size(vec2(ui.available_width(), (n + 1) as f32 * (ROW + 2.0) + 4.0), Sense::hover()).0;
@@ -42,7 +38,6 @@ pub fn for_clip(ed: &mut Editor, ui: &mut Ui, id: Id) {
     list(ed, ui, rect, Whose::Clip(id));
 }
 
-/// All the clips a change to this one is meant for: the selected ones that have the same effects.
 pub(super) fn same(ed: &Editor, whose: Whose) -> Vec<Whose> {
     let Whose::Clip(id) = whose else { return vec![whose] };
     let kinds = |id: Id| ed.p.clip(id).map(|c| c.sound_effects.iter().map(|e| e.fx.name()).collect::<Vec<_>>());
@@ -52,7 +47,6 @@ pub(super) fn same(ed: &Editor, whose: Whose) -> Vec<Whose> {
     ed.sel.iter().copied().filter(|x| kinds(*x) == kinds(id)).map(Whose::Clip).collect()
 }
 
-/// change the list of a strip, or of all selected clips that have the same one
 pub(super) fn change(ed: &mut Editor, whose: Whose, f: impl Fn(&mut Vec<Effect>)) {
     for w in same(ed, whose) {
         let p = ed.edit();
@@ -86,7 +80,6 @@ pub fn list(ed: &mut Editor, ui: &mut Ui, rect: Rect, whose: Whose) {
                 ed.mixer.open = None;
                 return;
             }
-            // the line shows where it will land
             let low = ui.input(|p| p.pointer.latest_pos()).is_some_and(|p| p.y > r.main.rect.center().y);
             if r.main.dnd_hover_payload::<Held>().is_some() {
                 let y = if low { r.main.rect.bottom() + 1.0 } else { r.main.rect.top() - 1.0 };
@@ -110,7 +103,6 @@ pub fn list(ed: &mut Editor, ui: &mut Ui, rect: Rect, whose: Whose) {
         }
         add(ed, ui, whose);
     });
-    // an empty list and the space under it take effects from elsewhere
     let r = ui.interact(rect, ui.scope_id().with("end"), Sense::hover());
     if let Some(from) = r.dnd_release_payload::<Held>() {
         let end = whose.effects(&ed.p).map_or(0, |l| l.len());
@@ -170,7 +162,6 @@ fn row(ui: &mut Ui, i: usize, name: &str, on: bool, open: bool) -> Row {
 
 fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
     ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-    // inside the popup of a small strip this opens beside it
     ui.menu_button(RichText::new(t!("+ Effect")).weak(), |ui| {
         ui.set_min_width(170.0);
         let mut new = None;
@@ -219,7 +210,6 @@ fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
     });
 }
 
-/// tracks that can lower this one: not the ones that are lowered themselves
 fn under_all(ed: &mut Editor, t: usize) {
     let others = others(ed, t);
     let p = ed.edit();
@@ -227,7 +217,6 @@ fn under_all(ed: &mut Editor, t: usize) {
     p.strip_mut(t).unwrap().duck.by = by;
 }
 
-/// The track of the selected or the closest music goes down while the others sound, and its settings open at `at`.
 pub fn lower_music(ed: &mut Editor, at: Pos2) {
     let song = ed.songs().first().and_then(|c| ed.p.find(c.id)).map(|(t, _)| t);
     let Some(t) = song.filter(|&t| ed.p.tracks[t].kind == TrackKind::Audio) else {
@@ -239,7 +228,6 @@ pub fn lower_music(ed: &mut Editor, at: Pos2) {
     (ed.mixer.open, ed.mixer.at) = (Some(Open::Duck(t)), at);
 }
 
-/// The selected or the closest music becomes an old recording, is played for a moment, and its settings open at `at`.
 pub fn make_old(ed: &mut Editor, at: Pos2) {
     let Some(id) = ed.songs().first().map(|c| c.id) else {
         return ed.say("Put the music on the timeline first");

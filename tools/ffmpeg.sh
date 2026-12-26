@@ -16,29 +16,30 @@ jobs=12; [ -z "$mac" ] || jobs=$(sysctl -n hw.ncpu)
 mkdir -p "$work" "$out"
 cd "$work"
 
-get() { # folder, address, tag
+get() { # folder, address, tag, and the commit it has to be: a tag or a branch can be moved
     [ -d "$1" ] || git -c advice.detachedHead=false clone -q --depth 1 -b "$3" --recurse-submodules --shallow-submodules "$2" "$1"
+    [ "$(git -C "$1" rev-parse HEAD)" = "$4" ] || { git -C "$1" fetch -q --depth 1 origin "$4" && git -C "$1" checkout -q "$4" && git -C "$1" submodule -q update --init --recursive --depth 1 || kill $$; }
 }
-[ "$mac" ] || get zlib https://github.com/madler/zlib.git v1.4 &
-get x264 https://code.videolan.org/videolan/x264.git stable &
-get x265 https://bitbucket.org/multicoreware/x265_git.git 4.2 &
-get svt https://gitlab.com/AOMediaCodec/SVT-AV1.git v4.3.0 &
-get dav1d https://code.videolan.org/videolan/dav1d.git 1.5.5 &
-get vpx https://github.com/webmproject/libvpx.git v1.17.0 &
-get zimg https://github.com/sekrit-twc/zimg.git release-3.0.6 &
-[ "$mac" ] || get vpl https://github.com/intel/libvpl.git v2.18.0 &
-[ "$mac" ] || get amf https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git v1.5.2 &
+[ "$mac" ] || get zlib https://github.com/madler/zlib.git v1.4 99623ef7097352da7993ba614161fd6a311e046e &
+get x264 https://code.videolan.org/videolan/x264.git stable b35605ace3ddf7c1a5d67a2eb553f034aef41d55 &
+get x265 https://bitbucket.org/multicoreware/x265_git.git 4.2 e444744c03978c1fb4e037168967020cf2648427 &
+get svt https://gitlab.com/AOMediaCodec/SVT-AV1.git v4.3.0 e3d63405f9ba8219913a7276c2c47d10e5d022fe &
+get dav1d https://code.videolan.org/videolan/dav1d.git 1.5.5 6c7bee685677fd997a431302be4fea8ea4017606 &
+get vpx https://github.com/webmproject/libvpx.git v1.17.0 6df3ec34557879fff673706f4a1d9fbd0f3a6f0e &
+get zimg https://github.com/sekrit-twc/zimg.git release-3.0.6 f819b14e8f39d1282400b0d9543e8ef73c1b2bbd &
+[ "$mac" ] || get vpl https://github.com/intel/libvpl.git v2.18.0 614c133fb0996eb3058af8ad297cbe7c8db01b31 &
+[ "$mac" ] || get amf https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git v1.5.2 eadd00804d5f7e5cd8c85d540073198312870776 &
 # newer headers would ask for newer NVIDIA drivers, these work from driver 522 (2022) on
-[ "$mac" ] || get nv https://github.com/FFmpeg/nv-codec-headers.git n12.0.16.1 &
-get ffmpeg https://github.com/FFmpeg/FFmpeg.git n9.1 &
+[ "$mac" ] || get nv https://github.com/FFmpeg/nv-codec-headers.git n12.0.16.1 451da99614412a7f9526ef301a5ee0c7a6f9ad76 &
+get ffmpeg https://github.com/FFmpeg/FFmpeg.git n9.1 74e4393595cf2b5857f0da925c4e0dd74ea306e5 &
 [ -d lame ] || { curl -sSfL https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz -o lame.tgz &&
     echo "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e  lame.tgz" | shasum -a 256 -c --quiet && mkdir lame && tar xzf lame.tgz -C lame --strip-components 1; } &
 # what only Linux needs: how one talks to VA-API and Vulkan, and the parts of X11 that show the screen
 if [ "$linux" ]; then
     # Version 2.14 (2022) is the oldest that knows everything ffmpeg wants to do with it
-    get va https://github.com/intel/libva.git 2.14.0 &
+    get va https://github.com/intel/libva.git 2.14.0 eec9f7132d4677575f929fc1dd3babc349cc56da &
     # newer headers lost a name that ffmpeg 9.1 still uses
-    get vulkan https://github.com/KhronosGroup/Vulkan-Headers.git vulkan-sdk-1.4.341.0 &
+    get vulkan https://github.com/KhronosGroup/Vulkan-Headers.git vulkan-sdk-1.4.341.0 b5c8f996196ba4aa6d8f97e52b5d3b6e70f7e4e2 &
     while read -r sum dir file; do
         [ -d "$dir" ] || { curl -sSfL "https://xorg.freedesktop.org/archive/individual/$file.tar.xz" -o $dir.txz &&
             echo "$sum  $dir.txz" | sha256sum -c --quiet && mkdir $dir && tar xf $dir.txz -C $dir --strip-components 1; } &

@@ -72,7 +72,6 @@ fn a_compound_clip_and_what_was_there_before() {
     assert_eq!((p.media.len(), p.open), (2, 0), "nothing is left of it");
     assert_eq!(step_words(&was, &p, &set(&[])), "Took Compound 1 apart");
 
-    // when the empty tracks are gone they come back with their settings
     let mut p = before.clone();
     let id = compound(&mut p, &[b, c, text, music]);
     p.tracks.truncate(1);
@@ -81,7 +80,6 @@ fn a_compound_clip_and_what_was_there_before() {
     all.sort_by_key(|t| t.0);
     assert_eq!(all, [(0, 1.0, 3), (0, 0.5, 1), (1, 1.0, 1)]);
 
-    // the way in from the clip before is there again, with and without a magnet
     for magnetic in [true, false] {
         let mut p = Project { magnetic, ..before.clone() };
         let id = p.make_compound(&set(&[b, text])).unwrap().0;
@@ -89,7 +87,6 @@ fn a_compound_clip_and_what_was_there_before() {
         assert_eq!(p.clip(b).unwrap().trans, before.clip(b).unwrap().trans, "{magnetic}");
     }
 
-    // a clip in the middle that is not selected can not be in the way
     let mut p = film.clone();
     assert!(p.make_compound(&set(&[a, c])).is_err() && p == film);
     assert!(p.make_compound(&set(&[])).is_err() && p == film);
@@ -107,7 +104,6 @@ fn what_reaches_past_the_main_clips_stays_outside() {
     assert_eq!(outside, [(50, 10), (120, 30)]);
     let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
     assert_eq!((q.tracks[1].clips[0].start, q.tracks[1].clips[0].len), (0, 60));
-    // without a magnet it gets a place where there is room for all of it
     let (mut p, [_, b, _, text, _]) = film();
     p.magnetic = false;
     p.clip_mut(text).unwrap().len = 100;
@@ -122,7 +118,6 @@ fn edits_inside_are_seen_outside() {
     let id = compound(&mut p, &[b, text]);
     let intro = line(&p, id);
     let main = p.open;
-    // the same one again at the end, only its first half, and once more backwards at twice the speed
     let add = |p: &mut Project, change: &dyn Fn(&mut Clip)| {
         let (_, mut c) = p.clip_from(intro, 0).unwrap();
         change(&mut c);
@@ -145,7 +140,6 @@ fn edits_inside_are_seen_outside() {
     assert_eq!((p.clip(half).unwrap().len, p.clip(fast).unwrap().len, p.clip(music).unwrap().start), (30, 45, 60));
     assert_eq!(p.frame_inside(p.clip(fast).unwrap(), p.media(intro).unwrap(), 0), Some(88));
 
-    // shorter than what one of them shows
     p.open_line(intro);
     let before = p.clone();
     p.trim_end(b, 20, true);
@@ -187,7 +181,6 @@ fn lengths_go_up_through_all_timelines() {
 #[test]
 fn a_file_goes_from_all_timelines() {
     let (mut p, [_, b, c, _, _]) = film();
-    // another file that only the inner timeline shows, and a shorter one to take its place
     for (id, dur) in [(200, 10.0), (201, 1.0)] {
         p.media.push(Media { id, dur, ..p.media(100).unwrap().clone() });
     }
@@ -230,7 +223,6 @@ fn no_timeline_lies_in_itself() {
     let empty = p.new_line();
     assert!(p.refuses(empty).is_some());
 
-    // a file somebody has tampered with
     let d = crate::media::tests::dir("circle");
     let f = d.join("a.rustcut");
     p.open_line(inner);
@@ -267,7 +259,6 @@ fn not_too_deep() {
     assert!(p.make_compound(&set(&[id])).is_err() && p == before);
     p.check().unwrap();
     assert_eq!(p, before, "a project in order is not changed by the look at it");
-    // one more in the deepest is one too many for the main timeline
     let way: Vec<Id> = p.media.iter().filter(|m| m.is_line()).map(|m| m.id).collect();
     p.open_line(way[1]);
     assert!(p.make_compound(&set(&[b])).is_err());
@@ -283,7 +274,6 @@ fn not_too_deep() {
 
 #[test]
 fn a_nest_from_a_stranger_costs_nothing() {
-    // ten levels, each used ten times by the next: ten billion clips if anybody counted them one by one
     let (mut p, [_, b, _, _, _]) = film();
     p.magnetic = false;
     let mut id = b;
@@ -296,7 +286,6 @@ fn a_nest_from_a_stranger_costs_nothing() {
         }
         let all: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == one.kind).map(|c| c.id).collect();
         id = all[0];
-        // all ten lie in the next one
         if p.media.iter().filter(|m| m.is_line()).count() < NESTING {
             id = compound(&mut p, &all);
         }
@@ -304,7 +293,7 @@ fn a_nest_from_a_stranger_costs_nothing() {
             break;
         }
     }
-    p.settle_lines(); // the clips since the last one
+    p.settle_lines();
     let t = Instant::now();
     let text = serde_json::to_string(&p).unwrap();
     let mut q: Project = serde_json::from_str(&text).unwrap();
@@ -337,7 +326,6 @@ fn copies_go_their_own_way() {
     p.settle_lines();
     p.open_line(first);
     assert!(p.clip(b).is_some());
-    // taken out of the project it leaves no clip behind that shows nothing
     p.open_line(main);
     let before = p.clone();
     p.remove_media(second);
@@ -353,7 +341,6 @@ fn copies_go_their_own_way() {
 fn apart_with_only_a_part_of_it() {
     let (mut p, [a, b, c, text, music]) = film();
     let id = compound(&mut p, &[b, c, text, music]);
-    // without its first 20 and its last 70 frames
     p.trim_start(id, 80, true);
     p.clip_mut(id).unwrap().start = 60;
     p.trim_end(id, 90, true);
@@ -377,12 +364,10 @@ fn projects_from_before_and_for_others() {
     let d = crate::media::tests::dir("lines");
     let f = d.join("a.rustcut");
     let (mut p, [_, b, _, _, _]) = film();
-    // nobody who has only one timeline finds anything new in the file
     p.save(&f).unwrap();
     let text = std::fs::read_to_string(&f).unwrap();
     assert!(text.contains("\"version\":1") && !text.contains("\"line\"") && !text.contains("\"open\""));
     assert_eq!(Project::load(&f).unwrap(), p);
-    // an arrow is new too, as long as it is there
     let mut q = p.clone();
     let id = q.id();
     q.place_on_top(Clip { id, ..SHAPE_PRESETS[0].clip(q.fps) });
@@ -419,7 +404,6 @@ fn by_value(of: Id) -> Drive {
 
 #[test]
 fn who_follows_a_clip_comes_along() {
-    // the text follows the second clip, another one gets a value from the text, the music is heard by a third
     let (mut p, [_, b, c, text, music]) = film();
     let t = p.add_track(TrackKind::Video);
     let [driven, hears] = [70, 100].map(|at| {
@@ -439,13 +423,11 @@ fn who_follows_a_clip_comes_along() {
     let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
     assert_eq!((q.clip(text).unwrap().follow, q.clip(driven).unwrap().drives.len()), (behind(b), 1));
 
-    // without the sound it hears, it hears the mix of its new timeline
     let mut p = all.clone();
     let id = compound(&mut p, &[hears]);
     let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
     assert!(matches!(q.clip(hears).unwrap().drives[0].by, Source::Sound { hear: Hear::Mix, .. }));
 
-    // the one behind goes alone: the compound clip follows in its place, and gives that back
     let mut p = all.clone();
     p.clip_mut(driven).unwrap().drives.clear();
     let id = compound(&mut p, &[text]);
@@ -455,7 +437,6 @@ fn who_follows_a_clip_comes_along() {
     p.take_apart(&set(&[id]));
     assert_eq!(p.clip(text).unwrap().follow, behind(b));
 
-    // together with one that follows nobody there is no such way
     let ids = set(&[text, hears]);
     assert_eq!(all.led_from_outside(&ids), (None, vec![text]));
     let mut p = all.clone();
@@ -463,7 +444,6 @@ fn who_follows_a_clip_comes_along() {
     let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
     assert!(p.clip(id).unwrap().follow.is_none() && q.clip(text).unwrap().follow.is_none());
 
-    // a copy has its own family
     let line = line(&p, id);
     let new = p.copy_line(line).unwrap();
     p.open_line(new);
@@ -479,11 +459,9 @@ fn copies_find_their_timeline_or_bring_it() {
     let inner = compound(&mut p, &[b, text]);
     let outer = compound(&mut p, &[inner, c]);
     let copied = p.clip(outer).unwrap().clone();
-    // here it is still there, whatever happened inside
     let mut q = p.clone();
     let there = q.bring(&p, &copied, &mut Default::default()).unwrap();
     assert_eq!((there.kind, q.media.len()), (copied.kind.clone(), p.media.len()));
-    // after an undo, and in another project with timelines of its own that have the same numbers
     let mut other = empty.clone();
     compound(&mut other, &[c]);
     for mut q in [empty, other] {
@@ -515,7 +493,6 @@ fn a_copy_that_gets_the_same_numbers_has_the_files_of_its_project() {
     p.next_id = 20;
     p.tracks[0].clips.push(Clip { seed: 1, ..Clip::new(20, Kind::Media(3), 0, 30) });
     let clip = p.make_compound(&set(&[20])).unwrap().0;
-    // whichever number comes up for the clip inside, once it is the one it had
     for next in 10..25 {
         let mut q = Project::default();
         q.media.push(file(1, "here.mp4"));
@@ -535,7 +512,6 @@ fn beats_and_markers_are_known_outside() {
     let drive = Drive { by: Source::Beat { hear: Hear::Mix, every: 2, fall: 0.3 }, ..by_value(0) };
     p.clip_mut(text).unwrap().drives = vec![drive];
     let song = |p: &Project| p.beat_frames(&BTreeSet::new(), 2);
-    // it begins at frame 60 with second 1
     let want: BTreeSet<i64> = [60, 90, 120, 150].into();
     assert_eq!(song(&p), want);
     let look = |p: &Project, id: Id, at: i64| {
@@ -545,7 +521,6 @@ fn beats_and_markers_are_known_outside() {
     let before: Vec<f32> = (70..100).map(|f| look(&p, text, f)).collect();
     assert!(before[20] > before[25] && before[25] > before[10]);
 
-    // the music goes in, two deep and at another rate, the title stays
     let mut q = p.clone();
     let id = compound(&mut q, &[music]);
     assert_eq!((song(&q), p.changed_by_compound(&q, id).len()), (want.clone(), 0));
@@ -555,13 +530,11 @@ fn beats_and_markers_are_known_outside() {
     q.set_fps(Fps { num: 60, den: 1 });
     q.open_line(main);
     assert_eq!((song(&q), (70..100).map(|f| look(&q, text, f)).collect::<Vec<_>>()), (want.clone(), before));
-    // twice as fast they come twice as fast, muted not at all
     q.set_speed(deep, 2.0);
     assert_eq!(song(&q), [60, 75, 90, 105].into());
     q.clip_mut(deep).unwrap().muted = true;
     assert_eq!(song(&q), BTreeSet::new());
 
-    // who listened to this clip listens to the compound clip, and to everything once that is gone
     let mut q = p.clone();
     q.clip_mut(b).unwrap().drives = vec![Drive { by: Source::Beat { hear: Hear::Clip(music), every: 2, fall: 0.3 }, ..by_value(0) }];
     let id = compound(&mut q, &[music]);
@@ -570,7 +543,6 @@ fn beats_and_markers_are_known_outside() {
     q.take_apart(&set(&[id]));
     assert_eq!(hear(&q), Hear::Mix);
 
-    // the title alone can not hear it any more, and that is said. With the music it does
     let mut q = p.clone();
     let id = compound(&mut q, &[text]);
     let said = p.changed_by_compound(&q, id);
@@ -579,7 +551,6 @@ fn beats_and_markers_are_known_outside() {
     let id = compound(&mut q, &[text, music]);
     assert_eq!(p.changed_by_compound(&q, id).len(), 0);
 
-    // markers with a name are chapters, where that part is seen
     for (t, name) in [(10, "Two"), (20, ""), (50, "Late")] {
         p.clip_mut(c).unwrap().marks.push(Marker { t, name: name.into(), ..Default::default() });
     }
@@ -613,7 +584,6 @@ fn two_clips_with_one_number_are_told_apart() {
     assert!(unique(&q));
     assert_eq!(there(&q), before, "all of them are still there");
     assert_eq!((q.tracks[0].clips[0].id, q.clip(text).unwrap().follow.unwrap().to), (a, a), "the first keeps its number");
-    // the same in a timeline that is not open
     let id = compound(&mut p, &[b, c]);
     let inner = line(&p, id);
     assert!(p.open_line(inner));
@@ -662,15 +632,12 @@ fn a_compound_clip_is_as_long_as_its_sound() {
     p.tracks[1].clips = vec![Clip::new(song, Kind::Media(101), 60, 240)];
     assert_eq!((p.duration(), p.length()), (180, 300));
     let id = compound(&mut p, &[a, b, c, text, song]);
-    // the clip is a picture to its end, and the video too
     assert_eq!((p.clip(id).unwrap().len, p.duration()), (300, 300));
-    // inside of it one plays all that the clip shows
     let inner = line(&p, id);
     let main = p.main_line();
     assert!(p.open_line(inner) && p.lies_inside());
     assert_eq!((p.duration(), p.ends().0), (300, 180));
     assert!((p.main_secs() - 10.0).abs() < 1e-9);
-    // a timeline that lies nowhere is a video of its own
     p.open_line(main);
     p.tracks[0].clips.clear();
     p.settle_lines();

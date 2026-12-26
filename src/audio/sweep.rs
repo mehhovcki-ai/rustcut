@@ -57,7 +57,6 @@ impl ChorusDsp {
     }
     pub fn run(&mut self, c: &Chorus, _: &Levels, buf: &mut Chunk) -> Work {
         let (turn, depth, delay) = (self.wave.turn(c.rate), self.depth.to(c.depth), self.delay.to(c.delay));
-        // three voices a third of a turn apart, the right side a quarter behind the left
         let far = |i: usize| -> [f32; 6] {
             let (t, depth, delay) = (ramp(turn, i), ramp(depth, i), ramp(delay, i));
             std::array::from_fn(|k| delay + depth * (TAU * (t + (k % 3) as f32 / 3.0 + (k / 3) as f32 * 0.25)).sin())
@@ -96,7 +95,6 @@ impl FlangeDsp {
         for (i, v) in buf.iter_mut().enumerate() {
             let (t, depth, delay, back) = (ramp(turn, i), ramp(depth, i), ramp(delay, i), ramp(back, i));
             let out = [0, 1].map(|s| {
-                // up from the shortest delay, so the sweep reaches it
                 // the line still ends one sample ago
                 self.line.read(delay + depth * (0.5 - 0.5 * (TAU * (t + s as f32 * 0.25)).cos()) - 1000.0 / SR as f32, s)
             });

@@ -1,5 +1,4 @@
-//! The button that fetches something for a tool, and the bar while it comes. Every tool that needs a file shows this one, so
-//! nothing is ever fetched without a click on a button that says how large it is and who sends it.
+//! The button that fetches a file for a tool, and the bar while it comes. Nothing is fetched without a click.
 use crate::fetch::{Item, State};
 use crate::ui::export::size_name;
 use crate::ui::widgets::{big, clock, main};
@@ -98,7 +97,6 @@ pub fn manage(ed: &mut Editor, ui: &mut Ui, item: &'static Item) {
 fn progress_in_words() {
     let all = 600_000_000;
     assert_eq!(progress(150_000_000, all, None), (0.25, "150 MB of 600 MB".into()));
-    // 100 MB in 10 seconds, 400 MB are missing
     assert_eq!(progress(200_000_000, all, Some((10.0, 100_000_000))).1, "200 MB of 600 MB, 0:40 left");
     assert_eq!(progress(200_000_000, all, Some((10.0, 200_000_000))).1, "200 MB of 600 MB", "standing still, nobody knows");
 }

@@ -44,7 +44,6 @@ pub fn card(ed: &mut Editor, ui: &mut Ui, rect: Rect, (name, look, y): &(&'stati
     let card = Card::new(ui, rect, crate::lang::text_in("visualiser", name));
     let mut t = 0.0;
     if card.over {
-        // it moves like it will with music
         t = ui.input(|i| i.time) as f32;
         ui.ctx().request_repaint();
     }
@@ -57,7 +56,6 @@ pub fn card(ed: &mut Editor, ui: &mut Ui, rect: Rect, (name, look, y): &(&'stati
 }
 
 fn clip(ed: &Editor, look: &Visual, y: f32) -> Clip {
-    // as long as what is there
     let len = (ed.p.duration() - ed.head()).max((ed.p.fps.f64() * 10.0) as i64);
     let mut c = Clip::new(0, Kind::Visual(look.clone()), 0, len);
     if y != 0.0 {

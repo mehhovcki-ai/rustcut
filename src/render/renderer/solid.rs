@@ -1,28 +1,22 @@
-//! Layers in space that are thick, see model/solid.rs. The picture of the layer is drawn upright once, together with how far each
-//! place is from its outline (`Skin`), and render/solid.wgsl finds the solid thing in that. What comes out is a `Deep` like that of any
-//! other layer in space, so order, shadows, focus, transitions and mattes need to know nothing about it.
+//! Layers in space that are thick (model/solid.rs): the picture is drawn upright once, with how far each place is from its outline (`Skin`).
+//! solid.wgsl finds the solid thing in it. It comes out as a `Deep` like any layer, so order, shadows, focus, transitions and mattes need nothing new.
 use super::deep::{Area, LIGHTS, LampNow};
 use super::*;
 use crate::render::layout::Sheet;
 use crate::render::space::{Aff, Eye, V3, cross, dot, less, times, unit};
 
-/// as many moments of a movement as the shader can have
 const MOMENTS: usize = 16;
 
 pub(super) struct Solid {
-    /// whose
     pub key: u64,
     stack: usize,
-    /// The one its shape is taken from. It has no effects that only draw something around it: light is no thing
+    /// The stack its shape is taken from. Effects that only draw around it do not count: light is no thing.
     shape: usize,
-    /// how the picture of the stack is drawn upright, with what animations hide of it
     skin: Uniform,
     size: (u32, u32),
-    /// pixels of that in a canvas height
     unit: f32,
     /// the camera, and the way from the sheet to the world. Several while the shutter is open
     moments: Vec<(Eye, Aff)>,
-    /// the part of the sheet that is not empty: left, top, right, bottom
     full: [f64; 4],
     half: f64,
     now: EffectNow,
@@ -34,18 +28,15 @@ pub(super) struct Solid {
 #[derive(Clone, PartialEq)]
 struct Print(usize, Vec<u8>, (u32, u32));
 
-/// what is kept of a solid between two pictures
 pub(super) struct Skin {
     /// keeps the address in `print` from being used again
     _pic: Arc<Frame>,
     print: Option<Print>,
     drawn: u64,
-    /// pixels of the picture in one of the distances
     step: u32,
     tex: [wgpu::Texture; 2],
 }
 
-/// see solid.wgsl
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct Body {
@@ -100,13 +91,11 @@ impl Lathe {
     }
 }
 
-/// three rows of a way through the world, for the shader
 fn rows(m: &Aff) -> [[f32; 4]; 3] {
     m.0.map(|r| r.map(|x| x as f32))
 }
 
 impl Solid {
-    /// `u` is where its picture would lie, `ways` are the camera and the way from uv of the clip to the world.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         key: u64,
@@ -120,13 +109,12 @@ impl Solid {
     ) -> Solid {
         let (w, h) = (sheet.size.0 as f32, sheet.size.1 as f32);
         let on = sheet.place(u);
-        // from the canvas to the sheet
         let k = [w / on.ax[0].hypot(on.ax[1]).max(1e-3), h / on.ax[2].hypot(on.ax[3]).max(1e-3)];
         let blur = [on.blur[0] * k[0], on.blur[1] * k[1], on.blur[2] * k[0], on.blur[3] * k[1]];
         let skin = Uniform {
             crop: on.crop,
             mask: on.mask,
-            // where nothing is hidden these numbers do nothing, and stay the same so that nothing is made anew
+            // the same numbers where nothing is hidden, so nothing is made anew
             iris: if on.iris[2] < 1e8 || on.mask.iter().any(|v| v.abs() < 9.0) {
                 [on.iris[0], on.iris[1], on.iris[2] * k[0], (on.iris[3] * k[0]).max(1.0)]
             } else {
@@ -152,7 +140,6 @@ impl Solid {
     pub fn eye(&self) -> Eye {
         self.mid().0
     }
-    /// the box around it
     pub fn corners(&self) -> Vec<V3> {
         self.box_at(self.mid())
     }
@@ -161,7 +148,7 @@ impl Solid {
         let all = [[l, t], [r, t], [r, b], [l, b]];
         [-self.half, self.half].into_iter().flat_map(|z| all.map(|[x, y]| m.at([x, y, z]))).collect()
     }
-    /// The plane of the side one looks at. Seen from its edge that is no plane one could count on, then one across the view.
+    /// The plane of the side the eye looks at; seen from its edge, the plane across the view instead.
     pub fn face(&self, eye: &Eye) -> (V3, V3) {
         let m = &self.mid().1;
         let n = unit(cross(m.axis(0), m.axis(1)));
@@ -176,11 +163,9 @@ impl Solid {
         let deep = dot(deep, deep).sqrt();
         ([0, 1, 2].map(|i| mid[i] + n[i] * deep), n)
     }
-    /// how far its light goes around it, in canvas heights
     pub fn halo(&self) -> f64 {
         if self.now.get("glow") > 0.0 { 0.25 } else { 0.0 }
     }
-    /// everything of it on the canvas at all moments: places and distances
     pub fn seen(&self) -> Vec<([f64; 2], f64)> {
         self.moments.iter().flat_map(|m| self.box_at(m).into_iter().map(|p| m.0.see(p))).collect()
     }
@@ -197,7 +182,7 @@ impl Solid {
             [r, g, b, get(on)]
         };
         b.size = [self.size.0 as f32, self.size.1 as f32, self.unit, 1.0];
-        // an edge can not be deeper than the thing is, and letters would get holes from a sharp corner of nothing
+        // an edge can not be deeper than the thing, or letters get holes from a sharp corner
         let edge = (get("edge") * self.unit).min(self.half as f32 * 0.98).max(0.0);
         b.form = [self.half as f32, edge, get("cut"), 0.0];
         b.place[3] = get("stuff");
@@ -206,7 +191,6 @@ impl Solid {
         b.rest[0] = get("glow");
         b
     }
-    /// all the shader has to know to draw it
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
@@ -222,7 +206,6 @@ impl Solid {
         let mut b = self.body();
         let ray = eye.ray();
         b.ray = [0, 1, 2].map(|i| [ray[i][0] as f32, ray[i][1] as f32, ray[i][2] as f32, eye.at[i] as f32]);
-        // directions that stand on a plane keep standing on it
         let m = self.mid().1;
         b.round = [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| if c < 3 { m.axis(c)[r] as f32 } else { 0.0 }));
         for (to, (eye, m)) in b.moments.chunks_exact_mut(3).zip(&self.moments) {
@@ -261,7 +244,6 @@ impl Solid {
 }
 
 impl Sheet {
-    /// From its pixels to the world, when `world` is the way from uv of the clip. Depth is counted in the same pixels.
     fn stand(&self, world: &Aff) -> Aff {
         let [l, t, r, b] = self.part();
         let (w, h) = (self.size.0 as f64, self.size.1 as f64);
@@ -273,7 +255,6 @@ impl Sheet {
     }
 }
 
-/// The part of a picture that is not empty, in uv.
 pub(super) fn full_part(f: &Frame) -> [f32; 4] {
     let (w, h) = (f.w as usize, f.h as usize);
     if !f.rgba || f.data.len() < w * h * 4 || w * h == 0 {
@@ -292,9 +273,7 @@ pub(super) fn full_part(f: &Frame) -> [f32; 4] {
 }
 
 impl Renderer {
-    /// The picture of a solid and the distances in it, made anew when something changed.
     fn skin(&mut self, enc: &mut wgpu::CommandEncoder, r: &Ready, s: &Solid) -> [wgpu::TextureView; 2] {
-        // half of the pixels are enough for distances, between them they are even
         let want = s.size.0.max(s.size.1).div_ceil(1200).max(1) * if self.quick && s.print.is_none() { 2 } else { 1 };
         let old = self.skins.remove(&s.key);
         let same = old.as_ref().is_some_and(|o| {
@@ -358,7 +337,6 @@ impl Renderer {
         let mut t = self.chain.shelf.take(d, w, h, DEEP);
         t = run(self, &lathe.seed, &shaped, 0, t);
         shape.into_iter().for_each(|t| self.chain.shelf.give(t));
-        // a first look at the neighbours makes the few mistakes of this way of doing it fewer
         let mut step = w.max(h).next_power_of_two() / 2;
         let mut steps = vec![1];
         while step > 0 {
@@ -383,7 +361,6 @@ impl Renderer {
         views
     }
 
-    /// one pass of solid.wgsl over all of `to`
     fn lathed(
         &self,
         enc: &mut wgpu::CommandEncoder,
@@ -418,7 +395,6 @@ impl Renderer {
         self.pause(enc);
     }
 
-    /// add its shadow to those that are there
     pub(super) fn cast(&mut self, enc: &mut wgpu::CommandEncoder, r: &Ready, s: &Solid, b: &Body, to: &wgpu::TextureView) {
         let [skin, far] = self.skin(enc, r, s);
         let lathe = self.lathe.take().unwrap_or_else(|| Lathe::new(&self.gpu.device));
@@ -429,7 +405,6 @@ impl Renderer {
         self.lathe = Some(lathe);
     }
 
-    /// the solid itself, with the shadows that fall on it
     pub(super) fn turned(
         &mut self,
         enc: &mut wgpu::CommandEncoder,

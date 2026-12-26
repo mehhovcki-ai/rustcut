@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Follow {
     /// `Clip::family` of the one in front
     pub to: Id,
-    /// what is followed
     pub place: bool,
     pub size: bool,
     pub turn: bool,

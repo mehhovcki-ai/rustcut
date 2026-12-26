@@ -1,6 +1,5 @@
-//! What is heard while the playhead is moved by hand: a short piece of sound for every place it gets to, and silence
-//! as soon as it rests. Pieces that follow each other quickly are laid over each other where their waves fit, so a slow
-//! drag sounds like slow playing and not like a machine gun.
+//! What is heard while the playhead is moved by hand: a short piece of sound for each place it reaches, silence when it rests.
+//! Pieces that follow quickly are laid over each other where their waves fit, so a slow drag sounds like slow playing.
 use crate::audio::*;
 use crate::model::*;
 use std::collections::VecDeque;
@@ -12,7 +11,7 @@ const REACH: usize = 480;
 /// shorter ones have no pitch, 40 ms
 const LEAST: i64 = 1920;
 const MOST: i64 = 4800;
-/// So much longer while the mouse keeps moving: it is asked for its place 60 times a second, and the next one may come late.
+/// more samples while the mouse keeps moving: it asks for its place 60 times a second.
 const MORE: usize = 768;
 
 /// the sound of one frame, as it is to be mixed
@@ -41,7 +40,6 @@ pub(super) struct Scrub {
     want: Option<Piece>,
     /// ready for the sound card, always ends in silence
     ring: VecDeque<Wide>,
-    /// the end of the last piece before it was faded
     end: Vec<Wide>,
 }
 
@@ -54,8 +52,7 @@ impl Scrub {
     pub fn go(&mut self, p: Piece) {
         self.want = Some(p);
     }
-    /// The next piece to mix, once the sound card is so close to the end of the last one that it is needed. The card
-    /// takes `lump` samples at a time.
+    /// the next piece to mix once the ring runs short; the card takes `lump` samples at a time.
     pub fn due(&mut self, lump: usize) -> Option<Piece> {
         self.want.take_if(|_| self.ring.len() <= FADE + 480 + lump.max(480))
     }

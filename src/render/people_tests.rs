@@ -52,13 +52,11 @@ fn who_stays_is_known_for_every_picture() {
     for f in [0, 7, 31] {
         near(stays(&shot(&p, f)), 40 + 8 * f, "as it is");
     }
-    // in the block nothing changed, and nothing of the black is left at its edge
     let px = shot(&p, 7);
     assert!(px[(180 * 640 + 170) * 4..][..3].iter().all(|v| *v > 250));
     let dark = px.chunks_exact(4).filter(|c| c[1] < 100).count();
     assert!(dark < 640 * 360 / 1000, "{dark} dark pixels");
 
-    // cut, twice as quick, backwards, mirrored: always the matte of the picture that is shown
     let mut q = p.clone();
     let right = q.split(id, 20).unwrap();
     near(stays(&shot(&q, 30)), 40 + 8 * 30, "cut");
@@ -75,7 +73,6 @@ fn who_stays_is_known_for_every_picture() {
     let (a, b) = stays(&shot(&q, 7)).unwrap();
     assert!((a, b) == (160, 255) || a.abs_diff(160) < 3 && b.abs_diff(255) < 3, "cropped at 160: {a} {b}");
 
-    // the other way round the block goes
     let value = |p: &Project, key: &str, v: f32| {
         let mut p = p.clone();
         let c = p.clip_mut(id).unwrap();
@@ -86,7 +83,6 @@ fn who_stays_is_known_for_every_picture() {
     let px = shot(&value(&p, "keep", 1.0), 7);
     let at = |x: usize| &px[(180 * 640 + x) * 4..][..3];
     assert!(at(170)[1] > 250 && at(170)[0] < 5 && at(400)[1] < 5, "{:?} {:?}", at(170), at(400));
-    // and the edge can be moved in: 0.01 of 360 lines is 3.6 pixels
     let (a, b) = stays(&shot(&value(&p, "shrink", 0.01), 7)).unwrap();
     assert!((2..=5).contains(&(a - 96)) && (2..=5).contains(&(255 - b)), "{a} {b}");
     clear(&d);
@@ -106,18 +102,15 @@ fn until_somebody_has_looked_the_picture_stays_as_it_is() {
     };
     let before = shot(&mut r, &plain, false);
     assert!(shot(&mut r, &p, false) == before && r.looking);
-    // the window asks for all of the clip
     assert!(people_in(&p, 7, (60, 90)).is_empty());
     let asks = people_in(&p, 7, (0, 90));
     assert_eq!((asks.len(), asks[0].2), (1, Some(7.0 / 30.0)));
     assert!(asks[0].1.0 == 0.0 && (asks[0].1.1 - 49.0 / 30.0).abs() < 1e-6, "{:?}", asks[0].1);
-    // small pictures of the project wait for decoders, but not for this
     assert!(shot(&mut r, &p, true) == before && r.looking);
     find(&p);
     assert!(shot(&mut r, &p, false) != before && !r.looking);
     assert_eq!(crate::media::people_going(asks[0].0, asks[0].1).done, 50);
 
-    // where nobody is the clip is not empty
     let black = d.join("black.mp4");
     make(&["-f", "lavfi", "-i", "color=black:s=640x360:r=30", "-frames:v", "20", "-c:v", "libx264"], &black);
     let m = crate::media::probe(&black).unwrap();

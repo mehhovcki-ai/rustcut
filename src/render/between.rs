@@ -1,3 +1,4 @@
+//! Pictures between two frames of the footage, blended or made by optical flow.
 use crate::media::Frame;
 use crate::model::*;
 use crate::render::{canvas, fill, planes};
@@ -192,8 +193,7 @@ impl Passes {
     }
 }
 
-/// Do two pictures come from different scenes? Compares how much there is of each brightness in sixteen fields:
-/// something that moves changes a few of them, a cut nearly all.
+/// Do two pictures come from different scenes? A cut changes nearly all of the brightness fields, movement only a few.
 fn cut(a: &Frame, b: &Frame) -> bool {
     let count = |f: &Frame| {
         let mut fields = [[0f32; 16]; 16];
@@ -215,6 +215,5 @@ fn cut(a: &Frame, b: &Frame) -> bool {
     let far = |a: &[f32; 16], b: &[f32; 16]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() / (2.0 * 576.0);
     let mut all: Vec<f32> = a.iter().zip(&b).map(|(a, b)| far(a, b)).collect();
     all.sort_by(f32::total_cmp);
-    // the calmest quarter has changed as well
     all[4] > 0.25 && all.iter().sum::<f32>() / 16.0 > 0.4
 }

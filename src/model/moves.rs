@@ -1,5 +1,4 @@
-//! Everything that moves a clip, taken off it to be used on others. It is kept in a small project of its own with a
-//! single clip in it: limits, other frame rates and files of older versions are then no news.
+//! Animation of a clip, taken off it to be used on others, kept in a small project with a single clip.
 use crate::model::*;
 
 /// numbers that are somewhere else on every clip: they move as far, or grow by as much, from where they are
@@ -27,7 +26,6 @@ fn keyed(a: &Anim) -> bool {
 }
 
 impl Clip {
-    /// has something `moves` would take
     pub fn animated(&self) -> bool {
         When::ALL.iter().any(|w| !self.moves(*w).is_empty())
             || self.drives.iter().any(moves_along)
@@ -35,7 +33,6 @@ impl Clip {
             || self.effects.iter().chain(&self.body).any(|e| e.values.values().flatten().any(keyed))
     }
 
-    /// a frame between the way in and the way out
     pub(super) fn calm(&self) -> f64 {
         let Timing::Ends { intro, outro } = self.ends() else { return 0.0 };
         (intro + self.len - outro) as f64 / 2.0
@@ -94,9 +91,9 @@ impl Project {
         let mut new =
             Clip { timing: c.timing, orient: c.orient, space: c.space, ..Clip::new(1, Kind::Text(TextStyle::default()), 0, c.len) };
         (new.anim_in, new.anim_out, new.anim_loop) = (c.anim_in.clone(), c.anim_out.clone(), c.anim_loop.clone());
-        // tracks and clips are others where it goes, markers can have the same name
+        // tracks and markers do not exist elsewhere, so only the mix is kept
         new.hears_mut().for_each(|h| *h = Hear::Mix);
-        // a place without keys tells how far the keys next to it go, so it comes along too
+        // places without keys come along too, the keys next to them need them
         new.params = c.params.iter().filter(|(p, _)| travels(**p)).map(|(p, a)| (*p, a.clone())).collect();
         new.drives = c.drives.iter().filter(|d| moves_along(d)).cloned().collect();
         new.body = c.body.clone().filter(|e| e.values.values().flatten().any(keyed));
@@ -106,12 +103,10 @@ impl Project {
         Some(p)
     }
 
-    /// the clip that carries a saved animation
     pub fn moving_clip(&self) -> Option<&Clip> {
         self.tracks.iter().flat_map(|t| &t.clips).find(|c| c.animated())
     }
 
-    /// Give clip `id` the animation out of `from`.
     pub fn put_moves(&mut self, id: Id, from: &Project) {
         let mut from = from.clone();
         if from.fps != self.fps {

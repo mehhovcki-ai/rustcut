@@ -1,6 +1,5 @@
-//! "rustcut" in the Discord profile of whoever switches that on. It talks to the Discord that runs on this computer, over the
-//! pipe it has for that, and to nobody else. How long the video is, that is all it says about it: no names and no pictures.
-//! It is English in every language of the window, because others read it.
+//! Shows rustcut as the activity in the Discord on this computer, over its pipe. Only the video's length is said, no names.
+//! English in every language of the window, because others read it.
 use crate::ui::clock;
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
@@ -8,9 +7,9 @@ use std::sync::{Mutex, OnceLock};
 use std::thread::{self, Thread};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// What Discord calls this program. The number is public, everybody who sees the profile can read it
+/// The Discord app id of rustcut, public.
 const APP: &str = "1586382524001812654";
-/// Said again this often: that is how one hears that Discord was closed, and how it hears of us when it was opened later
+/// Told again this often, so Discord hears of us when it was opened later.
 const AGAIN: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -19,10 +18,8 @@ pub enum Doing {
     Animating,
     Sound,
     Colour,
-    /// so many percent
     Exporting(u8),
 }
-/// All that is ever told. `video` is how many seconds it is long.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Now {
     pub doing: Doing,
@@ -30,7 +27,6 @@ pub struct Now {
 }
 
 impl Now {
-    /// what Discord shows. The pictures were given to it under these names, on the page of the program there
     fn shown(self, began: u64) -> Value {
         let (text, picture) = match self.doing {
             Doing::Cutting => ("Cutting".to_string(), "cutting"),
@@ -65,7 +61,7 @@ static NOW: Mutex<Option<Now>> = Mutex::new(None);
 pub fn set(new: Option<Now>) {
     static TALKS: OnceLock<Thread> = OnceLock::new();
     let old = std::mem::replace(&mut *NOW.lock().unwrap(), new);
-    // what one does is told the next time, Discord does not want to hear it more often
+    // only switching on or off wakes the thread, Discord does not want more
     if old.is_some() != new.is_some() {
         TALKS.get_or_init(|| thread::spawn(run).thread().clone()).unpark();
     }
@@ -102,7 +98,7 @@ fn open() -> Option<std::fs::File> {
 #[cfg(unix)]
 fn open() -> Option<std::os::unix::net::UnixStream> {
     let places = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].into_iter().filter_map(std::env::var_os).chain(["/tmp".into()]);
-    // the last two are those of Flatpak and Snap
+    // Flatpak and Snap keep the pipe in their own folders
     let places = places.flat_map(|p| ["", "app/com.discordapp.Discord", "snap.discord"].map(|s| std::path::Path::new(&p).join(s)));
     let pipe = places
         .flat_map(|p| (0..10).map(move |i| p.join(format!("discord-ipc-{i}"))))
@@ -156,7 +152,6 @@ fn say(pipe: &mut (impl Read + Write), kind: u32, what: Value) -> io::Result<()>
 mod tests {
     use super::*;
 
-    /// a Discord that has its answers ready, and what it was told
     struct Fake(io::Cursor<Vec<u8>>, Vec<u8>);
     impl Read for Fake {
         fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
@@ -189,7 +184,6 @@ mod tests {
 
     #[test]
     fn discord_hears_of_it_until_it_is_switched_off() {
-        // between two answers it asks whether we are there
         let (r, said) = talk(&[1, 1, 3, 1, 1], 2);
         r.unwrap();
         assert_eq!(said.iter().map(|s| s.0).collect::<Vec<_>>(), [0, 1, 1, 4, 1]);
@@ -198,7 +192,6 @@ mod tests {
         assert_eq!((&shown["details"], &shown["timestamps"]["start"]), (&json!("Editing a 3:24 video"), &json!(1000)));
         assert_eq!([1, 2].map(|i| said[i].1["args"]["activity"]["state"].clone()), ["Cutting", "Exporting, 43%"]);
         assert!(said[4].1["args"]["activity"].is_null(), "and then it is gone");
-        // closed, by saying so or without a word
         assert!(talk(&[1, 2], 5).0.is_err() && talk(&[1], 5).0.is_err());
     }
 }

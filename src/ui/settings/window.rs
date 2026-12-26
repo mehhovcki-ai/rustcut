@@ -44,7 +44,6 @@ struct Find<'a> {
     words: &'a str,
     /// draw nothing, write down name and explanation of every row
     list: Option<&'a RefCell<Vec<(String, String)>>>,
-    /// the one somebody came for, and whether they came just now
     spot: Option<(&'a str, bool)>,
 }
 
@@ -77,7 +76,6 @@ fn rows(section: Section, ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) ->
     true
 }
 
-/// how long the setting somebody came for has a line around it
 const SPOT: Duration = Duration::from_millis(2500);
 
 /// Open the window at this setting.
@@ -94,7 +92,6 @@ pub struct View {
     spot: Option<(String, Option<Instant>)>,
     section: Section,
     was_open: bool,
-    /// as they are in the file
     saved: Option<Settings>,
     search: String,
     recording: Option<Action>,
@@ -105,7 +102,6 @@ pub struct View {
     check: super::check::Check,
 }
 
-/// The settings window, open while `ed.show_settings` is set.
 pub fn show(ed: &mut Editor, ctx: &egui::Context) {
     let mut v = std::mem::take(&mut ed.settings_view);
     let mut open = ed.show_settings;
@@ -129,17 +125,15 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         }
                     }
                 });
-                // as high as the list beside it: a separator takes all there is, and by a hair more the window would scroll too
+                // as high as the list beside it, or the window scrolls
                 let high = room(ctx) - 12.0;
                 let line = ui.allocate_exact_size(vec2(6.0, high), egui::Sense::hover()).0;
                 ui.painter().vline(line.center().x, line.y_range(), ui.visuals().widgets.noninteractive.bg_stroke);
-                // the sections stay where they are
                 scrolls(ui, "section", high, |ui| {
                     ui.set_min_height(430.0);
                     ui.set_width(ui.available_width().min(550.0));
                     let words = lang::low(v.search.trim());
                     if !words.is_empty() {
-                        // everything that fits, wherever it is
                         let find = Find { words: &words, ..Default::default() };
                         for (s, _) in Section::ALL {
                             rows(s, ed, &v, find, ui);
@@ -552,7 +546,7 @@ fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
         }
     }
 
-    // to the lower edge of the window, under other things that were found it is a list among them
+    // to the window's lower edge, or a list among the found things
     let high = if words.is_empty() { (ui.clip_rect().bottom() - ui.cursor().top() - 4.0).max(200.0) } else { 390.0 };
     egui::ScrollArea::vertical().max_height(high).auto_shrink(false).show(ui, |ui| {
         for &a in Action::ALL {

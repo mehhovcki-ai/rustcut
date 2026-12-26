@@ -3,26 +3,18 @@
 use crate::audio::*;
 use crate::model::*;
 
-/// moments per second
 const RATE: f32 = 100.0;
 const HOP: usize = SR as usize / 100;
-/// at half the sample rate, a window of 43 ms
 const SIZE: usize = 1024;
 const TONES: usize = 32;
-/// beats per minute that are looked for, and how fine
 const SLOW: f32 = 50.0;
 const FAST: f32 = 210.0;
 const TEMPOS: usize = 72;
 
-/// What starts when in a sound, kept to follow taps without going through the file again.
 pub struct Onsets {
-    /// new sound of any kind
     any: Vec<f32>,
-    /// the same, but loud sounds count for more
     loud: Vec<f32>,
-    /// only the bass
     low: Vec<f32>,
-    /// the strength of each tone, for comparing places
     pub(super) tones: Vec<[f32; TONES]>,
 }
 
@@ -88,13 +80,11 @@ fn tempo(i: usize) -> f32 {
 
 /// The time between beats in moments, for every second of the sound.
 fn periods(x: &[f32]) -> Vec<f32> {
-    // eight seconds tell a tempo, and it can be another one later on
     const WIDE: usize = 800;
     let seconds = x.len().div_ceil(RATE as usize).max(1);
     let window = hann(WIDE);
     let longest = (RATE * 60.0 / SLOW * 4.0) as usize + 2;
     let score = |second: usize| -> [f32; TEMPOS] {
-        // shifted inwards at both ends, half a window tells little
         let at = (second * RATE as usize).min(x.len().saturating_sub(WIDE / 2)).max(WIDE / 2) - WIDE / 2;
         let part: Vec<f32> = window.iter().enumerate().map(|(i, w)| x.get(at + i).copied().unwrap_or(0.0) * w.sqrt()).collect();
         let mean = part.iter().sum::<f32>() / WIDE as f32;
@@ -114,7 +104,6 @@ fn periods(x: &[f32]) -> Vec<f32> {
         })
     };
     let scores: Vec<[f32; TEMPOS]> = (0..seconds).map(score).collect();
-    // the best path: the tempo may drift a little, or jump once in a while
     let mut best = scores[0];
     let mut from: Vec<[usize; TEMPOS]> = vec![];
     for s in &scores[1..] {
@@ -173,7 +162,6 @@ fn mean(x: impl Iterator<Item = f32>) -> f32 {
     s / n.max(1) as f32
 }
 
-/// the strongest value next to a moment
 fn near(x: &[f32], t: usize) -> f32 {
     x[t.saturating_sub(3).min(x.len())..(t + 4).min(x.len())].iter().fold(0.0, |a, b| a.max(*b))
 }
@@ -181,13 +169,11 @@ fn near(x: &[f32], t: usize) -> f32 {
 /// The beats of a sound and how sure that is, 0 to 1. Below 0.5 it is probably not music.
 pub fn find_beats(o: &Onsets) -> Option<(Beats, f32)> {
     if o.any.len() < 300 {
-        return None; // three seconds
+        return None;
     }
     let mut p = periods(&o.any);
     let follow = |p: &[f32]| chain(&o.any, &|t| p[(t / RATE as usize).min(p.len() - 1)]);
     let mut at = follow(&p);
-    // The right speed among twice and half of it: a beat is followed by something nearly as strong, and
-    // there is less between two of them.
     for _ in 0..2 {
         let bpm = 60.0 * RATE / p[p.len() / 2];
         let hit = |t: usize| near(&o.loud, t);
@@ -214,7 +200,6 @@ pub fn tapped(o: &Onsets, taps: &[f64], dur: f64) -> Option<Beats> {
     if gaps.len() < 2 {
         return None;
     }
-    // straight line through all taps, a single gap is off by some 30 ms
     gaps.sort_by(f64::total_cmp);
     let rough = gaps[gaps.len() / 2];
     let mut n = 0.0;
@@ -227,7 +212,6 @@ pub fn tapped(o: &Onsets, taps: &[f64], dur: f64) -> Option<Beats> {
     let (mx, my) = (points.iter().map(|p| p.0).sum::<f64>() / k, points.iter().map(|p| p.1).sum::<f64>() / k);
     let step = points.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f64>() / points.iter().map(|p| (p.0 - mx).powi(2)).sum::<f64>();
     let zero = my - mx * step;
-    // where the taps say a beat is counts as new sound too
     let mut x = o.any.clone();
     let steady = |i: i64| zero + i as f64 * step;
     let range = (-zero / step).ceil() as i64..=((dur - zero) / step).floor() as i64;
@@ -241,14 +225,11 @@ pub fn tapped(o: &Onsets, taps: &[f64], dur: f64) -> Option<Beats> {
     let at = chain(&x, &|_| (step * RATE as f64) as f32);
     match finish(o, at).filter(|(b, sure)| *sure > 0.5 && b.bpm().is_some_and(|b| (b * step / 60.0 - 1.0).abs() < 0.06)) {
         Some((b, _)) => Some(b),
-        // nothing to hold on to in the music, so exactly what was tapped
         None => Some(Beats { at: range.map(steady).collect(), ..Default::default() }),
     }
 }
 
-/// exact times, bars, and how well it fits
 fn finish(o: &Onsets, mut at: Vec<usize>) -> Option<(Beats, f32)> {
-    // nothing beats before the music starts or after it ends
     let strong = |t: &usize| near(&o.any, *t) > 0.5;
     while at.last().is_some_and(|t| !strong(t)) {
         at.pop();
@@ -261,7 +242,6 @@ fn finish(o: &Onsets, mut at: Vec<usize>) -> Option<(Beats, f32)> {
     let (on, all) = (mean(at.iter().map(|t| near(&o.any, *t))), mean((3..o.any.len()).step_by(7).map(|t| near(&o.any, t))));
     let sure = ((on / all.max(1e-6) - 1.0) / 1.5).clamp(0.0, 1.0);
     let time = |t: &usize| {
-        // the top of the curve through the three highest points around it
         let top = (t.saturating_sub(3)..(t + 4).min(o.any.len())).max_by(|a, b| o.any[*a].total_cmp(&o.any[*b])).unwrap();
         let top = if o.any[top] > 0.5 { top } else { *t };
         let get = |i: usize| o.any.get(i).copied().unwrap_or(0.0);
@@ -280,8 +260,7 @@ fn finish(o: &Onsets, mut at: Vec<usize>) -> Option<(Beats, f32)> {
 /// the window sees a sound a little before it starts, measured with known songs
 const LATE: f64 = 0.005;
 
-/// Beats per bar and the first beat that starts one: there the bass comes in and the chords change. (0, 0) when that
-/// does not stand out.
+/// Beats per bar and the first beat of a bar, (0, 0) when no bar stands out.
 fn bars(o: &Onsets, at: &[usize]) -> (u8, u8) {
     let n = at.len();
     if n < 24 {

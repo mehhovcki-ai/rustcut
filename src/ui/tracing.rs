@@ -12,21 +12,17 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct State {
-    /// the player waits for somebody to mark a thing
     pub pick: Option<Pick>,
     /// the thing that is worked on and shown in the player, with its clip
     pub open: Option<(Id, Id)>,
     jobs: Vec<Job>,
-    /// corners that are held by the mouse
     pub drag: Option<super::preview::trace::Drag>,
 }
 
 pub struct Pick {
     pub clip: Id,
-    /// a surface is marked by its four corners
     pub flat: bool,
     pub corners: Vec<[f32; 2]>,
-    /// where the mouse went down
     pub from: Option<Pos2>,
     pub then: Then,
 }
@@ -203,7 +199,6 @@ impl Editor {
             })
         });
         let Some(c) = self.p.clip(clip).filter(|_| here) else { return };
-        // where the clip shows it last
         let (part, fps) = (c.part(self.p.fps), new.fps.f64());
         let lost_after = (new.end() as f64) < part.1 * fps - 1.5;
         let lost_before = new.first as f64 > part.0 * fps + 1.5;

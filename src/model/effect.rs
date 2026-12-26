@@ -22,13 +22,11 @@ pub struct VisualEffect {
     /// `Look::key` when it came with a look, the next look takes its place. Empty: somebody added it by hand.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub look: String,
-    /// where the effect is seen
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<Mask>,
     /// its points, and with them its size and turn, go along with a thing in the picture of its clip
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stick: Option<Stick>,
-    /// the table of a LUT
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lut: Option<Lut>,
 }
@@ -39,10 +37,8 @@ pub struct EffectKind {
     pub key: &'static str,
     pub name: &'static str,
     pub group: &'static str,
-    /// what else people call it
     pub search: &'static str,
     pub values: &'static [Value],
-    /// Run one after the other, each gets the picture the one before made.
     pub passes: &'static [Pass],
     pub room: Room,
     /// wgsl, see render/effects/header.wgsl for what it can use
@@ -62,7 +58,6 @@ pub struct Value {
     /// stored value * show = value on screen
     pub show: f32,
     pub scale: Scale,
-    /// for the few who need it, folded away in the details
     pub more: bool,
     /// a part of the canvas height, it grows with what it lies on
     pub length: bool,
@@ -89,7 +84,6 @@ pub enum ValueKind {
     Switch,
     /// saved as the place in this list, so new ones go to the end
     Choice(&'static [&'static str]),
-    /// the points of a mask, all of them together
     Path,
     /// A push towards a colour, on a wheel: x is blue, y is red, 1 is the edge. `tint()` in the shader.
     Tint,
@@ -140,18 +134,15 @@ impl Value {
     pub(super) const fn percent(self, max: f32) -> Value {
         Value { unit: "%", show: 100.0, max, ..self }
     }
-    /// 0 to 100 %
     pub const fn share(key: &'static str, name: &'static str, default: f32) -> Value {
         Value::number(key, name, 0.0, 1.0, default).percent(1.0)
     }
     pub const fn more(self) -> Value {
         Value { more: true, ..self }
     }
-    /// typed numbers and sliders go up to `max`
     pub const fn upto(self, max: f32) -> Value {
         Value { max, ..self }
     }
-    /// -100 to 100 %
     pub const fn both_ways(key: &'static str, name: &'static str, default: f32) -> Value {
         Value::number(key, name, -1.0, 1.0, default).percent(1.0)
     }
@@ -177,7 +168,6 @@ impl Value {
         Value { min: -1.0, ..Value::new(key, name, ValueKind::Tint, -1.0, 1.0, 0.0).percent(1.0) }
     }
     pub const fn curve(key: &'static str, name: &'static str) -> Value {
-        // from one corner to the other
         Value { default: [0.0, 0.0, 1.0, 1.0], ..Value::new(key, name, ValueKind::Curve, 0.0, NOWHERE, 0.0) }
     }
     /// what one of its numbers is when nobody touched it
@@ -195,7 +185,6 @@ impl Value {
     pub const fn choice(key: &'static str, name: &'static str, of: &'static [&'static str]) -> Value {
         Value::new(key, name, ValueKind::Choice(of), 0.0, of.len() as f32 - 1.0, 0.0)
     }
-    /// how many numbers it is made of
     pub fn parts(&self) -> u8 {
         match self.kind {
             ValueKind::Colour => 4,
@@ -268,14 +257,12 @@ pub const BACKDROP: &str = "backdrop";
 pub struct EffectNow {
     pub id: Id,
     pub kind: &'static EffectKind,
-    /// in the order of `EffectKind::values`
     pub values: Vec<[f32; 4]>,
     pub mix: f32,
     pub masks: Vec<MaskNow>,
     /// What is known about the footage at this moment, for the few that need it. See render/steady.rs
     pub turn: [f32; 4],
     pub lut: Option<Arc<Cube>>,
-    /// where people are in the picture
     pub people: Option<Arc<People>>,
     /// one for each value that is a curve, whose place in `values` means nothing
     pub curves: Vec<Bends>,
@@ -292,7 +279,6 @@ impl EffectNow {
     fn idle(&self) -> bool {
         match self.kind.key {
             LUT => self.lut.is_none(),
-            // which colour it is about changes nothing yet
             "selective" => ["hue", "saturation", "light", SHOW].iter().all(|k| self.get(k) == 0.0),
             _ => {
                 let same = |(v, now): (&Value, &[f32; 4])| v.kind == ValueKind::Curve || v.default == *now;

@@ -12,9 +12,7 @@ use std::collections::BTreeSet;
 /// The mask that is worked on, and what of it.
 #[derive(Default)]
 pub struct State {
-    /// its clip and where it is there
     pub on: Option<(Id, MaskAt)>,
-    /// chosen points of a path
     points: BTreeSet<usize>,
     drag: Option<Drag>,
     /// points move by as much in every key of the shape
@@ -45,7 +43,6 @@ enum Hold {
     Bend(usize, bool),
     /// a line of the path, a click puts a point there
     Line(usize, f32),
-    /// a frame around points
     Frame,
     /// the point that was just made, pulling bends it
     Draw(usize),
@@ -54,7 +51,6 @@ enum Hold {
     End(bool),
     /// the middle of a line with two points
     Arc,
-    /// what a speech bubble points at
     Tail,
 }
 
@@ -63,7 +59,6 @@ struct Drag {
     from: Pos2,
     last: Pos2,
     turn: f32,
-    /// frame in the clip
     t: i64,
     /// what was chosen before the frame
     before: BTreeSet<usize>,
@@ -108,7 +103,6 @@ impl Place {
         self.show(m.outside(p, self.size, self.t as f64))
     }
     fn outline(&self, m: &Mask) -> Vec<Pos2> {
-        // fine enough for the screen
         let k = 1000.0;
         m.now(self.t as f64).outline(self.size, k).into_iter().map(|p| self.show(p.map(|x| x / k))).collect()
     }
@@ -126,7 +120,6 @@ struct Handles {
     /// clockwise from the top left one
     corners: Option<[Pos2; 4]>,
     turn: Pos2,
-    /// where its stick begins
     root: Pos2,
     bottom: Pos2,
     feather: Pos2,
@@ -140,7 +133,6 @@ impl Handles {
     fn new(m: &Mask, at: &Place) -> Handles {
         let t = at.t as f64;
         let half = m.shape == Form::Half;
-        // for half a picture this is the middle of its line
         let [left, top, right, bottom] = if half { [0.0; 4] } else { m.bounds(t) };
         let mid = (left + right) / 2.0;
         let show = |x: f32, y: f32| at.box_at(m, [x, y]);
@@ -342,7 +334,6 @@ fn current(ed: &mut Editor, v: View) -> Option<(Place, Clip, MaskAt)> {
     let (id, at) = ed.masking.on?;
     let c = p.clip(id).filter(|c| c.mask(at).is_some() && ed.sel.contains(&id));
     let Some(c) = c else {
-        // undone, removed, or something else was selected
         ed.masking.close();
         return None;
     };
@@ -360,7 +351,6 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
     let of = Whole::of(ed, at, m);
     let (keys, press) = ui.input(|i| (i.modifiers, i.pointer.press_origin()));
     if of == Whole::Clip {
-        // the clip itself may be on its way with the mouse
         let start = r.drag_started_by(PointerButton::Primary);
         let away = !start && ed.masking.drag.is_none() && ui.input(|i| i.pointer.any_down());
         let mouse = if start { press } else { r.hover_pos() };
@@ -456,7 +446,6 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
             Some(_) => {}
             None if !ed.masking.points.is_empty() => ed.masking.points.clear(),
             None => {
-                // another mask of the same clip, or away from masks
                 let other = c.masks_of(at.0).iter().rev().filter(|o| o.id != at.1 && !o.open);
                 let other = other.map(|o| (o.id, grab(&ed.masking.points, o, &place, p, of))).find(|o| o.1.is_some());
                 match other {
@@ -571,7 +560,6 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
     let mut new = m.clone();
     let mut change = |key: &str, part: u8, v: f32| new.put(key, part, d.t, v);
     match d.hold {
-        // one chosen point is no reason to move only that one
         Hold::Move | Hold::Line(..) if chosen.len() < 2 => {
             let mut way = [b[0] - a[0], b[1] - a[1]];
             if shift {
@@ -579,7 +567,6 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
             }
             for i in 0..2 {
                 let v = get("centre", i as u8) + way[i] / size[i];
-                // the middle of the picture holds on a little
                 let v = if v.abs() * size[i] * place.scale() < 6.0 && !free && way[i] != 0.0 { 0.0 } else { v };
                 change("centre", i as u8, v);
             }
@@ -665,7 +652,6 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
             let mouse = [into[0] * box_[0], into[1] * box_[1]];
             let half = [0, 1].map(|i| (a[i] + b[i]) / 2.0);
             let way = [mouse[0] - half[0], mouse[1] - half[1]];
-            // a straight line holds on a little
             let straight = vec2(way[0], way[1]).length() * place.scale() < 6.0 && !free;
             // the curve with one bend that goes through the mouse half way
             let top = [0, 1].map(|i| if straight { half[i] } else { half[i] + 2.0 * way[i] });
@@ -788,13 +774,11 @@ pub fn paint(ed: &mut Editor, v: View, area: Rect, ui: &Ui, painter: &Painter) -
     for other in c.masks_of(at.0).iter().filter(|o| o.id != at.1 && !o.off && !o.open) {
         draw(place.outline(other), true, Stroke::new(1.0, theme::DIM));
     }
-    // where it was and will be, to see how far to go
     if m.shape == Form::Path && !m.open && ed.rate == 0.0 {
         let keys = m.shape_keys();
         let (before, after) = (keys.iter().rev().find(|k| **k < place.t), keys.iter().find(|k| **k > place.t));
         for (key, faint) in [(before, 0.7), (after, 0.35)] {
             let Some(key) = key else { continue };
-            // the shape of then in the place of now
             let mut then = m.clone();
             then.path.iter_mut().flatten().for_each(|a| *a = Anim { v: a.at(*key as f64), ..Default::default() });
             painter.extend(Shape::dashed_line(&closed(place.outline(&then)), Stroke::new(1.0, theme::KEY.gamma_multiply(faint)), 5.0, 4.0));
@@ -823,7 +807,6 @@ pub fn paint(ed: &mut Editor, v: View, area: Rect, ui: &Ui, painter: &Painter) -
     }
     let mouse = ui.input(|i| i.pointer.hover_pos()).filter(|p| area.contains(*p));
     if m.open {
-        // what is there, and the way to the mouse
         let n = m.path.len();
         let mut line: Vec<Pos2> = vec![];
         for i in 0..n.saturating_sub(1) {
@@ -857,7 +840,6 @@ pub fn paint(ed: &mut Editor, v: View, area: Rect, ui: &Ui, painter: &Painter) -
         stick(h.root, h.turn);
         knob(h.turn);
         stick(h.bottom, h.feather);
-        // the soft edge has a soft knob
         painter.circle(h.feather, 8.0, theme::TEXT.gamma_multiply(0.35), Stroke::NONE);
         painter.circle(h.feather, 3.5, theme::TEXT, edge);
         if let Some(c) = h.corners {

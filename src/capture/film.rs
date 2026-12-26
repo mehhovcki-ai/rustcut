@@ -27,12 +27,10 @@ pub struct Shoot {
     pub lens: Lens,
     pub fps: u32,
     pub cursor: bool,
-    /// the encoder with its settings, and the kind of pixels it wants
     pub encode: Vec<String>,
     pub pixels: &'static str,
 }
 
-/// what the thread that reads the small pictures knows
 #[derive(Default)]
 struct Seen {
     count: usize,
@@ -94,7 +92,7 @@ impl Shoot {
             Lens::Webcam(w) => vec![("webcam", webcam_args(w, self.fps))],
             #[cfg(test)]
             Lens::Clock => {
-                // Real devices count time in millionths of a second, a made up picture in whole frames: that was up to 33 ms off
+                // real devices count time in millionths of a second
                 let grey = format!("color=black:s=320x180:r={fps},format=gray,geq=lum='16+200*mod(time(0),1)',format=bgra,settb=1/1000000");
                 vec![("clock", list(&["-re", "-f", "lavfi", "-i", &grey]))]
             }
@@ -108,11 +106,9 @@ impl Shoot {
         let mut c = tool("ffmpeg");
         let fps = self.fps.to_string();
         c.args(["-hide_banner", "-loglevel", "error", "-y"]);
-        // Every picture gets the time of its arrival. So all files of a recording have the same clock, whatever made them.
+        // each picture gets its arrival time, so all files of a recording share one clock
         c.args(["-use_wallclock_as_timestamps", "1", "-itsoffset", &format!("{:.6}", -zero)]).args(way);
-        // the even part of it, in the colours of HD video
-        // A picture stays until the next one comes, and the first one from second 0 on, so the frame rate never changes. The
-        // filter does that: -fps_mode cfr waits until it is more than a frame off, all was 90 ms late.
+        // the fps filter holds each picture until the next, from second 0
         let film = format!(
             "fps={fps}:start_time=0,crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format={}",
             self.pixels

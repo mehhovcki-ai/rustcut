@@ -110,7 +110,6 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
     let bank = ed.bank.clone();
     let now = p.driven(c, old, t, &|what, t| bank.ask(&p, what, t + 0.5, false).ok());
 
-    // what it is, what comes out right now, and a way out
     let mut head = line(ui, theme::ROW);
     let cross = head.with_min_x(head.right() - 24.0);
     head.max.x = cross.left() - GAP;
