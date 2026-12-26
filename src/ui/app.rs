@@ -247,11 +247,25 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 item(ed, ui, Action::Undo, undo);
                 item(ed, ui, Action::Redo, redo);
                 use Action::*;
-                for a in [Cut, Copy, Paste, Duplicate, SelectAll, Delete, RippleDelete] {
+                for a in [Cut, Copy, Paste, Duplicate, Delete, RippleDelete] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
-                for a in [Split, Freeze, OnOff, Rename, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
+                ui.menu_button("Select", |ui| {
+                    ui.set_min_width(290.0);
+                    for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
+                        item(ed, ui, a, true);
+                    }
+                });
+                let marked = ed.p.range.is_some();
+                for a in [Lift, Extract] {
+                    item(ed, ui, a, marked);
+                }
+                for a in [CloseGaps, CloseAllGaps] {
+                    item(ed, ui, a, true);
+                }
+                ui.separator();
+                for a in [Split, Freeze, OnOff, Rename, DetachAudio, Group, Ungroup, AddText] {
                     item(ed, ui, a, true);
                 }
             });

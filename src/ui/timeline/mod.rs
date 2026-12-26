@@ -56,6 +56,8 @@ struct View {
     /// clip the right click menu was opened on, and the keyframe
     menu: Option<Id>,
     menu_key: Option<i64>,
+    /// track and frame it was opened at
+    menu_at: Option<(usize, i64)>,
     rename: Option<(usize, String)>,
     /// marker that is being edited, where, and whether its name still has to take the keyboard
     marker: Option<(Mark, Pos2, bool)>,

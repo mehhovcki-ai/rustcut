@@ -12,6 +12,7 @@ mod effects;
 mod file;
 #[cfg(test)]
 pub mod fuzz;
+mod gaps;
 mod keyframe;
 mod marker;
 mod media;

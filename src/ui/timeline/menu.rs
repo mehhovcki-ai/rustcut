@@ -11,10 +11,27 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     let pasteable = ed.clipboard.is_some();
     let found = v.menu.and_then(|id| ed.p.find(id));
     let Some((t, i)) = found else {
+        // the gap under the mouse, and all of its track
+        let here = v.menu_at.filter(|&(t, _)| ed.p.tracks.get(t).is_some_and(|t| !t.lock));
+        let gaps = here.map_or(vec![], |(t, _)| ed.p.gaps(t));
+        if let Some((t, at)) = here {
+            let gap = gaps.iter().copied().find(|g| (g.0..g.1).contains(&at));
+            if ui.add_enabled(gap.is_some(), egui::Button::new("Close this gap")).clicked()
+                && let Some(gap) = gap
+            {
+                ed.edit().close_gap(t, gap);
+            }
+            if ui.add_enabled(!gaps.is_empty(), egui::Button::new(Action::CloseGaps.info().0)).clicked() {
+                ed.edit().close_gaps(t);
+            }
+        }
+        item(ed, ui, Action::CloseAllGaps, true);
+        ui.separator();
+        range(ed, ui);
         item(ed, ui, Action::Paste, pasteable);
         item(ed, ui, Action::AddText, true);
         item(ed, ui, Action::Marker, true);
-        item(ed, ui, Action::SelectAll, true);
+        ui.menu_button("Select", |ui| select(ed, ui));
         ui.separator();
         switches(ed, v, ui);
         return;
@@ -50,6 +67,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
         }
     });
     item(ed, ui, Action::ClipMarker, true);
+    ui.menu_button("Select", |ui| select(ed, ui));
     item(ed, ui, Action::Group, ed.sel.len() > 1);
     item(ed, ui, Action::Ungroup, c.group.is_some());
     ui.separator();
@@ -94,6 +112,24 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     }
     ui.separator();
     switches(ed, v, ui);
+}
+
+fn select(ed: &mut Editor, ui: &mut egui::Ui) {
+    ui.set_min_width(290.0);
+    use Action::*;
+    for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
+        item(ed, ui, a, true);
+    }
+}
+
+/// what can be done with a marked range, nothing when there is none
+fn range(ed: &mut Editor, ui: &mut egui::Ui) {
+    if ed.p.range.is_some() {
+        for a in [Action::Lift, Action::Extract, Action::RangeClear] {
+            item(ed, ui, a, true);
+        }
+        ui.separator();
+    }
 }
 
 fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {

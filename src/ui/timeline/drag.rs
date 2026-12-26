@@ -285,6 +285,10 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
         let known = under.is_some_and(|h| ed.sel.contains(&h.0));
         if area.secondary_clicked() {
             v.menu = v.hover;
+            v.menu_at = area.hover_pos().and_then(|at| {
+                let row = l.rows(&ed.p).into_iter().find(|r| (r.top..r.bottom).contains(&at.y))?;
+                Some((row.t, l.frame(at.x).floor() as i64))
+            });
             v.menu_key = under.and_then(|h| if let Part::Key(t) = h.1 { Some(t) } else { None });
             if !known {
                 ed.sel = ids;

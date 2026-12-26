@@ -24,6 +24,8 @@ pub fn all() -> [(&'static str, Keys); 6] {
         (Ripple, "B"),
         (Fullscreen, "Ctrl+Backtick"),
         (OnOff, "Shift+E"),
+        (SelectBefore, "Shift+A"),
+        (SelectAfter, "A"),
     ];
     let resolve = [
         (SaveAs, "Ctrl+Shift+S"),
@@ -36,6 +38,10 @@ pub fn all() -> [(&'static str, Keys); 6] {
         (Loop, "Ctrl+Slash"),
         (Fullscreen, "Shift+F"),
         (OnOff, "D"),
+        (SelectAfter, "Alt+Y"),
+        (SelectBefore, "Ctrl+Alt+Y"),
+        (SelectAfterHere, "Y"),
+        (SelectBeforeHere, "Ctrl+Y"),
     ];
     let final_cut = [
         (Delete, "Shift+Delete"),

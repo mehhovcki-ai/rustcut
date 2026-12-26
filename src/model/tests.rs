@@ -1328,3 +1328,112 @@ fn clips_that_are_switched_off() {
     let old: Project = serde_json::from_value(v).unwrap();
     assert!(!old.tracks[0].clips[2].off && old.tracks[0].clips[2].name.is_empty());
 }
+
+/// a main track with two gaps, a title over the second clip, music under everything, a locked track
+fn gappy() -> Project {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    p.media.push(Media { id: 100, dur: 100.0, video: true, audio: true, w: 64, h: 36, fps: 30.0, ..Default::default() });
+    p.next_id = 101;
+    p.add_track(TrackKind::Video);
+    p.add_track(TrackKind::Audio);
+    p.tracks[3].lock = true;
+    for (t, id, start, len) in [(0, 1, 10, 50), (0, 2, 100, 50), (0, 3, 200, 50), (2, 4, 120, 20), (1, 5, 300, 20), (3, 6, 90, 60)] {
+        p.tracks[t].clips.push(Clip::new(id, Kind::Media(100), start, len));
+    }
+    p
+}
+fn places(p: &Project, ids: &[Id]) -> Vec<i64> {
+    ids.iter().map(|id| p.clip(*id).map_or(-1, |c| c.start)).collect()
+}
+/// what the editor does after every change
+fn settled(p: &mut Project, before: &Project) {
+    p.pack_main();
+    p.follow_main(before);
+    p.drop_emptied(before);
+}
+
+#[test]
+fn one_side_of_the_playhead() {
+    let p = gappy();
+    // a clip under the playhead is on both sides, one that ends there is not after it
+    assert_eq!(p.beside(120, true, None), set(&[2, 3, 4, 5]));
+    assert_eq!(p.beside(120, false, None), set(&[1, 2]));
+    assert_eq!(p.beside(150, true, None), set(&[3, 5]));
+    assert_eq!(p.beside(120, true, Some(&p.tracks_of(&set(&[4])))), set(&[4]));
+    assert_eq!(p.beside(0, true, Some(&p.tracks_of(&set(&[])))), set(&[1, 2, 3]));
+    assert!(p.beside(0, false, None).is_empty() && p.beside(9999, true, None).is_empty());
+}
+
+#[test]
+fn gaps_close() {
+    let before = gappy();
+    let mut p = before.clone();
+    assert_eq!((p.gaps(0), p.gaps(2)), (vec![(0, 10), (60, 100), (150, 200)], vec![(0, 120)]));
+    // on the main track, and what sits on it comes along
+    assert_eq!(p.close_gaps(0), 3);
+    settled(&mut p, &before);
+    assert_eq!(places(&p, &[1, 2, 3, 4, 5, 6]), [0, 50, 100, 70, 300, 90]);
+    assert_eq!((p.close_gaps(0), p.close_gaps(2), p.close_gaps(3)), (0, 0, 0));
+    // the time in which nothing is anywhere, a locked track counts for nothing and stays
+    let mut p = before.clone();
+    assert_eq!(p.close_all_gaps(), 4);
+    let after = p.clone();
+    settled(&mut p, &before);
+    assert!(p == after, "nothing is moved twice");
+    assert_eq!(places(&p, &[1, 2, 3, 4, 5, 6]), [0, 50, 100, 70, 150, 90]);
+    // music under it: there is no empty moment
+    p = before.clone();
+    p.tracks[1].clips[0] = Clip::new(5, Kind::Media(100), 0, 400);
+    assert_eq!((p.close_all_gaps(), places(&p, &[2])), (0, vec![100]));
+    // one gap
+    p.close_gap(0, (60, 100));
+    assert_eq!(places(&p, &[1, 2, 3]), [10, 60, 160]);
+    assert_eq!(Project::default().close_all_gaps() + Project::default().close_gaps(0), 0);
+}
+
+#[test]
+fn a_range_is_taken_out() {
+    let before = gappy();
+    // frames 30 to 130: the end of 1, the start of 2 and of the title 4 over it
+    let mut p = before.clone();
+    assert!(!p.take_out((30, 130), false));
+    settled(&mut p, &before);
+    let all =
+        |p: &Project, t: usize| p.tracks[t].clips.iter().map(|c| (c.start, c.len, (c.src_in * 30.0).round() as i64)).collect::<Vec<_>>();
+    assert_eq!((all(&p, 0), all(&p, 2)), (vec![(10, 20, 0), (130, 20, 30), (200, 50, 0)], vec![(130, 10, 10)]));
+    assert_eq!((all(&p, 3), all(&p, 1)), (vec![(90, 60, 0)], vec![(300, 20, 0)]));
+    // closed, with and without the magnet, which would close it anyway
+    for (magnet, close) in [(false, true), (true, true), (true, false)] {
+        let mut before = before.clone();
+        if magnet {
+            before.magnetic = true;
+            let old = before.clone();
+            before.pack_main(); // 0, 50, 100 and the title at 70
+            before.follow_main(&old);
+        }
+        let mut p = before.clone();
+        assert!(p.take_out((30, 80), close));
+        settled(&mut p, &before);
+        let want = if magnet { vec![(0, 30, 0), (30, 20, 30), (50, 50, 0)] } else { vec![(10, 20, 0), (50, 50, 0), (150, 50, 0)] };
+        assert_eq!(all(&p, 0), want, "{magnet} {close}");
+        assert_eq!(all(&p, 2), if magnet { vec![(30, 10, 10)] } else { vec![(70, 20, 0)] });
+        assert_eq!((all(&p, 1), all(&p, 3)), (vec![(250, 20, 0)], vec![(90, 60, 0)]));
+    }
+    // both ends in one clip that is grouped with its sound, the halves do not hang together afterwards
+    let mut p = before.clone();
+    p.tracks[1].clips[0] = Clip::new(5, Kind::Media(100), 100, 50);
+    [2, 5].into_iter().for_each(|id| p.clip_mut(id).unwrap().group = Some(9));
+    p.take_out((110, 120), true);
+    assert_eq!((all(&p, 0)[1..3].to_vec(), all(&p, 1)), (vec![(100, 10, 0), (110, 30, 20)], vec![(100, 10, 0), (110, 30, 20)]));
+    let right = p.tracks[0].clips[2].id;
+    assert_eq!((p.with_groups(&set(&[2])), p.with_groups(&set(&[right])).len()), (set(&[2, 5]), 2));
+    // a track that is empty then goes, the main one stays
+    let mut p = before.clone();
+    p.take_out((0, 1000), false);
+    settled(&mut p, &before);
+    assert_eq!(p.tracks.iter().map(|t| t.clips.len()).collect::<Vec<_>>(), [0, 0, 1]);
+    // where nothing is, only what comes later moves
+    let mut p = before.clone();
+    assert!(p.take_out((250, 290), true) && places(&p, &[3, 5]) == [200, 260]);
+    assert!(fuzz::sound(&p).is_ok());
+}

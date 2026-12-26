@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::workspace::Panel;
-use crate::ui::{Ask, Editor, theme};
+use crate::ui::{Ask, Editor, keys, theme};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -21,9 +21,17 @@ pub enum Action {
     Paste,
     Duplicate,
     SelectAll,
+    SelectAfter,
+    SelectBefore,
+    SelectAfterHere,
+    SelectBeforeHere,
     Deselect,
     Delete,
     RippleDelete,
+    CloseGaps,
+    CloseAllGaps,
+    Lift,
+    Extract,
     Split,
     TrimStart,
     TrimEnd,
@@ -108,9 +116,17 @@ impl Action {
             Paste,
             Duplicate,
             SelectAll,
+            SelectAfter,
+            SelectBefore,
+            SelectAfterHere,
+            SelectBeforeHere,
             Deselect,
             Delete,
             RippleDelete,
+            CloseGaps,
+            CloseAllGaps,
+            Lift,
+            Extract,
             Split,
             TrimStart,
             TrimEnd,
@@ -195,9 +211,17 @@ impl Action {
             Action::Paste => ("Paste", "Ctrl+V"),
             Action::Duplicate => ("Duplicate", "Ctrl+D"),
             Action::SelectAll => ("Select all", "Ctrl+A"),
+            Action::SelectAfter => ("Select everything after the playhead", "Y"),
+            Action::SelectBefore => ("Select everything before the playhead", "Shift+Y"),
+            Action::SelectAfterHere => ("Select after the playhead on this track", "Alt+Y"),
+            Action::SelectBeforeHere => ("Select before the playhead on this track", "Shift+Alt+Y"),
             Action::Deselect => ("Select nothing", "Escape"),
             Action::Delete => ("Delete", "Delete"),
             Action::RippleDelete => ("Delete and close the gap", "Ctrl+Shift+D"),
+            Action::CloseGaps => ("Close the gaps on this track", "Alt+G"),
+            Action::CloseAllGaps => ("Close the gaps in all tracks", "Shift+G"),
+            Action::Lift => ("Take out the range, leave a gap", "Semicolon"),
+            Action::Extract => ("Take out the range and close the gap", "Quote"),
             Action::Split => ("Split at playhead", "Ctrl+B"),
             Action::TrimStart => ("Trim start to playhead", "Q"),
             Action::TrimEnd => ("Trim end to playhead", "W"),
@@ -296,6 +320,11 @@ impl Editor {
                 self.paste(end.unwrap_or(head));
             }
             Action::SelectAll => self.sel = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).map(|c| c.id).collect(),
+            Action::SelectAfter | Action::SelectBefore | Action::SelectAfterHere | Action::SelectBeforeHere => {
+                let after = matches!(a, Action::SelectAfter | Action::SelectAfterHere);
+                let here = matches!(a, Action::SelectAfterHere | Action::SelectBeforeHere).then(|| self.p.tracks_of(&self.sel));
+                self.sel = self.p.beside(head, after, here.as_ref());
+            }
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
             Action::Deselect if self.cropping => self.cropping = false,
@@ -308,6 +337,32 @@ impl Editor {
                 let sel = self.selected();
                 self.edit().delete(&sel, a == Action::RippleDelete);
                 self.sel.clear();
+            }
+            Action::CloseGaps => {
+                let on = self.p.tracks_of(&self.sel);
+                let p = self.edit();
+                if on.into_iter().map(|t| p.close_gaps(t)).sum::<usize>() == 0 {
+                    self.say("There are no gaps on this track");
+                }
+            }
+            Action::CloseAllGaps => {
+                if self.edit().close_all_gaps() == 0 {
+                    self.say("There is no moment without a clip. Right click a gap to close it on its track");
+                }
+            }
+            Action::Lift | Action::Extract => {
+                let Some(range) = self.p.range else {
+                    let key = |a| keys::pretty(keys::bound(&self.settings.keys, a));
+                    let (from, to) = (key(Action::RangeIn), key(Action::RangeOut));
+                    return self.say(format!("Mark a range first: {from} where it starts, {to} where it ends"));
+                };
+                let p = self.edit();
+                let closed = p.take_out(range, a == Action::Extract);
+                p.range = None;
+                if closed && a == Action::Lift {
+                    self.say("The magnet closed the gap. Switch it off to keep one");
+                }
+                self.seek(range.0);
             }
             Action::Split => {
                 for id in self.under_head(head) {
