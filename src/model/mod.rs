@@ -13,6 +13,7 @@ mod file;
 #[cfg(test)]
 pub mod fuzz;
 mod keyframe;
+mod looks;
 mod marker;
 mod media;
 mod moves;
