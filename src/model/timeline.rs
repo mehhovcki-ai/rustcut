@@ -377,29 +377,41 @@ impl Project {
         if self.open == 0 {
             return;
         }
-        let about = |p: &Project, id| p.media(id).map_or(Default::default(), |m| (m.dur, m.path.clone()));
-        let (was, old) = about(self, self.open);
+        let (was, old) = self.about(self.open);
         self.count_open();
-        let (now, new) = about(self, self.open);
-        if was == now && old == new {
-            return;
+        let (now, new) = self.about(self.open);
+        if was != now || old != new {
+            self.settle_around(HashMap::from([(self.open, (was, now))]), false);
         }
-        let mut changed = HashMap::from([(self.open, (was, now))]);
+    }
+
+    /// the length of a timeline and what stands for its sound
+    fn about(&self, id: Id) -> (f64, PathBuf) {
+        self.media(id).map_or(Default::default(), |m| (m.dur, m.path.clone()))
+    }
+
+    /// `changed` has how long timelines were and are now. With `all` something was done in any of them.
+    fn settle_around(&mut self, mut changed: HashMap<Id, (f64, f64)>, all: bool) {
         for (id, _) in self.depths().unwrap_or_default() {
-            let (Some(line), true) = (self.media(id).and_then(|m| m.line.clone()), id != self.open) else { continue };
-            let uses = |c: &Clip| matches!(c.kind, Kind::Media(m) if changed.contains_key(&m));
-            if !line.0.tracks.iter().flat_map(|t| &t.clips).any(uses) {
-                continue;
+            let Some(line) = self.media(id).and_then(|m| m.line.clone()).filter(|_| !changed.contains_key(&id)) else { continue };
+            let (was, old) = self.about(id);
+            if id == self.open {
+                self.fit_to_lines(&changed);
+                self.count_open();
+            } else {
+                let uses = |c: &Clip| matches!(c.kind, Kind::Media(m) if changed.contains_key(&m));
+                if !all && !line.0.tracks.iter().flat_map(|t| &t.clips).any(uses) {
+                    continue;
+                }
+                let open = std::mem::replace(&mut self.open, id);
+                let new = self.with_line(line, |p| {
+                    p.fit_to_lines(&changed);
+                    p.count_open();
+                });
+                self.open = open;
+                new.into_iter().for_each(|l| self.keep_line(id, l));
             }
-            let open = std::mem::replace(&mut self.open, id);
-            let (was, old) = about(self, id);
-            let new = self.with_line(line, |p| {
-                p.fit_to_lines(&changed);
-                p.count_open();
-            });
-            self.open = open;
-            new.into_iter().for_each(|l| self.keep_line(id, l));
-            let (now, new) = about(self, id);
+            let (now, new) = self.about(id);
             if now != was || old != new {
                 changed.insert(id, (was, now));
             }
@@ -898,9 +910,27 @@ impl Project {
             p.follow_main(&before);
         });
         self.media.retain(|m| m.id != media);
-        let lines: Vec<Id> = self.media.iter().filter(|m| m.is_line() && m.id != self.open).map(|m| m.id).collect();
-        lines.into_iter().for_each(|id| self.count_line(id));
+        self.settle_around(HashMap::new(), true);
         self.forget_the_last_line();
+    }
+
+    /// Show another file in all clips of all timelines that show this one, see `replace`. Returns how many became shorter.
+    pub fn replace_everywhere(&mut self, old: Id, new: Id) -> Result<usize, String> {
+        let mut out = Err("no clip shows this file".to_string());
+        self.in_all_lines(|p| {
+            let (ids, before) = (p.users(old), p.clone());
+            if ids.is_empty() {
+                return;
+            }
+            match p.replace(&ids, new, true) {
+                Ok(short) => out = Ok(out.clone().unwrap_or(0) + short.len()),
+                Err(e) => out = out.clone().or(Err(e)),
+            }
+            p.pack_main();
+            p.follow_main(&before);
+        });
+        self.settle_around(HashMap::new(), true);
+        out
     }
 
     /// For a file from a stranger: every timeline has to be in order, none may lie in itself, and not too deep. `check` looks

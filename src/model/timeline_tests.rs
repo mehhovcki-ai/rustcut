@@ -185,6 +185,28 @@ fn lengths_go_up_through_all_timelines() {
 }
 
 #[test]
+fn a_file_goes_from_all_timelines() {
+    let (mut p, [_, b, c, _, _]) = film();
+    // another file that only the inner timeline shows, and a shorter one to take its place
+    for (id, dur) in [(200, 10.0), (201, 1.0)] {
+        p.media.push(Media { id, dur, ..p.media(100).unwrap().clone() });
+    }
+    p.next_id = 202;
+    p.clip_mut(c).unwrap().kind = Kind::Media(200);
+    let id = compound(&mut p, &[b, c]);
+    let outer = compound(&mut p, &[id]);
+    assert_eq!(places(&p), [(0, 60), (60, 120)]);
+    let mut q = p.clone();
+    assert_eq!(q.replace_everywhere(200, 201), Ok(1));
+    assert_eq!((q.uses(200), q.uses(201), places(&q)), (0, 1, vec![(0, 60), (60, 90)]));
+    let before = q.clone();
+    q.settle_lines();
+    assert!(q == before && p.replace_everywhere(201, 200).is_err());
+    p.remove_media(200);
+    assert_eq!((places(&p), p.media(line(&p, outer)).unwrap().dur), (vec![(0, 60), (60, 60)], 2.0));
+}
+
+#[test]
 fn no_timeline_lies_in_itself() {
     let (mut p, [_, b, c, _, _]) = film();
     let inner = compound(&mut p, &[b]);

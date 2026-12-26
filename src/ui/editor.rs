@@ -729,14 +729,14 @@ impl Editor {
 
     /// Show another file in place of the one that is there.
     fn swap(&mut self, what: Swap, media: Id) {
-        let (ids, everywhere) = match what {
-            Swap::Clip(id) => ([id].into(), false),
-            Swap::File(old) => (self.p.users(old), true),
+        let short = match what {
+            Swap::Clip(id) => self.edit().replace(&[id].into(), media, false).map(|s| s.len()),
+            Swap::File(old) => self.edit().replace_everywhere(old, media),
         };
-        match self.edit().replace(&ids, media, everywhere) {
-            Ok(short) if short.is_empty() => {}
-            Ok(short) if short.len() == 1 => self.say("The new file is shorter, so the clip is too"),
-            Ok(short) => self.say(format!("The new file is shorter, so {} clips are too", short.len())),
+        match short {
+            Ok(0) => {}
+            Ok(1) => self.say("The new file is shorter, so the clip is too"),
+            Ok(n) => self.say(format!("The new file is shorter, so {n} clips are too")),
             Err(e) => self.complain(format!("Not replaced: {e}")),
         }
     }
