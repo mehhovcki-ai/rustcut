@@ -21,11 +21,12 @@ w=dist/rustcut-$version-windows l=dist/rustcut-$version-linux
 cp target/win/x86_64-pc-windows-gnullvm/dist/rustcut.exe "$ffmpeg"/bin/*.exe "$ffmpeg"/bin/*.dll $w/
 cp "$ffmpeg/LICENSE.txt" $w/ffmpeg-license.txt
 cp tools/ffmpeg.sh $w/ffmpeg-build.txt
+cp tools/gfxcapture.patch $w/
 cat > $w/ffmpeg-readme.txt <<'T'
 ffmpeg.exe, ffprobe.exe and the .dll files are separate programs that rustcut starts. They are ffmpeg 9.1
-with x264, x265, SVT-AV1, dav1d, libvpx, zimg, LAME, libvpl and zlib, unchanged, under the GPL version 3 in
-ffmpeg-license.txt. ffmpeg-build.txt is the script that made them: it has the address and version of every
-source and all options, and running it makes the same files again.
+with x264, x265, SVT-AV1, dav1d, libvpx, zimg, LAME, libvpl and zlib, under the GPL version 3 in
+ffmpeg-license.txt. The one change to them is gfxcapture.patch. ffmpeg-build.txt is the script that made them: it
+has the address and version of every source and all options, and running it makes the same files again.
 T
 cp target/dist/rustcut $l/
 for d in "$w windows" "$l linux"; do

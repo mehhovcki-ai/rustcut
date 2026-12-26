@@ -31,11 +31,12 @@ cp assets/rustcut.icns $app/Resources/
 cp LICENSE $app/Resources/LICENSE.txt
 cp "$ffmpeg/LICENSE.txt" $app/Resources/ffmpeg-license.txt
 cp tools/ffmpeg.sh $app/Resources/ffmpeg-build.txt
+cp tools/gfxcapture.patch $app/Resources/
 cat > $app/Resources/ffmpeg-readme.txt <<'T'
 ffmpeg, ffprobe and the .dylib files next to rustcut are separate programs that it starts. They are ffmpeg 9.1
-with x264, x265, SVT-AV1, dav1d, libvpx, zimg and LAME, unchanged, under the GPL version 3 in ffmpeg-license.txt.
-ffmpeg-build.txt is the script that made them: it has the address and version of every source and all options,
-and running it makes the same files again.
+with x264, x265, SVT-AV1, dav1d, libvpx, zimg and LAME, under the GPL version 3 in ffmpeg-license.txt.
+The one change to them is gfxcapture.patch, for Windows only. ffmpeg-build.txt is the script that made them: it has the
+address and version of every source and all options, and running it makes the same files again.
 T
 cat assets/*OFL.txt assets/*LICENSE.txt > $app/Resources/fonts-license.txt
 cargo metadata --format-version 1 --filter-platform "$(uname -m | sed s/arm64/aarch64/)-apple-darwin" 2>/dev/null | python3 -I tools/licences.py > $app/Resources/licences.txt

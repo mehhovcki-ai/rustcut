@@ -1,8 +1,9 @@
 //! The microphone: choose it, see that it hears you, record while the video plays, keep every take.
-use crate::audio::{Mic, Open, Recording, Tape, finished, left_behind, listen, measure_delay, mics};
+use crate::audio::{Mic, Open, Recording, Tape, UNFINISHED, left_behind, listen, measure_delay, mics};
+use crate::capture::rescue;
 use crate::media::probe;
 use crate::model::*;
-use crate::ui::editor::{Drop, Msg};
+use crate::ui::editor::Msg;
 use crate::ui::files::videos;
 use crate::ui::widgets::{choice, clock, dropdown, fold, icon_button, icons, tip, toggle};
 use crate::ui::{Action, Editor, theme};
@@ -11,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+pub mod screen;
 
 /// how someone likes to record, kept for the next time
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -26,11 +29,39 @@ pub struct Choice {
     pub monitor: bool,
     /// ms between playing and recording. None: what the sound system says
     pub delay: Option<f32>,
+    /// the screen and not only the voice, then the rest counts too
+    pub film: bool,
+    /// what the system calls the screen, empty: the main one
+    pub screen: String,
+    pub voice: bool,
+    /// what the computer plays
+    pub computer: bool,
+    pub fps: u32,
+    /// the mouse is seen
+    pub cursor: bool,
+    /// this window goes out of the way
+    pub away: bool,
+    /// the time in a small window that is always in front
+    pub badge: bool,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { mic: String::new(), countdown: 3, sound: true, monitor: false, delay: None }
+        Choice {
+            mic: String::new(),
+            countdown: 3,
+            sound: true,
+            monitor: false,
+            delay: None,
+            film: false,
+            screen: String::new(),
+            voice: true,
+            computer: true,
+            fps: 60,
+            cursor: true,
+            away: true,
+            badge: true,
+        }
     }
 }
 
@@ -64,6 +95,7 @@ pub struct State {
     looked: Option<(PathBuf, Instant)>,
     unwanted: Vec<PathBuf>,
     measuring: bool,
+    screen: screen::State,
 }
 
 /// an `Instant` with a default
@@ -77,6 +109,13 @@ struct Job {
     to: Option<i64>,
     /// end of the countdown, while nothing plays yet
     until: Option<Instant>,
+}
+
+impl State {
+    /// the panel is on screen
+    pub fn shown(&self) -> bool {
+        self.seen.is_some_and(|s| s.elapsed() < Duration::from_millis(500))
+    }
 }
 
 impl Editor {
@@ -121,6 +160,10 @@ impl Editor {
         if self.record.job.is_some() {
             return self.record_stop(false);
         }
+        if self.filming() {
+            return self.say("The screen is being recorded, stop that first");
+        }
+        self.settings.record.film = false;
         self.record.seen = Some(Instant::now());
         if self.record.open.is_none() {
             self.record.want = true;
@@ -286,7 +329,7 @@ impl Editor {
         }
         // a microphone that nobody looks at is closed, its light goes off
         let seen = self.record.seen.is_some_and(|s| s.elapsed() < Duration::from_millis(1500));
-        if self.record.open.is_some() && !seen && !self.record.measuring {
+        if self.record.open.is_some() && !seen && !self.record.measuring && !self.filming() {
             self.record.open = None;
         }
     }
@@ -330,16 +373,18 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if s.mics.is_none() {
         ed.find_mics();
     }
+    let film = ed.settings.record.film;
+    let deaf = film && !ed.settings.record.voice && !ed.filming();
     let wrong = ed.record.open.as_ref().is_some_and(|o| o.0 != ed.settings.record.mic) && ed.record.job.is_none();
-    if wrong {
+    if wrong || deaf {
         ed.record.open = None;
     }
-    if ed.record.open.is_none() && ed.record.trouble.is_none() {
+    if !deaf && ed.record.open.is_none() && ed.record.trouble.is_none() {
         ed.open_mic();
     }
     let dir = ed.recordings();
     let known = |l: &(PathBuf, Instant)| l.0 == dir && l.1.elapsed() < Duration::from_secs(3);
-    if !ed.record.looked.as_ref().is_some_and(known) && !ed.recording() {
+    if !ed.record.looked.as_ref().is_some_and(known) && !ed.recording() && !ed.filming() {
         ed.record.left = left_behind(&dir).into_iter().filter(|p| !ed.record.unwanted.contains(p)).collect();
         ed.record.looked = Some((dir.clone(), Instant::now()));
     }
@@ -348,6 +393,20 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.set_max_width((ui.available_width() - 6.0).min(480.0));
         crashed(ed, ui);
+        ui.add_enabled_ui(!ed.recording() && !ed.filming(), |ui| {
+            let rect = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover()).0;
+            let all = [
+                ("Voice", t!("The microphone, while the video plays"), !film),
+                (t!("Screen"), t!("The screen, with or without sound"), film),
+            ];
+            if let Some(i) = choice(ui, rect, &all) {
+                ed.settings.record.film = i == 1;
+            }
+            ui.add_space(4.0);
+        });
+        if film {
+            return screen::show(ed, ui, &dir);
+        }
         ui.add_enabled_ui(!ed.recording(), |ui| microphone(ed, ui));
         meter(ed, ui);
         button(ed, ui);
@@ -370,14 +429,25 @@ fn crashed(ed: &mut Editor, ui: &mut Ui) {
     ui.label(RichText::new(t!("A recording was cut off by a crash. All of it is still there.")).color(theme::KEY));
     ui.horizontal(|ui| {
         if ui.button(t!("Put it at the playhead")).clicked() {
-            ed.record.left.remove(0);
-            match finished(&path) {
-                Ok(p) => {
-                    let at = Drop { row: None, frame: ed.head() };
-                    ed.import(vec![p], Some(at));
-                }
-                Err(e) => ed.complain(e),
-            }
+            // a screen and its sounds have the same number
+            let number = |p: &PathBuf| {
+                let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                name.split(UNFINISHED).next().and_then(|n| n.rsplit(' ').next().map(String::from))
+            };
+            let all: Vec<PathBuf> = ed.record.left.iter().filter(|p| number(p) == number(&path)).cloned().collect();
+            ed.record.left.retain(|p| !all.contains(p));
+            ed.record.unwanted.extend(all.iter().cloned());
+            let at = ed.head();
+            ed.spawn_here(move || {
+                let t = rescue(&all);
+                Msg::Do(Box::new(move |ed| match t {
+                    Ok(t) => {
+                        t.trouble.iter().for_each(|e| ed.complain(e.clone()));
+                        ed.put_recording(t, at);
+                    }
+                    Err(e) => ed.complain(e),
+                }))
+            });
         }
         if ui.button(t!("Leave it")).on_hover_text(path.display().to_string()).clicked() {
             ed.record.left.remove(0);
@@ -477,8 +547,21 @@ fn meter(ed: &mut Editor, ui: &mut Ui) {
 }
 
 fn button(ed: &mut Editor, ui: &mut Ui) {
+    let text = match counting(ed) {
+        Some(n) => Some(format!("{n}")),
+        None => ed.recording().then(|| clock(spent(ed))),
+    };
+    let hint = if text.is_some() { t!("Stop, the recording goes on the timeline").into() } else { tip(ed, Action::Record) };
+    if red_button(ui, text, hint) {
+        ed.act(Action::Record);
+    }
+    ui.add_space(6.0);
+}
+
+/// the large button that records, or stops when it has a text
+fn red_button(ui: &mut Ui, text: Option<String>, hint: String) -> bool {
     ui.add_space(4.0);
-    let on = ed.recording();
+    let on = text.is_some();
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     let word = if on { t!("Stop") } else { t!("Record") };
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, word));
@@ -488,11 +571,7 @@ fn button(ed: &mut Editor, ui: &mut Ui) {
     if r.has_focus() {
         paint.rect_stroke(rect, theme::ROUND, Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
     }
-    let text = match counting(ed) {
-        Some(n) => format!("{n}"),
-        None if on => clock(spent(ed)),
-        None => word.into(),
-    };
+    let text = text.unwrap_or(word.into());
     let sign = pos2(rect.center().x - 36.0, rect.center().y);
     if on {
         paint.rect_filled(Rect::from_center_size(sign, vec2(14.0, 14.0)), 1.0, theme::BAD);
@@ -500,11 +579,7 @@ fn button(ed: &mut Editor, ui: &mut Ui) {
         paint.circle_filled(sign, 8.0, theme::BAD);
     }
     paint.text(sign + vec2(18.0, 0.0), Align2::LEFT_CENTER, text, theme::strong(theme::TITLE), theme::TEXT);
-    let hint = if on { t!("Stop, the recording goes on the timeline").into() } else { tip(ed, Action::Record) };
-    if r.on_hover_text(hint).clicked() {
-        ed.act(Action::Record);
-    }
-    ui.add_space(6.0);
+    r.on_hover_text(hint).clicked()
 }
 
 /// seconds recorded, without the countdown
@@ -525,19 +600,27 @@ fn counting(ed: &Editor) -> Option<u64> {
     }
 }
 
-fn options(ed: &mut Editor, ui: &mut Ui, dir: &std::path::Path) {
-    let line = |ui: &mut Ui, high: f32| ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover()).0;
+/// a row with a name, returns the place beside it
+fn line(ui: &mut Ui, name: &str) -> Rect {
+    let rect = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover()).0;
+    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, name, theme::BODY, theme::DIM);
+    let area = rect.with_min_x(rect.left() + 84.0 * crate::lang::now().room);
+    area.with_max_x(area.right().min(area.left() + 210.0))
+}
+
+fn countdown(ed: &mut Editor, ui: &mut Ui) {
     let c = ed.settings.record.countdown;
-    let rect = line(ui, theme::ROW);
-    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, t!("Countdown"), theme::BODY, theme::DIM);
-    let area = rect.with_min_x(rect.left() + 84.0);
-    let area = area.with_max_x(area.right().min(area.left() + 210.0));
+    let area = line(ui, t!("Countdown"));
     let all = [(t!("Off"), 0), (t!("3 s"), 3), (t!("5 s"), 5)];
     if let Some(i) = choice(ui, area, &all.map(|(name, n)| (name, "", n == c))) {
         ed.settings.record.countdown = all[i].1;
     }
     ui.add_space(2.0);
-    let rect = line(ui, theme::BAR);
+}
+
+fn options(ed: &mut Editor, ui: &mut Ui, dir: &std::path::Path) {
+    countdown(ed, ui);
+    let rect = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover()).0;
     let half = rect.width() / 2.0 - 2.0;
     let s = &mut ed.settings.record;
     let hint = t!("Play the sound of the video while recording");
@@ -583,9 +666,8 @@ fn options(ed: &mut Editor, ui: &mut Ui, dir: &std::path::Path) {
             .collect();
     let now = ed.record.track.and_then(|id| tracks.iter().find(|t| ed.p.tracks[t.0].id == id));
     let mut pick = None;
-    let rect = line(ui, theme::ROW);
-    ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, t!("Goes on"), theme::BODY, theme::DIM);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(area.with_min_y(rect.top()).with_max_y(rect.bottom())), |ui| {
+    let area = line(ui, t!("Goes on"));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         dropdown("record track", area.width(), now.map_or(t!("A new track"), |t| &t.1)).show_ui(ui, |ui| {
             if ui.selectable_label(now.is_none(), t!("A new track")).clicked() {
                 pick = Some(None);

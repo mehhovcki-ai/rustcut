@@ -102,6 +102,8 @@ for job in $(jobs -p); do wait $job || fail=1; done
 
 all() { local flag=$1; shift; for x in "$@"; do printf -- '--enable-%s=%s ' "$flag" "$x"; done; }
 b_ffmpeg() {
+    # why is written in the patch
+    git -C ffmpeg checkout -q . && patch -d ffmpeg -p1 < "$here/gfxcapture.patch" || return 1
     rm -rf ffmpeg-b && mkdir ffmpeg-b && cd ffmpeg-b
     # what a graphics card needs, and how the libraries find each other
     if [ "$mac" ]; then
@@ -119,7 +121,7 @@ b_ffmpeg() {
         --disable-ffplay --disable-programs --enable-ffmpeg --enable-ffprobe \
         --enable-zlib --enable-libx264 --enable-libx265 --enable-libsvtav1 --enable-libdav1d --enable-libvpx --enable-libzimg --enable-libmp3lame \
         --disable-encoders --disable-muxers --disable-filters --disable-protocols --disable-indevs --disable-outdevs \
-        $(all protocol file pipe) $(all indev lavfi) \
+        $(all protocol file pipe) $(all indev lavfi gdigrab dshow) \
         $(all encoder h264_nvenc hevc_nvenc av1_nvenc h264_amf hevc_amf av1_amf h264_qsv hevc_qsv av1_qsv h264_mf hevc_mf h264_videotoolbox hevc_videotoolbox libx264 libx265 libsvtav1 \
             aac libmp3lame pcm_s16le pcm_s24le pcm_f32le flac gif png mjpeg rawvideo prores_ks dnxhd wrapped_avframe ass srt movtext) \
         $(all muxer mp4 mov matroska webm gif mp3 wav flac rawvideo pcm_s16le pcm_f32le image2 image2pipe mjpeg null srt webvtt adts) \
@@ -127,7 +129,7 @@ b_ffmpeg() {
             afftdn arnndn silencedetect amix apad areverse channelmap pan asplit \
             color format fps null nullsink nullsrc scale setpts settb setparams setsar setdar split select trim transpose rotate hflip vflip crop pad \
             zscale tonemap palettegen paletteuse geq testsrc testsrc2 mandelbrot gradients overlay alphaextract alphamerge lut3d minterpolate \
-            blackdetect freezedetect scdet yadif bwdif deshake thumbnail tile hwdownload hwupload scale_d3d11 premultiply unpremultiply signalstats xstack colormatrix) \
+            blackdetect freezedetect scdet yadif bwdif deshake thumbnail tile hwdownload hwupload scale_d3d11 premultiply unpremultiply signalstats xstack colormatrix gfxcapture) \
         && { ! grep "did not match anything" ffbuild/config.log; } && make -j$jobs && make install # a wrong name is only a warning to it
 }
 rm -f ffmpeg.done

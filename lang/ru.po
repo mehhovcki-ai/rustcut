@@ -38,11 +38,23 @@ msgstr "этот таймлайн длиннее суток"
 
 # ---------- audio/record.rs ----------
 
+msgid "For the sound of the computer rustcut needs the program parec. It is in the package pulseaudio-utils, or libpulse."
+msgstr "Для звука компьютера нужна программа parec. Она в пакете pulseaudio-utils или libpulse."
+
+msgid "The sound of the computer has stopped"
+msgstr "Звук компьютера больше не приходит"
+
+msgid "No speakers or headphones were found."
+msgstr "Динамики и наушники не найдены."
+
 msgid "This microphone is not plugged in. Choose another one."
 msgstr "Этот микрофон не подключён. Выберите другой."
 
 msgid "No microphone was found. Plug one in and look again."
 msgstr "Микрофон не найден. Подключите его и поищите снова."
+
+msgid "The sound of the computer can not be recorded: {e}"
+msgstr "Звук компьютера не удалось записать: {e}"
 
 msgid "This microphone sends {other} sound, rustcut can not read that."
 msgstr "Этот микрофон передаёт звук в формате {other}, rustcut не умеет его читать."
@@ -80,11 +92,11 @@ msgstr "С микрофона больше не идёт звук. Он ещё �
 msgid "Could not record into {}: {}"
 msgstr "Не удалось записать в {}: {}"
 
-msgid "This folder is full of recordings."
-msgstr "В этой папке слишком много записей."
-
 msgid "The recording stopped: {}"
 msgstr "Запись остановилась: {}"
+
+msgid "This folder is full of recordings."
+msgstr "В этой папке слишком много записей."
 
 msgid "the file has reached 4 GB, start a new one"
 msgstr "файл дорос до 4 ГБ, начните новый"
@@ -118,6 +130,60 @@ msgstr "Не удалось записать в {}: {}"
 msgid "This folder is full."
 msgstr "Эта папка заполнена."
 
+# ---------- capture/film.rs ----------
+
+msgid "Windows Graphics Capture"
+msgstr "Windows Graphics Capture"
+
+msgid "no picture came"
+msgstr "картинка не пришла"
+
+# ---------- capture/mod.rs ----------
+
+msgid "The screen could not be recorded: {e}"
+msgstr "Экран не удалось записать: {e}"
+
+msgid "The picture of the screen has stopped: {}"
+msgstr "Картинка экрана больше не приходит: {}"
+
+msgid "The disk is nearly full, so the recording has ended."
+msgstr "Диск почти заполнен, поэтому запись остановлена."
+
+msgid "Does not work"
+msgstr "Не работает"
+
+msgid "The screen"
+msgstr "Экран"
+
+msgid "{count} pictures in {:.1} s"
+msgstr "{count} {count|картинка|картинки|картинок} за {:.1} с"
+
+msgid "Works, the first picture after {first:.1} s"
+msgstr "Работает, первая картинка через {first:.1} с"
+
+msgid "The screen, {}"
+msgstr "Экран, {}"
+
+msgid "Works"
+msgstr "Работает"
+
+msgid "The sound of the computer"
+msgstr "Звук компьютера"
+
+# ---------- capture/screens.rs ----------
+
+msgid "No screen was found."
+msgstr "Экран не найден."
+
+msgid "This desktop runs on Wayland, where rustcut can not record the screen yet. Log in with an X11 (Xorg) session for that."
+msgstr "Этот рабочий стол работает на Wayland, там rustcut пока не умеет записывать экран. Для этого войдите в сеанс X11 (Xorg)."
+
+msgid "The screens could not be found: {e}"
+msgstr "Не удалось найти экраны: {e}"
+
+msgid "rustcut can not record the screen of a Mac yet. Record it with Cmd+Shift+5 and drop the video here."
+msgstr "На Mac rustcut пока не умеет записывать экран. Запишите его через Cmd+Shift+5 и перетащите видео сюда."
+
 # ---------- checkup.rs ----------
 
 msgid "Looking at this computer"
@@ -149,9 +215,6 @@ msgstr "Не удалось сделать пробное видео"
 
 msgid "{name}, processor"
 msgstr "{name}, процессор"
-
-msgid "Does not work"
-msgstr "Не работает"
 
 msgid "Reading {name} with {}"
 msgstr "Чтение {name}: {}"
@@ -191,6 +254,12 @@ msgstr "Титр и три эффекта"
 
 msgid "Exporting a video"
 msgstr "Экспорт видео"
+
+msgid "Recording the screen"
+msgstr "Запись экрана"
+
+msgid "Recording a second of the screen, it is thrown away again"
+msgstr "Запись секунды экрана, она сразу удаляется"
 
 msgid "Your graphics card reads and writes videos."
 msgstr "Видеокарта читает и записывает видео."
@@ -687,6 +756,15 @@ msgstr "Объект"
 msgid "Surface"
 msgstr "Плоскость"
 
+msgid "Screen"
+msgstr "Экран"
+
+msgid "Webcam"
+msgstr "Веб-камера"
+
+msgid "Computer"
+msgstr "Компьютер"
+
 # ---------- media/hardware.rs ----------
 
 msgid "Your graphics card could not read a video, the processor does it now. Settings > Check this computer tells more"
@@ -995,9 +1073,6 @@ msgstr "Линейный затемнитель"
 
 msgid "Lighten"
 msgstr "Замена светлым"
-
-msgid "Screen"
-msgstr "Экран"
 
 msgid "Colour dodge"
 msgstr "Осветление основы"
@@ -5262,6 +5337,9 @@ msgstr "Добавить исходник в конец"
 msgid "Record your voice"
 msgstr "Записать голос"
 
+msgid "Record the screen"
+msgstr "Записать экран"
+
 msgid "Line up by sound"
 msgstr "Синхронизировать по звуку"
 
@@ -5474,6 +5552,9 @@ msgstr "трёхточечный монтаж"
 
 msgid "voiceover voice over microphone narration"
 msgstr "озвучка закадровый голос микрофон диктор войсовер"
+
+msgid "capture screencast screen recorder desktop obs game"
+msgstr "захват экрана скринкаст запись экрана рабочий стол обс игра"
 
 msgid "synchronise synchronize audio multicam"
 msgstr "синхронизация аудио мультикам"
@@ -10015,6 +10096,9 @@ msgstr "Конец. Воспроизведение начнёт сначала"
 
 # ---------- ui/record.rs ----------
 
+msgid "The screen is being recorded, stop that first"
+msgstr "Идёт запись экрана, сначала остановите её"
+
 msgid "{e} What was recorded until then is on the timeline."
 msgstr "{e} Записанное до этого лежит на таймлайне."
 
@@ -10029,6 +10113,12 @@ msgstr "Это было слишком коротко. Файл: {}"
 
 msgid "The delay is {:.0} ms, recordings are moved by that"
 msgstr "Задержка {:.0} мс, записи сдвигаются на столько"
+
+msgid "The microphone, while the video plays"
+msgstr "Микрофон, пока играет видео"
+
+msgid "The screen, with or without sound"
+msgstr "Экран, со звуком или без"
 
 msgid "A recording was cut off by a crash. All of it is still there."
 msgstr "Запись оборвалась из-за сбоя. Она вся на месте."
@@ -10072,11 +10162,11 @@ msgstr "Скажите что-нибудь, полоска должна дохо
 msgid "Good"
 msgstr "Хорошо"
 
-msgid "Record"
-msgstr "Запись"
-
 msgid "Stop, the recording goes on the timeline"
 msgstr "Стоп, запись ляжет на таймлайн"
+
+msgid "Record"
+msgstr "Запись"
 
 msgid "5 s"
 msgstr "5 с"
@@ -10146,6 +10236,104 @@ msgstr "Забыть этот дубль. Файл останется в пап�
 
 msgid "Forget this take"
 msgstr "Забыть этот дубль"
+
+# ---------- ui/record/screen.rs ----------
+
+msgid "Your voice is being recorded, stop that first"
+msgstr "Идёт запись голоса, сначала остановите её"
+
+msgid "The microphone is not ready yet."
+msgstr "Микрофон ещё не готов."
+
+msgid "{why} Switch it off to record without it."
+msgstr "{why} Чтобы записать без него, выключите микрофон."
+
+msgid "The recording is in {}"
+msgstr "Запись лежит в {}"
+
+msgid "That was too short. The files are in {}"
+msgstr "Слишком коротко. Файлы лежат в {}"
+
+msgid "Screen {n}, {w} x {h}, the main one"
+msgstr "Экран {n}, {w} x {h}, основной"
+
+msgid "Screen {n}, {w} x {h}"
+msgstr "Экран {n}, {w} x {h}"
+
+msgid "Looking for screens"
+msgstr "Поиск экранов"
+
+msgid "Look at the screens again"
+msgstr "Посмотреть на экраны ещё раз"
+
+msgid "Record what you say, on a track of its own"
+msgstr "Записывать голос, на отдельную дорожку"
+
+msgid "Microphone"
+msgstr "Микрофон"
+
+msgid "Record what comes out of the speakers, on a track of its own"
+msgstr "Записывать то, что звучит из динамиков, на отдельную дорожку"
+
+msgid "Closing the files"
+msgstr "Сохранение"
+
+msgid "Record the screen ({key})"
+msgstr "Записать экран ({key})"
+
+msgid "Set a key for \"Record the screen\" in the settings, it stops the recording from every program."
+msgstr "Назначьте в настройках клавишу для «Записать экран»: она останавливает запись из любой программы."
+
+msgid "Another program uses {key}. Come back here to stop, or set another key in the settings."
+msgstr "{key} занята другой программой. Остановить запись можно здесь, другую клавишу можно назначить в настройках."
+
+msgid "{key} only works while rustcut is in front."
+msgstr "{key} работает, только пока rustcut на переднем плане."
+
+msgid "{key} stops it, whatever program is in front."
+msgstr "{key} останавливает запись из любой программы."
+
+msgid "{} so far, {} a minute"
+msgstr "Уже {}, по {} в минуту"
+
+msgid "A game takes about {} a minute, a calm screen much less"
+msgstr "Игра занимает около {} в минуту, спокойный экран гораздо меньше"
+
+msgid "{} free, enough for {}"
+msgstr "Свободно {}, хватит на {}"
+
+msgid "days"
+msgstr "несколько дней"
+
+msgid "{} hours"
+msgstr "{} ч"
+
+msgid "{m} minutes"
+msgstr "{m} мин"
+
+msgid "Enough for programs and lessons"
+msgstr "Хватает для программ и уроков"
+
+msgid "For games"
+msgstr "Для игр"
+
+msgid "Show the mouse"
+msgstr "Показывать мышь"
+
+msgid "Put rustcut away while it records"
+msgstr "Убирать rustcut на время записи"
+
+msgid "It comes back when the recording has ended"
+msgstr "Вернётся, когда запись закончится"
+
+msgid "A small window that is always in front, with the time and a button to stop"
+msgstr "Маленькое окно поверх всех, со временем и кнопкой остановки"
+
+msgid "Show the time on the screen"
+msgstr "Показывать время на экране"
+
+msgid "On Linux it can be seen in the video, drag it to where it does not matter."
+msgstr "На Linux это окно видно в записи, перетащите его туда, где оно не мешает."
 
 # ---------- ui/room.rs ----------
 

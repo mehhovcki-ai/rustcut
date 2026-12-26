@@ -102,6 +102,7 @@ pub enum Action {
     SourceOverwrite,
     SourceEnd,
     Record,
+    RecordScreen,
     SyncSound,
     FindBeats,
     TapBeat,
@@ -232,6 +233,7 @@ impl Action {
             SourceOverwrite,
             SourceEnd,
             Record,
+            RecordScreen,
             SyncSound,
             FindBeats,
             TapBeat,
@@ -366,6 +368,7 @@ impl Action {
             Action::SourceOverwrite => ("Overwrite with the source", "Period"),
             Action::SourceEnd => ("Add the source at the end", "E"),
             Action::Record => ("Record your voice", "Ctrl+Shift+R"),
+            Action::RecordScreen => ("Record the screen", "Ctrl+F9"),
             Action::SyncSound => ("Line up by sound", ""),
             Action::FindBeats => ("Find the beats of the music", "Shift+B"),
             Action::TapBeat => ("Tap the beat while it plays", "T"),
@@ -449,6 +452,7 @@ impl Action {
             Action::MatchFrame => "match frame",
             Action::SourceInsert | Action::SourceOverwrite => "three point edit",
             Action::Record => "voiceover voice over microphone narration",
+            Action::RecordScreen => "capture screencast screen recorder desktop obs game",
             Action::SyncSound => "synchronise synchronize audio multicam",
             Action::FindBeats => "bpm tempo detect",
             Action::FitMusic => "remix retime song",
@@ -758,6 +762,11 @@ impl Editor {
             Action::Record => {
                 self.show_panel = Some(Panel::Record);
                 self.record_act();
+            }
+            Action::RecordScreen => {
+                let open = self.record.shown();
+                self.show_panel = Some(Panel::Record);
+                self.film_act(open);
             }
             Action::ShowTones => self.show_panel = Some(Panel::Tones),
             Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),

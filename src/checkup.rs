@@ -185,6 +185,10 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
             add(write(gpu, &p, &dir.join("export.mp4")));
         }
     }
+    group("Recording the screen");
+    if begin(t!("Recording a second of the screen, it is thrown away again")) {
+        crate::capture::check(&dir).into_iter().for_each(&add);
+    }
     let _ = std::fs::remove_dir_all(&dir);
     shared.lock().unwrap().now = None;
     news();

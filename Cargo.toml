@@ -32,6 +32,10 @@ unicode-script = "0.5"
 zeno = "0.3"
 zune-jpeg = "0.5"
 
+# comes with eframe anyway: which screens there are, and a key that works everywhere
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = { version = "0.13", default-features = false, features = ["randr"] }
+
 # all of these come with eframe anyway
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
