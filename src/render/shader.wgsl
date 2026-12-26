@@ -117,6 +117,9 @@ fn look(at: vec2f, px: vec2f) -> vec4f {
     return sum / f32(n * n);
 }
 
+// how much of a finished canvas (4) is taken
+var<private> much: f32;
+
 fn layer_colour(v: V) -> vec4f {
     var px = vec2f(length(l.ax.xy), length(l.ax.zw));
     let across = dpdx(v.uv);
@@ -136,7 +139,8 @@ fn layer_colour(v: V) -> vec4f {
         return l.fill * a;
     }
     if l.more.y > 3.5 {
-        return textureLoad(t0, vec2i(v.pos.xy), 0) * textureSampleLevel(t1, smp, v.uv, 0.0).r * a;
+        much = textureSampleLevel(t1, smp, v.uv, 0.0).r * a;
+        return textureLoad(t0, vec2i(v.pos.xy), 0) * much;
     }
 
     var uv = v.uv;

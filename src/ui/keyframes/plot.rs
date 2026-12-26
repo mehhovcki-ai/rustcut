@@ -267,7 +267,7 @@ impl View {
             let targets = dots.iter().map(|d| d.t).chain([from, to]).filter(|_| ed.snap && !mods.shift);
             let t = ops::snap(t, targets, 7.0 / ax.scale).unwrap_or(t.round() as i64);
             if t.max(0) != ed.head() {
-                ed.seek(t);
+                ed.scrub(t);
             }
         }
 

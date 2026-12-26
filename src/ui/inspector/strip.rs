@@ -167,7 +167,7 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     paint.rect_filled(rect, theme::ROUND, theme::body(theme::AUDIO_CLIP));
     let Some(c) = ed.p.clip(c.id).cloned() else { return };
     if let Some(m) = ed.p.media_of(&c) {
-        match ed.bank.get(m, Heard::by(&c)) {
+        match ed.bank.get(&ed.p, m, Heard::by(&c)) {
             Some(pcm) => wave(&paint, &c, &pcm, inner, rect.x_range(), scale, ed.p.fps),
             None if ed.bank.error(m, Heard::by(&c)).is_none() => {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));

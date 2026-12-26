@@ -138,6 +138,12 @@ impl Clip {
         self.number_sound_effects();
         self.route.truncate(8);
     }
+    /// The gain comes before the effects, so what they learned about levels moves with it.
+    pub fn set_gain(&mut self, db: f32) {
+        let by = db - self.gain;
+        self.gain = db;
+        self.sound_effects.iter_mut().for_each(|e| e.fx.louder(by));
+    }
     /// every effect gets a number of its own, that is how its lines are found
     pub fn number_sound_effects(&mut self) {
         let mut seen = std::collections::BTreeSet::new();

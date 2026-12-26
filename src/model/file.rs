@@ -41,7 +41,7 @@ impl Project {
 
     pub fn load(path: &Path) -> Result<Project, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("could not open {}: {e}", path.display()))?;
-        let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > 1);
+        let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > VERSION as u64);
         let mut p: Project = serde_json::from_str(&text).map_err(|e| {
             if serde_json::from_str(&text).is_ok_and(|v| newer(&v)) {
                 return NEWER.into();
@@ -58,16 +58,32 @@ impl Project {
     /// Projects come from strangers. Repair what can be repaired, refuse the rest.
     pub fn check(&mut self) -> Result<(), String> {
         let p = self;
-        if p.version > 1 {
+        if p.version > VERSION {
             return Err(NEWER.into());
         }
         let ok = |x: f64, lo: f64, hi: f64| x.is_finite() && x >= lo && x <= hi;
-        let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
-        bad |= p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
+        let mut bad = p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         p.media.iter_mut().for_each(|m| m.beats.tidy());
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
-        let mut top = ids.iter().max().copied().unwrap_or(0);
+        let files: BTreeSet<Id> = p.media.iter().filter(|m| !m.is_line()).map(|m| m.id).collect();
+        bad |= files.len() < ids.len() && ids.len() < p.media.len();
+        if bad {
+            return Err("is damaged".into());
+        }
+        p.next_id = p.next_id.max(ids.iter().max().map_or(0, |top| top.saturating_add(1)));
+        p.check_open(&ids, &files)?;
+        p.check_lines(|p| p.check_open(&ids, &files))?;
+        // above are the bits the renderer needs
+        if p.next_id < 1 << 46 { Ok(()) } else { Err("is damaged".into()) }
+    }
+
+    /// the timeline that is open, `files` are those of the media `ids` that are not timelines
+    fn check_open(&mut self, ids: &BTreeSet<Id>, files: &BTreeSet<Id>) -> Result<(), String> {
+        let p = self;
+        let ok = |x: f64, lo: f64, hi: f64| x.is_finite() && x >= lo && x <= hi;
+        let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
+        let mut top = 0;
         p.master.limit();
         p.shutter = p.shutter.clamp(0.0, 360.0);
         top = p.buses.iter().map(|b| b.id).fold(top, Id::max);
@@ -108,9 +124,10 @@ impl Project {
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);
                 c.trans.iter_mut().for_each(|t| t.tidy());
+                c.trans.iter_mut().for_each(|t| t.picture = t.picture.filter(|m| files.contains(m)));
                 c.limit_sound();
                 c.tidy_repairs();
-                c.tidy_takes(&ids);
+                c.tidy_takes(files);
                 bad |= !(-FAR..FAR).contains(&c.done);
                 c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
                 tidy_effects(&mut c.effects);
@@ -124,7 +141,7 @@ impl Project {
         p.tidy_follow();
         p.markers.retain(|m| (0..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
         p.range = p.range.filter(|&(a, b)| 0 <= a && a < b && b < FAR);
-        p.next_id = p.next_id.max(top + 1);
+        p.next_id = p.next_id.max(top.saturating_add(1));
         Ok(())
     }
 
@@ -132,7 +149,7 @@ impl Project {
     /// /old/film/shots/a.mp4 is looked for as film/shots/a.mp4, shots/a.mp4 and a.mp4.
     pub fn relink(&mut self, dir: &Path) -> usize {
         let mut found = 0;
-        for m in self.media.iter_mut().filter(|m| !m.path.exists()) {
+        for m in self.media.iter_mut().filter(|m| !m.is_line() && !m.path.exists()) {
             // split by hand, a Windows path has to resolve on any system
             let full = m.path.to_string_lossy().into_owned();
             let parts: Vec<&str> = full.split(['/', '\\']).filter(|s| !s.is_empty() && *s != ".." && !s.contains(':')).collect();

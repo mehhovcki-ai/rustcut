@@ -278,7 +278,11 @@ impl Project {
         self.tracks[t].sort();
     }
 
+    /// None when there is no such file, or when `refuses` has a reason.
     pub fn clip_from(&mut self, media: Id, start: i64) -> Option<(TrackKind, Clip)> {
+        if self.refuses(media).is_some() {
+            return None;
+        }
         let m = self.media(media)?;
         let len = if m.still { 5.0 } else { m.dur };
         let len = (len * self.fps.f64() + 0.01).floor() as i64;

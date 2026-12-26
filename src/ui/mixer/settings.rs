@@ -123,7 +123,7 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
         Fx::Enhance(x) => {
             enhance(ed, ui, x, &keys);
             if ui.button("Take it apart").on_hover_text("Puts the effects it is made of in its place, to change each of them").clicked() {
-                let parts: Vec<Effect> = x.chain().map(Effect::new).to_vec();
+                let parts: Vec<Effect> = x.chain().into_iter().map(Effect::new).collect();
                 change(ed, whose, |l| drop(l.splice(i..=i, parts.clone())));
                 ed.mixer.open = None;
                 return;
@@ -131,7 +131,7 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
         }
         fx => {
             pictures::show(ed, ui, whose, fx, (level, cut));
-            if matches!(fx, Fx::Noise(_) | Fx::Hum(_)) {
+            if matches!(fx, Fx::Noise(_) | Fx::Hum(_) | Fx::Declip(_)) {
                 listen(ed, ui, fx, &keys);
             }
             // the bit crusher alone has bits
@@ -292,6 +292,8 @@ fn listen(ed: &mut Editor, ui: &mut Ui, fx: &Fx, k: &Keys) {
         _ if fx.unlearned() => "There was nothing to listen to yet".into(),
         Fx::Hum(h) if h.found && h.amount == 0.0 => "No hum was found".into(),
         Fx::Hum(h) => format!("Hums at {:.2} Hz", h.freq),
+        Fx::Declip(d) if !d.cut.known() => "Nothing was cut off in this recording".into(),
+        Fx::Declip(d) => format!("The tops were cut off at {:.1} dB", to_db(d.cut.up.max(d.cut.down))),
         Fx::Enhance(e) if e.gain != 0.0 => format!("The voice is at {:.1} LUFS", e.voice),
         _ => "Knows the noise".to_string(),
     };
@@ -302,11 +304,12 @@ fn listen(ed: &mut Editor, ui: &mut Ui, fx: &Fx, k: &Keys) {
         ui.label(text);
     });
     ui.horizontal(|ui| {
-        let hint = "Finds the quietest moments of the whole sound";
+        let hint =
+            if matches!(fx, Fx::Declip(_)) { "Goes through the whole sound" } else { "Finds the quietest moments of the whole sound" };
         if ui.add_enabled(!busy, egui::Button::new("Listen again")).on_hover_text(hint).clicked() {
             learning::start(ed, k.whose, k.i, None, true);
         }
-        if matches!(fx, Fx::Hum(_)) {
+        if matches!(fx, Fx::Hum(_) | Fx::Declip(_)) {
             return;
         }
         let range = ed.p.range;
@@ -325,9 +328,17 @@ fn enhance(ed: &mut Editor, ui: &mut Ui, x: &mut Enhance, k: &Keys) {
     knobs(ed, ui, x.knobs().into_iter().filter(|k| k.key != "gain").collect(), Some(k));
     // measured for the old target
     x.gain = (x.gain + x.target - target).clamp(-30.0, 40.0);
-    let what = ["Hum", "Noise", "Muddy lows, clarity", "Sharp s", "Loudness"];
+    let what = ["Too loud", "Hum", "Noise", "Muddy lows, clarity", "Sharp s", "Loudness"];
     let a = x.amount;
+    if !x.profile.known() {
+        return; // it does not know yet what there is to do
+    }
     let now = [
+        if x.cut.known() {
+            format!("tops cut at {:.1} dB are repaired", to_db(x.cut.up.max(x.cut.down)))
+        } else {
+            "no, nothing was cut off".into()
+        },
         if x.hum > 0.0 { format!("-{:.0} dB at {:.0} Hz", 40.0 * a, x.hum) } else { "none found".into() },
         format!("-{:.0} dB", 18.0 * a),
         format!("-{:.1} and +{:.1} dB", 3.0 * a, 2.5 * a),

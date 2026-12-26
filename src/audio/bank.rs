@@ -33,80 +33,111 @@ impl Heard {
 }
 
 type Key = (PathBuf, Heard);
-type Slots = HashMap<Key, Option<Result<Arc<Pcm>, String>>>;
 
-/// decoded sounds by file and what was done to them, made in the background
+struct Slot {
+    /// counts up, a later one knows more
+    n: usize,
+    /// None while it is made
+    got: Option<Result<Arc<Pcm>, String>>,
+}
+
+/// Decoded sounds by file and what was done to them, made in the background. The sound of a compound clip is the mix of its
+/// timeline. Its path changes with everything one can hear in there, so an export never gets an older one.
 #[derive(Clone, Default)]
-pub struct Bank(Arc<(Mutex<Slots>, Condvar)>);
+pub struct Bank(Arc<(Mutex<HashMap<Key, Slot>>, Condvar)>);
 
 impl Bank {
     /// None while it is being decoded or when it failed. Without repairs, for a clip ask `sound`.
-    pub fn get(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
-        self.start(m, Heard { repairs: 0, ..how }, &[])
+    pub fn get(&self, p: &Project, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
+        self.start(p, m, Heard { repairs: 0, ..how }, &[])
     }
 
     /// The sound a clip plays, with its repairs, at the speed of the file. With `wait` only a failed one is None.
-    pub fn sound(&self, m: &Media, c: &Clip, wait: bool) -> Option<Arc<Pcm>> {
-        let got = self.start(m, Heard::by(c), &c.repairs);
+    pub fn sound(&self, p: &Project, m: &Media, c: &Clip, wait: bool) -> Option<Arc<Pcm>> {
+        let got = self.start(p, m, Heard::by(c), &c.repairs);
         if !wait || got.is_some() {
             return got;
         }
         let key = (m.path.clone(), Heard::by(c));
-        let slots = self.0.1.wait_while(self.0.0.lock().unwrap(), |s| matches!(s.get(&key), Some(None))).unwrap();
-        slots.get(&key)?.as_ref()?.as_ref().ok().cloned()
+        let slots = self.0.1.wait_while(self.0.0.lock().unwrap(), |s| s.get(&key).is_some_and(|s| s.got.is_none())).unwrap();
+        slots.get(&key)?.got.as_ref()?.as_ref().ok().cloned()
     }
 
-    /// the sound of a file as `how` says, `repairs` are those `how` was made with
-    pub(super) fn start(&self, m: &Media, how: Heard, repairs: &[Repair]) -> Option<Arc<Pcm>> {
+    /// The sound of a file as `how` says, `repairs` are those `how` was made with. `p` has the files of a timeline.
+    pub(super) fn start(&self, p: &Project, m: &Media, how: Heard, repairs: &[Repair]) -> Option<Arc<Pcm>> {
         let key = (m.path.clone(), how);
         let mut slots = self.0.0.lock().unwrap();
         if let Some(s) = slots.get(&key) {
-            return s.as_ref()?.as_ref().ok().cloned();
+            return s.got.as_ref()?.as_ref().ok().cloned();
         }
-        slots.insert(key.clone(), None);
+        let n = slots.values().map(|s| s.n + 1).max().unwrap_or(0);
+        slots.insert(key.clone(), Slot { n, got: None });
         drop(slots);
-        let bank = self.clone();
+        let (bank, inside) = (self.clone(), p.inside(m));
         let channels = m.sounds.get(how.sound as usize).map_or(2, |s| s.channels);
         let channels = if how.wide || channels == 1 { channels } else { 2 };
         let repairs = repairs.to_vec();
         std::thread::spawn(move || {
-            let r = decode(&key.0, how, channels, &repairs).map(Arc::new);
-            bank.0.0.lock().unwrap().insert(key, Some(r));
+            let r = match &inside {
+                Some(q) => mixed(&bank, q, &key.0, how, channels, &repairs),
+                None => decode(&key.0, how, channels, &repairs),
+            };
+            let mut slots = bank.0.0.lock().unwrap();
+            if r.is_ok() && inside.is_some() {
+                // Nobody asks for what it sounded like before, unless something still plays or exports that.
+                slots.retain(|k, s| {
+                    let old = k.0.parent() == key.0.parent() && k.1 == key.1 && s.n < n;
+                    let keep = !old || s.got.as_ref().is_none_or(|g| g.as_ref().is_ok_and(|p| Arc::strong_count(p) > 1));
+                    if let (false, Some(Ok(pcm))) = (keep, &s.got) {
+                        pcm.forget();
+                    }
+                    keep
+                });
+            }
+            slots.insert(key, Slot { n, got: Some(r.map(Arc::new)) });
             bank.0.1.notify_all();
         });
         None
     }
 
-    /// the sound if it is there already, without starting to decode it
-    pub fn peek(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
-        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().ok().cloned()
+    /// What a timeline sounded like before its last change, to be heard until the new mix is there.
+    pub fn before(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
+        let slots = self.0.0.lock().unwrap();
+        let mine = slots.iter().filter(|(k, _)| m.is_line() && k.0.parent() == m.path.parent() && k.1 == how);
+        mine.filter_map(|(_, s)| Some((s.n, s.got.as_ref()?.as_ref().ok()?))).max_by_key(|s| s.0).map(|s| s.1.clone())
     }
 
-    /// block until every sound the project uses is there
-    pub fn wait_all(&self, p: &Project, stop: &AtomicBool) -> Result<(), String> {
+    /// the sound if it is there already, without starting to decode it
+    pub fn peek(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
+        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.got.as_ref()?.as_ref().ok().cloned()
+    }
+
+    /// Block until every sound the project uses is there. As long as somebody holds them they stay.
+    pub fn wait_all(&self, p: &Project, stop: &AtomicBool) -> Result<Vec<Arc<Pcm>>, String> {
+        let mut all = vec![];
         for t in p.tracks.iter().filter(|t| p.hears(t)) {
             for c in t.clips.iter().filter(|c| p.sounds(c)) {
                 let Some(m) = p.media_of(c).filter(|m| m.audio) else { continue };
                 let how = Heard::mixed(p, m, c);
-                self.start(m, how, &c.repairs);
+                self.start(p, m, how, &c.repairs);
                 let key = (m.path.clone(), how);
                 let mut slots = self.0.0.lock().unwrap();
                 loop {
                     if stop.load(Ordering::Relaxed) {
                         return Err("cancelled".into());
                     }
-                    match slots.get(&key) {
-                        Some(Some(Ok(_))) => break,
-                        Some(Some(Err(e))) => return Err(format!("sound of {}: {e}", m.name)),
-                        _ => slots = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap().0,
+                    match slots.get(&key).and_then(|s| s.got.as_ref()) {
+                        Some(Ok(pcm)) => break all.push(pcm.clone()),
+                        Some(Err(e)) => return Err(format!("sound of {}: {e}", m.name)),
+                        None => slots = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap().0,
                     }
                 }
             }
         }
-        Ok(())
+        Ok(all)
     }
 
     pub fn error(&self, m: &Media, how: Heard) -> Option<String> {
-        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().err().cloned()
+        self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.got.as_ref()?.as_ref().err().cloned()
     }
 }

@@ -41,13 +41,13 @@ src/
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
     shape    shapes and drawings to pixels, on the processor
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
-  audio/     pcm (decoded sound), bank (all of them), player, meter (levels for the ui), loudness (LUFS)
+  audio/     pcm (decoded sound), bank (all of them), player, scrub (heard while the playhead is moved), meter (levels for the ui), loudness (LUFS)
     mix      Mixer: tracks, groups and sends into the sound of player and export
     clips    the clips of a track: speed, fades, gain, effects of their own
     stretch  another speed at the same pitch
     stage    one effect with its memory, and chains of them, late ones included
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
-    spectral noise, echo, voice      clean  hum, clicks, wind    learn  effects that listen first
+    spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram

@@ -1,10 +1,14 @@
 use crate::audio::record::Also;
+use crate::audio::scrub::{FADE, Piece, Scrub};
 use crate::audio::*;
 use crate::model::*;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// samples until playing is as loud as it should be, 2 ms: too short to hear, and no click
+const SOFT: usize = FADE / 4;
 
 struct Play {
     project: Arc<Project>,
@@ -31,12 +35,25 @@ struct Play {
     also: Also,
     /// seconds from handing samples to the sound card until they are heard, as the system says
     late: f64,
+    /// what is heard while the playhead is moved by hand
+    scrub: Scrub,
+    /// samples since it began to play, the first ones come softly
+    since_start: usize,
+    /// how many samples the sound card takes at a time
+    lump: usize,
 }
 
 impl Play {
     /// the next sample for the sound card, silence when the mixer is behind
     fn take(&mut self) -> Wide {
-        let v = self.ring.pop_front().filter(|_| self.playing).unwrap_or_default();
+        let mut v = self.ring.pop_front().filter(|_| self.playing).unwrap_or_default();
+        if self.playing && !self.parts.is_empty() && self.since_start < SOFT {
+            self.since_start += 1;
+            v = v.map(|v| v * self.since_start as f32 / SOFT as f32);
+        }
+        if let Some(own) = self.scrub.take() {
+            v = std::array::from_fn(|c| v[c] + own[c]);
+        }
         if let Some(p) = self.parts.front_mut() {
             *p = (p.0 + self.speed, p.1 - 1);
             if p.1 == 0 {
@@ -50,7 +67,6 @@ impl Play {
         self.heard += 1;
         let side = |c: usize| v.iter().skip(c).step_by(2).fold(self.level[0][c], |m, v| m.max(v.abs()));
         self.level[0] = [side(0), side(1)];
-        let mut v = v;
         (v[0], v[1]) = (v[0] + own[0], v[1] + own[1]);
         v.map(|x| x.clamp(-1.0, 1.0))
     }
@@ -67,11 +83,21 @@ impl Play {
         let fps = self.project.fps;
         self.next = if speed < 0 { fps.sample(frame + 1) - 2 } else { fps.sample(frame) };
         self.speed = speed;
+        self.playing = true; // so that a piece from moving the playhead ends here too
+        self.stop();
+        self.since_start = 0;
+        self.playing = true;
+        self.taken = Instant::now();
+    }
+    /// no more of what was mixed ahead
+    fn stop(&mut self) {
+        if self.playing {
+            self.scrub.let_go(&self.ring);
+        }
+        self.playing = false;
         self.ring.clear();
         self.parts.clear();
         self.turn += 1;
-        self.playing = true;
-        self.taken = Instant::now();
     }
 }
 
@@ -144,6 +170,9 @@ impl Player {
             channels: 2,
             also: Also::default(),
             late: 0.0,
+            scrub: Scrub::default(),
+            since_start: 0,
+            lump: 0,
         };
         let p = Player(Arc::new(Mutex::new(play)), Arc::default());
         let me = p.clone();
@@ -155,6 +184,7 @@ impl Player {
             let mut block = vec![Wide::default(); 1024];
             let mut mixer = Mixer::new(Some(me.1.clone()));
             let mut wide = vec![];
+            let mut tap = Tap::open();
             loop {
                 if broken.swap(false, Ordering::Relaxed) {
                     device = None;
@@ -177,8 +207,31 @@ impl Player {
                         // no sound card: use up samples by the clock
                         let n = (s.taken.elapsed().as_secs_f64() * SR as f64) as usize;
                         let n = n.min(s.ring.len());
-                        (0..n).for_each(|_| _ = s.take());
+                        (0..n).for_each(|_| tap.put(s.take()));
                         s.taken += Duration::from_secs_f64(n as f64 / SR as f64);
+                    } else if device.is_none() {
+                        let n = if s.scrub.sounds() { (s.taken.elapsed().as_secs_f64() * SR as f64) as usize } else { 0 };
+                        (0..n).for_each(|_| tap.put(s.take()));
+                        s.taken = Instant::now();
+                        if !s.scrub.sounds() {
+                            tap.quiet();
+                        }
+                    }
+                    let lump = s.lump;
+                    if let Some(piece) = (!s.playing).then(|| s.scrub.due(lump)).flatten() {
+                        let (project, channels) = (s.project.clone(), s.channels);
+                        drop(s);
+                        let mut raw = vec![Wide::default(); piece.needs()];
+                        let mix = || mix_at(&mut mixer, &project, &bank, piece.at, piece.way, channels, &mut wide, &mut raw);
+                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(mix)).is_err() {
+                            mixer = Mixer::new(Some(me.1.clone()));
+                            raw.fill(Wide::default());
+                        }
+                        let mut s = me.0.lock().unwrap();
+                        if !s.playing {
+                            s.scrub.put(piece, &raw);
+                        }
+                        continue;
                     }
                     (s.playing && s.ring.len() < SR as usize / 8)
                         .then(|| (s.project.clone(), s.next, s.speed, s.turn, s.channels, s.room(1024)))
@@ -217,6 +270,7 @@ impl Player {
             let t = info.timestamp();
             let mut s = me.0.lock().unwrap();
             s.late = t.playback.checked_duration_since(t.callback).unwrap_or_default().as_secs_f64().min(1.0);
+            s.lump = out.len() / channels;
             for o in out.chunks_exact_mut(channels) {
                 o.copy_from_slice(&s.take()[..channels]);
             }
@@ -237,11 +291,15 @@ impl Player {
     }
     pub fn pause(&self) {
         let mut s = self.0.lock().unwrap();
-        s.playing = false;
-        s.ring.clear();
-        s.parts.clear();
-        s.turn += 1;
+        s.stop();
         s.level = [[0.0; 2]; 2];
+    }
+    /// The playhead was moved to this frame by hand while nothing plays: let it be heard, once. `way` -1 backwards.
+    pub fn scrub(&self, mut project: Arc<Project>, frame: i64, way: i64) {
+        let mut s = self.0.lock().unwrap();
+        let fps = project.fps;
+        std::mem::swap(&mut s.project, &mut project);
+        s.scrub.go(Piece::new(fps, frame, way));
     }
     /// Edits made while playing, and the frames between which it goes around, the end not included. Going around
     /// is done here and not by a jump from outside, so there is no gap.
@@ -292,6 +350,30 @@ impl Player {
     }
 }
 
+/// Without a sound card, what would go to one can be written to a file, as f32 for two speakers with all the silence
+/// in between: RUSTCUT_HEAR=file. Only for trying things, so not in a release.
+struct Tap(Option<(std::io::BufWriter<std::fs::File>, Instant, u64)>);
+
+impl Tap {
+    fn open() -> Tap {
+        let file = std::env::var_os("RUSTCUT_HEAR").filter(|_| cfg!(debug_assertions));
+        Tap(file.and_then(|f| Some((std::io::BufWriter::new(std::fs::File::create(f).ok()?), Instant::now(), 0))))
+    }
+    fn put(&mut self, v: Wide) {
+        if let Some((f, _, n)) = &mut self.0 {
+            let _ = std::io::Write::write_all(f, bytemuck::cast_slice(&v[..2]));
+            *n += 1;
+        }
+    }
+    /// nothing sounds now
+    fn quiet(&mut self) {
+        while self.0.as_ref().is_some_and(|(_, from, n)| *n < (from.elapsed().as_secs_f64() * SR as f64) as u64) {
+            self.put(Wide::default());
+        }
+        self.0.iter_mut().for_each(|(f, ..)| _ = std::io::Write::flush(f));
+    }
+}
+
 #[test]
 fn going_around_leaves_no_gap() {
     let play = |speed, next, round| Play {
@@ -309,6 +391,9 @@ fn going_around_leaves_no_gap() {
         channels: 2,
         also: Also::default(),
         late: 0.0,
+        scrub: Scrub::default(),
+        since_start: SOFT,
+        lump: 0,
     };
     // samples carry their own number, 3 are always ready before some are taken
     for (speed, next, want) in [

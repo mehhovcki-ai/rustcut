@@ -20,6 +20,8 @@ mod material;
 mod material_tests;
 #[cfg(test)]
 mod matte_tests;
+#[cfg(test)]
+mod nested_tests;
 mod renderer;
 mod shape;
 #[cfg(test)]

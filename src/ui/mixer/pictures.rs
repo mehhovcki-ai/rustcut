@@ -1,7 +1,7 @@
 //! Pictures of what an effect does, some of them can be grabbed.
 use super::dim;
 use super::settings::field;
-use crate::audio::{Heard, Looker, SPAN, Whose, curve, eq_db, mono, spread};
+use crate::audio::{Heard, Looker, SPAN, Whose, apply, curve, eq_db, mono, spread};
 use crate::model::{Shape as Band_, *};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, remap, vec2};
@@ -24,6 +24,7 @@ pub fn show(ed: &Editor, ui: &mut Ui, whose: Whose, fx: &Fx, (level, cut): (f32,
         Fx::Reverb(r) => room(ui, r),
         Fx::Delay(d) => echoes(ui, d),
         Fx::Distortion(d) => bent(ui, d),
+        Fx::Declip(d) => tops(ed, ui, whose, fx, d),
         _ => {}
     }
 }
@@ -93,8 +94,8 @@ fn bent(ui: &mut Ui, d: &Distortion) {
     paint.add(Shape::line(line(&out), Stroke::new(2.0, theme::TEXT)));
 }
 
-/// the sound at the playhead as frequencies, None where nothing plays
-fn now(ed: &Editor, whose: Whose) -> Option<Vec<f32>> {
+/// so many samples of the sound around the playhead, None where nothing plays
+fn around(ed: &Editor, whose: Whose, count: usize) -> Option<Vec<f32>> {
     let head = ed.head();
     let c = match whose {
         Whose::Clip(id) => ed.p.clip(id)?,
@@ -105,10 +106,43 @@ fn now(ed: &Editor, whose: Whose) -> Option<Vec<f32>> {
     };
     let pcm = ed.bank.peek(ed.p.media_of(c)?, Heard::by(c))?;
     let at = c.sample_at((head - c.start).clamp(0, c.len - 1) as f64, ed.p.fps);
-    let mut bins = vec![0f32; SPAN / 2];
     let gain = from_db(c.gain);
-    Looker::new(SPAN).look(|i| mono(pcm.samples(), at + i as i64) * gain, &mut bins);
+    Some((0..count as i64).map(|i| mono(pcm.samples(), at + i) * gain).collect())
+}
+
+/// the sound at the playhead as frequencies
+fn now(ed: &Editor, whose: Whose) -> Option<Vec<f32>> {
+    let v = around(ed, whose, SPAN)?;
+    let mut bins = vec![0f32; SPAN / 2];
+    Looker::new(SPAN).look(|i| v[i], &mut bins);
     Some(bins)
+}
+
+/// the loudest 15 ms at the playhead: where the wave was cut off, and what is drawn over it
+fn tops(ed: &Editor, ui: &mut Ui, whose: Whose, fx: &Fx, d: &Declip) {
+    const WIDE: usize = 720;
+    let (rect, paint) = field(ui, 130.0);
+    let Some(v) = around(ed, whose, 3 * SPAN) else {
+        paint.text(rect.center(), Align2::CENTER_CENTER, "Move the playhead onto the sound", theme::BODY, theme::DIM);
+        return;
+    };
+    let old: Vec<[f32; 2]> = v.iter().map(|v| [*v; 2]).collect();
+    let new = apply(fx, &old);
+    let middle = SPAN..2 * SPAN;
+    let top = middle.max_by(|a, b| new[*a][0].abs().total_cmp(&new[*b][0].abs())).unwrap_or(SPAN);
+    let part = top - WIDE / 2..top + WIDE / 2;
+    let high = new[part.clone()].iter().chain(&old[part.clone()]).fold(1e-3, |m, v| v[0].abs().max(m)) * 1.1;
+    let y = |v: f32| rect.center().y - v / high * rect.height() / 2.0;
+    let line = |v: &[[f32; 2]]| {
+        let each = v[part.clone()].iter().enumerate().step_by(2);
+        each.map(|(i, v)| pos2(rect.left() + i as f32 / WIDE as f32 * rect.width(), y(v[0]))).collect::<Vec<_>>()
+    };
+    paint.hline(rect.x_range(), rect.center().y, Stroke::new(1.0, theme::LINE));
+    for limit in [d.cut.up, -d.cut.down].into_iter().filter(|l| *l != 0.0) {
+        paint.hline(rect.x_range(), y(limit), Stroke::new(1.0, theme::KEY));
+    }
+    paint.add(Shape::line(line(&new), Stroke::new(2.0, theme::TEXT)));
+    paint.add(Shape::line(line(&old), Stroke::new(1.0, theme::DIM)));
 }
 
 /// The sound of this moment, and the noise that was learned as a line through it.

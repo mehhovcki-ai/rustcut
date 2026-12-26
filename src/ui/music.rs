@@ -56,9 +56,9 @@ struct Fit {
 const SURE: f32 = 0.5;
 
 /// the sound of a whole file, waits until it is decoded
-fn whole(bank: &Bank, m: &Media, sound: u8) -> Option<Arc<Pcm>> {
+fn whole(bank: &Bank, p: &Project, m: &Media, sound: u8) -> Option<Arc<Pcm>> {
     let c = Clip { sound, ..Clip::new(0, Kind::Media(m.id), 0, 1) };
-    bank.sound(m, &c, true)
+    bank.sound(p, m, &c, true)
 }
 
 impl Editor {
@@ -160,13 +160,13 @@ impl Editor {
             }
         }
         self.music.busy.extend(files.iter().map(|f| f.0.id));
-        let bank = self.bank.clone();
+        let (bank, p) = (self.bank.clone(), self.p.clone());
         let tap = keys::bound(&self.settings.keys, Action::TapBeat).to_string();
         self.spawn(move || {
             let found: Vec<_> = files
                 .into_iter()
                 .map(|(m, sound)| {
-                    let beats = whole(&bank, &m, sound).and_then(|s| find_beats(&Onsets::new(s.samples())));
+                    let beats = whole(&bank, &p, &m, sound).and_then(|s| find_beats(&Onsets::new(s.samples())));
                     (m, beats)
                 })
                 .collect();
@@ -223,10 +223,10 @@ impl Editor {
         let Some(m) = self.p.media(t.media).cloned().filter(|_| t.at.len() >= 4) else {
             return self.say("At least four taps are needed, right on the beat");
         };
-        let bank = self.bank.clone();
+        let (bank, p) = (self.bank.clone(), self.p.clone());
         self.music.busy.insert(m.id);
         self.spawn(move || {
-            let b = whole(&bank, &m, t.sound).and_then(|s| tapped(&Onsets::new(s.samples()), &t.at, m.dur));
+            let b = whole(&bank, &p, &m, t.sound).and_then(|s| tapped(&Onsets::new(s.samples()), &t.at, m.dur));
             Msg::Do(Box::new(move |ed| {
                 ed.music.busy.remove(&m.id);
                 match b {
@@ -266,13 +266,14 @@ impl Editor {
         let (bank, before) = (self.bank.clone(), p.clone());
         self.say("Comparing the sounds");
         self.spawn(move || {
-            let a = whole(&bank, &base.1, base.2);
+            let a = whole(&bank, &before, &base.1, base.2);
             let found = others.into_iter().map(|(id, m, sound)| {
-                let b = whole(&bank, &m, sound);
+                let b = whole(&bank, &before, &m, sound);
                 let r = a.as_ref().zip(b).and_then(|(a, b)| sync(a.samples(), b.samples()));
                 (id, m.name, r)
             });
-            let l = Lined { after: before.clone(), before, base: base.0, name: base.1.name, found: found.collect() };
+            let found = found.collect();
+            let l = Lined { after: before.clone(), before, base: base.0, name: base.1.name, found };
             Msg::Do(Box::new(move |ed| {
                 ed.music.lining = false;
                 // someone went on working, so start from what is there now
@@ -346,7 +347,7 @@ impl Editor {
         let (turn, want, exact, id, bank, before) = (f.turn, f.want, f.exact, f.clip, self.bank.clone(), f.before.clone());
         self.spawn(move || {
             let part = c.part(before.fps);
-            let r = whole(&bank, &m, c.sound).and_then(|s| remix(s.samples(), &m.beats, part, want * c.speed));
+            let r = whole(&bank, &before, &m, c.sound).and_then(|s| remix(s.samples(), &m.beats, part, want * c.speed));
             let made = r.map(|r| {
                 let mut p = (*before).clone();
                 // more than this would be heard

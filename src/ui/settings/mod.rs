@@ -53,6 +53,8 @@ pub struct Settings {
     /// lines of the preview picture, lower is faster
     pub preview_height: u32,
     pub proxies: UseProxies,
+    /// moving the playhead by hand plays what is there
+    pub scrub_sound: bool,
     pub cache_gb: u64,
     pub undo_steps: usize,
     /// a track goes when its last clip does
@@ -96,6 +98,7 @@ impl Default for Settings {
             hwaccel: true,
             preview_height: 720,
             proxies: UseProxies::Auto,
+            scrub_sound: true,
             cache_gb: 20,
             undo_steps: 200,
             drop_empty_tracks: true,

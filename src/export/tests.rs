@@ -621,3 +621,41 @@ fn shapes_keep_their_colours() {
     near(at(29, 533, 180), [255; 3]);
     clear(&d);
 }
+
+#[test]
+fn an_export_right_after_a_change_inside_of_a_compound_clip() {
+    let d = dir("nestedexport");
+    let src = d.join("src.mov");
+    beeps(&src);
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+    let a = put(&mut p, 0, &src, 0, 60, 0);
+    let id = p.make_compound(&[a].into()).unwrap().0;
+    let (line, main) = (p.media_of(p.clip(id).unwrap()).unwrap().id, p.open);
+    // the same sounds are known already from the player, and one more use of it starts a second later
+    let bank = Bank::default();
+    bank.wait_all(&p, &Default::default()).unwrap();
+    let mut c = Clip { id: p.id(), start: 60, len: 30, src_in: 1.0, ..p.clip(id).unwrap().clone() };
+    c.muted = true;
+    p.tracks[0].clips.push(c);
+    p.open_line(line);
+    p.slip(a, 15);
+    p.clip_mut(a).unwrap().anim(Param::Volume).v = 0.5;
+    p.open_line(main);
+    let out = d.join("out.mp4");
+    let prog = Progress::default();
+    run(&p, &Settings { path: out.clone(), ..settings(&p) }, Gpu::headless().unwrap(), &bank, &prog);
+    prog.end.lock().unwrap().take().unwrap().unwrap();
+    let grey = decode(&out, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]);
+    let size = 320 * 180 * 3 / 2;
+    assert_eq!(grey.len() / size, 90);
+    for f in 0..90 {
+        let n = if f < 60 { f + 15 } else { f - 60 + 30 + 15 };
+        let v = grey[f * size + 90 * 320 + 160] as i32;
+        assert!((v - (16 + 2 * n as i32)).abs() <= 2, "frame {f} shows {v}");
+    }
+    let pcm: Vec<i16> = bytemuck::pod_collect_to_vec(&decode(&out, &["-f", "s16le", "-ac", "1", "-ar", "48000"]));
+    let loud = |from: f32| pcm[(from * 48000.0) as usize..][..2400].iter().map(|v| v.unsigned_abs()).max().unwrap() as f32 / 32768.0;
+    // the beeps of the full seconds come half a second earlier now, at half their level
+    assert!((loud(0.52) - 0.25).abs() < 0.03 && loud(0.1) < 0.01 && loud(1.1) < 0.01, "{} {} {}", loud(0.52), loud(0.1), loud(1.1));
+    std::fs::remove_dir_all(d).unwrap();
+}
