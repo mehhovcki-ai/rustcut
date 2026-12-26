@@ -10,14 +10,14 @@ Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
 - `docs/UI.md` says how the interface should feel. Follow it for anything on screen.
 - Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation. Comments say why, not what.
 - Take ideas from other editors, not their code. rustcut is GPL-3.0-only, a new library has to fit that: tools/licences.py checks it when packaging.
-- `cargo fmt` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
+- `tools/fmt.sh` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
 
 ## Several people at once
 
 - Everyone works in a git worktree with files of their own. Edits elsewhere stay tiny and are named in the report.
 - `git merge main` before you start, now and then, and before you finish. Build what others depend on first and commit it early.
 - On the build machine only through `tools/remote.sh`, at most two commands at a time, each under about a minute. Clean up temporary files, name them `/tmp/rustcut-<yours>-*`. `~/rustcut/media` is read only for everyone.
-- Local temporary files go into a folder of your own, others use the same scratch space. Scripts too: a `fmt.sh` that lies there for everybody was run in the wrong checkout three times. Delete only that folder at the end, never everything in the shared place: that once took the scripts of a running release with it.
+- Local temporary files go into a folder of your own, others use the same scratch space. Scripts too: one that lay there for everybody was run in the wrong checkout four times and copied old sources over new ones. To format use `tools/fmt.sh`, never copy src/ back from the build machine yourself. Delete only that folder at the end, never everything in the shared place: that once took the scripts of a running release with it.
 - Look at every picture at full size before you call something done. Say what was not tried.
 - The repository is public: no names, addresses, hosts, keys or private paths in code, commits or pictures.
 
