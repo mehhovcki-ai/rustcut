@@ -31,7 +31,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 9 | 6 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 7 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 93 of 305 done, 54 started.
+**Until production:** 103 of 305 done, 55 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -173,24 +173,24 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Removal by brightness or by any colour
 
 **Effects**
-- [ ] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
-- [ ] Light: glow, bloom, light rays, lens flare and light leaks
-- [ ] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
-- [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise
-- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin
-- [ ] Shadow, stroke, rounded corners, reflection and long shadow
-- [ ] Lens correction, sharpen, noise reduction and flicker removal
+- [x] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
+- [x] Light: glow, bloom, light rays, lens flare and light leaks
+- [x] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
+- [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise. *So far: all but datamosh, which is too slow yet.*
+- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin. *So far: all but displacement by another picture, dragging the points was not tried.*
+- [x] Shadow, stroke, rounded corners, reflection and long shadow
+- [ ] Lens correction, sharpen, noise reduction and flicker removal. *So far: all but flicker removal.*
 - [ ] Shake reduction
-- [ ] Particles: snow, rain, sparks, smoke and confetti
-- [ ] Echo, trails and time displacement
-- [ ] Blurred background fill in one click
-- [ ] Hide an area by blur, pixels or a colour, moved by hand
+- [x] Particles: snow, rain, sparks, smoke and confetti
+- [x] Echo, trails and time displacement
+- [x] Blurred background fill in one click
+- [x] Hide an area by blur, pixels or a colour, moved by hand
 - [x] Effect order, on/off switch, mix amount and mask for every effect
 - [ ] Save effect stacks, and copy them between clips. *So far: saving and applying works, copying was not tried.*
 
 **Transitions**
-- [ ] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9. *So far: 11 kinds.*
-- [ ] Adjustable length, direction, easing and alignment for each one. *So far: length.*
+- [x] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9
+- [x] Adjustable length, direction, easing and alignment for each one
 - [x] Apply one transition to every cut at once
 - [ ] Morph cut that hides a jump in an interview
 
