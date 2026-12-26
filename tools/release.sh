@@ -17,12 +17,16 @@ public=$(tail -n 1 "${key%.key}.pub") # empty would be found everywhere
 [ -n "$public" ] && grep -Fq "\"$public\"" src/update.rs || { echo "this key is not the one in src/update.rs"; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first"; exit 1; }
 git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse '@{u}')" ] || { echo "push first"; exit 1; }
+# Packing takes long, and what was packed and looked at before is what should go out: `tools/release.sh pack` does only that
+dist="$host:rustcut/trees/$(basename "$PWD")/dist" commit=$(git rev-parse HEAD)
+packed=$(ssh -n -o BatchMode=yes "$host" "cat ${dist#*:}/commit" 2> /dev/null || true)
+[ "$packed" = "$commit" ] || tools/remote.sh "tools/package.sh && echo $commit > dist/commit" < /dev/null
+[ "$1" != pack ] || exit 0
 notes=$(cat)
 # 0.2.0-alpha.1, -beta.1 and -staging.1 only go to people on those channels
 early=; [[ $version == *-* ]] && early=--prerelease
-tools/remote.sh tools/package.sh
 rm -rf dist && mkdir dist
-rsync -a -e "ssh -o ControlPath=/tmp/rustcut-ssh-$(basename "$PWD")" --include='*.zip' --include='*.tar.gz' --include=sha256.txt --exclude='*' "$host:rustcut/trees/$(basename "$PWD")/dist/" dist/
+rsync -a -e "ssh -o ControlPath=/tmp/rustcut-ssh-$(basename "$PWD")" --include='*.zip' --include='*.tar.gz' --include=sha256.txt --exclude='*' "$dist/" dist/
 cd dist
 sha256sum -c sha256.txt
 files=("rustcut-$version-windows.zip" "rustcut-$version-linux.tar.gz")
