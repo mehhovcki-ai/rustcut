@@ -1,7 +1,7 @@
 use crate::model::*;
 use crate::render::{Uniform, bake, place};
 use crate::ui::widgets::{self, icons};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, saved, theme};
 use eframe::egui::{self, Align2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
 use std::collections::BTreeSet;
 
@@ -11,6 +11,8 @@ struct View {
     tab: When,
     /// which of several animations the settings are for
     nth: usize,
+    /// the animations saved by the user are open instead of `tab`
+    saved: bool,
     /// changes to in or out go to both
     both: bool,
     /// playing an animation once: where to stop, where to leave the playhead
@@ -52,8 +54,16 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     };
     let all = [(When::In, "In"), (When::Out, "Out"), (When::Loop, "Loop")].map(|(tab, name)| (tab, used(tab, name)));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
-    if let Some(i) = widgets::choice(ui, rect, &all.each_ref().map(|(tab, name)| (name.as_str(), "", view.tab == *tab))) {
-        (view.tab, view.nth) = (all[i].0, 0);
+    let mut tabs = all.each_ref().map(|(tab, name)| (name.as_str(), "", view.tab == *tab && !view.saved)).to_vec();
+    tabs.push(("Saved", "Your own animations, to use them on other clips", view.saved));
+    if let Some(i) = widgets::choice(ui, rect, &tabs) {
+        view.saved = i == all.len();
+        (view.tab, view.nth) = (all.get(i).map_or(view.tab, |t| t.0), 0);
+    }
+    if view.saved {
+        yours(ed, ui, &ids, first);
+        ui.data_mut(|d| d.insert_temp(key, view));
+        return;
     }
     let tab = view.tab;
     let edges = tab != When::Loop;
@@ -281,6 +291,77 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     ui.data_mut(|d| d.insert_temp(key, view));
 }
 
+/// Animations somebody saved, each playing in its tile, and a way to save the one of this clip.
+fn yours(ed: &mut Editor, ui: &mut egui::Ui, ids: &BTreeSet<Id>, first: &Clip) {
+    let all = saved::all::<Project>(ui.ctx());
+    ui.add_space(4.0);
+    if all.is_empty() {
+        let text = "Animate a clip, with keyframes or ready-made ones, and save it here to use it on others.";
+        ui.add(egui::Label::new(egui::RichText::new(text).weak()).wrap());
+        ui.add_space(4.0);
+    }
+    let tall = (ui.clip_rect().height() * 0.6).clamp(80.0, 400.0);
+    egui::ScrollArea::vertical().id_salt("saved animations").max_height(tall).show(ui, |ui| {
+        let columns = ((ui.available_width() / 92.0) as usize).clamp(2, 10);
+        let gap = 6.0;
+        let w = (ui.available_width() - 8.0 - gap * (columns - 1) as f32) / columns as f32;
+        ui.spacing_mut().item_spacing = vec2(gap, gap);
+        for row in all.chunks(columns) {
+            ui.horizontal(|ui| {
+                for item in row {
+                    let (rect, r) = ui.allocate_exact_size(vec2(w, w * 0.6 + 19.0), Sense::click());
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &item.name));
+                    let pic = rect.with_max_y(rect.bottom() - 19.0);
+                    frame(ui, &r, pic, false);
+                    let over = r.contains_pointer();
+                    let color = if over { theme::TEXT } else { theme::DIM };
+                    widgets::elide_center(ui.painter(), rect.center_bottom() - vec2(0.0, 8.0), w - 4.0, &item.name, theme::SMALL, color);
+                    if let Some(c) = item.what.moving_clip() {
+                        moving_picture(ui, &r, pic, c, item.what.fps);
+                    }
+                    if r.clicked() {
+                        let p = ed.edit();
+                        ids.iter().for_each(|id| p.put_moves(*id, &item.what));
+                    }
+                    if over {
+                        widgets::ring(ui.painter(), pic, false);
+                    }
+                    saved::menu(ui, Rect::from_min_size(pic.right_top() + vec2(-24.0, 2.0), vec2(22.0, 18.0)), &r, item);
+                }
+            });
+        }
+    });
+    ui.add_space(4.0);
+    ui.weak("Save the animation of this clip");
+    // made anew for every frame, but only while this tab is open
+    saved::field(ui, ed.p.moves_of(first.id).as_ref());
+}
+
+/// The clip in small. It plays while the mouse is on it, and rests at a moment that shows what it is about.
+fn moving_picture(ui: &egui::Ui, r: &egui::Response, rect: Rect, c: &Clip, fps: Fps) {
+    let since = r.id.with("since");
+    let over = r.contains_pointer();
+    let t = if over {
+        let now = ui.input(|i| i.time);
+        let since = ui.data_mut(|d| *d.get_temp_mut_or(since, now));
+        ui.ctx().request_repaint();
+        (now - since) * fps.f64() % c.len as f64
+    } else {
+        ui.data_mut(|d| d.remove::<f64>(since));
+        // on the way from the first key to the next, or early in a ready-made one
+        let mut t: Vec<i64> = c.anims().flat_map(|a| &a.keys).map(|k| k.t).collect();
+        t.sort();
+        t.dedup();
+        match (t.get(..2), c.anim_in.first(), c.anim_loop.first(), c.anim_out.first()) {
+            (Some(t), ..) => t[0] as f64 + (t[1] - t[0]) as f64 * 0.4,
+            (_, Some(m), ..) | (_, _, Some(m), _) => m.len as f64 * 0.2,
+            (.., Some(m)) => c.len as f64 - m.len as f64 * 0.2,
+            _ => 0.0,
+        }
+    };
+    example(&ui.painter().with_clip_rect(rect.shrink(1.5).intersect(ui.clip_rect())), rect, c, t, fps, !over);
+}
+
 fn frame(ui: &egui::Ui, r: &egui::Response, rect: Rect, on: bool) {
     let fill = if r.hovered() { theme::RAISED } else { theme::BACK };
     ui.painter().rect_filled(rect, theme::ROUND, fill);
@@ -465,30 +546,48 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
         frame(ui, &r, rect, false);
         curve(ui.painter(), Rect::from_min_size(rect.min, vec2(44.0, 28.0)), *ease, Stroke::new(1.5, theme::TEXT));
         ui.painter().text(rect.left_center() + vec2(50.0, 0.0), Align2::LEFT_CENTER, ease.name(), theme::BODY, theme::TEXT);
-        egui::Popup::menu(&r).show(|ui| {
+        // a name is typed in there, so clicks must not close it
+        egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            ui.set_width(3.0 * 84.0 + 2.0 * 4.0 + 12.0);
+            let mine = saved::all::<Ease>(ui.ctx());
+            let now = *ease;
+            let mut tile = |ui: &mut egui::Ui, e: Ease, name: &str, on: bool| {
+                let (rect, r) = ui.allocate_exact_size(vec2(84.0, 52.0), Sense::click());
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+                frame(ui, &r, rect, on);
+                let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
+                curve(ui.painter(), Rect::from_min_size(rect.min, vec2(84.0, 36.0)), e, Stroke::new(1.5, color));
+                widgets::elide_center(ui.painter(), rect.center_bottom() - vec2(0.0, 9.0), 80.0, name, theme::SMALL, color);
+                if r.clicked() {
+                    *ease = e;
+                    done = true;
+                    ui.close();
+                }
+                (rect, r)
+            };
+            egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                for row in mine.chunks(3) {
+                    ui.horizontal(|ui| {
+                        for item in row {
+                            let (rect, r) = tile(ui, item.what, &item.name, item.what == now);
+                            let dots = Rect::from_min_size(rect.right_top() + vec2(-22.0, 2.0), vec2(20.0, 16.0));
+                            saved::menu(ui, dots, &r, item);
+                        }
+                    });
+                }
                 // the list comes in threes: in, out, both
                 for row in Ease::all().chunks(3) {
                     ui.horizontal(|ui| {
                         for e in row {
-                            let (rect, r) = ui.allocate_exact_size(vec2(84.0, 52.0), Sense::click());
-                            let on = e.name() == ease.name();
-                            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, e.name()));
-                            frame(ui, &r, rect, on);
-                            let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
-                            curve(ui.painter(), Rect::from_min_size(rect.min, vec2(84.0, 36.0)), *e, Stroke::new(1.5, color));
-                            let at = rect.center_bottom() - vec2(0.0, 2.0);
-                            ui.painter().text(at, Align2::CENTER_BOTTOM, e.name(), theme::SMALL, color);
-                            if r.clicked() {
-                                *ease = *e;
-                                done = true;
-                                ui.close();
-                            }
+                            tile(ui, *e, &e.name(), e.name() == now.name() && !mine.iter().any(|m| m.what == now));
                         }
                     });
                 }
             });
+            ui.add_space(2.0);
+            ui.weak("Save this curve to use it again");
+            saved::field(ui, Some(&now));
         });
         let mut number = |ui: &mut egui::Ui, v: &mut f32, name: &str, low: f32, high: f32| {
             let r = ui.add(egui::DragValue::new(v).range(low..=high).speed((high - low) / 300.0).max_decimals(2)).on_hover_text(name);

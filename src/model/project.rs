@@ -124,6 +124,9 @@ impl Project {
                     (m.len, m.done) = (f(m.len).max(1), f(m.done));
                 }
                 c.done = f(c.done);
+                if let Timing::Ends { intro, outro } = c.timing {
+                    c.timing = Timing::Ends { intro: f(intro), outro: f(outro) }.fit(c.len);
+                }
                 c.marks.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
                 for a in c.anims_mut() {
                     a.keys.iter_mut().for_each(|k| k.t = f(k.t));

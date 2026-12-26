@@ -125,8 +125,10 @@ impl Project {
         let fps = self.fps;
         let new = self.id();
         let left = &mut self.tracks[t].clips[i];
-        let mut right = left.clone();
         let d = at - left.start;
+        // a cut changes nothing one can see, only trims move keys
+        let timing = std::mem::take(&mut left.timing).cut(d, left.len);
+        let mut right = left.clone();
         right.id = new;
         right.shift_head(d, fps);
         right.start = at;
@@ -141,6 +143,7 @@ impl Project {
         left.set_tail(d, fps);
         left.fade_out = 0;
         left.anim_out.clear();
+        (left.timing, right.timing) = (timing[0], timing[1]);
         self.tracks[t].clips.insert(i + 1, right);
         Some(new)
     }

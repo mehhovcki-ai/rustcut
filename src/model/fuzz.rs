@@ -156,10 +156,11 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(6) {
+                match d.below(7) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
                     2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
+                    6 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => {
                         let when = [When::In, When::Out, When::Loop][d.below(3)];

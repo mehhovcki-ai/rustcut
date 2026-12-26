@@ -45,6 +45,9 @@ pub struct Clip {
     pub trans: Option<Trans>,
     pub group: Option<Id>,
     pub params: BTreeMap<Param, Anim>,
+    /// what keys do when the clip gets longer or shorter
+    #[serde(default)]
+    pub timing: Timing,
     /// at another speed the pitch goes along, like on a tape, instead of staying
     #[serde(default)]
     pub tape: bool,
@@ -116,6 +119,7 @@ impl Clip {
             trans: None,
             group: None,
             params: BTreeMap::new(),
+            timing: Timing::Picture,
             tape: false,
             ramp: None,
             between: Between::Repeat,
@@ -177,22 +181,34 @@ impl Clip {
     }
     /// cut `d` frames off the front, or add them when negative
     pub(super) fn shift_head(&mut self, d: i64, fps: Fps) {
+        let old = self.len;
         self.len -= d;
         if !self.reverse && !self.freeze && !self.remapped() {
             self.src_in = self.run(fps.secs(d)).max(0.0);
         }
-        self.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
+        if self.timing == Timing::Picture {
+            self.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
+        } else {
+            self.params.get_mut(&Param::Time).into_iter().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
+            self.fit_keys(old);
+        }
         self.marks.iter_mut().for_each(|m| m.t -= d);
         self.done += d;
         self.anim_loop.iter_mut().for_each(|m| m.done += d);
     }
-    /// new length with all keyframes at the same place in the picture
+    /// another speed: new length with all keyframes at the same place in the picture, unless `timing` says otherwise
     pub(super) fn stretch(&mut self, len: i64) {
         let r = len.max(1) as f64 / self.len as f64;
-        self.len = len.max(1);
-        for a in self.anims_mut() {
+        let old = std::mem::replace(&mut self.len, len.max(1));
+        let scaled = |a: &mut Anim| {
             a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
             a.keys.dedup_by_key(|k| k.t);
+        };
+        if let Timing::Ends { .. } = self.timing {
+            self.params.get_mut(&Param::Time).into_iter().for_each(scaled);
+            self.fit_keys(old);
+        } else {
+            self.anims_mut().for_each(scaled);
         }
         for m in &mut self.marks {
             (m.t, m.len) = ((m.t as f64 * r).round() as i64, (m.len as f64 * r).round() as i64);
@@ -202,6 +218,9 @@ impl Clip {
         if self.reverse && !self.freeze && !self.remapped() {
             self.src_in = self.run(fps.secs(self.len - len)).max(0.0);
         }
-        self.len = len;
+        let old = std::mem::replace(&mut self.len, len);
+        if self.timing != Timing::Picture {
+            self.fit_keys(old);
+        }
     }
 }

@@ -14,6 +14,7 @@ mod mixer;
 mod music;
 mod preview;
 mod record;
+mod saved;
 mod settings;
 mod source;
 mod spectrum;

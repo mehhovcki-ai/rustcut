@@ -3,6 +3,7 @@ mod ops;
 mod plot;
 #[cfg(test)]
 mod tests;
+mod timing;
 mod tools;
 
 use crate::model::*;

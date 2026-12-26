@@ -387,6 +387,7 @@ fn after_the_last_key() {
         (After::PingPong, [0.0, 0.5, 1.0, 0.7, 0.5]),
         (After::Times(2), [0.0, 0.5, 0.0, 0.3, 1.0]),
         (After::Continue, [0.0, 0.5, 1.0, 1.3, 2.5]),
+        (After::Start, [0.0, 0.5, 1.0, 0.0, 0.0]),
     ] {
         for (t, w) in [5.0, 15.0, 20.0, 23.0, 35.0].into_iter().zip(want) {
             assert!((a(after).at(t) - w).abs() < 1e-3, "{after:?} at {t}: {} instead of {w}", a(after).at(t));
@@ -490,6 +491,112 @@ fn animations_and_edits() {
     std::fs::write(&f, old.to_string()).unwrap();
     assert_eq!(Project::load(&f).unwrap().clip(right).unwrap().anim_out, []);
     std::fs::remove_file(f).unwrap();
+}
+
+#[test]
+fn keys_and_the_length_of_a_clip() {
+    let make = |timing| {
+        let (mut p, id) = setup();
+        p.magnetic = false;
+        p.linked = false;
+        let id = id[1];
+        let c = p.clip_mut(id).unwrap();
+        assert_eq!((c.start, c.len), (90, 90));
+        c.anim(Param::X).keys = [0, 20, 45, 80, 90].map(|t| Key { t, v: t as f32 / 100.0, ease: Ease::Linear }).into();
+        c.anim_mut(Param::Scale).unwrap().keys = vec![Key { t: 10, v: 1.0, ease: Ease::Linear }];
+        c.timing = timing;
+        (p, id)
+    };
+    let keys = |p: &Project, id| p.clip(id).unwrap().params[&Param::X].keys.iter().map(|k| k.t).collect::<Vec<_>>();
+    let ends = Timing::Ends { intro: 20, outro: 10 };
+    for (timing, end, start, twice) in [
+        (Timing::Picture, [0, 20, 45, 80, 90], [-30, -10, 15, 50, 60], [0, 10, 23, 40, 45]),
+        (Timing::Stretch, [0, 13, 30, 53, 60], [0, 13, 30, 53, 60], [0, 10, 23, 40, 45]),
+        // the first 20 and the last 10 frames stay as they are, 60 between them become 30, or 15
+        (ends, [0, 20, 33, 50, 60], [0, 20, 33, 50, 60], [0, 20, 26, 35, 45]),
+    ] {
+        let (mut p, id) = make(timing);
+        p.trim_end(id, 150, false);
+        assert_eq!(keys(&p, id), end, "{timing:?} trimmed at the end");
+        let (mut p, id) = make(timing);
+        p.trim_start(id, 120, false);
+        assert_eq!(keys(&p, id), start, "{timing:?} trimmed at the start");
+        let (mut p, id) = make(timing);
+        p.set_speed(id, 2.0);
+        assert_eq!(keys(&p, id), twice, "{timing:?} at double speed");
+
+        // a cut moves nothing
+        let (mut p, id) = make(timing);
+        let whole = p.clip(id).unwrap().clone();
+        let right = p.split(id, 90 + 15).unwrap();
+        for t in 0..90 {
+            let (c, k) = if t < 15 { (p.clip(id).unwrap(), t) } else { (p.clip(right).unwrap(), t - 15) };
+            assert_eq!(c.get(Param::X, k as f64), whole.get(Param::X, t as f64), "{timing:?} jumps at {t}");
+        }
+    }
+    let (mut p, id) = make(ends);
+    let right = p.split(id, 90 + 15).unwrap();
+    assert_eq!(p.clip(id).unwrap().timing, Timing::Ends { intro: 15, outro: 0 });
+    assert_eq!(p.clip(right).unwrap().timing, Timing::Ends { intro: 5, outro: 10 });
+
+    // found by itself: the widest gap is between 45 and 80
+    let (mut p, id) = make(Timing::Picture);
+    let c = p.clip_mut(id).unwrap();
+    assert_eq!(c.ends(), Timing::Ends { intro: 45, outro: 10 });
+    c.anim(Param::X).keys.retain(|k| k.t > 50);
+    assert_eq!(c.ends(), Timing::Ends { intro: 10, outro: 10 });
+    c.params.remove(&Param::Scale);
+    assert_eq!(c.ends(), Timing::Ends { intro: 0, outro: 10 }, "only an outro");
+
+    // shorter than both ends together they share it, and it stays in order
+    let (mut p, id) = make(ends);
+    p.trim_end(id, 105, false);
+    let k = keys(&p, id);
+    assert!(k.is_sorted() && k[0] == 0 && *k.last().unwrap() == 15, "{k:?}");
+    assert_eq!(p.clip(id).unwrap().timing, Timing::Ends { intro: 10, outro: 5 });
+}
+
+#[test]
+fn an_animation_goes_to_another_clip() {
+    let (mut p, id) = setup();
+    let key = |t, v| Key { t, v, ease: Ease::Out };
+    let fps = p.fps;
+    // comes in from the left to 0.2, turns a little, leaves small
+    let c = p.clip_mut(id[1]).unwrap();
+    let len = c.len;
+    c.anim(Param::X).keys = vec![key(0, -0.8), key(20, 0.2)];
+    c.anim(Param::Scale).keys = vec![key(len - 10, 2.0), key(len, 1.0)];
+    c.anim(Param::Opacity).keys = vec![key(0, 0.0), key(10, 1.0)];
+    c.anim(Param::Volume).keys = vec![key(0, 0.0), key(10, 1.0)];
+    c.anim(Param::CropL).v = 0.1;
+    c.add_motion(When::Loop, Motion::new(MotionKind::Wave, fps));
+    c.add_motion(When::Out, Motion::new(MotionKind::Fade, fps));
+    assert!(p.moves_of(id[0]).is_none());
+    let saved = p.moves_of(id[1]).unwrap();
+    // it is a project, so a file of it is checked like one
+    let mut back: Project = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+    back.check().unwrap();
+    assert_eq!(back.moving_clip(), saved.moving_clip());
+
+    // on a clip somewhere else, in a project with more frames
+    p.set_fps(Fps { num: 60, den: 1 });
+    let c = p.clip_mut(id[2]).unwrap();
+    c.anim(Param::X).v = 0.5;
+    c.anim(Param::Scale).v = 0.5;
+    let end = c.len;
+    p.put_moves(id[2], &back);
+    let c = p.clip(id[2]).unwrap();
+    let keys = |p| c.params[&p].keys.iter().map(|k| (k.t, (k.v * 1000.0).round() / 1000.0)).collect::<Vec<_>>();
+    assert_eq!(keys(Param::X), [(0, -0.5), (40, 0.5)], "ends where the clip is");
+    assert_eq!(keys(Param::Scale), [(end - 20, 0.5), (end, 0.25)], "leaves at the end, from its own size");
+    assert_eq!(keys(Param::Opacity), [(0, 0.0), (20, 1.0)]);
+    assert!(!c.params.contains_key(&Param::Volume) && !c.params.contains_key(&Param::CropL));
+    assert!(c.anim_loop.is_empty() && c.anim_out.len() == 1, "only a text has letters that move");
+    assert_eq!(c.timing, Timing::Picture);
+    // once more changes nothing
+    let once = c.clone();
+    p.put_moves(id[2], &back);
+    assert_eq!(p.clip(id[2]).unwrap(), &once);
 }
 
 #[test]
