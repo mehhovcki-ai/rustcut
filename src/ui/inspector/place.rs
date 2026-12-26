@@ -2,7 +2,7 @@
 use super::Sel;
 use super::row::{GAP, cell, changed, group, inside, keys, line, now, num, number, reset, set, take};
 use crate::model::*;
-use crate::render::{Uniform, place};
+use crate::render::{Uniform, carry, place};
 use crate::ui::library::text_texture;
 use crate::ui::preview::handles::{self, Drag, View};
 use crate::ui::widgets::{choice, icon_at, icons, toggle, under};
@@ -219,7 +219,10 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
     let t = (v.head - c.start) as f64;
     let natural = ed.renderer.natural(&p, c);
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
-    let u: Uniform = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
+    let leads = ed.renderer.leads(&p, c);
+    let c = &*leads.live(&p, c, t);
+    let mut u: Uniform = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
+    carry(&p, c, natural, v.head as f64, &leads).into_iter().for_each(|m| m.put(&mut u, 1.0));
     // the selected one can be seen also where it is transparent, or there would be nothing to hold
     let least = if ed.sel.contains(&c.id) { 0.4 } else { 0.0 };
     let tint = Color32::WHITE.gamma_multiply(u.more[0].max(least));
@@ -230,6 +233,7 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
             handles::quad(&u, u.crop, tex.id(), whole, (c.flip_h, c.flip_v), v, paint, tint);
         }
         Kind::Media(_) => handles::picture_part(ed, &p, c, t, &u, u.crop, v, paint, tint),
+        Kind::Controller => {}
         Kind::Material(_) => {
             if let Some(s) = ed.strip(c) {
                 handles::quad(&u, u.crop, s.tex.id(), s.uv(0.0), (c.flip_h, c.flip_v), v, paint, tint);
@@ -311,7 +315,8 @@ fn grid(ui: &Ui, rect: Rect, canvas: Vec2, c: &Clip, t: i64, natural: Vec2) -> O
 
 pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let flipped = sel.clips().any(|c| c.flip_h || c.flip_v);
-    if group(ui, "Turn and flip", flipped || changed(sel, &[Param::Rotation])) {
+    let along = sel.clips().any(|c| c.orient);
+    if group(ui, "Turn and flip", flipped || along || changed(sel, &[Param::Rotation])) {
         sel.change(ed, |c| {
             for (on, over) in [(c.flip_h, false), (c.flip_v, true)] {
                 if on {
@@ -319,6 +324,7 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 }
             }
             c.params.remove(&Param::Rotation);
+            c.orient = false;
         });
     }
     let all = line(ui, theme::ROW);
@@ -356,11 +362,22 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let now = now(ed, sel, Param::Rotation);
     let new = dial(ui, take(&mut rest, theme::ROW), now.0 as f32).map(f64::from);
     let width = if wide { 60.0 } else { (rest.width() - 18.0 - GAP).min(60.0) };
-    if let Some(v) = number(ui, take(&mut rest, width), "", now, &num(Param::Rotation)).or(new) {
+    let field = take(&mut rest, width);
+    super::drive::right_click(ed, ui, sel, field.expand2(vec2(theme::ROW, 0.0)), Param::Rotation.into());
+    if let Some(v) = number(ui, field, "", now, &num(Param::Rotation)).or(new) {
         set(ed, sel, Param::Rotation, v as f32);
     }
     let side = if rest.width() >= 60.0 { 60.0 } else { 18.0 };
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::Rotation]);
+    // only of use to something that moves
+    let moves = |c: &Clip| [Param::X, Param::Y].iter().any(|p| c.anim_at(*p).is_some_and(|a| a.keys.len() > 1));
+    if along || sel.clips().any(moves) {
+        let mut on = along;
+        let hint = "It looks where it is going, like a car or an arrow. The angle above counts on top";
+        if ui.checkbox(&mut on, "Turn along its path").on_hover_text(hint).changed() {
+            sel.change(ed, |c| c.orient = on);
+        }
+    }
 }
 
 /// a wheel with a mark on it that follows the mouse around, with Shift in steps of 15 degrees

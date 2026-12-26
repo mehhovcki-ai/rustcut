@@ -8,6 +8,8 @@ pub enum Kind {
     Text(TextStyle),
     /// moves with a sound
     Visual(Visual),
+    /// never seen, it is there for others to follow
+    Controller,
     /// a picture without a file: a colour, a pattern, a clock
     Material(VisualEffect),
     /// An adjustment layer: shows nothing itself, its effects work on everything below it.
@@ -52,6 +54,18 @@ pub struct Clip {
     /// what keys do when the clip gets longer or shorter
     #[serde(default)]
     pub timing: Timing,
+    /// what moves its values besides their keys, one for a value at most
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<Drive>,
+    /// goes where another clip goes
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<Follow>,
+    /// the clip it was cut from, see `family`
+    #[serde(default)]
+    pub kin: Id,
+    /// turns to where it is going, its rotation counts on top
+    #[serde(default)]
+    pub orient: bool,
     /// at another speed the pitch goes along, like on a tape, instead of staying
     #[serde(default)]
     pub tape: bool,
@@ -137,6 +151,10 @@ impl Clip {
             group: None,
             params: BTreeMap::new(),
             timing: Timing::Picture,
+            drives: vec![],
+            follow: None,
+            kin: 0,
+            orient: false,
             tape: false,
             ramp: None,
             between: Between::Repeat,
@@ -165,6 +183,10 @@ impl Clip {
     }
     pub fn end(&self) -> i64 {
         self.start + self.len
+    }
+    /// the file or timeline it shows
+    pub fn media(&self) -> Option<Id> {
+        if let Kind::Media(m) = self.kind { Some(m) } else { None }
     }
     /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too
     /// and the masks go along.

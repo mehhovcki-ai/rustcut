@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub mod attributes;
+pub mod drive;
 pub mod effects;
+mod follow;
 mod mask;
 mod material;
 mod picture;
@@ -80,7 +82,10 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
         tabs.push((if footage { "Video" } else { "Position" }, picture::show));
     }
     if sel.only(picture::fits).is_some() {
-        tabs.push((effects::TAB, effects::show));
+        // nobody sees a controller
+        if sel.clips().any(|c| c.kind != Kind::Controller) {
+            tabs.push((effects::TAB, effects::show));
+        }
     }
     if sel.only(sound::fits).is_some() {
         tabs.push(("Audio", sound::show));
@@ -175,6 +180,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, "Text"),
         (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, "Works on everything below"),
         (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
+        (Kind::Controller, _) => (theme::CONTROLLER, icons::ARROWS_OUT_CARDINAL, "Controller"),
         (Kind::Material(_), _) => (theme::MATERIAL_CLIP, icons::SWATCHES, "Material"),
         (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
         (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, "Picture"),

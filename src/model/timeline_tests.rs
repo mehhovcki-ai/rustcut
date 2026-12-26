@@ -357,3 +357,122 @@ fn projects_from_before_and_for_others() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+fn behind(to: Id) -> Option<Follow> {
+    Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] })
+}
+fn by_value(of: Id) -> Drive {
+    let what = Address::Clip(Param::X);
+    Drive { what: what.clone(), by: Source::Value(of, what), factor: 1.0, offset: 0.0, replace: false }
+}
+
+#[test]
+fn who_follows_a_clip_comes_along() {
+    // the text follows the second clip, another one gets a value from the text, the music is heard by a third
+    let (mut p, [_, b, c, text, music]) = film();
+    let t = p.add_track(TrackKind::Video);
+    let [driven, hears] = [70, 100].map(|at| {
+        let id = p.id();
+        p.tracks[t].clips.push(Clip::new(id, Kind::Text(TextStyle::default()), at, 20));
+        id
+    });
+    p.clip_mut(text).unwrap().follow = behind(b);
+    p.clip_mut(driven).unwrap().drives = vec![by_value(text)];
+    let sound = Source::Sound { hear: Hear::Clip(music), tones: Tones::All, smooth: 0.1 };
+    p.clip_mut(hears).unwrap().drives = vec![Drive { by: sound, ..by_value(0) }];
+    let all = p.clone();
+
+    let id = compound(&mut p, &[b]);
+    assert!([text, driven].iter().all(|id| p.clip(*id).is_none()), "the leader never goes without them");
+    assert!(p.clip(hears).is_some_and(|c| !c.drives.is_empty()) && p.clip(c).is_some());
+    let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
+    assert_eq!((q.clip(text).unwrap().follow, q.clip(driven).unwrap().drives.len()), (behind(b), 1));
+
+    // without the sound it hears, it hears the mix of its new timeline
+    let mut p = all.clone();
+    let id = compound(&mut p, &[hears]);
+    let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
+    assert!(matches!(q.clip(hears).unwrap().drives[0].by, Source::Sound { hear: Hear::Mix, .. }));
+
+    // the one behind goes alone: the compound clip follows in its place, and gives that back
+    let mut p = all.clone();
+    p.clip_mut(driven).unwrap().drives.clear();
+    let id = compound(&mut p, &[text]);
+    assert_eq!(p.clip(id).unwrap().follow, behind(b));
+    let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
+    assert!(q.clip(text).unwrap().follow.is_none());
+    p.take_apart(&set(&[id]));
+    assert_eq!(p.clip(text).unwrap().follow, behind(b));
+
+    // together with one that follows nobody there is no such way
+    let ids = set(&[text, hears]);
+    assert_eq!(all.led_from_outside(&ids), (None, vec![text]));
+    let mut p = all.clone();
+    let id = compound(&mut p, &[text, hears]);
+    let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
+    assert!(p.clip(id).unwrap().follow.is_none() && q.clip(text).unwrap().follow.is_none());
+
+    // a copy has its own family
+    let line = line(&p, id);
+    let new = p.copy_line(line).unwrap();
+    p.open_line(new);
+    let ids: BTreeSet<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+    let leads: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).flat_map(|c| c.leaders()).collect();
+    assert!(!leads.is_empty() && leads.iter().all(|l| ids.contains(l)), "{leads:?} of {ids:?}");
+}
+
+#[test]
+fn copies_find_their_timeline_or_bring_it() {
+    let (mut p, [_, b, c, text, _]) = film();
+    let empty = p.clone();
+    let inner = compound(&mut p, &[b, text]);
+    let outer = compound(&mut p, &[inner, c]);
+    let copied = p.clip(outer).unwrap().clone();
+    // here it is still there, whatever happened inside
+    let mut q = p.clone();
+    let there = q.bring(&p, &copied, &mut Default::default()).unwrap();
+    assert_eq!((there.kind, q.media.len()), (copied.kind.clone(), p.media.len()));
+    // after an undo, and in another project with timelines of its own that have the same numbers
+    let mut other = empty.clone();
+    compound(&mut other, &[c]);
+    for mut q in [empty, other] {
+        let had = q.media.len();
+        let mut c = q.bring(&p, &copied, &mut Default::default()).unwrap();
+        c.id = q.id();
+        assert_eq!(q.media.len(), if had == 2 { 5 } else { had + 2 }, "both timelines, and an item for the first");
+        assert!(q.refuses(line_of(&c)).is_none());
+        q.place(TrackKind::Video, c.clone());
+        q.settle_lines();
+        q.check().unwrap();
+        q.open_line(line_of(&c));
+        assert_eq!(places(&q), [(0, 60), (60, 60)]);
+        let deeper = q.tracks[0].clips.iter().find(|c| q.media_of(c).unwrap().is_line()).map(line_of).unwrap();
+        q.open_line(deeper);
+        assert_eq!(q.tracks.iter().map(|t| t.clips.len()).sum::<usize>(), 2);
+    }
+}
+
+fn line_of(c: &Clip) -> Id {
+    if let Kind::Media(m) = c.kind { m } else { panic!("no file") }
+}
+
+#[test]
+fn a_copy_that_gets_the_same_numbers_has_the_files_of_its_project() {
+    let file = |id: Id, name: &str| Media { id, path: name.into(), dur: 5.0, video: true, w: 16, h: 16, fps: 30.0, ..Default::default() };
+    let mut p = Project::default();
+    p.media.push(file(3, "there.mp4"));
+    p.next_id = 20;
+    p.tracks[0].clips.push(Clip { seed: 1, ..Clip::new(20, Kind::Media(3), 0, 30) });
+    let clip = p.make_compound(&set(&[20])).unwrap().0;
+    // whichever number comes up for the clip inside, once it is the one it had
+    for next in 10..25 {
+        let mut q = Project::default();
+        q.media.push(file(1, "here.mp4"));
+        q.next_id = next;
+        let c = q.bring(&p, p.clip(clip).unwrap(), &mut Default::default()).unwrap();
+        q.place(TrackKind::Video, Clip { id: 900, ..c.clone() });
+        q.check().unwrap();
+        q.open_line(line_of(&c));
+        assert_eq!(q.media_of(&q.tracks[0].clips[0]).unwrap().path, std::path::Path::new("there.mp4"), "{next}");
+    }
+}

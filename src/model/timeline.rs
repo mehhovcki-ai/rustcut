@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// how many timelines can lie in each other
 pub const NESTING: usize = 10;
@@ -50,6 +52,14 @@ impl PartialEq for Line {
     }
 }
 
+/// a number nobody had before
+fn born() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.as_nanos() as u64);
+    let next = |last: u64| Some(now.max(last + 1));
+    LAST.try_update(Relaxed, Relaxed, next).map_or(now, |last| now.max(last + 1))
+}
+
 /// a name that a track got by itself
 fn usual(name: &str) -> bool {
     ["Video ", "Audio "].iter().any(|w| name.strip_prefix(w).is_some_and(|n| n.parse::<u32>().is_ok()))
@@ -65,7 +75,7 @@ impl Media {
         self.line.is_some()
     }
     fn of_line(id: Id, name: String, line: Timeline) -> Media {
-        Media { id, name, path: Media::line_path(id), alpha: true, line: Some(Line(Arc::new(line))), ..Default::default() }
+        Media { id, name, path: Media::line_path(id), alpha: true, line: Some(Line(Arc::new(line))), born: born(), ..Default::default() }
     }
 }
 
@@ -344,11 +354,24 @@ impl Project {
     fn compound(&mut self, ids: &BTreeSet<Id>) -> Result<(Id, bool), &'static str> {
         let free = |p: &Project, id: &Id| p.find(*id).is_some_and(|(t, _)| !p.tracks[t].lock);
         let mut ids: BTreeSet<Id> = ids.iter().filter(|id| free(self, id)).copied().collect();
-        // what cuts one of them is not seen itself, without it the picture would be another one
-        for (n, i) in ids.clone().iter().filter_map(|id| self.find(*id)) {
-            let c = &self.tracks[n].clips[i];
-            let Some(by) = c.matte.and_then(|m| self.tracks.iter().find(|t| t.id != 0 && t.id == m.track)) else { continue };
-            ids.extend(by.clips.iter().filter(|o| o.start < c.end() && o.end() > c.start).map(|o| o.id));
+        loop {
+            let (mut more, families) = (BTreeSet::new(), self.families(&ids));
+            // what cuts one of them is not seen itself, without it the picture would be another one
+            for (n, i) in ids.iter().filter_map(|id| self.find(*id)) {
+                let c = &self.tracks[n].clips[i];
+                let Some(by) = c.matte.and_then(|m| self.tracks.iter().find(|t| t.id != 0 && t.id == m.track)) else { continue };
+                more.extend(by.clips.iter().filter(|o| o.start < c.end() && o.end() > c.start).map(|o| o.id));
+            }
+            // What follows one of them would lose it. The main track is not torn apart for that.
+            let main = self.of_kind(TrackKind::Video).first().copied().filter(|_| self.magnetic);
+            for (_, t) in self.tracks.iter().enumerate().filter(|(n, t)| Some(*n) != main && !t.lock) {
+                more.extend(t.clips.iter().filter(|c| c.leaders().any(|l| families.contains(&l))).map(|c| c.id));
+            }
+            let before = ids.len();
+            ids.extend(more);
+            if ids.len() == before {
+                break;
+            }
         }
         let mine = |t: &Track| t.clips.iter().any(|c| ids.contains(&c.id));
         let rows: Vec<usize> = (0..self.tracks.len()).filter(|&t| mine(&self.tracks[t])).collect();
@@ -392,6 +415,7 @@ impl Project {
             }
         }
         let ids = ids;
+        let (follow, families) = (self.led_from_outside(&ids).0, self.families(&ids));
         let clips = || self.tracks.iter().flat_map(|t| &t.clips).filter(|c| ids.contains(&c.id));
         let (from, to) = (clips().map(|c| c.start).min().unwrap(), clips().map(|c| c.end()).max().unwrap());
         self.name_the_open_one();
@@ -410,7 +434,11 @@ impl Project {
             if n == home && track.clips.iter().any(|c| c.end() == inner[0].start) {
                 lead = inner[0].trans.take();
             }
-            inner.iter_mut().for_each(|c| c.start -= from);
+            for c in &mut inner {
+                c.start -= from;
+                // what all of them follow the compound clip does for them
+                c.follow = c.follow.filter(|f| follow.is_none() || families.contains(&f.to));
+            }
             let mut new = Track { solo: false, ..track.clone() };
             new.clips = inner;
             new.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= from);
@@ -443,8 +471,11 @@ impl Project {
 
         let (id, clip, name) = (self.id(), self.id(), self.free_name("Compound", 1));
         self.media.push(Media::of_line(id, name, t));
+        let line = self.media(id).and_then(|m| m.line.clone()).unwrap();
+        self.with_line(line, |p| p.let_go(|_| true)).into_iter().for_each(|l| self.keep_line(id, l));
         self.count_line(id);
-        let new = Clip { trans: lead, ..Clip::new(clip, Kind::Media(id), from, to - from) };
+        self.let_go(|c| c.follow.is_none() && c.leaders().any(|l| families.contains(&l)));
+        let new = Clip { trans: lead, follow, ..Clip::new(clip, Kind::Media(id), from, to - from) };
         if self.tracks[home].free(from, to) {
             self.tracks[home].clips.push(new);
             self.tracks[home].sort();
@@ -458,6 +489,95 @@ impl Project {
             return Err("Timelines can lie ten deep in each other, not more");
         }
         Ok((clip, left_out))
+    }
+
+    fn families(&self, ids: &BTreeSet<Id>) -> BTreeSet<Id> {
+        self.tracks.iter().flat_map(|t| &t.clips).filter(|c| ids.contains(&c.id)).map(|c| c.family()).collect()
+    }
+
+    /// What a compound clip of these can follow in their place, that is when all of them follow the same, and otherwise those
+    /// that would lose the clip they follow.
+    pub fn led_from_outside(&self, ids: &BTreeSet<Id>) -> (Option<Follow>, Vec<Id>) {
+        let families = self.families(ids);
+        let seen = self.tracks.iter().filter(|t| t.kind == TrackKind::Video).flat_map(|t| &t.clips).filter(|c| ids.contains(&c.id));
+        let own: Vec<&Clip> = seen.filter(|c| c.follow.is_none_or(|f| !families.contains(&f.to))).collect();
+        let first = own.first().and_then(|c| c.follow);
+        // one that only takes over size or turn does so around its own middle
+        let shared = first.filter(|f| f.place && own.iter().all(|c| c.follow == first));
+        let loose = own.iter().filter(|c| shared.is_none() && c.follow.is_some()).map(|c| c.id).collect();
+        (shared, loose)
+    }
+
+    /// Take from these clips whatever leads to clips and tracks that are not in this timeline.
+    fn let_go(&mut self, of: impl Fn(&Clip) -> bool) {
+        let families: BTreeSet<Id> = self.tracks.iter().flat_map(|t| &t.clips).map(|c| c.family()).collect();
+        let tracks: BTreeSet<Id> = self.tracks.iter().map(|t| t.id).filter(|id| *id != 0).collect();
+        // what is not there can not be heard, the mix of this timeline can
+        let tidy = |hear: &mut Hear| match hear {
+            Hear::Clip(id) if !families.contains(id) => *hear = Hear::Mix,
+            Hear::Track(id) if !tracks.contains(id) => *hear = Hear::Mix,
+            _ => {}
+        };
+        for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| of(c)) {
+            c.follow = c.follow.filter(|f| families.contains(&f.to));
+            c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !families.contains(&of)));
+            for d in &mut c.drives {
+                if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by {
+                    tidy(hear);
+                }
+            }
+            if let Kind::Visual(v) = &mut c.kind {
+                tidy(&mut v.hear);
+            }
+        }
+    }
+
+    /// Bring a clip over from another project, or from this one as it was, with its files and its timeline. None when that is
+    /// not possible. `known` has what came already. It keeps its id, and what it follows is looked at when all are there.
+    pub fn bring(&mut self, from: &Project, c: &Clip, known: &mut HashMap<Id, Id>) -> Option<Clip> {
+        let mut c = c.clone();
+        if let Kind::Media(m) = c.kind {
+            c.kind = Kind::Media(self.bring_media(from, m, known)?);
+        }
+        c.takes.retain_mut(|t| self.bring_media(from, t.media, known).is_some_and(|m| (t.media = m) == ()));
+        if let Some(t) = &mut c.trans {
+            t.picture = t.picture.and_then(|m| self.bring_media(from, m, known));
+        }
+        Some(c)
+    }
+
+    fn bring_media(&mut self, from: &Project, id: Id, known: &mut HashMap<Id, Id>) -> Option<Id> {
+        if let Some(id) = known.get(&id) {
+            return Some(*id);
+        }
+        let m = from.media(id)?;
+        let same = |o: &&Media| if m.is_line() { o.is_line() && o.born == m.born } else { !o.is_line() && o.path == m.path };
+        let here = self.media.iter().find(same).map(|m| m.id);
+        let new = here.unwrap_or_else(|| self.id());
+        known.insert(id, new);
+        if here.is_some() {
+            return Some(new);
+        }
+        let mut m = Media { id: new, ..m.clone() };
+        if let Some(line) = &mut m.line {
+            self.name_the_open_one();
+            let mut t = (*line.0).clone();
+            for t in &mut t.tracks {
+                t.clips = t.clips.iter().filter_map(|c| self.bring(from, c, known)).collect();
+            }
+            *line = Line(Arc::new(t));
+            // new numbers can be the old ones by chance, then nothing changes
+            self.with_line(line.clone(), |p| p.fresh_ids()).into_iter().for_each(|new| *line = new);
+        }
+        self.media.push(m);
+        self.count_line(new);
+        Some(new)
+    }
+
+    /// Clips that were copied here from another timeline can not follow what stayed there.
+    pub fn settle_copies(&mut self, copies: &[(Id, Id)]) {
+        self.rewire(copies);
+        self.let_go(|c| copies.iter().any(|x| x.1 == c.id));
     }
 
     /// a new track right over another one
@@ -535,7 +655,12 @@ impl Project {
             if t.clips.is_empty() {
                 continue;
             }
-            t.clips.iter_mut().for_each(|c| c.start += by);
+            for c in &mut t.clips {
+                c.start += by;
+                if c.follow.is_none() && t.kind == TrackKind::Video {
+                    c.follow = was.follow;
+                }
+            }
             t.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t += by);
             out.extend(t.clips.iter().map(|c| c.id));
             let bare = |t: &Track| {
@@ -606,13 +731,15 @@ impl Project {
 
     /// Clips and groups with new numbers, for a copy. What is random about them stays.
     fn fresh_ids(&mut self) {
-        let mut groups = HashMap::new();
+        let (mut groups, mut copies) = (HashMap::new(), vec![]);
         for (t, i) in (0..self.tracks.len()).flat_map(|t| (0..self.tracks[t].clips.len()).map(move |i| (t, i))).collect::<Vec<_>>() {
             let id = self.id();
             let group = self.tracks[t].clips[i].group.map(|g| *groups.entry(g).or_insert_with(|| self.id()));
             let c = &mut self.tracks[t].clips[i];
+            copies.push((c.id, id));
             (c.seed, c.id, c.group) = (if c.seed == 0 { c.id } else { c.seed }, id, group);
         }
+        self.rewire(&copies);
     }
 
     /// Another timeline with the same clips, that can be changed without this one.
@@ -628,7 +755,7 @@ impl Project {
         };
         let line = self.with_line(line.clone(), |p| p.fresh_ids()).unwrap_or(line);
         let (id, name) = (self.id(), self.free_name(m.name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end(), 2));
-        self.media.push(Media { id, name, path: Media::line_path(id), line: Some(line), ..m });
+        self.media.push(Media { id, name, path: Media::line_path(id), line: Some(line), born: born(), ..m });
         Some(id)
     }
 

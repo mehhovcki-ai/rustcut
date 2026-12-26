@@ -96,7 +96,7 @@ impl Project {
             t.under &= t.kind == TrackKind::Video;
             top = top.max(t.id);
             for c in &mut t.clips {
-                top = top.max(c.id).max(c.group.unwrap_or(0));
+                top = top.max(c.id).max(c.kin).max(c.follow.map_or(0, |f| f.to)).max(c.group.unwrap_or(0));
                 if c.remapped() {
                     c.settle_source(); // earlier builds wrote these after a slip
                 }
@@ -119,6 +119,7 @@ impl Project {
                     m.values.values_mut().for_each(|v| v.truncate(16));
                 }
                 c.tidy_motions();
+                c.check_drives();
                 c.timing = c.timing.fit(c.len);
                 c.trans.iter_mut().for_each(|t| t.tidy());
                 c.trans.iter_mut().for_each(|t| t.picture = t.picture.filter(|m| files.contains(m)));
@@ -135,6 +136,7 @@ impl Project {
         if bad {
             return Err("is damaged".into());
         }
+        p.tidy_follow();
         p.markers.retain(|m| (0..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
         p.range = p.range.filter(|&(a, b)| 0 <= a && a < b && b < FAR);
         p.next_id = p.next_id.max(top.saturating_add(1));

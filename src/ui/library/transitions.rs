@@ -91,6 +91,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             Some(&(clip, _)) => {
                 put(ed, kind.look.key, &[clip]);
                 ed.sel = [clip].into();
+                show_details(ed, ui);
             }
             None => ed.say(NO_CUT),
         }
@@ -103,6 +104,18 @@ const NO_CUT: &str = "A transition goes between two clips that touch. Split a cl
 fn cuts(p: &Project) -> Vec<(Id, i64)> {
     let tracks = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.lock);
     tracks.flat_map(|t| (0..t.clips.len()).filter(|&i| t.before(i).is_some()).map(|i| (t.clips[i].id, t.clips[i].start))).collect()
+}
+
+/// Open the tab of the details that has the transition of the selected clip.
+pub fn show_details(ed: &Editor, ui: &Ui) {
+    let Some((t, i)) = ed.sel.first().and_then(|id| ed.p.find(*id)) else { return };
+    let track = &ed.p.tracks[t];
+    let tab = match track.clips[i].kind {
+        _ if track.kind == TrackKind::Audio => "Audio",
+        Kind::Media(_) => "Video",
+        _ => "Position",
+    };
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), tab));
 }
 
 fn put(ed: &mut Editor, key: &str, clips: &[Id]) {

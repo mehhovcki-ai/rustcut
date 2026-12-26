@@ -268,6 +268,25 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         },
     );
     tell(a.repairs != b.repairs, "Repaired the sound of {}".into());
+    tell(
+        a.follow != b.follow,
+        match (a.follow, b.follow) {
+            (_, None) => "Let {} follow nothing any more",
+            (x, Some(y)) if x.is_none_or(|x| x.to != y.to) => "Let {} follow another clip",
+            _ => "Changed what {} follows",
+        }
+        .into(),
+    );
+    tell(
+        a.drives != b.drives,
+        match a.drives.len().cmp(&b.drives.len()) {
+            std::cmp::Ordering::Less => "Let something move a value of {}",
+            std::cmp::Ordering::Greater => "Let nothing else move a value of {}",
+            _ => "Changed what moves a value of {}",
+        }
+        .into(),
+    );
+    tell(a.orient != b.orient, if b.orient { "Let {} turn along its path" } else { "Let {} keep its angle" }.into());
     let picture = |c: &Clip| c.effects.iter().map(|e| (e.id, e.kind().map_or("an effect", |k| k.name))).collect();
     let sound = |c: &Clip| c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect();
     for (differ, x, y) in [(a.effects != b.effects, picture(a), picture(b)), (a.sound_effects != b.sound_effects, sound(a), sound(b))] {

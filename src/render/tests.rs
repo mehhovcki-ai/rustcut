@@ -161,6 +161,186 @@ fn animations() {
 }
 
 #[test]
+fn a_picture_moves_with_a_sound() {
+    let d = dir("drives");
+    let gpu = Gpu::headless().unwrap();
+    let song = d.join("song.wav");
+    // a second of silence, then loud
+    make(&["-f", "lavfi", "-i", "aevalsrc='0.8*sin(500*t)*gte(t,1)':d=3:s=48000"], &song);
+    let mut p = Project::default();
+    let media = p.id();
+    p.media.push(Media { id: media, ..crate::media::probe(&song).unwrap() });
+    let (sound, text) = (p.id(), p.id());
+    p.place(TrackKind::Audio, Clip::new(sound, Kind::Media(media), 0, 90));
+    let mut c = Clip::new(text, Kind::Text(TextStyle { text: "beat".into(), size: 160.0, ..Default::default() }), 0, 90);
+    c.add_effect(EffectKind::find("glow").unwrap());
+    let by = Source::Sound { hear: Hear::Mix, tones: Tones::Low, smooth: 0.1 };
+    let louder = Drive { what: Address::Clip(Param::Scale), by, factor: 100.0, offset: 0.0, replace: false };
+    c.set_drive(Param::Scale.into(), Some(louder));
+    p.place_above(c);
+    p.shutter = 180.0;
+    let shot = |r: &mut Renderer, p: &Project, f: i64| {
+        assert!(r.draw(p, f, (640, 360), true), "frame {f} waits for everything");
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let wide = |px: &[u8]| {
+        let lit = |x: usize| (0..360).any(|y| px[(y * 640 + x) * 4] > 200);
+        (0..640).filter(|x| lit(*x)).count() as f32
+    };
+    // the very first frame already waits for the sound, as an export has to
+    let mut r = Renderer::new(gpu.clone());
+    let loud = shot(&mut r, &p, 60);
+    let quiet = shot(&mut r, &p, 15);
+    assert!(wide(&loud) / wide(&quiet) > 1.6, "{} and {}", wide(&loud), wide(&quiet));
+    // whatever was drawn before, by another renderer, and without waiting once the sound is there
+    for f in [80, 2, 31] {
+        shot(&mut r, &p, f);
+    }
+    assert!(shot(&mut r, &p, 60) == loud && shot(&mut Renderer::new(gpu.clone()), &p, 60) == loud);
+    assert!(r.draw(&p, 60, (640, 360), false));
+    assert!(r.grab(false).read(&gpu).unwrap() == loud, "the player shows what the export makes");
+    // a player that has not decoded it yet says that the picture is not final
+    assert!(!Renderer::new(gpu.clone()).draw(&p, 60, (640, 360), false));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn clips_that_follow() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let mut p = Project::default();
+    let mut add = |kind, x: f32, y: f32| {
+        let (id, t) = (p.id(), p.add_track(TrackKind::Video));
+        let mut c = Clip::new(id, kind, 0, 100);
+        (c.anim(Param::X).v, c.anim(Param::Y).v) = (x, y);
+        p.tracks[t].clips.push(c);
+        id
+    };
+    let text = |s: &str| Kind::Text(TextStyle { text: s.into(), size: 120.0, ..Default::default() });
+    let (lead, child, last) = (add(Kind::Controller, 0.1, 0.0), add(text("ab"), 0.3, 0.1), add(text("c"), -0.2, -0.2));
+    let line = |a: f32, b: f32| [(0, a), (80, b)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).to_vec();
+    let at = |r: &mut Renderer, p: &Project, id, t| {
+        let c = p.clip(id).unwrap();
+        let (n, l) = (r.natural(p, c), r.leads(p, c));
+        placed(p, c, t, n, &l).corners()
+    };
+    let near = |a: [[f32; 2]; 4], b: [[f32; 2]; 4], what: &str| {
+        let far = a.iter().zip(b).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f32::max);
+        assert!(far < 0.1, "{what}: {far} pixels off");
+    };
+
+    // the one in front is on its way, turned and larger, and nothing jumps when somebody begins to follow
+    let c = p.clip_mut(lead).unwrap();
+    c.anim(Param::X).keys = line(0.0, 0.2);
+    c.anim(Param::Rotation).keys = line(10.0, 100.0);
+    c.anim(Param::Scale).keys = line(0.5, 2.0);
+    let alone = [child, last].map(|id| at(&mut r, &p, id, 40));
+    r.follow(&mut p, child, Some(lead), 40);
+    r.follow(&mut p, last, Some(child), 40);
+    r.follow(&mut p, lead, Some(last), 40);
+    assert!(p.clip(lead).unwrap().follow.is_none(), "that would be a circle");
+    near(at(&mut r, &p, child, 40), alone[0], "following begins");
+    near(at(&mut r, &p, last, 40), alone[1], "over another one");
+
+    // like on a stick: the way from the leader to the clip turns and grows with it
+    let anchor = |p: &Project, t: f64| [p.clip(lead).unwrap().get(Param::X, t) * 1920.0 + 960.0, 540.0];
+    let mid = |c: [[f32; 2]; 4]| [(c[0][0] + c[2][0]) / 2.0, (c[0][1] + c[2][1]) / 2.0];
+    let way = |a: [f32; 2], b: [f32; 2]| [b[0] - a[0], b[1] - a[1]];
+    let (w0, w1) = (way(anchor(&p, 40.0), mid(alone[0])), way(anchor(&p, 80.0), mid(at(&mut r, &p, child, 80))));
+    let turned = (w1[1].atan2(w1[0]) - w0[1].atan2(w0[0])).to_degrees();
+    let grown = w1[0].hypot(w1[1]) / w0[0].hypot(w0[1]);
+    assert!((turned - 45.0).abs() < 0.05 && (grown - 2.0 / 1.25).abs() < 1e-3, "{turned} degrees, {grown} times");
+
+    // only its place, or only its size
+    let part = |r: &mut Renderer, place, size, turn| {
+        let mut p = p.clone();
+        let f = p.clip_mut(child).unwrap().follow.as_mut().unwrap();
+        (f.place, f.size, f.turn) = (place, size, turn);
+        at(r, &p, child, 80)
+    };
+    let (went, was) = (mid(part(&mut r, true, false, false)), mid(alone[0]));
+    assert!((went[0] - was[0] - 0.1 * 1920.0).abs() < 0.1 && (went[1] - was[1]).abs() < 0.1, "{was:?} {went:?}");
+    let grown = part(&mut r, false, true, false);
+    assert!((mid(grown)[0] - was[0]).abs() < 0.1 && ((grown[1][0] - grown[0][0]) / (alone[0][1][0] - alone[0][0][0]) - 1.6).abs() < 1e-3);
+
+    // A leader that comes in with a transition is on the canvas before its start. The push moves its picture, but it
+    // is at its own place all the time, and that is where the follower has to be.
+    let mut q = Project::default();
+    let mut add = |t: usize, start, len, x: f32| {
+        let id = q.id();
+        while q.tracks.len() <= t {
+            q.add_track(TrackKind::Video);
+        }
+        let mut c = Clip::new(id, text("ab"), start, len);
+        c.anim(Param::X).v = x;
+        q.tracks[t].clips.push(c);
+        id
+    };
+    let (_, comes, behind) = (add(0, 0, 60, 0.0), add(0, 60, 60, 0.0), add(2, 0, 120, 0.3));
+    let c = q.clip_mut(comes).unwrap();
+    c.anim(Param::X).keys = [(-20, -0.4), (80, 0.6)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).into();
+    c.add_motion(When::Loop, Motion::new(MotionKind::Float, Fps { num: 30, den: 1 }));
+    let plain = q.clone();
+    q.clip_mut(comes).unwrap().trans = Some(Trans { sits: Sits::Middle, ..Trans::new("to_push", 20) });
+    assert_eq!(q.tracks[0].seen(1).0, 50);
+    r.follow(&mut q, behind, Some(comes), 60);
+    let apart = |r: &mut Renderer, q: &Project, t| {
+        let (a, b) = (mid(at(r, q, comes, t)), mid(at(r, q, behind, t)));
+        way(a, b)
+    };
+    let first = apart(&mut r, &q, 60);
+    for t in 50..120 {
+        // the loop turns it a little, so the way between them turns too, but it is never longer
+        let now = apart(&mut r, &q, t);
+        assert!((now[0].hypot(now[1]) - first[0].hypot(first[1])).abs() < 0.1, "frame {t}: {first:?} {now:?}");
+    }
+    // before anybody sees the leader it waits where it will come in
+    assert_eq!(at(&mut r, &q, behind, 10), at(&mut r, &q, behind, 30));
+    // and with a transition the follower is where it is without one
+    let mut plain = plain;
+    plain.clip_mut(behind).unwrap().follow = q.clip(behind).unwrap().follow;
+    for t in 60..120 {
+        near(at(&mut r, &plain, behind, t), at(&mut r, &q, behind, t), "the transition of the leader");
+    }
+
+    // cutting the one in front shows nowhere
+    let whole: Vec<_> = (0..100).step_by(7).map(|t| at(&mut r, &p, last, t)).collect();
+    let mut q = p.clone();
+    q.split(lead, 33).unwrap();
+    q.split(child, 50).unwrap();
+    for (i, t) in (0..100).step_by(7).enumerate() {
+        near(at(&mut r, &q, last, t), whole[i], "a cut in front");
+    }
+    // taken away it leaves everybody where they were seen, with numbers of their own
+    for gone in [lead, child] {
+        let mut q = p.clone();
+        q.clip_mut(child).unwrap().anim(Param::X).keys = line(0.3, 0.3);
+        let seen = at(&mut r, &q, last, 60);
+        let before = q.clone();
+        q.delete(&[gone].into(), false);
+        r.orphans(&before, &mut q, 60);
+        near(at(&mut r, &q, last, 60), seen, "the one in front was deleted");
+        assert_eq!(q.clip(last).unwrap().follow.is_none(), gone == child);
+    }
+
+    // the same picture whatever was drawn before, and by another renderer as in the export
+    let c = p.clip_mut(lead).unwrap();
+    c.add_motion(When::Loop, Motion::new(MotionKind::Tilt, Fps { num: 30, den: 1 }));
+    p.clip_mut(child).unwrap().add_effect(EffectKind::find("glow").unwrap());
+    p.shutter = 180.0;
+    let shot = |r: &mut Renderer, p: &Project, f: i64, size: (u32, u32)| {
+        assert!(r.draw(p, f, size, true));
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let first = shot(&mut r, &p, 20, (640, 360));
+    for t in [70, 3, 55] {
+        shot(&mut r, &p, t, (640, 360));
+    }
+    assert!(shot(&mut r, &p, 20, (640, 360)) == first && shot(&mut Renderer::new(gpu.clone()), &p, 20, (640, 360)) == first);
+    assert!(shot(&mut r, &p, 70, (640, 360)) != first);
+}
+
+#[test]
 fn animations_as_keys() {
     let natural = (1200.0, 700.0);
     let mut baked = 0;
@@ -415,7 +595,7 @@ fn effects() {
             let moved = far(&a, &rest, 640, 1);
             // a white text has nothing to sharpen or to bend, and lies in the sharp part of a tilt-shift
             // and earlier pictures of a photo are the same picture
-            let still = kind.looks_back();
+            let still = kind.looks_back() || kind.knows_footage();
             assert!(moved > 0.02 || id == text || still, "{} does nothing: {moved}", kind.key);
             assert!(shot(&mut r, &p, 9, small) == a, "{} is different every time", kind.key);
             let apart = far(&shot(&mut r, &p, 9, big), &a, 640, 3);
@@ -543,7 +723,7 @@ fn effect_stacks() {
         frame: 0,
         seed: 1,
         clip: video,
-        turn: [1.0; 3],
+        turn: [1.0; 4],
     };
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let (target, masks) = (r.target.clone(), Masks::new());
