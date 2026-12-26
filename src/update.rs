@@ -477,16 +477,31 @@ pub fn install(r: &Ready) -> Result<(), String> {
     let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
     let mut swap = || -> std::io::Result<()> {
         std::fs::create_dir_all(&old)?;
+        let mut go = |from: PathBuf, to: PathBuf| {
+            std::fs::rename(&from, &to)?;
+            moved.push((to, from));
+            Ok::<(), std::io::Error>(())
+        };
         for f in std::fs::read_dir(&new)? {
             let f = f?;
-            let here = r.dir.join(f.file_name());
-            if here.exists() {
-                let away = old.join(f.file_name());
-                std::fs::rename(&here, &away)?;
-                moved.push((away, here.clone()));
+            let (here, away) = (r.dir.join(f.file_name()), old.join(f.file_name()));
+            // Windows does not let go of a folder while a program runs in it, another window may be listening to speech. What
+            // is in it can be moved. All of the old goes, a part of another version must not stay among the new ones. The app of a
+            // Mac is one thing.
+            if f.path().is_dir() && here.is_dir() && f.path().extension().is_none_or(|x| x != "app") {
+                std::fs::create_dir_all(&away)?;
+                for (from, to) in [(&here, &away), (&f.path(), &here)] {
+                    for x in std::fs::read_dir(from)? {
+                        let x = x?;
+                        go(x.path(), to.join(x.file_name()))?;
+                    }
+                }
+                continue;
             }
-            std::fs::rename(f.path(), &here)?;
-            moved.push((here, f.path()));
+            if here.exists() {
+                go(here.clone(), away)?;
+            }
+            go(f.path(), here)?;
         }
         Ok(())
     };
@@ -596,6 +611,63 @@ pub mod tests {
         assert_eq!(read(app.join(EXE)), "old program");
         assert!(!app.join("extra.dll").exists());
         std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    /// The engine for speech lies in a folder and runs from there, for another window perhaps.
+    #[test]
+    fn a_folder_is_replaced_while_a_program_runs_in_it() {
+        let d = crate::media::tests::dir("folder").canonicalize().unwrap();
+        let (speech, new) = (d.join("speech"), d.join(FOLDER).join("new"));
+        std::fs::create_dir_all(&speech).unwrap();
+        std::fs::create_dir_all(new.join("speech")).unwrap();
+        let engine = if cfg!(windows) { "engine.exe" } else { "engine" };
+        let real = if cfg!(windows) { "C:\\Windows\\System32\\ping.exe" } else { "/bin/sleep" };
+        std::fs::copy(real, speech.join(engine)).unwrap();
+        std::fs::write(speech.join("old part"), "of the last version").unwrap();
+        for (name, text) in [(engine, "new engine"), ("new part", "x")] {
+            std::fs::write(new.join("speech").join(name), text).unwrap();
+        }
+        let mut c = Command::new(speech.join(engine));
+        if cfg!(windows) {
+            c.args(["-n", "60", "127.0.0.1"])
+        } else {
+            c.arg("60")
+        };
+        // as the engine is started
+        let mut running = c.current_dir(&speech).stdout(Stdio::null()).spawn().unwrap();
+        let r = Ready { version: "9.9.9".into(), dir: d.clone() };
+        // Either all files are the new ones or none, wherever it stops: at each of the old files in the folder, some have gone before
+        // it then, and at one behind the folder, when all of it was new already.
+        std::fs::write(speech.join("third part"), "3").unwrap();
+        std::fs::write(new.join("z"), "").unwrap();
+        std::fs::write(d.join("z"), "").unwrap();
+        let all = || {
+            let mut all = vec![];
+            for dir in [&d, &speech, &new, &new.join("speech")] {
+                let files = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file());
+                all.extend(files.map(|f| (f.clone(), std::fs::read(f).unwrap())));
+            }
+            all.sort();
+            all
+        };
+        let before = all();
+        let old = d.join(FOLDER).join("old");
+        for stuck in ["speech/old part", "speech/third part", &format!("speech/{engine}"), "z"] {
+            // there is something already where the old file should go
+            std::fs::create_dir_all(old.join(stuck).join("x")).unwrap();
+            assert!(install(&r).is_err(), "{stuck}");
+            assert!(all() == before, "{stuck}: everything is where it was");
+            std::fs::remove_dir_all(&old).unwrap();
+        }
+        let done = install(&r);
+        let alive = running.try_wait().unwrap().is_none();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        done.unwrap();
+        assert!(alive, "it ran all the time");
+        assert_eq!(read(speech.join(engine)), "new engine");
+        assert!(speech.join("new part").exists() && !speech.join("old part").exists());
+        crate::media::tests::clear(&d);
     }
 
     /// the whole rustcut.app goes, with what the old version had in it, and the new one gets the name of the old
