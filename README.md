@@ -8,7 +8,7 @@
 
 No watermark, no "Pro" button on the export, no account, no upload. Your files stay on your PC. Oh, and it's written in Rust 🦀
 
-[**Download**](https://github.com/rustcut/rustcut/releases) · [Roadmap](ROADMAP.md) · [Report a problem](https://github.com/rustcut/rustcut/issues)
+[**Download**](https://github.com/rustcut/rustcut/releases) · [Discord](https://discord.gg/5M2BxscqTw) · [Roadmap](ROADMAP.md) · [Report a problem](https://github.com/rustcut/rustcut/issues)
 
 ![The rustcut window: a golden 3D title over a desert, ready 3D looks on the left, the timeline below](docs/rustcut.webp)
 
@@ -71,11 +71,27 @@ The Mac version is new and was only tried on machines at GitHub so far, so pleas
 
 rustcut looks for new versions on GitHub and asks before it installs one. Captions from speech need a model of 416 or 574 MB, which comes from huggingface.co once, after a click on a button that says so. If you search for sounds, your words go to freesound.org when you press Enter, and the sounds you listen to or add come from there. It contacts nothing else, and nothing you make ever leaves your computer. If you switch it on in the settings, your Discord profile says that you edit with rustcut and how long the video is, but no name and no picture of it.
 
+## Is it safe?
+
+You are right to ask that about a program from the internet that nobody has signed.
+
+- **All of the code is here.** Read it, or build it yourself with one command, see below.
+- **Windows says "unknown publisher"** because a certificate for signing costs money every year, and rustcut makes none. It says that about every new program without one. Some virus scanners guess in the same way. If yours names something, please [tell us](https://discord.gg/5M2BxscqTw) which scanner and which name.
+- **Check that you have the file we made.** Every release has a `sha256.txt`. The long number in it has to be the same as the one your computer works out:
+
+  Windows: `certutil -hashfile rustcut-VERSION-windows.zip SHA256`
+  Linux: `sha256sum rustcut-VERSION-linux.tar.gz`
+  Mac: `shasum -a 256 rustcut-VERSION-macos.tar.gz`
+
+- **Updates are signed.** rustcut installs one only when it was signed with our key, which is on no website and no build machine.
+
+Only take it from [the releases here](https://github.com/rustcut/rustcut/releases). We have no other download page.
+
 ## Help
 
-Try it on your own footage and [tell us](https://github.com/rustcut/rustcut/issues) what broke, what felt odd, and what you miss. Say which graphics card you have: AMD and NVIDIA work, we have not heard from anybody with Intel graphics yet.
+Try it on your own footage and tell us [on Discord](https://discord.gg/5M2BxscqTw) or [here](https://github.com/rustcut/rustcut/issues) what broke, what felt odd, and what you miss. Never edited a video before? Then you see what we no longer see, so please do. Say which graphics card you have: AMD and NVIDIA work, we have not heard from anybody with Intel graphics yet.
 
-To work on the code, start with [docs/START.md](docs/START.md). `cargo build --release` with a current stable Rust is all it takes, on Linux with the ALSA headers (`libasound2-dev`).
+To work on the code, start with [CONTRIBUTING.md](CONTRIBUTING.md). `cargo build --release` with a current stable Rust is all it takes, on Linux with the ALSA headers (`libasound2-dev`).
 
 ## Without the window
 

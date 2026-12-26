@@ -1,0 +1,23 @@
+name: Something is broken
+description: It crashes, does the wrong thing, or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what happened, and what did you expect?
+      description: A screenshot or a short video says more than words. Any language is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report of Settings > Check this computer
+      description: It has the version, your system and your graphics card in it. If rustcut does not start, write those three down here.
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: Does it happen again when you do the same?
+      options: [Every time, Sometimes, Only once so far, I did not try]
