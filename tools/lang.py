@@ -18,7 +18,7 @@ os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 # Files whose texts nobody sees in the window: the command line, lists for ffmpeg, shaders, tests.
 NOT_SHOWN = re.compile(
-    r"tests?\.rs$|/tests/|walk\.rs$|_tests\.rs$|src/(cli|presence)\.rs|model/(fuzz|hostile)\.rs|media/(formats|hdr|spec|thumbs|tools)\.rs"
+    r"tests?\.rs$|/tests/|walk\.rs$|ui/agree\.rs$|_tests\.rs$|src/(cli|presence)\.rs|model/(fuzz|hostile)\.rs|media/(formats|hdr|spec|thumbs|tools)\.rs"
     r"|render/(footage|chain|blur|text)\.rs|render/chain/|export/(globe|awake)\.rs|ui/(keys|mac|widgets/icons)\.rs|ui/settings/presets\.rs"
 )
 
