@@ -621,3 +621,37 @@ fn a_photo_is_stretched_at_its_side() {
     w.go(mid + vec2(0.0, half.x));
     assert_eq!(w.cursor, egui::CursorIcon::ResizeVertical);
 }
+
+#[test]
+fn escape_closes_windows() {
+    let mut p = Project::default();
+    let id = p.next_id;
+    p.next_id += 1;
+    p.tracks[0].clips.push(Clip::new(id, Kind::Text(TextStyle::default()), 0, 90));
+    let mut w = Walk::new(p, vec2(1600.0, 900.0));
+    w.app.ed.sel = [id].into();
+    w.app.ed.act(Action::Settings);
+    w.look("settings");
+    w.key(Key::Escape);
+    assert!(!w.app.ed.show_settings && w.app.ed.sel.len() == 1);
+    w.app.ed.act(Action::Settings);
+    w.look("settings");
+    w.click("Поиск");
+    assert!(w.ctx.text_edit_focused());
+    w.key(Key::Escape);
+    assert!(w.app.ed.show_settings && !w.ctx.text_edit_focused() && w.app.ed.sel.len() == 1);
+    w.click("Русский");
+    assert!(egui::Popup::is_any_open(&w.ctx));
+    w.key(Key::Escape);
+    assert!(w.app.ed.show_settings && !egui::Popup::is_any_open(&w.ctx) && w.app.ed.sel.len() == 1);
+    crate::ui::speech::open(&mut w.app.ed, false);
+    w.look("captions from speech");
+    let there = |w: &Walk| w.now.iter().any(|n| n.0 == "Субтитры из речи");
+    assert!(there(&w));
+    w.key(Key::Escape);
+    assert!(!there(&w) && w.app.ed.show_settings);
+    w.key(Key::Escape);
+    assert!(!w.app.ed.show_settings && w.app.ed.sel.len() == 1);
+    w.key(Key::Escape);
+    assert!(w.app.ed.sel.is_empty());
+}

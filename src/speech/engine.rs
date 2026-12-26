@@ -1,11 +1,11 @@
 //! Talks to rustcut-speech, the program that listens (tools/speech/speech.cpp says what the two say to each other).
 use super::{Order, Progress};
+use crate::lock::Mutex;
 use crate::media::gentle;
 use crate::model::{Said, words_of};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};

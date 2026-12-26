@@ -81,6 +81,7 @@ All of it is in `src/ui/theme.rs` and `src/ui/widgets/`. Panels put the shared p
 - **Icons:** Phosphor, normal for off and filled for on. Name a new one in `widgets/icons.rs`, only those get into the program.
 - **Shape:** one corner, `ROUND` 3. Panels are square, with a gap of 3 between them and no lines. Heights: `ROW` 24 in panels, `BAR` 28 in toolbars and windows. Groups are set apart by space.
 - **Shared parts:** `icon_button`, `icon_at`, `toggle`, `choice`, `tabs`, `slider`, `dropdown`, `fold`, `item` (menu line with its key), `tip`, `big` and `main` (buttons of windows), `export`, `window`, `modal`, `empty`, `drop_frame`, `readout`, `chip`, `Card`, `ring`. Plain egui buttons, number and text fields get their look from the theme.
+- **Escape** closes the window on top. A menu, a list or a text field that is open takes the first one. `window` and `modal` do that by themselves.
 - **Clips:** the name stands on a strip of its own with a sign for the kind, orange with dark letters when selected. Nothing is drawn over the name.
 - **Only here:** the playhead carries its time, and the overview shows the film in its own colours, so a scene is found by how it looks.
 

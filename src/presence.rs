@@ -1,9 +1,10 @@
 //! Shows rustcut as the activity in the Discord on this computer, over its pipe. Only the video's length is said, no names.
 //! English in every language of the window, because others read it.
+use crate::lock::Mutex;
 use crate::ui::clock;
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::thread::{self, Thread};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

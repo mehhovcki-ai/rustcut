@@ -1,3 +1,4 @@
+use crate::lock::Mutex;
 use crate::model::*;
 use crate::ui::widgets::{self, big, chip, choice, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring, seen};
 use crate::ui::workspace::Panel;
@@ -5,7 +6,7 @@ use crate::ui::{Action, Ask, Editor, Swap, theme};
 use eframe::egui::{self, Align2, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -356,7 +357,8 @@ pub fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f
             let k = (rect.width() / s.aspect).min(rect.height());
             // without mouse a moment from inside the file, the first frame is often black
             let secs = at.unwrap_or(0.1) as f64 * m.dur;
-            paint.image(s.tex.id(), Rect::from_center_size(rect.center(), vec2(k * s.aspect, k)), s.uv(secs), Color32::WHITE);
+            let (tex, uv) = ed.picture_of(m, secs, m.dur / rect.width() as f64, rect.width()).unwrap_or((s.tex.id(), s.uv(secs)));
+            paint.image(tex, Rect::from_center_size(rect.center(), vec2(k * s.aspect, k)), uv, Color32::WHITE);
         }
     } else {
         wave(ed, paint, rect, m);
@@ -485,7 +487,7 @@ fn details(ed: &Editor, view: &mut View) {
     let n = ed.p.uses(m.id);
     lines.push((t!("Used"), if n == 1 { t!("once").into() } else { tf!("{n} times") }));
     if !m.is_line() {
-        lines.push((t!("File"), m.path.display().to_string()));
+        lines.push((t!("File"), crate::model::away::shown(&m.path).display().to_string()));
     }
     let r = modal(&ed.ctx, "media details", 360.0, |ui| {
         ui.add(egui::Label::new(RichText::new(seen(&m.shown())).heading()).truncate());

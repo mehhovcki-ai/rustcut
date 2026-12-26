@@ -1,9 +1,9 @@
 //! When rustcut runs into a bug of its own: say so, go on, and make it easy to report.
 use crate::checkup::tidy;
+use crate::lock::Mutex;
 use crate::ui::widgets::{big, main, modal};
 use crate::ui::{Editor, export, theme};
 use eframe::egui::{self, RichText, ScrollArea};
-use std::sync::Mutex;
 
 /// what went wrong and was not shown yet, with the place in the code
 static SEEN: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);

@@ -1,5 +1,6 @@
 //! What a Mac expects of a program and winit does not do: files opened in the Finder, a question before Cmd+Q takes
 //! unsaved work along, the mouse while files are dragged in.
+use crate::lock::Mutex;
 use crate::ui::{Editor, keys};
 use block2::RcBlock;
 use eframe::egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, ViewportCommand, pos2};
@@ -9,8 +10,8 @@ use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification,
 use objc2_foundation::{NSActivityOptions, NSArray, NSDictionary, NSNotificationCenter, NSProcessInfo, NSURL, NSUserDefaults, ns_string};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
 
 /// files the Finder wants opened
 static FILES: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);

@@ -1,10 +1,11 @@
 use crate::audio::record::Also;
 use crate::audio::scrub::{FADE, Piece, Scrub};
 use crate::audio::*;
+use crate::lock::Mutex;
 use crate::model::*;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// samples until playing is as loud as it should be, 2 ms: too short to hear, and no click

@@ -1,10 +1,10 @@
 //! Decoding on the graphics card, and doing without where it does not work.
-//! Some drivers hand over wrong pictures without a word, so one picture is compared first.
+//! Some drivers hand over wrong pictures without a word, so a few in a row are compared first.
+use crate::lock::Mutex;
 use crate::media::*;
 use crate::model::Media;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -109,13 +109,27 @@ enum Says {
 const SMALL: (u32, u32) = (128, 72);
 /// mean steps of 255 apart; decoders agree to the bit, only scaling rounds
 const APART: f64 = 3.0;
+/// pictures in a row, a card can be wrong only once its memory was used
+const RUN: usize = 24;
 
-/// a small picture of the file, made just like those of the player
-fn picture(s: &Spec, at: f64, card: bool, until: Instant) -> Option<Vec<u8>> {
-    let one = Spec { src_in: at, speed: 1.0, reverse: None, hold: true, w: SMALL.0, h: SMALL.1, ..s.clone() };
+/// Small pictures of the file from `at` on, made just like those of the player.
+fn pictures(s: &Spec, at: f64, card: bool, until: Instant) -> Vec<Vec<u8>> {
+    let some = Spec { src_in: at, speed: 1.0, reverse: None, hold: false, w: SMALL.0, h: SMALL.1, ..s.clone() };
     let left = until.saturating_duration_since(Instant::now());
-    let data = within(gentle(one.command(0, Some(1), card)), left).ok()?.stdout;
-    (data.len() == one.frame_bytes()).then_some(data)
+    let data = within(gentle(some.command(0, Some(RUN), card)), left).map(|o| o.stdout).unwrap_or_default();
+    data.chunks_exact(some.frame_bytes()).map(|p| p.to_vec()).collect()
+}
+
+/// Is each of these the one it should be, and not rather the one before or behind it?
+fn alike(got: &[Vec<u8>], want: &[Vec<u8>]) -> bool {
+    got.len() >= want.len()
+        && want.iter().enumerate().all(|(k, own)| {
+            let far = |p: &Vec<u8>| apart(&got[k], |i| p[i]);
+            let [light, colour] = far(own);
+            let beside = [k.checked_sub(1), Some(k + 1)].into_iter().flatten().filter_map(|n| want.get(n));
+            let other = beside.map(|p| far(p).iter().sum::<f64>()).fold(f64::MAX, f64::min);
+            light <= APART && colour <= APART && other * 2.0 >= light + colour
+        })
 }
 
 fn apart(a: &[u8], b: impl Fn(usize) -> u8) -> [f64; 2] {
@@ -123,35 +137,37 @@ fn apart(a: &[u8], b: impl Fn(usize) -> u8) -> [f64; 2] {
     [0..y, y..a.len()].map(|r| r.clone().map(|i| a[i].abs_diff(b(i)) as f64).sum::<f64>() / r.len() as f64)
 }
 
-/// Reads one picture both ways, and another one when they differ: a damaged place or a busy computer can do that too.
+/// Reads a few pictures both ways, and others when they differ: a damaged place or a busy computer can do that too.
 fn compare(s: &Spec) -> Says {
     let until = Instant::now() + Duration::from_secs(15);
     let mut wrong = false;
-    let mut look = |at: f64, want: &[u8], good: Says| {
-        let got = picture(s, at, true, until);
-        let same = got.as_ref().is_some_and(|got| apart(got, |i| want[i]).iter().all(|d| *d <= APART));
+    let mut look = |at: f64, want: &[Vec<u8>], good: Says| {
+        let got = pictures(s, at, true, until);
+        let same = alike(&got, want);
         match (same, std::mem::replace(&mut wrong, !same)) {
             (true, false) => Some(good),
             (false, false) => None,
-            (false, true) if got.is_some() => Some(Says::Wrong),
-            (false, true) if Instant::now() < until => Some(Says::Broken),
+            (false, true) if Instant::now() >= until => Some(Says::Nothing),
+            (false, true) if got.is_empty() => Some(Says::Broken),
+            (false, true) => Some(Says::Wrong),
             _ => Some(Says::Nothing),
         }
     };
     let mut plain = vec![];
     // where the player looks now, then others in case these are black
     for at in [s.src_in.max(0.0), 0.0, s.dur * 0.5, s.dur * 0.2, s.dur * 0.8] {
-        let Some(p) = picture(s, at, false, until) else { continue };
+        let all = pictures(s, at, false, until);
+        let Some(p) = all.first() else { continue };
         let y = (SMALL.0 * SMALL.1) as usize;
         let mean = (p[..y].iter().map(|v| *v as usize).sum::<usize>() / y) as u8;
-        let [light, colour] = apart(&p, |i| if i < y { mean } else { 128 });
+        let [light, colour] = apart(p, |i| if i < y { mean } else { 128 });
         if light > APART && colour > APART * 1.5 {
-            if let Some(says) = look(at, &p, Says::Good) {
+            if let Some(says) = look(at, &all, Says::Good) {
                 return says;
             }
             plain.clear();
         } else if light > APART {
-            plain.push((at, p));
+            plain.push((at, all));
         }
     }
     plain.iter().find_map(|(at, p)| look(*at, p, Says::GoodHere)).unwrap_or(Says::Nothing)

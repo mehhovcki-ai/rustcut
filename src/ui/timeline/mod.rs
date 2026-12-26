@@ -11,6 +11,7 @@ pub use clips::{thumbs, wave};
 pub use drag::Level;
 pub use menu::colors;
 
+use crate::lock::Mutex;
 use crate::model::*;
 use crate::ui::transport::timecode;
 use crate::ui::widgets::{self, icon_button, icons, item, tip};
@@ -19,7 +20,7 @@ use drag::Drag;
 use eframe::egui::{self, Pos2, Rect, Response, Sense, Stroke, pos2, vec2};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// width of the track headers, in a normal and in a narrow panel

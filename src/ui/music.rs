@@ -497,7 +497,7 @@ fn fitted(ed: &mut Editor, ctx: &egui::Context) {
         ui.add_space(4.0);
         ui.weak(t!("The cuts are normal cuts, you can move them."));
     });
-    if ui_closed(ctx, open) {
+    if !open {
         ed.music.fit = None;
         return;
     }
@@ -507,10 +507,6 @@ fn fitted(ed: &mut Editor, ctx: &egui::Context) {
         (f.want, f.exact) = (want, exact);
         ed.refit();
     }
-}
-
-fn ui_closed(ctx: &egui::Context, open: bool) -> bool {
-    !open || ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 fn answer(ui: &mut Ui, busy: bool, result: &Option<Result<(f64, usize, f32), String>>) {
