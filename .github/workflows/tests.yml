@@ -26,7 +26,7 @@ jobs:
         shell: pwsh
         run: |
           $py = (Get-Command python).Source; $me = Join-Path (Split-Path $py) 'tests.exe'; Copy-Item $py $me
-          & $me -c "import ctypes; ctypes.windll.kernel32.RaiseException(0x87D, 1, 0, None)"
+          & $me -c "import faulthandler; faulthandler._raise_exception(0x87D, 1)"
           "exit code $LASTEXITCODE"; exit 1
       - name: why it died
         if: failure()
