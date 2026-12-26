@@ -195,7 +195,7 @@ b_ffmpeg() {
         --enable-zlib --enable-libx264 --enable-libx265 --enable-libsvtav1 --enable-libdav1d --enable-libvpx --enable-libzimg --enable-libmp3lame \
         --disable-encoders --disable-muxers --disable-filters --disable-protocols --disable-indevs --disable-outdevs \
         $(all protocol file pipe) $(all indev lavfi $devices) \
-        $(all encoder h264_nvenc hevc_nvenc av1_nvenc h264_amf hevc_amf av1_amf h264_qsv hevc_qsv av1_qsv h264_mf hevc_mf h264_videotoolbox hevc_videotoolbox libx264 libx265 libsvtav1 \
+        $(all encoder h264_nvenc hevc_nvenc av1_nvenc h264_amf hevc_amf av1_amf h264_qsv hevc_qsv av1_qsv h264_vaapi hevc_vaapi av1_vaapi h264_mf hevc_mf h264_videotoolbox hevc_videotoolbox libx264 libx265 libsvtav1 \
             aac libmp3lame pcm_s16le pcm_s24le pcm_f32le flac gif png mjpeg rawvideo prores_ks dnxhd wrapped_avframe ass srt movtext) \
         $(all muxer mp4 mov matroska webm gif mp3 wav flac rawvideo pcm_s16le pcm_f32le image2 image2pipe mjpeg null srt webvtt adts) \
         $(all filter aresample aformat atempo asetpts atrim anull anullsink anullsrc aevalsrc sine volume loudnorm ebur128 highpass lowpass \

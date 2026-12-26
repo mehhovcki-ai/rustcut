@@ -100,7 +100,7 @@ impl Session {
 /// What writes the pictures, the first one that works here. Finding out takes a second or more, once.
 pub fn encoder() -> &'static str {
     static BEST: OnceLock<&str> = OnceLock::new();
-    BEST.get_or_init(|| working(Format::H264).first().copied().unwrap_or("libx264"))
+    BEST.get_or_init(|| working(Format::H264).into_iter().find(|e| !e.ends_with("_vaapi")).unwrap_or("libx264"))
 }
 
 /// how a picture is recorded, in a quality that survives being edited

@@ -966,3 +966,23 @@ fn a_small_computer_saves_memory() {
         assert!(o.status.success() && !said.contains("Error parsing option") && !said.contains("Unknown option"), "{e}: {said}");
     }
 }
+
+#[test]
+fn an_encoder_that_loses_colours_is_found_out() {
+    let says = |args: &[&str]| encoders::proves(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), true);
+    let good = ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20"];
+    assert_eq!(says(&good), Does::Works);
+    for lost in ["format=gray,format=yuv420p", "vflip", "geq=lum='lum(X,Y)':cb='cb(X,Y)':cr=128"] {
+        assert_eq!(says(&[&["-vf", lost], &good[..]].concat()), Does::Wrong, "{lost}");
+    }
+    assert_eq!(says(&["-c:v", "no_such_encoder"]), Does::Fails);
+}
+
+#[test]
+fn a_card_of_linux_gets_its_pictures_uploaded() {
+    let words = feed("h264_vaapi").join(" ");
+    assert!(words.starts_with("-vaapi_device /dev/dri/renderD") && words.ends_with("-vf format=nv12,hwupload"), "{words}");
+    assert_eq!((feed("libx264").join(" "), feed("h264_nvenc").join(" ")), ("-pix_fmt yuv420p".into(), "-pix_fmt nv12".into()));
+    assert_eq!(rate_args("av1_vaapi", 100, None).join(" "), "-rc_mode CQP -global_quality 60");
+    assert_eq!(Format::H264.encoders().contains(&"h264_vaapi"), cfg!(target_os = "linux"));
+}

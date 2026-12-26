@@ -158,10 +158,15 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
                 add(Line { what, state: State::NotHere, result: t!("Not in this ffmpeg").into(), said: String::new() });
                 continue;
             }
+            if export::does(format, enc) == export::Does::Wrong {
+                let result = t!("Gets colours or pictures wrong, rustcut does not use it").into();
+                add(Line { what, state: State::Bad, result, said: String::new() });
+                continue;
+            }
             let took = |frames: i64| {
                 let mut c = ffmpeg();
                 c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}"), "-frames:v", &frames.to_string()]);
-                c.args(["-pix_fmt", export::pixels(enc), "-c:v", enc]).args(export::rate_args(enc, 70, None)).args(["-f", "null", "-"]);
+                c.args(export::feed(enc)).args(["-c:v", enc]).args(export::rate_args(enc, 70, None)).args(["-f", "null", "-"]);
                 let start = Instant::now();
                 finish(&mut c).map(|_| start.elapsed().as_secs_f64())
             };

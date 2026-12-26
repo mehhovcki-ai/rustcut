@@ -314,10 +314,15 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
             let enc = if set.encoder.is_empty() {
-                working(set.format)
-                    .first()
-                    .ok_or(t!("no encoder for this format works on this computer, choose another format"))?
-                    .to_string()
+                let good = working(set.format);
+                let first = good.first().ok_or(t!("no encoder for this format works on this computer, choose another format"))?;
+                if let Some(bad) = first.starts_with("lib").then(|| wrong(set.format)).flatten() {
+                    let name = t!(encoder_name(bad));
+                    *prog.note.lock().unwrap() = Some(tf!(
+                        "The encoder of the {name} gets colours or pictures wrong, so the processor made this video. It is slower."
+                    ));
+                }
+                first.to_string()
             } else {
                 set.encoder.clone()
             };
@@ -327,7 +332,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             if lean {
                 c.args(lean_args(&enc));
             }
-            c.args(["-pix_fmt", pixels(&enc)]);
+            c.args(feed(&enc));
             c.args(["-g", &((set.fps.f64() * 2.0).round() as u32).to_string()]);
             c.args(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
             if set.format == Format::Hevc && !mkv {

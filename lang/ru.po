@@ -254,6 +254,9 @@ msgstr "Запись {name} {1:чем}"
 msgid "Not in this ffmpeg"
 msgstr "Нет в этой сборке ffmpeg"
 
+msgid "Gets colours or pictures wrong, rustcut does not use it"
+msgstr "Искажает цвета или кадры, rustcut его не использует"
+
 msgid "{}, starts in {first:.1} s"
 msgstr "{}, запуск за {first:.1} с"
 
@@ -411,6 +414,9 @@ msgstr "видеокарта AMD{=ж|чем:видеокартой AMD}"
 msgid "Intel graphics"
 msgstr "графика Intel{=ж|чем:графикой Intel}"
 
+msgid "AMD or Intel graphics"
+msgstr "графика AMD или Intel{=ж|чем:графикой AMD или Intel}"
+
 msgid "Apple video chip"
 msgstr "видеочип Apple{=м|чем:видеочипом Apple}"
 
@@ -562,6 +568,9 @@ msgstr "нет звука для экспорта"
 
 msgid "no encoder for this format works on this computer, choose another format"
 msgstr "на этом компьютере нет кодировщика для этого формата, выберите другой"
+
+msgid "The encoder of the {name} gets colours or pictures wrong, so the processor made this video. It is slower."
+msgstr "Кодировщик искажает цвета или кадры ({name}), поэтому видео сделал процессор. Это дольше."
 
 msgid "a picture at frame {f} could not be decoded in time"
 msgstr "кадр {f} не успел декодироваться"
