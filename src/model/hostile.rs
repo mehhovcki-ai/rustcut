@@ -113,7 +113,7 @@ pub fn full() -> Project {
     let title = Clip::new(0, Kind::Text(TextStyle::default()), 0, 1);
     p.add_captions(
         "Captions",
-        vec![Cue { start: 100, end: 900, text: "a".into() }, Cue { start: 900, end: 1500, text: "b".into() }],
+        vec![Cue { start: 100, end: 900, text: "a".into(), said: vec![] }, Cue { start: 900, end: 1500, text: "b".into(), said: vec![] }],
         0,
         &title,
     );

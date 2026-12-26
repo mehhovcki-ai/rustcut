@@ -159,7 +159,7 @@ fn captions_and_the_first_video() {
 fn thousands_of_captions_stay_quick() {
     let mut ed = editor();
     let cues = (0..3000)
-        .map(|i| Cue { start: i * 2000, end: i * 2000 + 1500, text: format!("Caption number {i}, which has some words") })
+        .map(|i| Cue { start: i * 2000, end: i * 2000 + 1500, text: format!("Caption number {i}, which has some words"), said: vec![] })
         .collect();
     let found = files::Found { cues, ..Default::default() };
     put(&mut ed, "Long", found, 0);
@@ -202,7 +202,7 @@ fn thousands_of_captions_stay_quick() {
 #[test]
 fn the_look_of_one_is_the_look_of_all() {
     let mut ed = editor();
-    let cue = |i: i64| Cue { start: i * 1000, end: i * 1000 + 900, text: format!("{i}") };
+    let cue = |i: i64| Cue { start: i * 1000, end: i * 1000 + 900, text: format!("{i}"), said: vec![] };
     ed.edit().add_captions("A", (0..5).map(cue).collect(), 0, &look(&Project::default()));
     ed.edit().add_captions("B", (0..5).map(cue).collect(), 0, &look(&Project::default()));
     ed.sel = [ed.p.tracks[2].clips[1].id].into();
