@@ -163,7 +163,15 @@ impl Project {
     /// The timeline in a compound clip as a project of its own, to draw or mix it.
     pub fn inside(&self, m: &Media) -> Option<Project> {
         let mut t = (*m.line.as_ref()?.0).clone();
-        let mut p = Project { media: self.media.clone(), open: m.id, tracks: vec![], buses: vec![], markers: vec![], script: String::new(), ..*self };
+        let mut p = Project {
+            media: self.media.clone(),
+            open: m.id,
+            tracks: vec![],
+            buses: vec![],
+            markers: vec![],
+            script: String::new(),
+            ..*self
+        };
         p.swap(&mut t);
         Some(p)
     }

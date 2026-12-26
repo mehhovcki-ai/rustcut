@@ -22,7 +22,7 @@ fn song(secs: f32) -> Vec<Frame> {
 /// through an encoder and back
 fn through(name: &str, v: &[Frame], codec: &[&str]) -> Vec<Frame> {
     let d = dir(name);
-    let (raw, packed, back) = (d.join("a.f32"), d.join("a.mka"), d.join("b.f32"));
+    let (raw, packed, back) = (d.join("a.f32"), d.join("a.mkv"), d.join("b.f32"));
     std::fs::write(&raw, bytemuck::cast_slice(v)).unwrap();
     let pcm = ["-f", "f32le", "-ar", "48000", "-ac", "2"];
     let run = |c: &mut std::process::Command| assert!(c.args(["-v", "error"]).status().unwrap().success());
@@ -129,4 +129,27 @@ fn what_was_not_cut_stays() {
         let high = Fx::Declip(Declip { cut: Cut { up: 0.9, down: 0.9, soft: 0.0 }, found: true, ..Default::default() });
         assert!(apply(&high, &v) == v, "{name}: nothing gets that high");
     }
+}
+
+#[test]
+#[ignore = "a table to look at"]
+fn many_codecs() {
+    let mut all = vec![];
+    for (name, clean) in [("speech", speech(4.5, 130.0, 0.1)), ("high voice", speech(4.5, 220.0, 0.1)), ("music", song(4.5))] {
+        for (codec, args) in [
+            ("none", ["-c:a", "pcm_s16le", "-ac", "2", "-ar", "48000"]),
+            ("mp3 128", ["-c:a", "libmp3lame", "-b:a", "128k", "-ac", "2"]),
+            ("mp3 64", ["-c:a", "libmp3lame", "-b:a", "64k", "-ac", "2"]),
+            ("aac 128", ["-c:a", "aac", "-b:a", "128k", "-ac", "2"]),
+            ("aac 64", ["-c:a", "aac", "-b:a", "64k", "-ac", "2"]),
+            ("aac fast", ["-c:a", "aac", "-b:a", "96k", "-aac_coder", "fast"]),
+            ("opus 96", ["-c:a", "libopus", "-b:a", "96k", "-ac", "2"]),
+        ] {
+            for db in [3.0, 6.0, 12.0] {
+                all.push((format!("{name} {db} {codec}"), clean.clone(), through("declip-many", &cut_off(&clean, db, -8.0), &args)));
+            }
+        }
+    }
+    let gains: Vec<f32> = all.iter().map(|(name, clean, bad)| gained(name, clean, bad)).collect();
+    println!("on average {:.2} dB closer", gains.iter().sum::<f32>() / gains.len() as f32);
 }

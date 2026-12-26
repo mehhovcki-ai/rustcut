@@ -76,7 +76,9 @@ fn top(half: &[f32]) -> Option<Top> {
         let mut all = half[a..=b].to_vec();
         let k = all.len() / 2;
         level = *all.select_nth_unstable_by(k, f32::total_cmp).1;
-        rough = all.iter().map(|v| (v / level - 1.0).abs()).sum::<f32>() / all.len() as f32;
+        // the middle one again, the slopes at both ends are not the plateau
+        all.iter_mut().for_each(|v| *v = (*v / level - 1.0).abs());
+        rough = *all.select_nth_unstable_by(k, f32::total_cmp).1;
     }
     Some(Top { peak, level, rough, flat })
 }
@@ -91,7 +93,7 @@ fn cut(tops: &[Top]) -> (f32, f32) {
     // Hardly any top is flat by nature, not one in a hundred. All of them are when a synthesiser makes them so.
     // a click may be higher than everything else
     let highest = high[high.len() - 1 - high.len() / 2000];
-    let mut flat: Vec<Top> = tops.iter().copied().filter(|t| t.flat && t.level > highest * 0.7).collect();
+    let mut flat: Vec<Top> = tops.iter().copied().filter(|t| t.flat && t.level > highest * 0.6).collect();
     flat.sort_unstable_by(|a, b| a.level.total_cmp(&b.level));
     // where most of them are alike
     let near = |i: usize| flat[i..].partition_point(|t| t.level < flat[i].level * 1.05);
@@ -101,7 +103,7 @@ fn cut(tops: &[Top]) -> (f32, f32) {
     let level = some[some.len() / 2].level;
     let reach = tops.iter().filter(|t| t.peak > level * 0.97).count();
     let over = tops.iter().filter(|t| t.peak > level * OVER).count();
-    if count < 4 || count * 5 < reach || over * 20 > count || count * 10 > tops.len() * 9 {
+    if count < 4 || count * 5 < reach || over * 5 > count || count * 10 > tops.len() * 9 {
         return (0.0, 0.0);
     }
     some.sort_unstable_by(|a, b| a.rough.total_cmp(&b.rough));
@@ -156,10 +158,21 @@ impl DeclipDsp {
 
 /// The samples that were cut off, by their place, as they may have been. None when there are none.
 fn draw(x: &[f32], cut: &Cut) -> Option<Vec<(usize, f32)>> {
-    let soft = (cut.soft * 3.0).clamp(0.003, 0.12);
-    let limits = [cut.up, cut.down].map(|l| if l > 0.0 { l * (1.0 - soft) } else { f32::MAX });
+    let near = |share: f32| [cut.up, cut.down].map(|l| if l > 0.0 { l * (1.0 - (cut.soft * share).clamp(0.003, 0.15)) } else { f32::MAX });
+    // Encoders leave ripples on the plateau and round its edges. These two were best over MP3, AAC and Opus at 64 to
+    // 128 kbit/s (test `many_codecs`), a sample too many is drawn better than one that is wrong is kept.
+    let (limits, lowest) = (near(12.0), near(20.0));
     let limit = |v: f32| limits[(v < 0.0) as usize];
-    let mut places: Vec<usize> = (N..x.len() - N).filter(|i| x[*i].abs() >= limit(x[*i])).collect();
+    let mut cut_off: Vec<bool> = x.iter().map(|v| v.abs() >= limit(*v)).collect();
+    // a top goes on to both sides for as long as it does not leave the plateau
+    let along = |v: f32, on: bool| on && v.abs() >= lowest[(v < 0.0) as usize];
+    for i in 1..x.len() {
+        cut_off[i] |= along(x[i], cut_off[i - 1]);
+    }
+    for i in (0..x.len() - 1).rev() {
+        cut_off[i] |= along(x[i], cut_off[i + 1]);
+    }
+    let mut places: Vec<usize> = (N..x.len() - N).filter(|i| cut_off[*i]).collect();
     // something louder was not cut here
     places.retain(|i| x[*i].abs() < limit(x[*i]) * OVER * 1.1);
     if places.is_empty() {
