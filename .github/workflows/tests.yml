@@ -1,4 +1,5 @@
-# All tests on a real Windows and a real Mac. Wine and Linux let things pass that those do not, file locks for example.
+# All tests on a real Windows, mac.yml does the same on a Mac. Wine and Linux let things pass that those do not, file locks
+# for example.
 name: tests
 on:
   workflow_dispatch:
@@ -20,7 +21,6 @@ jobs:
           - { os: windows-latest, part: pictures, which: "render::tests::" }
           - { os: windows-latest, part: more pictures, which: "render:: --skip render::tests::" }
           - { os: windows-latest, part: rest, which: "--skip export:: --skip media:: --skip audio:: --skip render::" }
-          - { os: macos-latest, part: all, which: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -40,8 +40,5 @@ jobs:
           gh release download ffmpeg-small -p ffmpeg-small.zip
           mkdir -p ffmpeg-small && 7z x -offmpeg-small ffmpeg-small.zip > /dev/null
           echo "$(cygpath -w "$PWD/ffmpeg-small")" >> "$GITHUB_PATH"
-      - name: ffmpeg for the Mac
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable test --no-fail-fast -- ${{ matrix.which }}
