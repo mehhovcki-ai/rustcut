@@ -26,7 +26,8 @@ fn picture_and_sound_have_the_same_clock() {
             n += 1024;
             let ready = start + n as f64 / 44100.0;
             std::thread::sleep(Duration::from_secs_f64((ready - wall()).max(0.0)));
-            me.heard(&block, wall() - 1024.0 / 44100.0);
+            // when it was really heard, as a sound card says it. This thread wakes up late when the machine is busy
+            me.heard(&block, ready - 1024.0 / 44100.0);
         }
     });
     let taken = std::thread::scope(|s| {
@@ -62,8 +63,9 @@ fn picture_and_sound_have_the_same_clock() {
         let at = ((film.src + k as f64 * 0.31) * 30.0).ceil() / 30.0 - film.src;
         let mut c = Command::new("ffmpeg");
         c.args(["-v", "error", "-ss", &format!("{:.6}", film.src + at - 0.005), "-i"]).arg(&film.media.path);
-        c.args(["-frames:v", "1", "-vf", "extractplanes=y", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
-        let y = c.output().unwrap().stdout[500] as f64;
+        // the brightness comes first in it. No filter for that, our small ffmpeg has few
+        c.args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]);
+        let y = *c.output().unwrap().stdout.get(500).expect("ffmpeg read no picture") as f64;
         // 16 to 216 of 255 are 0 to 1 s
         let seen = ((y - 16.0) / 219.0 * 255.0 - 16.0) / 200.0;
         let heard = pcm.samples()[((voice.src + at) * 48000.0) as usize][0] as f64 / i16::MAX as f64;
@@ -74,9 +76,16 @@ fn picture_and_sound_have_the_same_clock() {
         off.push(d * 1000.0);
     }
     println!("pictures against sound in ms: {off:.0?}");
-    // a frame is 33 ms long, and a machine that is busy shows some pictures late
-    off.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
-    assert!(off.len() > 6 && off[off.len() / 2].abs() < 25.0 && off[off.len() * 4 / 5].abs() < 50.0, "{off:?}");
+    // A picture goes to the nearest of 30 places in a second, so all are up to 17 ms off, all by the same. Some come late when
+    // the machine is busy, but not most of them, and not those at the start.
+    let middle = |v: &[f64]| {
+        let mut v = v.to_vec();
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    assert!(off.len() > 6);
+    let (all, start) = (middle(&off), middle(&off[..3]));
+    assert!(all.abs() < 21.0 && (start - all).abs() < 15.0, "{off:?}");
     clear(&d);
 }
 

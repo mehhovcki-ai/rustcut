@@ -78,7 +78,8 @@ impl Shoot {
             }
             #[cfg(test)]
             Lens::Clock => {
-                let grey = format!("color=black:s=320x180:r={fps},format=gray,geq=lum='16+200*mod(time(0),1)',format=bgra");
+                // Real devices count time in millionths of a second, a made up picture in whole frames: that was up to 33 ms off
+                let grey = format!("color=black:s=320x180:r={fps},format=gray,geq=lum='16+200*mod(time(0),1)',format=bgra,settb=1/1000000");
                 vec![("clock", list(&["-re", "-f", "lavfi", "-i", &grey]))]
             }
             #[cfg(test)]
