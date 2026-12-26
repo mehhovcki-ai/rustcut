@@ -1,4 +1,5 @@
 use crate::model::*;
+use crate::ui::tracing::Then;
 use crate::ui::workspace::Panel;
 use crate::ui::{Ask, Editor, keys, theme};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,9 @@ pub enum Action {
     Rename,
     OnOff,
     Crop,
+    Track,
+    TrackSurface,
+    TrackBlur,
     SwapPlaces,
     AddText,
     AddAdjustment,
@@ -182,6 +186,9 @@ impl Action {
             Rename,
             OnOff,
             Crop,
+            Track,
+            TrackSurface,
+            TrackBlur,
             SwapPlaces,
             AddText,
             AddAdjustment,
@@ -307,6 +314,9 @@ impl Action {
             Action::Rename => ("Rename the clip", "F2"),
             Action::OnOff => ("Switch the clip off or on", "V"),
             Action::Crop => ("Crop in the player", ""),
+            Action::Track => ("Follow something in the video", ""),
+            Action::TrackSurface => ("Follow a surface with four corners", ""),
+            Action::TrackBlur => ("Hide a face or a number plate", ""),
             Action::SwapPlaces => ("Swap the places of two clips", ""),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
@@ -408,6 +418,9 @@ impl Action {
             Action::NewTimeline => "sequence composition",
             Action::OnOff => "enable disable hide",
             Action::Crop => "cut edges trim",
+            Action::Track => "tracking motion track tracker face person car attach",
+            Action::TrackBlur => "censor pixelate privacy tracking moving",
+            Action::TrackSurface => "tracking planar corner pin screen replace phone sign wall",
             Action::AddText => "title type caption",
             Action::AddAdjustment => "effect on all everything below",
             Action::Stand3D => "layer space",
@@ -601,6 +614,9 @@ impl Editor {
                 }
                 (self.sel, self.start_crop, self.show_panel) = ([id].into(), true, Some(Panel::Details));
             }
+            Action::Track => self.track_something(false, Then::Nothing),
+            Action::TrackSurface => self.track_something(true, Then::Nothing),
+            Action::TrackBlur => self.track_something(false, Then::Hide),
             Action::SwapPlaces => self.swap_places(),
             Action::OnOff => {
                 let ids: BTreeSet<Id> = if self.sel.is_empty() { self.under_head(head).into_iter().collect() } else { self.selected() };
@@ -781,6 +797,9 @@ impl Editor {
             | Action::Freeze
             | Action::OnOff
             | Action::Crop
+            | Action::Track
+            | Action::TrackSurface
+            | Action::TrackBlur
             | Action::Rename
             | Action::DetachAudio
             | Action::CloseGaps
