@@ -7341,6 +7341,9 @@ msgstr "Ширина и высота снова меняются вместе"
 msgid "Stretch it in width or height alone"
 msgstr "Растянуть только по ширине или по высоте"
 
+msgid "Width and height"
+msgstr "Ширина и высота"
+
 msgid "Place and size of the clip"
 msgstr "Положение и размер клипа"
 
@@ -7838,6 +7841,9 @@ msgstr "Плашка за словами"
 
 msgid "Letters"
 msgstr "Буквы"
+
+msgid "Line length"
+msgstr "Длина строки"
 
 msgid "White edge"
 msgstr "Белый край"

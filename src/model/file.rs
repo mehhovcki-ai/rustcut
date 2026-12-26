@@ -167,6 +167,7 @@ impl Project {
                 if let Kind::Text(s) = &mut c.kind {
                     s.size = s.size.clamp(4.0, 2000.0);
                     s.outline = s.outline.clamp(0.0, 40.0);
+                    s.wide = s.wide.filter(|w| w.is_finite()).map(|w| w.clamp(LINES_FROM, LINES_TO));
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
                 if let Kind::Visual(v) = &mut c.kind {

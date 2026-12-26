@@ -62,12 +62,16 @@ pub fn group(ui: &mut Ui, name: &str, changed: bool) -> bool {
     if !changed {
         return false;
     }
-    let word = rect.with_min_x(rect.right() - 44.0);
-    let reset = ui.interact(word, r.id.with("reset"), Sense::click());
-    reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tf!("Reset {}", t!(name))));
-    let color = if reset.hovered() || reset.has_focus() { theme::TEXT } else { theme::DIM };
-    ui.painter().text(word.right_center(), egui::Align2::RIGHT_CENTER, t!("Reset"), theme::SMALL, color);
-    reset.clicked() || r.double_clicked()
+    back(ui, rect.with_min_x(rect.right() - 44.0), name).clicked() || r.double_clicked()
+}
+
+/// "Reset" at the right end of `rect`, for what is called `name`
+pub fn back(ui: &Ui, rect: Rect, name: &str) -> Response {
+    let r = ui.interact(rect, ui.scope_id().with(("reset", name)), Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tf!("Reset {}", t!(name))));
+    let color = if r.hovered() || r.has_focus() { theme::TEXT } else { theme::DIM };
+    ui.painter().text(rect.right_center(), egui::Align2::RIGHT_CENTER, t!("Reset"), theme::SMALL, color);
+    r
 }
 
 /// A number that can be dragged (Shift finer, Ctrl coarser) or typed, also as a sum.

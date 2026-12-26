@@ -341,6 +341,10 @@ fn files() {
     q.tracks[0].clips[0].anim(Param::Width).v = 1.5;
     assert_eq!(number(&q), VERSION);
     assert_eq!(Project::load(&f).unwrap().tracks[0].clips[0].ratio(0.0), [1.5, 1.0]);
+    let mut q = p.clone();
+    q.tracks[0].clips[0].kind = Kind::Text(TextStyle { wide: Some(9.0), ..Default::default() });
+    assert_eq!(number(&q), VERSION);
+    assert!(matches!(&Project::load(&f).unwrap().tracks[0].clips[0].kind, Kind::Text(s) if s.wide == Some(LINES_TO)));
     let by = Source::Formula("height / 2".into());
     p.tracks[0].clips[0]
         .set_drive(Param::X.into(), Some(Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: false }));
