@@ -106,13 +106,25 @@ pub(super) fn mixed(bank: &Bank, q: &Project, path: &Path, how: Heard, channels:
         return repaired((path, &files), how, channels, repairs, &|| mixed(bank, q, path, plain, channels, &[]));
     }
     cached((path, &files), how, channels, |part, count| {
+        // A file that is missing is silent, the others are heard as on the timeline. An export says so before it begins.
+        let mut q = q.clone();
+        let gone: Vec<Id> = q.media.iter().filter(|m| !m.is_line() && !m.path.exists()).map(|m| m.id).collect();
+        let clips = q.tracks.iter_mut().flat_map(|t| &mut t.clips);
+        clips.filter(|c| c.media().is_some_and(|m| gone.contains(&m))).for_each(|c| c.muted = true);
+        let q = &q;
         let _all = bank.wait_all(q, &AtomicBool::new(false))?;
         let say = |e: std::io::Error| crate::model::plain(&e);
+        // A picture far behind the last sound is no reason to write hours of silence. Echoes of tracks need a while to end.
+        let heard = q.tracks.iter().filter(|t| q.hears(t)).flat_map(|t| &t.clips).filter(|c| q.sounds(c)).map(|c| c.end()).max();
+        let end = q.fps.sample(q.duration()).min(q.fps.sample(heard.unwrap_or(0)) + 60 * SR);
+        if end > 24 * 3600 * SR {
+            return Err("this timeline is longer than a day".into());
+        }
         let mut gain = 1f32;
         loop {
             let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(part).map_err(say)?);
             let (mut mixer, mut top) = (Mixer::new(None), 0f32);
-            let (mut at, end) = (0, q.fps.sample(q.duration()));
+            let mut at = 0;
             let mut block = vec![0f32; SR as usize / 2 * count];
             while at < end {
                 let n = (end - at).min(SR / 2) as usize;

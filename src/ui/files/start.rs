@@ -98,8 +98,7 @@ fn look(recent: Vec<PathBuf>, drafts: Vec<Arc<Project>>, gpu: Gpu, cache: &Path,
     for path in recent {
         let what = What::File(path.clone());
         let found = Project::load(&path).ok().zip(std::fs::metadata(&path).ok());
-        let about =
-            found.as_ref().map(|(p, m)| (p.fps.secs(p.duration()), m.modified().ok().and_then(|t| t.elapsed().ok()).unwrap_or_default()));
+        let about = found.as_ref().map(|(p, m)| (p.main_secs(), m.modified().ok().and_then(|t| t.elapsed().ok()).unwrap_or_default()));
         if tx.send(News::About(what.clone(), about)).is_err() {
             return;
         }
@@ -315,7 +314,7 @@ fn drafts(ed: &mut Editor, ui: &mut Ui) {
         image(ui.painter(), pic, ed.files.start.about.get(&What::Draft(l.number)));
         let name = l.work.path.as_ref().and_then(|p| p.file_stem()).map_or("Project without a name".into(), |s| s.to_string_lossy());
         let p = &l.work.project;
-        words(ui, rect, &name, &format!("{}, {}. Not saved when rustcut closed", clock(p.fps.secs(p.duration())), ago(l.age)), theme::DIM);
+        words(ui, rect, &name, &format!("{}, {}. Not saved when rustcut closed", clock(p.main_secs()), ago(l.age)), theme::DIM);
         let low = Rect::from_min_max(pos2(pic.left() + 6.0, pic.bottom() - theme::BAR - 6.0), pic.max - vec2(6.0, 6.0));
         let mut ui = ui.new_child(UiBuilder::new().max_rect(low).id_salt(i).layout(Layout::left_to_right(Align::Center)));
         if ui.add(main("Continue")).clicked() {
@@ -353,6 +352,9 @@ mod tests {
         let mut c = Clip::new(1, Kind::Media(100), 0, 120);
         c.anim(crate::model::Param::Scale).v = 4.0; // fills the tall picture
         p.tracks[0].clips.push(c);
+        // it was saved with another timeline open, which is empty
+        let other = p.new_line();
+        p.open_line(other);
         let (good, bad) = (d.join("ü 日本.rustcut"), d.join("gone.rustcut"));
         p.save(&good).unwrap();
         let cache = d.join("pictures");

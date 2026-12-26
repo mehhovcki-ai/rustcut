@@ -88,13 +88,21 @@ pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Respons
 /// Buttons in one row where some are on, like the shape of a video or left, middle and right.
 /// Each is a word or an icon, what the mouse says about it, and whether it is on.
 pub fn choice(ui: &Ui, rect: Rect, items: &[(&str, &str, bool)]) -> Option<usize> {
-    let w = rect.width() / items.len() as f32;
+    let even = rect.width() / items.len() as f32;
+    let long = |s: &str| if icons::is(s) { even } else { ui.painter().layout_no_wrap(s.into(), theme::BODY, theme::TEXT).size().x + 10.0 };
+    let mut wide: Vec<f32> = items.iter().map(|i| long(i.0)).collect();
+    // all alike as long as the words fit, else the long ones get more
+    let sum: f32 = wide.iter().sum();
+    let fits = wide.iter().all(|w| *w <= even);
+    wide.iter_mut().for_each(|w| *w = if fits { even } else { *w / sum * rect.width() });
+    let mut left = rect.left();
     let mut hit = None;
     ui.painter().rect_filled(rect, theme::ROUND, theme::BACK);
     for (i, &(sign, hint, on)) in items.iter().enumerate() {
         let icon = icons::is(sign);
         let name = if icon { hint } else { sign };
-        let cell = Rect::from_min_size(rect.min + vec2(w * i as f32, 0.0), vec2(w, rect.height()));
+        let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(wide[i], rect.height()));
+        left = cell.right();
         let r = ui.interact(cell, ui.scope_id().with(name), Sense::click());
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
         // only what is on has a ground, or the one under the mouse would look chosen too
@@ -259,7 +267,7 @@ pub fn window(ctx: &Context, title: &str, id: &str, open: &mut bool, width: f32,
         None => w.pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()),
     };
     w.show(ctx, |ui| {
-        ui.set_width(width);
+        ui.set_width(width.min(ctx.content_rect().width() - 32.0));
         ui.horizontal(|ui| {
             ui.heading(title);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

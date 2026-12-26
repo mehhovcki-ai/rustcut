@@ -35,7 +35,13 @@ const NEWER: &str = "this project was made with a newer rustcut";
 
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        let mut text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        // Version 0.1.3-beta.5 can not read these. With the number it says "made with a newer rustcut" and not "no project".
+        // A text with one of the words in it costs nothing.
+        const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
+        if self.version < VERSION && NEW.iter().any(|w| text.contains(w)) {
+            text = serde_json::to_string(&Project { version: VERSION, ..self.clone() }).map_err(|e| e.to_string())?;
+        }
         replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {}", path.display(), plain(&e)))
     }
 
@@ -49,6 +55,9 @@ impl Project {
             format!("{} is not a rustcut project: {e}", path.display())
         })?;
         p.check().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
+        if p.open == 0 {
+            p.version = 1; // more is only written for older versions, see `save`
+        }
         if let Some(dir) = path.parent() {
             p.relink(dir);
         }
@@ -62,7 +71,12 @@ impl Project {
             return Err(NEWER.into());
         }
         let ok = |x: f64, lo: f64, hi: f64| x.is_finite() && x >= lo && x <= hi;
-        let mut bad = p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
+        // what is said about a timeline is counted anew below
+        let mut bad = p
+            .media
+            .iter()
+            .filter(|m| !m.is_line())
+            .any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         p.media.iter_mut().for_each(|m| m.beats.tidy());
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
