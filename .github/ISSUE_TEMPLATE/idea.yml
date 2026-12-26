@@ -1,0 +1,11 @@
+name: Something is missing
+description: A wish, or something that could be easier
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What do you want to make, and where are you stuck?
+      description: Say what you are after, not only which button is missing. A screenshot from another editor helps. Any language is fine.
+    validations:
+      required: true
