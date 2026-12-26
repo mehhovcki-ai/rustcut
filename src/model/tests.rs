@@ -878,7 +878,9 @@ fn unknown_effects_survive() {
     let f = d.join("p.rustcut");
     let (mut p, _) = blurred();
     let values = [("size".to_string(), vec![Anim { v: 3.0, ..Default::default() }])].into();
-    p.tracks[0].clips[0].effects.insert(0, VisualEffect { id: 2, kind: "from_the_future".into(), off: false, values, masks: vec![] });
+    p.tracks[0].clips[0]
+        .effects
+        .insert(0, VisualEffect { kind: "from_the_future".into(), values, ..VisualEffect::new(2, EffectKind::find("blur").unwrap()) });
     p.save(&f).unwrap();
     let q = Project::load(&f).unwrap();
     assert_eq!(p, q);
