@@ -228,10 +228,10 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     );
     tell(
         a.trans != b.trans,
-        match (a.trans, b.trans) {
+        match (&a.trans, &b.trans) {
             (Some(_), None) => "Removed the transition of {}".into(),
-            (x, Some(y)) if x.is_none_or(|x| x.kind != y.kind) => {
-                format!("Added {} to {{}}", TransKind::ALL.iter().find(|k| k.0 == y.kind).map_or("a transition", |k| k.1))
+            (x, Some(y)) if x.as_ref().is_none_or(|x| x.look.kind != y.look.kind) => {
+                format!("Added {} to {{}}", y.look.kind().map_or("a transition", |k| k.name))
             }
             _ => "Changed the transition of {}".into(),
         },

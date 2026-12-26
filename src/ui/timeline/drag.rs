@@ -743,16 +743,16 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     if from_outside(ed, v, l, ui, area) {
         return;
     }
-    if let Some((kind, pos)) = area.dnd_hover_payload::<TransKind>().zip(pos) {
+    if let Some((kind, pos)) = area.dnd_hover_payload::<&'static TransKind>().zip(pos) {
         let id = transition_target(&ed.base, l, pos);
+        let usual = ed.usual_turn();
         ed.redo_drag(|p| {
-            let second = p.fps.f64().round() as i64;
             if let Some(c) = id.and_then(|id| p.clip_mut(id)) {
-                c.trans = Some(Trans { kind: *kind, len: c.trans.map_or(second, |t| t.len).clamp(1, c.len) });
+                c.turn_into(kind.look.key, usual);
             }
         });
         v.dropping = true;
-        if area.dnd_release_payload::<TransKind>().is_some() {
+        if area.dnd_release_payload::<&'static TransKind>().is_some() {
             v.dropping = false;
             ed.sel = id.into_iter().collect();
         }

@@ -7,7 +7,7 @@ mod looks;
 pub mod materials;
 pub mod media;
 mod text;
-mod transitions;
+pub mod transitions;
 mod visuals;
 
 pub use text::{pictures, styles, text_texture};

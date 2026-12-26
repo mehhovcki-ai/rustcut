@@ -103,6 +103,7 @@ impl Project {
                 }
                 c.tidy_motions();
                 c.timing = c.timing.fit(c.len);
+                c.trans.iter_mut().for_each(|t| t.tidy());
                 c.limit_sound();
                 c.tidy_repairs();
                 c.tidy_takes(&ids);

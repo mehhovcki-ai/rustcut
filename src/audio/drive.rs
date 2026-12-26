@@ -143,12 +143,10 @@ impl Bank {
                 Hear::Track(id) if track.id != id || id == 0 => continue,
                 _ => 1.0,
             };
-            let Some(i) = track.at(frame) else { continue };
+            let Some(s) = track.showing(frame) else { continue };
             // under a transition the clip before still sounds
-            let trans = track.clips[i].trans.map_or(0, |t| t.len) as f64;
-            let x = ((t - track.clips[i].start as f64) / trans.max(1e-9)).min(1.0) as f32;
-            let before = track.before(i).filter(|_| x < 1.0).map(|c| (c, 1.0 - x));
-            let own = (&track.clips[i], if before.is_some() { x } else { 1.0 });
+            let before = s.leaving.map(|i| (&track.clips[i], 1.0 - s.turn.map_or(1.0, |t| t.0)));
+            let own = (&track.clips[s.clip], 1.0 - before.map_or(0.0, |b| b.1));
             for (c, share) in before.into_iter().chain([own]) {
                 let gain = match what {
                     Hear::Clip(id) if c.id != id => continue,

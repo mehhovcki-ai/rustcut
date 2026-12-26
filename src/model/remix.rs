@@ -25,7 +25,7 @@ impl Project {
             if k > 0 {
                 x.id = self.id();
                 x.fade_in = 0;
-                x.trans = Some(Trans { kind: TransKind::Dissolve, len: ((FADE * fps).round() as i64).clamp(1, x.len) });
+                x.trans = Some(Trans::dissolve(((FADE * fps).round() as i64).clamp(1, x.len)));
             }
             if k + 1 < pieces.len() {
                 x.fade_out = 0;

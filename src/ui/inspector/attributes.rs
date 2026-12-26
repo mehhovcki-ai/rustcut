@@ -87,7 +87,7 @@ impl Part {
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
                 }
                 Part::Crop => params(c, &CROP),
-                Part::Mask => c.masks = from.masks.clone(),
+                Part::Mask => (c.masks, c.matte) = (from.masks.clone(), from.matte),
                 Part::Look => {
                     params(c, &[Param::Opacity]);
                     c.blend = from.blend;

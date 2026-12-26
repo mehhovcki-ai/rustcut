@@ -150,10 +150,15 @@ impl Clip {
         self.sound_effects.iter().find(|e| e.id == id)
     }
     pub fn effect(&self, id: Id) -> Option<&VisualEffect> {
-        if id == MATERIAL { self.material() } else { self.effects.iter().find(|e| e.id == id) }
+        match id {
+            MATERIAL => self.material(),
+            TRANS => self.trans.as_ref().map(|t| &t.look),
+            _ => self.effects.iter().find(|e| e.id == id),
+        }
     }
     fn effect_mut(&mut self, id: Id) -> Option<&mut VisualEffect> {
         match &mut self.kind {
+            _ if id == TRANS => self.trans.as_mut().map(|t| &mut t.look),
             Kind::Material(m) if id == MATERIAL => Some(m),
             _ => self.effects.iter_mut().find(|e| e.id == id),
         }
@@ -183,8 +188,8 @@ impl Clip {
         fn all(c: &Clip) -> Vec<(Id, &str)> {
             c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect()
         }
-        if id == MATERIAL {
-            let kind = |c: &Clip| c.material().map(|m| m.kind.clone());
+        if id == MATERIAL || id == TRANS {
+            let kind = |c: &Clip| c.effect(id).map(|e| e.kind.clone());
             return (kind(self) == kind(from)).then_some(id);
         }
         if self.id == from.id { Some(id) } else { nth(&all(from), &all(self), id) }
@@ -210,6 +215,9 @@ impl Clip {
                 }
                 Slot::Sound(id, v) => {
                     self.sound_effects.iter_mut().filter(|e| e.id == id).for_each(|e| e.set_plain(v.key, v.default[0]));
+                }
+                Slot::Effect(TRANS, v, _) => {
+                    self.trans.iter_mut().for_each(|t| _ = t.look.values.remove(v.key));
                 }
                 Slot::Mask(at, v, _) => _ = self.mask_mut(at).map(|m| m.values.remove(v.key)),
                 // there is no shape to go back to, only its keys can go

@@ -16,14 +16,16 @@ pub struct State {
     /// chosen points of a path
     points: BTreeSet<usize>,
     drag: Option<Drag>,
+    /// points move by as much in every key of the shape
+    pub every: bool,
 }
 
 impl State {
     pub fn open(&mut self, clip: Id, at: MaskAt) {
-        *self = State { on: Some((clip, at)), ..Default::default() };
+        *self = State { on: Some((clip, at)), every: self.every, ..Default::default() };
     }
     pub fn close(&mut self) {
-        *self = State::default();
+        *self = State { every: self.every, ..Default::default() };
     }
 }
 
@@ -167,6 +169,11 @@ impl Place {
     fn scale(&self) -> f32 {
         self.show([0.0, 0.0]).distance(self.show([0.0, 1.0]))
     }
+}
+
+fn closed(mut line: Vec<Pos2>) -> Vec<Pos2> {
+    line.extend(line.first().copied());
+    line
 }
 
 /// the nearest place on a line, and how far that is
@@ -419,7 +426,7 @@ pub fn finish(ed: &mut Editor) {
 
 fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to: Pos2, (shift, free, alt): (bool, bool, bool)) {
     let base = ed.base.clone();
-    let chosen = ed.masking.points.clone();
+    let (chosen, every) = (ed.masking.points.clone(), ed.masking.every);
     // a point that was made by this very drag is not in the project before it
     let made = matches!(d.hold, Hold::Draw(_));
     let now = ed.p.clone();
@@ -450,13 +457,13 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
             if shift {
                 by[(by[0].abs() * box_[0] > by[1].abs() * box_[1]) as usize] = 0.0;
             }
-            new.reshape(d.t, |all| {
+            new.reshape_keys(d.t, every, |all| {
                 for (_, p) in all.iter_mut().enumerate().filter(|(i, _)| chosen.contains(i)) {
                     (p[0], p[1]) = (p[0] + by[0], p[1] + by[1]);
                 }
             });
         }
-        Hold::Bend(i, out) => new.reshape(d.t, |all| {
+        Hold::Bend(i, out) => new.reshape_keys(d.t, every, |all| {
             let k = if out { 4 } else { 2 };
             let other = 6 - k;
             let was = all[i];
@@ -579,6 +586,18 @@ pub fn paint(ed: &mut Editor, v: View, area: Rect, ui: &Ui, painter: &Painter) -
     };
     for other in c.masks_of(at.0).iter().filter(|o| o.id != at.1 && !o.off && !o.open) {
         draw(place.outline(other), true, Stroke::new(1.0, theme::DIM));
+    }
+    // where it was and will be, to see how far to go
+    if m.shape == Form::Path && !m.open && ed.rate == 0.0 {
+        let keys = m.shape_keys();
+        let (before, after) = (keys.iter().rev().find(|k| **k < place.t), keys.iter().find(|k| **k > place.t));
+        for (key, faint) in [(before, 0.7), (after, 0.35)] {
+            let Some(key) = key else { continue };
+            // the shape of then in the place of now
+            let mut then = m.clone();
+            then.path.iter_mut().flatten().for_each(|a| *a = Anim { v: a.at(*key as f64), ..Default::default() });
+            painter.extend(Shape::dashed_line(&closed(place.outline(&then)), Stroke::new(1.0, theme::KEY.gamma_multiply(faint)), 5.0, 4.0));
+        }
     }
     let accent = Stroke::new(1.5, theme::accent());
     let t = place.t as f64;

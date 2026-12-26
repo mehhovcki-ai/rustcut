@@ -56,6 +56,43 @@ impl Join {
     ];
 }
 
+/// What another track shows cuts this clip out. A track and not a clip, so cuts on either of them change nothing.
+/// Where nothing is on it nothing is seen of this clip either.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Matte {
+    /// `Track::id`. A track that is gone cuts nothing.
+    pub track: Id,
+    /// its brightness counts, not only its shape
+    #[serde(default)]
+    pub luma: bool,
+    #[serde(default)]
+    pub invert: bool,
+}
+
+impl Project {
+    /// Does this clip cut another one, at any moment of its time? Then it is never shown itself: letters with a video in them must
+    /// not flash up before and after that video. Other clips of its track are pictures like all others.
+    pub fn cuts(&self, track: usize, i: usize) -> bool {
+        let time = self.tracks[track].seen(i);
+        (0..self.tracks.len()).any(|n| self.cut_by(n, time).any(|by| by == track) && !self.leads(track, n, time, n))
+    }
+    /// the tracks that cut clips of track `n` seen in this time
+    fn cut_by(&self, n: usize, (from, to): (i64, i64)) -> impl Iterator<Item = usize> {
+        let t = &self.tracks[n];
+        let clips = t.clips.iter().enumerate().filter(move |(k, c)| {
+            let (a, b) = t.seen(*k);
+            t.kind == TrackKind::Video && !c.off && a < to && from < b
+        });
+        let by = clips.filter_map(|(_, c)| c.matte).filter(|m| m.track != 0);
+        by.filter_map(|m| self.tracks.iter().position(|t| t.id == m.track)).filter(move |by| *by != n)
+    }
+    /// Tracks can cut each other in a ring, then the last one of it, counted from below, is not cut: the renderer does the same.
+    /// Does it go from `from` to `to` over tracks below `to`, in at most `steps`?
+    fn leads(&self, from: usize, to: usize, time: (i64, i64), steps: usize) -> bool {
+        from < to && steps > 0 && self.cut_by(from, time).any(|by| by == to || self.leads(by, to, time, steps - 1))
+    }
+}
+
 /// Where a mask is: the effect it belongs to, 0 for the clip itself, and its own id.
 pub type MaskAt = (Id, Id);
 
@@ -377,6 +414,30 @@ impl Mask {
                 Err(i) => a.keys.insert(i, Key { t, v, ease: i.checked_sub(1).map_or(Ease::Linear, |i| a.keys[i].ease) }),
             }
         }
+    }
+
+    /// the frames its shape has keys at, in order
+    pub fn shape_keys(&self) -> Vec<i64> {
+        let all: std::collections::BTreeSet<i64> = self.path.iter().flatten().flat_map(|a| &a.keys).map(|k| k.t).collect();
+        all.into_iter().collect()
+    }
+
+    /// The shape at frame `t` is also the one at the next key, or at all of them that come later.
+    pub fn carry_on(&mut self, t: i64, all: bool) {
+        let now: Vec<[f32; 6]> = (0..self.path.len()).map(|i| self.point(i, t as f64)).collect();
+        for later in self.shape_keys().into_iter().filter(|k| *k > t).take(if all { usize::MAX } else { 1 }) {
+            self.reshape(later, |points| points.clone_from(&now));
+        }
+    }
+
+    /// Change the points at frame `t`, and with `all` by as much at every other key too.
+    pub fn reshape_keys(&mut self, t: i64, all: bool, change: impl Fn(&mut Vec<[f32; 6]>)) {
+        let others = if all { self.shape_keys() } else { vec![] };
+        // a frame between two keys needs none of its own when both of them change
+        if !all || others.is_empty() {
+            self.reshape(t, &change);
+        }
+        others.into_iter().for_each(|k| self.reshape(k, &change));
     }
 
     /// A corner becomes a curve and a curve a corner. `size` is that of the box of the mask, so curves come out even.

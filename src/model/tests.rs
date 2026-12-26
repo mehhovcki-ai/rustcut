@@ -342,12 +342,12 @@ fn overlap_becomes_a_dissolve() {
     let (mut p, id) = setup();
     p.move_clips(&set(&[id[1]]), -30, TrackKind::Video, 0);
     assert_eq!(starts(&p), [(0, 60), (60, 90), (180, 90)]);
-    assert_eq!(p.clip(id[1]).unwrap().trans, Some(Trans { kind: TransKind::Dissolve, len: 30 }));
+    assert_eq!(p.clip(id[1]).unwrap().trans, Some(Trans::dissolve(30)));
     // from the other side the moved clip is the one that ends early
     let (mut p, id) = setup();
     p.move_clips(&set(&[id[0]]), 20, TrackKind::Video, 0);
     assert_eq!(starts(&p), [(20, 70), (90, 90), (180, 90)]);
-    assert_eq!(p.clip(id[1]).unwrap().trans.unwrap().len, 20);
+    assert_eq!(p.clip(id[1]).unwrap().trans.as_ref().unwrap().len, 20);
 }
 
 #[test]
@@ -461,7 +461,7 @@ fn animations_and_edits() {
     assert_eq!(c, whole);
 
     // the next clip comes in over this one, so it has to leave during that time
-    p.clip_mut(id[2]).unwrap().trans = Some(Trans { kind: TransKind::Dissolve, len: 15 });
+    p.clip_mut(id[2]).unwrap().trans = Some(Trans::dissolve(15));
     let (t, i) = p.find(right).unwrap();
     assert_eq!(p.tracks[t].tail(i), 15);
     let b = p.clip(right).unwrap();
@@ -791,9 +791,9 @@ fn recorded_moves_become_a_clean_line() {
 fn effect_tables_hold_together() {
     let mut keys = std::collections::BTreeSet::new();
     let mut groups = vec![];
-    for k in EffectKind::all() {
+    for k in EffectKind::all().chain(TransKind::all().map(|k| &k.look)) {
         assert!(keys.insert(k.key), "{} is there twice", k.key);
-        if groups.last() != Some(&k.group) {
+        if TransKind::find(k.key).is_none() && groups.last() != Some(&k.group) {
             assert!(!groups.contains(&k.group), "{} is in two places", k.group);
             groups.push(k.group);
         }
@@ -801,7 +801,8 @@ fn effect_tables_hold_together() {
         assert_eq!(names.iter().collect::<std::collections::BTreeSet<_>>().len(), names.len(), "{}", k.key);
         let length = |key: &str| k.values.iter().any(|v| v.key == key && v.kind == ValueKind::Number);
         if let Room::Soft(of) | Room::Open(of) = k.room {
-            assert!(of.iter().all(|r| length(r.0)), "{}", k.key);
+            let angle = |key: &str| k.values.iter().any(|v| v.key == key && v.kind == ValueKind::Angle);
+            assert!(of.iter().all(|r| length(r.0) || angle(r.0)), "{}", k.key);
         }
         for p in k.passes {
             assert!(!matches!(p.size, PassSize::By(key) if !length(key)), "{} {}", k.key, p.run);
@@ -1134,7 +1135,7 @@ fn replacing_a_file_keeps_everything_else() {
     let [long, longer, short, picture, sound, silent] = [0, 1, 2, 3, 4, 5].map(|i| p.media[i].id);
     let mut c = Clip { src_in: 4.0, speed: 2.0, fade_out: 20, ..Clip::new(50, Kind::Media(long), 30, 60) };
     c.anim(Param::X).key(10, 0.5);
-    c.trans = Some(Trans { kind: TransKind::Zoom, len: 40 });
+    c.trans = Some(Trans::new("to_zoom", 40));
     c.anim_in = vec![Motion::new(MotionKind::Pop, p.fps)];
     c.add_effect(EffectKind::all().next().unwrap());
     c.marks.push(Marker { t: 5, ..Default::default() });
@@ -1162,7 +1163,7 @@ fn replacing_a_file_keeps_everything_else() {
     a = p.clone();
     assert_eq!(a.replace(&one, short, true).unwrap(), one);
     let got = a.clip(50).unwrap();
-    assert_eq!((got.start, got.len, got.src_in, got.fade_out, got.trans.unwrap().len), (30, 15, 0.0, 15, 15));
+    assert_eq!((got.start, got.len, got.src_in, got.fade_out, got.trans.as_ref().unwrap().len), (30, 15, 0.0, 15, 15));
     // a picture lasts as long as one likes
     a = p.clone();
     assert!(a.replace(&one, picture, true).unwrap().is_empty());
@@ -1727,6 +1728,82 @@ fn slipping_a_clip_with_time_keys_leaves_a_project_that_opens() {
 }
 
 #[test]
+fn transitions_fit_around_the_cut() {
+    let mut p = Project::default();
+    let clips = [(1, 0, 40), (2, 40, 10), (3, 50, 40), (4, 100, 20)];
+    p.tracks[0].clips = clips.map(|(id, at, len)| Clip::new(id, Kind::Text(TextStyle::default()), at, len)).into();
+    let set = |p: &mut Project, i: usize, sits, len| p.tracks[0].clips[i].trans = Some(Trans { sits, ..Trans::new("to_push", len) });
+    let turn = |p: &Project, f| p.tracks[0].showing(f).map(|s| (s.leaving, s.clip, s.turn.map(|t| t.1)));
+    set(&mut p, 2, Sits::Middle, 9);
+    assert_eq!((p.tracks[0].around(2), p.tracks[0].lead(2), p.tracks[0].tail(1)), ((4, 5), 4, 5));
+    assert_eq!(
+        [45, 46, 50, 54, 55].map(|f| turn(&p, f).unwrap()),
+        [(None, 1, None), (Some(1), 2, Some(0)), (Some(1), 2, Some(4)), (Some(1), 2, Some(8)), (None, 2, None)]
+    );
+    assert!((p.tracks[0].showing(50).unwrap().turn.unwrap().0 - 0.5).abs() < 1e-6, "half way in the middle of its middle frame");
+    set(&mut p, 2, Sits::Before, 6);
+    assert_eq!((p.tracks[0].around(2), turn(&p, 49), turn(&p, 50)), ((6, 0), Some((Some(1), 2, Some(5))), Some((None, 2, None))));
+    // two that want the same frames of the short clip share them, the first one gets what it asked for
+    set(&mut p, 1, Sits::Middle, 14);
+    set(&mut p, 2, Sits::Middle, 30);
+    assert_eq!((p.tracks[0].around(1), p.tracks[0].around(2)), ((7, 7), (3, 15)));
+    assert_eq!([46, 47].map(|f| turn(&p, f).unwrap()), [(Some(0), 1, Some(13)), (Some(1), 2, Some(0))]);
+    // nothing touches the last one, so there is only one side
+    set(&mut p, 3, Sits::Before, 50);
+    assert_eq!((p.tracks[0].around(3), p.tracks[0].tail(2)), ((0, 20), 0));
+    assert_eq!((turn(&p, 99), turn(&p, 100)), (None, Some((None, 3, Some(0)))));
+}
+
+#[test]
+fn footage_that_is_missing_for_a_transition() {
+    let (mut p, id) = setup();
+    let (t, i) = p.find(id[1]).unwrap();
+    let file = p.media_of(&p.tracks[t].clips[i]).unwrap().dur;
+    let set = |p: &mut Project, before: f64, after: f64| {
+        let c = &mut p.tracks[t].clips;
+        // seconds left in the files
+        c[i].src_in = before;
+        c[i - 1].src_in = file - 3.0 - after;
+        c[i].trans = Some(Trans::new("to_push", 20));
+    };
+    set(&mut p, 5.0, 5.0);
+    assert_eq!(p.missing(&p.tracks[t], i), (0, 0));
+    set(&mut p, 0.1, 0.0);
+    assert_eq!(p.missing(&p.tracks[t], i), (7, 10));
+}
+
+#[test]
+fn old_transitions_open_as_what_they_were() {
+    let mut p = Project::default();
+    p.tracks[0].clips.push(Clip::new(5, Kind::Text(TextStyle::default()), 0, 30));
+    let mut file = serde_json::to_value(&p).unwrap();
+    for (old, new, way) in [("Dissolve", "to_dissolve", None), ("WipeLeft", "to_wipe", None), ("PushDown", "to_push", Some(3.0))] {
+        file["tracks"][0]["clips"][0]["trans"] = serde_json::json!({"kind": old, "len": 12});
+        let mut p: Project = serde_json::from_value(file.clone()).unwrap();
+        p.check().unwrap();
+        let t = p.tracks[0].clips[0].trans.clone().unwrap();
+        assert_eq!((t.len, t.sits, t.kind().look.key), (12, Sits::After, new));
+        assert_eq!(t.look.values.get("way").map(|v| v[0].v), way);
+        assert_eq!(p.tracks[0].clips[0].trans_now().unwrap().get("stay"), if new == "to_push" { 0.0 } else { 1.0 });
+        let way = p.tracks[0].clips[0].trans_now().unwrap().get("way");
+        assert_eq!(way, t.look.values.get("way").map_or(0.0, |v| v[0].v));
+        // and once more, with what it says now
+        let mut again: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        again.check().unwrap();
+        assert_eq!(again, p);
+    }
+    // one from the future stays, and dissolves until then
+    file["tracks"][0]["clips"][0]["trans"] =
+        serde_json::json!({"kind": "to_mars", "len": 12, "values": {"dust": [{"v": 2.0, "keys": []}]}});
+    let mut p: Project = serde_json::from_value(file).unwrap();
+    p.check().unwrap();
+    let t = p.tracks[0].clips[0].trans.clone().unwrap();
+    assert_eq!((t.kind().look.key, t.look.kind.as_str(), t.look.values["dust"][0].v), ("to_dissolve", "to_mars", 2.0));
+    let all: Vec<_> = EffectKind::all().map(|k| k.key).chain(TransKind::all().map(|k| k.look.key)).collect();
+    assert_eq!(all.len(), all.iter().collect::<BTreeSet<_>>().len(), "every key once, also between effects and transitions");
+}
+
+#[test]
 fn clips_that_are_switched_off() {
     let (mut p, id) = setup();
     let c = p.clip_mut(id[2]).unwrap();
@@ -1735,7 +1812,7 @@ fn clips_that_are_switched_off() {
     assert_eq!((p.duration(), p.end()), (180, 270));
     assert!(!p.sounds(p.clip(id[2]).unwrap()) && p.sounds(p.clip(id[1]).unwrap()));
     // the clip before it does not play on under its transition
-    p.clip_mut(id[2]).unwrap().trans = Some(Trans { kind: TransKind::Dissolve, len: 20 });
+    p.clip_mut(id[2]).unwrap().trans = Some(Trans::dissolve(20));
     assert_eq!(p.tracks[0].tail(1), 0);
     let right = p.split(id[2], 200).unwrap();
     for x in [id[2], right] {
@@ -1987,7 +2064,7 @@ fn steps_have_words() {
     );
     say(clip(&|c| (c.fade_in, c.blend, c.shutter) = (5, Blend::Screen, Some(9.0))), "Changed 3 settings of Beach.mp4");
     say(clip(&|c| _ = c.add_effect(EffectKind::find("blur").unwrap())), "Added Gaussian blur to Beach.mp4");
-    say(clip(&|c| c.trans = Some(Trans { kind: TransKind::Zoom, len: 5 })), "Added Zoom to Beach.mp4");
+    say(clip(&|c| c.trans = Some(Trans::new("to_zoom", 5))), "Added Zoom to Beach.mp4");
     say(clip(&|c| c.turn_around()), "Turned Beach.mp4 around");
     say(clip(&|c| c.off = true), "Switched off Beach.mp4");
     say(clip(&|c| c.name = "Sunset".into()), "Renamed a clip to Sunset");
@@ -2112,6 +2189,31 @@ fn a_shape_moves_as_a_whole() {
     let still = p.freeze(7, 15, 40).unwrap();
     assert!(p.clip(still).unwrap().mask(a).unwrap().path.iter().flatten().all(|a| a.keys.is_empty()));
     assert_eq!(p.clip(still).unwrap().mask(a).unwrap().point(2, 0.0), at15);
+}
+
+#[test]
+fn shapes_are_carried_from_key_to_key() {
+    let (mut p, a, _) = masked();
+    let m = p.clip_mut(7).unwrap().mask_mut(a).unwrap();
+    m.path.iter_mut().flatten().for_each(|a| a.keys = [10, 20, 30].map(|t| Key { t, v: a.v, ease: Ease::Linear }).into());
+    let x = |m: &Mask, t: f64| m.point(0, t)[0];
+    let rest = x(m, 0.0);
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+    m.reshape(10, |all| all[0][0] += 0.2);
+    near(x(m, 20.0), rest);
+    // to the next one only, then to all that come later
+    let mut next = m.clone();
+    next.carry_on(10, false);
+    (near(x(&next, 20.0), rest + 0.2), near(x(&next, 30.0), rest)).0;
+    m.carry_on(10, true);
+    (near(x(m, 20.0), rest + 0.2), near(x(m, 30.0), rest + 0.2)).0;
+    // all keys by as much, from a frame that has none and gets none
+    m.reshape(30, |all| all[0][0] += 0.5);
+    m.reshape_keys(25, true, |all| all[0][0] -= 0.1);
+    assert_eq!(m.shape_keys(), [10, 20, 30]);
+    [(10, 0.1), (20, 0.1), (25, 0.35), (30, 0.6)].into_iter().for_each(|(t, d)| near(x(m, t as f64), rest + d));
+    m.reshape_keys(25, false, |all| all[0][0] += 0.1);
+    assert_eq!(m.shape_keys(), [10, 20, 25, 30]);
 }
 
 #[test]
