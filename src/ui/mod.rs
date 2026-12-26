@@ -12,6 +12,8 @@ mod layouts;
 mod library;
 mod lines;
 mod loudness;
+#[cfg(target_os = "macos")]
+mod mac;
 mod mark;
 mod mixer;
 mod music;

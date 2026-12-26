@@ -161,7 +161,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
             let enc = if set.encoder.is_empty() {
-                working(set.format).first().ok_or("no encoder for this format works on this PC, choose another format")?.to_string()
+                working(set.format).first().ok_or("no encoder for this format works on this computer, choose another format")?.to_string()
             } else {
                 set.encoder.clone()
             };

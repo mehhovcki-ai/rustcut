@@ -253,7 +253,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     } else if let Some(e) = name_trouble(st.name.trim()) {
         Some(e)
     } else if none {
-        Some("This PC can not write this format. Choose another one under More.")
+        Some("This computer can not write this format. Choose another one under More.")
     } else if secs <= 0.0 {
         Some("The marked range is empty.")
     } else {
@@ -527,7 +527,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
             });
             if known.is_none() {
                 ui.spinner();
-                ui.weak("finding out what this PC can do");
+                ui.weak("finding out what this computer can do");
             }
         });
         ui.end_row();

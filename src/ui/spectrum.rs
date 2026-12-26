@@ -3,7 +3,7 @@ use crate::audio::{Pcm, spectrogram};
 use crate::model::*;
 use crate::ui::inspector::{Num, number};
 use crate::ui::widgets::{choice, clock, empty, icon_button, icons, readout};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, keys, theme};
 use eframe::egui::{
     self, Align2, ColorImage, CursorIcon, Painter, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, Ui, pos2,
     vec2,
@@ -357,7 +357,7 @@ fn paint_over(ed: &mut Editor, ui: &Ui, r: &egui::Response, map: Map, c: &Clip) 
         {
             c.repairs.remove(on.unwrap_or(0).min(c.repairs.len() - 1));
         }
-        ui.weak("Wheel: closer. Alt and wheel: closer to a tone. Middle button: move");
+        ui.weak(format!("Wheel: closer. {} and wheel: closer to a tone. Middle button: move", keys::ALT));
     });
 }
 

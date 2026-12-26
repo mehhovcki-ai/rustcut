@@ -620,6 +620,29 @@ fn a_graphics_card_that_fails_is_replaced_by_the_processor() {
 }
 
 #[test]
+fn a_damaged_place_does_not_end_a_video() {
+    let d = dir("damaged");
+    let m = counted(&d, "a.mp4", "30", &["-g", "10"]);
+    // where the 46th picture lies in the file, behind the four bytes of its length
+    let mut c = tool("ffprobe");
+    c.args(["-v", "error", "-select_streams", "v", "-show_entries", "packet=pos", "-of", "csv=p=0"]).arg(&m.path);
+    let out = String::from_utf8(c.stdout(Stdio::piped()).output().unwrap().stdout).unwrap();
+    let at: usize = out.lines().nth(45).unwrap().trim_end_matches(',').parse().unwrap();
+    let mut bytes = std::fs::read(&m.path).unwrap();
+    bytes[at + 4..at + 10].fill(0x55);
+    std::fs::write(&m.path, bytes).unwrap();
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    let mut pool = Pool::default();
+    // the encoder is off by one grey now and then
+    let mut good = |id: u64, k: i64| (number(&pool.get(id, &s, k, true).0.unwrap()) - k).abs() <= 1;
+    assert!([0, 1, 30, 80, 99].into_iter().all(|k| good(1, k)));
+    // read through in one go, only pictures up to the next key frame may be wrong
+    let wrong: Vec<i64> = (0..100).filter(|&k| !good(2, k)).collect();
+    assert!(!wrong.is_empty() && wrong.iter().all(|k| (40..50).contains(k)), "{wrong:?}");
+    clear(&d);
+}
+
+#[test]
 fn going_around_has_the_first_picture_ready() {
     let d = dir("round");
     let m = counted(&d, "a.mp4", "30", &["-g", "300"]);

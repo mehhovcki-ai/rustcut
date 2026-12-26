@@ -54,7 +54,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         (Section::Playback, "Playback"),
                         (Section::Storage, "Storage"),
                         (Section::Shortcuts, "Shortcuts"),
-                        (Section::Check, "Check this PC"),
+                        (Section::Check, "Check this computer"),
                     ] {
                         let on = v.section == s && v.search.is_empty();
                         let b = egui::Button::selectable(on, name).min_size(vec2(140.0, theme::BAR));
@@ -320,7 +320,7 @@ fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
 fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
     let keys = &mut ed.settings.keys;
     let fits = |a: Action, keys: &std::collections::BTreeMap<Action, String>| {
-        a.info().0.to_lowercase().contains(words) || keys::pretty(keys::bound(keys, a)).to_lowercase().contains(words)
+        a.info().0.to_lowercase().contains(words) || keys::typed_out(keys::bound(keys, a)).to_lowercase().contains(words)
     };
     if words.is_empty() {
         ui.horizontal(|ui| {

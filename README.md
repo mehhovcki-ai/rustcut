@@ -40,7 +40,14 @@ The newest things here can be a little ahead of the download. Masks, green scree
 
 **Linux:** install `ffmpeg` and a Vulkan driver, unpack the `linux.tar.gz` and start `rustcut`.
 
-**Mac:** not yet.
+**Mac with an Apple chip (M1 or newer), macOS 11 or later:** get the `macos.tar.gz`, open it with a double click and drag `rustcut` into your Applications folder. Everything it needs is inside. rustcut is not signed with a paid Apple certificate, so macOS stops it the first time:
+
+1. Start rustcut. macOS says that it could not check it. Click **Done**, not "Move to Trash".
+2. Open the Apple menu, **System Settings**, **Privacy & Security**, and scroll down to **Security**. Click **Open Anyway** next to rustcut. The button is there for about an hour after step 1.
+3. Confirm with **Open Anyway** and your password.
+
+That is needed once, updates start without it. [Apple describes the same steps here.](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)
+The Mac version is new and was only tried on machines at GitHub so far, so please tell us how it goes on yours. There is none for Intel Macs yet.
 
 rustcut looks for new versions on GitHub and asks before it installs one. That is the only thing it ever contacts.
 

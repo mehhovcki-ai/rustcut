@@ -1,6 +1,9 @@
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(not(windows))]
+const OPEN: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+
 /// Open a file or a folder with whatever the system uses for it.
 pub fn open_with_system(path: &Path) {
     #[cfg(windows)]
@@ -10,7 +13,7 @@ pub fn open_with_system(path: &Path) {
         run(Command::new("explorer").raw_arg(format!("\"{}\"", path.display())));
     }
     #[cfg(not(windows))]
-    run(Command::new("xdg-open").arg(path));
+    run(Command::new(OPEN).arg(path));
 }
 
 /// a web page in the browser
@@ -18,7 +21,7 @@ pub fn open_page(url: &str) {
     #[cfg(windows)]
     run(Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]));
     #[cfg(not(windows))]
-    run(Command::new("xdg-open").arg(url));
+    run(Command::new(OPEN).arg(url));
 }
 
 /// The folder of a file, with the file selected where the system can do that.
@@ -29,7 +32,9 @@ pub fn show_in_folder(path: &Path) {
         // explorer reads this in its own way, normal quoting breaks it
         run(Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())));
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    run(Command::new(OPEN).arg("-R").arg(path));
+    #[cfg(not(any(windows, target_os = "macos")))]
     open_with_system(path.parent().unwrap_or(path));
 }
 

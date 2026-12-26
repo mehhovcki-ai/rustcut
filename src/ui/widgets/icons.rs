@@ -4,6 +4,7 @@ use eframe::egui::{Align2, Color32, FontData, FontDefinitions, FontFamily, FontI
 egui_phosphor::subset! {
     mod font {
         use regular::{
+            COMMAND, OPTION, ARROW_FAT_UP,
             ALIGN_LEFT_SIMPLE, ALIGN_RIGHT_SIMPLE, ARROWS_HORIZONTAL, ARROW_CLOCKWISE, ARROW_COUNTER_CLOCKWISE, ARROW_DOWN, ARROW_LEFT,
             ARROW_LINE_RIGHT, ARROW_RIGHT, ARROW_UP, CARET_DOWN, CARET_LEFT, CARET_LINE_LEFT, CARET_LINE_RIGHT, CARET_RIGHT, CIRCLE_HALF, EYEDROPPER, EAR, CORNERS_IN,
             CORNERS_OUT, CROSSHAIR_SIMPLE, ARROWS_OUT_CARDINAL, CURSOR, DIAMOND, DOTS_THREE, CROP, ERASER, COPY, CLIPBOARD, REWIND, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_B, TEXT_ITALIC, FLIP_VERTICAL, ARROW_U_UP_LEFT, ARROW_U_UP_RIGHT, EYE, EYE_SLASH, FILM_STRIP, FLAG_PENNANT, FLIP_HORIZONTAL, IMAGE, KNIFE, LINK_SIMPLE_HORIZONTAL,
@@ -29,6 +30,8 @@ pub fn add(fonts: &mut FontDefinitions) {
         // an icon that has no filled one stays as it is
         fonts.families.insert(FontFamily::Name(name.into()), vec![name.into(), "icons".into()]);
     }
+    // the signs of a Mac's keys stand in the middle of text
+    fonts.families.get_mut(&FontFamily::Proportional).unwrap().push("icons".into());
 }
 
 pub fn paint(paint: &Painter, c: Pos2, icon: &str, size: f32, color: Color32, filled: bool) {

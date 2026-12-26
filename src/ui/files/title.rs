@@ -8,7 +8,7 @@ pub fn title(ed: &mut Editor, ui: &mut Ui) {
         (Some(e), _) => ("Not saved", theme::BAD, format!("{e}. rustcut keeps trying, and a copy is in its own folder")),
         (None, Some(_)) if ed.unsaved() => ("Saving", theme::DIM, String::new()),
         (None, Some(_)) => ("Saved", theme::DIM, "Every change is saved by itself".into()),
-        (None, None) if ed.unsaved() => ("Draft", theme::DIM, "Kept safe on this PC. Give it a name to save it as a project".into()),
+        (None, None) if ed.unsaved() => ("Draft", theme::DIM, "Kept safe on this computer. Give it a name to save it as a project".into()),
         (None, None) => ("", theme::DIM, String::new()),
     };
     // in the middle of the window, or right of the page buttons when there is no room for that

@@ -1,0 +1,67 @@
+# The Mac package: rustcut.app with its own ffmpeg, tried out on a real Mac.
+name: mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-app]
+concurrency: # not "tests", a release waits for that one
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  app: # one job for everything, machines with Apple's chips are rare
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: have
+        with:
+          path: ~/rustcut/ffmpeg-small
+          key: ffmpeg-small-${{ runner.arch }}-${{ hashFiles('tools/ffmpeg.sh') }}
+      - if: steps.have.outputs.cache-hit != 'true'
+        run: |
+          brew install nasm autoconf automake libtool meson ninja > /dev/null 2>&1
+          tools/ffmpeg.sh
+      - uses: actions/cache/restore@v4
+        id: built
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-app-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: minisign 0.12, newer ones write signatures that rustcut can not read
+        run: |
+          brew install cliclick displayplacer libsodium > /dev/null 2>&1
+          git clone -q --depth 1 -b 0.12 https://github.com/jedisct1/minisign.git ~/minisign
+          cmake -S ~/minisign -B ~/minisign/b -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > /dev/null && cmake --build ~/minisign/b
+          ~/minisign/b/minisign -v
+      - run: tools/package-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: |
+            dist/*.tar.gz
+            dist/sha256-*.txt
+      - run: cargo build && cargo test --no-run
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-app-${{ hashFiles('Cargo.lock') }}
+      - name: use it like a person
+        run: |
+          displayplacer "id:$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -1) res:1920x1080"
+          PATH=~/minisign/b:$PATH tools/try-mac.sh dist/rustcut-*-macos.tar.gz target/debug/rustcut
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+      - name: all tests, with the ffmpeg of the package
+        if: always()
+        run: PATH=~/rustcut/ffmpeg-small/bin:$PATH cargo test --no-fail-fast

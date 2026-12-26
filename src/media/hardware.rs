@@ -25,7 +25,7 @@ pub(super) fn give_up(codec: &str) {
     if l.codecs.insert(codec.into()) {
         let name = codec.to_uppercase();
         l.news = Some(format!(
-            "Your graphics card could not read a {name} video, the processor does it now. Settings > Check this PC tells more"
+            "Your graphics card could not read a {name} video, the processor does it now. Settings > Check this computer tells more"
         ));
     }
 }

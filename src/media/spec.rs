@@ -59,9 +59,13 @@ impl Spec {
             let clock = inside(&self.path);
             let zero = clock.video + at;
             let seek = zero - clock.start - clock.early;
-            // on a Mac the first frame after a seek came out one too early, see frames_are_exact
-            if hwaccel && !self.alpha && !cfg!(target_os = "macos") {
+            if hwaccel && !self.alpha {
                 c.args(["-hwaccel", *hardware::KIND.lock().unwrap()]);
+                // A busy Apple chip loses pictures. ffmpeg would show the one before instead and be happy, so it has to
+                // stop there, and the processor goes on.
+                if cfg!(target_os = "macos") {
+                    c.arg("-xerror");
+                }
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {
                 c.args(["-c:v", if self.vcodec == "vp8" { "libvpx" } else { "libvpx-vp9" }]); // the native decoders drop alpha

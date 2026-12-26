@@ -1,7 +1,7 @@
 use crate::export::*;
 use crate::media::ffmpeg;
 
-/// Encoders that really work on this PC. Being listed by ffmpeg says nothing, so each one encodes a few frames.
+/// Encoders that really work on this computer. Being listed by ffmpeg says nothing, so each one encodes a few frames.
 pub fn working(format: Format) -> Vec<&'static str> {
     std::thread::scope(|s| {
         let tests: Vec<_> = format
@@ -44,6 +44,7 @@ pub fn encoder_name(encoder: &str) -> &str {
         "nvenc" => "NVIDIA graphics card",
         "amf" => "AMD graphics card",
         "qsv" => "Intel graphics",
+        "videotoolbox" => "Apple video chip",
         "libx264" | "libx265" | "libsvtav1" => "Processor",
         other => other,
     }
@@ -60,6 +61,7 @@ pub fn rate_args(encoder: &str, quality: u32, bitrate: Option<u32>) -> Vec<Strin
         "qsv" => add(&["-preset", "medium"]),
         // the slowest one took as long as the processor on an RX 6600: the same unit of the card also reads the source
         "amf" => add(&["-quality", "balanced"]),
+        "videotoolbox" => {}
         "libsvtav1" => add(&["-preset", "8"]),
         "libx265" => add(&["-preset", "fast", "-x265-params", "log-level=error"]),
         _ => add(&["-preset", "fast"]),
@@ -76,6 +78,8 @@ pub fn rate_args(encoder: &str, quality: u32, bitrate: Option<u32>) -> Vec<Strin
     match family {
         "nvenc" => add(&["-rc", "vbr", "-cq", &cq, "-b:v", "0"]),
         "qsv" => add(&["-global_quality", &cq]),
+        // Its own scale from 1 to 100. On a trailer 30 looked like CRF 38, 66 like 26 and 88 like 14, compared by SSIM
+        "videotoolbox" => add(&["-q:v", &scale(35.0, 90.0)]),
         "amf" if encoder.starts_with("av1") => add(&["-rc", "cqp", "-qp_i", &scale(200.0, 60.0), "-qp_p", &scale(200.0, 60.0)]),
         "amf" => add(&["-rc", "cqp", "-qp_i", &cq, "-qp_p", &cq]),
         _ => add(&["-crf", &cq]),
