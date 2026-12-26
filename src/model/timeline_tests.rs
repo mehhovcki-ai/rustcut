@@ -360,6 +360,13 @@ fn projects_from_before_and_for_others() {
     let text = std::fs::read_to_string(&f).unwrap();
     assert!(text.contains("\"version\":1") && !text.contains("\"line\"") && !text.contains("\"open\""));
     assert_eq!(Project::load(&f).unwrap(), p);
+    // an arrow is new too, as long as it is there
+    let mut q = p.clone();
+    let id = q.id();
+    q.place_on_top(Clip { id, ..SHAPE_PRESETS[0].clip(q.fps) });
+    q.save(&f).unwrap();
+    assert!(std::fs::read_to_string(&f).unwrap().contains("\"version\":2") && q.version == 1);
+    assert_eq!(Project::load(&f).unwrap().tracks, q.tracks);
     let id = compound(&mut p, &[b]);
     p.open_line(line(&p, id));
     p.save(&f).unwrap();

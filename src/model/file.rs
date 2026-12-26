@@ -35,7 +35,13 @@ const NEWER: &str = "this project was made with a newer rustcut";
 
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        let mut text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        // Version 0.1.3-beta.5 can not read these. With the number it says "made with a newer rustcut" and not "no project".
+        // A text with one of the words in it costs nothing.
+        const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
+        if self.version < VERSION && NEW.iter().any(|w| text.contains(w)) {
+            text = serde_json::to_string(&Project { version: VERSION, ..self.clone() }).map_err(|e| e.to_string())?;
+        }
         replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {}", path.display(), plain(&e)))
     }
 
