@@ -37,8 +37,8 @@ pub struct Project {
     pub open: Id,
 }
 
-/// The newest version there is. Projects with several timelines are 2 and those with something in space 3, so an older rustcut
-/// does not save them without half of what is in them. All others are still 1 and open in every one.
+/// The newest version a file can have: something in it stands in space. Those with several timelines, or with other things an
+/// older rustcut can not read, are `LINES`, all others are 1 and open in every one.
 pub const VERSION: u32 = 3;
 pub const LINES: u32 = 2;
 

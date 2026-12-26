@@ -544,12 +544,17 @@ mod tests {
         p.tracks[0].clips[0].stand(true);
         p.tracks[0].clips[0].anim(Param::Z).v = 0.4;
         assert_eq!(version(&p), 3);
-        assert_eq!(Project { version: 1, ..Project::load(&f).unwrap() }, p);
+        assert_eq!(Project::load(&f).unwrap(), p);
         // laid flat again every rustcut can open it, once the numbers it does not know are gone too
         p.tracks[0].clips[0].stand(false);
         assert_eq!(version(&p), 3);
         p.tracks[0].clips[0].params.clear();
         assert_eq!(version(&p), 1);
+        // shapes need a newer one than the first, but not the one with 3D
+        let mut c = ShapePreset::find("Rectangle").unwrap().clip(p.fps);
+        c.id = p.id();
+        p.place_on_top(c);
+        assert_eq!(version(&p), 2);
         crate::media::tests::clear(&d);
     }
 }

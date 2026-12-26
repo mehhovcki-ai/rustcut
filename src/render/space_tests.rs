@@ -389,8 +389,7 @@ fn everything_that_works_flat_works_in_space() {
     let file = d.join("p.rustcut");
     s.p.save(&file).unwrap();
     let back = Project::load(&file).unwrap();
-    assert_eq!(back.version, 3);
-    assert_eq!(Project { version: s.p.version, ..back.clone() }, s.p);
+    assert_eq!(back, s.p);
     for i in [2, 0, 1] {
         assert!(other.shot(frames[i]) == want[i], "frame {} by another renderer", frames[i]);
         assert!(s.shot_of(&back, frames[i]) == want[i], "frame {} out of the file", frames[i]);

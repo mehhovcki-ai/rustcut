@@ -171,8 +171,12 @@ impl Editor {
                 })
                 .collect();
             Msg::Do(Box::new(move |ed| {
+                // none of them is waited for once another project is open
+                let found: Vec<_> = found.into_iter().filter(|f| ed.music.busy.remove(&f.0.id)).collect();
+                if found.is_empty() {
+                    return;
+                }
                 for (m, beats) in found {
-                    ed.music.busy.remove(&m.id);
                     match beats {
                         Some((b, sure)) if sure >= SURE => {
                             ed.say(format!("{}: {:.0} beats per minute", m.name, b.bpm().unwrap_or(0.0)));
@@ -228,7 +232,9 @@ impl Editor {
         self.spawn(move || {
             let b = whole(&bank, &p, &m, t.sound).and_then(|s| tapped(&Onsets::new(s.samples()), &t.at, m.dur));
             Msg::Do(Box::new(move |ed| {
-                ed.music.busy.remove(&m.id);
+                if !ed.music.busy.remove(&m.id) {
+                    return;
+                }
                 match b {
                     Some(b) => {
                         ed.say(format!("{:.0} beats per minute", b.bpm().unwrap_or(0.0)));
@@ -275,7 +281,9 @@ impl Editor {
             let found = found.collect();
             let l = Lined { after: before.clone(), before, base: base.0, name: base.1.name, found };
             Msg::Do(Box::new(move |ed| {
-                ed.music.lining = false;
+                if !std::mem::take(&mut ed.music.lining) {
+                    return;
+                }
                 // someone went on working, so start from what is there now
                 ed.music.lined = Some(Lined { before: ed.p.clone(), after: ed.p.clone(), ..l });
                 ed.put_together();
@@ -297,6 +305,7 @@ impl Editor {
         let mut p = (*l.before).clone();
         let s = &self.settings.tools;
         p.align(l.base, &sure, Together { mute: s.sync_mute, group: s.sync_group, clock: s.sync_clock });
+        p.settle_lines();
         l.after = Arc::new(p);
         self.p = l.after.clone();
     }
@@ -353,11 +362,17 @@ impl Editor {
                 // more than this would be heard
                 let near = (r.secs() / c.speed / want - 1.0).abs() < 0.02;
                 p.refit(id, &r.pieces, (exact && near).then_some(want));
+                p.settle_lines(); // as it is after the step, so the window knows it as its own
                 (p, if exact && near { want } else { r.secs() / c.speed }, r.pieces.len() - 1, r.alike)
             });
             Msg::Do(Box::new(move |ed| {
-                let Some(f) = ed.music.fit.as_mut().filter(|f| f.turn == turn) else { return };
+                let Some(f) = ed.music.fit.as_mut().filter(|f| f.turn == turn && Arc::ptr_eq(&f.before, &before)) else { return };
                 f.busy = false;
+                // another project or timeline can be open by now, and nobody's work may be replaced
+                if ![Some(&f.before), f.after.as_ref()].into_iter().flatten().any(|p| Arc::ptr_eq(p, &ed.p) || **p == *ed.p) {
+                    ed.music.fit = None;
+                    return ed.say("The project has changed meanwhile, try it again");
+                }
                 match made {
                     Some((p, secs, joints, alike)) => {
                         f.result = Some(Ok((secs, joints, alike)));
@@ -565,4 +580,66 @@ pub fn details(ed: &mut Editor, ui: &mut Ui, m: &Media) {
 #[test]
 fn lengths_can_be_typed_as_time() {
     assert_eq!(["1:30", "45", "0:07.5", "60+5"].map(time), [90.0, 45.0, 7.5, 65.0].map(Some));
+}
+
+/// Its window stays open while one goes on working, and the answer comes late.
+#[test]
+fn a_song_is_only_fitted_where_it_was_asked_for() {
+    use crate::render::{Gpu, Renderer};
+    let d = crate::media::tests::dir("fitaway");
+    let f = d.join("song.wav");
+    crate::media::tests::make(&["-f", "lavfi", "-i", "sine=440:d=40"], &f);
+    let mut p = Project::default();
+    p.media.push(Media { id: 50, ..crate::media::probe(&f).unwrap() });
+    p.media[0].beats = Beats { at: (0..80).map(|i| i as f64 / 2.0).collect(), bar: 4, first: 0 };
+    p.tracks[1].clips.push(Clip::new(60, Kind::Media(50), 0, 1200));
+    p.next_id = 100;
+    p.check().unwrap();
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let answer = |ed: &mut Editor| {
+        let begin = Instant::now();
+        while ed.music.fit.as_ref().is_some_and(|f| f.busy) && begin.elapsed().as_secs() < 30 {
+            std::thread::sleep(Duration::from_millis(5));
+            ed.tick();
+            ed.settle();
+        }
+        ed.settle();
+    };
+    let ask = |ed: &mut Editor| {
+        ed.replace_project(p.clone(), None);
+        ed.music_act(Action::FitMusic);
+        let f = ed.music.fit.as_mut().unwrap();
+        (f.want, f.exact) = (20.0, false);
+        ed.refit();
+    };
+    ask(&mut ed);
+    answer(&mut ed);
+    assert!(ed.p.tracks[1].clips.len() > 1, "it works where nothing happened meanwhile");
+    // the window stays also when there are several timelines, or one could not try another length
+    ask(&mut ed);
+    ed.music.fit = None;
+    ed.edit().new_line();
+    ed.settle();
+    ed.music_act(Action::FitMusic);
+    ed.music.fit.as_mut().unwrap().want = 20.0;
+    ed.refit();
+    answer(&mut ed);
+    assert!(ed.music.fit.as_ref().unwrap().after.as_ref().unwrap() == &ed.p);
+    // another project is opened, another timeline, or the clip is moved
+    ask(&mut ed);
+    ed.replace_project(Project { w: 640, ..Default::default() }, None);
+    answer(&mut ed);
+    assert_eq!((ed.p.w, ed.p.tracks[1].clips.len()), (640, 0));
+    ask(&mut ed);
+    ed.act(Action::NewTimeline);
+    ed.settle();
+    answer(&mut ed);
+    assert_eq!(ed.p.end(), 0);
+    ask(&mut ed);
+    ed.edit().w = 640;
+    ed.settle();
+    answer(&mut ed);
+    assert_eq!(ed.p.w, 640);
+    drop(ed);
+    crate::media::tests::clear(&d);
 }

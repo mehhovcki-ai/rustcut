@@ -149,6 +149,10 @@ impl Editor {
             _ => {}
         }
         s.last = None;
+        // the key also works while it is not on screen, then nobody would see what runs
+        if !s.out && s.seen.is_none_or(|t| t.elapsed().as_millis() > 500) {
+            self.show_panel = Some(Panel::Prompter);
+        }
         if self.p.script.trim().is_empty() {
             self.prompter.running = false;
             self.show_panel = Some(Panel::Prompter);
@@ -450,6 +454,18 @@ mod tests {
         assert!(n <= 7, "{n}");
         assert_eq!(Script::new("").back(5.0), 0.0);
         assert_eq!(Script::new("你好。再见！").starts, [0, 3]);
+    }
+
+    #[test]
+    fn what_runs_is_on_screen() {
+        use crate::render::{Gpu, Renderer};
+        let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+        ed.edit().script = TEXT.into();
+        ed.prompter_act(Action::PrompterRun);
+        assert!(ed.prompter.running && ed.show_panel.take() == Some(Panel::Prompter));
+        ed.prompter.seen = Some(Instant::now());
+        ed.prompter_act(Action::PrompterNext);
+        assert!(ed.show_panel.is_none());
     }
 
     #[test]

@@ -64,6 +64,7 @@ impl Editor {
     }
 
     fn see(&mut self, id: Id, at: Option<i64>) {
+        self.end_recording();
         let from = self.p.open;
         let mut p = (*self.p).clone();
         let mut way = self.way();

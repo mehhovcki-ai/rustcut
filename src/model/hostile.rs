@@ -84,6 +84,18 @@ pub fn full() -> Project {
         },
     );
     p.place(TrackKind::Audio, s);
+    // an arrow with a moving end, and a drawing in a compound clip that is there twice
+    let mut arrow = Clip { id: p.id(), ..ShapePreset::find("Curved arrow").unwrap().clip(p.fps) };
+    keys(&mut arrow.shape_mut().unwrap().outline_mut().unwrap().path[0][0]);
+    p.place_on_top(arrow);
+    let points = vec![[0.1, 0.1, 1.0], [0.3, 0.2, 0.5], [0.2, 0.4, 1.0]];
+    let ink = |erase| std::sync::Arc::new(Ink { colour: [9; 4], width: 0.02, erase, flat: false, points: points.clone() });
+    let drawing = Clip::new(p.id(), Kind::Shape(Figure { strokes: vec![ink(false), ink(true)], ..Figure::drawing() }), 0, 60);
+    let inside = drawing.id;
+    p.place_on_top(drawing);
+    let (id, _) = p.make_compound(&[inside].into()).unwrap();
+    let twice = Clip { id: p.id(), start: 60, speed: 2.0, len: 30, ..p.clip(id).unwrap().clone() };
+    p.place_on_top(twice);
     p.markers.push(Marker { t: 5, len: 3, ..Default::default() });
     (p.range, p.magnetic) = (Some((3, 40)), false);
     p.check().unwrap();

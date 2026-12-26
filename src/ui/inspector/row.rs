@@ -37,9 +37,12 @@ pub struct Num {
 /// the unit of a balance, which is a side and not a sum
 const SIDES: &str = "side";
 
+/// a line is never less wide than this
+pub const NARROW: f32 = 188.0;
+
 /// the place of one line of a group
 pub fn line(ui: &mut Ui, high: f32) -> Rect {
-    ui.allocate_exact_size(vec2(ui.available_width().max(200.0), high), Sense::hover()).0
+    ui.allocate_exact_size(vec2(ui.available_width().max(NARROW), high), Sense::hover()).0
 }
 
 /// takes `w` and a gap off the left of `rect`

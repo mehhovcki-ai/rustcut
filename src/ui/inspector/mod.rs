@@ -26,7 +26,7 @@ pub mod text;
 mod transition;
 mod visual;
 
-pub use row::{Num, number};
+pub use row::{NARROW, Num, number};
 
 /// The selected clips as they were at the start of this frame.
 pub struct Sel {

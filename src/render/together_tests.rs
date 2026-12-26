@@ -261,7 +261,15 @@ fn draws_numbers_nobody_wrote() {
             break;
         }
         let Ok(mut p) = p else { continue };
-        p.media.iter_mut().for_each(|m| m.path = if m.video { film.clone() } else { song.clone() });
+        p.media.iter_mut().for_each(|m| {
+            m.path = if m.is_line() {
+                m.path.clone()
+            } else if m.video {
+                film.clone()
+            } else {
+                song.clone()
+            }
+        });
         let own = std::time::Instant::now();
         if std::env::var_os("SLOW").is_some() {
             println!("{n} {what}");

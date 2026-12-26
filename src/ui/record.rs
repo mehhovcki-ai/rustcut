@@ -189,6 +189,13 @@ impl Editor {
         self.ctx.request_repaint();
     }
 
+    /// before another timeline or project is on screen
+    pub fn end_recording(&mut self) {
+        if self.recording() {
+            self.record_stop(false);
+        }
+    }
+
     /// Everything is in the file already, now it gets its place on the timeline.
     fn record_stop(&mut self, whole: bool) {
         let end = self.head();
@@ -211,7 +218,7 @@ impl Editor {
         }
         let (from, to) = (job.from, job.to.map_or(end, |t| t.min(end)));
         let punch = job.to.is_some();
-        let track = self.record.track;
+        let (track, was) = (self.record.track, self.p.clone());
         let again = whole && self.looping;
         self.spawn(move || {
             let m = probe(&r.path);
@@ -220,6 +227,9 @@ impl Editor {
                     Ok(m) => m,
                     Err(e) => return ed.complain(format!("The recording is in {}, but it can not be read: {e}", r.path.display())),
                 };
+                // one may have gone on to another timeline
+                ed.commit();
+                ed.go_where_it_was(&was);
                 let fps = ed.p.fps;
                 // the second of the file that belongs to the first frame
                 let src = r.start.map_or(0.0, |s| (fps.sample(from) - s) as f64 / SR as f64);
@@ -660,4 +670,39 @@ pub fn takes(ed: &mut Editor, ui: &mut Ui, c: &Clip) {
             ed.edit().choose_take(c.id, n);
         }
     }
+}
+
+#[test]
+fn a_recording_stays_in_its_timeline() {
+    use crate::render::{Gpu, Renderer};
+    let d = crate::media::tests::dir("recordline");
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.replace_project(Project::default(), Some(d.join("p.rustcut")));
+    ed.settings.record = Choice { mic: "test".into(), countdown: 0, ..Default::default() };
+    let wait = |ed: &mut Editor, done: &dyn Fn(&Editor) -> bool| {
+        let begin = Instant::now();
+        while !done(ed) {
+            assert!(begin.elapsed().as_secs() < 30);
+            std::thread::sleep(Duration::from_millis(5));
+            ed.tick();
+            ed.settle();
+        }
+    };
+    let voices = |ed: &Editor| ed.p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.len >= 20).count();
+    ed.act(Action::NewTimeline);
+    let (main, second) = (ed.p.main_line(), ed.p.open);
+    ed.act(Action::Record);
+    wait(&mut ed, &|ed| ed.recording() && ed.head() >= 30);
+    ed.open_line(main);
+    assert!(!ed.recording());
+    wait(&mut ed, &|ed| ed.p.media.len() == 3);
+    assert_eq!((ed.p.open, voices(&ed)), (second, 1));
+    // another project has to wait until it is there
+    ed.act(Action::Record);
+    wait(&mut ed, &|ed| ed.recording() && ed.head() >= 60);
+    ed.new_project();
+    wait(&mut ed, &|ed| ed.p.media.len() == 4);
+    assert_eq!((ed.p.open, ed.path.is_some()), (second, true));
+    drop(ed);
+    crate::media::tests::clear(&d);
 }
