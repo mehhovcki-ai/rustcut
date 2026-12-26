@@ -24,9 +24,12 @@ pub(super) fn give_up(codec: &str) {
     let mut l = LOST.lock().unwrap();
     if l.codecs.insert(codec.into()) {
         let name = codec.to_uppercase();
-        l.news = Some(tf!(
-            "Your graphics card could not read a {name} video, the processor does it now. Settings > Check this computer tells more"
-        ));
+        // ffprobe has no name for every codec
+        l.news = Some(if name.is_empty() {
+            t!("Your graphics card could not read a video, the processor does it now. Settings > Check this computer tells more").into()
+        } else {
+            tf!("Your graphics card could not read a {name} video, the processor does it now. Settings > Check this computer tells more")
+        });
     }
 }
 

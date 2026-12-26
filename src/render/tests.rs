@@ -555,9 +555,21 @@ fn scene(d: &std::path::Path) -> (Project, [Id; 2]) {
     (p, [video, text])
 }
 
+// in parts, one of them alone holds up everybody at GitHub
 #[test]
-fn effects() {
-    let d = dir("effects");
+fn effects_1() {
+    effects(0);
+}
+#[test]
+fn effects_2() {
+    effects(1);
+}
+#[test]
+fn effects_3() {
+    effects(2);
+}
+fn effects(part: usize) {
+    let d = dir(&format!("effects{part}"));
     let gpu = Gpu::headless().unwrap();
     let mut r = Renderer::new(gpu.clone());
     let shot = |r: &mut Renderer, p: &Project, f: i64, size: (u32, u32)| {
@@ -576,7 +588,7 @@ fn effects() {
     let rest = shot(&mut r, &p, 9, small);
     // all of them at once: a Mac or Windows is far away, and there other things are wrong than here
     let mut wrong = vec![];
-    for kind in EffectKind::all() {
+    for kind in EffectKind::all().skip(part).step_by(3) {
         if let Err(e) = r.chain.load(&gpu, kind) {
             panic!("{}: {e}", kind.key);
         }
@@ -1362,8 +1374,15 @@ fn turn(key: &str, way: f32, len: i64) -> Trans {
 }
 
 #[test]
-fn transitions() {
-    let d = dir("turns");
+fn transitions_1() {
+    transitions(0);
+}
+#[test]
+fn transitions_2() {
+    transitions(1);
+}
+fn transitions(part: usize) {
+    let d = dir(&format!("turns{part}"));
     let gpu = Gpu::headless().unwrap();
     let mut r = Renderer::new(gpu.clone());
     let shot = |r: &mut Renderer, p: &Project, f: i64, size: (u32, u32)| {
@@ -1390,7 +1409,7 @@ fn transitions() {
         let [old, new] = [30, 90].map(|f| shot(&mut r, p, f, small));
         // fine detail comes out a little different at another size, also without a transition
         let own = [(30, &old), (90, &new)].map(|(f, s)| far(&shot(&mut r, p, f, big), s, 640, 3)).into_iter().fold(0.0, f32::max);
-        for kind in TransKind::all() {
+        for kind in TransKind::all().skip(part).step_by(2) {
             let key = kind.look.key;
             if let Err(e) = r.chain.load(&gpu, &kind.look) {
                 panic!("{key}: {e}");

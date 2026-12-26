@@ -1,6 +1,6 @@
 use crate::audio::{Bank, Mixer, matched};
 use crate::export::*;
-use crate::media::{ffmpeg, input};
+use crate::media::{ffmpeg, input, no_start};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};
 use std::collections::VecDeque;
@@ -320,8 +320,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         }
     }
     let out = if set.format == Format::Frames { frames::pattern(part, &set.path) } else { part.into() };
-    let mut child =
-        c.arg(input(&out)).stderr(Stdio::piped()).spawn().map_err(|e| tf!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
+    let mut child = c.arg(input(&out)).stderr(Stdio::piped()).spawn().map_err(|e| no_start("ffmpeg", e))?;
     let mut err = child.stderr.take().unwrap();
     let errors = std::thread::spawn(move || {
         let mut s = vec![];

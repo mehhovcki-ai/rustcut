@@ -1,6 +1,6 @@
 use crate::audio::repair::repair;
 use crate::audio::{Bands, Bank, Heard, Mixer, bands};
-use crate::media::{cache_dir, ffmpeg, input, inside};
+use crate::media::{cache_dir, ffmpeg, input, inside, no_start};
 use crate::model::*;
 use memmap2::{Mmap, MmapMut};
 use std::path::{Path, PathBuf};
@@ -222,6 +222,6 @@ fn convert(c: &mut std::process::Command, af: &str, count: usize, to: &Path) -> 
         .arg(to)
         .stderr(std::process::Stdio::piped())
         .output()
-        .map_err(|e| tf!("could not start ffmpeg: {e}"))?;
+        .map_err(|e| no_start("ffmpeg", e))?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }

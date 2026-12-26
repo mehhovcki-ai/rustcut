@@ -21,15 +21,16 @@ struct Walk {
     cut: BTreeMap<String, String>,
     /// all there was to read
     seen: BTreeSet<String>,
+    /// what microphones and the like are called on this computer, nobody translates that
+    devices: Vec<String>,
 }
 
 /// Latin words that are not the same in every language. `known` are those, names of keys and what the project has.
 fn foreign(text: &str, known: &BTreeSet<&str>) -> bool {
     let signs = |c: char| !(c.is_alphanumeric() || "-./_+".contains(c));
     let text = &text.replace("RGB-", "").replace("libx264", "");
-    // folders, on Windows they begin with a letter and on a server with two strokes, and names of the sound card
-    let folder = text.starts_with(['/', '~']) || text.starts_with(r"\\") || text.get(1..3) == Some(r":\");
-    if folder || text.contains("Audio Device") {
+    // folders, on Windows they begin with a letter and on a server with two strokes
+    if text.starts_with(['/', '~']) || text.starts_with(r"\\") || text.get(1..3) == Some(r":\") {
         return false;
     }
     text.split(signs)
@@ -87,6 +88,7 @@ impl Walk {
             english: BTreeMap::new(),
             cut: BTreeMap::new(),
             seen: BTreeSet::new(),
+            devices: crate::audio::mics().into_iter().map(|m| m.name).filter(|n| !n.trim().is_empty()).collect(),
         };
         w.look("start");
         // drafts of programs that were killed on this machine are offered in a window over everything
@@ -126,7 +128,9 @@ impl Walk {
                     return;
                 }
                 let known: BTreeSet<&str> = include_str!("../../../lang/same.txt").split_whitespace().chain(OURS).collect();
-                if foreign(&text, &known) {
+                let device = self.devices.iter().any(|d| text.contains(d));
+                // what others have said is looked for last, that takes long
+                if foreign(&text, &known) && !device && foreign(&crate::lang::without_others(&text), &known) {
                     tell("still English", &text, &self.place, &mut self.english);
                 }
                 // dots at the end, or an edge through the letters of a text that is not in a list one can scroll
@@ -376,6 +380,15 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
             w.app.ed.edit().tracks[0].effects = vec![Effect::new(Fx::by_name(name).unwrap())];
             w.app.ed.mixer.open_effect(0, 0);
             w.look(&format!("sound effect {name}"));
+            // some listen to the sound first and show then what they found
+            for _ in 0..200 {
+                if !w.app.ed.mixer.listens() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                w.frame(vec![]);
+            }
+            w.look(&format!("sound effect {name}, it has listened"));
         }
     }
     w.app.ed.mixer.forget();
@@ -457,11 +470,8 @@ fn everything_is_translated() {
     let english = std::mem::take(&mut w.english);
     drop(w);
     clear(&d);
-    // What is wrong with a microphone is said on a thread of its own, and in tests only this one speaks Russian. Which of these is
-    // seen depends on the computer, so all that counts is that there is a translation, one with a value in it stands by itself.
-    let said = |t: &str| t.contains("icrophone") && (crate::lang::text(t) != t || t.starts_with("The microphone could not be opened"));
-    // of the test itself
-    let ours = |t: &&String| said(t) || "zoom".starts_with(t.as_str()) || *t == "Test signal";
+    // what the test types into the search
+    let ours = |t: &&String| "zoom".starts_with(t.as_str());
     let english: Vec<_> = english.keys().filter(|t| !ours(t)).collect();
     assert!(english.is_empty(), "still English, see docs/RECIPES.md, A text on the screen: {english:#?}");
 }

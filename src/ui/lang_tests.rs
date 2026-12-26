@@ -5,10 +5,10 @@ use crate::model::*;
 use crate::render::{Gpu, Renderer};
 use crate::ui::{Action, Editor};
 
-/// as in its file, without the moments the clips were made
+/// As in its file, without the moments the clips were made. The words in the video are for people and have a test of their own.
 fn saved(p: &Project) -> String {
     let all = serde_json::to_string_pretty(p).unwrap();
-    all.lines().filter(|l| !l.contains("\"born\"")).collect::<Vec<_>>().join("\n")
+    all.lines().filter(|l| !["\"born\":", "\"text\":"].iter().any(|k| l.trim_start().starts_with(k))).collect::<Vec<_>>().join("\n")
 }
 
 /// a project, the settings and the list of steps after the same work in this language
@@ -100,6 +100,29 @@ fn saved_files_are_the_same_in_every_language() {
         saved(&ed.p.packed())
     };
     assert_eq!(followed("en"), followed("ru"));
+    lang::speak("en");
+}
+
+#[test]
+fn a_new_text_is_in_the_language_and_then_stays_as_it_is() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.settings = Default::default();
+    ed.replace_project(Project::default(), None);
+    let words = |ed: &Editor| ed.p.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.words().map(String::from)).collect::<Vec<_>>();
+    lang::speak("ru");
+    ed.act(Action::AddText);
+    assert_eq!(words(&ed), ["Ваш текст"]);
+    let file = serde_json::to_string(&*ed.p).unwrap();
+    lang::speak("en");
+    // for a window in English it is a text like any other, also after it was saved
+    let p: Project = serde_json::from_str(&file).unwrap();
+    assert_eq!(p.shown(p.tracks.iter().flat_map(|t| &t.clips).next().unwrap()), "Ваш текст");
+    ed.act(Action::AddText);
+    assert_eq!(words(&ed).iter().filter(|w| *w == "Text").count(), 1);
+    assert!(words(&ed).contains(&"Ваш текст".into()));
+    // and the other way round
+    lang::speak("ru");
+    assert!(words(&ed).contains(&"Text".into()));
     lang::speak("en");
 }
 

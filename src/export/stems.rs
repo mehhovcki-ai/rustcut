@@ -1,7 +1,7 @@
 //! The sound of a project in several files: one for each track, or for each group of the mixer.
 use crate::audio::{Bank, By, Splitter, bent, matched, stems};
 use crate::export::*;
-use crate::media::{ffmpeg, input};
+use crate::media::{ffmpeg, input, no_start};
 use crate::model::*;
 use std::io::Write;
 use std::path::Path;
@@ -44,7 +44,7 @@ pub(super) fn write(
             _ => c.args(["-c:a", "pcm_f32le", "-rf64", "auto"]),
         };
         let child = c.arg(input(&path)).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn();
-        files.push((child.map_err(|e| tf!("could not start ffmpeg, it should sit next to rustcut: {e}"))?, path, 0f32));
+        files.push((child.map_err(|e| no_start("ffmpeg", e))?, path, 0f32));
     }
     *prog.stage.lock().unwrap() = "";
     let channels = speakers.channels();

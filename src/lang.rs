@@ -76,6 +76,33 @@ static NOW: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 thread_local!(static NOW: std::cell::Cell<usize> = std::cell::Cell::new(std::env::var_os("RUSTCUT_TEST_RU").is_some() as usize));
 
+/// What went through `t!` and `tf!` in English. In the program there is one language for all, but in a test only its own thread
+/// speaks Russian: others that it starts, or that work for the test beside it, speak English, and what they say is seen in its
+/// window. That is no missing translation.
+#[cfg(test)]
+static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+#[cfg(test)]
+fn said(text: &str) {
+    // of another test only whole sentences count, its words are the same as ours
+    let thread = std::thread::current();
+    let a_test = thread.name().is_some_and(|n| n == "main" || n.contains("::"));
+    if (!a_test || a_sentence(text)) && !SAID.lock().unwrap().contains(text) {
+        SAID.lock().unwrap().insert(text.into());
+    }
+}
+#[cfg(test)]
+fn a_sentence(text: &str) -> bool {
+    text.matches(' ').count() > 2
+}
+/// this text without what another thread has said in it
+#[cfg(test)]
+pub fn without_others(text: &str) -> String {
+    let all = SAID.lock().unwrap();
+    let mut left = if all.contains(text) { String::new() } else { text.to_string() };
+    all.iter().filter(|s| a_sentence(s)).for_each(|s| left = left.replace(&**s, ""));
+    left
+}
+
 pub fn now() -> &'static Lang {
     #[cfg(not(test))]
     return &ALL[NOW.load(Ordering::Relaxed)];
@@ -210,6 +237,8 @@ fn read(file: &str) -> Vec<(String, String)> {
 pub fn text(english: &str) -> &str {
     let lang = now();
     if lang.file.is_none() {
+        #[cfg(test)]
+        said(english);
         return english;
     }
     texts(lang).get(english).copied().unwrap_or(english)
@@ -219,6 +248,8 @@ pub fn text(english: &str) -> &str {
 pub fn text_in<'a>(context: &str, english: &'a str) -> &'a str {
     let lang = now();
     if lang.file.is_none() {
+        #[cfg(test)]
+        said(english);
         return english;
     }
     texts(lang).get(&*format!("{context}\u{4}{english}")).copied().unwrap_or_else(|| text(english))
@@ -259,6 +290,12 @@ pub fn given(name: &str) -> Cow<'_, str> {
         return name.into();
     }
     (text_in("name", word).to_string() + &name[word.len()..]).into()
+}
+
+/// Words that rustcut writes into a video for somebody to type over them, in their language. From then on they are theirs: they
+/// stay as they are in a window of another language, and nothing may look for them.
+pub fn sample(english: &str) -> String {
+    text_in("in the video", english).into()
 }
 
 /// a part of a pattern like "{n} of {all}"
@@ -359,7 +396,10 @@ fn values(pattern: &[Part], args: fmt::Arguments) -> Option<Vec<String>> {
 pub fn fill(pattern: &'static str, args: fmt::Arguments) -> String {
     let lang = now();
     if lang.file.is_none() {
-        return args.to_string();
+        let text = args.to_string();
+        #[cfg(test)]
+        said(&text);
+        return text;
     }
     put_together(lang, texts(lang).get(pattern).copied().unwrap_or(pattern), pattern, args)
 }

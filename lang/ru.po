@@ -33,9 +33,6 @@ msgstr "в этих клипах тишина или они слишком ко�
 msgid "this timeline is longer than a day"
 msgstr "этот таймлайн длиннее суток"
 
-msgid "could not start ffmpeg: {e}"
-msgstr "не удалось запустить ffmpeg: {e}"
-
 # ---------- audio/record.rs ----------
 
 msgid "This microphone is not plugged in. Choose another one."
@@ -456,9 +453,6 @@ msgstr "нет звука для экспорта"
 msgid "no encoder for this format works on this computer, choose another format"
 msgstr "на этом компьютере нет кодировщика для этого формата, выберите другой"
 
-msgid "could not start ffmpeg, it should sit next to rustcut: {e}"
-msgstr "не удалось запустить ffmpeg, он должен лежать рядом с rustcut: {e}"
-
 msgid "a picture at frame {f} could not be decoded in time"
 msgstr "кадр {f} не успел декодироваться"
 
@@ -692,13 +686,31 @@ msgstr "Плоскость"
 
 # ---------- media/hardware.rs ----------
 
+msgid "Your graphics card could not read a video, the processor does it now. Settings > Check this computer tells more"
+msgstr "Видеокарта не смогла прочитать видео, теперь это делает процессор. Подробнее в Настройки > Проверка компьютера"
+
 msgid "Your graphics card could not read a {name} video, the processor does it now. Settings > Check this computer tells more"
 msgstr "Видеокарта не смогла прочитать видео {name}, теперь это делает процессор. Подробнее в Настройки > Проверка компьютера"
 
-# ---------- media/inside.rs ----------
+# ---------- media/lacks.rs ----------
 
-msgid "could not start ffprobe, it should sit next to rustcut: {e}"
-msgstr "не удалось запустить ffprobe, он должен лежать рядом с rustcut: {e}"
+msgid "{name} is missing. It is the program that reads and writes videos and sounds for rustcut."
+msgstr "Не найдена программа {name}. С её помощью rustcut читает и записывает видео и звук."
+
+msgid "{name}, the program that reads and writes videos and sounds for rustcut, does not start: {e}"
+msgstr "Не запускается {name}, программа, с помощью которой rustcut читает и записывает видео и звук: {e}"
+
+msgid "Open a terminal, type this line and press Enter:"
+msgstr "Откройте терминал, введите эту строку и нажмите Enter:"
+
+msgid "It belongs next to rustcut.exe. Unpack the whole download into a folder of its own and start rustcut there. If it is gone again after that, a virus scanner took it away."
+msgstr "Она должна лежать рядом с rustcut.exe. Распакуйте весь архив в отдельную папку и запустите rustcut оттуда. Если программа снова пропадёт, её удалил антивирус."
+
+msgid "It belongs inside rustcut. Download rustcut again and drag it into the Applications folder."
+msgstr "Она должна быть внутри rustcut. Скачайте rustcut ещё раз и перетащите его в папку «Программы»."
+
+msgid "Install the package ffmpeg, the way you install other programs on this system."
+msgstr "Установите пакет ffmpeg так же, как другие программы в этой системе."
 
 # ---------- media/probe.rs ----------
 
@@ -4171,12 +4183,19 @@ msgstr "земля плоскость тень сцена"
 msgid "3d space"
 msgstr "3d пространство"
 
+msgid "Your title"
+msgstr "Ваш титр"
+
 # ---------- model/stagger.rs ----------
 
 msgid "Random"
 msgstr "Случайно"
 
 # ---------- model/text_style.rs ----------
+
+msgctxt "in the video"
+msgid "Text"
+msgstr "Ваш текст"
 
 msgid "Text"
 msgstr "Текст"
@@ -5919,6 +5938,12 @@ msgstr "Файлы, которые ещё загружались, относят
 msgid "rustcut was updated to {now}"
 msgstr "rustcut обновлён до {now}"
 
+msgid "It still does not work"
+msgstr "Всё ещё не работает"
+
+msgid "It works now, videos can be opened"
+msgstr "Всё заработало, можно открывать видео"
+
 msgid "rustcut hit a bug with this file"
 msgstr "в rustcut произошла ошибка с этим файлом"
 
@@ -6098,6 +6123,10 @@ msgid "Copied, paste it into the description of your video"
 msgstr "Скопировано, вставьте в описание видео"
 
 msgctxt "text style"
+msgid "Name"
+msgstr "Имя"
+
+msgctxt "in the video"
 msgid "Name"
 msgstr "Имя"
 
@@ -8165,6 +8194,9 @@ msgstr "Второй рычаг, время"
 msgid "Second handle, value"
 msgstr "Второй рычаг, значение"
 
+msgid "steps"
+msgstr "ступени"
+
 msgid "Stiffness"
 msgstr "Жёсткость"
 
@@ -9023,14 +9055,26 @@ msgstr "Поставьте на таймлайн две или больше ка
 msgid "Plain"
 msgstr "Простой"
 
+msgid "Your text"
+msgstr "Ваш текст"
+
 msgid "Title"
 msgstr "Титр"
+
+msgid "TITLE"
+msgstr "ТИТР"
 
 msgid "Subtitle"
 msgstr "Подпись"
 
+msgid "What was said"
+msgstr "Текст реплики"
+
 msgid "Caption"
 msgstr "Субтитр"
+
+msgid "Say it loud"
+msgstr "Скажи громко"
 
 msgid "Yellow caption"
 msgstr "Жёлтый субтитр"
@@ -9038,20 +9082,38 @@ msgstr "Жёлтый субтитр"
 msgid "Lower third"
 msgstr "Нижняя плашка"
 
+msgid "Name\nWhat they do"
+msgstr "Имя Фамилия\nПрофессия"
+
 msgid "Name tag"
 msgstr "Имя"
+
+msgid "“Something\nworth quoting”"
+msgstr "«Цитата,\nкоторую запомнят»"
 
 msgid "Meme"
 msgstr "Мем"
 
+msgid "TOP TEXT"
+msgstr "ТЕКСТ СВЕРХУ"
+
 msgid "Alert"
 msgstr "Внимание"
+
+msgid "WATCH THIS"
+msgstr "СМОТРИ СЮДА"
 
 msgid "Comic"
 msgstr "Комикс"
 
+msgid "BOOM!"
+msgstr "БУМ!"
+
 msgid "Soft shadow"
 msgstr "Мягкая тень"
+
+msgid "Good morning"
+msgstr "Доброе утро"
 
 msgid "From an SRT, VTT or ASS file, or written here"
 msgstr "Из файла SRT, VTT или ASS или написанные здесь"
@@ -9372,8 +9434,17 @@ msgstr "Загорается выше 0 дБ"
 msgid "{:.1} s"
 msgstr "{:.1} с"
 
+msgid "left"
+msgstr "слева"
+
+msgid "right"
+msgstr "справа"
+
 msgid "Move the playhead onto the sound"
 msgstr "Наведите плейхед на звук"
+
+msgid "noise"
+msgstr "шум"
 
 msgid "{}. Wheel: sharpness. Double click: on or off"
 msgstr "{}. Колесо: добротность. Двойной щелчок: вкл/выкл"
@@ -11058,6 +11129,15 @@ msgstr "Откроет страницу в браузере. Пока вы та�
 
 msgid "OK"
 msgstr "ОК"
+
+msgid "rustcut can not open videos yet"
+msgstr "rustcut пока не может открывать видео"
+
+msgid "Closes this window when it works now"
+msgstr "Если всё заработало, это окно закроется"
+
+msgid "Copy the line"
+msgstr "Скопировать строку"
 
 # ---------- ui/updating.rs ----------
 
