@@ -721,6 +721,9 @@ impl Also {
         }
         v.unwrap_or_default()
     }
+    pub(super) fn waits(&self) -> bool {
+        !self.ring.is_empty()
+    }
     pub(super) fn began(&self) -> Option<usize> {
         self.began
     }

@@ -178,7 +178,9 @@ impl Player {
         let me = p.clone();
         std::thread::spawn(move || {
             let broken = Arc::new(AtomicBool::new(false));
-            let mut device = me.open(&broken);
+            // macOS asks about the microphone when a device runs that also has an input, so it stays closed until something sounds
+            let mut quiet = cfg!(target_os = "macos");
+            let mut device = if quiet { None } else { me.open(&broken) };
             let mut opened = Speakers::Stereo;
             let mut tried = Instant::now();
             let mut block = vec![Wide::default(); 1024];
@@ -190,13 +192,17 @@ impl Player {
                     device = None;
                 }
                 // more speakers than two are only asked for when the project has them
-                let wanted = me.0.lock().unwrap().project.speakers;
-                if wanted != opened {
+                let (wanted, sounds) = {
+                    let s = me.0.lock().unwrap();
+                    (s.project.speakers, s.playing || s.scrub.sounds() || s.also.waits())
+                };
+                if wanted != opened || quiet && sounds {
                     drop(device.take()); // some cards let only one in at a time
                     opened = wanted;
-                    device = me.open(&broken);
+                    quiet &= !sounds;
+                    device = if quiet { None } else { me.open(&broken) };
                 }
-                if device.is_none() && tried.elapsed() > Duration::from_secs(3) {
+                if !quiet && device.is_none() && tried.elapsed() > Duration::from_secs(3) {
                     // headphones unplugged, or no sound card yet
                     device = me.open(&broken);
                     tried = Instant::now();
