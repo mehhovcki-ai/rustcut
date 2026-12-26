@@ -176,7 +176,9 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate as usize * channels.max(2) / 2), "-movflags", "+faststart"]);
         }
         Format::Gif => {
-            c.args(["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"]);
+            // The colours of whole pictures count, not only of what moves in them: something bright that stands still came out
+            // in the colours of the rest. The files get smaller too.
+            c.args(["-vf", "split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"]);
         }
         Format::Png => {
             c.args(["-frames:v", "1", "-update", "1", "-pix_fmt", "rgb24"]);
