@@ -1,37 +1,54 @@
+//! What a clip was given, for other clips: copied with the clip itself, pasted as a whole or only what is ticked.
 use super::{Sel, picture, sound, speed, text};
 use crate::model::*;
-use crate::ui::widgets::{icon_at, icons};
-use crate::ui::{Editor, theme};
-use eframe::egui::{self, Popup, Rect, Ui, pos2, vec2};
+use crate::ui::widgets::{big, icon_at, icons, main};
+use crate::ui::{Action, Editor, theme};
+use eframe::egui::{self, Align, Align2, Color32, Key, Layout, Rect, RichText, Ui, pos2, vec2};
 use std::sync::Arc;
 
 /// what can be taken from one clip to others
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Part {
     Speed,
-    Picture,
-    Sound,
-    Text,
-    Animation,
+    Place,
+    Crop,
+    Mask,
+    Look,
+    Blur,
     Effects,
+    Animation,
+    Text,
+    Fades,
+    Sound,
+    SoundEffects,
 }
+
+const PLACE: [Param; 6] = [Param::X, Param::Y, Param::Scale, Param::Rotation, Param::AnchorX, Param::AnchorY];
+const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB];
 
 impl Part {
     // speed first, it moves the keyframes that are there
-    const ALL: [(Part, &'static str); 6] = [
-        (Part::Speed, "Paste speed"),
-        (Part::Picture, "Paste position and look"),
-        (Part::Sound, "Paste sound"),
-        (Part::Text, "Paste text style"),
-        (Part::Animation, "Paste animation"),
-        (Part::Effects, "Paste effects"),
+    const ALL: [(Part, &'static str); 12] = [
+        (Part::Speed, "Speed, changes the length"),
+        (Part::Place, "Position, size and turn"),
+        (Part::Crop, "Crop"),
+        (Part::Mask, "Masks"),
+        (Part::Look, "Opacity and blending"),
+        (Part::Blur, "Motion blur"),
+        (Part::Effects, "Effects"),
+        (Part::Animation, "Animation"),
+        (Part::Text, "Text style"),
+        (Part::Fades, "Fades"),
+        (Part::Sound, "Volume and pan"),
+        (Part::SoundEffects, "Sound effects"),
     ];
 
     fn of(self, sel: &Sel) -> Option<Sel> {
         match self {
             Part::Speed => sel.only(|t, c, m| speed::fits(t, c, m) && !c.freeze),
-            Part::Picture | Part::Animation | Part::Effects => sel.only(picture::fits),
-            Part::Sound => sel.only(sound::fits),
+            Part::Place | Part::Crop | Part::Mask | Part::Look | Part::Blur | Part::Animation | Part::Effects => sel.only(picture::fits),
+            Part::Fades => sel.only(|t, c, m| picture::fits(t, c, m) || sound::fits(t, c, m)),
+            Part::Sound | Part::SoundEffects => sel.only(sound::fits),
             Part::Text => sel.only(text::fits),
         }
     }
@@ -57,7 +74,6 @@ impl Part {
                     }
                 }
             }
-            let video = p.find(*id).is_some_and(|(t, _)| p.tracks[t].kind == TrackKind::Video);
             let Some(c) = p.clip_mut(*id) else { continue };
             let params = |c: &mut Clip, all: &[Param]| {
                 c.params.retain(|p, _| !all.contains(p));
@@ -65,20 +81,32 @@ impl Part {
             };
             match self {
                 Part::Speed => (c.reverse, c.tape, c.between) = (from.reverse, from.tape, from.between),
-                Part::Picture => {
-                    params(c, &Param::PICTURE);
-                    (c.flip_h, c.flip_v, c.blend, c.shutter) = (from.flip_h, from.flip_v, from.blend, from.shutter);
+                Part::Place => {
+                    params(c, &PLACE);
+                    // what was cropped away stays away, so without the crop only the picture turns over
+                    (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
                 }
+                Part::Crop => params(c, &CROP),
+                Part::Mask => c.masks = from.masks.clone(),
+                Part::Look => {
+                    params(c, &[Param::Opacity]);
+                    c.blend = from.blend;
+                }
+                Part::Blur => c.shutter = from.shutter,
+                Part::Fades => (c.fade_in, c.fade_out) = (from.fade_in.min(c.len), from.fade_out.min(c.len)),
                 Part::Sound => {
                     params(c, &Param::SOUND);
                     c.muted = from.muted;
                 }
+                Part::SoundEffects => c.sound_effects = from.sound_effects.clone(),
                 Part::Animation => {
                     // letters only move in text
                     let text = matches!(c.kind, Kind::Text(_));
                     for w in When::ALL {
                         *c.moves_mut(w) = from.moves(w).iter().filter(|m| text || !m.kind.info().letters).copied().collect();
                     }
+                    // what its keys do when it gets shorter
+                    c.timing = from.timing.fit(c.len);
                 }
                 Part::Effects => c.effects = from.effects.clone(),
                 Part::Text => {
@@ -88,21 +116,40 @@ impl Part {
                     }
                 }
             }
-            // a clip has one pair of fades, for its picture and its sound
-            if self == if video { Part::Picture } else { Part::Sound } {
-                (c.fade_in, c.fade_out) = (from.fade_in.min(c.len), from.fade_out.min(c.len));
-            }
+        }
+    }
+
+    /// the first copied clip that has this, a picture and its separated sound each give theirs
+    fn source(self, copied: &Sel) -> Option<Clip> {
+        self.of(copied)?.clips().next().cloned()
+    }
+
+    /// whether somebody changed it on the copied clip
+    fn changed(self, copied: &Sel) -> bool {
+        let Some(c) = self.source(copied) else { return false };
+        let one = Sel { p: copied.p.clone(), ids: [c.id].into() };
+        let mut p = (*copied.p).clone();
+        self.put(&mut p, &plain(&c), &one);
+        p.clip(c.id) != Some(&c)
+    }
+}
+
+/// a clip of this kind that nobody touched
+fn plain(like: &Clip) -> Clip {
+    let kind = if matches!(like.kind, Kind::Text(_)) { Kind::Text(TextStyle::default()) } else { like.kind.clone() };
+    Clip::new(0, kind, 0, 1)
+}
+
+fn paste(p: &mut Project, parts: &[Part], copied: &Sel, to: &Sel) {
+    for (part, _) in Part::ALL.iter().filter(|x| parts.contains(&x.0)) {
+        if let Some(from) = part.source(copied) {
+            part.put(p, &from, to);
         }
     }
 }
 
-/// the copied clip and what of it can be pasted
-type Copied = (Arc<Clip>, Vec<Part>);
-
 /// Copy, paste and reset at the right end of `rect`, which gets shorter by that.
 pub fn menu(ed: &mut Editor, ui: &mut Ui, rect: &mut Rect, sel: &Sel) {
-    let id = egui::Id::unique("copied attributes");
-    let copied: Option<Copied> = ui.data(|d| d.get_temp(id));
     let mut button = |sign: &str, name: &str| {
         let area = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), vec2(26.0, theme::ROW));
         rect.max.x = area.left();
@@ -111,33 +158,13 @@ pub fn menu(ed: &mut Editor, ui: &mut Ui, rect: &mut Rect, sel: &Sel) {
     if button(icons::ERASER, "Reset everything, except words, cuts and transitions").clicked() {
         reset(ed.edit(), sel);
     }
-    let paste = button(icons::CLIPBOARD, "Paste what was copied from another clip");
-    if button(icons::COPY, "Copy all settings, for other clips").clicked() {
-        let first = sel.only(|_, c, _| Some(&c.id) == sel.ids.first()).unwrap();
-        let parts = Part::ALL.map(|p| p.0).into_iter().filter(|p| p.of(&first).is_some()).collect();
-        let clip = Arc::new(first.clips().next().unwrap().clone());
-        ui.data_mut(|d| d.insert_temp::<Copied>(id, (clip, parts)));
-        ed.say("copied, now select other clips and paste");
+    if button(icons::CLIPBOARD, "Paste settings of the copied clip, all or some").clicked() {
+        ed.act(Action::PasteSettings);
     }
-    Popup::menu(&paste).show(|ui| {
-        ui.set_min_width(180.0);
-        let can: Vec<Part> = copied.iter().flat_map(|c| &c.1).copied().filter(|p| p.of(sel).is_some()).collect();
-        let put = |ed: &mut Editor, parts: &[Part]| {
-            let from = copied.as_ref().unwrap().0.clone();
-            parts.iter().for_each(|part| part.put(ed.edit(), &from, sel));
-        };
-        if copied.is_none() {
-            ui.weak("Copy the settings of a clip first");
-        }
-        if ui.add_enabled(!can.is_empty(), egui::Button::new("Paste everything")).clicked() {
-            put(ed, &can);
-        }
-        for (part, name) in Part::ALL {
-            if ui.add_enabled(can.contains(&part), egui::Button::new(name)).clicked() {
-                put(ed, &[part]);
-            }
-        }
-    });
+    if button(icons::COPY, "Copy the clip with all its settings").clicked() {
+        ed.copy();
+        ed.say("Copied. Select other clips and paste the settings");
+    }
 }
 
 fn reset(p: &mut Project, sel: &Sel) {
@@ -145,9 +172,106 @@ fn reset(p: &mut Project, sel: &Sel) {
     Part::ALL.iter().for_each(|part| part.0.put(p, &new, sel));
 }
 
+/// The open window: what was copied, the clips that get it, and what is ticked.
+pub struct Paste {
+    copied: Sel,
+    to: Sel,
+    parts: Vec<(Part, &'static str, bool)>,
+    on: Vec<Part>,
+}
+
+impl Paste {
+    fn new(p: &Arc<Project>, copied: Sel, to: Sel) -> Paste {
+        let fits = Part::ALL.iter().filter(|x| x.0.of(&copied).is_some() && x.0.of(&to).is_some());
+        let parts: Vec<_> = fits.map(|x| (x.0, x.1, x.0.changed(&copied))).collect();
+        // what was changed is what one wants. Another length has to be asked for
+        let on = parts.iter().filter(|x| x.2 && x.0 != Part::Speed).map(|x| x.0).collect();
+        Paste { copied, to: Sel { p: p.clone(), ids: to.ids }, parts, on }
+    }
+}
+
+/// Open the window for what was copied last, on the selected clips.
+pub fn ask(ed: &mut Editor) {
+    let Some((from, ids)) = ed.clipboard.clone() else { return ed.say("Copy a clip first, then select those that should be like it") };
+    let to = Sel::new(&ed.p, &ed.selected(), |_, _, _| true);
+    if to.ids.is_empty() {
+        return ed.say("Select the clips that should get the settings");
+    }
+    let mut from = from;
+    if from.fps != ed.p.fps {
+        Arc::make_mut(&mut from).set_fps(ed.p.fps);
+    }
+    from = Arc::new(Project { tracks: from.tracks.iter().map(|t| Track { lock: false, ..t.clone() }).collect(), ..(*from).clone() });
+    let new = Paste::new(&ed.p, Sel::new(&from, &ids, |_, _, _| true), to);
+    if new.parts.is_empty() {
+        return ed.say("These clips have no settings in common");
+    }
+    ed.pasting = Some(new);
+}
+
+/// The window with the ticks. It stands at the side, the player already shows what will come out.
+pub fn show(ed: &mut Editor, ctx: &egui::Context) {
+    let Some(mut w) = ed.pasting.take() else { return };
+    let (mut go, mut close) = (false, false);
+    let was = w.on.clone();
+    let id = egui::Id::unique("paste settings");
+    let area = egui::Modal::default_area(id).anchor(Align2::RIGHT_TOP, vec2(-8.0, 88.0));
+    let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(16.0);
+    let r = egui::Modal::new(id).area(area).frame(frame).backdrop_color(Color32::TRANSPARENT).show(ctx, |ui| {
+        ui.set_width(300.0);
+        ui.heading("Paste settings");
+        let name = w.copied.clips().next().map_or("", |c| w.copied.p.called(c));
+        let to = if w.to.ids.len() == 1 { "1 clip".into() } else { format!("{} clips", w.to.ids.len()) };
+        ui.add(egui::Label::new(RichText::new(format!("From {name} to {to}")).weak()).truncate());
+        ui.add_space(8.0);
+        for &(part, name, changed) in &w.parts {
+            let mut on = w.on.contains(&part);
+            ui.horizontal(|ui| {
+                if ui.checkbox(&mut on, name).changed() {
+                    if on { w.on.push(part) } else { w.on.retain(|x| *x != part) }
+                }
+                if !changed {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.weak("not changed"))
+                        .response
+                        .on_hover_text("The copied clip has nothing special there. With a tick these are reset too");
+                }
+            });
+        }
+        ui.add_space(8.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            go = ui.add_enabled(!w.on.is_empty(), main("Paste")).clicked();
+            close = ui.add(big("Cancel")).clicked();
+            let all = w.on.len() == w.parts.len();
+            if ui.button(if all { "None" } else { "All" }).clicked() {
+                w.on = if all { vec![] } else { w.parts.iter().map(|x| x.0).collect() };
+            }
+        });
+    });
+    go |= !w.on.is_empty() && ctx.input(|i| i.key_pressed(Key::Enter));
+    if go {
+        paste(ed.edit(), &w.on, &w.copied, &w.to);
+        return;
+    }
+    if close || r.should_close() {
+        return;
+    }
+    let mut p = (*w.to.p).clone();
+    paste(&mut p, &w.on, &w.copied, &w.to);
+    p.pack_main();
+    ed.trial = Some(Arc::new(p));
+    if !ed.tried || was != w.on {
+        ctx.request_repaint();
+    }
+    ed.pasting = Some(w);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn all(p: &Project, ids: &[Id]) -> Sel {
+        Sel::new(&Arc::new(p.clone()), &ids.iter().copied().collect(), |_, _, _| true)
+    }
 
     #[test]
     fn paste_and_reset_leave_words_and_place_alone() {
@@ -159,13 +283,65 @@ mod tests {
         a.anim(Param::TextR).key(5, 0.5);
         a.add_effect(EffectKind::find("blur").unwrap());
         p.tracks[0].clips = vec![a.clone(), Clip::new(2, text("b", 90.0), 100, 60)];
-        let sel = Sel::new(&Arc::new(p.clone()), &[2].into(), |_, _, _| true);
-        Part::ALL.iter().for_each(|x| x.0.put(&mut p, &a, &sel));
+        let sel = all(&p, &[2]);
+        let every = Part::ALL.map(|x| x.0);
+        let copied = all(&p, &[1]);
+        paste(&mut p, &every, &copied, &sel);
         let b = p.clip(2).unwrap();
         assert_eq!((&b.kind, b.start, b.len, b.fade_out, b.flip_h), (&text("b", 50.0), 100, 60, 60, true));
         assert_eq!((&b.params, &b.effects, b.blend), (&a.params, &a.effects, a.blend));
         reset(&mut p, &sel);
         assert_eq!(p.clip(2).unwrap(), &Clip::new(2, text("b", 96.0), 100, 60));
         assert_eq!(p.clip(1).unwrap(), &a);
+    }
+
+    #[test]
+    fn only_what_is_ticked_is_pasted() {
+        let mut p = Project::default();
+        let media = |id, video| Media { id, dur: 60.0, video, audio: true, w: 64, h: 36, fps: 30.0, ..Default::default() };
+        p.media = vec![media(100, true), media(101, false)];
+        let mut a = Clip::new(1, Kind::Media(100), 0, 100);
+        a.anim(Param::Scale).v = 2.0;
+        a.anim(Param::CropL).v = 0.2;
+        a.anim(Param::Opacity).key(5, 0.5);
+        a.anim(Param::Volume).v = 0.3;
+        (a.speed, a.fade_in) = (2.0, 10);
+        a.add_effect(EffectKind::find("blur").unwrap());
+        p.tracks[0].clips = vec![a.clone(), Clip::new(2, Kind::Media(100), 100, 60), Clip::new(3, Kind::Media(100), 160, 60)];
+        p.tracks[1].clips = vec![Clip::new(4, Kind::Media(101), 0, 60)];
+        let w = Paste::new(&Arc::new(p.clone()), all(&p, &[1]), all(&p, &[2, 3, 4]));
+        // ticked at first is what was changed, but no other length. There is no text among them
+        use Part::*;
+        assert_eq!(w.on, [Place, Crop, Look, Effects, Fades, Sound]);
+        assert_eq!(w.parts.iter().filter(|x| !x.2).map(|x| x.0).collect::<Vec<_>>(), [Mask, Blur, Animation, SoundEffects]);
+        let mut q = p.clone();
+        paste(&mut q, &[Crop, Look, Sound], &w.copied, &w.to);
+        for id in [2, 3] {
+            let mut want = p.clip(id).unwrap().clone();
+            want.params = a.params.clone();
+            want.params.remove(&Param::Scale);
+            assert_eq!(q.clip(id).unwrap(), &want);
+        }
+        // a sound takes what a sound has
+        assert_eq!(q.clip(4).unwrap().params.keys().collect::<Vec<_>>(), [&Param::Volume]);
+        // twice as fast is half as long, the magnet closes the gap later
+        paste(&mut q, &[Speed], &w.copied, &w.to);
+        assert_eq!([2, 3, 4].map(|id| (q.clip(id).unwrap().speed, q.clip(id).unwrap().len)), [(2.0, 30); 3]);
+        // with the animation comes what keys do when the clip gets shorter, inside of its own length
+        let mut b = a.clone();
+        (b.timing, b.anim_in) = (Timing::Ends { intro: 50, outro: 40 }, vec![Motion::new(MotionKind::IN[0], p.fps)]);
+        p.tracks[0].clips[0] = b.clone();
+        let mut q = p.clone();
+        paste(&mut q, &[Animation], &all(&p, &[1]), &all(&p, &[2]));
+        let c = q.clip(2).unwrap();
+        assert!(c.anim_in == b.anim_in && c.timing == b.timing.fit(60) && c.params.is_empty(), "{:?}", c.timing);
+        // from a picture and its separated sound each gives its part
+        p.clip_mut(4).unwrap().anim(Param::Volume).v = 0.7;
+        p.clip_mut(4).unwrap().start = 0;
+        p.clip_mut(1).unwrap().params.clear();
+        p.tracks[0].clips[0].kind = Kind::Text(TextStyle::default());
+        let mut q = p.clone();
+        paste(&mut q, &[Sound, Look], &all(&p, &[1, 4]), &all(&p, &[2]));
+        assert_eq!(q.clip(2).unwrap().get(Param::Volume, 0.0), 0.7);
     }
 }

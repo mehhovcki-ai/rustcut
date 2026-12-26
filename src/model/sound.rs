@@ -283,7 +283,7 @@ impl Track {
 impl Project {
     /// does a clip bring sound of its own
     pub fn sounds(&self, c: &Clip) -> bool {
-        !c.muted && !c.freeze && self.media_of(c).is_some_and(|m| m.audio)
+        !c.off && !c.muted && !c.freeze && self.media_of(c).is_some_and(|m| m.audio)
     }
     /// neither muted nor silenced by the solo of another track
     pub fn hears(&self, t: &Track) -> bool {

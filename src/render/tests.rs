@@ -2,7 +2,6 @@ use super::*;
 use crate::export::tests::put;
 use crate::media::tests::{clear, counter, dir, make, proxies, proxy_file};
 use crate::model::*;
-use eframe::wgpu::util::DeviceExt;
 
 #[test]
 fn colours_transforms_and_transitions() {
@@ -55,6 +54,16 @@ fn colours_transforms_and_transitions() {
         near(s(x, y), want);
     }
     p.clip_mut(b).unwrap().params.clear();
+    // switched off it is not there, and no transition into or out of it is
+    p.clip_mut(b).unwrap().off = true;
+    near(shot(&mut r, &p, 45)(160, 90), K);
+    p.clip_mut(b).unwrap().trans = Some(Trans { kind: TransKind::Dissolve, len: 20 });
+    near(shot(&mut r, &p, 31)(160, 90), K);
+    p.clip_mut(b).unwrap().off = false;
+    p.tracks[0].clips[0].off = true;
+    near(shot(&mut r, &p, 49)(160, 90), [0, 0, 249]);
+    p.tracks[0].clips[0].off = false;
+    p.clip_mut(b).unwrap().trans = None;
     for (kind, at) in [
         (TransKind::WipeLeft, [R, B]),
         (TransKind::WipeRight, [B, R]),
@@ -334,9 +343,9 @@ fn blend_modes() {
             for i in (0..got.len()).step_by(4) {
                 let of = |v: &[u8]| [0, 1, 2].map(|k| v[i + k] as f32 / 255.0);
                 let (b, s) = (of(&below), of(&top));
-                // the closer to grey, the more the hue is nothing but rounding
+                // the closer to grey, the more the hue is nothing but rounding, one step away from it says nothing
                 let strong = |c: [f32; 3]| c.iter().copied().fold(0.0, f32::max) - c.iter().copied().fold(1.0, f32::min);
-                let off = if mode == Blend::Hue { 2.0 + 1.5 * strong(b) / strong(s).max(0.01) } else { 2.0 };
+                let off = if mode == Blend::Hue { 2.0 + 1.5 * strong(b) / strong(s).max(0.003) } else { 2.0 };
                 // the picture on top was rounded to 8 bits for this test only, steep modes make a lot of that
                 let near = [-0.5, 0.0, 0.5].map(|d| mixed(mode, b, s.map(|x| (x + d / 255.0).clamp(0.0, 1.0))));
                 for k in 0..3 {
@@ -390,6 +399,10 @@ fn effects() {
             panic!("{}: {e}", kind.key);
         }
         for id in ids {
+            // white letters are neither dark nor green
+            if kind.group == "Remove background" && id == text {
+                continue;
+            }
             let mut p = p.clone();
             let c = p.clip_mut(id).unwrap();
             c.add_effect(kind);
@@ -486,21 +499,27 @@ fn effect_stacks() {
     assert!(far(&shot(&mut r, &q, 9), &plain, 640, 1) > 0.5);
 
     // masks: the right half of the video, then of an effect
-    let half = gpu.device.create_texture_with_data(&gpu.queue, &half_mask(), Default::default(), &[0, 255]);
+    let half = |c: &mut Clip, of: Id| {
+        let at = c.add_mask(of, Form::Half, [16.0 / 9.0, 1.0]).unwrap();
+        let angle = c.mask(at).unwrap().slot(of, "angle", 0).unwrap();
+        c.anim_mut(angle).unwrap().v = 90.0;
+    };
     let mut q = p.clone();
     q.tracks.pop();
     let whole = shot(&mut r, &q, 9);
-    r.masks.insert((video, 0), half.create_view(&Default::default()));
+    let c = q.clip_mut(video).unwrap();
+    half(c, 0);
     let s = shot(&mut r, &q, 9);
-    assert_eq!((px(&s, 100, 100), px(&s, 600, 100)), ([0; 3], px(&whole, 600, 100)));
-    r.masks.clear();
-    let id = q.clip_mut(video).unwrap().add_effect(find("pixelate"));
-    let all = shot(&mut r, &q, 9);
-    r.masks.insert((video, id), half.create_view(&Default::default()));
-    let s = shot(&mut r, &q, 9);
+    assert_eq!((px(&s, 100, 100), px(&s, 319, 100)), ([0; 3], [0; 3]));
     let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+    assert!((320..640).all(|x| near(px(&s, x, 100), px(&whole, x, 100))));
+    let c = q.clip_mut(video).unwrap();
+    c.masks.clear();
+    let id = c.add_effect(find("pixelate"));
+    let all = shot(&mut r, &q, 9);
+    half(q.clip_mut(video).unwrap(), id);
+    let s = shot(&mut r, &q, 9);
     assert!((0..360).all(|y| near(px(&s, 20, y), px(&whole, 20, y)) && near(px(&s, 620, y), px(&all, 620, y))));
-    r.masks.clear();
 
     // a stack works on any texture, for adjustment layers on the finished picture
     let c = q.clip(video).unwrap().clone();
@@ -539,20 +558,6 @@ fn effect_stacks() {
     }
     assert_eq!(r.chain.shelf.len(), 0);
     std::fs::remove_dir_all(d).unwrap();
-}
-
-fn half_mask() -> eframe::wgpu::TextureDescriptor<'static> {
-    use eframe::wgpu::*;
-    TextureDescriptor {
-        label: None,
-        size: Extent3d { width: 2, height: 1, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: TextureFormat::R8Unorm,
-        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-        view_formats: &[],
-    }
 }
 
 /// Draws every effect as it is when added, to look at: `SHEET=photo.jpg cargo test sheet -- --ignored`, then shots/effects-*.png.
@@ -703,6 +708,9 @@ fn frames_through_ramps_are_exact() {
             // exactly between two frames either is right
             let right = [s, s + 0.06].iter().any(|s| n == count[(s.floor() as usize).min(99)]);
             assert!(right, "{name} reverse {} frame {k}: {n} instead of {s}", c.reverse);
+            // the Source panel goes to the same picture, `count` is what it shows
+            let own = p.picture_at(&c, k).unwrap();
+            assert!(n == count[own.min(99) as usize], "{name} reverse {} frame {k}: {n} is not picture {own}", c.reverse);
         }
     }
     std::fs::remove_dir_all(d).unwrap();

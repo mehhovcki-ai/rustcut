@@ -1,4 +1,4 @@
-use super::{by, full};
+use super::{by, full, half};
 use crate::model::*;
 
 const GROUP: &str = "Light";
@@ -14,7 +14,7 @@ pub static ALL: &[EffectKind] = &[EffectKind {
         Value::share("above", "Threshold", 0.7),
         Value::colour("tint", "Tint", [1.0; 4]),
     ],
-    passes: &[Pass { run: "bright", size: PassSize::Half }, by("across", "radius"), by("down", "radius"), full("add")],
+    passes: &[half("bright"), by("across", "radius"), by("down", "radius"), full("add")],
     room: Room::Soft(&[("radius", 1.0)]),
     shader: include_str!("../../render/effects/glow.wgsl"),
 }];

@@ -96,18 +96,20 @@ impl View {
             }
             // the values of the clip itself, then those of one effect after the other
             let of = |s: &Slot| match s {
-                Slot::Clip(_) => (0, 0),
-                Slot::Effect(id, ..) => (1, *id),
-                Slot::Sound(id, _) => (2, *id),
+                Slot::Clip(_) => (0, 0, 0),
+                Slot::Effect(id, ..) => (1, *id, 0),
+                Slot::Sound(id, _) => (2, *id, 0),
+                Slot::Mask(at, ..) | Slot::Path(at, ..) => (3, at.0, at.1),
             };
             for values in values.chunk_by(|a, b| of(a) == of(b)) {
                 let (with, without): (Vec<Slot>, Vec<Slot>) = values.iter().partition(|v| keyed(c, v));
                 more += without.len();
                 let name = match of(&values[0]) {
-                    (1, id) => c.effect(id).and_then(|e| e.kind()).map(|k| k.name),
-                    (_, id) => c.sound_effect(id).map(|e| e.fx.name()),
+                    (1, id, _) => c.effect(id).and_then(|e| e.kind()).map(|k| k.name.to_string()),
+                    (3, of, id) => c.mask((of, id)).map(|m| format!("Mask: {}", m.shape.name())),
+                    (_, id, _) => c.sound_effect(id).map(|e| e.fx.name().to_string()),
                 };
-                name.filter(|_| all || !with.is_empty()).into_iter().for_each(|name| add(What::Effect(name.into())));
+                name.filter(|_| all || !with.is_empty()).into_iter().for_each(|name| add(What::Effect(name)));
                 with.iter().chain(without.iter().filter(|_| all)).for_each(|v| add(What::Value(*v)));
             }
             if !locked && When::ALL.iter().any(|w| !c.moves(*w).is_empty()) {

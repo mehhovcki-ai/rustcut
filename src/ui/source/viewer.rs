@@ -1,6 +1,7 @@
 use crate::model::*;
 use crate::render::Renderer;
 use crate::ui::settings::UseProxies;
+use crate::ui::workspace::Panel;
 use crate::ui::{Action, Editor};
 use eframe::{egui, egui_wgpu, wgpu};
 use std::collections::HashMap;
@@ -40,6 +41,8 @@ pub struct Viewer {
     pub shown: bool,
     /// the next file imported after this many opens here
     pub expect: Option<usize>,
+    /// it was opened by a command, so the keys act on it as if it was clicked
+    pub call: bool,
     renderer: Option<Renderer>,
     making: Option<JoinHandle<Renderer>>,
     tex: Option<(egui::TextureId, (u32, u32))>,
@@ -57,6 +60,7 @@ impl Default for Viewer {
             seen: HashMap::new(),
             shown: false,
             expect: None,
+            call: false,
             renderer: None,
             making: None,
             tex: None,
@@ -158,7 +162,7 @@ impl Editor {
         }
         let p = self.p.clone();
         let m = self.source.and_then(|id| p.media(id));
-        let fps = m.map(|m| if m.video && !m.still { Fps::nearest(m.fps) } else { p.fps });
+        let fps = m.map(|m| m.own_rate(p.fps));
         if self.viewer.media() != m || self.viewer.p.as_ref().map(|p| p.fps) != fps {
             let old = self.viewer.media().map(|m| m.path.clone());
             let other = old.as_ref() != m.map(|m| &m.path);
@@ -195,6 +199,48 @@ impl Editor {
             }
             self.ctx.request_repaint();
         }
+    }
+
+    /// Bring a file to the Source panel, wherever that is, at one of its pictures. Its marks stay.
+    pub fn source_open(&mut self, media: Id, at: Option<i64>) {
+        self.play(0.0);
+        if let Some(at) = at {
+            if self.viewer.media().is_some_and(|m| m.id == media) {
+                self.source_seek(at);
+            } else if let Some(m) = self.p.media(media) {
+                self.viewer.seen.entry(m.path.clone()).or_default().at = at;
+            }
+        }
+        self.source = Some(media);
+        self.viewer.call = true;
+        self.show_panel = Some(Panel::Source);
+    }
+
+    /// from what the player shows to the same picture of its file
+    pub(in crate::ui) fn match_frame(&mut self) {
+        let Some((id, n)) = self.p.match_frame(self.head(), &self.sel) else {
+            return self.say("There is no clip with a file at the playhead");
+        };
+        let Some(m) = self.p.clip(id).and_then(|c| self.p.media_of(c)).map(|m| m.id) else { return };
+        self.lit = Some(m);
+        self.source_open(m, Some(n));
+    }
+
+    /// From the picture in the Source panel to where it is on the timeline. Again: to the next place.
+    pub(in crate::ui) fn match_back(&mut self) {
+        let Some(media) = self.viewer.media().map(|m| m.id) else { return self.say("Open a file in the Source panel first") };
+        let (all, head) = (self.p.uses_of(media, self.source_now()), self.head());
+        let Some(&(at, id)) = all.iter().find(|u| u.0 > head).or(all.first()) else {
+            self.lit = Some(media).filter(|m| !self.p.users(*m).is_empty());
+            return self.say("This frame is not used on the timeline");
+        };
+        if all.len() > 1 {
+            let n = all.iter().position(|u| *u == (at, id)).unwrap_or(0) + 1;
+            self.say(format!("Use {n} of {}", all.len()));
+        }
+        self.play(0.0);
+        (self.sel, self.lit, self.source_focus) = ([id].into(), Some(media), false);
+        self.seek(at);
     }
 
     fn source_raw(&self) -> i64 {

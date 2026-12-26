@@ -20,6 +20,9 @@ New ones go on top of their section. If you want to change one, bring a reason t
 - **One renderer for preview and export.** What you see is what you get, by construction.
 - **Composite in Rec.709 as people see it,** not in linear light. That is what the consumer editors do, and what users expect from opacity and blends. Colour management (0.6) may add a linear mode.
 - **HDR becomes SDR with SDR white at 203 nits** (ITU-R BT.2408), and only what is brighter gets bent. The curve that comes with every ffmpeg recipe (hable at 100 nits) made normal scenes a fifth darker. It is one table for picture and thumbnail, computed in `media/hdr.rs`, because ffmpeg's own HLG makes colours too strong.
+- **A clip that is switched off is gone for everyone but the timeline.** No picture, sound, transition into it, chapter or export, and the video ends before one at the end. Hidden and muted tracks do count for the length.
+- **"Close all gaps" takes out time, not space.** Only moments in which no unlocked track has a clip go. Packing each track for itself would tear picture, titles and music apart. For one track there is a command of its own.
+- **With the magnet on, lifting a range closes it on all tracks.** The main track can not have a gap then, and if only it moved the others would no longer fit.
 - **Flipping a clip also swaps its crop,** so what was cropped away stays away.
 - **A replaced file keeps the clip's length,** or shortens the clip when the new file is shorter. "Everywhere" keeps the moment each clip starts at, a single clip shows the new file from its beginning.
 - **Effects work on the picture before it is placed.** Scaling a clip scales its blur with it, a zoom does not change the look, and a shadow turns with the clip. Crop and mask come before, blend mode last. That is the order of After Effects.

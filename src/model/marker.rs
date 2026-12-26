@@ -62,7 +62,8 @@ impl Project {
     /// Chapters for the part from `from` to `to`, counted from its start. Players want the first one at 0. Markers
     /// with a name count, or all of them when none has one.
     pub fn chapters(&self, from: i64, to: i64) -> Vec<(i64, String)> {
-        let mut marks: Vec<_> = self.marks().into_iter().filter(|m| (from..to).contains(&m.0)).collect();
+        let off = |m: Mark| matches!(m, Mark::Clip(id, _) if self.clip(id).is_some_and(|c| c.off));
+        let mut marks: Vec<_> = self.marks().into_iter().filter(|m| (from..to).contains(&m.0) && !off(m.1)).collect();
         let named = |m: &(i64, Mark, &Marker)| !m.2.name.trim().is_empty();
         if marks.iter().any(named) {
             marks.retain(named);
