@@ -190,7 +190,7 @@ msgstr "На Mac rustcut пока не умеет записывать экра�
 # ---------- capture/webcams.rs ----------
 
 msgid "Another program uses this webcam. Close it and look again."
-msgstr "Эту веб-камеру использует другая программа. Закройте её и нажмите «Искать снова»."
+msgstr "Эту веб-камеру использует другая программа. Закройте её и нажмите на стрелку рядом со списком."
 
 msgid "The webcam shows no picture. Is it plugged in? Windows settings, Privacy & security, Camera may block it too."
 msgstr "От веб-камеры нет картинки. Она подключена? Доступ может запрещать и Windows: Параметры, Конфиденциальность и защита, Камера."
@@ -10424,7 +10424,7 @@ msgid "The screens are not found yet, try again in a moment."
 msgstr "Экраны ещё не найдены, повторите через секунду."
 
 msgid "No webcam was found. Plug one in and look again."
-msgstr "Веб-камера не найдена. Подключите её и нажмите «Искать снова»."
+msgstr "Веб-камера не найдена. Подключите её и нажмите на стрелку рядом со списком."
 
 msgid "Switch on what you want to record"
 msgstr "Включите то, что нужно записать"
