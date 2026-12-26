@@ -80,7 +80,7 @@ impl Clip {
         }
     }
 
-/// One more point at `x` that keeps the curve's form in all keys. None when full or one is already there.
+    /// One more point at `x` that keeps the curve's form in all keys. None when full or one is already there.
     pub fn add_bend(&mut self, s: Slot, t: f64, x: f32) -> Option<usize> {
         let now = bends(&self.bends(s, t));
         let i = now.partition_point(|p| p[0] < x);

@@ -25,7 +25,7 @@ impl Project {
         Some(((c.source_at(k as f64, self.fps) + EARLY) * m.own_rate(self.fps).f64()).floor().max(0.0) as i64)
     }
 
-/// The clip whose file is asked for at a frame, and its picture; the sound when there is no picture.
+    /// The clip whose file is asked for at a frame, and its picture; the sound when there is no picture.
     pub fn match_frame(&self, at: i64, chosen: &std::collections::BTreeSet<Id>) -> Option<(Id, i64)> {
         // top to bottom, then the sound
         let video = self.tracks.iter().rev().filter(|t| t.kind == TrackKind::Video);
@@ -39,7 +39,7 @@ impl Project {
         Some((c.id, self.picture_at(c, at - c.start)?))
     }
 
-/// Where a clip shows picture `n` of its file, in frames of the clip; a fast clip shows it when its turn comes.
+    /// Where a clip shows picture `n` of its file, in frames of the clip; a fast clip shows it when its turn comes.
     fn frames_with(&self, c: &Clip, n: i64) -> Vec<i64> {
         let Some(m) = self.media_of(c) else { return vec![] };
         let shows = |k: i64| self.picture_at(c, k) == Some(n);

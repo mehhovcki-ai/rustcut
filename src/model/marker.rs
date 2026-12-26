@@ -11,7 +11,7 @@ pub struct Marker {
     pub color: [u8; 3],
     #[serde(default)]
     pub len: i64,
-/// Put there by a search, so no chapter; the next search of the same name replaces it.
+    /// Put there by a search, so no chapter; the next search of the same name replaces it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub found: bool,
 }
@@ -73,7 +73,7 @@ impl Project {
         }
     }
 
-/// Puts a found marker on every such second of the source, replacing earlier ones of this name. Returns how many.
+    /// Puts a found marker on every such second of the source, replacing earlier ones of this name. Returns how many.
     pub fn put_found(&mut self, id: Id, name: &str, color: [u8; 3], at: &[f64]) -> usize {
         let fps = self.fps;
         let Some(c) = self.clip_mut(id) else { return 0 };
@@ -120,7 +120,7 @@ impl Project {
         self.of_kind(TrackKind::Audio).into_iter().flat_map(|t| self.tracks[t].clips.iter().filter(marked)).map(|c| c.id).collect()
     }
 
-/// Chapters from `from` to `to`, counted from its start: named markers, or all when none is named. Found ones are no chapters.
+    /// Chapters from `from` to `to`, counted from its start: named markers, or all when none is named. Found ones are no chapters.
     pub fn chapters(&self, from: i64, to: i64) -> Vec<(i64, String)> {
         let off = |m: Mark| matches!(m, Mark::Clip(id, _) if self.clip(id).is_some_and(|c| c.off));
         let mut marks: Vec<_> = self.marks().into_iter().filter(|m| !m.2.found && !off(m.1)).map(|m| (m.0, m.2.name.clone())).collect();

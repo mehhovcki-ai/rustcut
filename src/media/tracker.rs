@@ -412,10 +412,7 @@ impl Filter {
         let clear = (v(bx, by) - mean) / (two / n - mean * mean).max(1e-12).sqrt();
         let top =
             |a: f64, b: f64, c: f64| if a + c - 2.0 * b < -1e-12 { (0.5 * (a - c) / (a + c - 2.0 * b)).clamp(-0.5, 0.5) } else { 0.0 };
-        let fine = [
-            top(v(bx + CELLS - 1, by), v(bx, by), v(bx + 1, by)),
-            top(v(bx, by + CELLS - 1), v(bx, by), v(bx, by + 1)),
-        ];
+        let fine = [top(v(bx + CELLS - 1, by), v(bx, by), v(bx + 1, by)), top(v(bx, by + CELLS - 1), v(bx, by), v(bx, by + 1))];
         let off = |b: usize| ((b + CELLS / 2) % CELLS) as f64 - (CELLS / 2) as f64;
         ([(off(bx) + fine[0]) / CELLS as f64 * self.wide[0], (off(by) + fine[1]) / CELLS as f64 * self.wide[1]], clear)
     }

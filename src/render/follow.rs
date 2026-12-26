@@ -32,7 +32,7 @@ impl Leads {
     pub(super) fn moment(&self, frame: f64) -> i64 {
         if (frame - self.now as f64).abs() < 1.0 { self.now } else { frame.floor() as i64 }
     }
-/// A point of the picture with its shaking taken away, with 0 in the middle and 0.5 at the edge.
+    /// A point of the picture with its shaking taken away, with 0 in the middle and 0.5 at the edge.
     pub fn steadied(&self, clip: Id, [x, y]: [f32; 2], (w, h): (f32, f32)) -> [f32; 2] {
         let Some((_, [dx, dy, turn, grow])) = self.calm.iter().find(|c| c.0 == clip) else { return [x, y] };
         let ((s, c), k, [x, y]) = (turn.sin_cos(), (-grow).exp(), [x * w, y * h]);

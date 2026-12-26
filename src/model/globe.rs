@@ -92,7 +92,7 @@ impl Project {
             }
         }
     }
-/// Whether a clip or the timeline is 360°.
+    /// Whether a clip or the timeline is 360°.
     pub(super) fn around(&self) -> bool {
         let lines = self.media.iter().any(|m| m.line.as_ref().is_some_and(|l| l.0.globe));
         self.globe || lines || self.all_tracks().any(|t| t.clips.iter().any(|c| c.globe.is_some()))

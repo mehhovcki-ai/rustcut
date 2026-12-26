@@ -127,7 +127,7 @@ impl Project {
         let main = self.of_kind(TrackKind::Video).first().copied().filter(|t| !self.tracks[*t].lock);
         let film = parts.iter().any(|p| p.0.ending() == "mkv");
         let last = main.map(|t| self.tracks[t].clips.last().map_or(0, |c| c.end())).filter(|e| film && *e <= at);
-            // with the magnet on, the clips move there anyway; their sounds would stay behind
+        // with the magnet on, the clips move there anyway; their sounds would stay behind
         let at = last.filter(|_| self.magnetic).unwrap_or(at);
         let len = (secs * self.fps.f64()).round() as i64;
         let group = Some(self.id()).filter(|_| parts.len() > 1);

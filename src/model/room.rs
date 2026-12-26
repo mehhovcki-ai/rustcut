@@ -31,7 +31,7 @@ impl Project {
         Some(Hole { like: like.id, from, to, joined })
     }
 
-/// The holes meant by the selection, or the one at the playhead when nothing is selected.
+    /// The holes meant by the selection, or the one at the playhead when nothing is selected.
     pub fn holes(&self, sel: &BTreeSet<Id>, head: i64) -> Vec<Hole> {
         let mut out = vec![];
         for (t, track) in self.tracks.iter().enumerate().filter(|(_, t)| !t.lock) {

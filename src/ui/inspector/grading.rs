@@ -91,7 +91,7 @@ pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
             return Msg::Do(Box::new(|_| {}));
         };
         if !luts::is_lut(&to) {
-                    // a file that is not a .cube gets the ending, and an existing file is not replaced
+            // a file that is not a .cube gets the ending, and an existing file is not replaced
             to.as_mut_os_string().push(".cube");
             if to.exists() {
                 return Msg::Said(Err(tf!("not saved: there already is a file {}", to.display())));

@@ -74,9 +74,8 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let handle = Rect::from_center_size(pos2(x(now), slide.center().y), vec2(6.0, 14.0));
     paint.rect_filled(handle, theme::ROUND, theme::TEXT);
 
-    let mut new = pull(ui, &r, now, r.drag_delta().x / (slide.width() / 2.0 - 3.0)).map(|v| {
-        if v.abs() < 0.05 && !ui.input(|i| i.modifiers.shift) { 0.0 } else { v }
-    });
+    let mut new = pull(ui, &r, now, r.drag_delta().x / (slide.width() / 2.0 - 3.0))
+        .map(|v| if v.abs() < 0.05 && !ui.input(|i| i.modifiers.shift) { 0.0 } else { v });
     if r.double_clicked() {
         new = Some(0.0);
     }
