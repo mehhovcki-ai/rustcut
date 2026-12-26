@@ -221,6 +221,6 @@ mod tests {
         p.tracks[0].clips.push(c);
         write(&path, &p.moves_of(1).unwrap()).unwrap();
         assert_eq!(read::<Project>(&path).unwrap().moving_clip().unwrap().anim_in.len(), 1);
-        std::fs::remove_dir_all(d).unwrap();
+        crate::media::tests::clear(&d);
     }
 }

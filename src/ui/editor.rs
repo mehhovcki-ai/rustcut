@@ -490,6 +490,21 @@ impl Editor {
         self.ctx.request_repaint();
     }
 
+    /// The playhead is moved by hand, by mouse or in small steps, and one hears what is there. Only when it gets
+    /// somewhere else, so it is silent as soon as it rests.
+    pub fn scrub(&mut self, frame: i64) {
+        let from = self.head();
+        self.seek(frame);
+        if from != self.at && (self.rate == 0.0 || self.held) && self.viewer.rate == 0.0 {
+            self.hear(self.p.clone(), self.at, (self.at - from).signum());
+        }
+    }
+    pub(super) fn hear(&self, p: Arc<Project>, frame: i64, way: i64) {
+        if self.settings.scrub_sound && !self.recording() {
+            self.player.scrub(p, frame, way);
+        }
+    }
+
     pub fn play(&mut self, rate: f64) {
         self.stop_recording();
         self.source_halt(); // there is one player for both
@@ -751,7 +766,7 @@ impl Editor {
         match m {
             Msg::Gains(Ok(all)) => {
                 // they can be in a timeline that is not open any more
-                self.edit().in_all_lines(|p| all.iter().for_each(|(id, gain)| p.clip_mut(*id).into_iter().for_each(|c| c.gain = *gain)));
+                self.edit().in_all_lines(|p| all.iter().for_each(|(id, gain)| p.clip_mut(*id).into_iter().for_each(|c| c.set_gain(*gain))));
             }
             Msg::Gains(Err(e)) => self.complain(e),
             Msg::Do(f) if self.ctx.input(|i| i.pointer.any_down()) => self.later.push(f),
@@ -904,5 +919,5 @@ fn folders_give_the_files_in_them() {
     let got = unfold(vec![lone.clone(), d.clone()]);
     let want: Vec<_> = ["1.jpg", "2.MP4", "b/3.wav", "b/ü 日本/4.mkv"].iter().map(|f| d.join(f)).collect();
     assert_eq!(got, [vec![lone], want].concat());
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

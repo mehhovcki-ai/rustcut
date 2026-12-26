@@ -90,6 +90,9 @@ impl Project {
         p.limit_buses();
         for t in &mut p.tracks {
             t.sort();
+            if t.clips.iter().any(|c| !(0..FAR).contains(&c.start) || !(1..FAR).contains(&c.len)) {
+                return Err("is damaged".into());
+            }
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
             t.height = t.height.clamp(24.0, 400.0);
             t.under &= t.kind == TrackKind::Video;
@@ -99,7 +102,7 @@ impl Project {
                 if c.remapped() {
                     c.settle_source(); // earlier builds wrote these after a slip
                 }
-                bad |= !(0..FAR).contains(&c.start) || !(1..FAR).contains(&c.len) || !ok(c.src_in, 0.0, 1e7) || !ok(c.speed, 0.1, 100.0);
+                bad |= !ok(c.src_in, 0.0, 1e7) || !ok(c.speed, 0.1, 100.0);
                 c.ramp.iter_mut().for_each(|r| r.tidy());
                 c.shutter = c.shutter.map(|s| s.clamp(0.0, 360.0));
                 bad |=
@@ -132,7 +135,8 @@ impl Project {
                 c.anims_mut().for_each(Anim::tidy);
             }
         }
-        if bad {
+        // they are counted up from 1, and the renderer uses the upper bits
+        if bad || top.max(p.next_id) >= FAR as Id {
             return Err("is damaged".into());
         }
         p.tidy_follow();

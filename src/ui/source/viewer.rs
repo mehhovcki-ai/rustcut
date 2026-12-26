@@ -274,6 +274,16 @@ impl Editor {
         self.ctx.request_repaint();
     }
 
+    /// see `Editor::scrub`
+    pub fn source_scrub(&mut self, frame: i64) {
+        let from = self.source_now();
+        self.source_seek(frame);
+        let v = &self.viewer;
+        if let Some(p) = v.p.clone().filter(|_| v.at != from && (v.rate == 0.0 || v.held) && self.rate == 0.0) {
+            self.hear(p, v.at, (v.at - from).signum());
+        }
+    }
+
     /// The timeline is about to use the player. Everything that stops the source goes through `play()`.
     pub(in crate::ui) fn source_halt(&mut self) {
         self.viewer.at = self.source_head();
@@ -298,10 +308,10 @@ impl Editor {
             Action::Stop => self.source_play(0.0),
             Action::PlayForward => self.source_play(if rate >= 1.0 { (rate * 2.0).min(8.0) } else { 1.0 }),
             Action::PlayBack => self.source_play(if rate <= -1.0 { (rate * 2.0).max(-8.0) } else { -1.0 }),
-            Action::StepBack => self.source_seek(now - 1),
-            Action::StepForward => self.source_seek(now + 1),
-            Action::JumpBack => self.source_seek(now - second),
-            Action::JumpForward => self.source_seek(now + second),
+            Action::StepBack => self.source_scrub(now - 1),
+            Action::StepForward => self.source_scrub(now + 1),
+            Action::JumpBack => self.source_scrub(now - second),
+            Action::JumpForward => self.source_scrub(now + second),
             Action::Start => self.source_seek(0),
             Action::End => self.source_seek(p.duration()),
             Action::RangeIn => self.viewer.mark(Some(p.fps.secs(now)), to, true),

@@ -496,7 +496,7 @@ mod tests {
         let path = from.to_string_lossy().trim_start_matches(r"\\?\").trim_start_matches('/').replace('\\', "/");
         once(&format!("file:///{path}"), Some(&to)).unwrap();
         assert_eq!(read(to), "FIRST HALF, second half");
-        std::fs::remove_dir_all(d).unwrap();
+        crate::media::tests::clear(&d);
     }
 
     #[test]

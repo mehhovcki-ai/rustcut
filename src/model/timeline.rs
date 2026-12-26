@@ -606,6 +606,7 @@ impl Project {
         };
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| of(c)) {
             c.follow = c.follow.filter(|f| families.contains(&f.to));
+            c.matte = c.matte.filter(|m| m.track == 0 || tracks.contains(&m.track));
             c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !families.contains(&of)));
             for d in &mut c.drives {
                 if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by {

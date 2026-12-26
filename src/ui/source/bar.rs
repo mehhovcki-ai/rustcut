@@ -35,7 +35,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
     let frame = mouse.map(|m| (at(m.x) as i64).min(len - 1));
     if let Some(f) = frame.filter(|_| bar.is_pointer_button_down_on()) {
         if f != ed.source_head() || ed.viewer.skim.is_some() {
-            ed.source_seek(f);
+            ed.source_scrub(f);
         }
     } else if !bar.hovered() || ed.viewer.rate != 0.0 {
         ed.viewer.skim = None;

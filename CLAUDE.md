@@ -24,7 +24,7 @@ Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
 ## Learned the hard way
 
 - Windows only locks files opened for reading or writing, not for appending. Open or mapped files can not be replaced or deleted there, but renamed. At the end of a test use `clear(&d)` from media::tests, `remove_dir_all(d).unwrap()` fails there while a renderer or an ffmpeg lives.
-- The Windows package has its own small ffmpeg. A filter, encoder or muxer that the code or a test uses has to be in `tools/ffmpeg.sh`, look there before you use one.
+- The Windows package has its own small ffmpeg. A filter, encoder or muxer that the code or a test uses has to be in `tools/ffmpeg.sh`, look there before you use one. `make` in the tests refuses others.
 - ffmpeg makes mono 3 dB quieter when it spreads it to stereo.
 - `pow`, `exp2` and rasterising differ between graphics cards, by up to two of 255. An effect that does nothing has to skip its math, and a test on pictures needs that much room.
 - New fields in saved structs need `#[serde(default)]` and limits in `Project::check`.

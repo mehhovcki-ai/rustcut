@@ -506,7 +506,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             let to = l.frame(pos.x.clamp(l.rect.left(), l.rect.right())).round() as i64;
             let to = if ed.snap && !m.shift { stick(&ed.p, &ed.sel, to, (REACH / l.scale) as i64) } else { to };
             if to != ed.head() {
-                ed.seek(to);
+                ed.scrub(to);
             }
         }
         Grip::Around(before) => {
