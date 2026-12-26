@@ -5,6 +5,7 @@ mod checkup;
 mod cli;
 mod export;
 mod fetch;
+mod freesound;
 mod media;
 mod model;
 mod render;

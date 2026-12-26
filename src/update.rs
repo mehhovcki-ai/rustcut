@@ -1,6 +1,6 @@
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -119,8 +119,15 @@ fn tool(name: &str) -> Command {
     c
 }
 
-fn run(mut c: Command) -> Result<Vec<u8>, String> {
-    let o = c.output().map_err(|e| e.to_string())?;
+fn run(c: Command) -> Result<Vec<u8>, String> {
+    tell(c, "")
+}
+/// Run it with these words on its stdin, for one that listens there.
+fn tell(mut c: Command, words: &str) -> Result<Vec<u8>, String> {
+    let mut child = c.spawn().map_err(|e| e.to_string())?;
+    // when it ended before it heard them, how it ended says more
+    child.stdin.take().map(|mut i| i.write_all(words.as_bytes()));
+    let o = child.wait_with_output().map_err(|e| e.to_string())?;
     if o.status.success() { Ok(o.stdout) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
 }
 
@@ -265,7 +272,8 @@ pub fn fetch(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Resu
     r
 }
 
-fn once(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+/// curl with the proxy and with an end for what stands still. It takes nothing but https, and not more than `most` bytes.
+fn curl(most: u64) -> Command {
     let mut c = tool("curl");
     let typed = PROXY.lock().unwrap().clone();
     let proxy = if typed.is_empty() { system_proxy() } else { typed };
@@ -273,29 +281,42 @@ fn once(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Ve
         // not as an argument, other programs can read those and it may hold a password
         c.env("https_proxy", &proxy).env("HTTPS_PROXY", &proxy).env_remove("no_proxy").env_remove("NO_PROXY");
     }
-    let only = if cfg!(debug_assertions) { "=https,file" } else { "=https" };
-    c.args([
-        "-fsSL",
-        "--proto",
-        only,
-        "--proto-redir",
-        "=https",
-        "--connect-timeout",
-        "20",
-        // slow is fine, standing still is not
-        "--speed-limit",
-        "200",
-        "--speed-time",
-        "60",
-        "--max-filesize",
-    ]);
-    c.arg(most.to_string());
-    c.args(["-A", "rustcut"]);
+    // tests have their files here, and a small server
+    let only = if cfg!(debug_assertions) { "=https,http,file" } else { "=https" };
+    // slow is fine, standing still is not
+    c.args(["-fsS", "-g", "--proto", only, "--connect-timeout", "20", "--speed-limit", "200", "--speed-time", "60"]);
+    c.arg("--max-filesize").arg(most.to_string()).args(["-A", "rustcut"]);
+    c
+}
+
+fn once(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+    let mut c = curl(most);
+    c.args(["-L", "--proto-redir", "=https"]);
     if let Some(p) = to {
         c.args(["-C", "-", "-o"]).arg(p);
     }
     c.arg("--").arg(url);
     if to.is_some() { wait(begin(c)?, stop) } else { run(c) }
+}
+
+/// Ask an address once, with a line in the header that is nobody's business: arguments can be read by other programs, so it goes
+/// through stdin. It is not sent on when the answer is to look elsewhere.
+pub fn ask(url: &str, header: &str, most: u64) -> Result<Vec<u8>, String> {
+    if header.contains(['"', '\\']) || header.contains(char::is_control) {
+        return Err("this can not be in a header".into());
+    }
+    let mut c = curl(most);
+    c.args(["-K", "-", "--"]).arg(url).stdin(Stdio::piped());
+    tell(c, &format!("header = \"{header}\"\n"))
+}
+
+/// Some files in one go, `most` bytes each, only from the addresses that are given. Which ones came one sees on the disk.
+pub fn get(files: &[(String, PathBuf)], most: u64) -> Result<(), String> {
+    let mut c = curl(most);
+    for (url, to) in files {
+        c.arg("-o").arg(to).arg("--url").arg(url);
+    }
+    wait(begin(c)?, &GO_ON).map(|_| ())
 }
 
 /// the newest release after `now` that is on this channel and has a file for this system

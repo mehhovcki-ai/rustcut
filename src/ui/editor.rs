@@ -981,7 +981,8 @@ impl Editor {
                 let folder = new.path.parent().unwrap_or(Path::new("")).to_path_buf();
                 let p = self.edit();
                 if let Some(m) = p.media.iter_mut().find(|m| m.id == id) {
-                    *m = Media { id, parts: std::mem::take(&mut m.parts), beats: std::mem::take(&mut m.beats), ..new };
+                    let (parts, beats, credit) = (std::mem::take(&mut m.parts), std::mem::take(&mut m.beats), m.credit.take());
+                    *m = Media { id, parts, beats, credit, ..new };
                 }
                 let n = p.relink(&folder);
                 if n > 0 {

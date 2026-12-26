@@ -41,6 +41,9 @@ pub struct Media {
     /// after an undo.
     #[serde(default, skip_serializing_if = "unborn")]
     pub born: u64,
+    /// whose sound it is, for one that was fetched from a library
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
 }
 
 fn no(on: &bool) -> bool {
