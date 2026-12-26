@@ -46,9 +46,9 @@ const fn kind(key: &'static str, name: &'static str, values: &'static [Value]) -
 const COLOUR: Value = Value::colour("colour", "Colour", [1.0; 4]);
 const STRENGTH: Value = Value::share("strength", "Brightness", 1.0).upto(4.0);
 const DARK: Value = Value::share("dark", "Shadows", 0.7);
-const FILL: Value = Value::share("fill", "Light elsewhere", 0.35);
+const FILL: Value = Value::share("fill", "Elsewhere", 0.35);
 const fn soft(default: f32) -> Value {
-    Value::share("soft", "Soft shadows", default)
+    Value::share("soft", "Softness", default)
 }
 
 /// the camera first, then the lights
