@@ -2,7 +2,7 @@
 //! short export. For the page in the settings and `rustcut check`. The report names no person, file or folder.
 use crate::audio::Bank;
 use crate::export::{self, Format, Progress, Settings, encoder_name};
-use crate::media::{ffmpeg, open, probe, within};
+use crate::media::{ffmpeg, lacks, open, probe, within};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};
 use std::path::{Path, PathBuf};
@@ -39,6 +39,8 @@ pub struct Report {
     /// part of the pictures of a plain video that came in time, and how many with titles and effects can be drawn in a second
     plays: Option<f64>,
     draws: Option<f64>,
+    /// there is no ffmpeg, so nothing else was tried
+    lacks: Option<String>,
 }
 
 pub type Shared = Arc<Mutex<Report>>;
@@ -67,6 +69,13 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     about.push(tf!("{:.0} GB of memory", crate::media::memory() as f64 / (1u64 << 30) as f64));
     about.push(ffmpeg_version());
     shared.lock().unwrap().about = about;
+    // without it everything below would fail one by one
+    if let Some(l) = lacks() {
+        let mut r = shared.lock().unwrap();
+        (r.lacks, r.now) = (Some(l.text()), None);
+        drop(r);
+        return news();
+    }
 
     group("Reading videos");
     let mut plain = None;
@@ -179,6 +188,9 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
 impl Report {
     /// the answer in one sentence, once it is there
     pub fn summary(&self) -> Option<String> {
+        if self.lacks.is_some() {
+            return self.lacks.clone();
+        }
         let all = || self.groups.iter().flat_map(|g| &g.1);
         if self.now.is_some() || self.groups.len() < 3 {
             return None;
@@ -222,6 +234,8 @@ impl Report {
 
     pub fn text(&self) -> String {
         let mut s = self.about.join("\n") + "\n";
+        // stays English, like the signs below
+        self.lacks.iter().for_each(|l| s.extend(["\nBAD ", l, "\n"]));
         for (name, lines) in &self.groups {
             s += &format!("\n{name}\n");
             for l in lines {
@@ -560,4 +574,7 @@ fn it_says_what_one_can_expect() {
     assert!(says(1.0, 50.0).contains("at 30") && says(1.0, 8.0).contains("less sharp"));
     assert!(says(0.4, 400.0).contains("small copies"));
     assert_eq!(Report::default().fit(), None);
+    let without = Report { lacks: Some("ffmpeg is missing.".into()), ..Default::default() };
+    assert_eq!(without.summary().as_deref(), Some("ffmpeg is missing."));
+    assert!(without.text().contains("BAD ffmpeg is missing."));
 }

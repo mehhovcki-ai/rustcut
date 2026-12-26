@@ -33,9 +33,6 @@ msgstr "в этих клипах тишина или они слишком ко�
 msgid "this timeline is longer than a day"
 msgstr "этот таймлайн длиннее суток"
 
-msgid "could not start ffmpeg: {e}"
-msgstr "не удалось запустить ffmpeg: {e}"
-
 # ---------- audio/record.rs ----------
 
 msgid "This microphone is not plugged in. Choose another one."
@@ -456,9 +453,6 @@ msgstr "нет звука для экспорта"
 msgid "no encoder for this format works on this computer, choose another format"
 msgstr "на этом компьютере нет кодировщика для этого формата, выберите другой"
 
-msgid "could not start ffmpeg, it should sit next to rustcut: {e}"
-msgstr "не удалось запустить ffmpeg, он должен лежать рядом с rustcut: {e}"
-
 msgid "a picture at frame {f} could not be decoded in time"
 msgstr "кадр {f} не успел декодироваться"
 
@@ -695,10 +689,25 @@ msgstr "Плоскость"
 msgid "Your graphics card could not read a {name} video, the processor does it now. Settings > Check this computer tells more"
 msgstr "Видеокарта не смогла прочитать видео {name}, теперь это делает процессор. Подробнее в Настройки > Проверка компьютера"
 
-# ---------- media/inside.rs ----------
+# ---------- media/lacks.rs ----------
 
-msgid "could not start ffprobe, it should sit next to rustcut: {e}"
-msgstr "не удалось запустить ffprobe, он должен лежать рядом с rustcut: {e}"
+msgid "{name} is missing. It is the program that reads and writes videos and sounds for rustcut."
+msgstr "Не найдена программа {name}. С её помощью rustcut читает и записывает видео и звук."
+
+msgid "{name}, the program that reads and writes videos and sounds for rustcut, does not start: {e}"
+msgstr "Не запускается {name}, программа, с помощью которой rustcut читает и записывает видео и звук: {e}"
+
+msgid "Open a terminal, type this line and press Enter:"
+msgstr "Откройте терминал, введите эту строку и нажмите Enter:"
+
+msgid "It belongs next to rustcut.exe. Unpack the whole download into a folder of its own and start rustcut there. If it is gone again after that, a virus scanner took it away."
+msgstr "Она должна лежать рядом с rustcut.exe. Распакуйте весь архив в отдельную папку и запустите rustcut оттуда. Если программа снова пропадёт, её удалил антивирус."
+
+msgid "It belongs inside rustcut. Download rustcut again and drag it into the Applications folder."
+msgstr "Она должна быть внутри rustcut. Скачайте rustcut ещё раз и перетащите его в папку «Программы»."
+
+msgid "Install the package ffmpeg, the way you install other programs on this system."
+msgstr "Установите пакет ffmpeg так же, как другие программы в этой системе."
 
 # ---------- media/probe.rs ----------
 
@@ -5919,6 +5928,12 @@ msgstr "Файлы, которые ещё загружались, относят
 msgid "rustcut was updated to {now}"
 msgstr "rustcut обновлён до {now}"
 
+msgid "It still does not work"
+msgstr "Всё ещё не работает"
+
+msgid "It works now, videos can be opened"
+msgstr "Всё заработало, можно открывать видео"
+
 msgid "rustcut hit a bug with this file"
 msgstr "в rustcut произошла ошибка с этим файлом"
 
@@ -11052,6 +11067,15 @@ msgstr "Откроет страницу в браузере. Пока вы та�
 
 msgid "OK"
 msgstr "ОК"
+
+msgid "rustcut can not open videos yet"
+msgstr "rustcut пока не может открывать видео"
+
+msgid "Closes this window when it works now"
+msgstr "Если всё заработало, это окно закроется"
+
+msgid "Copy the line"
+msgstr "Скопировать строку"
 
 # ---------- ui/updating.rs ----------
 
