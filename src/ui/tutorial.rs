@@ -10,7 +10,7 @@ use eframe::egui::{self, Align, Context, Id as Name, Key, Layout, Mesh, Modifier
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
 mod film_tests;
@@ -52,6 +52,7 @@ pub struct Tour {
     pub say: Option<Say>,
     wanted: Vec<Panel>,
     looked: f64,
+    helped: bool,
     leaving: bool,
     film: Id,
     tune: Id,
@@ -88,7 +89,7 @@ pub fn spot(ui: &Ui, name: impl Hash + Debug, rect: Rect) {
         ui.data_mut(|d| d.insert_temp(Name::unique(("spot", name)), (now, rect)));
     }
 }
-fn find(ctx: &Context, name: impl Hash + Debug) -> Option<Rect> {
+pub fn find(ctx: &Context, name: impl Hash + Debug) -> Option<Rect> {
     let at: Option<(u64, Rect)> = ctx.data(|d| d.get_temp(Name::unique(("spot", name))));
     at.filter(|a| a.0 + 1 >= ctx.cumulative_pass_nr()).map(|a| a.1)
 }
@@ -243,7 +244,13 @@ impl Tour {
                 }
                 let panels = &[Panel::Library, Panel::Timeline];
                 if find(&ed.ctx, ("file", self.tune)).is_some() {
-                    return say(t!("Here is a short tune. Drag it down to the clips, or double click it."), File(self.tune), panels);
+                    return say(
+                        t!(
+                            "Here is a short tune. Drag it down to the beginning of the film. Or double click it, then it goes where the playhead stands."
+                        ),
+                        File(self.tune),
+                        panels,
+                    );
                 }
                 say(t!("Next is music. Open Sound, your songs are there under Files."), Tab("Sound"), panels)
             }
@@ -278,6 +285,8 @@ impl Tour {
 
 /// The example is written once and stays, a few hundred kB: somebody may keep the project that uses it.
 fn file(name: &str, ending: &str, bytes: &[u8]) -> Result<Media, String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _lock = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let folder = config_dir().join("example");
     let path = folder.join(format!("{name}.{ending}"));
     if std::fs::metadata(&path).map_or(0, |m| m.len()) != bytes.len() as u64 {
@@ -307,7 +316,7 @@ fn example() -> Result<(Project, [Id; 3]), String> {
         },
         Media {
             id: tune,
-            dur: 11.0,
+            dur: 7.9,
             audio: true,
             sounds: vec![Sound { name: format!("Track {}", 1), channels: 2 }],
             ..file(t!("Music"), "ogg", TUNE)?
@@ -341,6 +350,7 @@ impl Editor {
             say: None,
             wanted: vec![],
             looked: 0.0,
+            helped: false,
             leaving: false,
             film,
             tune,
@@ -414,14 +424,17 @@ impl Editor {
     }
 
     /// Something else was done than asked, and now the thing is not there: this brings it back on screen. Nobody's work is changed.
-    fn put_right(&mut self, tour: &Tour, say: &Say) {
+    fn put_right(&mut self, tour: &mut Tour, say: &Say) {
         let main = self.p.main_line();
         if self.p.open != main {
             return self.open_line(main);
         }
         // it would cut what has to be clicked
         self.blade = false;
-        self.show_panel = say.panels.first().copied().filter(|p| find(&self.ctx, p.name()).is_none());
+        let missing = say.panels.iter().copied().find(|p| find(&self.ctx, p.name()).is_none());
+        // two that share one place would take turns for ever
+        self.show_panel = missing.filter(|p| !tour.helped || say.panels.first() == Some(p));
+        tour.helped |= self.show_panel.is_some() && self.show_panel != say.panels.first().copied();
         if self.show_panel.is_some() {
             return;
         }
@@ -455,7 +468,12 @@ impl Editor {
     /// Escape asks whether to leave, unless something else is open that it closes.
     pub fn tutorial_keys(&mut self) {
         let ctx = self.ctx.clone();
-        let busy = self.fullscreen || self.blade || self.cropping || egui::Popup::is_any_open(&ctx) || ctx.text_edit_focused();
+        let busy = self.fullscreen
+            || self.typing.is_some()
+            || self.blade
+            || self.cropping
+            || egui::Popup::is_any_open(&ctx)
+            || ctx.text_edit_focused();
         let Some(t) = &mut self.tutorial.tour else { return };
         if !busy && ctx.memory(|m| m.top_modal_layer().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             t.leaving = true;
@@ -550,7 +568,7 @@ pub fn show(ed: &mut Editor, ctx: &Context) {
     let done = new.is_none();
     if let Some(new) = new {
         if tour.say.as_ref().is_none_or(|s| s.at != new.at) {
-            (tour.wanted, tour.looked) = (new.panels.iter().rev().copied().collect(), time);
+            (tour.wanted, tour.looked, tour.helped) = (new.panels.iter().rev().copied().collect(), time, false);
         }
         tour.say = Some(new);
     }
@@ -563,11 +581,11 @@ pub fn show(ed: &mut Editor, ctx: &Context) {
         }
         if let Some(p) = tour.wanted.pop() {
             ed.show_panel = ed.show_panel.or(Some(p).filter(|p| find(ctx, p.name()).is_none()));
-        } else if !done && ed.astray(say) {
+        } else if !done && (ed.astray(say) || !tour.helped && say.panels.iter().any(|p| find(ctx, p.name()).is_none())) {
             const PATIENCE: f64 = 1.0;
             if time - ed.busy.max(tour.looked) > PATIENCE && !ctx.input(|i| i.pointer.any_down()) {
                 tour.looked = time;
-                ed.put_right(&tour, say);
+                ed.put_right(&mut tour, say);
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }

@@ -96,7 +96,7 @@ fn film() -> Project {
 /// Sixteen beats like from a small marimba: C, G, A minor, F, with a bass and a melody of five tones, so nothing can clash.
 fn tune() -> Vec<[f32; 2]> {
     const SR: f32 = 48000.0;
-    let (beat, long) = (0.6_f32, 11.0_f32);
+    let (beat, long) = (0.45_f32, 7.9_f32);
     let mut out = vec![[0.0_f32; 2]; (SR * long) as usize];
     let mut hit = |at: f32, note: f32, loud: f32, side: f32, ring: f32| {
         let hz = 440.0 * 2f32.powf((note - 69.0) / 12.0);

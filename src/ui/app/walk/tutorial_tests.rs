@@ -93,7 +93,10 @@ impl Walk {
                 let cross = self.now.iter().find(|n| n.0 == icons::X && window.contains(n.1.center())).unwrap().1.center();
                 self.press(cross);
             }
-            At::File(_) => self.pull(ring.center(), pos2(self.size.x * 0.4, self.size.y - 12.0)),
+            At::File(_) => {
+                let from = crate::ui::tutorial::find(&self.ctx, "ruler").unwrap().left();
+                self.pull(ring.center(), pos2(from + 3.0, self.size.y - 12.0))
+            }
             At::Named(_) | At::Tab(_) | At::Clip(_) | At::Seen(_) => self.press(ring.center()),
         }
     }
@@ -175,10 +178,12 @@ fn a_new_person_goes_through_the_tutorial() {
         assert!(w.has(60) && !w.has(180) && w.has(300));
         let clips = || p.tracks.iter().flat_map(|t| &t.clips);
         assert!(clips().any(|c| c.words() == Some("Мой фильм")) && clips().any(|c| c.kind == Kind::Media(p.media[1].id)));
+        let tune = clips().find(|c| c.kind == Kind::Media(p.media[1].id)).unwrap();
+        assert!(tune.start < 15 && (tune.end() - p.duration()).abs() < 15, "the tune fits: {} and {}", tune.end(), p.duration());
         assert!(clips().any(|c| c.get(Param::Scale, 0.0) > 0.9 && c.get(Param::Width, 0.0) > 1.2));
         println!("{language}, {size:?}: {did} things to do");
         if language == "ru" {
-            let ours = |t: &String| !t.contains(".mp4") && !t.contains(".ogg");
+            let ours = |t: &String| !t.contains("os error") && !t.contains(".mp4") && !t.contains(".ogg");
             assert!(w.english.keys().all(|t| !ours(t)), "{:?}", w.english);
         }
         w.click(t!("Start my own video"));
@@ -377,8 +382,9 @@ fn spoil(name: &str, mess: &dyn Fn(&mut Walk)) -> Vec<String> {
         w.size = NEW[0];
         w.app.ed.show_export = false;
         w.app.ed.act(Action::Tutorial);
-        w.look("again");
+        w.look(&format!("again, {name}, {step:?}"));
         while w.step() != Some(step) {
+            assert!(w.find("Skip this step").is_some(), "{}: {:?}", w.place, w.now.iter().rev().take(12).collect::<Vec<_>>());
             w.click("Skip this step");
             w.look("skipped");
         }

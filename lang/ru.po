@@ -11687,8 +11687,8 @@ msgstr "Потяните за угол, чтобы изменить размер
 msgid "Pull the dot at a side to stretch it"
 msgstr "Потяните за точку сбоку, чтобы растянуть"
 
-msgid "Here is a short tune. Drag it down to the clips, or double click it."
-msgstr "Вот короткая мелодия. Перетащите её вниз, к клипам, или дважды щёлкните по ней."
+msgid "Here is a short tune. Drag it down to the beginning of the film. Or double click it, then it goes where the playhead stands."
+msgstr "Вот короткая мелодия. Перетащите её вниз, к началу фильма. Или дважды щёлкните по ней, тогда она встанет туда, где стоит плейхед."
 
 msgid "Next is music. Open Sound, your songs are there under Files."
 msgstr "Теперь музыка. Откройте «Звук», ваши песни лежат там в разделе «Файлы»."
