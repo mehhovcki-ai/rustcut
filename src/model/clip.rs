@@ -98,6 +98,14 @@ pub struct Clip {
     pub seed: Id,
     #[serde(default)]
     pub marks: Vec<Marker>,
+    /// what the user calls it, empty: as its file
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// switched off: it keeps its place, and nobody sees or hears it
+    #[serde(default)]
+    pub off: bool,
 }
 
 impl Clip {
@@ -139,6 +147,9 @@ impl Clip {
             done: 0,
             seed: 0,
             marks: vec![],
+            name: String::new(),
+            color: None,
+            off: false,
         }
     }
     pub fn end(&self) -> i64 {

@@ -10,6 +10,7 @@ const GAP: f32 = 5.0;
 
 pub fn show(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui) {
     ed.viewer.shown = true;
+    ed.source_focus |= std::mem::take(&mut ed.viewer.call);
     let all = ui.max_rect();
     let drop = ui.interact(all, ui.scope_id().with("drop"), Sense::hover());
     if let Some(id) = drop.dnd_release_payload::<Id>() {
@@ -171,8 +172,8 @@ fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
         (true, true) => format!("{} x {}, image", m.w, m.h),
         _ => "sound".into(),
     };
-    let wide = ui.available_width() > 300.0;
-    let room = ui.available_width() - if wide { 170.0 } else { 0.0 };
+    let wide = ui.available_width() > 330.0;
+    let room = ui.available_width() - if wide { 200.0 } else { 30.0 };
     ui.scope(|ui| {
         ui.set_max_width(room);
         let b = egui::Button::new(format!("{}     ", m.name)).truncate().fill(Color32::TRANSPARENT);
@@ -180,9 +181,14 @@ fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
         icons::paint(ui.painter(), pos2(r.rect.right() - 12.0, r.rect.center().y), icons::CARET_DOWN, 12.0, theme::DIM, false);
         r.on_hover_text(format!("{}\nClick for the other files", m.path.display()));
     });
-    if wide {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.weak(info));
-    }
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if icon_button(ui, icons::CROSSHAIR_SIMPLE, None, "Find on the timeline").on_hover_text(tip(ed, Action::MatchBack)).clicked() {
+            ed.act(Action::MatchBack);
+        }
+        if wide {
+            ui.weak(info);
+        }
+    });
 }
 
 fn files(ed: &mut Editor, ui: &mut Ui) {
@@ -279,6 +285,7 @@ fn more(ed: &mut Editor, ui: &mut Ui, m: &Media, hidden: &Hidden) {
         item(ui, "Part ends here", Action::RangeOut);
         item(ui, "Use the whole file", Action::RangeClear);
     }
+    item(ui, Action::MatchBack.info().0, Action::MatchBack);
     ui.horizontal(|ui| take(ed, ui, m));
     keep(ed, ui);
     ui.menu_button("Kept parts", |ui| kept(ed, ui, m));

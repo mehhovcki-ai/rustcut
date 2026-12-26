@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::workspace::Panel;
-use crate::ui::{Ask, Editor, theme};
+use crate::ui::{Ask, Editor, keys, theme};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -19,11 +19,20 @@ pub enum Action {
     Cut,
     Copy,
     Paste,
+    PasteSettings,
     Duplicate,
     SelectAll,
+    SelectAfter,
+    SelectBefore,
+    SelectAfterHere,
+    SelectBeforeHere,
     Deselect,
     Delete,
     RippleDelete,
+    CloseGaps,
+    CloseAllGaps,
+    Lift,
+    Extract,
     Split,
     TrimStart,
     TrimEnd,
@@ -35,6 +44,8 @@ pub enum Action {
     SeparateSides,
     Group,
     Ungroup,
+    Rename,
+    OnOff,
     AddText,
     Play,
     PlayBack,
@@ -66,6 +77,8 @@ pub enum Action {
     Blade,
     Select,
     Fullscreen,
+    MatchFrame,
+    MatchBack,
     SourceInsert,
     SourceOverwrite,
     SourceEnd,
@@ -104,11 +117,20 @@ impl Action {
             Cut,
             Copy,
             Paste,
+            PasteSettings,
             Duplicate,
             SelectAll,
+            SelectAfter,
+            SelectBefore,
+            SelectAfterHere,
+            SelectBeforeHere,
             Deselect,
             Delete,
             RippleDelete,
+            CloseGaps,
+            CloseAllGaps,
+            Lift,
+            Extract,
             Split,
             TrimStart,
             TrimEnd,
@@ -120,6 +142,8 @@ impl Action {
             SeparateSides,
             Group,
             Ungroup,
+            Rename,
+            OnOff,
             AddText,
             Play,
             PlayBack,
@@ -151,6 +175,8 @@ impl Action {
             Blade,
             Select,
             Fullscreen,
+            MatchFrame,
+            MatchBack,
             SourceInsert,
             SourceOverwrite,
             SourceEnd,
@@ -189,11 +215,20 @@ impl Action {
             Action::Cut => ("Cut", "Ctrl+X"),
             Action::Copy => ("Copy", "Ctrl+C"),
             Action::Paste => ("Paste", "Ctrl+V"),
+            Action::PasteSettings => ("Paste only settings", "Ctrl+Alt+V"),
             Action::Duplicate => ("Duplicate", "Ctrl+D"),
             Action::SelectAll => ("Select all", "Ctrl+A"),
+            Action::SelectAfter => ("Select everything after the playhead", "Y"),
+            Action::SelectBefore => ("Select everything before the playhead", "Shift+Y"),
+            Action::SelectAfterHere => ("Select after the playhead on this track", "Alt+Y"),
+            Action::SelectBeforeHere => ("Select before the playhead on this track", "Shift+Alt+Y"),
             Action::Deselect => ("Select nothing", "Escape"),
             Action::Delete => ("Delete", "Delete"),
             Action::RippleDelete => ("Delete and close the gap", "Ctrl+Shift+D"),
+            Action::CloseGaps => ("Close the gaps on this track", "Alt+G"),
+            Action::CloseAllGaps => ("Close the gaps in all tracks", "Shift+G"),
+            Action::Lift => ("Take out the range, leave a gap", "Semicolon"),
+            Action::Extract => ("Take out the range and close the gap", "Quote"),
             Action::Split => ("Split at playhead", "Ctrl+B"),
             Action::TrimStart => ("Trim start to playhead", "Q"),
             Action::TrimEnd => ("Trim end to playhead", "W"),
@@ -205,6 +240,8 @@ impl Action {
             Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
             Action::Group => ("Group", "Ctrl+G"),
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
+            Action::Rename => ("Rename the clip", "F2"),
+            Action::OnOff => ("Switch the clip off or on", "V"),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::Play => ("Play or pause", "Space"),
             Action::PlayBack => ("Play backwards, faster each press", "J"),
@@ -236,6 +273,8 @@ impl Action {
             Action::Blade => ("Blade: click to cut", "B"),
             Action::Select => ("Select", "A"),
             Action::Fullscreen => ("Fullscreen preview", "Ctrl+F"),
+            Action::MatchFrame => ("Show this frame in Source", "F"),
+            Action::MatchBack => ("Find the source frame on the timeline", "Alt+F"),
             Action::SourceInsert => ("Insert the source, later clips make room", "Comma"),
             Action::SourceOverwrite => ("Overwrite with the source", "Period"),
             Action::SourceEnd => ("Add the source at the end", "E"),
@@ -284,12 +323,18 @@ impl Editor {
             }
             Action::Copy => self.copy(),
             Action::Paste => self.paste(head),
+            Action::PasteSettings => crate::ui::inspector::attributes::ask(self),
             Action::Duplicate => {
                 self.copy();
                 let end = self.selected().iter().filter_map(|id| self.p.clip(*id)).map(|c| c.end()).max();
                 self.paste(end.unwrap_or(head));
             }
             Action::SelectAll => self.sel = self.p.tracks.iter().filter(|t| !t.lock).flat_map(|t| &t.clips).map(|c| c.id).collect(),
+            Action::SelectAfter | Action::SelectBefore | Action::SelectAfterHere | Action::SelectBeforeHere => {
+                let after = matches!(a, Action::SelectAfter | Action::SelectAfterHere);
+                let here = matches!(a, Action::SelectAfterHere | Action::SelectBeforeHere).then(|| self.p.tracks_of(&self.sel));
+                self.sel = self.p.beside(head, after, here.as_ref());
+            }
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
             Action::Deselect if self.cropping => self.cropping = false,
@@ -302,6 +347,32 @@ impl Editor {
                 let sel = self.selected();
                 self.edit().delete(&sel, a == Action::RippleDelete);
                 self.sel.clear();
+            }
+            Action::CloseGaps => {
+                let on = self.p.tracks_of(&self.sel);
+                let p = self.edit();
+                if on.into_iter().map(|t| p.close_gaps(t)).sum::<usize>() == 0 {
+                    self.say("There are no gaps on this track");
+                }
+            }
+            Action::CloseAllGaps => {
+                if self.edit().close_all_gaps() == 0 {
+                    self.say("There is no moment without a clip. Right click a gap to close it on its track");
+                }
+            }
+            Action::Lift | Action::Extract => {
+                let Some(range) = self.p.range else {
+                    let key = |a| keys::pretty(keys::bound(&self.settings.keys, a));
+                    let (from, to) = (key(Action::RangeIn), key(Action::RangeOut));
+                    return self.say(format!("Mark a range first: {from} where it starts, {to} where it ends"));
+                };
+                let p = self.edit();
+                let closed = p.take_out(range, a == Action::Extract);
+                p.range = None;
+                if closed && a == Action::Lift {
+                    self.say("The magnet closed the gap. Switch it off to keep one");
+                }
+                self.seek(range.0);
             }
             Action::Split => {
                 for id in self.under_head(head) {
@@ -354,6 +425,22 @@ impl Editor {
                         c.group = g;
                     }
                 }
+            }
+            Action::Rename => {
+                if self.sel.is_empty() {
+                    self.sel = self.under_head(head).into_iter().take(1).collect();
+                }
+                self.show_panel = Some(Panel::Details);
+                self.focus_name = !self.sel.is_empty();
+            }
+            Action::OnOff => {
+                let ids: BTreeSet<Id> = if self.sel.is_empty() { self.under_head(head).into_iter().collect() } else { self.selected() };
+                let p = self.edit();
+                let all = p.tracks.iter_mut().filter(|t| !t.lock).flat_map(|t| &mut t.clips);
+                let mut clips: Vec<&mut Clip> = all.filter(|c| ids.contains(&c.id)).collect();
+                // when some are off and some are on, all go off first
+                let off = clips.iter().any(|c| !c.off);
+                clips.iter_mut().for_each(|c| c.off = off);
             }
             Action::AddText => {
                 let p = self.edit();
@@ -432,6 +519,8 @@ impl Editor {
             Action::Blade => self.blade = true,
             Action::Select => self.blade = false,
             Action::Fullscreen => self.fullscreen = !self.fullscreen,
+            Action::MatchFrame => self.match_frame(),
+            Action::MatchBack => self.match_back(),
             Action::SourceInsert => self.source_put(Put::Insert),
             Action::SourceOverwrite => self.source_put(Put::Overwrite),
             Action::SourceEnd => self.source_put(Put::End),
@@ -473,7 +562,7 @@ impl Editor {
         all.into_iter().collect()
     }
 
-    fn copy(&mut self) {
+    pub(in crate::ui) fn copy(&mut self) {
         let sel = self.selected();
         if sel.is_empty() {
             return;

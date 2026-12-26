@@ -81,7 +81,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         Some(Do::Add(m)) => add(ed, m),
         Some(Do::Swap(m)) => ed.ask(Ask::Replace(Swap::File(m))),
         Some(Do::Find(m)) => ed.ask(Ask::Relink(m)),
-        Some(Do::Source(m)) => ed.source = Some(m),
+        Some(Do::Source(m)) => ed.source_open(m, None),
         Some(Do::Details(m)) => view.details = Some(m),
         Some(Do::Remove(m)) if uses(&ed.p, m) > 0 => view.remove = Some(m),
         Some(Do::Remove(m)) => remove(ed.edit(), m),

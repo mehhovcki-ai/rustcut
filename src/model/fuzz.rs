@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(46);
+    let what = d.below(50);
     let few = d.small();
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
     let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
@@ -152,6 +152,10 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         }
         39 => p.start_ramp(id),
         40 => p.remap(id),
+        41 => some.iter().for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| c.off = !c.off)),
+        42 => _ = p.take_out((at.max(0), at.max(0) + 1 + d.below(300) as i64), d.yes()),
+        43 => _ = p.close_gaps(d.below(p.tracks.len())),
+        44 => _ = p.close_all_gaps(),
         36 => p.choose_take(id, d.below(4)),
         37 => p.drop_take(id, d.below(4)),
         _ => {

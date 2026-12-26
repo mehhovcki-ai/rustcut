@@ -122,6 +122,14 @@ pub fn curve(s: Slot) -> Color32 {
     CURVES[i % CURVES.len()]
 }
 
+/// The strip with the name on a clip that got a colour of its own, dark enough for the words on it.
+pub fn clip([r, g, b]: [u8; 3]) -> Color32 {
+    let mut c = Color32::from_rgb(r, g, b);
+    while contrast(TEXT, c) < 4.5 {
+        c = c.lerp_to_gamma(Color32::BLACK, 0.05);
+    }
+    c
+}
 /// a clip under its name
 pub const fn body(clip: Color32) -> Color32 {
     Color32::from_rgb((clip.r() as u16 * 5 / 8) as u8, (clip.g() as u16 * 5 / 8) as u8, (clip.b() as u16 * 5 / 8) as u8)
@@ -218,6 +226,9 @@ mod tests {
         let clips = [VIDEO_CLIP, AUDIO_CLIP, TEXT_CLIP];
         for on in [BACK, PANEL, RAISED, HOVER, ON, MUTED].into_iter().chain(clips).chain(clips.map(body)) {
             assert!(contrast(TEXT, on) >= 7.0, "text on {on:?}: {}", contrast(TEXT, on));
+        }
+        for c in MARKERS.into_iter().chain([[255; 3]]) {
+            assert!(contrast(TEXT, clip(c)) >= 4.5, "{c:?}");
         }
         for on in [BACK, PANEL, RAISED, HOVER] {
             assert!(contrast(DIM, on) >= 4.5, "dim text on {on:?}: {}", contrast(DIM, on));

@@ -29,7 +29,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
-| 0.1 | Cut a real video and export it | 38 | 3 | 45 |
+| 0.1 | Cut a real video and export it | 42 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 17 | 6 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 2 | 4 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
 
-**Until production:** 78 of 291 done, 50 started.
+**Until production:** 82 of 293 done, 50 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -74,8 +74,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Markers with names, colours and notes
 - [x] Audio waveforms and video thumbnails on clips
 - [x] Smooth zoom and scroll
-- [ ] Name, colour and switch off single clips
-- [ ] Select everything before or after the playhead, and close all gaps at once
+- [x] Name, colour and switch off single clips
+- [x] Select everything before or after the playhead, and close all gaps at once
+- [x] Take a marked range out of all tracks, with or without a gap
+- [x] Match frame: from a clip to the same picture of its file, and back to where it is used
 
 **Picture and sound basics**
 - [x] Position, scale, rotation, anchor point, flip, crop and opacity
@@ -86,7 +88,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Dissolve, fade through black, wipe, push and zoom transitions
 - [x] Volume, pan, fades and crossfades
 - [x] Detach audio from video
-- [x] Copy the settings of a clip and paste them onto others
+- [x] Copy the settings of a clip and paste them onto others, all or only the chosen ones
 - [x] Separate the sound tracks of a recording, and its left and right channel
 
 **Export**
