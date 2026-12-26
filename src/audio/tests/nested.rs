@@ -195,3 +195,16 @@ fn a_missing_file_does_not_silence_the_others() {
     Mixer::new(None).mix(&s.p, &s.bank, SR, 1, &mut out);
     near(rms(&out)[0], 0.5 / 2f32.sqrt(), 0.01);
 }
+
+#[test]
+fn silence_after_the_last_sound_is_not_kept() {
+    let mut s = Studio::new("soundinfar");
+    s.tone(0, 1000.0, 0.5);
+    let text = Clip::new(s.p.id(), Kind::Text(TextStyle::default()), 30 * 3600 * 100, 30);
+    s.p.place_on_top(text);
+    let video = s.p.tracks.iter().position(|t| t.kind == TrackKind::Video).unwrap();
+    let id = s.compound(&[0, video]);
+    near(s.level()[0], 0.5 / 2f32.sqrt(), 1e-3);
+    let m = s.p.media_of(s.p.clip(id).unwrap()).unwrap();
+    assert_eq!(s.bank.peek(m, Heard::plain()).unwrap().samples().len(), 64 * SR as usize);
+}
