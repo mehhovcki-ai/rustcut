@@ -9,7 +9,7 @@ pub use presets::all as sets;
 pub use window::{Section, View, all, go, show};
 
 use crate::model::replace_file;
-use crate::ui::{Action, export, keys, prompter, record};
+use crate::ui::{Action, export, keys, prompter, record, speech};
 use crate::update::Channel;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -59,6 +59,8 @@ pub struct Settings {
     /// lines of the preview picture, lower is faster
     pub preview_height: u32,
     pub proxies: UseProxies,
+    /// while playing the picture gets smaller when the computer can not keep up
+    pub smooth: bool,
     /// moving the playhead by hand plays what is there
     pub scrub_sound: bool,
     pub cache_gb: u64,
@@ -93,6 +95,7 @@ pub struct Settings {
     pub record: record::Choice,
     pub prompter: prompter::Choice,
     pub tools: Tools,
+    pub speech: speech::Choice,
     pub export_presets: BTreeMap<String, export::Choice>,
     /// speed curves the user saved
     pub curves: BTreeMap<String, crate::model::Bend>,
@@ -111,6 +114,7 @@ impl Default for Settings {
             scope: 0,
             preview_height: 720,
             proxies: UseProxies::Auto,
+            smooth: true,
             scrub_sound: true,
             cache_gb: 20,
             undo_steps: 200,
@@ -132,6 +136,7 @@ impl Default for Settings {
             record: Default::default(),
             prompter: Default::default(),
             tools: Default::default(),
+            speech: Default::default(),
             export_presets: BTreeMap::new(),
             curves: BTreeMap::new(),
             other: Map::new(),

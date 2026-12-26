@@ -12,6 +12,7 @@ mod fetch;
 mod media;
 mod model;
 mod render;
+mod speech;
 mod ui;
 mod update;
 

@@ -334,6 +334,7 @@ fn values(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mas
             row::show(ed, ui, sel, name, s);
         }
     }
+    super::trace::goes_with(ed, ui, sel, first, super::trace::On::Mask((of, m.id)));
     for (name, one, two) in
         [(t!("Position"), (t!("X "), "centre", 0), (t!("Y "), "centre", 1)), (t!("Size"), (t!("W "), "width", 0), (t!("H "), "height", 0))]
     {

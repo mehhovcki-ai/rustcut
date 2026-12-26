@@ -43,8 +43,11 @@ impl Project {
         let hears =
             |c: &Clip| c.anim_loop.iter().any(|m| m.listen.is_some()) || c.drives.iter().any(|d| matches!(d.by, Source::Marks { .. }));
         let hears = self.all_tracks().flat_map(|t| &t.clips).any(hears);
+        let says = |c: &Clip| !c.said.is_empty() || matches!(&c.kind, Kind::Text(s) if s.say.is_some());
+        let says = self.all_tracks().flat_map(|t| &t.clips).any(says);
         let needs = match () {
-            _ if self.sound_end || hears => VERSION,
+            _ if says || self.media.iter().any(|m| !m.traces.is_empty()) => VERSION,
+            _ if self.sound_end || hears => LISTENS,
             _ if self.all_tracks().any(|t| t.captions) || self.around() => TABLES,
             _ if self.spacious() => SPACE,
             _ if NEW.iter().any(|w| text.contains(w)) => LINES,
@@ -89,6 +92,7 @@ impl Project {
             .any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         p.media.iter_mut().for_each(|m| m.beats.tidy());
+        p.tidy_traces();
         p.next_id = p.next_id.max(p.media.iter().map(|m| m.id).max().map_or(0, |top| top.saturating_add(1)));
         let mut ids: BTreeSet<Id> = p.media.iter().filter(|m| m.is_line()).map(|m| m.id).collect();
         // which of two timelines is the open one nobody can tell
@@ -141,6 +145,7 @@ impl Project {
             t.captions &= t.kind == TrackKind::Video && !t.under;
             top = top.max(t.id);
             for c in &mut t.clips {
+                top = c.traces().fold(top, Id::max);
                 top = top
                     .max(c.id)
                     .max(c.kin)
@@ -185,6 +190,7 @@ impl Project {
                 bad |= !(-FAR..FAR).contains(&c.done);
                 c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
                 c.marks.truncate(200_000);
+                c.tidy_said();
                 tidy_effects(&mut c.effects);
                 tidy_masks(&mut c.masks);
                 c.anims_mut().for_each(Anim::tidy);

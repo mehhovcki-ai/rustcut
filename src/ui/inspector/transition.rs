@@ -58,7 +58,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if sel.clips().any(touches) {
         let (now, mixed) = sel.same(|c| c.trans.as_ref().map(|t| t.sits));
         let row = Row::new(ui, "Place");
-        let all = Sits::ALL.map(|(s, name)| (name, "", now == Some(s) && !mixed));
+        let all = Sits::ALL.map(|(s, name)| (crate::lang::text_in("place", name), t!(name), now == Some(s) && !mixed));
         if let Some(i) = choice(&row.ui, row.wide(), &all) {
             change(ed, &sel, |t| t.sits = Sits::ALL[i].0);
         }

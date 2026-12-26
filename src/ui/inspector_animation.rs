@@ -101,7 +101,8 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     // the grid scrolls on its own, so the length below it stays in sight
     let tall = (ui.clip_rect().height() * 0.5).clamp(80.0, 330.0);
     egui::ScrollArea::vertical().id_salt(("animation grid", tab as u8)).max_height(tall).show(ui, |ui| {
-        let columns = ((ui.available_width() / (76.0 * (0.6 + 0.4 * crate::lang::now().room))) as usize).clamp(3, 12);
+        let columns = ((ui.available_width() / (76.0 * (0.6 + 0.4 * crate::lang::now().room))) as usize)
+            .clamp(if crate::lang::now().room > 1.2 { 2 } else { 3 }, 12);
         let gap = 6.0;
         // the scroll bar gets its own space
         let w = (ui.available_width() - 8.0 - gap * (columns - 1) as f32) / columns as f32;
@@ -641,7 +642,13 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tf!("Easing: {}", ease.name())));
         frame(ui, &r, rect, false);
         curve(ui.painter(), Rect::from_min_size(rect.min, vec2(44.0, 28.0)), *ease, Stroke::new(1.5, theme::TEXT));
-        ui.painter().text(rect.left_center() + vec2(50.0, 0.0), Align2::LEFT_CENTER, ease.name(), theme::BODY, theme::TEXT);
+        ui.painter().text(
+            rect.left_center() + vec2(50.0, 0.0),
+            Align2::LEFT_CENTER,
+            ease.name(),
+            widgets::fitting(ui.painter(), &ease.name(), rect.width() - 54.0),
+            theme::TEXT,
+        );
         // a name is typed in there, so clicks must not close it
         egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);

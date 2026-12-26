@@ -117,7 +117,7 @@ impl Found {
             (Some(a), Some(b)) if a >= b => t!("it ends before it begins"),
             (Some(_), Some(_)) if text.is_empty() => t!("there is no text"),
             (Some(_), Some(_)) if self.cues.len() == MOST => t!("there are too many"),
-            (Some(start), Some(end)) => return self.cues.push(Cue { start, end, text }),
+            (Some(start), Some(end)) => return self.cues.push(Cue { start, end, text, said: vec![] }),
             _ => t!("the time can not be read"),
         };
         self.skipped.push((line, why));
@@ -334,7 +334,7 @@ mod tests {
     use std::process::Stdio;
 
     fn cue(start: i64, end: i64, text: &str) -> Cue {
-        Cue { start, end, text: text.into() }
+        Cue { start, end, text: text.into(), said: vec![] }
     }
     fn seen(text: &str) -> Vec<(i64, i64, String)> {
         parse(text).cues.into_iter().map(|c| (c.start, c.end, c.text)).collect()

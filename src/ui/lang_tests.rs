@@ -83,6 +83,23 @@ fn saved_files_are_the_same_in_every_language() {
         saved(&p)
     };
     assert_eq!(edits("en"), edits("ru"));
+    // things that are followed have names, and one can put a text on them
+    let followed = |code| {
+        lang::speak(code);
+        let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+        let mut p = start();
+        let id = p.id();
+        p.tracks[0].clips = vec![Clip::new(id, Kind::Media(p.media[0].id), 0, 60)];
+        ed.replace_project(p, None);
+        for flat in [false, true] {
+            let at = [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]];
+            let trace = ed.mark_thing(id, at, flat, crate::ui::tracing::Then::Hide).unwrap();
+            ed.name_thing(id, trace);
+        }
+        assert!(ed.p.media[0].traces.iter().any(|t| t.name == "Surface 1"));
+        saved(&ed.p.packed())
+    };
+    assert_eq!(followed("en"), followed("ru"));
     lang::speak("en");
 }
 

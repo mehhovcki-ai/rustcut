@@ -6,7 +6,8 @@ use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
 use crate::ui::{
-    Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, search, settings, theme, trouble, updating,
+    Action, Drop, Editor, export, files, inspector, keys, mark, mixer, music, preview, prompter, search, settings, speech, theme, trouble,
+    updating,
 };
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
@@ -61,7 +62,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         let state = cc.wgpu_render_state.clone().ok_or(t!("no graphics"))?;
         let gpu = Gpu { device: state.device.clone(), queue: state.queue.clone(), backend: state.adapter.get_info().backend, name };
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
-        ed.renderer.pool.keep = 512 << 20;
+        ed.renderer.pool.keep = crate::media::room_for_pictures(crate::media::memory());
         HWACCEL.store(ed.settings.hwaccel, Ordering::Relaxed);
         theme::set_accent(ed.settings.accent);
         let _ = crate::update::set_proxy(&ed.settings.proxy); // the settings say when it is wrong
@@ -139,6 +140,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self) {
         crate::update::stop();
+        crate::speech::stop();
         self.space.save();
         self.ed.proxies.keep(&[], 0); // stops the ffmpeg that is making one, before an update replaces it
         let ready = match &*self.ed.update.lock().unwrap() {
@@ -162,8 +164,12 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        #[cfg(debug_assertions)]
+        let (begin, pictures) = (std::time::Instant::now(), self.screen.pictures);
         // a bug in one panel should not take the window and the work with it
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.draw(ui)));
+        #[cfg(debug_assertions)]
+        pace(begin, self.screen.pictures - pictures, ui.ctx());
         self.broken = if r.is_err() { self.broken + 1 } else { 0 };
         if let Some(e) = r.err().filter(|_| self.broken > 20) {
             std::panic::resume_unwind(e); // nothing works any more, the project is saved all the time
@@ -214,6 +220,7 @@ impl App {
         music::show(ed, &ctx);
         updating::ask(ed, &ctx);
         prompter::window(ed, &ctx);
+        speech::show(ed, &ctx);
 
         let mut up = 14.0;
         for (text, bad, at) in &ed.toasts {
@@ -239,6 +246,19 @@ impl App {
             self.title = title.clone();
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
+    }
+}
+
+/// `RUSTCUT_PACE=file` in a debug build writes down each time the window is drawn: when, for how many ms, with a new picture,
+/// and who asked for it.
+#[cfg(debug_assertions)]
+fn pace(begin: std::time::Instant, pictures: u64, ctx: &egui::Context) {
+    use std::io::Write;
+    static LOG: std::sync::LazyLock<Option<std::fs::File>> =
+        std::sync::LazyLock::new(|| std::fs::File::create(std::env::var_os("RUSTCUT_PACE")?).ok());
+    if let Some(mut f) = LOG.as_ref() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        let _ = writeln!(f, "{now:.4} {:.2} {pictures} {:?}", begin.elapsed().as_secs_f64() * 1e3, ctx.repaint_causes());
     }
 }
 
@@ -337,7 +357,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.menu_button(t!("Tools"), |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
+                for a in [Listen, ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
@@ -365,6 +385,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             if ed.importing > 0 {
                 ui.spinner();
             }
+            speech::progress(ed, ui);
             if let State::Ready(r) = &*ed.update.clone().lock().unwrap() {
                 let about = tf!("rustcut {} is downloaded and goes in by itself when you close rustcut. Click to do it now", r.version);
                 if ui.add(widgets::big("Restart to update")).on_hover_text(about).clicked() {

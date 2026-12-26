@@ -1,5 +1,5 @@
 use super::row::{self, GAP, line, take};
-use super::{Sel, grading, mask, picture};
+use super::{Sel, grading, mask, picture, trace};
 use crate::model::*;
 use crate::ui::widgets::{elide, empty, fold, icon_at, icons, toggle_room};
 use crate::ui::{Editor, saved, theme};
@@ -155,6 +155,9 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         };
         let (rare, usual): (Vec<Slot>, Vec<Slot>) = e.slots().into_iter().partition(|s| matches!(s, Slot::Effect(_, v, _) if v.more));
         usual.into_iter().for_each(|s| show(ui, ed, s));
+        if e.has_place() {
+            trace::goes_with(ed, ui, sel, first, trace::On::Effect(e.id));
+        }
         if !rare.is_empty() {
             fold(ui, "More", &format!("effect {}", e.kind), |ui| rare.into_iter().for_each(|s| show(ui, ed, s)));
         }
@@ -291,10 +294,11 @@ fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
 }
 
 /// where a point of an effect is drawn in the player
-pub fn point(c: &Clip, u: &crate::render::Uniform, s: Slot, t: f64) -> Option<egui::Vec2> {
+pub fn point(p: &Project, c: &Clip, u: &crate::render::Uniform, s: Slot, t: f64) -> Option<egui::Vec2> {
     let Slot::Effect(id, v, _) = s else { return None };
-    c.effect(id)?;
-    let [x, y] = [0, 1].map(|i| c.get(Slot::Effect(id, v, i), t));
+    let e = c.effect(id)?;
+    let at = [0, 1].map(|i| c.get(Slot::Effect(id, v, i), t));
+    let [x, y] = p.gone_along(c, e.stick.as_ref(), at, t);
     let [x, y] = u.at(0.5 + x, 0.5 + y);
     Some(pos2(x, y).to_vec2())
 }

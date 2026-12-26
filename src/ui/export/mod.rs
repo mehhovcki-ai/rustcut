@@ -105,20 +105,28 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
             opened(ed, &mut st);
         }
         let on = st.run.is_some() && !st.more;
-        widgets::window(ctx, &if on { st.heading() } else { t!("Export").into() }, "export", &mut open, 720.0, None, |ui| {
-            if on {
-                if running(&st, ui) {
-                    st.cancel();
+        widgets::window(
+            ctx,
+            &if on { st.heading() } else { t!("Export").into() },
+            "export",
+            &mut open,
+            720.0 + 80.0 * (crate::lang::now().room - 1.0),
+            None,
+            |ui| {
+                if on {
+                    if running(&st, ui) {
+                        st.cancel();
+                    }
+                    queue::below(ed, &mut st, ui);
+                } else if st.jobs.is_empty() || st.more {
+                    choose(ed, &mut st, ui);
+                } else if st.jobs.len() > 1 {
+                    queue::finished(ed, &mut st, ui);
+                } else {
+                    finished(ed, &mut st, ui);
                 }
-                queue::below(ed, &mut st, ui);
-            } else if st.jobs.is_empty() || st.more {
-                choose(ed, &mut st, ui);
-            } else if st.jobs.len() > 1 {
-                queue::finished(ed, &mut st, ui);
-            } else {
-                finished(ed, &mut st, ui);
-            }
-        });
+            },
+        );
         replace::show(ed, &mut st, ctx);
         ed.show_export &= open;
         // presets at once, the rest when the window closes

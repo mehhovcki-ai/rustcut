@@ -12,6 +12,8 @@ use std::collections::BTreeSet;
 /// over others too, and a way to hear.
 pub struct Leads {
     sizes: Vec<(Id, (f32, f32))>,
+    /// clips whose shaking is taken away, and how at this frame: a thing in the picture is moved by that too
+    calm: Vec<(Id, [f32; 4])>,
     bank: Bank,
     /// for sounds that are not decoded yet, in exports
     wait: bool,
@@ -25,11 +27,24 @@ pub struct Leads {
 impl Leads {
     /// for places without sizes and sounds
     pub(super) fn deaf() -> Leads {
-        Leads { sizes: vec![], bank: Bank::default(), wait: false, deaf: Cell::new(false), now: 0, filming: Cell::new(true) }
+        Leads { sizes: vec![], calm: vec![], bank: Bank::default(), wait: false, deaf: Cell::new(false), now: 0, filming: Cell::new(true) }
     }
     /// the frame of the project a moment belongs to
     pub(super) fn moment(&self, frame: f64) -> i64 {
         if (frame - self.now as f64).abs() < 1.0 { self.now } else { frame.floor() as i64 }
+    }
+    /// Where a point of the picture of a clip is once its shaking is taken away, both with 0 in the middle and 0.5 at the edge. The
+    /// way back of what steady.wgsl does.
+    pub fn steadied(&self, clip: Id, [x, y]: [f32; 2], (w, h): (f32, f32)) -> [f32; 2] {
+        let Some((_, [dx, dy, turn, grow])) = self.calm.iter().find(|c| c.0 == clip) else { return [x, y] };
+        let ((s, c), k, [x, y]) = (turn.sin_cos(), (-grow).exp(), [x * w, y * h]);
+        [(k * (x * c - y * s) + dx * h) / w, (k * (x * s + y * c) + dy * h) / h]
+    }
+    /// and from there to the picture as it is
+    pub fn shaken(&self, clip: Id, [x, y]: [f32; 2], (w, h): (f32, f32)) -> [f32; 2] {
+        let Some((_, [dx, dy, turn, grow])) = self.calm.iter().find(|c| c.0 == clip) else { return [x, y] };
+        let ((s, c), k, [x, y]) = (turn.sin_cos(), grow.exp(), [x * w - dx * h, y * h - dy * h]);
+        [k * (x * c + y * s) / w, k * (y * c - x * s) / h]
     }
     pub fn waiting(self, wait: bool) -> Leads {
         Leads { wait, ..self }
@@ -56,7 +71,7 @@ impl Renderer {
     /// the same and the sizes of another family
     pub fn leads_with(&mut self, p: &Project, c: &Clip, more: Option<Id>) -> Leads {
         let (now, filming) = (self.frame(), Cell::new(false));
-        let mut out = Leads { sizes: vec![], bank: self.sound.clone(), wait: false, deaf: Cell::new(false), now, filming };
+        let mut out = Leads { sizes: vec![], calm: vec![], bank: self.sound.clone(), wait: false, deaf: Cell::new(false), now, filming };
         let cameras = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.camera().is_some());
         let stage = cameras.flat_map(|c| c.follow.map(|f| f.to).into_iter().chain(c.space.map(|s| s.focus)));
         let (mut seen, mut todo) = (BTreeSet::new(), c.follow.map(|f| f.to).into_iter().chain(stage).chain(more).collect::<Vec<_>>());
@@ -64,11 +79,27 @@ impl Renderer {
             if seen.insert(of) && seen.len() <= DEEPEST {
                 for l in p.family(of) {
                     out.sizes.push((l.id, self.natural(p, l)));
+                    out.calm.extend(self.calmed(p, l).map(|by| (l.id, by)));
                     todo.extend(l.follow.map(|f| f.to));
                 }
             }
         }
         out
+    }
+}
+
+impl Renderer {
+    /// what shake reduction does to a clip in which something was followed
+    fn calmed(&mut self, p: &Project, c: &Clip) -> Option<[f32; 4]> {
+        if !c.effects.iter().any(|e| e.kind == "steady" && !e.off) || p.media_of(c)?.traces.is_empty() {
+            return None;
+        }
+        let (track, i) = p.find(c.id)?;
+        let t = (self.frame() - c.start).clamp(0, c.len - 1) as f64;
+        let mut effects = c.effects_at(t);
+        effects.retain(|e| e.kind.key == "steady");
+        self.steady.tell(p, &p.tracks[track], i, t, &mut effects, false);
+        effects.first().map(|e| e.turn)
     }
 }
 
@@ -129,8 +160,22 @@ pub fn carry(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Lea
 fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads, deep: usize) -> Option<Mat> {
     let f = c.follow.filter(|_| deep < DEEPEST)?;
     let l = p.lead(f.to, frame)?;
-    let now = stands(p, l, frame, leads, deep + 1)?;
     let canvas = [p.w as f32, p.h as f32];
+    if let Some(id) = f.trace.filter(|_| f.fill) {
+        // where it would be at 100 % in the middle covers the thing
+        let live = leads.live(p, c, frame - c.start as f64);
+        let [cl, ct, cr, cb] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB].map(|v| live.get(v, frame - c.start as f64));
+        let size = [natural.0 * (1.0 - cl - cr).max(0.01), natural.1 * (1.0 - ct - cb).max(0.01)];
+        let mid = [canvas[0] / 2.0 + natural.0 * (cl - cr) / 2.0, canvas[1] / 2.0 + natural.1 * (ct - cb) / 2.0];
+        let own = [[canvas[1] / size[0], 0.0, -mid[0] * canvas[1] / size[0]], [0.0, canvas[1] / size[1], -mid[1] * canvas[1] / size[1]]];
+        let now = stands(p, l, Some((id, true)), frame, leads, deep + 1)?;
+        return Some(mul(now, [own[0], own[1], [0.0, 0.0, 1.0]]));
+    }
+    let whole = f.quad.filter(|_| f.place && f.size && f.turn && l.space.is_none());
+    let now = stands(p, l, f.trace.map(|id| (id, whole.is_some())), frame, leads, deep + 1)?;
+    if let Some(q) = whole {
+        return Some(mul(now, surface(&q.map(|c| [c[0] * canvas[0], c[1] * canvas[1]]), canvas[1])?.inverse()));
+    }
     let ([x, y], size, turn) = ([f.rest[0] * canvas[0], f.rest[1] * canvas[1]], f.rest[2].max(1e-4), f.rest[3]);
     // a flat one does not lean when what it follows leans in space
     if f.place && f.size && f.turn && l.space.is_none() {
@@ -139,6 +184,13 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
     }
     let (to, k, a) = around(&now, [0.0; 2]);
     let bend = mul(turned(if f.turn { a - turn } else { 0.0 }), scaled(if f.size { k / size } else { 1.0 }));
+    if f.trace.is_some() && f.place && !f.size {
+        // A name over a head stays over it when the head comes closer, only the letters do not grow
+        let own = anchor(p, &leads.live(p, c, frame - c.start as f64), natural, frame);
+        let away = mul(turned(if f.turn { a - turn } else { 0.0 }), scaled(k / size));
+        let there = point(&mul(moved(to[0], to[1]), mul(away, moved(-x, -y))), own);
+        return Some(mul(moved(there[0], there[1]), mul(bend, moved(-own[0], -own[1]))));
+    }
     // without its place it stays and turns around its own anchor
     let (from, to) = if f.place { ([x, y], to) } else { [anchor(p, &leads.live(p, c, frame - c.start as f64), natural, frame); 2].into() };
     Some(mul(moved(to[0], to[1]), mul(bend, moved(-from[0], -from[1]))))
@@ -153,7 +205,10 @@ fn anchor(p: &Project, c: &Clip, natural: (f32, f32), frame: f64) -> [f32; 2] {
 
 /// From pixels around the anchor of `l`, at 100 %, to the canvas. It is where the clip itself is, whatever a transition
 /// does to the picture. While nobody sees it, before and after its time, it stands still.
-fn stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) -> Option<Mat> {
+///
+/// With `thing` it is not the clip but something in its picture, as large at 100 % as the canvas is high, and with `true` as a
+/// surface with four corners.
+fn stands(p: &Project, l: &Clip, thing: Option<(Id, bool)>, frame: f64, leads: &Leads, deep: usize) -> Option<Mat> {
     let natural = leads.sizes.iter().find(|x| x.0 == l.id)?.1;
     let t = frame - l.start as f64;
     // under a transition it is seen before its start and after its end
@@ -164,18 +219,47 @@ fn stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) -> Opti
     let now = leads.live(p, l, t);
     let poses = if there { now.poses(t, tail, p.fps) } else { vec![] };
     let canvas = (p.w as f32, p.h as f32);
+    let within = match thing {
+        Some(thing) => in_picture(p, l, thing, t, natural, leads)?,
+        None => around_anchor(&now, t, natural),
+    };
     if l.space.is_some() {
         // as it is seen, so a label on the canvas can go with something in space
         let to = (eye(p, frame, canvas, leads), carried_in_space(p, l, natural, l.start as f64 + t, leads, deep));
         let u = place_in(&now, t, &poses, natural, canvas, Some(&to)).0;
-        return Some(mul(u.mat(), around_anchor(&now, t, natural)));
+        return Some(mul(u.mat(), within));
     }
     let u = place(&now, t, &poses, natural, canvas);
-    let own = mul(u.mat(), around_anchor(&now, t, natural));
+    let own = mul(u.mat(), within);
     Some(match carried(p, l, natural, l.start as f64 + t, leads, deep) {
         Some(m) => mul(m, own),
         None => own,
     })
+}
+
+/// The surface with these corners in pixels: from a square around 0 with sides of `side`.
+fn surface(q: &Quad, side: f32) -> Option<Flat> {
+    let m = plane::onto(&q.map(|c| c.map(f64::from)))?;
+    Some(Flat(mul(m.map(|r| r.map(|v| v as f32)), scaled(1.0 / side))))
+}
+struct Flat(Mat);
+impl Flat {
+    fn inverse(&self) -> Mat {
+        plane::undo(&self.0.map(|r| r.map(f64::from))).map_or(scaled(1.0), |m| m.map(|r| r.map(|v| v as f32)))
+    }
+}
+
+/// from pixels around a thing in the picture of `l` to uv, see `stands`
+fn in_picture(p: &Project, l: &Clip, (id, whole): (Id, bool), t: f64, natural: (f32, f32), leads: &Leads) -> Option<Mat> {
+    let q = p.traced(l, id, t)?.map(|c| leads.steadied(l.id, c, natural)).map(|[x, y]| [x * natural.0, y * natural.1]);
+    let side = p.h as f32;
+    let m = if whole {
+        surface(&q, side)?.0
+    } else {
+        let ([x, y], size, turn) = about_quad(&q);
+        mul(moved(x, y), mul(turned(turn), scaled((size / side).max(1e-4))))
+    };
+    Some(mul([[1.0 / natural.0, 0.0, 0.5], [0.0, 1.0 / natural.1, 0.5], [0.0, 0.0, 1.0]], m))
 }
 
 /// from pixels around its anchor, at 100 %, to uv
@@ -200,7 +284,7 @@ pub fn carry_in_space(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, le
 fn carried_in_space(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads, deep: usize) -> Option<Aff> {
     let f = c.follow.filter(|_| deep < DEEPEST)?;
     let l = p.lead(f.to, frame)?;
-    let now = deep_stands(p, l, frame, leads, deep + 1)?;
+    let now = deep_stands(p, l, f.trace, frame, leads, deep + 1)?;
     let (w, h) = (p.w as f64, p.h as f64);
     let rest = match f.deep {
         // it is kept in canvas heights around the middle
@@ -228,17 +312,22 @@ fn carried_in_space(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, lead
 
 /// From pixels around the anchor of `l`, at 100 %, to the world. One that is flat lies in the world at depth 0.
 pub fn stands_in_space(p: &Project, l: &Clip, frame: f64, leads: &Leads) -> Option<Aff> {
-    deep_stands(p, l, frame, leads, 1)
+    deep_stands(p, l, None, frame, leads, 1)
 }
 
-fn deep_stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) -> Option<Aff> {
+/// a flat transform as one in space, right for what is close to 0
+fn laid(m: Mat) -> Aff {
+    let m = m.map(|r| r.map(f64::from));
+    let at = [0, 1].map(|r| m[r][2] / m[2][2]);
+    let way = |c: usize| [0, 1].map(|r| (m[r][c] - at[r] * m[2][c]) / m[2][2]);
+    let (a, b) = (way(0), way(1));
+    let k = (a[0] * b[1] - a[1] * b[0]).abs().sqrt();
+    Aff([[a[0], b[0], 0.0, at[0]], [a[1], b[1], 0.0, at[1]], [0.0, 0.0, k, 0.0]])
+}
+
+fn deep_stands(p: &Project, l: &Clip, thing: Option<Id>, frame: f64, leads: &Leads, deep: usize) -> Option<Aff> {
     if l.space.is_none() {
-        let m = stands(p, l, frame, leads, deep)?.map(|r| r.map(f64::from));
-        let at = [0, 1].map(|r| m[r][2] / m[2][2]);
-        let way = |c: usize| [0, 1].map(|r| (m[r][c] - at[r] * m[2][c]) / m[2][2]);
-        let (a, b) = (way(0), way(1));
-        let k = (a[0] * b[1] - a[1] * b[0]).abs().sqrt();
-        return Some(Aff([[a[0], b[0], 0.0, at[0]], [a[1], b[1], 0.0, at[1]], [0.0, 0.0, k, 0.0]]));
+        return stands(p, l, thing.map(|id| (id, false)), frame, leads, deep).map(laid);
     }
     let natural = leads.sizes.iter().find(|x| x.0 == l.id)?.1;
     let t = frame - l.start as f64;
@@ -252,6 +341,11 @@ fn deep_stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) ->
     // the camera does not matter for where it is
     let to = (Eye::plain(canvas), carried_in_space(p, l, natural, l.start as f64 + t, leads, deep));
     let world = place_in(&now, t, &poses, natural, canvas, Some(&to)).1?;
+    if let Some(id) = thing {
+        let m = laid(in_picture(p, l, (id, false), t, natural, leads)?);
+        // depth counts in the pixels of the picture there
+        return Some(world.of(Aff([m.0[0], m.0[1], [0.0, 0.0, m.0[2][2] * (natural.0 * natural.1).sqrt() as f64, 0.0]])));
+    }
     let (w, h) = (natural.0 as f64, natural.1 as f64);
     let [ax, ay] = [Param::AnchorX, Param::AnchorY].map(|v| 0.5 + now.get(v, t) as f64 / 2.0);
     Some(world.of(Aff([[1.0 / w, 0.0, 0.0, ax], [0.0, 1.0 / h, 0.0, ay], [0.0, 0.0, 1.0, 0.0]])))
@@ -260,6 +354,10 @@ fn deep_stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) ->
 impl Renderer {
     /// Let clip `id` follow the family `to` from now on, None for nobody. It stays where it is seen at `frame`.
     pub fn follow(&mut self, p: &mut Project, id: Id, to: Option<Id>, frame: i64) {
+        self.follow_thing(p, id, to, None, frame);
+    }
+    /// The same for `thing`, something in the picture of `to`.
+    pub fn follow_thing(&mut self, p: &mut Project, id: Id, to: Option<Id>, thing: Option<Id>, frame: i64) {
         if to.is_some_and(|to| !p.can_follow(id, to)) {
             return;
         }
@@ -268,20 +366,31 @@ impl Renderer {
         let Some(to) = to else { return };
         let Some(l) = p.lead(to, frame as f64) else { return };
         // as if somebody followed the one in front, to know the sizes of everything before it
-        let probe = Clip { follow: Some(Follow { to, place: true, size: true, turn: true, rest: [0.0; 4], deep: None }), ..l.clone() };
+        let probe = Clip { follow: Some(Follow::all(to)), ..l.clone() };
         let leads = self.leads(p, &probe);
-        let Some(m) = stands(p, l, frame as f64, &leads, 0) else { return };
+        let Some(m) = stands(p, l, thing.map(|t| (t, false)), frame as f64, &leads, 0) else { return };
         let ([x, y], size, turn) = around(&m, [0.0; 2]);
         let rest = [x / p.w as f32, y / p.h as f32, size, turn];
         let mut deep = None;
         if l.space.is_some() || before.clip(id).is_some_and(|c| c.space.is_some()) {
             let (w, h) = (p.w as f64, p.h as f64);
-            let Some(m) = deep_stands(p, l, frame as f64, &leads, 0) else { return };
+            let Some(m) = deep_stands(p, l, thing, frame as f64, &leads, 0) else { return };
             let m = Aff::moved([-w / 2.0, -h / 2.0, 0.0]).of(m).on(1.0 / h);
             deep = Some(std::array::from_fn(|i| m.0[i / 4][i % 4] as f32));
         }
+        let flat = thing.and_then(|t| p.trace(t)).is_some_and(|t| t.1.flat);
+        let whole = stands(p, l, thing.filter(|_| flat).map(|t| (t, true)), frame as f64, &leads, 0).filter(|_| flat);
+        let side = p.h as f32 / 2.0;
+        let quad = whole.map(|m| {
+            [[-side, -side], [side, -side], [side, side], [-side, side]].map(|c| {
+                let [x, y] = point(&m, c);
+                [x / p.w as f32, y / p.h as f32]
+            })
+        });
+        // a head that looks aside seems to lean, and a name over it must not
+        let turn = thing.is_none() || flat;
         if let Some(c) = p.clip_mut(id) {
-            c.follow = Some(Follow { to, place: true, size: true, turn: true, rest, deep });
+            c.follow = Some(Follow { turn, rest, deep, trace: thing, quad, ..Follow::all(to) });
         }
     }
 
@@ -320,15 +429,20 @@ impl Renderer {
         }
     }
 
-    /// Clips whose leader is gone stay where they were seen at `frame`.
+    /// Clips whose leader is gone, or the thing in its picture, stay where they were seen at `frame`.
     pub fn orphans(&mut self, before: &Project, p: &mut Project, frame: i64) {
-        let alone = |c: &&Clip| c.follow.is_some_and(|f| p.family(f.to).next().is_none());
+        let there = |f: Follow| {
+            let shows = |c: &Clip, id| p.media_of(c).is_some_and(|m| m.traces.iter().any(|t| t.id == id));
+            p.family(f.to).any(|c| f.trace.is_none_or(|id| shows(c, id)))
+        };
+        let alone = |c: &&Clip| c.follow.is_some_and(|f| !there(f));
         let all: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).filter(alone).map(|c| c.id).collect();
         for id in all {
             self.absorb(before, p, id, frame);
             // one that came in the same step has no place to remember
             p.clip_mut(id).into_iter().for_each(|c| c.follow = None);
         }
+        p.tidy_sticks(before, frame);
     }
 }
 

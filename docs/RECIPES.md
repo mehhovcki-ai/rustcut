@@ -38,8 +38,10 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | the gain of a clip | `clip.set_gain(db)`, what its effects learned moves along |
 | write a sound file | `audio::write_sound(samples, folder, name)` |
 | what would go to the speakers, on a machine without any | `RUSTCUT_HEAR=file` in a debug build: f32, two channels, silence included |
-| captions from anywhere: a file, later speech | `p.add_captions(name, cues, frame, like)`, all of them as they are seen: `p.captions(name)`, `ui/captions.rs` has the list |
+| captions from anywhere: a file, speech | `p.add_captions(name, cues, frame, like)`, all of them as they are seen: `p.captions(name)`, `ui/captions.rs` has the list |
 | what a text clip says | `clip.words()`, `clip.write(text)` |
+| when each of its words is said | `clip.spoken()`, also after somebody corrected the text |
+| what is said on the timeline, with times | `speech::listen(project, bank, order, progress)` |
 | markers, also those of clips | `Project::marks`, `mark_mut`, `remove_mark`, `chapters` |
 | something in every timeline, not only the open one | `p.in_all_lines(\|p\| ...)`, only looking: `p.all_tracks()`, clips that use a file: `p.uses(media)` |
 | can this lie in the open timeline | `p.refuses(media)`, `clip_from` and `replace` ask it themselves |
@@ -67,6 +69,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | show what a click in the library did | a transition: `ed.show_turn(clip)`, something on clips: `ed.go_see(&ids)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
 | where a clip in space is on the canvas | `placed` as for any clip, the camera is in it. The camera itself: `eye(p, frame, canvas, leads)`, a point: `eye.see(p)`, back from a pixel to a plane: `eye.meet` |
+| where a followed thing is in the picture of a clip | `p.traced(clip, trace, t)`, four corners. Its middle, size and turn: `about_quad`. Let a clip go with it: `renderer.follow_thing` |
+| start following something from code, like a detector of faces would | `ed.mark_thing(clip, corners, flat, Then::Nothing)`, without a window `media::follow_thing(media, &Chase { mark, .. }, &watch)` |
 | where it stands in the world | `stands_in_space(p, clip, frame, leads)`, with leads from `leads_with(p, clip, Some(clip.family()))` |
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
@@ -255,6 +259,10 @@ X"
 
 The window is 1600 x 900, pictures land in `shots/` here. Drags need several small moves with pauses, a jump is not a drag. Read the picture at full size. Put two states below each other with `convert a.png b.png -crop 1600x350+0+550 +repage -append both.png`. There is no window manager and no sound card there, file dialogs do not work. Files are dropped with `python3 tools/drop.py x y file...`.
 
+## Speech
+
+`tools/remote.sh tools/speech.sh` builds the engine for Windows and Linux into `~/rustcut/speech-small`, `package.sh` takes it from there. A development build finds it with `RUSTCUT_SPEECH=~/rustcut/speech-small/linux/rustcut-speech`. No test needs it but `really_listens` in src/speech/tests.rs, which says what it wants to know. The others go by what the engine wrote down once.
+
 ## The Mac
 
 There is none here, so a machine at GitHub stands in (`.github/workflows/mac.yml`, `gh workflow run mac.yml`). It builds our ffmpeg once and keeps it, makes the package with `tools/package-mac.sh`, runs all tests with that ffmpeg, and then `tools/try-mac.sh` uses the package with the mouse. Its pictures are the artifact `shots`, the package is the artifact `package`.
@@ -267,6 +275,11 @@ Mistakes in the types show up without it: `tools/remote.sh "cargo check --tests 
 tools/remote.sh "RUSTCUT_FOOTAGE=~/some-video.mp4 cargo test play_ramps -- --ignored --nocapture"       # what comes too late
 tools/remote.sh "RUSTCUT_FOOTAGE=~/people.mp4 AT=0.4,2 cargo test flow_on_footage -- --ignored --nocapture"  # how far off, pictures in shots/
 ```
+
+## Measuring speed
+
+- `tools/remote.sh "FOOTAGE=~/rustcut/media cargo test work_per_picture -- --ignored --nocapture"` counts passes, pixels, bytes to the card and processor time for a picture with every effect and transition, `ONLY=Cartoon` for some. The counts are the same on every computer, the times are those of a software renderer.
+- `RUSTCUT_PACE=file` in a debug build writes a line each time the window is drawn: when, how many ms, with a new picture or not, and who asked for it. A window that rests but is drawn again and again shows up there with its reason.
 
 ## Before you commit
 

@@ -77,8 +77,11 @@ fn looks(ed: &mut Editor, ui: &mut Ui, room: Room) {
     button(ed, ui, Action::Fullscreen, vec2(28.0, 28.0), ed.fullscreen);
     if room.looks {
         ui.menu_button(small(shape(&ed.p)), |ui| shapes(ed, ui)).response.on_hover_text(t!("Shape of the video"));
-        let quality = ui.menu_button(small(tf!("{}p", ed.settings.preview_height)), |ui| qualities(ed, ui));
-        quality.response.on_hover_text(t!("Preview quality and proxies, lower plays smoother"));
+        let less = ed.rate != 0.0 && ed.settings.smooth && ed.sharp < ed.settings.preview_height.min(ed.p.h);
+        let lines = if less { ed.sharp } else { ed.settings.preview_height };
+        let quality = ui.menu_button(small(tf!("{lines}p")), |ui| qualities(ed, ui));
+        let tip = if less { t!("Less sharp while it plays, to keep up") } else { t!("Preview quality and proxies, lower plays smoother") };
+        quality.response.on_hover_text(tip);
     }
     if room.view {
         let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -166,6 +169,12 @@ fn qualities(ed: &mut Editor, ui: &mut Ui) {
             }
             ui.close();
         }
+    }
+    let smooth = ui.checkbox(&mut ed.settings.smooth, t!("Smooth before sharp"));
+    if smooth.on_hover_text(t!("Less sharp while playing when your computer can not keep up, and sharp again when you stop")).changed()
+        && let Err(e) = ed.settings.save()
+    {
+        ed.complain(e);
     }
     ui.separator();
     ui.label(small(t!("Proxies, small copies for quick scrubbing")));

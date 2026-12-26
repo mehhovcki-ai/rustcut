@@ -146,7 +146,8 @@ fn icon(ed: &mut Editor, ui: &mut Ui, sign: &str, a: Action, hint: &str) {
 
 fn mark(ed: &mut Editor, ui: &mut Ui, name: &str, hint: &str, a: Action, on: bool) {
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));
-    if ui.add_enabled(on, egui::Button::new(t!(name))).on_hover_text(format!("{} ({key})", t!(hint))).clicked() {
+    if ui.add_enabled(on, egui::Button::new(crate::lang::text_in("source", name))).on_hover_text(format!("{} ({key})", t!(hint))).clicked()
+    {
         ed.act(a);
     }
 }

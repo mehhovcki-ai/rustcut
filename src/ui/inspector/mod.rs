@@ -25,6 +25,7 @@ pub mod space;
 mod speed;
 mod strip;
 pub mod text;
+pub mod trace;
 mod transition;
 mod visual;
 
@@ -101,6 +102,10 @@ fn tabs(sel: &Sel) -> Vec<Tab<&'static str>> {
             tabs.push((effects::TAB, effects::show));
         }
     }
+    // a thing is in one picture
+    if sel.ids.len() == 1 && sel.clips().any(|c| sel.p.traceable(c)) {
+        tabs.push((trace::TAB, trace::show));
+    }
     if sel.only(sound::fits).is_some() {
         tabs.push(("Sound", sound::show));
     }
@@ -163,6 +168,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
     let mask = ed.masking.on.is_some_and(|on| on.1.0 != SHAPE);
     if mask && body.is_none_or(|b| b.0 != effects::TAB && !b.0.starts_with(['V', 'P'])) {
         ed.masking.close();
+    }
+    if body.is_none_or(|b| b.0 != trace::TAB) {
+        (ed.tracing.pick, ed.tracing.open) = (None, None);
     }
     egui::ScrollArea::vertical().id_salt(body.map_or("", |b| b.0)).auto_shrink(false).show(ui, |ui| {
         // a very wide panel does not need sliders of a metre

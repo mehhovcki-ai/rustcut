@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 pub fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("rustcut-{name}-{}", std::process::id()));
@@ -703,5 +704,41 @@ fn a_picture_with_a_percent_sign_is_no_sequence() {
     assert_eq!(all.len(), 1);
     let c = &all[0].data[..3];
     assert!(c[0] < 10 && c[2] > 240, "blue is {c:?}");
+    clear(&d);
+}
+
+#[test]
+fn a_mouse_over_many_clips_leaves_no_decoders_behind() {
+    let d = dir("many");
+    let m = counted(&d, "a.mp4", "30", &[]);
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    let mut pool = Pool::default();
+    pool.keep = 1 << 24;
+    // one clip after the other, never long enough for a picture
+    for clip in 1..=12 {
+        pool.turn_page();
+        pool.get(clip, &s, 60, false);
+        pool.thin_out();
+        assert_eq!(pool.streams.keys().collect::<Vec<_>>(), [&clip]);
+    }
+    // each shown for a while: a few stay, the newest ones
+    for clip in 1..=12 {
+        pool.turn_page();
+        let start = Instant::now();
+        while !pool.get(clip, &s, clip as i64 * 7, false).1 {
+            assert!(start.elapsed().as_secs() < 20);
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        pool.thin_out();
+    }
+    let mut left: Vec<u64> = pool.streams.keys().copied().collect();
+    left.sort_unstable();
+    assert_eq!(left, [9, 10, 11, 12]);
+    // two on screen and a third that is prepared, all of them slow: nobody of these goes
+    pool.turn_page();
+    (21..=22).for_each(|clip| _ = pool.get(clip, &s, 80, false));
+    pool.prepare(23, &s, 0);
+    pool.thin_out();
+    assert!([21, 22, 23].iter().all(|c| pool.streams.contains_key(c)) && pool.streams.len() == 6);
     clear(&d);
 }

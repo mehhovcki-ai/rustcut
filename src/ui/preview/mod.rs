@@ -4,9 +4,11 @@ pub mod handles;
 pub mod mask;
 mod meter;
 pub mod pipette;
+mod smooth;
 pub mod space;
 #[cfg(test)]
 mod tests;
+pub mod trace;
 
 use crate::model::{Id, Project};
 use crate::ui::widgets::{self, big, drop_frame, icons};
@@ -36,6 +38,7 @@ pub struct Screen {
     /// what the texture shows, once nothing of it is on its way any more: project, frame, size, speed and whether it was quick
     shown: Option<(Arc<Project>, i64, (u32, u32), i64, bool)>,
     size: (u32, u32),
+    smooth: smooth::Smooth,
     /// how many pictures there were, for those who look at them too
     pub pictures: u64,
     /// 1 fits the space there is
@@ -62,6 +65,7 @@ impl Screen {
             shown: None,
             size: (0, 0),
             pictures: 0,
+            smooth: Default::default(),
             zoom: 1.0,
             pan: Vec2::ZERO,
             drag: None,
@@ -78,8 +82,20 @@ impl Screen {
     pub fn draw(&mut self, ed: &mut Editor, head: i64) -> egui::TextureId {
         // of a 360° picture a quarter fills the player when one looks around in it
         let more = 1 + (ed.p.globe && ed.overlay.around) as u32;
-        let h = (ed.settings.preview_height * more).clamp(144, 4320).min(ed.p.h);
-        let size = ((ed.p.w * h / ed.p.h).max(2) / 2 * 2, h / 2 * 2);
+        let wanted = (ed.settings.preview_height * more).clamp(144, 4320).min(ed.p.h);
+        let playing = ed.rate != 0.0 && !ed.held && ed.settings.smooth;
+        let every = playing.then(|| {
+            let screen = ed.ctx.input(|i| i.viewport().monitor_refresh_rate).filter(|hz| *hz >= 24.0).unwrap_or(60.0);
+            1.0 / (ed.p.fps.f64() * ed.rate.abs()).min(screen as f64)
+        });
+        let (h, news) = self.smooth.lines(wanted, every, ed.ctx.input(|i| i.time));
+        if news {
+            ed.say("This is a lot for your computer, so the player is less sharp until you stop. The export stays as it is");
+        }
+        let of = |h: u32| ((ed.p.w * h / ed.p.h).max(2) / 2 * 2, h / 2 * 2);
+        let size = of(h);
+        ed.renderer.footage = (h != wanted).then(|| of(wanted));
+        ed.sharp = h;
         let trial = ed.trial.take();
         ed.tried = trial.is_some();
         let p = trial.unwrap_or(ed.p.clone());
@@ -90,7 +106,15 @@ impl Screen {
             Arc::ptr_eq(&s.0, &now.0) && (s.1, s.2, s.3, s.4) == (now.1, now.2, now.3, now.4)
         };
         let now_globe = now.0.globe;
-        let drawn = !self.shown.as_ref().is_some_and(same);
+        let mut drawn = !self.shown.as_ref().is_some_and(same);
+        // A new effect has to be built by the driver first. Until then the last picture stays, and the window goes on
+        if drawn && !ed.renderer.warm_for(&now.0, head, ed.renderer.footage.unwrap_or(size)) {
+            ed.ctx.request_repaint_after(std::time::Duration::from_millis(8));
+            (drawn, self.shown) = (false, None);
+            if let Some(id) = self.id {
+                return id;
+            }
+        }
         if drawn {
             ed.renderer.quick = quick;
             let ready = ed.renderer.draw(&now.0, head, size, false);
@@ -117,7 +141,8 @@ impl Screen {
                 r.free_texture(&old);
             }
             self.id = Some(r.register_native_texture(&self.state.device, &view, wgpu::FilterMode::Linear));
-            self.size = size;
+            // before the first picture there is only a speck
+            self.size = if self.pictures > 0 { size } else { (0, 0) };
         }
         self.id.unwrap()
     }
@@ -172,7 +197,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     screen.pan = screen.pan.clamp(-most, most);
     let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k, head: ed.head(), pick: true };
 
-    let picking = pipette::edit(ed, &r, view, ui);
+    let picking = pipette::edit(ed, &r, view, ui) || trace::edit(ed, &r, view, ui);
     let drawing = !picking && draw::edit(ed, &r, view, ui);
     draw::whole(ed);
     let around = ed.p.globe && ed.overlay.around;
@@ -193,12 +218,14 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     crate::ui::layouts::fields(ed, &r, view, ui, &painter);
     if picking {
         pipette::paint(ed, &r, view, &painter);
+        trace::paint(ed, &r, view, area, &painter);
         return;
     }
     if drawing {
         draw::paint(ed, &r, view, area, &painter);
         return;
     }
+    trace::paint(ed, &r, view, area, &painter);
     globe::hint(ed, area, &painter);
     globe::switch(ed, ui, area);
     // handles are for the picture at the playhead, and not where they would be for somebody who looks around

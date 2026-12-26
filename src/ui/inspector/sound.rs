@@ -74,8 +74,14 @@ fn lengths(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (left, right) = (rect.with_max_x(rect.left() + w), rect.with_min_x(rect.right() - w));
     strip::length(ed, ui, left, sel, true);
     strip::length(ed, ui, right, sel, false);
-    paint.text(left.right_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, t!("fade in"), theme::SMALL, theme::DIM);
-    paint.text(right.left_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, t!("fade out"), theme::SMALL, theme::DIM);
+    let words = [t!("fade in"), t!("fade out")].map(|w| paint.layout_no_wrap(w.into(), theme::SMALL, theme::DIM));
+    let size = [words[0].size(), words[1].size()];
+    // they stand below the corners they are about, that has to do where there is no room for both words
+    if size[0].x + size[1].x + 20.0 < right.left() - left.right() {
+        let [one, two] = words;
+        paint.galley(left.right_center() + vec2(6.0, -size[0].y / 2.0), one, theme::DIM);
+        paint.galley(right.left_center() - vec2(6.0 + size[1].x, size[1].y / 2.0), two, theme::DIM);
+    }
 }
 
 /// The speaker mutes, then a slider and the number in decibels.

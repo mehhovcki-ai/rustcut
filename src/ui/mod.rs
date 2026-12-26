@@ -33,11 +33,13 @@ mod search;
 mod settings;
 mod source;
 mod spectrum;
+mod speech;
 #[cfg(test)]
 mod tests;
 mod theme;
 mod thumbs;
 mod timeline;
+mod tracing;
 mod transport;
 mod trouble;
 mod updating;

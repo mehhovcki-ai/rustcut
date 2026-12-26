@@ -2,8 +2,8 @@ use super::{fitting, icons};
 use crate::ui::{Action, Editor, keys, theme};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    self, Align, Align2, Button, Color32, ComboBox, Context, Id, Layout, Painter, Pos2, Rect, Response, RichText, Role, Sense, Stroke,
-    StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    self, Align, Align2, Button, Color32, ComboBox, Context, FontId, Id, Layout, Painter, Pos2, Rect, Response, RichText, Role, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// Paints what is under a control in the state it is in, and gives the colour for what goes on top.
@@ -97,9 +97,15 @@ pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Respons
 /// Each is a word or an icon, what the mouse says about it, and whether it is on.
 pub fn choice(ui: &Ui, rect: Rect, items: &[(&str, &str, bool)]) -> Option<usize> {
     let even = rect.width() / items.len() as f32;
-    let long =
-        |s: &str| if icons::is(s) { even } else { ui.painter().layout_no_wrap(t!(s).into(), theme::BODY, theme::TEXT).size().x + 10.0 };
-    let mut wide: Vec<f32> = items.iter().map(|i| long(i.0)).collect();
+    let long = |s: &str, font: FontId| {
+        if icons::is(s) { even } else { ui.painter().layout_no_wrap(t!(s).into(), font, theme::TEXT).size().x + 10.0 }
+    };
+    let mut font = theme::BODY;
+    let mut wide: Vec<f32> = items.iter().map(|i| long(i.0, font.clone())).collect();
+    if wide.iter().sum::<f32>() > rect.width() {
+        font = theme::SMALL;
+        wide = items.iter().map(|i| long(i.0, font.clone())).collect();
+    }
     // all alike as long as the words fit, else the long ones get more
     let sum: f32 = wide.iter().sum();
     let fits = wide.iter().all(|w| *w <= even);
@@ -123,7 +129,7 @@ pub fn choice(ui: &Ui, rect: Rect, items: &[(&str, &str, bool)]) -> Option<usize
         if icon {
             icons::paint(ui.painter(), cell.center(), sign, icons::SIZE, color, on);
         } else {
-            ui.painter().with_clip_rect(cell).text(cell.center(), Align2::CENTER_CENTER, name, theme::BODY, color);
+            ui.painter().with_clip_rect(cell).text(cell.center(), Align2::CENTER_CENTER, name, font.clone(), color);
         }
         let r = if hint.is_empty() { r } else { r.on_hover_text(hint) };
         if r.clicked() {

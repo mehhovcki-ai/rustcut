@@ -90,7 +90,9 @@ def english(source, code):
         depth = 0
         for end in range(m.end(), len(code)):
             depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(code[end], 0)
-            if depth < 0 or depth == 0 and code[end] in ";,}":
+            # `if a { "b" } else { "c" };` goes on after the first brace
+            over = code[end] in ";," or code[end] == "}" and not re.match(r"\s*(else\b|[;,.?)])", code[end + 1:end + 60])
+            if depth < 0 or depth == 0 and over:
                 break
         out.append(range(m.start(), end + 1))
     return out
@@ -271,7 +273,7 @@ def needs(key, same):
 
 # What a macro puts together, or a unit in a table: this script can not see that it is a text.
 PUT_TOGETHER = [f"{band} {what}" for band in ("Low cut", "Low", "Mid 1", "Mid 2", "High", "High cut") for what in ("frequency", "gain", "sharpness")]
-PUT_TOGETHER += [" oct", " st"]
+PUT_TOGETHER += [" oct", " st", "in "]
 
 # texts that are only seen where the context is given, so one without it is not needed
 ELSEWHERE = set()

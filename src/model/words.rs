@@ -38,7 +38,8 @@ pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
     if !gone.is_empty() {
         return tf!("Removed {} from the project", files(&gone));
     }
-    whole(a, b)
+    things(a, b)
+        .or_else(|| whole(a, b))
         .or_else(|| come_and_go(a, b, &old, &new))
         .or_else(|| changed(a, b, &old, &new, mine))
         .or_else(|| tracks(a, b))
@@ -103,6 +104,26 @@ fn files(all: &[&Media]) -> String {
 }
 
 /// Commands for many clips at once: do them again and look whether the same comes out.
+fn things(a: &Project, b: &Project) -> Option<String> {
+    let all = |p: &Project| p.media.iter().flat_map(|m| m.traces.clone()).collect::<Vec<_>>();
+    let (old, new) = (all(a), all(b));
+    let name = |t: &Trace| short(&crate::lang::given(&t.name));
+    if let Some(t) = new.iter().find(|t| old.iter().all(|o| o.id != t.id)) {
+        // files that came with everything about them
+        return b.media.iter().all(|m| a.media(m.id).is_some()).then(|| tf!("Followed {}", name(t)));
+    }
+    if let Some(t) = old.iter().find(|t| new.iter().all(|n| n.id != t.id)) {
+        return Some(tf!("Stopped following {}", name(t)));
+    }
+    let (was, now) = old.iter().zip(&new).find(|(a, b)| a != b)?;
+    let words = match () {
+        _ if was.name != now.name => tf!("Renamed {} to {}", name(was), name(now)),
+        _ if was.hand != now.hand || was.trail != now.trail => tf!("Put {} right", name(now)),
+        _ => tf!("Changed how smooth {} goes", name(now)),
+    };
+    Some(words)
+}
+
 fn whole(a: &Project, b: &Project) -> Option<String> {
     let try_it = |words: String, change: &dyn Fn(&mut Project)| {
         let mut p = a.clone();
@@ -281,6 +302,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         }
         .into(),
     );
+    tell(a.said != b.said && a.words() == b.words(), "Checked the words of {}".into());
     tell(
         a.trans != b.trans,
         match (&a.trans, &b.trans) {

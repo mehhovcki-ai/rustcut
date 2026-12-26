@@ -454,7 +454,11 @@ pub(super) fn detail(p: &Project, c: &Clip) -> f32 {
     // the ones in front may grow too
     for _ in 0..DEEPEST {
         let Some(f) = follow.filter(|f| f.size) else { break };
-        top *= p.family(f.to).map(most).fold(0.0, f32::max) / f.rest[2].max(0.01);
+        let thing = |l: &Clip| {
+            let trail = |id| p.trace(id).filter(|_| !f.fill).map(|t| t.1.trail.largest(p.picture_size(l)));
+            f.trace.map_or(1.0, |id| trail(id).unwrap_or(f.rest[2]))
+        };
+        top *= p.family(f.to).map(|l| most(l) * thing(l)).fold(0.0, f32::max) / f.rest[2].max(0.01);
         follow = p.family(f.to).find_map(|l| l.follow);
     }
     let top = top * space::closest(p, c);

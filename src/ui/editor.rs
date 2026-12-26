@@ -102,7 +102,7 @@ pub struct Editor {
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
     pub rate: f64,
     /// it plays, but the mouse holds the playhead: silence, and nothing moves until the button is let go
-    held: bool,
+    pub(super) held: bool,
     pub looping: bool,
     /// a few seconds of a clip are played to try something: where the playhead was, and where it stops
     listen: Option<(i64, i64)>,
@@ -132,6 +132,7 @@ pub struct Editor {
     pub lines: crate::ui::lines::State,
     pub prompter: crate::ui::prompter::State,
     pub captions: crate::ui::captions::State,
+    pub speech: crate::ui::speech::State,
     pub spectrum: crate::ui::spectrum::State,
     pub luts: crate::ui::library::luts::State,
     pub scopes: crate::ui::scopes::State,
@@ -165,6 +166,8 @@ pub struct Editor {
     /// what the mouse draws in the player
     pub draw: crate::ui::preview::draw::State,
     pub layouts: crate::ui::layouts::State,
+    /// things in videos that are followed
+    pub tracing: crate::ui::tracing::State,
     /// the details should show this tab next
     pub open_tab: Option<&'static str>,
     /// a colour is being taken from the picture of this clip, and where it goes
@@ -189,6 +192,8 @@ pub struct Editor {
     pub mixer: crate::ui::mixer::State,
 
     pub fullscreen: bool,
+    /// how many the picture in the player has right now
+    pub sharp: u32,
     /// guides over the preview, never part of the picture
     pub overlay: Overlay,
     pub show_export: bool,
@@ -266,6 +271,7 @@ impl Editor {
             lines: Default::default(),
             prompter: Default::default(),
             captions: Default::default(),
+            speech: Default::default(),
             spectrum: Default::default(),
             luts: Default::default(),
             scopes: Default::default(),
@@ -287,6 +293,7 @@ impl Editor {
             masking: Default::default(),
             draw: Default::default(),
             layouts: Default::default(),
+            tracing: Default::default(),
             pipette: None,
             open_tab: None,
             show_keys: false,
@@ -300,6 +307,7 @@ impl Editor {
             viewer: Viewer::default(),
             mixer: Default::default(),
             fullscreen: false,
+            sharp: 0,
             overlay: Overlay::default(),
             show_export: false,
             show_settings: false,
@@ -333,6 +341,19 @@ impl Editor {
         let same = Arc::ptr_eq(&self.p, &self.base);
         change(Arc::make_mut(&mut self.p));
         if same { self.base = self.p.clone() } else { change(Arc::make_mut(&mut self.base)) }
+    }
+    /// A result that belongs to a step from before: `change` gives every state that needs it a new one.
+    pub fn in_every_step(&mut self, change: impl Fn(&Project) -> Option<Project>) {
+        let same = Arc::ptr_eq(&self.p, &self.base);
+        let steps = self.undo.iter_mut().chain(&mut self.redo).map(|s| &mut s.p);
+        for p in steps.chain([&mut self.base, &mut self.p]) {
+            if let Some(new) = change(p) {
+                *p = Arc::new(new);
+            }
+        }
+        if same {
+            self.base = self.p.clone();
+        }
     }
     /// Show in the player what a change to these clips would look like, as long as this is called for every frame.
     /// Nothing is changed.
@@ -780,6 +801,11 @@ impl Editor {
             let _ = tx.send(job());
             ctx.request_repaint();
         });
+    }
+
+    /// which project this is, of all that were open in this window
+    pub fn opened(&self) -> usize {
+        self.opened
     }
 
     /// The same for a result with numbers of clips and files in it: in another project they are other ones.

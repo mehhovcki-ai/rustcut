@@ -44,6 +44,9 @@ What the others say is from memory and from articles, not from their files. Wher
 | ducking | приглушение | |
 | mute, solo | выключить звук, соло | |
 | beat | бит | |
+| follow, track a thing | отследить, вкладка «Трекинг» | After Effects трекинг, CapCut отслеживание |
+| thing, surface (followed) | объект, плоскость | |
+| captions from speech | субтитры из речи | CapCut автосубтитры |
 | captions, title, lower third | субтитры, титр, плашка | |
 | proxy | прокси | the same everywhere |
 | render | экспорт | the program knows only one word for it, in English too |

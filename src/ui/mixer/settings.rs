@@ -108,7 +108,7 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
         Fx::Eq(eq) => {
             pictures::equaliser(ui, eq, &mut ed.mixer.band);
             let b = ed.mixer.band;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 for (k, name) in Eq::NAMES.iter().enumerate() {
                     let color = if eq.bands[k].on || k == b { theme::TEXT } else { theme::DIM };

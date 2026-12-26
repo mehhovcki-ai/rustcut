@@ -146,9 +146,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     } else {
         canvas_picture(ed, ui, area, first.start + t);
         ui.add_space(4.0);
-        line(ui, 46.0)
+        // longer words need two rows
+        line(ui, if crate::lang::now().room > 1.2 { 92.0 } else { 46.0 })
     };
-    let (columns, size) = if wide { (3, vec2(tiles.width() / 3.0, 64.0)) } else { (6, vec2(tiles.width() / 6.0, 46.0)) };
+    let (columns, high) = if wide { (3, 64.0) } else { ((276.0 / tiles.height()) as usize, 46.0) };
+    let size = vec2(tiles.width() / columns as f32, high);
     let tile = |i: usize| {
         let at = tiles.min + vec2((i % columns) as f32, (i / columns) as f32) * size;
         Rect::from_min_size(at, size - vec2(GAP, GAP))

@@ -32,12 +32,17 @@ pub struct Pool {
     rest: HashMap<u64, ((u64, i64), Instant, bool)>,
     /// the newest of those
     moved: Option<(Instant, bool)>,
+    /// counts the pictures of the player, to tell which decoders the last one asked for
+    picture: u64,
     /// How many of the pictures of a file come too late at normal speed, 0 to 1, and when that was too many.
     pub(super) late: HashMap<PathBuf, (f32, Option<Instant>)>,
 }
 
 /// The playhead has to stand still this long before a decoder starts, as long as there is a proxy to show.
 const REST: Duration = Duration::from_millis(80);
+
+/// So many decoders wait for somebody to come back to their clip. Each is a program with 80 MB for a 1080p video.
+const SPARE: usize = 3;
 
 /// a decoder numbers its frames in the order they are shown, backwards that is down from here
 const FAR: i64 = 1 << 40;
@@ -84,7 +89,9 @@ impl Pool {
     }
 
     fn open(&self, spec: &Spec, first: i64, from: i64) -> Stream {
-        Stream::open(spec.clone(), first, from, if self.ahead == 0 { 8 } else { self.ahead })
+        let mut s = Stream::open(spec.clone(), first, from, if self.ahead == 0 { 8 } else { self.ahead });
+        s.picture = self.picture;
+        s
     }
 
     /// Show proxies from here on, `always` also at normal speed.
@@ -107,6 +114,7 @@ impl Pool {
     /// The picture for frame `k` or the best there is so far. The bool says whether anything better is still to come.
     /// `wait` blocks until it is the real one, never a proxy.
     pub fn get(&mut self, clip: u64, spec: &Spec, k: i64, wait: bool) -> (Option<Arc<Frame>>, bool) {
+        self.streams.get_mut(&clip).into_iter().for_each(|s| s.picture = self.picture);
         let proxy = if wait { None } else { self.proxies.as_ref().and_then(|p| p.find(spec, k)) };
         let Some((proxy, i)) = proxy else {
             let (f, right) = self.exact(clip, spec, k, wait);
@@ -295,8 +303,23 @@ impl Pool {
         let w = self.want(spec, k);
         self.run_on(clip, &w, w.k, None);
         if let Some(s) = self.streams.get_mut(&clip) {
-            s.used = Instant::now();
+            (s.used, s.picture) = (Instant::now(), self.picture);
         }
+    }
+
+    /// The player begins with another picture.
+    pub fn turn_page(&mut self) {
+        self.picture += 1;
+    }
+
+    /// It has asked for all it needs. A mouse on its way over many short clips starts a decoder in each of them: one that still
+    /// looks for a picture of a clip that is gone would only hold up the one somebody waits for.
+    pub fn thin_out(&mut self) {
+        let now = self.picture;
+        self.streams.retain(|_, s| s.picture == now || !s.busy());
+        let mut rest: Vec<_> = self.streams.iter().filter(|(_, s)| s.picture != now).map(|(id, s)| (s.used, *id)).collect();
+        rest.sort_unstable();
+        rest.iter().rev().skip(SPARE).for_each(|(_, id)| _ = self.streams.remove(id));
     }
 
     pub fn close_unused(&mut self, after: Duration) {

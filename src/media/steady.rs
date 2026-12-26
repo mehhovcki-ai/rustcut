@@ -280,26 +280,8 @@ fn refine((w, h, a): &(usize, usize, Vec<f32>), (_, _, b): &(usize, usize, Vec<f
         }
         sums[r][r] += 1e-3 * n * size as f64;
     }
-    solve(sums).map(|s| (s.map(|v| v as f32), (off / n) as f32))
-}
-
-/// four equations with four unknowns
-fn solve(mut m: [[f64; 5]; 4]) -> Option<[f64; 4]> {
-    for i in 0..4 {
-        let best = (i..4).max_by(|a, b| m[*a][i].abs().total_cmp(&m[*b][i].abs()))?;
-        m.swap(i, best);
-        if m[i][i].abs() < 1e-12 {
-            return None;
-        }
-        for r in 0..4 {
-            if r != i {
-                let k = m[r][i] / m[i][i];
-                let line = m[i];
-                m[r].iter_mut().zip(line).for_each(|(v, l)| *v -= k * l);
-            }
-        }
-    }
-    Some(std::array::from_fn(|i| m[i][4] / m[i][i]))
+    let (m, to) = (sums.map(|r| [r[0], r[1], r[2], r[3]]), sums.map(|r| r[4]));
+    plane::solve(m, to).map(|s| (s.map(|v| v as f32), (off / n) as f32))
 }
 
 impl Way {

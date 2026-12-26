@@ -25,6 +25,7 @@ struct Walk {
 /// Latin words that are not the same in every language. `known` are those, names of keys and what the project has.
 fn foreign(text: &str, known: &BTreeSet<&str>) -> bool {
     let signs = |c: char| !(c.is_alphanumeric() || "-./_+".contains(c));
+    let text = &text.replace("RGB-", "").replace("libx264", "");
     // folders, and names of the sound card
     if text.starts_with(['/', '~']) || text.contains("Audio Device") {
         return false;
@@ -227,6 +228,11 @@ fn film(d: &std::path::Path) -> Project {
     let mut m = crate::media::probe(&d.join("фильм.mp4")).unwrap();
     m.id = p.id();
     let (file, fps) = (m.id, p.fps);
+    let sight = |i: i64| Sight { at: [[-0.2, -0.2], [0.1, -0.2], [0.1, 0.2], [-0.2, 0.2]], sure: if i % 40 < 30 { 0.9 } else { 0.2 } };
+    for (name, flat) in [("Thing", false), ("Surface 2", true)] {
+        let trail = Arc::new(Trail { fps: Fps::nearest(m.fps), first: 0, spots: (0..60).map(sight).collect() });
+        m.traces.push(Trace { id: p.id(), name: name.into(), flat, smooth: 0.2, hand: [0].into(), trail });
+    }
     p.media.push(m);
     let put = |p: &mut Project, mut c: Clip, start: i64| {
         (c.id, c.start, c.len) = (p.id(), start, 60);
@@ -282,7 +288,9 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
     let details = Rect::from_min_max(pos2(size.x * 0.75, 40.0), pos2(size.x, size.y * 0.6));
     let ids: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
     for id in ids {
-        for tab in ["Video", "Text", "Emoji", "Position", "Visualiser", "Material", "Shape", "Effects", "Sound", "Speed", "Animation"] {
+        for tab in
+            ["Video", "Text", "Emoji", "Position", "Visualiser", "Material", "Shape", "Effects", "Sound", "Speed", "Tracking", "Animation"]
+        {
             (w.app.ed.sel, w.app.ed.open_tab) = ([id].into(), Some(tab));
             w.look(&format!("details of {}, {tab}", p.called(p.clip(id).unwrap())));
             sweep(&mut w, details);
@@ -296,6 +304,14 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
             }
             sweep(&mut w, details);
         }
+    }
+    // each thing that is followed, open
+    let clip = p.tracks[0].clips[0].id;
+    (w.app.ed.sel, w.app.ed.open_tab) = ([clip].into(), Some("Tracking"));
+    for t in &p.media[0].traces {
+        w.app.ed.tracing.open = Some((clip, t.id));
+        w.look(&format!("tracking, {}", t.name));
+        sweep(&mut w, details);
     }
     w.app.ed.sel = p.tracks[0].clips.iter().map(|c| c.id).collect();
     w.look("details of two clips");
@@ -361,7 +377,8 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
     w.app.ed.show_panel = Some(Panel::Source);
     w.look("source with a file");
     sweep(&mut w, whole);
-    let cue = |i: i64| Cue { start: i * 30, end: i * 30 + 30, text: format!("фраза {i}") };
+    let heard = |i: i64| vec![Said { text: "фраза".into(), start: i * 30, end: i * 30 + 20, sure: 20 }];
+    let cue = |i: i64| Cue { start: i * 30, end: i * 30 + 30, text: format!("фраза {i}"), said: heard(i) };
     let like = Clip::new(0, Kind::Text(TextStyle::default()), 0, 30);
     w.app.ed.edit().add_captions("Captions", (0..3).map(cue).collect(), 0, &like);
     w.app.ed.show_panel = Some(Panel::Captions);
@@ -409,10 +426,7 @@ fn everything_is_translated() {
     // what the sound card and the searches of the test bring along
     let ours = |t: &&String| t.starts_with("The microphone") || "zoom".starts_with(t.as_str());
     let english: Vec<_> = english.keys().filter(|t| !ours(t)).collect();
-    // open for now: these are shown in English until somebody translates them
-    if !english.is_empty() {
-        println!("still English: {english:#?}");
-    }
+    assert!(english.is_empty(), "still English, see docs/RECIPES.md, A text on the screen: {english:#?}");
 }
 
 #[test]

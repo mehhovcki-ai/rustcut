@@ -2,3 +2,4 @@
 /dist
 /shots
 /.claude/worktrees
+__pycache__/

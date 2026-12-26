@@ -723,6 +723,15 @@ impl Project {
         if let Some(t) = &mut c.trans {
             t.picture = t.picture.and_then(|m| self.bring_media(from, m, known));
         }
+        // what it goes with has the number it has here
+        if let Some(id) = c.follow.and_then(|f| f.trace)
+            && let Some((m, _)) = from.trace(id)
+        {
+            self.bring_media(from, m.id, known);
+        }
+        let now = |id: &mut Id| *id = known.get(id).copied().unwrap_or(*id);
+        c.follow.iter_mut().filter_map(|f| f.trace.as_mut()).for_each(now);
+        c.sticks_mut().flatten().for_each(|s| now(&mut s.to));
         Some(c)
     }
 
@@ -735,10 +744,22 @@ impl Project {
         let here = self.media.iter().find(same).map(|m| m.id);
         let new = here.unwrap_or_else(|| self.id());
         known.insert(id, new);
+        let mut traces = m.traces.clone();
+        if let Some(old) = here.and_then(|id| self.media(id)).map(|m| m.traces.clone()) {
+            // copied within a project it is the same one, also when it was put right since then
+            let same =
+                |t: &Trace| old.iter().any(|o| o.id == t.id && o.name == t.name && (o.trail == t.trail || !o.hand.is_disjoint(&t.hand)));
+            traces.retain(|t| !same(t));
+        }
+        for t in &mut traces {
+            let id = self.id();
+            known.insert(std::mem::replace(&mut t.id, id), id);
+        }
         if here.is_some() {
+            self.media.iter_mut().filter(|m| m.id == new).for_each(|m| m.traces.append(&mut traces));
             return Some(new);
         }
-        let mut m = Media { id: new, ..m.clone() };
+        let mut m = Media { id: new, traces, ..m.clone() };
         if let Some(line) = &mut m.line {
             self.name_the_open_one();
             let mut t = (*line.0).clone();

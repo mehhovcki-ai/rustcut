@@ -1,5 +1,6 @@
 //! Masks and shapes in the player: their outlines are drawn, moved and bent with the mouse.
 use super::handles::{View, angle, arrow};
+use crate::model::plane::{self, Mat};
 use crate::model::*;
 use crate::render::{Uniform, placed};
 use crate::ui::{Action, Editor, theme};
@@ -78,24 +79,30 @@ struct Place {
     t: i64,
     /// a shape is mirrored with its picture, masks are turned over themselves
     flip: [f32; 2],
+    /// what a mask goes with takes it there, and the way back
+    way: Option<(Mat, Mat)>,
 }
 
 impl Place {
-    fn new(ed: &mut Editor, p: &Project, c: &Clip, v: View) -> Place {
+    fn new(ed: &mut Editor, p: &Project, c: &Clip, at: MaskAt, v: View) -> Place {
         let natural = ed.renderer.natural(p, c);
         let (h, leads) = (p.h as f32, ed.renderer.leads(p, c));
         let u = placed(p, c, v.head, natural, &leads);
         let flip = [c.flip_h, c.flip_v].map(|f| if f && c.shape().is_some() { -1.0 } else { 1.0 });
-        Place { u, size: [natural.0 / h, natural.1 / h], v, t: v.head - c.start, flip }
+        let t = v.head - c.start;
+        let way = c.mask(at).and_then(|m| p.stick_way(c, m.stick.as_ref()?, t as f64)).and_then(|m| Some((m, plane::undo(&m)?)));
+        Place { u, size: [natural.0 / h, natural.1 / h], v, t, flip, way }
     }
     fn show(&self, [x, y]: [f32; 2]) -> Pos2 {
+        let [x, y] = self.way.map_or([x, y], |w| plane::at(&w.0, [x as f64, y as f64]).map(|v| v as f32));
         let [x, y] = [x * self.flip[0], y * self.flip[1]];
         self.v.show(self.u.at(0.5 + x / self.size[0], 0.5 + y / self.size[1]).into())
     }
     /// canvas heights around the middle of the picture
     fn find(&self, p: Pos2) -> Option<[f32; 2]> {
         let p = self.v.find(p);
-        self.u.find(p.x, p.y).map(|[x, y]| [(x - 0.5) * self.size[0] * self.flip[0], (y - 0.5) * self.size[1] * self.flip[1]])
+        let p = self.u.find(p.x, p.y).map(|[x, y]| [(x - 0.5) * self.size[0] * self.flip[0], (y - 0.5) * self.size[1] * self.flip[1]]);
+        p.map(|p| self.way.map_or(p, |w| plane::at(&w.1, p.map(f64::from)).map(|v| v as f32)))
     }
     fn box_at(&self, m: &Mask, p: [f32; 2]) -> Pos2 {
         self.show(m.outside(p, self.size, self.t as f64))
@@ -343,7 +350,7 @@ fn current(ed: &mut Editor, v: View) -> Option<(Place, Clip, MaskAt)> {
         return None;
     }
     ed.masking.points.retain(|i| c.mask(at).is_some_and(|m| *i < m.path.len()));
-    Some((Place::new(ed, &p, c, v), c.clone(), at))
+    Some((Place::new(ed, &p, c, at, v), c.clone(), at))
 }
 
 /// True when the mouse was for the mask, and nothing else should look at it.
@@ -554,7 +561,7 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
     let from = if made { &now } else { &base };
     let Some((c, m)) = from.clip(id).and_then(|c| Some((c, c.mask(at)?))) else { return };
     // the picture of a shape changes its size with every move
-    let place = &if at.0 == SHAPE && !made { Place::new(ed, from, c, place.v) } else { *place };
+    let place = &if at.0 == SHAPE && !made { Place::new(ed, from, c, at, place.v) } else { *place };
     let (t, size) = (d.t as f64, place.size);
     let (Some(a), Some(b)) = (place.find(d.from), place.find(to)) else { return };
     let (from, into) = (m.inside(a, size, t), m.inside(b, size, t));
@@ -713,11 +720,20 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
 impl Editor {
     /// Commands that mean the mask while one is worked on.
     pub fn mask_act(&mut self, a: Action) -> bool {
-        if a == Action::Deselect && (self.pipette.take().is_some() || self.draw.tool.take().is_some() || self.layouts.open.take().is_some())
+        if a == Action::Deselect
+            && (self.tracing.pick.take().is_some()
+                || self.pipette.take().is_some()
+                || self.draw.tool.take().is_some()
+                || self.layouts.open.take().is_some())
         {
             return true;
         }
-        let Some((id, at)) = self.masking.on else { return false };
+        let Some((id, at)) = self.masking.on else {
+            // the thing that is worked on is let go before its clip is
+            return a == Action::Deselect
+                && self.tracing.open.filter(|o| self.sel.contains(&o.0)).is_some()
+                && self.tracing.open.take().is_some();
+        };
         let p = self.p.clone();
         let Some(m) = p.clip(id).and_then(|c| c.mask(at)) else { return false };
         let of = Whole::of(self, at, m);

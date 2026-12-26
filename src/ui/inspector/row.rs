@@ -113,7 +113,8 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
 pub const LABEL: f32 = 76.0;
 /// the same in a panel of this width, very narrow ones have to cut some names off
 pub fn label(width: f32) -> f32 {
-    (if width < 270.0 { 62.0 } else { LABEL }) * crate::lang::now().room
+    let longer = 75.0 * (crate::lang::now().room - 1.0);
+    longer + if width < 270.0 { 62.0 } else { LABEL }
 }
 
 impl Row {
@@ -134,7 +135,9 @@ impl Row {
         let area = ui.interact(label, ui.scope_id().with("name"), Sense::CLICK);
         let name = t!(name);
         let font = widgets::fitting(ui.painter(), name, label.width());
+        let short = ui.painter().layout_no_wrap(name.into(), font.clone(), theme::DIM).size().x > label.width();
         elide(ui.painter(), label.left_center(), label.width(), name, font, theme::DIM);
+        let area = if short { area.on_hover_text(name) } else { area };
         Row { ui, name: area, control, value, keys }
     }
 

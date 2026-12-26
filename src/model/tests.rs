@@ -794,7 +794,7 @@ fn who_follows_whom() {
     let [a, b, c] = id[..] else { panic!() };
     let behind = |p: &mut Project, id, to| {
         assert!(p.can_follow(id, to));
-        p.clip_mut(id).unwrap().follow = Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
+        p.clip_mut(id).unwrap().follow = Some(Follow::all(to));
     };
     behind(&mut p, b, a);
     behind(&mut p, c, b);
@@ -2459,7 +2459,7 @@ fn steps_have_words() {
     say(words(&[], &|p| p.trim_end(1, 40, true)), "Trimmed Beach.mp4");
     say(words(&[], &|p| p.trim_start(1, 40, false)), "Trimmed Beach.mp4");
     say(words(&[], &|p| p.slip(1, 9)), "Slipped Beach.mp4");
-    let behind = |to| Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
+    let behind = |to| Some(Follow::all(to));
     say(clip(&|c| c.follow = behind(1)), "Let Beach.mp4 follow another clip");
     say(clip(&|c| c.orient = true), "Let Beach.mp4 turn along its path");
     let d = Drive { what: Address::Clip(Param::X), by: Source::Formula("1".into()), factor: 1.0, offset: 0.0, replace: true };

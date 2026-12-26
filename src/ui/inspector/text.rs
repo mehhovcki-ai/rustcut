@@ -2,6 +2,7 @@ use super::row::{self, GAP, Row, changed, color, group, line, reset, take};
 use super::{Sel, space};
 use crate::model::*;
 use crate::ui::library::{self, pictures, styles, text_texture};
+use crate::ui::speech::{HOWS, say};
 use crate::ui::widgets::{choice, icon_at, icons, ring, toggle};
 use crate::ui::{Editor, theme};
 use eframe::egui::text::CCursorRange;
@@ -33,8 +34,32 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     words(ed, ui, &sel);
     let sel = whole_list(ed, ui, sel);
     letters(ed, ui, &sel);
+    spoken(ed, ui, &sel);
     around(ed, ui, &sel);
     crate::ui::library::space::keep_standing(ed, &was, &sel.ids);
+}
+
+/// What happens to a word while it is said. For captions, a title is not spoken.
+fn spoken(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let (now, mixed) = look(sel, |s| s.say);
+    let captions = ed.p.tracks.iter().any(|t| t.captions && t.clips.iter().any(|c| sel.ids.contains(&c.id)));
+    if !captions && now.is_none() {
+        return;
+    }
+    if group(ui, "Spoken word", now.is_some()) {
+        style(ed, sel, |s| s.say = None);
+    }
+    let parts = HOWS.map(|h| (crate::lang::text_in("speech", h.1), h.2, !mixed && now.map(|n| n.how) == h.0));
+    let rect = line(ui, theme::ROW);
+    if let Some(i) = choice(ui, rect, &parts) {
+        style(ed, sel, |s| s.say = HOWS[i].0.map(say));
+    }
+    let Some(now) = now else { return };
+    let mut row = Row::new(ui, if now.how == How::Box { t!("Box") } else { t!("Colour") });
+    let dot = Rect::from_min_size(row.wide().min, vec2(24.0, theme::ROW));
+    if let Some(c) = row.color(dot, now.color) {
+        style(ed, sel, |s| s.say = Some(Say { color: c, ..now }));
+    }
 }
 
 /// Captions look alike, so what is changed about one is changed about its whole list, until somebody says otherwise.
@@ -231,7 +256,7 @@ fn tiles(ui: &mut Ui, names: &[&str], is: Option<usize>, draw: &mut dyn FnMut(&m
 /// The ones of the library.
 fn flats(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (all, pictures) = (styles(), pictures(ed, ui));
-    let bare = |s: &TextStyle| TextStyle { text: String::new(), font: String::new(), ..s.clone() };
+    let bare = |s: &TextStyle| TextStyle { text: String::new(), font: String::new(), say: None, ..s.clone() };
     let (mine, mixed) = look(sel, bare);
     let is = all.iter().position(|s| !mixed && bare(&s.1) == mine);
     let names: Vec<&str> = all.iter().map(|s| s.0).collect();
@@ -244,7 +269,9 @@ fn flats(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if let Some(i) = hit {
         // its colours count, not the keys of the ones before
         reset(ed, sel, &Param::TEXT_ROWS);
-        style(ed, sel, |s| *s = TextStyle { text: std::mem::take(&mut s.text), font: std::mem::take(&mut s.font), ..all[i].1.clone() });
+        style(ed, sel, |s| {
+            *s = TextStyle { text: std::mem::take(&mut s.text), font: std::mem::take(&mut s.font), say: s.say, ..all[i].1.clone() }
+        });
     }
 }
 
