@@ -1,3 +1,4 @@
+mod awake;
 pub mod captions;
 mod encoders;
 mod errors;
