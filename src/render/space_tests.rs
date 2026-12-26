@@ -470,10 +470,7 @@ fn following_in_space() {
     // where the child has to be, worked out by hand: around the leader by the way that one turned
     let world = |p: &Project, id: Id, t: i64, s: &mut Stage| {
         let c = p.clip(id).unwrap();
-        let l = s.r.leads(
-            p,
-            &Clip { follow: Some(Follow { to: id, place: true, size: true, turn: true, rest: [0.0; 4], deep: None }), ..c.clone() },
-        );
+        let l = s.r.leads(p, &Clip { follow: Some(Follow::all(id)), ..c.clone() });
         super::follow::stands_in_space(p, c, t as f64, &l).unwrap()
     };
     let (l0, c0) = (world(&p, lead, 40, &mut s), world(&p, child, 40, &mut s));

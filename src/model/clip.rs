@@ -216,6 +216,7 @@ impl Clip {
         self.params.extend(was_a.map(|v| (b, v)));
         self.params.extend(was_b.map(|v| (a, v)));
         self.masks.iter_mut().chain(self.effects.iter_mut().flat_map(|e| &mut e.masks)).for_each(|m| m.flip(over));
+        self.effects.iter_mut().filter_map(|e| e.stick.as_mut()).for_each(|s| s.flip(over));
     }
     /// which sample of its file is heard `t` frames after its start
     pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {

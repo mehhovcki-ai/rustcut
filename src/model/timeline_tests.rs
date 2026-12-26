@@ -410,7 +410,7 @@ fn projects_from_before_and_for_others() {
 }
 
 fn behind(to: Id) -> Option<Follow> {
-    Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None })
+    Some(Follow::all(to))
 }
 fn by_value(of: Id) -> Drive {
     let what = Address::Clip(Param::X);
@@ -598,8 +598,7 @@ fn beats_and_markers_are_known_outside() {
 #[test]
 fn two_clips_with_one_number_are_told_apart() {
     let (mut p, [a, b, c, text, _]) = film();
-    p.clip_mut(text).unwrap().follow =
-        Some(Follow { to: a, place: true, size: false, turn: false, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
+    p.clip_mut(text).unwrap().follow = Some(Follow { size: false, turn: false, ..Follow::all(a) });
     let there =
         |p: &Project| p.tracks.iter().map(|t| t.clips.iter().map(|c| (c.start, c.len, c.kind.clone())).collect()).collect::<Vec<Vec<_>>>();
     let unique = |p: &Project| {

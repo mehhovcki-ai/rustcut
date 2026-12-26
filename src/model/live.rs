@@ -9,7 +9,7 @@ impl Project {
     /// is left as it is.
     pub fn live<'a>(&self, c: &'a Clip, t: f64, ears: Ears) -> Cow<'a, Clip> {
         let beats = c.anim_loop.iter().any(|m| m.beat > 0 || m.listen.is_some());
-        if c.drives.is_empty() && !c.orient && !beats {
+        if c.drives.is_empty() && !c.orient && !beats && !c.is_stuck() {
             return Cow::Borrowed(c);
         }
         let q = Asked::new(ears);
@@ -38,6 +38,10 @@ impl Project {
                 const LONG: i64 = 1 << 20;
                 (m.len, m.done) = (LONG, LONG - 1 - t.round() as i64 + m.wait);
             }
+        }
+        if c.is_stuck() {
+            // after the drives, which may move the same values
+            self.unstick(c, &mut now, t);
         }
         // the way it really goes, also when a formula moves it
         let at = |t: f64| [Param::X, Param::Y].map(|p| self.value(c, p, t, ears));

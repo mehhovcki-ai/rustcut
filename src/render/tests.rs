@@ -1587,3 +1587,86 @@ fn speed_of_looks() {
     rows.iter().for_each(|(ms, key)| println!("{ms:6.0} {key}"));
     crate::media::tests::clear(&d);
 }
+
+/// A text goes with a thing in the picture of a video, and a picture lies on its four corners.
+#[test]
+fn a_thing_in_the_picture_takes_others_along() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    let mut p = Project { w: 1280, h: 720, fps: Fps { num: 25, den: 1 }, magnetic: false, ..Default::default() };
+    let way = |n: f32| [-0.3 + n * 0.005, -0.1 + n * 0.002];
+    let spot = |n: i64| {
+        let [x, y] = way(n as f32);
+        let k = 0.05 + n as f32 * 0.0005;
+        Sight { at: [[x - k, y - k], [x + k, y - k], [x + k, y + k], [x - k, y + k]], sure: 1.0 }
+    };
+    let trail = |of: &dyn Fn(i64) -> Sight| std::sync::Arc::new(Trail { fps: p.fps, first: 0, spots: (0..100).map(of).collect() });
+    let lean = |n: i64| {
+        let k = n as f32 * 0.001;
+        Sight { at: [[-0.2, -0.2], [0.2, -0.2 + k], [0.25, 0.2 - k], [-0.2, 0.2]], sure: 1.0 }
+    };
+    let made = |id, flat, trail| Trace { id, name: "it".into(), flat, smooth: 0.0, hand: Default::default(), trail };
+    let traces = vec![made(91, false, trail(&spot)), made(92, true, trail(&lean))];
+    p.media.push(Media { id: 50, w: 1920, h: 1080, fps: 25.0, dur: 4.0, video: true, traces, ..Default::default() });
+    p.media.push(Media { id: 51, w: 800, h: 400, still: true, dur: 4.0, video: true, ..Default::default() });
+    p.next_id = 100;
+    let (film, text, pic) = (p.id(), p.id(), p.id());
+    p.place(TrackKind::Video, Clip::new(film, Kind::Media(50), 0, 100));
+    p.place_above(Clip::new(text, Kind::Text(TextStyle::default()), 0, 100));
+    p.place_above(Clip::new(pic, Kind::Media(51), 0, 100));
+    // the film is moved and turned itself
+    let c = p.clip_mut(film).unwrap();
+    (c.anim(Param::X).v, c.anim(Param::Scale).v, c.anim(Param::Rotation).v) = (0.05, 1.3, 20.0);
+    p.clip_mut(text).unwrap().anim(Param::X).v = 0.2;
+    let at = |r: &mut Renderer, p: &Project, id: Id, t: i64| {
+        let c = p.clip(id).unwrap();
+        let (n, leads) = (r.natural(p, c), r.leads(p, c));
+        placed(p, c, t, n, &leads)
+    };
+    let spot_at = |r: &mut Renderer, p: &Project, [x, y]: [f32; 2], t: i64| at(r, p, film, t).at(0.5 + x, 0.5 + y);
+    let near = |a: [f32; 2], b: [f32; 2], what: &str| assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 0.3, "{what}: {a:?} {b:?}");
+
+    let was = at(&mut r, &p, text, 20).at(0.5, 0.5);
+    r.follow_thing(&mut p, text, Some(film), Some(91), 20);
+    near(at(&mut r, &p, text, 20).at(0.5, 0.5), was, "nothing jumps when it begins");
+    assert!(!p.clip(text).unwrap().follow.unwrap().turn);
+    // as far from it as then, in sizes of the thing
+    let (then, now) = (spot_at(&mut r, &p, way(20.0), 20), spot_at(&mut r, &p, way(80.0), 80));
+    let k = (0.05 + 80.0 * 0.0005) / (0.05 + 20.0 * 0.0005);
+    near(at(&mut r, &p, text, 80).at(0.5, 0.5), [0, 1].map(|i| now[i] + (was[i] - then[i]) * k), "it goes along");
+    // without its size it keeps its distance in sizes of the thing, and is as large as ever
+    let mut q = p.clone();
+    q.clip_mut(text).unwrap().follow.as_mut().unwrap().size = false;
+    let (large, small) = (at(&mut r, &p, text, 80), at(&mut r, &q, text, 80));
+    near(small.at(0.5, 0.5), large.at(0.5, 0.5), "a text that does not grow");
+    assert!((small.ax[0] / at(&mut r, &p, text, 20).ax[0] - 1.0).abs() < 1e-3);
+    // cuts in the film change nothing
+    let whole = at(&mut r, &p, text, 80).at(0.5, 0.5);
+    let mut q = p.clone();
+    q.split(film, 50).unwrap();
+    near(at(&mut r, &q, text, 80).at(0.5, 0.5), whole, "a cut");
+    // without the thing the text stays where one sees it
+    let before = q.clone();
+    q.media[0].traces.clear();
+    r.orphans(&before, &mut q, 80);
+    assert!(q.clip(text).unwrap().follow.is_none());
+    near(at(&mut r, &q, text, 80).at(0.5, 0.5), whole, "the thing is gone");
+
+    // a surface takes along what lies on it, and carries a picture on its corners
+    r.follow_thing(&mut p, pic, Some(film), Some(92), 10);
+    let was = at(&mut r, &p, pic, 10).corners();
+    p.clip_mut(pic).unwrap().follow.as_mut().unwrap().fill = true;
+    for t in [0, 60] {
+        let c = at(&mut r, &p, pic, t).corners();
+        for (i, c) in c.into_iter().enumerate() {
+            near(c, spot_at(&mut r, &p, lean(t).at[i], t), "a corner of the screen");
+        }
+    }
+    // what is cropped away does not count, and flipping turns it around on the screen
+    p.clip_mut(pic).unwrap().anim(Param::CropL).v = 0.25;
+    near(at(&mut r, &p, pic, 60).corners()[3], spot_at(&mut r, &p, lean(60).at[3], 60), "a cropped picture");
+    p.clip_mut(pic).unwrap().follow.as_mut().unwrap().fill = false;
+    p.clip_mut(pic).unwrap().params.remove(&Param::CropL);
+    for (a, b) in at(&mut r, &p, pic, 10).corners().into_iter().zip(was) {
+        near(a, b, "where it was when it began");
+    }
+}
