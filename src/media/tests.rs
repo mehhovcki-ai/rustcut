@@ -67,7 +67,7 @@ pub fn make(args: &[&str], out: &Path) {
 }
 /// frame n is a flat grey of 16 + n * 2, so a decoded frame tells its own number
 pub fn counter(fps: &str, n: u32) -> Vec<String> {
-    let src = format!("color=black:s=320x180:r={fps}:d=1000,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128");
+    let src = format!("color=black:s=320x180:r={fps}:d=1000,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128,");
     ["-f", "lavfi", "-i", &src, "-frames:v", &n.to_string()].iter().map(|s| s.to_string()).collect()
 }
 pub fn spec(m: &Media, fps: Fps) -> Spec {
@@ -607,16 +607,127 @@ fn broken_proxies_are_given_up() {
 fn a_graphics_card_that_fails_is_replaced_by_the_processor() {
     let d = dir("nocard");
     let m = counted(&d, "a.mp4", "30", &[]);
-    let s = spec(&m, Fps { num: 30, den: 1 });
+    // compared and found good, and then it breaks
+    hardware::trust(&m.path);
     // nobody has all of these, and asking for one that is not there ends ffmpeg with an error
     for kind in ["cuda", "qsv"] {
-        *hardware::KIND.lock().unwrap() = kind;
+        hardware::FAKE.lock().unwrap().insert(m.path.clone(), (kind, ""));
+        let s = Spec { vcodec: kind.into(), ..spec(&m, Fps { num: 30, den: 1 }) };
         let mut pool = Pool::default();
         for k in [0, 1, 50, 99] {
             assert_eq!(number(&pool.get(1, &s, k, true).0.unwrap()), k, "{kind}");
         }
-        *hardware::KIND.lock().unwrap() = "auto";
+        assert!(hardware::lost(kind));
     }
+    clear(&d);
+}
+
+/// A film whose card does this to its pictures, called so that no other test shares what is found out about it.
+fn on_card(d: &Path, name: &str, film: &str, card: &'static str) -> (Media, Spec) {
+    let f = d.join(format!("{name}.mp4"));
+    make(&["-f", "lavfi", "-i", film, "-c:v", "libx264", "-qp", "8", "-g", "15", "-pix_fmt", "yuv420p"], &f);
+    hardware::FAKE.lock().unwrap().insert(f.clone(), ("auto", card));
+    let m = Media { id: 1, vcodec: name.into(), ..probe(&f).unwrap() };
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    (m, s)
+}
+/// brightness and both colours, on average
+fn means(f: &Frame) -> [f64; 3] {
+    let (y, c) = f.data.split_at((f.w * f.h) as usize);
+    let mean = |v: &mut dyn Iterator<Item = &u8>, n: usize| v.map(|v| *v as f64).sum::<f64>() / n as f64;
+    [mean(&mut y.iter(), y.len()), mean(&mut c.iter().step_by(2), c.len() / 2), mean(&mut c.iter().skip(1).step_by(2), c.len() / 2)]
+}
+const FILM: &str = "testsrc2=s=320x180:r=30:d=3";
+const GREEN: &str = "geq=lum='lum(X,Y)':cb=0:cr=0,";
+/// right enough for the check, and one can tell that it was the card
+const MARKED: &str = "geq=lum='lum(X,Y)+2':cb='cb(X,Y)':cr='cr(X,Y)',";
+
+/// Mesa on an AMD card in December 2026: every video was green, in the player and in the exported file, and ffmpeg was happy.
+#[test]
+fn a_card_that_loses_the_colours_is_never_seen() {
+    let d = dir("green");
+    let grey = format!("{FILM},format=gray");
+    for (name, film) in [("green", FILM), ("greygreen", &*grey)] {
+        let (m, s) = on_card(&d, name, film, GREEN);
+        let good = |f: &Frame| means(f)[1..].iter().all(|c| (*c - 128.0).abs() < 40.0);
+        // the player, from the first moment on
+        let mut pool = Pool::default();
+        pool.keep = 1 << 24;
+        pool.use_proxies(&Proxies::default(), false);
+        let start = Instant::now();
+        let mut k = 0;
+        while k < 80 || hardware::usable(&s, false).is_none() {
+            assert!(start.elapsed().as_secs() < 40);
+            let (f, right) = pool.get(1, &s, k.min(80), false);
+            assert!(f.is_none_or(|f| good(&f)), "{name} {k}");
+            k += right as i64;
+        }
+        assert_eq!(hardware::usable(&s, false), Some(false));
+        assert!(hardware::lost(name), "{name} is not asked again");
+        // small copies
+        let small = proxies(std::slice::from_ref(&m));
+        let (p, i) = small.find(&s, 40).unwrap();
+        let f = p.picture(i).unwrap();
+        let sum = |c: usize| f.data.iter().skip(c).step_by(4).map(|v| *v as i64).sum::<i64>() / (f.w * f.h) as i64;
+        assert!((sum(1) - sum(0)).abs() < 60, "{name}: red {}, green {}", sum(0), sum(1));
+        std::fs::remove_file(proxy_file(&m)).unwrap();
+    }
+    // an export that is the first to ask, and does not begin before it knows. This card has only greys, which a black beginning
+    // does not tell.
+    let film = format!("{FILM},geq=lum='if(lt(T,1),16,lum(X,Y))':cb='if(lt(T,1),128,cb(X,Y))':cr='if(lt(T,1),128,cr(X,Y))'");
+    let (_, s) = on_card(&d, "greys", &film, "geq=lum='lum(X,Y)':cb=128:cr=128,");
+    let (f, right) = Pool::default().get(1, &s, 60, true);
+    let f = f.unwrap();
+    assert!(right && f.data[(f.w * f.h) as usize..].iter().any(|c| c.abs_diff(128) > 60));
+    assert!(hardware::lost("greys"));
+    clear(&d);
+}
+
+#[test]
+fn a_good_card_reads_once_it_was_compared() {
+    let d = dir("goodcard");
+    let (_, s) = on_card(&d, "good", FILM, MARKED);
+    let plain = d.join("plain.mp4");
+    std::fs::copy(&s.path, &plain).unwrap();
+    let plain = Spec { path: plain, ..s.clone() };
+    let light = |s: &Spec, k: i64| means(&Pool::default().get(1, s, k, true).0.unwrap())[0];
+    let want: Vec<f64> = (0..60).step_by(5).map(|k| light(&plain, k)).collect();
+    let card = |f: &Frame, k: usize| means(f)[0] - want[k / 5] > 1.0;
+
+    // the second file of a kind needs no check, this one has the pictures of the card at once
+    assert_eq!(hardware::usable(&s, false), Some(true));
+    assert!(card(&Pool::default().get(1, &s, 20, true).0.unwrap(), 20));
+
+    // the player begins with the processor, and goes on with the card once it stood still
+    let (_, s) = on_card(&d, "goodlater", FILM, MARKED);
+    let mut pool = Pool::default();
+    pool.keep = 1 << 24;
+    pool.use_proxies(&Proxies::default(), false);
+    let mut show = |k: i64, step: i64| {
+        pool.step = step;
+        let start = Instant::now();
+        loop {
+            assert!(start.elapsed().as_secs() < 20);
+            if let (Some(f), true) = pool.get(1, &s, k, false) {
+                return f;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    };
+    assert!(!card(&show(0, 0), 0));
+    assert_eq!(hardware::usable(&s, true), Some(true));
+    show(0, 0);
+    assert!(card(&show(5, 1), 5) && card(&show(40, 0), 40));
+
+    // a film without colours is only good for itself
+    let (_, s) = on_card(&d, "grey", &format!("{FILM},format=gray"), MARKED);
+    assert_eq!(hardware::usable(&s, true), Some(true));
+    let other = Spec { path: plain.path.clone(), ..s.clone() };
+    assert_eq!(hardware::usable(&other, false), None);
+    // one place that differs while the beginning is right is no reason to give up the card, but this file stays away from it
+    let (_, s) = on_card(&d, "place", FILM, "geq=lum='lum(X,Y)':cb='if(lt(T,0.5),cb(X,Y),0)':cr='cr(X,Y)',");
+    assert_eq!(hardware::usable(&Spec { src_in: 1.0, ..s }, true), Some(false));
+    assert!(!hardware::lost("place"));
     clear(&d);
 }
 

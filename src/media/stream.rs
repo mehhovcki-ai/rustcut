@@ -34,6 +34,8 @@ pub struct Stream {
     pub(super) ended: bool,
     /// ffmpeg did not give a single picture and was not happy
     failed: Arc<AtomicBool>,
+    /// the processor reads because nobody knew yet whether the graphics card can
+    early: Arc<AtomicBool>,
     /// Looks for the last frame of the source, for a place somewhere behind its end.
     pub(super) tail: bool,
     pub(crate) opened: Instant,
@@ -45,13 +47,16 @@ pub struct Stream {
 }
 
 impl Stream {
-    /// decode from frame `first` on, and show nothing new before `from`
-    pub fn open(spec: Spec, first: i64, from: i64, ahead: usize) -> Stream {
+    /// Decode from frame `first` on, and show nothing new before `from`. `wait` rather begins late than without the
+    /// graphics card.
+    pub fn open(spec: Spec, first: i64, from: i64, ahead: usize, wait: bool) -> Stream {
         let (tx, rx) = sync_channel(ahead);
         let child = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
+        let early = Arc::new(AtomicBool::new(false));
         let (slot, stopped, nothing, s) = (child.clone(), stop.clone(), failed.clone(), spec.clone());
+        let unsure = early.clone();
         std::thread::spawn(move || {
             let bytes = s.frame_bytes();
             // how many pictures came, and whether ffmpeg was happy at the end
@@ -90,7 +95,11 @@ impl Stream {
                 (got, true)
             };
             let pass = |first: i64, count: Option<usize>, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
-                let hwaccel = !s.alpha && !s.still && hardware::usable(&s.vcodec);
+                let hwaccel = !s.alpha && !s.still && {
+                    let card = hardware::usable(&s, wait);
+                    unsure.store(card.is_none(), Ordering::Relaxed);
+                    card == Some(true)
+                };
                 let (mut got, mut good) = run(first, count, hwaccel, out);
                 // The graphics card gave up: the processor goes on from there. It gave up too: a busy computer may have no
                 // room for one more program just now, and what is missing would be black in a finished video.
@@ -102,7 +111,7 @@ impl Stream {
                     let more;
                     (more, good) = run(first + got as i64, count.map(|n| n - got), false, out);
                     if n == 0 && (more > 0 || good) {
-                        hardware::give_up(&s.vcodec);
+                        hardware::give_up(&s.vcodec, false);
                     }
                     got += more;
                 }
@@ -164,6 +173,7 @@ impl Stream {
             first,
             ended: false,
             failed,
+            early,
             tail: false,
             opened: now,
             asked: false,
@@ -177,6 +187,11 @@ impl Stream {
         let skip = (spec.fps.f64() * 0.8) as i64;
         let low = self.cur.as_ref().map(|c| c.0).filter(|i| *i > self.first).unwrap_or(self.first - self.lead);
         k >= low && (k <= self.next + skip || self.ended || self.tail) && self.spec == *spec
+    }
+
+    /// The graphics card could do this by now.
+    pub(super) fn outdated(&self) -> bool {
+        self.early.load(Ordering::Relaxed) && hardware::usable(&self.spec, false) == Some(true)
     }
 
     /// still looking for its first frame

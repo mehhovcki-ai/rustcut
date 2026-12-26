@@ -13,8 +13,9 @@ use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options:
 
 /// lines of a proxy picture, columns when the video is upright
 const SIDE: u32 = 432;
-/// ends every finished file, change it when anything about them changes
-const MAGIC: u64 = u64::from_le_bytes(*b"rcproxy1");
+/// Ends every finished file, change it when anything about them changes. Those with a 1 can have the wrong colours of a
+/// graphics card that was not checked.
+const MAGIC: u64 = u64::from_le_bytes(*b"rcproxy2");
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Stage {
@@ -116,7 +117,7 @@ impl Proxy {
         let mut done = false;
         // graphics cards refuse some files halfway, then the processor starts over
         for hwaccel in [true, false] {
-            if done || self.stopped() || (hwaccel && !hardware::usable(&self.spec.vcodec)) {
+            if done || self.stopped() || (hwaccel && hardware::usable(&self.spec, true) != Some(true)) {
                 continue;
             }
             match self.pass(&part, hwaccel, max, playing) {
