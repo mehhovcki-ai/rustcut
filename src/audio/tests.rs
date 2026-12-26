@@ -3,6 +3,7 @@ mod curves;
 mod effects;
 mod examples;
 mod mixing;
+mod nested;
 use crate::media::ffmpeg;
 use crate::media::tests::dir;
 use crate::model::*;

@@ -122,7 +122,7 @@ fn guide(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: Option<Id>) {
             if ui.selectable_label(now.is_none(), NONE).clicked() {
                 pick = Some(None);
             }
-            for m in sel.p.media.iter().filter(|m| m.video) {
+            for m in sel.p.media.iter().filter(|m| m.video && !m.is_line()) {
                 if ui.selectable_label(now == Some(m.id), &m.name).clicked() {
                     pick = Some(Some(m.id));
                 }

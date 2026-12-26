@@ -1,0 +1,176 @@
+//! The sound of a compound clip has to be that of the clips in it.
+use super::tools::tone;
+use super::*;
+use std::collections::BTreeSet;
+use std::time::Instant;
+
+impl Studio {
+    /// all clips of these tracks in one
+    fn compound(&mut self, tracks: &[usize]) -> Id {
+        let ids: BTreeSet<Id> = tracks.iter().flat_map(|t| &self.p.tracks[*t].clips).map(|c| c.id).collect();
+        self.p.make_compound(&ids).unwrap().0
+    }
+    fn around(&self, from: i64, n: usize, channels: usize) -> Vec<f32> {
+        let _all = self.bank.wait_all(&self.p, &AtomicBool::new(false)).unwrap();
+        let mut out = vec![0f32; n * channels];
+        assert!(Mixer::new(None).mix_to(&self.p, &self.bank, from, 1, &mut out, channels));
+        out
+    }
+    fn line(&self, clip: Id) -> Id {
+        self.p.media_of(self.p.clip(clip).unwrap()).unwrap().id
+    }
+}
+
+/// the largest difference
+fn off(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+}
+fn flat(v: &[Frame]) -> &[f32] {
+    bytemuck::cast_slice(v)
+}
+/// one step of the samples it is kept in, and what adding up in another order makes
+const STEP: f32 = 1.1 / 32768.0;
+
+/// voices with everything that changes them: two clips with a crossfade, a panned one with a line, a noisy one with an effect
+fn band(name: &str) -> Studio {
+    let mut s = Studio::new(name);
+    let a = s.media(4.0, |i| 0.2 * (TAU * 440.0 * i / SR as f32).sin());
+    let b = s.media(4.0, |i| 0.2 * (TAU * 660.0 * i / SR as f32).sin() * (i / 9000.0).sin());
+    let n = s.media(4.0, |i| 0.1 * noise(i));
+    s.clip(0, a, 0, 60, 3);
+    s.clip(0, b, 60, 60, 20).trans = Some(Trans::new("to_dissolve", 20));
+    let c = s.clip(1, b, 10, 100, 0);
+    (c.fade_in, c.fade_out, c.speed) = (12, 20, 0.8);
+    c.anim(Param::Volume).keys = vec![Key { t: 0, v: 0.3, ease: Ease::Linear }, Key { t: 90, v: 1.0, ease: Ease::InOut }];
+    s.clip(2, n, 0, 120, 0).sound_effects = vec![effect(first_six()[0].fx.clone())];
+    (s.p.tracks[1].pan, s.p.tracks[1].volume, s.p.tracks[2].volume) = (-0.6, 0.7, 0.5);
+    s.p.tracks[2].auto.volume.keys = vec![Key { t: 0, v: 0.2, ease: Ease::Linear }, Key { t: 100, v: 0.9, ease: Ease::Linear }];
+    s
+}
+
+#[test]
+fn a_compound_clip_sounds_like_its_clips() {
+    let mut s = band("soundin");
+    let n = 4 * SR as usize;
+    let before = s.mix(0, n, 1000);
+    let film = s.p.clone();
+    let id = s.compound(&[0, 1, 2]);
+    assert_eq!(s.p.tracks.iter().map(|t| t.clips.len()).sum::<usize>(), 1);
+    let now = s.mix(0, n, 1000);
+    assert!(off(flat(&before), flat(&now)) <= STEP, "{}", off(flat(&before), flat(&now)));
+    // three deep
+    for _ in 0..2 {
+        let t = s.p.tracks.iter().position(|t| !t.clips.is_empty()).unwrap();
+        s.compound(&[t]);
+    }
+    let deep = s.mix(0, n, 1000);
+    assert!(off(flat(&before), flat(&deep)) <= 3.0 * STEP, "{}", off(flat(&before), flat(&deep)));
+
+    // backwards it is the same from its end, apart from the last moment that is faded so it does not click
+    let mut back = Studio::new("soundinback");
+    back.p = film;
+    let id2 = back.compound(&[0, 1, 2]);
+    assert_eq!(id, id2);
+    back.p.clip_mut(id).unwrap().reverse = true;
+    let mut turned = back.mix(0, n, 1000);
+    turned.reverse();
+    assert!(off(&flat(&before)[1000..n], &flat(&turned)[1000..n]) <= STEP);
+    // twice as fast on a tape
+    let c = back.p.clip_mut(id).unwrap();
+    (c.reverse, c.tape) = (false, true);
+    back.p.set_speed(id, 2.0);
+    let fast = back.mix(0, n / 2, 1000);
+    let slow = tone(&before.iter().map(|v| v.map(|x| (x * 32768.0) as i16)).collect::<Vec<_>>()[20_000..40_000], 440.0);
+    let up = tone(&fast.iter().map(|v| v.map(|x| (x * 32768.0) as i16)).collect::<Vec<_>>()[10_000..20_000], 880.0);
+    near(up, slow, 0.02);
+}
+
+#[test]
+fn louder_than_the_samples_and_around_the_listener() {
+    // three at full level: more than a file could hold, and the fader outside brings it down again
+    let mut s = Studio::new("soundinloud");
+    for t in 0..3 {
+        s.tone(t, 500.0, 0.9);
+    }
+    s.p.master.volume = 0.25;
+    let before = s.mix(0, SR as usize, 1000);
+    s.compound(&[0, 1, 2]);
+    let now = s.mix(0, SR as usize, 1000);
+    assert!(peak(&now) > 0.6 && off(flat(&before), flat(&now)) < 4.0 * STEP, "{}", off(flat(&before), flat(&now)));
+
+    // 5.1, one voice behind, one in the middle
+    let mut s = band("soundinwide");
+    s.p.speakers = Speakers::Five;
+    s.p.tracks[1].place = Place { back: 0.8, ..Default::default() };
+    s.p.tracks[2].place = Place { middle: 1.0, low: 0.5, ..Default::default() };
+    let n = 3 * SR as usize;
+    let (six, two) = (s.around(0, n, 6), s.around(0, n, 2));
+    s.compound(&[0, 1, 2]);
+    let (six2, two2) = (s.around(0, n, 6), s.around(0, n, 2));
+    for c in 0..6 {
+        let of = |v: &[f32]| v.iter().skip(c).step_by(6).copied().collect::<Vec<_>>();
+        let (a, b) = (of(&six), of(&six2));
+        assert!(a.iter().any(|v| v.abs() > 0.001), "speaker {c} has something to say");
+        assert!(off(&a, &b) <= STEP, "speaker {c}: {}", off(&a, &b));
+    }
+    assert!(off(&two, &two2) < 4.0 * STEP, "folded down: {}", off(&two, &two2));
+}
+
+#[test]
+fn a_change_inside_is_heard_outside() {
+    let mut s = Studio::new("soundinchange");
+    s.tone(0, 1000.0, 0.5);
+    s.p.tracks[0].clips[0].len = 90;
+    let id = s.compound(&[0]);
+    let (line, main) = (s.line(id), s.p.open);
+    let loud = s.level()[0];
+    let how = |s: &Studio| (s.p.media_of(s.p.clip(id).unwrap()).unwrap().clone(), Heard::plain());
+    let (old, _) = how(&s);
+    // a new colour is no new sound
+    s.p.open_line(line);
+    s.p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.color = Some([1, 2, 3]));
+    s.p.open_line(main);
+    assert_eq!(how(&s).0.path, old.path);
+    s.p.open_line(line);
+    s.p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.anim(Param::Volume).v = 0.5);
+    s.p.open_line(main);
+    let (new, plain) = how(&s);
+    assert_ne!(new.path, old.path);
+    // the first moment after it the old one is heard, and it never goes silent
+    let mut mixer = Mixer::new(None);
+    let mut out = vec![[0f32; 2]; 4800];
+    let begin = Instant::now();
+    loop {
+        mixer.mix(&s.p, &s.bank, SR, 1, &mut out);
+        let now = rms(&out)[0];
+        // it can come in the middle of this
+        assert!((loud / 2.0 - 1e-3..loud + 1e-3).contains(&now), "{now} is neither the old nor the new one");
+        if (now - loud / 2.0).abs() < 1e-3 {
+            break;
+        }
+        assert!(begin.elapsed().as_secs() < 30);
+    }
+    assert!(s.bank.peek(&new, plain).is_some() && s.bank.peek(&old, plain).is_none(), "nobody needs the old one");
+    // whoever waits gets the right one at once
+    s.p.open_line(line);
+    s.p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.anim(Param::Volume).v = 0.25);
+    s.p.open_line(main);
+    near(s.level()[0], loud / 4.0, 1e-3);
+}
+
+/// how long the mix of a long timeline takes: cargo test cost_of_a_mix -- --ignored --nocapture
+#[test]
+#[ignore]
+fn cost_of_a_mix() {
+    let mut s = band("soundincost");
+    let m = s.media(600.0, |i| 0.2 * noise(i));
+    for t in 0..3 {
+        s.p.tracks[t].clips.clear();
+        s.clip(t, m, 0, 18_000, 0);
+    }
+    let _all = s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
+    s.compound(&[0, 1, 2]);
+    let t = Instant::now();
+    let _all = s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
+    println!("ten minutes of three tracks: {:?}", t.elapsed());
+}

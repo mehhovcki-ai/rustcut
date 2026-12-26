@@ -98,3 +98,13 @@ fn blended(mode: u32, b: vec3f, s: vec3f) -> vec3f {
     // where there is nothing below it stays as it is
     return vec4f(mix(s, blended(u32(l.fx.w), b, s), under.a) * top.a, top.a);
 }
+
+// A canvas that was changed as a whole, on one that can be seen through: it takes the place of what is there.
+@fragment fn adjust_f(v: V) -> @location(0) vec4f {
+    _ = layer_colour(v);
+    let under = textureLoad(below, vec2i(v.pos.xy), 0);
+    let top = textureLoad(t0, vec2i(v.pos.xy), 0);
+    let s = clamp(top.rgb / max(top.a, 1e-5), vec3f(0.0), vec3f(1.0));
+    let b = clamp(under.rgb / max(under.a, 1e-5), vec3f(0.0), vec3f(1.0));
+    return mix(under, vec4f(mix(s, blended(u32(l.fx.w), b, s), under.a) * top.a, top.a), much);
+}

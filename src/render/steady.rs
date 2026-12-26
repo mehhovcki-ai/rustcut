@@ -53,7 +53,10 @@ impl Steady {
             return *crop;
         }
         let crop = way.crop(from, to, set[0], set[1], set[2]);
-        self.crops.retain(|id, _| p.find(*id).is_some());
+        // clips of timelines inside come by as well, so nobody knows here which ones are still used
+        if self.crops.len() > 500 {
+            self.crops.clear();
+        }
         self.crops.insert(c.id, (key, crop));
         crop
     }
