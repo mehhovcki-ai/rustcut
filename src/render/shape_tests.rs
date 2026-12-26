@@ -1,5 +1,7 @@
 use super::shape::draw;
 use super::*;
+use crate::export::tests::put;
+use crate::media::tests::{clear, dir, make};
 use crate::model::*;
 
 fn clip(name: &str, change: &[(&str, f32)]) -> Clip {
@@ -168,6 +170,40 @@ fn drawings() {
         last = n;
     }
     near(area(&c, 21.0, 1000.0), 0.04 * 0.5, 0.004);
+}
+
+#[test]
+fn moving_stickers_go_round() {
+    let d = dir("stickers");
+    // ten greys at ten pictures a second, and nothing in the left half
+    let film = "color=black:s=64x36:r=10:d=1,format=rgba,geq=r='20*N+20':g='20*N+20':b='20*N+20':a='255*gte(X,32)'";
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let gif = "[0]split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=dither=none";
+    for (name, args) in [("a.gif", vec!["-filter_complex", gif]), ("a.apng", vec!["-f", "apng", "-pix_fmt", "rgba"])] {
+        let f = d.join(name);
+        make(&[&["-f", "lavfi", "-i", film], &args[..]].concat(), &f);
+        let mut p = Project { w: 64, h: 36, ..Default::default() };
+        let id = put(&mut p, 0, &f, 0, 30, 0);
+        let m = p.media_of(p.clip(id).unwrap()).unwrap();
+        assert!(m.loops && m.alpha && (m.dur - 1.0).abs() < 0.11, "{name}: {} seconds", m.dur);
+        let round = m.dur;
+        // as long as one likes, cut in two and backwards too
+        p.trim_end(id, 200, false);
+        assert_eq!(p.clip(id).unwrap().len, 200);
+        let right = p.split(id, 100).unwrap();
+        p.clip_mut(right).unwrap().reverse = true;
+        for f in [0, 4, 29, 30, 65, 99, 100, 131, 199] {
+            assert!(r.draw(&p, f, (64, 36), true));
+            let px = r.grab(false).read(&gpu).unwrap();
+            let at = |x: usize| px[(18 * 64 + x) * 4];
+            let secs = p.clip(p.tracks[0].clips[p.tracks[0].at(f).unwrap()].id).unwrap();
+            let secs = secs.source_at((f - secs.start) as f64, p.fps).rem_euclid(round);
+            let want = 20 + 20 * ((secs + 0.001) * 10.0).floor().min(9.0) as u8;
+            assert!(at(48).abs_diff(want) <= 6 && at(10) == 0, "{name} at {f}: {} and {} instead of {want}", at(48), at(10));
+        }
+    }
+    clear(&d);
 }
 
 /// `ONLY=Arrow cargo test shape_sheet -- --ignored`, into shots/shapes.png

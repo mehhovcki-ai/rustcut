@@ -752,7 +752,9 @@ impl Editor {
             }
             Msg::Thumbs(path, t) => {
                 self.strips_open -= 1;
-                let strip = t.map(|t| Strip::new(&self.ctx, &t));
+                let round = self.p.media.iter().find(|m| m.path == path && m.loops && m.dur > 0.0).map(|m| m.dur);
+                let mut strip = t.map(|t| Strip::new(&self.ctx, &t));
+                strip.iter_mut().for_each(|s| s.round = round);
                 self.strips.insert(path, strip);
             }
             Msg::Imported(all, at) => {

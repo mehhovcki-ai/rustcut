@@ -545,6 +545,11 @@ impl Renderer {
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
                         let l = pick(p, c, m, size, frame - c.start);
+                        if m.loops {
+                            // all of it stays, or a decoder would have to start each time around
+                            let all = l.spec.frame_bytes() as f64 * (m.dur * l.spec.fps.f64() + 16.0);
+                            self.pool.keep = self.pool.keep.max(all.min(5e8) as usize);
+                        }
                         self.pool.rate = Some(l.rate);
                         let (f, right) = match l.mix {
                             None => self.pool.get(c.id, &l.spec, l.k, wait),

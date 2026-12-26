@@ -403,7 +403,7 @@ pub struct Picked {
 /// between the frames are wanted, it puts out every frame of the source and the right one is picked here.
 pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Picked {
     let s = spec(p, c, m, canvas);
-    if m.still || c.freeze || !(c.bent() || c.between != Between::Repeat) {
+    if m.still || c.freeze || !(c.bent() || c.between != Between::Repeat || m.loops) {
         return Picked { spec: s, k, rate: 1.0, mix: None };
     }
     let near = Fps::nearest(m.fps);
@@ -416,11 +416,12 @@ pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Pic
         Fps { num: (own * times * 1000.0).round() as u32, den: 1000 }
     };
     let (now, next) = (c.source_at(k as f64, p.fps), c.source_at(k as f64 + 1.0, p.fps));
+    let (back, step, real) = (next < now, (next - now).abs(), now);
+    let now = if m.loops && m.dur > 0.0 { now.rem_euclid(m.dur) } else { now };
     // a frame counts one millisecond early, as in `Spec`
     let n = ((now + 0.001) * fps.f64()).floor().max(0.0);
-    let back = next < now;
     let number = |n: i64| if back { FAR - 1 - n } else { n };
-    let rate = (next - now).abs() * fps.f64();
+    let rate = step * fps.f64();
     let x = (now * fps.f64() - n) as f32;
     // faster than every second frame nobody sees what is in between, and a held picture should be a real one
     let smooth = c.between != Between::Repeat && rate > 0.0 && rate < 2.0;
@@ -429,7 +430,7 @@ pub fn pick(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32), k: i64) -> Pic
     let mix = smooth && x > 0.02;
     // about as long as it takes to start a decoder
     let soon = p.fps.f64() * 0.3;
-    let ahead = (c.source_at(k as f64 + soon, p.fps) - now).abs() * fps.f64() / soon;
+    let ahead = (c.source_at(k as f64 + soon, p.fps) - real).abs() * fps.f64() / soon;
     Picked {
         spec: Spec { src_in: 0.0, speed: 1.0, fps, reverse: back.then_some(FAR), ..s },
         k: number(n as i64),

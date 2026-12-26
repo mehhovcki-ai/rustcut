@@ -8,13 +8,13 @@ impl Project {
             return (FAR, FAR);
         }
         let frames = |secs: f64| (secs * self.fps.f64() + 0.01).floor() as i64;
-        let (low, high) = (frames(-c.run_to(0.0)), frames(c.run_to(m.dur)) - c.len);
+        let (low, high) = (frames(-c.run_to(0.0)), if m.loops { FAR } else { frames(c.run_to(m.dur)) - c.len });
         if c.reverse { (high.max(0), low.max(0)) } else { (low.max(0), high.max(0)) }
     }
 
     /// how many frames the rest of its file lasts, not a whole number
     fn lasts(&self, c: &Clip) -> f64 {
-        let end = self.media_of(c).filter(|m| !m.still && !c.freeze && !c.remapped()).map(|m| c.run_to(m.dur));
+        let end = self.media_of(c).filter(|m| !m.still && !m.loops && !c.freeze && !c.remapped()).map(|m| c.run_to(m.dur));
         end.map_or(FAR as f64, |s| s * self.fps.f64())
     }
     pub(super) fn longest(&self, c: &Clip) -> i64 {
