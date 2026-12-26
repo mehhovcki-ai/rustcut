@@ -19,6 +19,9 @@ pub struct Project {
     /// the video shows everything around, 2:1, and players let people look where they like
     #[serde(default, skip_serializing_if = "no")]
     pub globe: bool,
+    /// The video goes on in black until the last sound is over. Otherwise it ends with the last picture.
+    #[serde(default, skip_serializing_if = "no")]
+    pub sound_end: bool,
     pub next_id: Id,
     pub range: Option<(i64, i64)>,
     pub markers: Vec<Marker>,
@@ -44,9 +47,11 @@ pub struct Project {
     pub luts: Vec<Arc<Cube>>,
 }
 
-/// The newest version a file can have: it has a LUT, a track for captions or something 360° in it. An older rustcut would forget
-/// the table, what the track is for, and where one looks.
-pub const VERSION: u32 = 4;
+/// The newest version a file can have: the sound goes on after the last picture, and an older rustcut would forget that.
+pub const VERSION: u32 = 5;
+/// It has a LUT, a track for captions or something 360° in it. An older one would forget the table, what the track is for, and
+/// where one looks.
+pub const TABLES: u32 = 4;
 /// Something in it stands in space. Those with several timelines, or with other things an older rustcut can not read, are
 /// `LINES`, all others are 1 and open in every one.
 pub const SPACE: u32 = 3;
@@ -70,6 +75,7 @@ impl Default for Project {
             linked: true,
             shutter: 0.0,
             globe: false,
+            sound_end: false,
             next_id: 1,
             range: None,
             markers: vec![],
@@ -106,9 +112,22 @@ impl Project {
         (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind && !self.tracks[i].under).collect()
     }
 
-    /// How long the video is. What is switched off at its end does not count, and captions only when there is nothing else:
-    /// nobody wants a black end with captions on it.
+    /// How long the video is, where playing and exporting end: with the last picture, also when there is more sound. Without a
+    /// picture, or when somebody wants to hear all of it, with the last sound. A timeline that lies in another one is as long as
+    /// its clip there, which shows the whole length.
     pub fn duration(&self) -> i64 {
+        let picture = self.ends().0;
+        if picture == 0 || self.sound_end || self.lies_inside() { self.length() } else { picture }
+    }
+
+    /// Is the open timeline that of a compound clip somewhere?
+    pub fn lies_inside(&self) -> bool {
+        self.open != 0 && self.uses(self.open) > 0
+    }
+
+    /// How long all that is seen or heard goes on. What is switched off at its end does not count, and captions only when there
+    /// is nothing else: nobody wants a black end with captions on it.
+    pub fn length(&self) -> i64 {
         // echoes of a clip ring on after it
         let end = |c: &Clip| c.end() + if self.sounds(c) { (c.tail() * self.fps.f64()).ceil() as i64 } else { 0 };
         let ends = |captions: bool| {
@@ -118,32 +137,54 @@ impl Project {
         ends(false).or_else(|| ends(true)).unwrap_or(0)
     }
 
-    /// Where the last picture ends, and the last sound on a track for sound. Music that is longer leaves black behind the video.
+    /// Where the last picture ends, and the last sound on a track for sound. A hidden track counts too, or looking at what is
+    /// below it would make the video shorter.
     pub fn ends(&self) -> (i64, i64) {
-        let seen = |c: &&Clip| !c.off && !c.unseen() && c.kind != Kind::Adjust;
-        let video = self.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide && !t.captions);
-        let video = video.flat_map(|t| t.clips.iter().filter(seen));
+        let seen = |c: &&Clip| {
+            let sound = matches!(c.kind, Kind::Media(_)) && self.media_of(c).is_none_or(|m| !m.video);
+            !c.off && !c.unseen() && c.kind != Kind::Adjust && !sound
+        };
+        let video = self.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.captions);
+        let video = video.filter_map(|t| t.clips.iter().rev().find(seen));
         let sound = self.tracks.iter().filter(|t| t.kind == TrackKind::Audio && self.hears(t));
-        let sound = sound.flat_map(|t| t.clips.iter().filter(|c| self.sounds(c)));
+        let sound = sound.filter_map(|t| t.clips.iter().rev().find(|c| self.sounds(c)));
         (video.map(|c| c.end()).max().unwrap_or(0), sound.map(|c| c.end()).max().unwrap_or(0))
     }
-    /// The music ends with the picture and fades out in its last second.
+    /// The frames an export of this range makes, of all of it without one. A range is an end that somebody chose, so it may reach
+    /// into the music behind the last picture, but not past everything: clips behind it can be gone.
+    pub fn part(&self, range: Option<(i64, i64)>) -> (i64, i64) {
+        range.map_or((0, self.duration()), |(a, b)| (a, b.min(self.length())))
+    }
+    /// How the video sounds when the last picture ends it before the music is over: that fades out there. None when nothing is
+    /// cut off, or when somebody marked an end of their own. Only for the ears, on the timeline everything stays.
+    pub fn ended(&self) -> Option<Project> {
+        let (at, sound) = (self.duration(), self.ends().1);
+        let second = self.fps.f64().round() as i64;
+        if sound <= at || self.range.is_some_and(|r| r.1 != at && r.1 > at - second) {
+            return None;
+        }
+        let mut p = self.clone();
+        p.tracks.iter_mut().for_each(|t| t.lock = false);
+        p.end_sound(at);
+        Some(p)
+    }
+    /// The music ends with the picture and fades out in its last second, or in less when only little of it is cut off.
     pub fn end_sound(&mut self, at: i64) {
         let second = self.fps.f64().round() as i64;
         let sound = |t: &&Track| t.kind == TrackKind::Audio && !t.lock;
         let late: Vec<Clip> = self.tracks.iter().filter(sound).flat_map(|t| &t.clips).filter(|c| c.end() > at).cloned().collect();
         self.delete(&late.iter().filter(|c| c.start >= at).map(|c| c.id).collect(), false);
-        for id in late.iter().filter(|c| c.start < at).map(|c| c.id) {
+        for (id, rest) in late.iter().filter(|c| c.start < at).map(|c| (c.id, c.end() - at)) {
             self.trim_end(id, at, false);
             if let Some(c) = self.clip_mut(id).filter(|c| c.fade_out == 0) {
-                c.fade_out = second.min(c.len / 2);
+                c.fade_out = second.min(rest).min(c.len / 2);
             }
         }
     }
 
     /// where the timeline ends, with everything that lies on it
     pub fn end(&self) -> i64 {
-        self.tracks.iter().filter_map(|t| t.clips.last()).map(|c| c.end()).max().unwrap_or(0).max(self.duration())
+        self.tracks.iter().filter_map(|t| t.clips.last()).map(|c| c.end()).max().unwrap_or(0).max(self.length())
     }
 
     /// what a clip is called: its own name, its first words, or the name of its file

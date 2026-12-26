@@ -134,7 +134,9 @@ impl Project {
 
     /// how long the video is in seconds, also while another timeline is open
     pub fn main_secs(&self) -> f64 {
-        self.media(self.main_line()).filter(|_| self.open != 0).map_or(self.fps.secs(self.duration()), |m| m.dur)
+        let main = self.media(self.main_line()).filter(|m| m.id != self.open).and_then(|m| self.inside(m));
+        let main = main.as_ref().unwrap_or(self);
+        main.fps.secs(main.duration())
     }
 
     /// Have an item for the timeline that is open, a project with a single one does without.
@@ -328,7 +330,7 @@ impl Project {
 
     /// what the item of the open timeline says about it
     fn count_open(&mut self) {
-        let (dur, id) = (self.fps.secs(self.duration()), self.open);
+        let (dur, id) = (self.fps.secs(self.length()), self.open);
         let clips = || self.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (t, c))).filter(|(_, c)| !c.off);
         let video = clips().any(|(t, _)| t.kind == TrackKind::Video);
         let audio = clips().any(|(t, c)| self.hears(t) && self.sounds(c));

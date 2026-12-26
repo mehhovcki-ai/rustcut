@@ -131,14 +131,15 @@ fn text_file(sound: &Path, n: usize) -> PathBuf {
 
 fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress, part: &Path, sound: &Path) -> Result<(), String> {
     let mut p = project.clone();
-    let (mut from, mut to) = set.range.unwrap_or((0, p.duration()));
+    // what is marked but not exported says nothing about the end
+    p.range = set.range;
     if set.fps != p.fps && set.format != Format::Png {
-        let r = set.fps.f64() / p.fps.f64();
         p.set_fps(set.fps);
-        (from, to) = ((from as f64 * r).round() as i64, (to as f64 * r).round() as i64);
     }
-    // a range can reach past the end once clips behind it are gone
-    to = if set.format == Format::Png { from + 1 } else { to.min(p.duration()) };
+    let (from, mut to) = p.part(p.range);
+    if set.format == Format::Png {
+        to = from + 1;
+    }
     if to <= from {
         return Err("there is nothing to export".into());
     }
@@ -167,26 +168,29 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let stopped = || prog.stop.load(Ordering::Relaxed);
     let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
 
-    let has_sound = p.tracks.iter().filter(|t| p.hears(t)).flat_map(|t| &t.clips).any(|c| p.sounds(c));
+    // Music that is longer than the video fades out. Pictures that move with it do not know, as in the player.
+    let ended = p.ended();
+    let heard = ended.as_ref().unwrap_or(&p);
+    let has_sound = heard.tracks.iter().filter(|t| heard.hears(t)).flat_map(|t| &t.clips).any(|c| heard.sounds(c));
     let picture = !set.format.sound_only();
     let wants_sound = !matches!(set.format, Format::Gif | Format::Png);
     // mp3 knows no more than two
     let speakers = if p.speakers.wide() && (set.stereo || set.format == Format::Mp3) { Speakers::Stereo } else { p.speakers };
     let channels = speakers.channels();
     if let Some(by) = set.stems.filter(|_| set.folder()) {
-        return stems::write(&p, (by, set.format), (from, to), speakers, bank, prog, part);
+        return stems::write(heard, (by, set.format), (from, to), speakers, bank, prog, part);
     }
     if wants_sound && has_sound {
         *prog.stage.lock().unwrap() = "Preparing the sound";
-        let _all = bank.wait_all(&p, &prog.stop)?;
+        let _all = bank.wait_all(heard, &prog.stop)?;
         let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(sound).map_err(file_error)?);
         let (mut at, end) = (p.fps.sample(from), p.fps.sample(to));
         let mut block = vec![0f32; 48000 * channels];
         let mut mixer = Mixer::new(None);
-        mixer.boost = matched(&p, bank, (at, end), &prog.stop);
+        mixer.boost = matched(heard, bank, (at, end), &prog.stop);
         while at < end && !stopped() {
             let n = (end - at).min(48000) as usize;
-            mixer.mix_to(&p, bank, at, 1, &mut block[..n * channels], channels);
+            mixer.mix_to(heard, bank, at, 1, &mut block[..n * channels], channels);
             f.write_all(bytemuck::cast_slice(&block[..n * channels])).map_err(file_error)?;
             at += n as i64;
             if !picture {

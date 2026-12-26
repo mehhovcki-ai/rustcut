@@ -112,6 +112,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
         }
         y += high;
     }
+    super::behind_the_end(&ed.p, &paint, rect, x);
     let w = window(ed, l, rect);
     paint.rect(w, theme::ROUND, theme::TEXT.gamma_multiply(0.06), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
     paint.vline(x(v.head), rect.y_range(), Stroke::new(1.0, theme::accent()));

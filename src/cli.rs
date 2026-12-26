@@ -19,6 +19,8 @@ render options:
   --size 1920x1080   --fps 60      default: as in the project
   --quality 0-100                  default 70
   --bitrate KBIT                   instead of --quality
+  --end picture|sound              music longer than the video: end with the last picture, or go on in black until it is over,
+                                   default: as in the project
   --captions NAME                  these captions can be switched on and off, and are not in the picture
   --software-decode                do not decode on the graphics card
 gif, mp3, wav, flac and png are picked by the file name
@@ -72,6 +74,9 @@ fn render(args: &[&str]) -> Result<(), String> {
     // it may have been saved with another timeline open
     p.open_line(p.main_line());
     let set = settings(&p, out, rest)?;
+    if let Some(w) = rest.windows(2).rfind(|w| w[0] == "--end") {
+        p.sound_end = w[1] == "sound";
+    }
     let gpu = Gpu::headless()?;
     println!("graphics: {}", gpu.name);
     let prog = Progress::default();
@@ -153,6 +158,8 @@ fn settings(p: &Project, out: &str, rest: &[&str]) -> Result<Settings, String> {
                 }
                 set.captions.push(v.into());
             }
+            "--end" if !["picture", "sound"].contains(&v) => return Err(bad()),
+            "--end" => {} // `render` tells the project
             "--quality" => set.quality = v.parse().map_err(|_| bad())?,
             "--bitrate" => set.bitrate = Some(v.parse().map_err(|_| bad())?),
             _ => return Err(format!("unknown option {k}\n\n{HELP}")),

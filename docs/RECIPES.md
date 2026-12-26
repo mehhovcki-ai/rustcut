@@ -16,7 +16,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | which moment of its file a clip shows, and back | `clip.source_at(k, fps)`, `clip.moment(t, fps)`, `clip.frame_at(secs, fps)`, the part it uses: `clip.part(fps)` |
 | the picture of its file a frame shows, and every use of one | `p.picture_at(clip, k)`, `p.uses_of(media, n)`, show it: `ed.source_open(media, Some(n))` |
 | what a clip is called | `p.called(clip)`, its own name or that of its file |
-| how long the video is, or the timeline | `p.duration()` leaves out what is switched off at the end, `p.end()` does not |
+| how long the video is, or the timeline | `p.duration()` is where playing and exporting end, with the last picture. `p.length()` has the rest of the music too, `p.end()` also what is switched off. What an export makes: `p.part(range)` |
+| the project as one hears it | `p.ended()`: music that is longer than the video fades out |
 | turn a clip around | `clip.turn_around()`, keyframes of the time are mirrored |
 | write a project into any file | `p.packed()`, or its LUTs are lost |
 | what the colour effects of a clip do, as a LUT | `render::grade_to_lut` |

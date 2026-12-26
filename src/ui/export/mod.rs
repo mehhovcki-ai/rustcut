@@ -205,14 +205,14 @@ fn what(p: &Project, set: &export::Settings) -> String {
 
 /// how many files it makes
 fn files(p: &Project, set: &export::Settings) -> usize {
-    set.stems.filter(|_| set.folder()).map_or(1, |by| stems(p, by).len())
+    set.stems.filter(|_| set.folder()).map_or(1, |by| stems(p.ended().as_ref().unwrap_or(p), by).len())
 }
 
 /// one export in a few words, to tell those in the list apart
 fn summary(p: &Project, set: &export::Settings) -> String {
     let size = if set.format.sound_only() { String::new() } else { format!(", {} x {}", set.w, set.h) };
-    let (from, to) = set.range.unwrap_or((0, p.duration()));
-    let long = if set.format == Format::Png { String::new() } else { format!(", {} long", clock(p.fps.secs(to.min(p.duration()) - from))) };
+    let (from, to) = p.part(set.range);
+    let long = if set.format == Format::Png { String::new() } else { format!(", {} long", clock(p.fps.secs(to - from))) };
     format!("{}{size}{long}", what(p, set))
 }
 
@@ -271,8 +271,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let path = target(st, &c, &p);
     let mut set = c.settings(&p, head, path.clone());
     set.captions = p.caption_names().into_iter().map(|n| n.0).filter(|n| st.apart.contains(n)).collect();
-    let (from, to) = set.range.unwrap_or((0, p.duration()));
-    let secs = p.fps.secs(to.min(p.duration().max(from + 1)) - from).max(0.0);
+    let (from, to) = p.part(set.range);
+    let secs = p.fps.secs(if c.format == Format::Png { 1 } else { to - from }).max(0.0);
     let frames = (secs * set.fps.f64()).round() as i64;
     if st.exists.as_ref().is_none_or(|e| e.0 != path || e.1.elapsed() > Duration::from_secs(2)) {
         st.exists = Some((path.clone(), Instant::now(), path.exists(), path.parent().is_some_and(|d| d.is_dir())));
@@ -320,21 +320,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
                 RichText::new("The real size depends on what is in the video.").color(theme::DIM)
             };
             ui.label(note);
-            let (picture, sound) = p.ends();
-            if trouble.is_none() && c.format.video() && set.range.is_none() && picture > 0 && sound - picture > p.fps.f64() as i64 {
-                ui.label(
-                    RichText::new(format!(
-                        "The last {} are black, the music is longer than the video.",
-                        clock(p.fps.secs(sound - picture))
-                    ))
-                    .color(theme::KEY),
-                );
-                // from inside of a compound clip one looks at a timeline that is not open
-                if p.open == ed.p.open
-                    && ui.button("End the music with the video").on_hover_text("It fades out in the last second").clicked()
-                {
-                    ed.edit().end_sound(picture);
-                }
+            if trouble.is_none() && set.range.is_none() {
+                rest_of_the_sound(ed, &p, ui);
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -352,6 +339,56 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             }
         });
     });
+}
+
+/// How much longer the sound is than the pictures, when there is a difference that one would notice.
+fn sound_left(p: &Project) -> Option<i64> {
+    let (picture, sound) = p.ends();
+    (picture > 0 && p.fps.secs(sound - picture) > 0.1).then_some(sound - picture)
+}
+
+/// Where the video ends when the music is longer. Nobody is asked when it is not, or when an end is marked.
+fn ending(ed: &mut Editor, p: &Project, ui: &mut Ui) {
+    let c = &ed.settings.export;
+    let marked = c.format == Format::Png || c.marked && p.range.is_some();
+    if marked || sound_left(p).is_none() || p.lies_inside() {
+        return;
+    }
+    ui.weak("Ends with");
+    let (rect, _) = ui.allocate_exact_size(vec2(WIDE, theme::ROW), egui::Sense::hover());
+    let all = [
+        ("The last picture", "Music that is longer fades out in the last second", !p.sound_end),
+        ("The last sound", "All of the music, the picture is black until it is over", p.sound_end),
+    ];
+    if let Some(i) = widgets::choice(ui, rect, &all) {
+        ed.edit().sound_end = i == 1;
+    }
+    ui.end_row();
+}
+
+/// one line about what happens to it
+fn rest_of_the_sound(ed: &mut Editor, p: &Project, ui: &mut Ui) {
+    let (format, Some(left)) = (ed.settings.export.format, sound_left(p)) else { return };
+    let long = widgets::length(p.fps.secs(left));
+    if p.duration() == p.ends().0 {
+        if format != Format::Gif {
+            ui.weak(format!("The sound is {long} longer than the video and fades out with the last picture."));
+        }
+        return;
+    }
+    let black = if format.sound_only() {
+        "The sound goes on for {} after the last picture."
+    } else {
+        "The last {} are black, until the sound is over."
+    };
+    ui.label(RichText::new(black.replace("{}", &long)).color(theme::KEY));
+    // A compound clip is as long as all that is in it. From inside of one the timeline around it is not the one that is open.
+    if p.lies_inside()
+        && p.open == ed.p.open
+        && ui.button("End the music with the video").on_hover_text("It fades out in the last second").clicked()
+    {
+        ed.edit().end_sound(p.ends().0);
+    }
 }
 
 /// from the names to the edge of the window
@@ -392,6 +429,7 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     });
     ui.end_row();
 
+    ending(ed, p, ui);
     let c = &mut ed.settings.export;
     if c.format.sound_only() {
         if c.format != Format::Mp3 {
@@ -559,7 +597,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
             ui.radio_value(&mut c.marked, false, format!("Everything, {}", clock(p.fps.secs(p.duration()))));
             let range = p.range;
             let text = range.map_or("Marked range".into(), |(a, b)| {
-                format!("Marked range, {} to {}", clock(p.fps.secs(a)), clock(p.fps.secs(b.min(p.duration()))))
+                format!("Marked range, {} to {}", clock(p.fps.secs(a)), clock(p.fps.secs(b.min(p.length()))))
             });
             let r = ui.add_enabled(range.is_some(), egui::RadioButton::new(c.marked && range.is_some(), text));
             if r.on_disabled_hover_text("Mark a start and an end in the timeline first").clicked() {

@@ -101,6 +101,75 @@ fn every_frame_and_sample_lands_right() {
 }
 
 #[test]
+fn music_that_is_longer_ends_with_the_last_picture() {
+    let d = dir("ends");
+    let (film, song) = (d.join("film.mp4"), d.join("song.wav"));
+    let mut c = counter("30", 60);
+    c.extend(["-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv420p", "-color_range", "tv"].map(String::from));
+    make(&c.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &film);
+    make(&["-f", "lavfi", "-i", "aevalsrc='0.5*sin(6283.185*t)|0.5*sin(6283.185*t)':d=4:s=48000"], &song);
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+    put(&mut p, 0, &film, 0, 60, 0);
+    put(&mut p, 1, &song, 0, 105, 0);
+    // on a locked track too
+    p.tracks[1].lock = true;
+
+    // the greys of all pictures in it, and the loudest sample in each half of a frame
+    let look = |p: &Project, range: Option<(i64, i64)>| {
+        let (video, sound) = (d.join("o.mp4"), d.join("o.wav"));
+        go(p, &video, |s| s.range = range).unwrap();
+        go(p, &sound, |s| (s.format, s.range) = (Format::Wav, range)).unwrap();
+        let grey = decode(&video, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]);
+        let size = 320 * 180 * 3 / 2;
+        let grey: Vec<u8> = grey.chunks(size).map(|f| f[320 * 90 + 160]).collect();
+        let long = probe(&video).unwrap().dur;
+        assert!((long - grey.len() as f64 / 30.0).abs() < 0.03, "sound and picture are as long: {long} s, {} pictures", grey.len());
+        let pcm = decode(&sound, &["-f", "s16le"]);
+        let pcm: Vec<i16> = bytemuck::cast_slice(&pcm).to_vec();
+        let top = |c: &[i16]| c.iter().map(|v| v.unsigned_abs()).max().unwrap() as f32 / 32768.0;
+        (grey, pcm.len() / 2, pcm.chunks(1600).map(top).collect::<Vec<_>>())
+    };
+    let near = |v: f32, want: f32| assert!((v - want).abs() < 0.02, "{v} instead of {want}");
+    let whole = p.clone();
+    let (grey, samples, top) = look(&p, None);
+    assert_eq!((grey.len(), samples), (60, 96_000), "two seconds, to the sample");
+    assert!((grey[59] as i32 - (16 + 2 * 59)).abs() <= 1, "the last picture is the last of the film: {}", grey[59]);
+    // half a second before the end it is half as loud, and silent at last
+    near(top[50], 0.5);
+    near(top[89], 0.25);
+    assert!(top[119] < 0.01, "{}", top[119]);
+    assert_eq!(p, whole, "nothing in the project is changed");
+
+    // all of the music: black to its end, and no fade
+    p.sound_end = true;
+    let (grey, samples, top) = look(&p, None);
+    assert_eq!((grey.len(), samples), (105, 168_000));
+    assert!((grey[59] as i32 - (16 + 2 * 59)).abs() <= 1 && grey[60..].iter().all(|y| *y <= 17), "{:?}", &grey[58..62]);
+    near(top[119], 0.5);
+    near(top[209], 0.5);
+
+    // An end that somebody marked is theirs, also behind the last picture. One that is only there does not count.
+    p.sound_end = false;
+    p.range = Some((30, 90));
+    let (grey, samples, top) = look(&p, p.range);
+    assert_eq!((grey.len(), samples), (60, 96_000));
+    assert!(grey[29] > 100 && grey[30] <= 17);
+    near(top[59], 0.5);
+    near(top[119], 0.5);
+    near(look(&p, None).2[89], 0.25);
+    // at another frame rate
+    go(&p, &d.join("half.mp4"), |s| s.fps = Fps { num: 15, den: 1 }).unwrap();
+    assert_eq!(probe(&d.join("half.mp4")).unwrap().dur, 2.0);
+    // without a picture the sound is all there is
+    p.tracks[0].clips.clear();
+    p.range = None;
+    let sound = d.join("alone.wav");
+    go(&p, &sound, |s| s.format = Format::Wav).unwrap();
+    assert_eq!(decode(&sound, &["-f", "s16le"]).len() / 4, 168_000);
+    clear(&d);
+}
+
+#[test]
 fn exports_never_use_proxies() {
     let d = dir("noproxy");
     let (src, other) = (d.join("grey.mp4"), d.join("red.mp4"));

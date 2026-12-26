@@ -41,7 +41,8 @@ impl Project {
         // A text with one of the words in it costs nothing.
         const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
         let needs = match () {
-            _ if self.all_tracks().any(|t| t.captions) || self.around() => VERSION,
+            _ if self.sound_end => VERSION,
+            _ if self.all_tracks().any(|t| t.captions) || self.around() => TABLES,
             _ if self.spacious() => SPACE,
             _ if NEW.iter().any(|w| text.contains(w)) => LINES,
             _ => 1,
