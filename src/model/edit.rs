@@ -128,6 +128,7 @@ impl Project {
         let d = at - left.start;
         // a cut changes nothing one can see, only trims move keys
         let timing = std::mem::take(&mut left.timing).cut(d, left.len);
+        let loops = left.anim_loop.clone();
         let mut right = left.clone();
         right.id = new;
         right.kin = left.family();
@@ -145,6 +146,11 @@ impl Project {
         left.fade_out = 0;
         left.anim_out.clear();
         (left.timing, right.timing) = (timing[0], timing[1]);
+        // one that goes over the whole clip goes on over the cut, only a trim fits it anew
+        for (i, m) in loops.iter().enumerate().filter(|m| m.1.kind.whole()) {
+            left.anim_loop[i] = *m;
+            right.anim_loop[i] = Motion { done: m.done + d, seed: right.anim_loop[i].seed, ..*m };
+        }
         self.tracks[t].clips.insert(i + 1, right);
         Some(new)
     }
