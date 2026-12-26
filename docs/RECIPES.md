@@ -21,7 +21,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | any value by its address, also one of an effect | `Slot`: `clip.get(slot, t)`, `clip.anim_at(slot)`, `clip.anim_mut(slot)`, all of an effect: `effect.slots()` |
 | the text of a clip at a moment | `clip.style(t)`, never `Kind::Text` alone, its size and colours can have keyframes |
 | the settings of a sound effect, of a strip or a clip | `Whose::effects`, a value of a strip that may have a line: `ed.strip_value`, `ed.set_strip` |
-| background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive` |
+| background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive`. With numbers of clips or files in it: `ed.spawn_here`, it is dropped when another project is open by then |
 | show a change in the player while the mouse is on it | `ed.try_on(&ids, \|clip\| ...)` in every frame, nothing is changed |
 | what an effect does to a small picture | `renderer.effect_picture` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
