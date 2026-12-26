@@ -316,6 +316,38 @@ mod tests {
     }
 
     #[test]
+    fn gold_letters_have_no_outline_until_they_are_flat_again() {
+        let mut c = SOLID_PRESETS[0].title(&Project::default());
+        let own = TextStyle { outline: 7.0, shadow: 9.0, back: Some([1, 2, 3, 255]), ..Default::default() };
+        c.kind = Kind::Text(own.clone());
+        let around = |c: &Clip| c.style(0.0).map(|s| (s.outline, s.shadow, s.back)).unwrap();
+        assert_eq!(around(&c), (0.0, 0.0, None));
+        // in the colours of the text an outline and a box are seen, and are thick too
+        SOLID_PRESETS.iter().find(|s| s.name == "Own colours").unwrap().put(&mut c);
+        assert_eq!(around(&c), (7.0, 0.0, own.back));
+        c.stand(false);
+        assert_eq!(*c.style(0.0).unwrap(), own);
+    }
+
+    #[test]
+    fn a_look_changes_nothing_but_what_it_is_made_of() {
+        let mut own = SOLID_PRESETS[0].title(&Project::default());
+        own.kind = Kind::Text(TextStyle { text: "Mine".into(), font: "Some font".into(), size: 77.0, outline: 3.0, ..Default::default() });
+        own.anim(Param::X).v = 0.2;
+        own.add_motion(When::In, Motion::new(MotionKind::Handheld, Fps { num: 30, den: 1 }));
+        for s in &SOLID_PRESETS {
+            let mut c = own.clone();
+            s.put(&mut c);
+            assert_eq!(c.solid_name(), Some(s.name));
+            c.body = own.body.clone();
+            assert_eq!(c, own, "{}", s.name);
+            c.stand(false);
+            c.stand(true);
+            assert_eq!(Clip { space: own.space, ..c }, own, "to the canvas and back");
+        }
+    }
+
+    #[test]
     fn in_a_room_only_the_camera_moves() {
         let room = SPACE_PRESETS.iter().find(|w| w.name == "Title in a room").unwrap();
         let mut p = Project::default();
