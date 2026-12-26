@@ -1,12 +1,13 @@
 //! How the camera of a video moves and how bright its pictures are, found once in the background and kept in the cache.
 //! "Shake reduction" and "Flicker removal" take the quick part of that away again.
+use crate::lock::Mutex;
 use crate::media::*;
 use crate::model::*;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 /// Where the picture stands compared to the first one: moved right and down in heights of the picture, turned in radians, and the

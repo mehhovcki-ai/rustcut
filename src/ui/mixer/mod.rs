@@ -13,6 +13,7 @@ pub use settings::window;
 pub use ways::lines;
 
 use crate::audio::{Whose, pan};
+use crate::lock::Mutex;
 use crate::model::*;
 use crate::ui::widgets::{dropdown, empty, icon_at, icons};
 use crate::ui::workspace::move_mixer;
@@ -20,7 +21,7 @@ use crate::ui::{Editor, keys, theme};
 use eframe::egui::{self, Color32, Id, Pos2, Rect, ScrollArea, Ui, UiBuilder, pos2, vec2};
 use parts::Needle;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const STRIP: f32 = 96.0;
 const GAP: f32 = 3.0;

@@ -3,10 +3,11 @@
 //!
 //! Only the sums are here, no library is needed for them: folds with small kernels, and a few functions between. The weights
 //! come from the file its authors publish. Numbers lie as rows of places, all channels of a place side by side.
+use crate::lock::Mutex;
 use crate::model::unhalf;
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::{Arc, Barrier, Mutex, PoisonError};
+use std::sync::{Arc, Barrier};
 
 /// so many channels are worked out at once, two registers of most processors
 const LANE: usize = 16;
@@ -83,7 +84,7 @@ impl Crew {
     }
     /// Everybody does `work`, over when all are done. A panic of anybody comes out here, once nobody works any more.
     fn all(&self, work: &(dyn Fn() + Sync)) {
-        let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
+        let _one = self.one.lock().unwrap();
         // SAFETY: the threads use it only between the two barriers. We do not get out of here, not even by a panic, before
         // all of them have passed the second one, and until then what `work` borrows is there.
         let long = unsafe { std::mem::transmute::<&(dyn Fn() + Sync), &'static (dyn Fn() + Sync)>(work) };

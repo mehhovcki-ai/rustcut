@@ -1,5 +1,6 @@
 //! Follows something through the pictures of a file, forwards and backwards, from a picture where somebody marked it.
 //! The tracker itself is in tracker.rs.
+use crate::lock::Mutex;
 use crate::media::tracker::{Grey, Tracker, Views};
 use crate::media::*;
 use crate::model::plane::{corners, onto};
@@ -8,7 +9,6 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::ops::Range;
 use std::process::Stdio;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 

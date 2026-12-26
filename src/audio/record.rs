@@ -1,13 +1,14 @@
 //! From the microphone into a file, and where on the timeline that belongs.
 use crate::audio::*;
+use crate::lock::Mutex;
 use crate::model::*;
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// in the name of a file that is still being written, a crash leaves it behind

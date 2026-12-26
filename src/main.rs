@@ -11,6 +11,7 @@ mod cli;
 mod export;
 mod fetch;
 mod freesound;
+mod lock;
 mod media;
 mod model;
 mod presence;

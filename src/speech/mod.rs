@@ -8,10 +8,10 @@ pub use engine::{ready, stop};
 
 use crate::audio::{Bank, Mixer};
 use crate::fetch::{self, Item};
+use crate::lock::Mutex;
 use crate::model::*;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Instant;
 

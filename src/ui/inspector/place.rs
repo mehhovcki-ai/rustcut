@@ -1,6 +1,7 @@
 //! Where the clip sits on the canvas: a small picture of it to grab, and places it can be sent to.
 use super::Sel;
 use super::row::{GAP, back, cell, changed, group, inside, keys, line, now, num, number, reset, set, take};
+use crate::lock::Mutex;
 use crate::model::*;
 use crate::render::{place, placed};
 use crate::ui::library::text_texture;
@@ -9,7 +10,7 @@ use crate::ui::widgets::{choice, icon_at, icons, toggle, toggle_room, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const PLACE: [Param; 5] = [Param::X, Param::Y, Param::Scale, Param::Width, Param::Height];
 pub const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB];
