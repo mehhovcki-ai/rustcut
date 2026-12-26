@@ -1,3 +1,4 @@
+use crate::model::Id;
 use crate::presence::Doing;
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
@@ -12,7 +13,6 @@ use egui_tiles::{
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-#[cfg(test)]
 use std::collections::BTreeSet;
 
 /// Everything that can be shown, hidden and moved around.
@@ -196,11 +196,13 @@ pub struct Workspace {
     /// headers on every panel, to drag them around
     #[serde(skip)]
     pub arranging: bool,
+    #[serde(skip)]
+    selected: BTreeSet<Id>,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
-        Workspace { tabs: Page::ALL.map(|p| p.0.tab()).into(), known: Page::ALL.len(), at: 0, arranging: false }
+        Workspace { tabs: Page::ALL.map(|p| p.0.tab()).into(), known: Page::ALL.len(), at: 0, arranging: false, selected: BTreeSet::new() }
     }
 }
 
@@ -289,10 +291,71 @@ impl Workspace {
         if std::mem::take(&mut ed.show_keys) {
             self.show_keys();
         }
+        self.follow_selection(ed);
         let mut panes = Panes { ed, screen, arranging: self.arranging };
         self.tree().ui(&mut panes, ui);
         if ui.data_mut(|d| d.remove_temp::<bool>(move_mixer())).is_some() {
             self.move_mixer();
+            self.save();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_in_front(&self, panel: Panel) -> bool {
+        self.tabs[self.at].tree.as_ref().is_some_and(|t| t.tiles.find_pane(&panel).is_some_and(|id| t.active_tiles().contains(&id)))
+    }
+    #[cfg(test)]
+    pub fn close(&mut self, panel: Panel) {
+        let tree = self.tree();
+        let id = tree.tiles.find_pane(&panel).unwrap();
+        tree.tiles.set_visible(id, false);
+    }
+    /// `below` in one place with `front`, which is seen.
+    #[cfg(test)]
+    pub fn stacked(below: Panel, front: Panel) -> Workspace {
+        let mut w = Workspace::default();
+        let tree = w.tree();
+        let id = tree.tiles.find_pane(&below).unwrap();
+        tree.remove_recursively(id);
+        add(tree, below, front, None);
+        let id = tree.tiles.find_pane(&front).unwrap();
+        tree.make_active(|t, _| t == id);
+        w
+    }
+
+    /// Brings Details to the front when a clip was clicked or added. Not while something is recorded, and not over the player or
+    /// the timeline when that is where the mouse is. Details that somebody has closed stay closed, but for typing a text.
+    fn follow_selection(&mut self, ed: &mut Editor) {
+        let new = ed.sel.iter().any(|id| !self.selected.contains(id));
+        self.selected = ed.sel.clone();
+        let clicked = std::mem::take(&mut ed.clicked) || new && ed.ctx.input(|i| i.pointer.any_pressed() || i.pointer.any_released());
+        if ed.recording() || ed.filming() {
+            ed.focus_text &= self.tree().tiles.find_pane(&Panel::Details).is_some_and(|id| self.tree().active_tiles().contains(&id));
+            return;
+        }
+        if !(clicked || ed.focus_text) || ed.sel.is_empty() {
+            return;
+        }
+        let mouse = ed.ctx.input(|i| i.pointer.latest_pos());
+        let tree = self.tree();
+        let details = tree.tiles.find_pane(&Panel::Details);
+        let Some(id) = details.filter(|id| tree.tiles.is_visible(*id)) else {
+            if ed.focus_text {
+                self.open(Panel::Details);
+            }
+            return;
+        };
+        let active = tree.active_tiles();
+        if active.contains(&id) {
+            return;
+        }
+        let works = |t: &TileId| matches!(tree.tiles.get_pane(t), Some(Panel::Player | Panel::Timeline));
+        let here = |t: &TileId| mouse.is_some_and(|m| tree.tiles.rect(*t).is_some_and(|r| r.contains(m)));
+        let under = active.iter().copied().find(|t| works(t) && here(t));
+        let mut after = tree.clone();
+        after.make_active(|t, _| t == id);
+        if ed.focus_text || under.is_none_or(|u| after.active_tiles().contains(&u)) {
+            *tree = after;
             self.save();
         }
     }

@@ -381,6 +381,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
                 }
             }
             Some(id) => {
+                ed.clicked = true;
                 ed.sel = [id].into();
                 ed.focus_text |= r.double_clicked() && matches!(p.clip(id), Some(Clip { kind: Kind::Text(_), .. }));
             }
