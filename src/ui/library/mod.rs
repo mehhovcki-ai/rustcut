@@ -63,9 +63,22 @@ fn choose(ui: &mut Ui, id: &str, parts: &[(&str, &str, &str)]) -> (usize, bool) 
     (new.unwrap_or(open), new.is_some())
 }
 
+fn tab() -> egui::Id {
+    egui::Id::unique("library tab")
+}
+
+/// Whoever goes to the page Colour wants the tools for it, which come first among the effects, and not the files.
+pub fn for_colour(ui: &Ui) {
+    let at = |name: &str| TABS.iter().position(|t| t.0 == name);
+    let open: Option<usize> = ui.data(|d| d.get_temp(tab()));
+    if open.is_none() || ![at("Effects"), at("Looks")].contains(&open) {
+        ui.data_mut(|d| d.insert_temp(tab(), at("Effects").unwrap_or(0)));
+    }
+}
+
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let all = ui.max_rect();
-    let id = egui::Id::unique("library tab");
+    let id = tab();
     let mut open: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
     if let Some(i) = widgets::tabs(ui, &TABS.map(|(name, icon, _)| (name, Some(icon))), open) {
         open = i;

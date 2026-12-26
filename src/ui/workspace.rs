@@ -10,6 +10,8 @@ use egui_tiles::{
     Behavior, Container, ContainerKind, Linear, LinearDir, SimplificationOptions, TabState, Tabs, Tile, TileId, Tiles, Tree, UiResponse,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use std::collections::BTreeSet;
 
 /// Everything that can be shown, hidden and moved around.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -117,10 +119,23 @@ fn add(tree: &mut Tree<Panel>, panel: Panel, at: Panel, share: Option<f32>) {
         return;
     }
     let new = t.insert_pane(panel);
-    // the place keeps its id and with it its size
-    if let Some(place) = t.find_pane(&at) {
-        let old = t.insert_pane(at);
+    if let Some(mut place) = t.find_pane(&at) {
         t.set_visible(place, true);
+        // with others in front of it or behind it: below all of them, or one more tab
+        if let Some(host) = t.parent_of(place)
+            && let Some(Tile::Container(Container::Tabs(tabs))) = t.get_mut(host)
+        {
+            if share.is_none() {
+                tabs.add_child(new);
+                tabs.set_active(new);
+                return;
+            }
+            tabs.set_active(place);
+            place = host;
+        }
+        // the place keeps its id and with it its size
+        let was = t.get(place).unwrap().clone();
+        let old = t.insert_new(was);
         let both = match share {
             Some(x) => {
                 let mut l = Linear::new(LinearDir::Vertical, vec![old, new]);
@@ -137,6 +152,14 @@ fn add(tree: &mut Tree<Panel>, panel: Panel, at: Panel, share: Option<f32>) {
         *t.get_mut(place).unwrap() = Tile::Container(both);
     } else {
         tree.root = Some(tree.root.map_or(new, |all| t.insert_horizontal_tile(vec![all, new])));
+    }
+}
+
+fn title(tiles: &Tiles<Panel>, id: TileId) -> String {
+    match tiles.get(id) {
+        Some(Tile::Pane(p)) => p.name().into(),
+        Some(Tile::Container(c)) => c.children().map(|c| title(tiles, *c)).collect::<Vec<_>>().join(", "),
+        None => String::new(),
     }
 }
 
@@ -271,18 +294,7 @@ impl Workspace {
                 Panel::Source | Panel::Prompter | Panel::Captions => Panel::Library,
                 _ => Panel::Timeline,
             };
-            let host = tree.tiles.find_pane(&at).and_then(|id| tree.tiles.parent_of(id));
-            let new = host
-                .filter(|h| matches!(tree.tiles.get_container(*h), Some(Container::Tabs(_))))
-                .map(|h| (h, tree.tiles.insert_pane(panel)));
-            match new {
-                Some((host, new)) => {
-                    if let Some(Tile::Container(c)) = tree.tiles.get_mut(host) {
-                        c.add_child(new);
-                    }
-                }
-                None => add(tree, panel, at, None),
-            }
+            add(tree, panel, at, None);
         }
         if let Some(id) = tree.tiles.find_pane(&panel) {
             tree.tiles.set_visible(id, true);
@@ -319,6 +331,9 @@ impl Workspace {
             let hint = Page::ALL.iter().find(|p| Some(p.0) == t.base).map_or("Your own page", |p| p.2);
             let r = r.on_hover_text(format!("{hint}\nRight click to change this page"));
             if r.clicked() {
+                if t.base == Some(Page::Colour) && !on {
+                    library::for_colour(ui);
+                }
                 self.at = i;
                 self.save();
             }
@@ -501,6 +516,10 @@ impl Behavior<Panel> for Panes<'_> {
     fn tab_title_for_pane(&mut self, panel: &Panel) -> WidgetText {
         panel.name().into()
     }
+    /// Several in one place are called what they are, and not "Vertical".
+    fn tab_title_for_tile(&mut self, tiles: &Tiles<Panel>, id: TileId) -> WidgetText {
+        title(tiles, id).into()
+    }
     fn is_tab_closable(&self, _: &Tiles<Panel>, _: TileId) -> bool {
         self.arranging
     }
@@ -580,4 +599,26 @@ fn pages() {
     // the last page stays
     (0..9).for_each(|_| w.change(0, Change::Remove));
     assert!(w.tabs.len() == 1 && !w.tree().is_empty());
+}
+
+#[test]
+fn a_page_with_one_more_panel_shows_it_also_behind_captions() {
+    let mut w = Workspace::default();
+    w.open(Panel::Captions);
+    let seen = |w: &mut Workspace| {
+        let t = w.tree();
+        let all = t.active_tiles();
+        [Panel::Library, Panel::Captions, Panel::Scopes].map(|p| t.tiles.find_pane(&p).is_some_and(|id| all.contains(&id)))
+    };
+    assert_eq!(seen(&mut w), [false, true, false]);
+    w.at = 4;
+    assert_eq!(seen(&mut w), [true, false, true], "the scopes are below, with the looks and effects in front");
+    let t = &w.tree().tiles;
+    let host = t.parent_of(t.find_pane(&Panel::Library).unwrap()).unwrap();
+    let names: Vec<String> = t.get_container(host).unwrap().children().map(|c| title(t, *c)).collect();
+    assert_eq!(names.iter().map(|n| &n[..]).collect::<BTreeSet<_>>(), ["Captions", "Library"].into());
+    // one more goes beside them, not into a row of tabs inside of one
+    w.open(Panel::Source);
+    let t = &w.tree().tiles;
+    assert_eq!(t.parent_of(t.find_pane(&Panel::Source).unwrap()), Some(host));
 }
