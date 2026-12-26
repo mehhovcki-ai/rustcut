@@ -15,19 +15,23 @@ use std::time::{Duration, Instant};
 pub enum Section {
     #[default]
     General,
+    Editing,
     Look,
     Playback,
     Storage,
+    Updates,
     Shortcuts,
     Check,
 }
 
 impl Section {
-    const ALL: [(Section, &'static str); 6] = [
+    const ALL: [(Section, &'static str); 8] = [
         (Section::General, "General"),
+        (Section::Editing, "Editing"),
         (Section::Look, "Look"),
         (Section::Playback, "Playback"),
         (Section::Storage, "Storage"),
+        (Section::Updates, "Updates and internet"),
         (Section::Shortcuts, "Shortcuts"),
         (Section::Check, "Check this computer"),
     ];
@@ -46,21 +50,31 @@ struct Find<'a> {
 
 /// Every setting: where it is, its name, and what is said about it.
 pub fn all(ed: &mut Editor, ui: &mut Ui) -> Vec<(Section, String, String)> {
-    let mut out: Vec<_> = Section::ALL[4..].iter().map(|s| (s.0, s.1.to_string(), "settings".to_string())).collect();
+    let mut out = vec![];
     let v = View::default();
     let mut ui = ui.new_child(egui::UiBuilder::new().invisible());
-    let sections: [(Section, &dyn Fn(&mut Editor, Find, &mut Ui)); 4] = [
-        (Section::General, &general),
-        (Section::Look, &look),
-        (Section::Playback, &playback),
-        (Section::Storage, &|ed, f, ui| storage(ed, &v, f, ui)),
-    ];
-    for (section, rows) in sections {
+    for (section, name) in Section::ALL {
         let list = RefCell::default();
-        rows(ed, Find { list: Some(&list), ..Default::default() }, &mut ui);
+        if !rows(section, ed, &v, Find { list: Some(&list), ..Default::default() }, &mut ui) {
+            out.push((section, name.to_string(), "settings".to_string()));
+        }
         out.extend(list.into_inner().into_iter().map(|(name, about)| (section, name, about)));
     }
     out
+}
+
+/// The rows of a section. The last two have none, they draw themselves.
+fn rows(section: Section, ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) -> bool {
+    match section {
+        Section::General => general(ed, find, ui),
+        Section::Editing => editing(ed, find, ui),
+        Section::Look => look(ed, find, ui),
+        Section::Playback => playback(ed, find, ui),
+        Section::Storage => storage(ed, v, find, ui),
+        Section::Updates => updates(ed, find, ui),
+        Section::Shortcuts | Section::Check => return false,
+    }
+    true
 }
 
 /// how long the setting somebody came for has a line around it
@@ -127,10 +141,9 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     if !words.is_empty() {
                         // everything that fits, wherever it is
                         let find = Find { words: &words, ..Default::default() };
-                        general(ed, find, ui);
-                        look(ed, find, ui);
-                        playback(ed, find, ui);
-                        storage(ed, &v, find, ui);
+                        for (s, _) in Section::ALL {
+                            rows(s, ed, &v, find, ui);
+                        }
                         shortcuts(ed, &mut v, &words, ui);
                         return;
                     }
@@ -142,12 +155,9 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     v.spot = v.spot.take().filter(|s| s.1.is_some_and(|t| t.elapsed() < SPOT));
                     let find = Find { spot: v.spot.as_ref().map(|s| (s.0.as_str(), first)), ..Default::default() };
                     match v.section {
-                        Section::General => general(ed, find, ui),
-                        Section::Look => look(ed, find, ui),
-                        Section::Playback => playback(ed, find, ui),
-                        Section::Storage => storage(ed, &v, find, ui),
                         Section::Shortcuts => shortcuts(ed, &mut v, "", ui),
                         Section::Check => v.check.show(ed, ui),
+                        s => _ = rows(s, ed, &v, find, ui),
                     }
                 });
             });
@@ -194,6 +204,20 @@ fn measure(v: &View, ctx: &egui::Context, max: Option<u64>) {
         busy.store(false, Ordering::Relaxed);
         ctx.request_repaint();
     });
+}
+
+/// The name over rows that belong together. A search shows only what it found.
+fn group(ui: &mut Ui, find: Find, name: &str) {
+    if find.list.is_some() || !find.words.is_empty() {
+        return;
+    }
+    if ui.cursor().top() > ui.min_rect().top() + 1.0 {
+        ui.add_space(10.0);
+    }
+    ui.label(RichText::new(t!(name)).font(theme::strong(15.0)));
+    let line = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), egui::Sense::hover()).0;
+    ui.painter().hline(line.x_range(), line.center().y, ui.visuals().widgets.noninteractive.bg_stroke);
+    ui.add_space(6.0);
 }
 
 /// One setting, left out when it does not fit the search
@@ -254,21 +278,21 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
     row(
         ui,
         find,
-        "Save at least every",
-        "Every change is saved at once. While you keep dragging something, it is saved this often",
-        |ui| {
-            ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(t!(" s")));
-        },
-    );
-    row(
-        ui,
-        find,
         "Begin with the last projects",
         "When you open rustcut, choose what to go on with. Off: it opens an empty project",
         |ui| {
             ui.checkbox(&mut s.start_page, "");
         },
     );
+    let about = t!("Your profile there says what you do, how long the video is, and since when. Never a name or a picture of it");
+    row(ui, find, "Show rustcut in Discord", about, |ui| {
+        ui.checkbox(&mut s.discord, "");
+    });
+}
+
+fn editing(ed: &mut Editor, find: Find, ui: &mut Ui) {
+    let s = &mut ed.settings;
+    group(ui, find, "Library and timeline");
     row(
         ui,
         find,
@@ -281,13 +305,30 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
     row(ui, find, "Remove tracks that become empty", "When their last clip is moved away or deleted. Tracks you add yourself stay", |ui| {
         ui.checkbox(&mut s.drop_empty_tracks, "");
     });
-    let about = t!("Your profile there says what you do, how long the video is, and since when. Never a name or a picture of it");
-    row(ui, find, "Show rustcut in Discord", about, |ui| {
-        ui.checkbox(&mut s.discord, "");
-    });
+    group(ui, find, "Saving and undo");
+    row(
+        ui,
+        find,
+        "Save at least every",
+        "Every change is saved at once. While you keep dragging something, it is saved this often",
+        |ui| {
+            ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(t!(" s")));
+        },
+    );
     row(ui, find, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });
+    row(ui, find, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
+        if ui.button(t!("Show folder")).clicked() {
+            let dir = config_dir().join("backups");
+            let _ = std::fs::create_dir_all(&dir);
+            export::open_with_system(&dir);
+        }
+    });
+}
+
+fn updates(ed: &mut Editor, find: Find, ui: &mut Ui) {
+    group(ui, find, "Updates");
     let state = ed.update.lock().unwrap().clone();
     let about = match &state {
         State::Idle => tf!("This is version {}", env!("CARGO_PKG_VERSION")),
@@ -298,6 +339,29 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
         State::Loading(o) => updating::progress(&o.version, crate::update::progress(o)).1,
         State::Failed(e) => e.clone(),
     };
+    row(ui, find, "Version", &about, |ui| match state {
+        State::Found(o) => {
+            if ui.button(t!("Update")).clicked() {
+                ed.accept_update(o);
+            }
+        }
+        State::Looking => _ = ui.spinner(),
+        State::Loading(o) => updating::bar(ui, &o, 150.0),
+        State::Ready(_) => {}
+        _ => {
+            if ui.button(t!("Look for updates")).clicked() {
+                ed.look_for_update(false);
+            }
+        }
+    });
+    let mut channel = ed.channel();
+    row(ui, find, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
+    if channel != ed.channel() {
+        ed.settings.channel = Some(channel);
+        // what was found may not be on the new one
+        ed.declined = None;
+        ed.look_for_update(false);
+    }
     row(ui, find, "Ask about updates", "When there is a new version. Important security fixes are always announced", |ui| {
         ui.checkbox(&mut ed.settings.ask_update, "");
     });
@@ -306,6 +370,7 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
         ui.add_enabled(s.poll_update, DragValue::new(&mut s.poll_minutes).range(5..=1440).prefix(t!("every ")).suffix(t!(" min")));
         ui.checkbox(&mut s.poll_update, "");
     });
+    group(ui, find, "Internet");
     let wrong = update::proxy(&ed.settings.proxy).err();
     let hint = wrong.unwrap_or(
         t!("For updates, models and Freesound, when their address is slow or blocked for you. Empty: as your system is set up").into(),
@@ -322,36 +387,6 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
             ui.add(TextEdit::singleline(&mut ed.settings.freesound_key).password(true).hint_text(t!("Paste the key")).desired_width(190.0));
         },
     );
-    let mut channel = ed.channel();
-    row(ui, find, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
-    if channel != ed.channel() {
-        ed.settings.channel = Some(channel);
-        // what was found may not be on the new one
-        ed.declined = None;
-        ed.look_for_update(false);
-    }
-    row(ui, find, "Version", &about, |ui| match state {
-        State::Found(o) => {
-            if ui.button(t!("Update")).clicked() {
-                ed.accept_update(o);
-            }
-        }
-        State::Looking => _ = ui.spinner(),
-        State::Loading(o) => updating::bar(ui, &o, 150.0),
-        State::Ready(_) => {}
-        _ => {
-            if ui.button(t!("Look for updates")).clicked() {
-                ed.look_for_update(false);
-            }
-        }
-    });
-    row(ui, find, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
-        if ui.button(t!("Show folder")).clicked() {
-            let dir = config_dir().join("backups");
-            let _ = std::fs::create_dir_all(&dir);
-            export::open_with_system(&dir);
-        }
-    });
 }
 
 fn look(ed: &mut Editor, find: Find, ui: &mut Ui) {
@@ -387,6 +422,7 @@ fn look(ed: &mut Editor, find: Find, ui: &mut Ui) {
 
 fn playback(ed: &mut Editor, find: Find, ui: &mut Ui) {
     let s = &mut ed.settings;
+    group(ui, find, "Player");
     row(ui, find, "Preview quality", "Lower plays more smoothly on a slow PC. The exported video is not affected", |ui| {
         let all =
             [(360, t!("360p, fastest")), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, t!("2160p, sharpest"))];
@@ -395,12 +431,13 @@ fn playback(ed: &mut Editor, find: Find, ui: &mut Ui) {
     row(ui, find, "Smooth before sharp", "Playing gets less sharp when your computer can not keep up, until you stop", |ui| {
         ui.checkbox(&mut s.smooth, "");
     });
+    row(ui, find, "Sound while moving the playhead", "A short piece wherever it gets to, silence as soon as it rests", |ui| {
+        ui.checkbox(&mut s.scrub_sound, "");
+    });
+    group(ui, find, "Reading videos");
     row(ui, find, "Proxies", "Small copies of your videos, so moving through them is instant. Exports never use them", |ui| {
         let all = [(UseProxies::Auto, t!("Automatic")), (UseProxies::Always, t!("Always play them")), (UseProxies::Never, t!("Off"))];
         pick(ui, "proxies", &mut s.proxies, &all);
-    });
-    row(ui, find, "Sound while moving the playhead", "A short piece wherever it gets to, silence as soon as it rests", |ui| {
-        ui.checkbox(&mut s.scrub_sound, "");
     });
     row(ui, find, "Use the graphics card to read videos", "Faster. Switch it off when the picture flickers or shows wrong colours", |ui| {
         ui.checkbox(&mut s.hwaccel, "");
@@ -408,6 +445,7 @@ fn playback(ed: &mut Editor, find: Find, ui: &mut Ui) {
 }
 
 fn storage(ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) {
+    group(ui, find, "Cache");
     if find.words.is_empty() && find.list.is_none() {
         let about =
             t!("rustcut keeps the sound of your files and small copies of your videos ready. It makes them again when they are needed.");
@@ -436,6 +474,7 @@ fn storage(ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) {
     } else {
         t!("Large files that tools have fetched. Deleting one only means that it has to be fetched again")
     };
+    group(ui, find, "Fetched files");
     row(ui, find, "Models", about, |ui| {
         if ui.button(t!("Show folder")).clicked() {
             export::open_with_system(&fetch::folder());
@@ -445,6 +484,19 @@ fn storage(ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) {
         row(ui, find, i.name, i.about, |ui| fetching::manage(ed, ui, i));
     }
 }
+
+/// Where a group in the list of shortcuts begins, in the order of `Action::ALL`
+pub(super) const GROUPS: [(Action, &str); 9] = [
+    (Action::New, "File"),
+    (Action::Undo, "Edit"),
+    (Action::Split, "Clips"),
+    (Action::Play, "Playing"),
+    (Action::Marker, "Markers and range"),
+    (Action::ZoomIn, "Timeline"),
+    (Action::Fullscreen, "Player"),
+    (Action::Record, "Recording, music and beat"),
+    (Action::ShowTones, "Panels and tools"),
+];
 
 fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
     let keys = &mut ed.settings.keys;
@@ -500,8 +552,13 @@ fn shortcuts(ed: &mut Editor, v: &mut View, words: &str, ui: &mut Ui) {
         }
     }
 
-    egui::ScrollArea::vertical().max_height(390.0).auto_shrink(false).show(ui, |ui| {
+    // to the lower edge of the window, under other things that were found it is a list among them
+    let high = if words.is_empty() { (ui.clip_rect().bottom() - ui.cursor().top() - 4.0).max(200.0) } else { 390.0 };
+    egui::ScrollArea::vertical().max_height(high).auto_shrink(false).show(ui, |ui| {
         for &a in Action::ALL {
+            if let Some((_, name)) = GROUPS.iter().find(|g| g.0 == a) {
+                group(ui, Find { words, ..Default::default() }, name);
+            }
             let key = keys::bound(keys, a).to_string();
             let shown = keys::pretty(&key);
             if !fits(a, keys) {

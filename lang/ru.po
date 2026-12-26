@@ -10818,11 +10818,17 @@ msgstr "не удалось сохранить настройки: {e}"
 msgid "General"
 msgstr "Общие"
 
+msgid "Editing"
+msgstr "Монтаж"
+
 msgid "Playback"
 msgstr "Просмотр"
 
 msgid "Storage"
 msgstr "Хранение"
+
+msgid "Updates and internet"
+msgstr "Обновления и интернет"
 
 msgid "Check this computer"
 msgstr "Проверка компьютера"
@@ -10842,14 +10848,17 @@ msgstr "Язык самой программы. Проекты и файлы о�
 msgid "As the system"
 msgstr "Как в системе"
 
-msgid "Every change is saved at once. While you keep dragging something, it is saved this often"
-msgstr "Каждое изменение сохраняется сразу. Пока вы что-то тянете, оно сохраняется с этой частотой"
-
 msgid "Begin with the last projects"
 msgstr "Начинать с последних проектов"
 
 msgid "When you open rustcut, choose what to go on with. Off: it opens an empty project"
 msgstr "При запуске rustcut выбрать, что продолжить. Выкл.: откроется пустой проект"
+
+msgid "Your profile there says what you do, how long the video is, and since when. Never a name or a picture of it"
+msgstr "В вашем профиле видно, что вы делаете, какой длины видео и как давно. Названия и кадры не показываются никогда"
+
+msgid "Library and timeline"
+msgstr "Библиотека и таймлайн"
 
 msgid "One click adds from the library"
 msgstr "Один щелчок добавляет из библиотеки"
@@ -10863,14 +10872,29 @@ msgstr "Удалять опустевшие дорожки"
 msgid "When their last clip is moved away or deleted. Tracks you add yourself stay"
 msgstr "Когда последний клип перемещён или удалён. Дорожки, добавленные вами, останутся"
 
-msgid "Your profile there says what you do, how long the video is, and since when. Never a name or a picture of it"
-msgstr "В вашем профиле видно, что вы делаете, какой длины видео и как давно. Названия и кадры не показываются никогда"
+msgid "Saving and undo"
+msgstr "Сохранение и отмена"
+
+msgid "Every change is saved at once. While you keep dragging something, it is saved this often"
+msgstr "Каждое изменение сохраняется сразу. Пока вы что-то тянете, оно сохраняется с этой частотой"
 
 msgid "Steps to undo"
 msgstr "Шагов для отмены"
 
 msgid "More steps need more memory"
 msgstr "Чем больше шагов, тем больше памяти"
+
+msgid "Older versions of projects"
+msgstr "Старые версии проектов"
+
+msgid "The last 10 versions of every project are kept in case something went wrong"
+msgstr "Хранятся последние 10 версий каждого проекта, на случай если что-то пойдёт не так"
+
+msgid "Show folder"
+msgstr "Показать папку"
+
+msgid "Updates"
+msgstr "Обновления"
 
 msgid "This is version {}"
 msgstr "Это версия {}"
@@ -10886,6 +10910,15 @@ msgstr "Версия {} готова и установится, когда вы 
 
 msgid "Version {} is out"
 msgstr "Вышла версия {}"
+
+msgid "Version"
+msgstr "Версия"
+
+msgid "Look for updates"
+msgstr "Искать обновления"
+
+msgid "Update channel"
+msgstr "Канал обновлений"
 
 msgid "Ask about updates"
 msgstr "Спрашивать об обновлениях"
@@ -10905,6 +10938,9 @@ msgstr "каждые "
 msgid " min"
 msgstr " мин"
 
+msgid "Internet"
+msgstr "Интернет"
+
 msgid "For updates, models and Freesound, when their address is slow or blocked for you. Empty: as your system is set up"
 msgstr "Для обновлений, моделей и Freesound, если их адрес у вас медленный или заблокирован. Пусто: как настроена система"
 
@@ -10916,24 +10952,6 @@ msgstr "Ключ Freesound"
 
 msgid "To search sounds in the library, under Sound. You get one for free at freesound.org/apiv2/apply"
 msgstr "Для поиска звуков в библиотеке, на вкладке «Звук». Бесплатно выдаётся на freesound.org/apiv2/apply"
-
-msgid "Update channel"
-msgstr "Канал обновлений"
-
-msgid "Version"
-msgstr "Версия"
-
-msgid "Look for updates"
-msgstr "Искать обновления"
-
-msgid "Older versions of projects"
-msgstr "Старые версии проектов"
-
-msgid "The last 10 versions of every project are kept in case something went wrong"
-msgstr "Хранятся последние 10 версий каждого проекта, на случай если что-то пойдёт не так"
-
-msgid "Show folder"
-msgstr "Показать папку"
 
 msgid "Larger is easier to read, smaller leaves more room for the timeline"
 msgstr "Крупный легче читать, мелкий оставляет больше места таймлайну"
@@ -10947,6 +10965,9 @@ msgstr "Страницы и панели"
 msgid "Right click a page at the top to rename, copy, move or remove it. View > Arrange panels lets you drag every panel"
 msgstr "Щёлкните правой кнопкой по странице вверху, чтобы переименовать, скопировать, передвинуть или убрать её. Вид > Расставить панели позволяет двигать каждую панель"
 
+msgid "Player"
+msgstr "Плеер"
+
 msgid "Lower plays more smoothly on a slow PC. The exported video is not affected"
 msgstr "Чем ниже, тем плавнее на слабом компьютере. На экспорт не влияет"
 
@@ -10959,6 +10980,9 @@ msgstr "2160p, чётче всего"
 msgid "Playing gets less sharp when your computer can not keep up, until you stop"
 msgstr "Если компьютер не успевает, картинка до остановки менее чёткая"
 
+msgid "A short piece wherever it gets to, silence as soon as it rests"
+msgstr "Короткий кусочек звука там, куда попал плейхед, и тишина, как только он остановился"
+
 msgid "Proxies"
 msgstr "Прокси"
 
@@ -10968,14 +10992,14 @@ msgstr "Маленькие копии видео, чтобы перемещат�
 msgid "Always play them"
 msgstr "Всегда играть их"
 
-msgid "A short piece wherever it gets to, silence as soon as it rests"
-msgstr "Короткий кусочек звука там, куда попал плейхед, и тишина, как только он остановился"
-
 msgid "Faster. Switch it off when the picture flickers or shows wrong colours"
 msgstr "Быстрее. Выключите, если картинка мерцает или цвета неправильные"
 
 msgid "rustcut keeps the sound of your files and small copies of your videos ready. It makes them again when they are needed."
 msgstr "rustcut держит наготове звук ваших файлов и маленькие копии видео. Если они понадобятся, он сделает их снова."
+
+msgid "Cache"
+msgstr "Кэш"
 
 msgid "Space used now"
 msgstr "Занято сейчас"
@@ -11001,8 +11025,26 @@ msgstr "Некоторым инструментам нужен большой ф
 msgid "Large files that tools have fetched. Deleting one only means that it has to be fetched again"
 msgstr "Большие файлы, загруженные инструментами. Если удалить, их просто придётся загрузить снова"
 
+msgid "Fetched files"
+msgstr "Загруженные файлы"
+
 msgid "Models"
 msgstr "Модели"
+
+msgid "Clips"
+msgstr "Клипы"
+
+msgid "Playing"
+msgstr "Воспроизведение"
+
+msgid "Markers and range"
+msgstr "Маркеры и отрезок"
+
+msgid "Recording, music and beat"
+msgstr "Запись, музыка и ритм"
+
+msgid "Panels and tools"
+msgstr "Панели и инструменты"
 
 msgid "Same keys as in"
 msgstr "Клавиши как в"
@@ -11631,9 +11673,6 @@ msgstr "Библиотека"
 
 msgid "Source"
 msgstr "Исходник"
-
-msgid "Player"
-msgstr "Плеер"
 
 msgid "Details"
 msgstr "Свойства"

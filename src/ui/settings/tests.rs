@@ -49,3 +49,9 @@ fn presets_have_no_double_keys() {
     presets::bind(&mut k, Action::Play, "Space");
     assert!(k.is_empty(), "{k:?}");
 }
+
+#[test]
+fn shortcuts_are_in_groups() {
+    let at: Vec<_> = window::GROUPS.iter().map(|g| Action::ALL.iter().position(|a| *a == g.0).unwrap()).collect();
+    assert!(at[0] == 0 && at.is_sorted(), "{at:?}");
+}
