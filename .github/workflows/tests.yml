@@ -38,7 +38,7 @@ jobs:
         run: |
           ./tests.exe --list --format terse 2> /dev/null | tr -d '\r' | sed -n 's/: test$//p' > list.txt
           # these take one to three minutes each, so every machine gets one of them
-          heavy='render::tests::(effects|transitions|effect_stacks|animations)|checkup::the_check_runs_to_the_end|ui::app::walk::everything_is_translated|export::tests::sound_and_picture_stay_together_in_ramps|render::together_tests::everything_at_once|render::space_tests::everything_that_works_flat_works_in_space|render::nested_tests::compound_clips_take_effects_like_a_video|render::steady_tests::a_shaking_camera_becomes_calm'
+          heavy='render::tests::(effects_.|transitions_.|effect_stacks|animations)|checkup::the_check_runs_to_the_end|ui::app::walk::everything_is_translated|export::tests::sound_and_picture_stay_together_in_ramps|render::together_tests::everything_at_once|render::space_tests::everything_that_works_flat_works_in_space|render::nested_tests::compound_clips_take_effects_like_a_video|render::steady_tests::a_shaking_camera_becomes_calm'
           { grep -xE "$heavy" list.txt; grep -vxE "$heavy" list.txt; } > all.txt
           mapfile -t mine < <(awk 'NR % 12 == ${{ matrix.part }}' all.txt)
           echo "${#mine[@]} of $(wc -l < all.txt)"
