@@ -128,6 +128,8 @@ pub struct Editor {
     /// somebody wants to see the keyframes panel
     pub show_keys: bool,
     pub crop_shape: Option<f32>,
+    /// the next drag in the player plays the video and writes down where the clip goes
+    pub capture: bool,
     /// the file the Source panel shows
     pub source: Option<Id>,
     /// the file clicked in the library, its clips are outlined on the timeline
@@ -224,6 +226,7 @@ impl Editor {
             cropping: false,
             show_keys: false,
             crop_shape: None,
+            capture: false,
             source: None,
             lit: None,
             dropped: vec![],
@@ -405,6 +408,14 @@ impl Editor {
             self.player.pause();
         }
         self.seek(self.at);
+    }
+
+    /// play while the mouse is down, it holds a clip and not the playhead
+    pub fn play_along(&mut self) {
+        self.play(1.0);
+        self.held = false;
+        let p = self.heard();
+        self.player.play(p, self.at, 1);
     }
 
     /// first and last frame of what plays, a recording goes on after the last clip

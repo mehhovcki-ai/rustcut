@@ -12,6 +12,7 @@ mod effects;
 mod file;
 #[cfg(test)]
 pub mod fuzz;
+mod gesture;
 mod keyframe;
 mod marker;
 mod media;
@@ -47,6 +48,7 @@ pub use drive::*;
 pub use ease::*;
 pub use effect::*;
 pub use file::*;
+pub use gesture::*;
 pub use keyframe::*;
 pub use marker::*;
 pub use media::*;

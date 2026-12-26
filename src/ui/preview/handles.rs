@@ -90,6 +90,14 @@ pub struct Drag {
     head: i64,
     /// where the guides are while snapped, across and down
     snapped: [Option<f32>; 2],
+    /// the movement so far when it is being recorded: frames of the timeline and what the drag said there
+    seen: Option<Vec<(i64, Vec<(Param, f32)>)>>,
+}
+
+impl Drag {
+    pub fn recording(&self) -> bool {
+        self.seen.is_some()
+    }
 }
 
 /// The handles are for one clip at a time.
@@ -244,17 +252,42 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         if !ed.selected().contains(&id) {
             ed.sel = [id].into();
         }
-        if ed.rate != 0.0 {
+        let capture = ed.capture && v.pick && matches!(grab, Grab::Move | Grab::Scale | Grab::Rotate);
+        let under = p.clip(id).is_some_and(|c| (c.start..c.end() - 1).contains(&ed.head()));
+        let seen = (capture && under).then(Vec::new);
+        if seen.is_none() && ed.rate != 0.0 {
             ed.play(0.0);
         }
         let from = v.find(at);
-        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head: if v.pick { ed.head() } else { v.head }, snapped: [None; 2] });
+        let head = if v.pick { ed.head() } else { v.head };
+        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head, snapped: [None; 2], seen });
+        if capture && under && ed.rate <= 0.0 {
+            ed.play_along();
+        }
+    }
+    if let Some(d) = drag.as_ref().filter(|d| d.recording()) {
+        // stopped, around the loop, or past the end of the clip
+        let end = ed.base.clip(d.id).map_or(0, |c| c.end());
+        let last = d.seen.iter().flatten().last().map_or(d.head, |s| s.0);
+        let over = ed.rate <= 0.0 || ed.head() >= end || ed.head() < last;
+        if over || !r.dragged_by(PointerButton::Primary) {
+            let d = drag.take().unwrap();
+            let from = d.head;
+            written(ed, d);
+            // back to where it began, to look at it. One movement at a time, or the next plain drag would replace it
+            ed.play(0.0);
+            ed.seek(from);
+            ed.capture = false;
+            return false;
+        }
     }
     if !r.dragged_by(PointerButton::Primary) {
         *drag = None;
     }
     if let (Some(d), Some(at)) = (drag.as_mut(), r.interact_pointer_pos()) {
-        pull(ed, d, v, v.find(at), keys.shift, keys.command);
+        // a guide that catches the clip would be a jerk in a recorded movement
+        let free = keys.command || d.recording();
+        pull(ed, d, v, v.find(at), keys.shift, free);
     }
 
     let mut beside = false;
@@ -371,21 +404,69 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
         Grab::Move => seen.iter().filter(|s| !s.lock && sel.contains(&s.id)).map(|s| s.id).collect(),
         _ => vec![d.id],
     };
+    if let Some(seen) = d.seen.as_mut().filter(|s| s.is_empty()) {
+        // it begins where the clip was, the mouse is some way ahead by now
+        seen.push((d.head, dragged(c, t, d.grab, natural, canvas, d.from, d.from, 0.0)));
+    }
     let mut new = dragged(c, t, d.grab, natural, canvas, d.from, to, turn);
     if let (Grab::Crop(side), Some(shape)) = (d.grab, ed.crop_shape) {
         let crop = SIDES.map(|p| new.iter().find(|n| n.0 == p).map_or(c.get(p, t), |n| n.1));
         new = SIDES.into_iter().zip(shaped(crop, side, shape * natural.y / natural.x)).collect();
     }
     let was = c.clone();
+    let now = ed.head();
+    if let Some(seen) = &mut d.seen {
+        match seen.last_mut() {
+            Some(s) if s.0 == now && now > d.head => s.1 = new.clone(),
+            Some(s) if s.0 < now => seen.push((now, new.clone())),
+            _ => {}
+        }
+    }
+    let held = d.seen.is_some();
     ed.redo_drag(|p| {
         for id in ids {
             let Some(c) = p.clip_mut(id) else { continue };
             let at = if c.id == d.id { at } else { (d.head - c.start).clamp(0, c.len - 1) };
             for &(param, value) in &new {
-                // the others go as far, or grow by as much
-                let (old, first) = (c.get(param, at as f64), was.get(param, t));
-                let value = if param == Param::Scale { old * value / first.max(1e-4) } else { old + value - first };
-                c.anim(param).set(at, value.clamp(param.info().min, param.info().max));
+                let value = as_far(c, at, &was, t, param, value);
+                // while it is recorded only the hand counts, not the keys that are there
+                if held { *c.anim(param) = Anim { v: value, ..Default::default() } } else { c.anim(param).set(at, value) }
+            }
+        }
+    });
+}
+
+/// The grabbed clip `was` gets `value`, `c` goes as far or grows by as much.
+fn as_far(c: &Clip, at: i64, was: &Clip, t: f64, param: Param, value: f32) -> f32 {
+    let (old, first) = (c.get(param, at as f64), was.get(param, t));
+    let value = if param == Param::Scale { old * value / first.max(1e-4) } else { old + value - first };
+    value.clamp(param.info().min, param.info().max)
+}
+
+/// A recorded drag is over: its movement becomes keys of every clip that went along, in one undo step.
+fn written(ed: &mut Editor, d: Drag) {
+    let base = ed.base.clone();
+    let (Some(was), Some(seen)) = (base.clip(d.id).cloned(), d.seen) else { return };
+    let ids: BTreeSet<Id> = if d.grab == Grab::Move { ed.selected() } else { [d.id].into() };
+    let here = |t: &Track, c: &Clip| t.kind == TrackKind::Video && !t.lock && ids.contains(&c.id) && (c.start..c.end()).contains(&d.head);
+    let ids: Vec<Id> = base.tracks.iter().flat_map(|t| t.clips.iter().filter(|c| here(t, c))).map(|c| c.id).collect();
+    let t = (d.head - was.start) as f64;
+    ed.redo_drag(|p| {
+        let fps = p.fps;
+        for id in ids {
+            let Some(c) = p.clip_mut(id) else { continue };
+            let (from, len, at) = (c.clone(), c.len, d.head - c.start);
+            let line = |i: usize| {
+                let one = |s: &(i64, Vec<(Param, f32)>)| Some((s.0 - from.start, as_far(&from, at, &was, t, s.1.get(i)?.0, s.1[i].1)));
+                seen.iter().filter_map(one).filter(|s| (0..len).contains(&s.0)).collect::<Vec<_>>()
+            };
+            match seen.first().map(|s| s.1.iter().map(|v| v.0).collect::<Vec<_>>()).as_deref() {
+                Some(&[x, y]) => {
+                    let both: Vec<Moment<2>> = line(0).into_iter().zip(line(1)).map(|(a, b)| (a.0, [a.1, b.1])).collect();
+                    c.record([x, y], &both, fps);
+                }
+                Some(&[one]) => c.record([one], &line(0).into_iter().map(|a| (a.0, [a.1])).collect::<Vec<_>>(), fps),
+                _ => {}
             }
         }
     });
@@ -428,6 +509,16 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         }
         if let Some(y) = d.snapped[1] {
             painter.hline(v.canvas.x_range(), v.show(vec2(0.0, y)).y, line);
+        }
+        let size = seen.iter().find(|s| s.id == d.id).map(|s| s.natural);
+        if let (Some(way), Some(c), Some(natural)) = (&d.seen, ed.base.clip(d.id), size) {
+            // the way it went so far
+            let canvas = vec2(p.w as f32, p.h as f32);
+            for s in way {
+                let mut c = c.clone();
+                s.1.iter().for_each(|(p, v)| *c.anim(*p) = Anim { v: *v, ..Default::default() });
+                painter.circle(v.show(anchor(&c, 0.0, natural, canvas)), 1.5, theme::KEY, Stroke::new(0.5, theme::BACK));
+            }
         }
         if d.grab == Grab::Move {
             return;

@@ -251,7 +251,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
-                for a in [Split, Freeze, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
+                for a in [Split, Freeze, Capture, DetachAudio, SeparateSounds, SeparateSides, Group, Ungroup, AddText] {
                     item(ed, ui, a, true);
                 }
             });

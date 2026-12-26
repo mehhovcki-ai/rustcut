@@ -600,6 +600,45 @@ fn an_animation_goes_to_another_clip() {
 }
 
 #[test]
+fn a_recorded_movement_becomes_few_smooth_keys() {
+    let mut dice = fuzz::Dice::new(5);
+    // two rounds of a circle in four seconds, by a hand that trembles, in a window that leaves out frames
+    let circle = |t: f32| [0.3 * (t / 60.0 * 6.2832).cos(), 0.3 * (t / 60.0 * 6.2832).sin()];
+    let seen: Vec<Moment<2>> = (0..=120)
+        .filter(|t| t % 7 != 3)
+        .map(|t| (10 + t, circle(t as f32).map(|v| v + (dice.below(100) as f32 / 100.0 - 0.5) * 0.004)))
+        .collect();
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 200);
+    c.anim(Param::X).keys = [0, 50, 180].map(|t| Key { t, v: 0.3, ease: Ease::Linear }).into();
+    c.record([Param::X, Param::Y], &seen, Fps { num: 30, den: 1 });
+    let keys = |p| c.params[&p].keys.iter().map(|k| k.t).collect::<Vec<_>>();
+    let (x, y) = (keys(Param::X), keys(Param::Y));
+    assert_eq!((x[0], *x.last().unwrap()), (0, 180), "what was before and after stays");
+    assert_eq!(x[1..x.len() - 1], y, "a point of the path is one point");
+    assert!((9..=26).contains(&y.len()), "{} keys", y.len());
+    let at = |t: f64| [c.get(Param::X, t), c.get(Param::Y, t)];
+    let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let worst = (0..=120).map(|t| far(at(t as f64 + 10.0), circle(t as f32))).fold(0.0, f32::max);
+    assert!(worst < 0.012, "{worst} away from the circle");
+    // the same speed on both sides of every key
+    for t in &y[1..y.len() - 1] {
+        let (t, h) = (*t as f64, 0.05);
+        let jump = far(at(t + h).map(|v| v / h as f32), at(t).map(|v| v / h as f32));
+        let before = far(at(t).map(|v| v / h as f32), at(t - h).map(|v| v / h as f32));
+        assert!((jump - before).abs() < 0.2 * before, "a corner at {t}: {before} then {jump}");
+    }
+
+    // both ends are exact, and one that never moves gets no keys
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 200);
+    let line: Vec<Moment<2>> = (0..=90).map(|t| (t, [t as f32 / 90.0, 0.0])).collect();
+    c.record([Param::X, Param::Y], &line, Fps { num: 30, den: 1 });
+    assert!(!c.params.contains_key(&Param::Y));
+    assert_eq!((c.params[&Param::X].keys.len(), c.get(Param::X, 0.0), c.get(Param::X, 90.0)), (2, 0.0, 1.0));
+    c.record([Param::Rotation], &[(5, [30.0])], Fps { num: 30, den: 1 });
+    assert_eq!(c.params[&Param::Rotation].keys.len(), 1);
+}
+
+#[test]
 fn several_animations_at_once() {
     let fps = Fps { num: 30, den: 1 };
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);

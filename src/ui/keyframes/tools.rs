@@ -1,7 +1,7 @@
 use super::{View, keys_of, ops};
 use crate::model::*;
 use crate::ui::inspector_animation::ease_button;
-use crate::ui::widgets::{choice, under};
+use crate::ui::widgets::{choice, icon_button, icons, tip, under};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::containers::menu::{MenuConfig, SubMenuButton};
 use eframe::egui::{self, Align2, Button, Color32, DragValue, PopupCloseBehavior, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
@@ -92,6 +92,15 @@ impl View {
             }
             if wide >= 520.0 {
                 self.timing(ed, ui);
+            }
+            if wide >= 400.0 {
+                let tip = format!(
+                    "{}\nThen drag, turn or scale the clip in the player: the video plays and it follows your hand",
+                    tip(ed, Action::Capture)
+                );
+                if icon_button(ui, icons::RECORD, Some(ed.capture), "Record a movement").on_hover_text(tip).clicked() {
+                    ed.act(Action::Capture);
+                }
             }
             if self.curves {
                 let b = Button::selectable(self.speed, "Speed").min_size(vec2(0.0, theme::BAR));
