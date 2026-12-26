@@ -21,6 +21,7 @@ pub fn late(fx: &Fx) -> usize {
         Fx::Noise(_) | Fx::Echo(_) | Fx::Voice(_) => Stft::LATE,
         Fx::Declip(_) => DeclipDsp::LATE,
         Fx::Isolate(_) => IsolateDsp::LATE,
+        Fx::Aged(_) => TapeDsp::LATE,
         Fx::Enhance(e) => e.chain().iter().map(late).sum(),
         _ => 0,
     }
@@ -36,6 +37,8 @@ fn warm(fx: &Fx) -> usize {
         Fx::Enhance(e) if e.hum > 0.0 => 120,
         // the network remembers what it heard
         Fx::Isolate(_) => 120,
+        // what lies on the tape already, and its filters
+        Fx::Aged(_) => 60,
         _ if late(fx) > 0 => WARM,
         _ => 0,
     }
@@ -52,6 +55,7 @@ fn wet(fx: &Fx) -> f32 {
         Fx::Chorus(c) => c.mix,
         Fx::Flanger(f) => f.mix,
         Fx::Phaser(p) => p.mix,
+        Fx::Aged(t) if t.age == 0.0 => 0.0,
         _ => 1.0,
     }
 }
@@ -84,7 +88,7 @@ dsps! {
     Expander: ExpandDsp, Transients: HitDsp, Exciter: ExciteDsp, Width: WidthDsp,
     Chorus: ChorusDsp, Flanger: FlangeDsp, Phaser: PhaseDsp, Tremolo: TremoloDsp, Distortion: DirtDsp,
     Voice: VoiceDsp, Noise: NoiseDsp, Hum: HumDsp, Clicks: ClickDsp, Mouth: ClickDsp, Echo: EchoDsp, Wind: WindDsp,
-    Enhance: EnhanceDsp, Declip: DeclipDsp, Isolate: IsolateDsp,
+    Enhance: EnhanceDsp, Declip: DeclipDsp, Isolate: IsolateDsp, Aged: TapeDsp,
 }
 
 pub struct Stage {

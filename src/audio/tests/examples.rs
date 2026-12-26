@@ -205,3 +205,18 @@ fn noise_two_ways() {
         }
     }
 }
+
+/// Every set of an old recording at three ages, from the file SONG or from music that is computed.
+#[test]
+#[ignore = "makes files to listen to"]
+fn old_recordings() {
+    std::fs::create_dir_all("shots").unwrap();
+    let song = std::env::var("SONG").map_or_else(|_| music(8.0), |f| read(&["-i", &f]));
+    write("old-0-before", &song);
+    for age in [0.3, 0.6, 1.0] {
+        for (name, fx) in Fx::Aged(Aged { age, ..Default::default() }).presets() {
+            let name = name.to_lowercase().replace(' ', "-").replace('\'', "");
+            write(&format!("old-{name}-{:.0}", age * 100.0), &apply(&fx, &song));
+        }
+    }
+}

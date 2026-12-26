@@ -3,7 +3,7 @@ use super::effects::{LOWERED, change, same};
 use super::{Open, audible, learning, pictures};
 use crate::audio::Whose;
 use crate::model::*;
-use crate::ui::widgets::{choice, dropdown, icons, math, slider, under, window as window_frame};
+use crate::ui::widgets::{choice, dropdown, fold, icons, math, slider, under, window as window_frame};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Context, Grid, Rect, RichText, Sense, Slider, SliderClamping, Ui, vec2};
 
@@ -135,6 +135,13 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
                 ed.mixer.open = None;
                 return;
             }
+        }
+        Fx::Aged(x) => {
+            pictures::tape(ui, x, ed.p.fps.sample(ed.head()));
+            let mut all = x.knobs();
+            let each = all.split_off(1);
+            knobs(ed, ui, all, Some(&keys));
+            fold(ui, "More", "tape", |ui| knobs(ed, ui, each, Some(&keys)));
         }
         fx => {
             pictures::show(ed, ui, whose, fx, (level, cut));

@@ -252,6 +252,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Pitch, time stretch and voice changer presets
 - [x] Remove noise, hum, clicks, echo and wind
 - [x] Isolate a voice: keys and traffic get far quieter too. *Barking, other people and short dry clicks mostly stay.*
+- [x] Old recordings: a worn cassette or record with wobble, hiss, crackle, dropouts and one knob for the age
 - [x] Repair recordings that were too loud
 - [x] One-click voice enhancement
 

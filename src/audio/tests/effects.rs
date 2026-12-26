@@ -2,17 +2,17 @@
 use super::*;
 
 /// one side of a sound as a tone or noise of so many seconds
-fn made(secs: f32, f: impl Fn(f32) -> f32) -> Vec<Frame> {
+pub fn made(secs: f32, f: impl Fn(f32) -> f32) -> Vec<Frame> {
     (0..(secs * SR as f32) as usize).map(|i| [f(i as f32); 2]).collect()
 }
-fn sine(freq: f32, level: f32) -> impl Fn(f32) -> f32 {
+pub fn sine(freq: f32, level: f32) -> impl Fn(f32) -> f32 {
     move |i| (level as f64 * (std::f64::consts::TAU * freq as f64 * i as f64 / SR as f64).sin()) as f32
 }
 fn run(fx: Fx, sound: &[Frame]) -> Vec<Frame> {
     apply(&fx, sound)
 }
 /// how much of a tone is in a sound, as the peak of that tone
-fn part(v: &[Frame], side: usize, freq: f32) -> f32 {
+pub fn part(v: &[Frame], side: usize, freq: f32) -> f32 {
     let (mut s, mut c, mut sum) = (0f64, 0f64, 0f64);
     for (i, x) in v.iter().enumerate() {
         let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / v.len() as f64).cos();

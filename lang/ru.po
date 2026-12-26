@@ -3642,6 +3642,27 @@ msgstr "Биты"
 msgid "Sample rate"
 msgstr "Частота дискретизации"
 
+msgid "How old"
+msgstr "Возраст"
+
+msgid "Slow wobble"
+msgstr "Плавание звука"
+
+msgid "Fast wobble"
+msgstr "Дрожание звука"
+
+msgid "Lost highs"
+msgstr "Потеря верхов"
+
+msgid "Hiss"
+msgstr "Шипение"
+
+msgid "Crackle"
+msgstr "Треск"
+
+msgid "Dropouts"
+msgstr "Провалы"
+
 msgid "Bass stays in the middle below"
 msgstr "Бас остаётся в центре ниже"
 
@@ -3731,6 +3752,9 @@ msgstr "Эксайтер"
 
 msgid "Distortion"
 msgstr "Искажение"
+
+msgid "Old recording"
+msgstr "Старая запись"
 
 msgctxt "key"
 msgid "Space"
@@ -3832,6 +3856,9 @@ msgstr "Громче и тише в ровном ритме или из стор
 msgid "Rough and loud: soft, hard, tube or bit crusher"
 msgstr "Грубо и громко: мягко, жёстко, лампа или биткрашер"
 
+msgid "Like a worn cassette or an old record: wobble, hiss, crackle"
+msgstr "Как старая кассета или пластинка: плавает и трещит"
+
 msgid "Deeper, higher, robot, whisper"
 msgstr "Ниже, выше, робот, шёпот"
 
@@ -3912,6 +3939,27 @@ msgstr "Сломанный динамик"
 
 msgid "8 bit game"
 msgstr "8-битная игра"
+
+msgid "Favourite mixtape"
+msgstr "Любимый сборник"
+
+msgid "Found in the attic"
+msgstr "Кассета с чердака"
+
+msgid "Flat batteries"
+msgstr "Севшие батарейки"
+
+msgid "Sunday record"
+msgstr "Воскресная пластинка"
+
+msgid "Dusty beat"
+msgstr "Пыльный бит"
+
+msgid "Bent record"
+msgstr "Кривая пластинка"
+
+msgid "Grandma's gramophone"
+msgstr "Бабушкин граммофон"
 
 msgid "Air"
 msgstr "Воздух"
@@ -4042,6 +4090,9 @@ msgstr "Радио"
 
 msgid "Old radio"
 msgstr "Старое радио"
+
+msgid "Old cassette"
+msgstr "Старая кассета"
 
 msgid "Megaphone"
 msgstr "Мегафон"
@@ -9054,6 +9105,9 @@ msgstr "Тише под голосом"
 msgid "The music goes down while somebody speaks"
 msgstr "Музыка становится тише, пока кто-то говорит"
 
+msgid "Make it sound old"
+msgstr "Состарить звук"
+
 msgid "Mixer"
 msgstr "Микшер"
 
@@ -9369,6 +9423,9 @@ msgstr "Готовые, заменяют список"
 
 msgid "Put the music on a sound track first, and select it"
 msgstr "Сначала поставьте музыку на звуковую дорожку и выберите её"
+
+msgid "Put the music on the timeline first"
+msgstr "Сначала положите музыку на таймлайн"
 
 # ---------- ui/mixer/learning.rs ----------
 

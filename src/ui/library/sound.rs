@@ -77,6 +77,10 @@ fn music(ed: &mut Editor, ui: &mut Ui) {
             let at = ui.max_rect().right_top();
             mixer::lower_music(ed, at);
         }
+        if job(ui, icons::CASSETTE_TAPE, "Make it sound old", "Like a worn cassette or an old record: wobble, hiss, crackle") {
+            let at = ui.max_rect().right_top();
+            mixer::make_old(ed, at);
+        }
         if job(ui, icons::EQUALIZER, "Mixer", "Volume and effects of every track") {
             ed.show_panel = Some(Panel::Mixer);
         }
