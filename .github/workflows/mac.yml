@@ -32,6 +32,7 @@ jobs:
             ~/.cargo/registry
             target
           key: mac-app-${{ hashFiles('Cargo.lock') }}
+          restore-keys: mac-app-
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: minisign 0.12, newer ones write signatures that rustcut can not read
         run: |
