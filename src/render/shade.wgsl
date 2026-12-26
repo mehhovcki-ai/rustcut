@@ -44,12 +44,15 @@ fn covers(uv: vec2f) -> f32 {
     // Turned from pixel to pixel in a pattern of 4 x 4, or one would see copies of the edge. It is too fine to be seen itself.
     let spot = vec2u(v.pos.xy) & vec2u(3u);
     let turn = f32((ORDER[spot.y] >> (spot.x * 4u)) & 15u) / 16.0 * 6.2831853;
+    // a hard edge needs few looks, a soft one many
+    let wide = max(r.x / max(pixel.x, 1e-9), r.y / max(pixel.y, 1e-9));
+    let n = clamp(i32(wide * 6.0), 8, 64);
     var a = 0.0;
-    for (var i = 0; i < 64; i++) {
+    for (var i = 0; i < n; i++) {
         let way = f32(i) * 2.3999632 + turn;
-        a += covers(v.uv + vec2f(cos(way), sin(way)) * sqrt((f32(i) + 0.5) / 64.0) * r);
+        a += covers(v.uv + vec2f(cos(way), sin(way)) * sqrt((f32(i) + 0.5) / f32(n)) * r);
     }
-    let left = 1.0 - a / 64.0 * l.more.x;
+    let left = 1.0 - a / f32(n) * l.more.x;
     let on = i32(l.blur.w);
     return select(vec4f(1.0), vec4f(left), vec4<bool>(on == 0, on == 1, on == 2, on == 3));
 }

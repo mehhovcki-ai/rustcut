@@ -387,10 +387,12 @@ impl Project {
                 let last = clips.len().saturating_sub(1);
                 let first = clips.first().map(|c| c.start)?;
                 for (i, c) in clips.iter_mut().enumerate() {
-                    let still = self.media_of(c).is_none_or(|m| m.still);
+                    // a short piece of a long file shows more of it, or it would be gone before the camera is there
+                    let long = self.longest(c).min(len).max(1);
                     let side = if i % 2 == 0 { -1.0 } else { 1.0 };
                     let end = i == last;
-                    (c.start, c.len) = (first, if still { len } else { len.min(c.len) });
+                    (c.start, c.trans) = (first, None);
+                    c.set_tail(long, self.fps);
                     c.stand(true);
                     c.anim(Param::X).v = if end { 0.0 } else { [-0.34, 0.36, -0.1, 0.18][i % 4] };
                     c.anim(Param::Y).v = if end { 0.0 } else { [-0.1, 0.12, 0.22, -0.2][i % 4] };
@@ -441,7 +443,8 @@ mod tests {
             let id = p.id();
             p.media.push(Media { id, w: 640, h: 360, video: true, still: true, dur: 5.0, ..Default::default() });
             let clip = p.id();
-            p.tracks[0].clips.push(Clip::new(clip, Kind::Media(id), i * 60, 60));
+            let trans = (i > 0).then(|| Trans::dissolve(10));
+            p.tracks[0].clips.push(Clip { trans, ..Clip::new(clip, Kind::Media(id), i * 60, 60) });
         }
         let id = p.id();
         p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), 30, 90));
@@ -483,6 +486,7 @@ mod tests {
         let at: Vec<&Clip> = ids.iter().map(|id| p.clip(*id).unwrap()).collect();
         assert!(at.iter().all(|c| (c.start, c.len) == (0, at[0].len)), "all at once");
         assert!(at.windows(2).all(|w| w[0].get(Param::Z, 0.0) < w[1].get(Param::Z, 0.0)));
+        assert!(at.iter().all(|c| c.trans.is_none()), "nothing comes before them");
         // the camera ends in front of the last one, which stands in the middle
         let (c, last) = (p.clip(cam).unwrap(), at[3]);
         assert_eq!(c.end(), last.end());

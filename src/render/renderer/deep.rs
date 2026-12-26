@@ -47,7 +47,11 @@ pub(super) struct Deep {
     how: How,
     /// what a blurred one needs beyond the canvas, or its edges would get dark
     room: u32,
+    /// the part of the canvas it is seen in: left, top, width, height
+    area: Area,
 }
+
+pub(super) type Area = [u32; 4];
 
 const LIGHTS: usize = 8;
 const CUTS: usize = 8;
@@ -292,7 +296,7 @@ impl Renderer {
         let lamps = if s.space.takes == Takes::Nothing { &[] } else { lamps };
         if lamps.is_empty() && s.space.takes == Takes::Shadows {
             // there are no shadows without a light, so there is nothing to see of it
-            return Some(Deep { lists: [vec![], vec![]], at: [0; 2], how: bytemuck::Zeroable::zeroed(), room: 0 });
+            return Some(Deep { lists: [vec![], vec![]], at: [0; 2], how: bytemuck::Zeroable::zeroed(), room: 0, area: [0, 0, 1, 1] });
         }
         let on = s.world.axis(3);
         let mut n = unit(cross(s.world.axis(0), s.world.axis(1)));
@@ -396,7 +400,25 @@ impl Renderer {
                 more: [l.dark, l.channel.map_or(-1.0, |c| c as f32), 0.0, 0.0],
             };
         }
-        Some(Deep { lists: [own, shades], at: [0; 2], how, room })
+        // nothing outside of it has to be worked out, most layers are much smaller than the canvas
+        let whole = [0, 0, size.0, size.1];
+        let seen: Vec<_> = piece.points.iter().map(|q| eye.see(*q)).collect();
+        let spread = me.layers.iter().map(|l| l.u.blur.iter().fold(l.u.fx[1], |a, b| a + b.abs())).fold(0.0, f32::max) as f64;
+        let late = me.layers.iter().any(|l| l.from.is_late());
+        let area = if moves || late || seen.iter().any(|q| q.1 < 0.03) {
+            whole
+        } else {
+            let more = 3.0 + spread + room as f64;
+            let side = |i: usize, most: f64| {
+                let all = seen.iter().map(|q| q.0[i]);
+                let (low, high) = all.fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+                let low = (low - more).floor().clamp(0.0, most - 1.0);
+                (low as u32, ((high + more).ceil().clamp(low + 1.0, most) - low) as u32)
+            };
+            let ((x, wide), (y, high)) = (side(0, w), side(1, h));
+            [x, y, wide, high]
+        };
+        Some(Deep { lists: [own, shades], at: [0; 2], how, room, area })
     }
 
     /// The picture of a `Deep`, as large as the canvas.
@@ -405,6 +427,9 @@ impl Renderer {
         let g = &gpu.device;
         let stage = self.stage.take().unwrap_or_else(|| Stage::new(g, &self.layer));
         let size = (r.size.0 + 2 * d.room, r.size.1 + 2 * d.room);
+        // on the picture with room around it the same place is further in, and what is blurred comes from around it
+        let [x, y, wide, high] = d.area;
+        let area = [x, y, wide + 2 * d.room, high + 2 * d.room];
         let mask = (!d.lists[1].is_empty()).then(|| {
             // those that only are there once everything around them is drawn
             let made: Vec<Option<Made>> = d.lists[1].iter().map(|l| self.late(enc, r, l.from)).collect();
@@ -412,6 +437,8 @@ impl Renderer {
             let view = t.create_view(&Default::default());
             let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::WHITE));
             pass.set_pipeline(&stage.shade);
+            let [x, y, w, h] = area;
+            pass.set_scissor_rect(x, y, w, h);
             for (i, (l, made)) in d.lists[1].iter().zip(&made).enumerate() {
                 pass.set_bind_group(0, r.uniforms, &[(d.at[1] + i) as u32 * 256]);
                 pass.set_bind_group(1, self.look(l, r, made.as_ref()), &[]);
@@ -421,14 +448,14 @@ impl Renderer {
             made.into_iter().flatten().for_each(|m| self.chain.shelf.give(m.0));
             t
         });
-        let mut t = self.flat(enc, r, &d.lists[0], d.at[0], size);
+        let mut t = self.flat(enc, r, &d.lists[0], d.at[0], size, Some(area));
         let blurs = d.room > 0;
         let run = |me: &mut Renderer,
                    enc: &mut wgpu::CommandEncoder,
                    pipe: &wgpu::RenderPipeline,
                    how: &How,
                    of: [&wgpu::TextureView; 3],
-                   size: (u32, u32)| {
+                   (size, part): ((u32, u32), Option<Area>)| {
             let buffer = g.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: None,
                 contents: bytemuck::bytes_of(how),
@@ -451,6 +478,9 @@ impl Renderer {
             let to = out.create_view(&Default::default());
             let mut pass = begin(enc, &to, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
             pass.set_pipeline(pipe);
+            if let Some([x, y, w, h]) = part {
+                pass.set_scissor_rect(x, y, w, h);
+            }
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
             drop(pass);
@@ -464,14 +494,14 @@ impl Renderer {
             let mut how = d.how;
             how.more[2] = if blurs { 0.0 } else { how.more[2] };
             let shadows = mask.as_ref().map_or(white.clone(), view);
-            let done = run(self, enc, &stage.finish, &how, [&view(&t), &shadows, &white], size);
+            let done = run(self, enc, &stage.finish, &how, [&view(&t), &shadows, &white], (size, Some(area)));
             self.chain.shelf.give(std::mem::replace(&mut t, done));
         }
         if blurs {
             let quarter = |n: u32| (size.0.div_ceil(n), size.1.div_ceil(n));
-            let one = run(self, enc, &stage.small, &d.how, [&view(&t), &white, &white], quarter(4));
-            let two = run(self, enc, &stage.small, &d.how, [&view(&one), &white, &white], quarter(16));
-            let done = run(self, enc, &stage.gather, &d.how, [&view(&t), &view(&one), &view(&two)], r.size);
+            let one = run(self, enc, &stage.small, &d.how, [&view(&t), &white, &white], (quarter(4), None));
+            let two = run(self, enc, &stage.small, &d.how, [&view(&one), &white, &white], (quarter(16), None));
+            let done = run(self, enc, &stage.gather, &d.how, [&view(&t), &view(&one), &view(&two)], (r.size, Some(d.area)));
             [std::mem::replace(&mut t, done), one, two].into_iter().for_each(|t| self.chain.shelf.give(t));
         }
         mask.into_iter().for_each(|t| self.chain.shelf.give(t));

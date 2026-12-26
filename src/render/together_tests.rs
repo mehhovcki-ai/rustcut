@@ -263,6 +263,9 @@ fn draws_numbers_nobody_wrote() {
         let Ok(mut p) = p else { continue };
         p.media.iter_mut().for_each(|m| m.path = if m.video { film.clone() } else { song.clone() });
         let own = std::time::Instant::now();
+        if std::env::var_os("SLOW").is_some() {
+            println!("{n} {what}");
+        }
         let gpu = r.gpu.clone();
         let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             for f in [0, 30, 62, 85] {

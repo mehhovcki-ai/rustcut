@@ -191,6 +191,7 @@ A field in ui/settings/mod.rs with a default, a `row` in window.rs with words pe
 - `export::tests::put` places a file on a track, `go` exports a project.
 - `render/tests.rs` draws a frame and compares pixels, `audio/tests.rs` has a `Studio` with computed tones and `level()`.
 - Prefer a number that must come out over "it does not crash". Make the test fail once on purpose.
+- On the build machine `cargo` is a function that waits in line (tools/env.sh). `timeout 100 cargo test` goes past it and takes all cores, then programs fail with "Resource temporarily unavailable", also those of others. Write `timeout 100 bash -c 'cargo test'`.
 - Things in the background: flush or wait for them. The build machine is busy, never test for speed without a wide margin.
 
 ## Looking at it

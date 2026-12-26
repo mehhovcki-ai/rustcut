@@ -474,18 +474,18 @@ fn cost_of_space() {
         (c.anim(Param::X).v, c.anim(Param::Y).v) = ((i % 5) as f32 * 0.18 - 0.36, (i / 5) as f32 * 0.3 - 0.15);
         s.add(c);
     }
-    let mut time = |what: &str, s: &mut Stage| {
+    let time = |what: &str, s: &mut Stage| {
         let gpu = s.gpu.clone();
         let mut run = |n: i64| {
             let from = std::time::Instant::now();
             for f in 0..n {
-                assert!(s.r.draw(&s.p, f % 100, (1920, 1080), true));
+                assert!(s.r.draw(&s.p, f * 17 % 100, (1920, 1080), true));
             }
             s.r.grab(false).read(&gpu).unwrap();
             from.elapsed().as_secs_f64() * 1000.0 / n as f64
         };
-        run(5);
-        println!("{what}: {:.1} ms", run(40));
+        run(1);
+        println!("{what}: {:.1} ms", run(6));
     };
     time("10 flat layers", &mut s);
     s.p.tracks.iter_mut().flat_map(|t| &mut t.clips).enumerate().for_each(|(i, c)| {
