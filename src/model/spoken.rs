@@ -46,7 +46,7 @@ pub struct Spoken {
 }
 
 /// Below this a word is worth a look, in percent.
-pub const UNSURE: u8 = 50;
+pub const UNCLEAR: u8 = 50;
 
 /// how the word that is said looks different from the others
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]

@@ -537,7 +537,7 @@ fn notes(ui: &mut Ui, st: &mut State) {
 /// The first word of a caption that was not understood well, and that nobody has looked at yet.
 fn doubt(c: &Clip) -> Option<Spoken> {
     // nearly none has one, so the words of most are not looked for
-    c.said.iter().any(|w| w.sure < UNSURE).then(|| c.spoken().into_iter().find(|w| w.sure < UNSURE))?
+    c.said.iter().any(|w| w.sure < UNCLEAR).then(|| c.spoken().into_iter().find(|w| w.sure < UNCLEAR))?
 }
 
 /// The way through all words that are in doubt.
@@ -703,7 +703,7 @@ fn line(ed: &mut Editor, ui: &mut Ui, st: &mut State, shown: &[&Clip], i: usize,
     }
     let mut text = c.words().unwrap_or("").to_string();
     let doubts: Vec<_> = match doubt(c) {
-        Some(_) => c.spoken().into_iter().filter(|w| w.sure < UNSURE).map(|w| w.at).collect(),
+        Some(_) => c.spoken().into_iter().filter(|w| w.sure < UNCLEAR).map(|w| w.at).collect(),
         None => vec![],
     };
     let mut layout = |ui: &Ui, text: &dyn egui::TextBuffer, wide: f32| marked(ui, text.as_str(), &doubts, wide);
