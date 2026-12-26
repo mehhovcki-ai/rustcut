@@ -1,4 +1,5 @@
 mod actions;
+mod alike;
 mod app;
 mod captions;
 mod editor;

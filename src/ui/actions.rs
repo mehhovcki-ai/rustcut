@@ -99,6 +99,9 @@ pub enum Action {
     SyncSound,
     FindBeats,
     TapBeat,
+    FindAlike,
+    CutMarkers,
+    PlaceMarkers,
     BeatsHalf,
     BeatsDouble,
     BeatsShift,
@@ -219,6 +222,9 @@ impl Action {
             SyncSound,
             FindBeats,
             TapBeat,
+            FindAlike,
+            CutMarkers,
+            PlaceMarkers,
             BeatsHalf,
             BeatsDouble,
             BeatsShift,
@@ -339,6 +345,9 @@ impl Action {
             Action::SyncSound => ("Line up by sound", ""),
             Action::FindBeats => ("Find the beats of the music", "Shift+B"),
             Action::TapBeat => ("Tap the beat while it plays", "T"),
+            Action::FindAlike => ("Find sounds like this", "Shift+T"),
+            Action::CutMarkers => ("Cut at every marker", ""),
+            Action::PlaceMarkers => ("One clip per marker", ""),
             Action::BeatsHalf => ("Half as many beats", ""),
             Action::BeatsDouble => ("Twice as many beats", ""),
             Action::BeatsShift => ("Beats half a beat later", ""),
@@ -382,6 +391,7 @@ impl Editor {
             Action::ImportCaptions => self.ask(Ask::Captions),
             Action::Export => self.show_export = true,
             Action::Settings => self.show_settings = true,
+            Action::Undo if self.alike_back() => {}
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::Cut => {
@@ -407,6 +417,7 @@ impl Editor {
             }
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
+            Action::Deselect if self.alike_close() => {}
             Action::Deselect if self.files.start.open => self.leave_start(),
             Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {
@@ -562,7 +573,7 @@ impl Editor {
             Action::End => self.seek(self.p.duration()),
             Action::PrevCut | Action::NextCut => {
                 let clips = self.p.tracks.iter().flat_map(|t| &t.clips).flat_map(|c| [c.start, c.end()]);
-                let cuts: BTreeSet<i64> = clips.chain(self.p.marks().into_iter().map(|m| m.0)).chain([0]).collect();
+                let cuts: BTreeSet<i64> = clips.chain(self.p.marks().into_iter().filter(|m| !m.2.found).map(|m| m.0)).chain([0]).collect();
                 let to = if a == Action::PrevCut { cuts.range(..head).next_back() } else { cuts.range(head + 1..).next() };
                 if let Some(&t) = to {
                     self.seek(t);
@@ -650,6 +661,9 @@ impl Editor {
             Action::SyncSound
             | Action::FindBeats
             | Action::TapBeat
+            | Action::FindAlike
+            | Action::CutMarkers
+            | Action::PlaceMarkers
             | Action::BeatsHalf
             | Action::BeatsDouble
             | Action::BeatsShift

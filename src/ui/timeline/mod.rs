@@ -33,6 +33,7 @@ const SPACE: f32 = 30.0;
 const GAP: f32 = 6.0;
 /// how much taller the main track is than its height says
 const MAIN: f32 = 20.0;
+const TALL: f32 = 100.0;
 /// frames per second go up to 240 and projects run for hours
 const ZOOM: std::ops::RangeInclusive<f32> = 0.002..=60.0;
 
@@ -53,6 +54,8 @@ struct View {
     snap: Option<i64>,
     /// what was selected one frame ago
     sel: BTreeSet<Id>,
+    /// `Lanes::tall` one frame ago
+    tall: Option<usize>,
     /// clip under the mouse
     hover: Option<Id>,
     /// clip that gets the effect that is held over it
@@ -88,11 +91,14 @@ struct Lanes {
     /// Upper edge of the main track. Everything else is stacked up and down from here, so new tracks
     /// never push away what is under the mouse.
     main: f32,
+    /// the track of a clip whose sounds are looked for is higher, they have to be seen
+    tall: Option<usize>,
 }
 
 impl Lanes {
     fn new(ed: &Editor, v: &View, rect: Rect) -> Lanes {
-        Lanes { rect, scale: ed.scale, scroll: ed.scroll, main: rect.center().y - (56.0 + MAIN) / 2.0 - v.y }
+        let tall = ed.p.tracks.iter().position(|t| t.clips.iter().any(|c| ed.searched(c)));
+        Lanes { rect, scale: ed.scale, scroll: ed.scroll, main: rect.center().y - (56.0 + MAIN) / 2.0 - v.y, tall }
     }
     fn x(&self, frame: i64) -> f32 {
         self.rect.left() + ((frame as f64 - self.scroll) * self.scale as f64) as f32
@@ -103,27 +109,28 @@ impl Lanes {
     /// All tracks from top to bottom: the last video track first, the main track, those for backgrounds, then the audio tracks.
     fn rows(&self, p: &Project) -> Vec<Row> {
         let mut out = Vec::with_capacity(p.tracks.len());
+        let high = |t: usize| if self.tall == Some(t) { p.tracks[t].height.max(TALL) } else { p.tracks[t].height };
         let mut top = self.main;
         let video = p.of_kind(TrackKind::Video);
         for &t in video.iter().skip(1) {
             let low = top - line::room(&p.tracks[t]);
-            out.push(Row { t, top: low - p.tracks[t].height, bottom: low });
-            top = low - p.tracks[t].height;
+            out.push(Row { t, top: low - high(t), bottom: low });
+            top = low - high(t);
         }
         out.reverse();
         let mut y = self.main;
         if let Some(&t) = video.first() {
-            out.push(Row { t, top: y, bottom: y + p.tracks[t].height + MAIN });
-            y += p.tracks[t].height + MAIN + line::room(&p.tracks[t]);
+            out.push(Row { t, top: y, bottom: y + high(t) + MAIN });
+            y += high(t) + MAIN + line::room(&p.tracks[t]);
         }
         for t in p.under() {
-            out.push(Row { t, top: y, bottom: y + p.tracks[t].height });
-            y += p.tracks[t].height + line::room(&p.tracks[t]);
+            out.push(Row { t, top: y, bottom: y + high(t) });
+            y += high(t) + line::room(&p.tracks[t]);
         }
         y += GAP;
         for t in p.of_kind(TrackKind::Audio) {
-            out.push(Row { t, top: y, bottom: y + p.tracks[t].height });
-            y += p.tracks[t].height + line::room(&p.tracks[t]);
+            out.push(Row { t, top: y, bottom: y + high(t) });
+            y += high(t) + line::room(&p.tracks[t]);
         }
         out
     }
@@ -146,6 +153,7 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     let mut v = ui.data_mut(|d| d.remove_temp::<View>(id)).unwrap_or_default();
     toolbar(ed, ui);
     crate::ui::lines::line(ed, ui);
+    crate::ui::alike::bar(ed, ui);
 
     let all = ui.available_rect_before_wrap();
     ui.allocate_rect(all, Sense::hover());
@@ -359,6 +367,13 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
         let chosen = |r: &&Row| ed.p.tracks[r.t].clips.iter().any(|c| ed.sel.contains(&c.id));
         let seen = ui.rect_contains_pointer(all);
         for r in rows.iter().rev().filter(chosen).filter(|_| !seen) {
+            v.y = v.y.max(r.bottom + 4.0 - rect.bottom()).min(r.top - 4.0 - rect.top());
+        }
+    }
+    if v.tall != lanes.tall {
+        v.tall = lanes.tall;
+        // it has just grown
+        for r in rows.iter().filter(|r| v.tall == Some(r.t)) {
             v.y = v.y.max(r.bottom + 4.0 - rect.bottom()).min(r.top - 4.0 - rect.top());
         }
     }

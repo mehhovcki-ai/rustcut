@@ -293,3 +293,25 @@ fn real_drums() {
         );
     }
 }
+#[test]
+#[ignore]
+fn demo_music() {
+    let f = PathBuf::from("/tmp/rustcut-readme/sintel.mp4");
+    let m = crate::media::probe(&f).unwrap();
+    let a = Alike::new(Bank::default().sound(&Project::default(), &m, &Clip::new(1, Kind::Media(1), 0, 1), true).unwrap());
+    let mut t = 1.0;
+    while t < 52.0 {
+        if let Some(s) = a.near(t, 1.0) {
+            let s = a.exact(s);
+            let h = a.find(&[s], &[], (0.0, m.dur));
+            let all = above(&h, border(&h));
+            println!(
+                "DEMO at {s:.3}: {} like it above {:.2}, first {:?}",
+                all.len(),
+                border(&h),
+                all.iter().take(8).map(|t| (t * 100.0).round() / 100.0).collect::<Vec<_>>()
+            );
+        }
+        t += 4.0;
+    }
+}

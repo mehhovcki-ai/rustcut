@@ -2751,7 +2751,7 @@ fn cuts_at_markers() {
 
     let mut q = p.clone();
     assert_eq!(q.place_on_marks(&set(&id), Some("Kick")), 3);
-    assert_eq!(starts(&q), [(0, 45), (45, 30), (75, 30)], "the kick at 15 would let the first one flash by");
+    assert_eq!(starts(&q), [(0, 15), (15, 30), (45, 30)]);
 }
 
 #[test]

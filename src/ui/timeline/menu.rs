@@ -178,6 +178,8 @@ fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {
             item(ed, ui, a, kind == TrackKind::Video);
         }
     });
+    item(ed, ui, Action::FindAlike, sound);
+    ui.menu_button("Markers", |ui| crate::ui::alike::menu(ed, ui));
     item(ed, ui, Action::FillRoom, sound);
     item(ed, ui, Action::SyncSound, sound && ed.sel.len() > 1);
     item(ed, ui, Action::FitMusic, sound && kind == TrackKind::Audio);

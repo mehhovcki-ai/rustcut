@@ -108,6 +108,8 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
     } else if m != old
         && let Some(x) = ed.edit().mark_mut(which)
     {
+        // what somebody writes on is theirs, the next search leaves it alone
+        m.found &= (&m.name, &m.note) == (&old.name, &old.note);
         *x = m;
     }
     if delete || done || !open {

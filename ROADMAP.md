@@ -262,6 +262,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Fill holes in speech with the quiet of the same room
 - [x] Lower the music automatically when someone speaks
 - [ ] Find beats, mark them and snap cuts to them. *So far: works on computed songs from 60 to 180 beats per minute, not tried with real music.*
+- [x] Find all sounds like one you point at, a kick or a snare, and put markers on them to cut at
 - [x] Sync separate recordings by sound, also when their clocks run apart
 - [x] Loudness meter, and targets for YouTube, TikTok, Spotify and broadcast
 - [x] Spectrogram view, with repair by painting

@@ -60,11 +60,12 @@ src/
     spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    room  more of the quiet of a recording    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow
-    beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
+    beats    alike  every sound like one that was pointed at    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format, encoders, settings, run, captions (caption files, read and written)
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
     captions  the list of captions, all of it works from the keyboard
     scopes   the panel for them
+    alike    "Find sounds like this": the bar above the timeline and the lines on the wave
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
   cli.rs     rustcut render ...

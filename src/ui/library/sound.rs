@@ -58,6 +58,7 @@ fn music(ed: &mut Editor, ui: &mut Ui) {
         for (a, sign, name, about) in [
             (Action::FitMusic, icons::ARROWS_HORIZONTAL, "Fit the length", "Shorter or longer, its beginning and end stay"),
             (Action::FindBeats, icons::WAVEFORM, "Find the beat", "Marks every beat, and cuts snap to it"),
+            (Action::FindAlike, icons::CROSSHAIR_SIMPLE, "Find sounds like one", "Point at a kick, and every kick gets a marker"),
             (Action::CutBeats, icons::SCISSORS, "Cut on the beat", "The selected video gets a cut on every beat"),
         ] {
             if job(ui, sign, name, about) {

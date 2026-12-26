@@ -17,6 +17,7 @@ pub struct State {
     lined: Option<Lined>,
     lining: bool,
     fit: Option<Fit>,
+    pub alike: Option<crate::ui::alike::Search>,
 }
 
 /// someone is tapping along
@@ -110,6 +111,8 @@ impl Editor {
                     (false, n) => self.say(format!("{n} clips now end on a beat")),
                 }
             }
+            Action::FindAlike => self.find_alike(),
+            Action::CutMarkers | Action::PlaceMarkers => self.use_marks(a == Action::CutMarkers, None),
             Action::SyncSound => self.line_up(),
             Action::FitMusic => self.fit(),
             _ => {}
@@ -218,6 +221,7 @@ impl Editor {
 
     /// once per frame: after the last tap the beats are set
     pub fn music_tick(&mut self) {
+        self.alike_tick();
         let over = |t: &Taps| t.last.elapsed() > Duration::from_millis(1900) || self.rate == 0.0;
         if !self.music.taps.as_ref().is_some_and(over) {
             return;
@@ -559,6 +563,10 @@ pub fn details(ed: &mut Editor, ui: &mut Ui, m: &Media) {
             button(ed, ui, Action::FindBeats, "Find the beat");
             ui.weak("marks it on the clip, and cuts snap to it");
         }
+    });
+    ui.horizontal_wrapped(|ui| {
+        button(ed, ui, Action::FindAlike, "Find sounds like one");
+        ui.weak("point at a kick, and all of them get a marker");
     });
     if m.beats.at.is_empty() {
         return;
