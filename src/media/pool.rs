@@ -12,7 +12,7 @@ pub struct Pool {
     /// by source and frame number in the source, so both directions share them
     pub(super) recent: HashMap<(u64, i64), Arc<Frame>>,
     order: VecDeque<(u64, i64)>,
-    pub(super) bytes: usize,
+    pub(crate) bytes: usize,
     /// bytes of recent frames to keep, 0 for exports
     pub keep: usize,
     pub ahead: usize,
@@ -305,6 +305,12 @@ impl Pool {
         if let Some(r) = &self.reader {
             r.forget(after);
         }
+    }
+    /// the recent pictures are of a project that is gone
+    pub fn forget(&mut self) {
+        self.recent.clear();
+        self.order.clear();
+        self.bytes = 0;
     }
     pub fn keep_only(&mut self, clips: &HashSet<u64>) {
         self.streams.retain(|id, _| clips.contains(&(id & !(AGAIN | GUIDE))));

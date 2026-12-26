@@ -1,7 +1,7 @@
 use crate::audio::*;
 use crate::model::*;
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -110,6 +110,14 @@ impl Bank {
     /// the sound if it is there already, without starting to decode it
     pub fn peek(&self, m: &Media, how: Heard) -> Option<Arc<Pcm>> {
         self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.got.as_ref()?.as_ref().ok().cloned()
+    }
+
+    /// Forget the sound of all other files, except what is being made and what an export still holds. It stays in the cache on
+    /// the disk.
+    pub fn keep_only(&self, files: &BTreeSet<&Path>) {
+        self.0.0.lock().unwrap().retain(|k, s| {
+            files.contains(k.0.as_path()) || s.got.as_ref().is_none_or(|g| g.as_ref().is_ok_and(|p| Arc::strong_count(p) > 1))
+        });
     }
 
     /// Block until every sound the project uses is there. As long as somebody holds them they stay.
