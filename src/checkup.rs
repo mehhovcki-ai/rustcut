@@ -207,8 +207,8 @@ fn finish(c: &mut Command) -> Result<(), String> {
 }
 
 fn failed(what: String, said: String) -> Line {
-    // what drivers of other makers, or none at all, look like
-    const NOT_HERE: [&str; 13] = [
+    // what drivers of other makers look like, or cards that were made before this kind of video
+    const NOT_HERE: [&str; 16] = [
         "Cannot load",
         "Could not dynamically load",
         "No device available",
@@ -222,6 +222,9 @@ fn failed(what: String, said: String) -> Line {
         "Unknown decoder",
         "not supported",
         "does not support",
+        "doesn't support",
+        "Could not create the surfaces",
+        "hwaccel initialisation returned error",
     ];
     if said.is_empty() {
         return Line { what, state: State::Bad, result: "Took too long".into(), said };
