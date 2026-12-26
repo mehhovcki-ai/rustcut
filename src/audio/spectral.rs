@@ -3,14 +3,11 @@ use crate::audio::*;
 use crate::model::*;
 use std::f32::consts::{PI, TAU};
 
-/// 43 ms, fine enough to tell the overtones of a low voice apart
 pub const SPAN: usize = 2048;
-/// a new spectrum every quarter of that
 pub const HOP: usize = SPAN / 4;
 const HALF: usize = SPAN / 2;
 
-/// Cuts the sound into overlapping pieces, changes their spectra and adds them up again. Left and right travel as the
-/// real and imaginary part of one transform.
+/// Overlapping windowed pieces, changed in spectrum and added back up. Left and right are the real and imaginary parts of one transform.
 pub struct Stft {
     fft: Fft,
     window: Vec<f32>,
@@ -20,7 +17,6 @@ pub struct Stft {
 }
 
 impl Stft {
-    /// chunks until a piece is complete
     pub const LATE: usize = SPAN / CHUNK - 1;
 
     pub fn new() -> Stft {
@@ -39,7 +35,7 @@ impl Stft {
             self.fft.run(&mut z);
             change(&self.fft, &mut z);
             self.fft.back(&mut z);
-            // four squared windows on top of each other make 2
+            // four overlapping squared windows add up to 2
             for ((o, v), w) in self.out.iter_mut().zip(&z).zip(&self.window) {
                 *o = [o[0] + v[0] * w * 0.5, o[1] + v[1] * w * 0.5];
             }
@@ -52,12 +48,11 @@ impl Stft {
 pub fn powers(z: &[C]) -> Vec<f32> {
     let n = z.len();
     let sq = |v: C| v[0] * v[0] + v[1] * v[1];
-    // the window lets 2/pi of a sine through
+    // window lets 2/pi of a sine through
     let k = 0.5 * (PI / n as f32).powi(2) * 0.5;
     (0..=n / 2).map(|i| (sq(z[i]) + sq(z[(n - i) % n])) * k).collect()
 }
 
-/// turn every frequency by a gain, the same for both sides
 fn weigh(z: &mut [C], gains: &[f32]) {
     let n = z.len();
     for (i, g) in gains.iter().enumerate() {
@@ -68,10 +63,8 @@ fn weigh(z: &mut [C], gains: &[f32]) {
     }
 }
 
-/// Decides how much of every frequency is wanted. It leans on what it decided for the moment before (Ephraim and Malah,
-/// 1984), so single noisy spots do not open and close, which one would hear as chirping.
+/// Gain per frequency, leaning on the last moment so single noisy spots do not chirp (Ephraim and Malah, 1984).
 struct Judge {
-    /// how far the wanted sound was over the unwanted one a moment ago
     before: Vec<f32>,
 }
 
@@ -89,7 +82,7 @@ impl Judge {
                 g.max(floor)
             })
             .collect();
-        // neighbours belong together, a gain that jumps between them rings
+        // smooth across neighbours, a jumping gain rings
         let old = gains.clone();
         for i in 1..gains.len() - 1 {
             gains[i] = old[i - 1] * 0.25 + old[i] * 0.5 + old[i + 1] * 0.25;
@@ -101,7 +94,6 @@ impl Judge {
 pub struct NoiseDsp {
     stft: Stft,
     judge: Judge,
-    /// the profile spread over all frequencies, and what it was made of
     noise: Vec<f32>,
     of: Option<(Profile, f32)>,
 }
@@ -125,7 +117,7 @@ impl NoiseDsp {
     pub fn run(&mut self, n: &Noise, _: &Levels, buf: &mut Chunk) -> Work {
         if self.of != Some((n.profile, n.more)) {
             self.of = Some((n.profile, n.more));
-            // a little more than the mean, single moments of noise are louder than that
+            // 1.25: single moments of noise are louder than the mean
             let k = 1.25 * 10f32.powf(n.more / 10.0);
             self.noise = spread(&n.profile).into_iter().map(|v| v * k).collect();
         }
@@ -138,8 +130,7 @@ impl NoiseDsp {
     }
 }
 
-/// Takes off what is left of a moment ago: an echo dies away evenly, so how loud it still is can be told from how loud
-/// the sound was (Lebart, 2001).
+/// Removes what is left of a moment ago, judged against the sound (Lebart, 2001).
 pub struct EchoDsp {
     stft: Stft,
     judge: Judge,
@@ -158,7 +149,6 @@ impl EchoDsp {
         let (judge, past) = (&mut self.judge, &mut self.past);
         self.stft.run(buf, |_, z| {
             let now = powers(z);
-            // as a room of this length would let it die
             let per_hop = 10f32.powf(-6.0 * HOP as f32 / SR as f32 / e.length);
             let mut calm = now.clone();
             if let Some(last) = past.back() {
@@ -177,11 +167,9 @@ impl EchoDsp {
     }
 }
 
-// voice
-
 pub struct VoiceDsp {
     stft: Stft,
-    /// for both sides: phase of every frequency a moment ago, and how far it was turned
+    /// per side: phase of every frequency a moment ago, and how far it was turned
     sides: [[Vec<f32>; 2]; 2],
     dice: u32,
 }
@@ -193,7 +181,6 @@ fn wrap(x: f32) -> f32 {
 
 /// The shape of a spectrum without its single overtones: what throat and mouth make of the voice.
 fn envelope(fft: &Fft, power: &[f32]) -> Vec<f32> {
-    // the slow part of the spectrum, seen as a wave itself
     let mut c: Vec<C> = (0..SPAN).map(|i| [0.5 * (power[i.min(SPAN - i)] + 1e-14).ln(), 0.0]).collect();
     fft.run(&mut c);
     for i in 0..=HALF {
@@ -220,13 +207,11 @@ impl VoiceDsp {
             }
             let shape = envelope(fft, &powers(z));
             let throat = 2f32.powf(-v.formant / 12.0);
-            // the shape at a frequency of the new voice
             let at = |i: f32| {
                 let x = (i * throat).min(HALF as f32 - 1.0);
                 let (n, x) = (x as usize, x.fract());
                 shape[n] * (1.0 - x) + shape[n + 1] * x
             };
-            // both sides out of one transform
             let part = |side: usize| -> Vec<C> {
                 let get = |i: usize| {
                     let (a, b) = (z[i], z[(SPAN - i) % SPAN]);
@@ -234,7 +219,6 @@ impl VoiceDsp {
                 };
                 (0..=HALF).map(get).collect()
             };
-            // most voices are the same on both sides
             let same = (1..HALF).step_by(7).all(|i| {
                 let (a, b) = (z[i], z[SPAN - i]);
                 let (l, r) = ([a[0] + b[0], a[1] - b[1]], [a[1] + b[1], b[0] - a[0]]);
@@ -242,7 +226,7 @@ impl VoiceDsp {
             });
             let one = |x: Vec<C>, memory: &mut [Vec<f32>; 2], dice: &mut u32| match v.kind {
                 Speech::Natural => shift(&x, memory, 2f32.powf(v.pitch / 12.0), &shape, at),
-                // one pulse per moment, so every sound gets the same pitch, `pitch` moves only the throat's part
+                // one pulse per moment: pitch only moves the throat, not the sound
                 Speech::Robot => (0..=HALF)
                     .map(|i| {
                         let g = at(i as f32) / shape[i].max(1e-12);
@@ -256,7 +240,6 @@ impl VoiceDsp {
                         .map(|i| {
                             *dice = dice.wrapping_mul(1664525).wrapping_add(1013904223);
                             let (s, c) = (*dice as f32 / u32::MAX as f32 * TAU).sin_cos();
-                            // breath has no bass, and vowels keep their shape
                             let m = at(i as f32) * (i as f32 / 20.0).min(1.0);
                             [m * c, m * s]
                         })
@@ -270,7 +253,7 @@ impl VoiceDsp {
             let l = one(part(0), &mut sides[0], dice);
             let r = if same { l.clone() } else { one(part(1), &mut sides[1], dice) };
             for i in 0..=HALF {
-                // the lowest and the highest have no phase
+                // bins 0 and HALF are real only
                 let real = |v: C| if i % HALF == 0 { [v[0], 0.0] } else { v };
                 let (l, r) = (real(l[i]), real(r[i]));
                 z[i] = [l[0] - r[1], l[1] + r[0]];
@@ -283,7 +266,7 @@ impl VoiceDsp {
     }
 }
 
-/// Move every overtone, with all around it, to its new place (Laroche and Dolson, 1999). `turned` keeps the phases going.
+/// Moves every overtone with its surroundings (Laroche and Dolson, 1999). `turned` carries the phases between moments.
 fn shift(x: &[C], [phase, turned]: &mut [Vec<f32>; 2], ratio: f32, shape: &[f32], at: impl Fn(f32) -> f32) -> Vec<C> {
     let size: Vec<f32> = x.iter().map(|v| v[0] * v[0] + v[1] * v[1]).collect();
     let now: Vec<f32> = x.iter().map(|v| v[1].atan2(v[0])).collect();
@@ -293,15 +276,13 @@ fn shift(x: &[C], [phase, turned]: &mut [Vec<f32>; 2], ratio: f32, shape: &[f32]
     let tops: Vec<usize> = (1..HALF).filter(|i| is_top(*i)).collect();
     let mut from = 0;
     for (n, &top) in tops.iter().enumerate() {
-        // its land ends at the lowest point before the next one
         let to = tops.get(n + 1).map_or(HALF + 1, |next| (top..*next).min_by(|a, b| size[*a].total_cmp(&size[*b])).unwrap() + 1);
-        // how far the phase really went tells the frequency exactly
         let step = TAU * HOP as f32 / SPAN as f32;
         let freq = top as f32 + wrap(now[top] - phase[top] - step * top as f32) / step;
         let move_by = freq * (ratio - 1.0);
         let bins = move_by.round() as i64;
         let turn = wrap(turned[top] + move_by * step);
-        // measured from the middle of the window, where a move by whole bins changes nothing
+        // PI offset for odd bin moves, measured from the window middle
         let (s, c) = (turn + if bins % 2 == 0 { 0.0 } else { PI }).sin_cos();
         for i in from..to {
             new_turned[i] = turn;

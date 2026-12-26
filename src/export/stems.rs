@@ -40,7 +40,7 @@ pub(super) fn write(
         c.args(["-f", "f32le", "-ar", &SR.to_string(), "-ch_layout", speakers.code(), "-i", "pipe:0"]);
         match format {
             Format::Flac => c.args(["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"]),
-            // Nothing holds a part down, so it may be louder than a whole number can say. Three hours are more than a WAV takes.
+            // float is not held to 1.0, and three hours are more than a WAV takes
             _ => c.args(["-c:a", "pcm_f32le", "-rf64", "auto"]),
         };
         let child = c.arg(input(&path)).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn();

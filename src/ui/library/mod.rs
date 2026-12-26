@@ -1,6 +1,6 @@
 use crate::model::EffectKind;
 use crate::ui::widgets::{self, choice, icons, ring};
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, theme, tutorial};
 use eframe::egui::{self, Sense, Ui, vec2};
 
 pub mod effects;
@@ -77,6 +77,15 @@ fn tab() -> egui::Id {
     egui::Id::unique("library tab")
 }
 
+/// the name of the tab that is open
+pub fn at(ctx: &egui::Context) -> &'static str {
+    TABS[ctx.data(|d| d.get_temp(tab())).unwrap_or(0)].0
+}
+/// this tab, with the parts of all as they are at the start, for the tutorial
+pub fn open_first(ctx: &egui::Context, name: &str) {
+    ["texts", "sound"].into_iter().for_each(|parts| go_to(ctx, name, parts, 0));
+}
+
 /// Whoever goes to the page Colour wants the tools for it, which come first among the effects, and not the files.
 pub fn for_colour(ui: &Ui) {
     let at = |name: &str| TABS.iter().position(|t| t.0 == name);
@@ -95,6 +104,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if let Some(i) = widgets::tabs(ui, &TABS.map(|(name, icon, _)| (name, Some(icon))), open) {
         open = i;
         ui.data_mut(|d| d.insert_temp(id, open));
+    }
+    for (name, ..) in TABS {
+        let at = ui.ctx().read_response(ui.scope_id().with(("tab", name)));
+        at.into_iter().for_each(|a| tutorial::spot(ui, ("tab", name), a.rect));
     }
     ui.add_space(6.0);
     ui.push_id(open, |ui| TABS[open].2(ed, ui));

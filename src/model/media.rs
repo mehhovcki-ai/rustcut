@@ -49,6 +49,11 @@ pub struct Media {
     pub credit: Option<Credit>,
 }
 
+/// The ones `probe` gives, everything else is Rec.709.
+pub fn matrix(name: &str) -> &'static str {
+    ["bt709", "bt601", "bt2020"].into_iter().find(|m| *m == name).unwrap_or("bt709")
+}
+
 fn no(on: &bool) -> bool {
     !on
 }

@@ -18,7 +18,6 @@ pub enum After {
     /// back to where it began, with the frame after the last key
     Start,
     Loop,
-    /// there and back again
     PingPong,
     /// play this many times in total, then hold
     Times(u32),

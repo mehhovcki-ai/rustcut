@@ -1,9 +1,7 @@
-//! Thickness: a layer in space that is a thing and not a sheet. What is solid of it is its own shape, whatever has one: letters, shapes,
-//! emoji, logos, a photo. Like a camera it is an entry in a table of values, so it has sliders, limits and keyframes like any
-//! effect. render/renderer/solid.rs draws it.
+//! Thickness: a solid layer in space, drawn by render/renderer/solid.rs.
+//! Like a camera it is a table of values, so it has sliders, limits and keyframes.
 use crate::model::*;
 
-/// the number of these values, where the effects of the clip count from 1
 pub const BODY: Id = 1 << 44;
 
 pub const STUFFS: [&str; 6] = ["Matte", "Plastic", "Metal", "Glass", "Neon", "Chocolate"];
@@ -32,7 +30,6 @@ pub static SOLID: EffectKind = EffectKind {
 
 /// what gets smaller with the letters
 const LENGTHS: [&str; 2] = ["thick", "edge"];
-/// letters of this size have the lengths of the table
 const LARGE: f32 = 230.0;
 
 impl Clip {
@@ -49,12 +46,11 @@ impl Clip {
     pub fn solid_name(&self) -> Option<&'static str> {
         let body = self.body.as_ref()?;
         let same = |p: &&SolidPreset| {
-            // a kind without a size, so its lengths are those of the table
             let mut c = Clip::new(0, Kind::Media(0), 0, 1);
             p.put(&mut c);
             let mut all = SOLID.values.iter().flat_map(|v| (0..v.parts()).map(move |i| Slot::Effect(BODY, v, i)));
             let own = |c: &Clip, key: &str| c.effect(BODY).and_then(|e| e.slot(key, 0)).map_or(0.0, |s| c.get(s, 0.0));
-            // small letters have the same look, only smaller
+            // smaller letters count as the same look, with the lengths scaled
             let k = own(self, "thick") / own(&c, "thick");
             let k = if k < 1.0 { k } else { 1.0 };
             let scaled = |s: Slot| if matches!(s, Slot::Effect(_, v, _) if LENGTHS.contains(&v.key)) { k } else { 1.0 };
@@ -76,7 +72,7 @@ impl Clip {
             b.off = true;
         }
     }
-    /// An edge as wide as that of a title would eat up the letters of a caption, so small ones are thinner.
+    /// Edges of small letters are thinner, or a wide one would eat them.
     fn slim(&mut self) {
         let (Kind::Text(s), Some(body)) = (&self.kind, &mut self.body) else { return };
         let k = (s.size / LARGE).clamp(0.02, 1.0);
@@ -99,7 +95,6 @@ impl Clip {
 pub struct SolidPreset {
     pub name: &'static str,
     pub search: &'static str,
-    /// what differs from the defaults
     values: &'static [(&'static str, [f32; 4])],
 }
 
@@ -232,7 +227,6 @@ pub static SOLID_PRESETS: [SolidPreset; 14] = {
 const SWING: (f32, f32) = (8.0, 32.0);
 
 impl Clip {
-    /// Without the movement a new thick title has, when it still is that one. In a room the camera moves.
     pub(super) fn calm_down(&mut self) {
         let swings = |a: &Anim| a.keys.iter().map(|k| k.v).eq([-SWING.1, SWING.1]);
         if self.is_solid() && self.params.get(&Param::TurnY).is_some_and(swings) && self.get(Param::TurnX, 0.0) == SWING.0 {
@@ -272,8 +266,7 @@ impl SolidPreset {
     }
 }
 
-/// A small scene that needs everything there is in space: something thick and something flat on a floor, light, shadows and a camera
-/// that is out of focus. For making the shaders before somebody waits for them.
+/// Small scene with everything in space, for making the shaders before somebody waits.
 pub fn everything_in_space() -> Project {
     let mut p = Project { magnetic: false, ..Default::default() };
     let id = p.title_at(SOLID_PRESETS[0].title(&p), 0);
@@ -310,7 +303,6 @@ mod tests {
             assert!((v - if t == 0.0 { 0.6 } else { 0.3 }).abs() < 0.011, "{v}");
         }
         let c = p.clip_mut(id).unwrap();
-        // flat and back again
         let was = c.clone();
         c.thicken(false);
         assert!(c.body_at(30.0).is_none());
@@ -345,7 +337,6 @@ mod tests {
         c.kind = Kind::Text(own.clone());
         let around = |c: &Clip| c.style(0.0).map(|s| (s.outline, s.shadow, s.back)).unwrap();
         assert_eq!(around(&c), (0.0, 0.0, None));
-        // in the colours of the text an outline and a box are seen, and are thick too
         SOLID_PRESETS.iter().find(|s| s.name == "Own colours").unwrap().put(&mut c);
         assert_eq!(around(&c), (7.0, 0.0, own.back));
         c.stand(false);

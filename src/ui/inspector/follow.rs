@@ -42,7 +42,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             pick = Some(Pick::New);
         }
         ui.separator();
-        // those that are there at the same time first
         let mine: Vec<(i64, i64)> = sel.clips().map(|c| (c.start, c.end())).collect();
         let mut all: Vec<(bool, i64, Id)> = vec![];
         for c in p.tracks.iter().filter(|t| t.kind == TrackKind::Video).flat_map(|t| &t.clips) {
@@ -99,7 +98,6 @@ fn set(ed: &mut Editor, sel: &Sel, pick: Pick) {
             let (from, end) = sel.clips().fold((i64::MAX, 0), |a, c| (a.0.min(c.start), a.1.max(c.end())));
             let id = p.id();
             let mut c = Clip::new(id, Kind::Controller, from, end - from);
-            // it begins on the clip itself, where one would look for it
             if let [one] = sel.clips().collect::<Vec<_>>()[..] {
                 let t = (head - one.start).clamp(0, one.len - 1) as f64;
                 [Param::X, Param::Y].iter().for_each(|v| c.anim(*v).v = one.get(*v, t));
@@ -113,7 +111,6 @@ fn set(ed: &mut Editor, sel: &Sel, pick: Pick) {
     }
     *ed.edit() = p;
     if let (Pick::New, Some((id, _))) = (pick, to) {
-        // the next thing one does is to move it
         ed.sel = [id].into();
     }
 }

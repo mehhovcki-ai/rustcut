@@ -1,3 +1,4 @@
+//! Menus and buttons of the keyframes panel: eases, the bar above the lines, and the right click menu.
 use super::{View, keys_of, ops};
 use crate::model::*;
 use crate::ui::inspector::{Sel as Selected, drive};
@@ -72,7 +73,6 @@ impl View {
             let mut e = self.sel_eases(&ed.p).next().unwrap_or(Ease::Linear);
             if ease_button(&mut picker, &mut e) {
                 if let (Ease::Bezier(..), Some(now)) = (e, now.filter(|e| !matches!(e, Ease::Linear | Ease::Hold))) {
-                    // goes on from the shape that is there
                     let [a, b, c, d] = ops::as_bezier(now);
                     e = Ease::Bezier(a, b, c, d);
                 }

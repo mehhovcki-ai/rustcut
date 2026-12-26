@@ -10,7 +10,6 @@ pub enum Format {
     Flac,
     ProRes,
     Dnxhr,
-    /// a folder with a PNG for every frame
     Frames,
 }
 
@@ -48,7 +47,7 @@ impl Format {
         own.find(|p| p.key == key).or(usual)
     }
     pub fn encoders(self) -> &'static [&'static str] {
-        // Hardware first, the last one runs on any processor. The chip in Intel Macs knows no quality, only a bitrate.
+        // hardware first, the last one runs on any processor
         const APPLE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
         const LINUX: bool = cfg!(target_os = "linux");
         match self {
@@ -68,17 +67,14 @@ impl Format {
     }
 }
 
-/// How much of the picture a format for editing keeps.
 pub struct Profile {
     pub format: Format,
-    /// for the command line and saved settings
     pub key: &'static str,
     pub name: &'static str,
     pub hint: &'static str,
-    /// for ffmpeg
     code: &'static str,
     pixels: &'static str,
-    /// for each pixel, after the tables of Apple and Avid
+    /// bits per pixel, from the tables of Apple and Avid
     pub bits: f64,
     usual: bool,
 }
@@ -103,7 +99,6 @@ pub const PROFILES: [Profile; 9] = {
 };
 
 impl Profile {
-    /// can it be seen through
     pub fn clear(&self) -> bool {
         self.pixels.starts_with("yuva")
     }

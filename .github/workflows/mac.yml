@@ -21,15 +21,15 @@ jobs:
     runs-on: ${{ vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # a disk that is still there the next time, only those machines have it
-      - uses: namespacelabs/nscloud-cache-action@v1
+      - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9 # v1
         if: vars.MAC_RUNNER
         with:
           path: |
             ~/.cargo/registry
             target
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: have
         with:
           path: ~/rustcut/ffmpeg-small
@@ -38,7 +38,7 @@ jobs:
         run: |
           brew install nasm autoconf automake libtool meson ninja > /dev/null 2>&1
           tools/ffmpeg.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: listens
         with:
           path: ~/rustcut/speech-small
@@ -47,7 +47,7 @@ jobs:
         run: |
           brew install ninja > /dev/null 2>&1
           tools/speech.sh
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: built
         if: ${{ !vars.MAC_RUNNER }}
         with:
@@ -56,7 +56,7 @@ jobs:
             target
           key: mac-${{ matrix.part }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: mac-${{ matrix.part }}-
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0
       - if: matrix.part == 'app'
         name: minisign 0.12, newer ones write signatures that rustcut can not read
         run: |
@@ -67,7 +67,7 @@ jobs:
       - if: matrix.part == 'app'
         run: tools/package-mac.sh
       - if: matrix.part == 'app'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: package
           path: |
@@ -77,7 +77,7 @@ jobs:
         run: cargo build
       - if: matrix.part == 'tests'
         run: cargo test --no-run
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: ${{ !vars.MAC_RUNNER && steps.built.outputs.cache-hit != 'true' }}
         with:
           path: |
@@ -90,7 +90,7 @@ jobs:
           # not every machine can be that large
           displayplacer "id:$(displayplacer list | sed -n 's/^Persistent screen id: //p' | head -1) res:1920x1080" || displayplacer list
           PATH=~/minisign/b:$PATH tools/try-mac.sh dist/rustcut-*-macos.tar.gz target/debug/rustcut
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always() && matrix.part == 'app'
         with:
           name: shots

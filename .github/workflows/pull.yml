@@ -1,0 +1,69 @@
+# What somebody sends in is built and tested on Linux before anybody reads it. It has no secrets and may only read.
+name: pull request
+on:
+  pull_request:
+  push:
+    branches: [main, "ci-linux*"]
+  workflow_dispatch:
+concurrency:
+  group: pull-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: python3 tools/lang.py check
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+      - run: |
+          rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy && rustup default 1.101.0
+          sudo apt-get update -qq && sudo apt-get install -qq -y libasound2-dev > /dev/null
+          cargo fmt --check
+      - name: build the tests, without a warning
+        run: |
+          cargo test --locked --no-run --message-format=json-render-diagnostics > built.json
+          cp "$(python3 -c "import json;print([m['executable'] for m in map(json.loads,open('built.json')) if m.get('executable')][-1])")" rustcut-tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tests
+          path: rustcut-tests
+          retention-days: 1
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    name: linux ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: tests
+      - name: the ffmpeg that we ship, and a graphics card made of software
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq -y libasound2t64 mesa-vulkan-drivers > /dev/null
+          tag=$(gh release list -L 10 --json tagName -q '[.[]|select(.tagName|startswith("v"))][0].tagName')
+          gh release download "$tag" -p '*linux.tar.gz' -O r.tgz && mkdir shipped && tar xzf r.tgz -C shipped --strip-components 1
+          echo "$PWD/shipped" >> "$GITHUB_PATH"
+      - name: every sixth test
+        run: |
+          chmod +x rustcut-tests; ffmpeg -version | head -1
+          ./rustcut-tests --list --format terse 2> /dev/null | sed -n 's/: test$//p' | awk 'NR % 6 == ${{ matrix.part }}' > mine
+          wc -l < mine; [ "$(wc -l < mine)" -gt 40 ]
+          mapfile -t mine < mine; ./rustcut-tests --exact "${mine[@]}"

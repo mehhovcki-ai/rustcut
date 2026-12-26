@@ -11,15 +11,16 @@ pub use clips::{thumbs, wave};
 pub use drag::Level;
 pub use menu::colors;
 
+use crate::lock::Mutex;
 use crate::model::*;
 use crate::ui::transport::timecode;
 use crate::ui::widgets::{self, icon_button, icons, item, tip};
-use crate::ui::{Action, Editor, theme};
+use crate::ui::{Action, Editor, theme, tutorial};
 use drag::Drag;
 use eframe::egui::{self, Pos2, Rect, Response, Sense, Stroke, pos2, vec2};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// width of the track headers, in a normal and in a narrow panel
@@ -170,6 +171,8 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     let area = ui.interact(rect, id.with("lanes"), sense);
     let strip = ui.interact(whole, id.with("strip"), sense);
 
+    tutorial::spot(ui, "ruler", above);
+
     navigate(ed, &mut v, ui, all, rect);
     let l = Lanes::new(ed, &v, rect);
     v.note = None;
@@ -273,6 +276,7 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
                 _ => icon_button(ui, icon, lit, a.name()),
             };
             let r = ui.add_enabled_ui(on, draw).inner;
+            tutorial::spot(ui, a.info().0, r.rect);
             let tip = tip(ed, a);
             if r.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                 ed.act(a);

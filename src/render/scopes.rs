@@ -92,7 +92,6 @@ impl Scopes {
         }
     }
 
-    /// A texture for `draw`, as large as it is on screen but not larger than what is counted.
     pub fn chart(gpu: &Gpu, scope: Scope, (w, h): (u32, u32)) -> wgpu::Texture {
         let (width, height) = (w.clamp(64, scope.size().0), h.clamp(64, scope.size().1));
         gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -136,7 +135,6 @@ impl Scopes {
 mod tests {
     use super::*;
 
-    /// a picture out of a formula, and its charts
     fn charts(gpu: &Gpu, (w, h): (u32, u32), at: impl Fn(u32, u32) -> [u8; 3]) -> impl Fn(Scope) -> Vec<[u8; 4]> {
         let picture = canvas(&gpu.device, w, h, wgpu::TextureFormat::Rgba8Unorm);
         let data: Vec<u8> = (0..w * h).flat_map(|i| at(i % w, i / w).into_iter().chain([255])).collect();
@@ -154,23 +152,19 @@ mod tests {
     #[test]
     fn known_pictures_lie_where_they_belong() {
         let gpu = Gpu::headless().unwrap();
-        // four stripes, and one white pixel in the black one
         let bars = [[0; 3], [255; 3], [255, 0, 0], [110; 3]];
         let chart = charts(&gpu, (1024, 512), |x, y| if (x, y) == (30, 300) { [255; 3] } else { bars[x as usize / 256] });
         let lit = |c: &[[u8; 4]], wide: usize, x: usize| (0..256).filter(|y| c[y * wide + x][3] > 0).collect::<Vec<_>>();
 
-        // 0 is the lowest row and 255 the highest, red is as bright as 54
         let wave = chart(Scope::Waveform);
         for (x, row) in [(64, 255), (192, 0), (320, 201), (448, 145)] {
             assert_eq!(lit(&wave, 512, x), [row]);
             assert!(wave[row * 512 + x][1] > 200);
         }
-        // the single pixel is there, but dim
         assert_eq!(lit(&wave, 512, 15), [0, 255]);
         assert!((50..120).contains(&wave[15][1]), "{:?}", wave[15]);
 
         let parade = chart(Scope::Parade);
-        // the red stripe is high in the first part and low in the others
         for (part, row) in [(0, 0), (1, 255), (2, 255)] {
             assert_eq!(lit(&parade, 512, part * 171 + 106), [row]);
         }
@@ -178,7 +172,6 @@ mod tests {
         assert!(ink[0] > 200 && ink[1] < 120, "{ink:?}");
         assert!([170, 341].iter().all(|x| lit(&parade, 512, *x).is_empty()), "a gap between the parts");
 
-        // all greys are the middle, red is up and a little to the left
         let vector = chart(Scope::Vector);
         let at: Vec<_> = (0..65536).filter(|i| vector[*i][3] > 0).map(|i| (i % 256, i / 256)).collect();
         assert_eq!(at, [(101, 12), (128, 128)]);
@@ -188,15 +181,12 @@ mod tests {
     #[test]
     fn the_histogram_counts() {
         let gpu = Gpu::headless().unwrap();
-        // half burnt, the rest of red at 100, green a quarter as often at 150
         let chart = charts(&gpu, (640, 360), |x, y| if x < 320 { [255; 3] } else { [100, if y < 90 { 150 } else { 0 }, 200] });
         let h = chart(Scope::Histogram);
         let high = |tone: usize, i: usize| (0..256).filter(|y| h[y * 512 + tone * 2][i] > 100).count();
         assert_eq!((high(100, 0), high(150, 1), high(200, 2)), (256, 128, 256));
         assert_eq!((high(255, 0), high(99, 0), high(101, 2)), (256, 0, 0));
-        // it starts anew each time
         assert!(h == chart(Scope::Histogram));
-        // nothing but black does not divide by nothing
         let black = charts(&gpu, (64, 36), |_, _| [0; 3])(Scope::Histogram);
         assert!(black[0][3] > 0 && black[300][3] == 0);
     }
@@ -212,7 +202,6 @@ mod tests {
         }
     }
 
-    /// a chart made small keeps every line
     #[test]
     fn small_charts_lose_nothing() {
         let gpu = Gpu::headless().unwrap();
@@ -231,13 +220,11 @@ mod tests {
         }
     }
 
-    /// Between two parts of the parade a small chart has no bright line that is not in the picture.
     #[test]
     fn a_small_parade_is_even() {
         let gpu = Gpu::headless().unwrap();
         let scopes = Scopes::new(&gpu).unwrap();
         let mut r = Renderer::new(gpu.clone());
-        // every column has all tones
         let picture = canvas(&gpu.device, 512, 256, wgpu::TextureFormat::Rgba8Unorm);
         let data: Vec<u8> = (0..256u32).flat_map(|y| [y as u8, y as u8, y as u8, 255].repeat(512)).collect();
         let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(512 * 4), rows_per_image: None };

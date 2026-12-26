@@ -19,11 +19,9 @@ pub struct Cut {
     from: Option<Sides>,
     frames: [Vec<Arc<Frame>>; 2],
     cards: HashMap<&'static str, TextureHandle>,
-    /// the one under the mouse, and since when
     moving: Option<(&'static str, TextureHandle, f64)>,
 }
 
-/// how one clip can turn into the next
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = egui::Id::unique("transition to add");
     let (mut picked, mut word): (&'static str, String) = ui.data(|d| d.get_temp(id)).unwrap_or(("to_dissolve", String::new()));
@@ -57,7 +55,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
     film(ed);
     let (mut add, mut over) = (None, false);
-    // a few each time, so opening the tab does not stop the window
     let mut left = 3;
     grid(ui, kinds.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let kind = kinds[i];
@@ -169,7 +166,6 @@ fn film(ed: &mut Editor) {
                 };
                 let frames = sides.each_ref().map(|s| read(s).unwrap_or_else(|| stand_in(false)));
                 Msg::Do(Box::new(move |ed| {
-                    // the mouse may have gone on to another cut
                     if ed.cut.from.as_ref() == Some(&sides) {
                         ed.cut.show(frames);
                     }

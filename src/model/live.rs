@@ -5,8 +5,7 @@ use crate::model::*;
 use std::borrow::Cow;
 
 impl Project {
-    /// `c` at frame `t` of itself. Its numbers are only right for this moment. What the mixer works out, volume and pan,
-    /// is left as it is.
+    /// `c` at frame `t` of itself, only right for this moment. Volume and pan are left to the mixer.
     pub fn live<'a>(&self, c: &'a Clip, t: f64, ears: Ears) -> Cow<'a, Clip> {
         let beats = c.anim_loop.iter().any(|m| m.beat > 0 || m.listen.is_some());
         if c.drives.is_empty() && !c.orient && !beats && !c.is_stuck() {
@@ -29,12 +28,10 @@ impl Project {
         for m in now.anim_loop.iter_mut().filter(|m| m.beat > 0) {
             // while no beats are known it runs by itself
             let Some((since, next)) = self.beat_around(Hear::Mix, m.beat as u32, c.start as f64 + t) else { continue };
-            // after the last one it ends its round
             let round = if next.is_finite() { since + next } else { m.len as f64 };
             if since < round && round.is_finite() {
                 (m.len, m.done) = (round.round().max(1.0) as i64, (since - t).round() as i64 + m.wait);
             } else {
-                // nothing to follow: it rests, as at the end of a round
                 const LONG: i64 = 1 << 20;
                 (m.len, m.done) = (LONG, LONG - 1 - t.round() as i64 + m.wait);
             }
@@ -44,7 +41,7 @@ impl Project {
             self.unstick(c, &mut now, t);
             self.keep_in_view(c, &mut now, t);
         }
-        // the way it really goes, also when a formula moves it
+        // the path as drawn, formulas included
         let at = |t: f64| [Param::X, Param::Y].map(|p| self.value(c, p, t, ears));
         if let Some(turn) = c.heading((self.w as f32, self.h as f32), t, &at) {
             let v = now.get(Param::Rotation, t) + turn;
@@ -68,8 +65,7 @@ impl Clip {
             // less than this is no movement but rounding
             (d[0].hypot(d[1]) > canvas.1 * 1e-5).then(|| d[1].atan2(d[0]).to_degrees())
         };
-        // Standing still it looks where it last went, and before it starts where it will go. The steps grow, so the
-        // longest pause takes a few dozen looks and the direction is still that of the end of the way.
+        // no movement here: look back, then forward, in growing steps
         let long = self.len as f64 + 1.0;
         let steps = || std::iter::successors(Some(0.5), |h| Some(h * 1.2)).take_while(|h| *h < long * 1.2);
         let back = || steps().find_map(|h| way(t - h, t));

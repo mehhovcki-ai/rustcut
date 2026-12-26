@@ -30,9 +30,7 @@ pub struct Scene {
     /// seconds and frames since the clip began
     pub time: f32,
     pub frame: i32,
-    /// where randomness comes from
     pub seed: u32,
-    /// whose masks count
     pub clip: Id,
     /// How far a transition is, eased and by the clock, and how close to its middle. An effect is always in the middle.
     pub turn: [f32; 4],
@@ -83,7 +81,6 @@ impl Shelf {
     pub fn give(&mut self, t: wgpu::Texture) {
         self.free.push((t, self.now));
     }
-    /// once per picture
     pub fn tidy(&mut self) {
         self.now += 1;
         self.free.retain(|t| t.1 + 8 > self.now);
@@ -200,8 +197,7 @@ impl Chain {
         self.pipes.get(kind.key)?.as_ref()?.get(pass).cloned()
     }
 
-    /// Make the shaders of these effects on a thread of their own. True when all are there. The first cards of a tab
-    /// took more than a second, and the window stood still for as long.
+    /// Make the shaders of these effects on a thread of their own. True when all are there.
     pub fn warm(&mut self, gpu: &Gpu, kinds: impl Iterator<Item = &'static EffectKind>) -> bool {
         let (ask, done) = self.maker.get_or_insert_with(|| {
             let ((ask, asked), (give, done)) = (channel::<&EffectKind>(), channel());
@@ -370,9 +366,8 @@ impl Chain {
         done
     }
 
-    /// Where each of `many` earlier pictures shows, the oldest first, as x, y, width and height: time slices that lie in rows or
-    /// columns. None when they can be anywhere.
-    /// Only while something moves: the sum goes through fewer roundings then, and is off by up to 3 of 255 in a few places. slit_scan.wgsl says how old the picture is at a place.
+    /// Where each of `many` earlier pictures shows, oldest first, as x, y, width and height. None when they can be anywhere.
+    /// Only while something moves: fewer roundings, off by up to 3 of 255 in a few places.
     pub(super) fn bands(&self, e: &EffectNow, scene: &Scene, many: usize, (w, h): (u32, u32)) -> Option<Vec<[u32; 4]>> {
         let kind = e.get("kind").round() as u32;
         if !self.quick || e.kind.key != "slit_scan" || kind > 3 {
@@ -405,7 +400,6 @@ impl Chain {
         let (one, done) = (self.pipe(gpu, e.kind, 0)?, self.pipe(gpu, e.kind, 1)?);
         let size = (now.width(), now.height());
         let mut sum = now.clone();
-        // Each shows in a band only: draw that beside the sum and put it in
         if let Some(bands) = self.bands(e, &scene, older.len(), size) {
             sum = self.shelf.take(&gpu.device, size.0, size.1, DEEP);
             super::begin(enc, &sum.create_view(&Default::default()), wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
@@ -477,7 +471,6 @@ impl Chain {
         masks: [&wgpu::TextureView; 2],
         (e, scene): (&EffectNow, Scene),
     ) -> wgpu::Texture {
-        // the picture so far and how often it was halved
         let (mut src, mut small) = (first.clone(), 0);
         for (i, p) in e.kind.passes.iter().enumerate() {
             let last = i + 1 == e.kind.passes.len();

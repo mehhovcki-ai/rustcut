@@ -108,6 +108,7 @@ pub(super) fn scaled(
         let table = hdr::table(inside(path).hlg);
         return format!("{size}:in_color_matrix=bt2020,format={deep},lut3d={table}:interp=tetrahedral,scale=flags={flags}{end}{out}");
     };
+    let matrix = crate::model::matrix(matrix);
     match to {
         // `scale` makes greys up to two steps darker on the way from one matrix to another, and takes longer
         Some(to) if to != matrix => format!(

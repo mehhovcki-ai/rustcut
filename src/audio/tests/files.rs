@@ -13,7 +13,6 @@ fn file(s: &mut Studio, rate: u32, channels: usize) -> Id {
     wav.push(&v).unwrap();
     wav.finish().unwrap();
     let path = if channels == 6 {
-        // everybody speaks out of the middle, as in films
         let args = ["-i", raw.to_str().unwrap(), "-af", "pan=5.1|c0=0*c0|c1=0*c0|c2=c0|c3=0*c0|c4=0*c0|c5=0*c0", "-c:a", "pcm_s24le"];
         crate::media::tests::make(&args, &path);
         path
@@ -48,11 +47,9 @@ fn every_rate_and_every_number_of_channels() {
             s.p.clip_mut(id).unwrap().sound_effects[0].fx = new;
             let mixed = mix(&s);
             let good = top(&mixed);
-            // a word goes, the room stays
             let h = s.p.hole(0, (60, 90)).unwrap();
             let made = room(&s.p, &s.bank, &h).unwrap();
-            let made = &made[4800..made.len() - 4800]; // the word swings out first
-            // moving the playhead: one frame, then nothing
+            let made = &made[4800..made.len() - 4800];
             let mut scrub = Scrub::default();
             scrub.go(Piece::new(s.p.fps, 19, 1));
             let piece = scrub.due(0).unwrap();
@@ -69,14 +66,12 @@ fn every_rate_and_every_number_of_channels() {
             );
             assert!(d.cut.known() && good > bad * 1.3, "nothing was repaired");
             assert!((-70.0..-50.0).contains(&to_db(rms(made)[0])));
-            // the same as playing makes of these 40 ms, but for the soft ends
             let own = top(&mixed[piece.at as usize * count..][..1920 * count]);
             assert!(loud > 0.01 && loud <= own * 1.01 && loud > own * 0.5 && heard.len() == 1920, "{loud} of {own}");
         }
     }
 }
 
-/// An hour that was too loud for one second. It has to be found, and not to take forever.
 #[test]
 fn an_hour_with_one_shout() {
     let mut s = Studio::new("hour");
@@ -95,4 +90,17 @@ fn an_hour_with_one_shout() {
     println!("an hour: cut at {:.3}, found in {:.1} s", d.cut.up, from.elapsed().as_secs_f32());
     near(d.cut.up, 0.5, 0.01);
     assert!(from.elapsed().as_secs() < 15);
+}
+
+#[test]
+fn a_bug_while_decoding_is_an_error_and_no_endless_wait() {
+    let mut s = Studio::new("bug");
+    let m = s.media(1.0, |_| 0.1);
+    let nowhere = Repair { area: Area::Box([f64::NAN, 100.0], [f64::NAN, 200.0]), cure: Cure::Remove };
+    s.clip(0, m, 0, 30, 0).repairs = vec![nowhere];
+    let (done, wait) = std::sync::mpsc::channel();
+    let (p, bank) = (s.p.clone(), s.bank.clone());
+    std::thread::spawn(move || done.send(bank.wait_all(&p, &AtomicBool::new(false)).map(|_| ())));
+    let e = wait.recv_timeout(Duration::from_secs(30)).unwrap().unwrap_err();
+    assert!(e.contains("hit a bug"), "{e}");
 }

@@ -120,7 +120,6 @@ pub fn example(kind: &EffectKind) -> Option<Vec<VisualEffect>> {
         ("selective", &[("width", &[180.0]), ("low", &[0.45]), ("hue", &[150.0])]),
     ];
     if kind.key == LUT {
-        // colours change places a little, as in the films of old
         let mix = |[r, g, b]: [f32; 3]| [0.05 + 0.95 * r.powf(0.8), 0.9 * g + 0.05 * r, 0.18 + 0.6 * b].map(half);
         let data = Cube::plain(9).data.iter().map(|c| mix(c.map(unhalf))).collect();
         let table = Cube::new("example".into(), 9, [[0.0; 3], [1.0; 3]], data).ok()?;
@@ -141,7 +140,6 @@ pub fn alone(ed: &mut Editor, what: &[VisualEffect]) {
     ed.say("It is a clip of its own and works on everything below it. Drag its ends to where it should begin and stop.");
 }
 
-/// in the menu of a card
 pub fn offer(ui: &mut Ui) -> bool {
     let hint = t!("At the playhead, as a clip of its own that works on everything below. Or drag the card there");
     ui.button(t!("Put it on the timeline")).on_hover_text(hint).clicked()
@@ -295,7 +293,6 @@ pub fn stand_in(night: bool) -> Vec<Frame> {
     (0..n).map(frame).collect()
 }
 
-/// a sun over hills, or the moon
 fn landscape(night: bool) -> Frame {
     let (w, h) = (320u32, 180u32);
     let mut data = Vec::with_capacity((w * h * 4) as usize);
@@ -344,7 +341,6 @@ mod tests {
         ed.replace_project(p, None);
         film(&mut ed);
         assert_eq!((&ed.reel.from, ed.reel.frames.len()), (&None, RATE as usize));
-        // he moves, or an echo would show nothing
         assert!(ed.reel.frames[0].data != ed.reel.frames[3].data);
         ed.sel = [1].into();
         film(&mut ed);

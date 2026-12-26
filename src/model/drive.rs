@@ -1,3 +1,4 @@
+//! Which sound drives a value, and which part of it: low, mid, high or a range in Hz.
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +13,6 @@ pub enum Hear {
     Clip(Id),
 }
 
-/// which part of a sound
 #[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub enum Tones {
     #[default]

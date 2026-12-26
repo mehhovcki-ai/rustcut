@@ -11,7 +11,6 @@ fn seen(l: &Listener) -> Vec<(&str, i64, i64, u8)> {
     l.words.iter().map(|w| (&w.text[..], w.start, w.end, w.sure)).collect()
 }
 
-/// as the engine wrote it down
 const ENGLISH: &str = "on CPU
 at 352
 piece 0 11407 0.000
@@ -47,7 +46,6 @@ fn tokens_become_words() {
 #[test]
 fn a_letter_can_be_cut_in_two() {
     let mut l = Listener::default();
-    // Whisper cuts Cyrillic and Chinese letters where it likes
     let lines: [&[u8]; 6] = [
         b"token 0 200 0.9  \xd0\x9f\xd1",
         b"token 200 400 0.8 \x80\xd0\xb8",
@@ -58,7 +56,6 @@ fn a_letter_can_be_cut_in_two() {
     ];
     assert!(lines.iter().map(|x| l.line(x)).collect::<Vec<_>>().ends_with(&[false, true]));
     assert_eq!(seen(&l), [("Привет —", 0, 600, 80), ("мир", 1000, 1300, 70)]);
-    // no spaces, so each sign has a time
     let l = said("token 0 400 0.9 今日\ntoken 400 600 0.8 は、\ntoken 600 900 0.9 雨\nend");
     assert_eq!(
         seen(&l),
@@ -72,18 +69,15 @@ fn a_letter_can_be_cut_in_two() {
 
 #[test]
 fn what_nobody_said_is_left_out() {
-    // it doubts that somebody speaks, and is not sure of the words
     let l = said(
         "piece 0 900 0.850\ntoken 0 400 0.300  Thank\ntoken 400 900 0.200  you\npiece 1000 2000 0.850\ntoken 1000 1400 0.950  Really\nend",
     );
     assert_eq!(seen(&l), [("Really", 1000, 1400, 95)]);
-    // the people who made its subtitles, however sure it is
     let l =
         said("piece 0 900 0.100\ntoken 0 400 0.990  Субтитры\ntoken 400 700 0.990  сделал\ntoken 700 900 0.990  DimaTorzok\nat 900\nend");
     assert!(l.words.is_empty());
 }
 
-/// a tone at a level of 0.5
 fn tone(s: &mut Studio, hz: f32) -> Id {
     s.media(5.0, |i| 0.5 * (std::f32::consts::TAU * hz * i / SR as f32).sin())
 }
@@ -93,7 +87,6 @@ fn the_engine_hears_the_timeline() {
     let hear = |hz: f32| {
         let mut s = Studio::new("feed");
         s.p.fps = Fps { num: 30, den: 1 };
-        // from second 1 to 3, and half as fast from 4 to 6
         let m = tone(&mut s, hz);
         s.clip(0, m, 30, 60, 0);
         let slow = s.clip(0, m, 120, 60, 0);
@@ -105,7 +98,6 @@ fn the_engine_hears_the_timeline() {
         let blocks: Vec<Vec<f32>> = Feed::new(&p, &s.bank, from, to).collect();
         let sound = blocks.concat();
         assert_eq!((blocks.len(), sound.len()), (5, 5 * 16000), "a second at a time");
-        // from the middle on it is the same sound
         let late: Vec<f32> = Feed::new(&p, &s.bank, from + SR * 3, to).flatten().collect();
         assert!(late[8000..].iter().zip(&sound[3 * 16000 + 8000..]).all(|(a, b)| (a - b).abs() < 2e-3));
         let level = |a: f32, b: f32| {
@@ -116,7 +108,6 @@ fn the_engine_hears_the_timeline() {
     };
     let voice = hear(1000.0);
     assert!((voice[0] - 0.5).abs() < 0.02 && voice[1] < 1e-4 && (voice[2] - 0.5).abs() < 0.02, "{voice:?}");
-    // 11 kHz would come back as 5 kHz, at half the speed it is a tone of 5.5 kHz that belongs there
     let high = hear(11_000.0);
     assert!(high[0] < 1e-3 && (high[2] - 0.5).abs() < 0.03, "{high:?}");
 }
@@ -135,20 +126,16 @@ fn music_is_not_listened_to() {
     let a = put(&mut s.p, "Audio 5", voice);
     let b = put(&mut s.p, "Audio 6", song);
     assert_eq!(speaks(&s.p), [a, b].into());
-    // somebody has looked for its beats
     s.p.media.iter_mut().find(|m| m.id == song).unwrap().beats.at = vec![0.0, 0.5, 1.0];
     assert_eq!(speaks(&s.p), [a].into());
     let c = put(&mut s.p, "Background music", voice);
     assert_eq!(speaks(&s.p), [a].into());
-    // the music that is lowered under a voice
     let id = s.p.track_id(a);
     let d = put(&mut s.p, "x", voice);
     s.p.tracks[d].duck.by = vec![id];
     assert_eq!(speaks(&s.p), [a].into());
-    // when all of it is music somebody sings
     s.p.tracks[a].mute = true;
     assert_eq!(speaks(&s.p), [b, c, d].into());
-    // one clip alone, even on a track that is muted
     let id = s.p.tracks[a].clips[0].id;
     assert!(only(&s.p, &Who::Clips([id].into())).is_some());
     assert!(only(&s.p, &Who::Clips([9999].into())).is_none());
@@ -174,13 +161,11 @@ fi
     std::fs::write(&f, script).unwrap();
     std::fs::set_permissions(&f, PermissionsExt::from_mode(0o755)).unwrap();
     let order = |language: &str| Order { who: Who::Clips(BTreeSet::new()), model: "m".into(), language: language.into(), card: true };
-    // five seconds of silence
     let sound = |from: i64| (0..(5000 - from) / 100).map(|_| vec![0f32; 1600]);
     let prog = Progress::default();
     let words = run(&f, sound, &order("auto"), &prog).unwrap();
     assert_eq!(words.iter().map(|w| (&w.text[..], w.start)).collect::<Vec<_>>(), [("first", 100), ("later", 2100)]);
     assert_eq!((prog.done.load(Ordering::Relaxed), prog.language.lock().unwrap().as_deref()), (5000, Some("ru")));
-    // it ends at once when somebody stops it
     let prog = Progress::default();
     let start = Instant::now();
     std::thread::scope(|s| {

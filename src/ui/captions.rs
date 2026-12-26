@@ -19,7 +19,6 @@ use std::path::PathBuf;
 
 /// a line of the list: room for two lines of words
 const HIGH: f32 = 44.0;
-/// for the times
 const TIMES: f32 = 58.0;
 /// what a list is called that did not come from a file
 pub const NAME: &str = "Captions";
@@ -68,8 +67,6 @@ impl State {
     }
 }
 
-// files
-
 /// Read these files and put what is in them on the timeline, from this frame on. Runs in the background.
 pub fn read(paths: Vec<PathBuf>, at: i64) -> Msg {
     let all: Vec<_> = paths
@@ -89,8 +86,7 @@ pub fn read(paths: Vec<PathBuf>, at: i64) -> Msg {
     }))
 }
 
-/// How new captions look: like those that are there, else like the subtitles of the library, or like its captions when they are
-/// to be `loud`.
+/// How new captions look: like those there are, else like the library subtitles, or captions when `loud`.
 pub fn look(p: &Project, loud: bool) -> Clip {
     if let Some(c) = p.tracks.iter().filter(|t| t.captions).flat_map(|t| &t.clips).find(|c| c.words().is_some()) {
         return c.clone();
@@ -115,7 +111,6 @@ pub fn put(ed: &mut Editor, name: &str, found: files::Found, at: i64, like: &Cli
     };
     let name = p.tracks[t].name.clone();
     let rows = p.caption_rows(&name);
-    // while there is no video yet nothing is too late
     let end = if p.only_captions() { i64::MAX } else { p.duration() };
     let late = rows.iter().filter(|&&(t, i)| p.tracks[t].clips[i].start >= end).count();
     let skipped = found.skipped.len() + lost;
@@ -153,7 +148,7 @@ pub fn put(ed: &mut Editor, name: &str, found: files::Found, at: i64, like: &Cli
     ed.sel = first.into_iter().collect();
     if ed.rate == 0.0 {
         let start = first.and_then(|id| ed.p.clip(id)).map_or(0, |c| c.start);
-        ed.seek(start); // so that one sees how they look
+        ed.seek(start);
     }
     ed.captions = State { name, notice, reveal: first, ..Default::default() };
     ed.show_panel = Some(Panel::Captions);
@@ -182,7 +177,6 @@ fn save(ed: &mut Editor, name: &str, kind: Ending) {
             let mut full = path.into_os_string();
             full.push(format!(".{ending}"));
             path = full.into();
-            // the dialog asked about another name
             if path.exists() {
                 path = crate::export::free_name(&path).unwrap_or(path);
             }
@@ -191,8 +185,6 @@ fn save(ed: &mut Editor, name: &str, kind: Ending) {
         Msg::Said(done.map(|()| tf!("Saved {}", path.display())).map_err(|e| tf!("Not saved: {}", plain(&e))))
     });
 }
-
-// the list
 
 /// "1:02.4", with hours when there are some
 fn stamp(secs: f64) -> String {
@@ -553,7 +545,6 @@ fn notes(ui: &mut Ui, st: &mut State) {
 
 /// The first word of a caption that was not understood well, and that nobody has looked at yet.
 fn doubt(c: &Clip) -> Option<Spoken> {
-    // nearly none has one, so the words of most are not looked for
     c.said.iter().any(|w| w.sure < UNCLEAR).then(|| c.spoken().into_iter().find(|w| w.sure < UNCLEAR))?
 }
 
@@ -708,7 +699,6 @@ fn line(ed: &mut Editor, ui: &mut Ui, st: &mut State, shown: &[&Clip], i: usize,
         }
     }
 
-    // the words
     let id = field(c.id);
     let area = Rect::from_min_max(ground.min + vec2(TIMES, 0.0), ground.max - vec2(2.0, 0.0));
     let mut ui = ui.new_child(UiBuilder::new().id_salt(("words", c.id)).max_rect(area));

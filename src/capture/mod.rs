@@ -13,12 +13,13 @@ pub use webcams::*;
 use crate::audio::{COMPUTER, Player, Recording, Tape, finished, free_names, listen, wall};
 use crate::checkup::{Line, State as Good};
 use crate::export::{Awake, Format, pixels, rate_args, working};
+use crate::lock::Mutex;
 use crate::media::{ffmpeg, input, open, probe};
 pub use crate::model::Role;
 use crate::model::*;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// what somebody wants to have recorded

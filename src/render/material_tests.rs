@@ -30,7 +30,6 @@ fn plain_colours_are_exact_to_the_last_corner() {
             let mut p = only(preset(name), size);
             let px = shot(&mut r, &p, 3, size);
             assert!(px.chunks(4).all(|c| c[..3] == want), "{name} at {size:?}: {:?}", &px[..4]);
-            // another format of the canvas is filled as well
             (p.w, p.h) = (size.1, size.0);
             let px = shot(&mut r, &p, 3, (size.1, size.0));
             assert!(px.chunks(4).all(|c| c[..3] == want), "{name} turned");
@@ -48,7 +47,6 @@ fn every_preset_draws_the_same_picture_every_time() {
         }
     }
     let small = (320, 180);
-    // these stand still
     let still = ["mat_solid", "mat_gradient", "mat_paper", "mat_pattern", "mat_bars"];
     for m in &MATERIAL_PRESETS {
         let p = only(m, small);
@@ -58,12 +56,10 @@ fn every_preset_draws_the_same_picture_every_time() {
         assert!(shot(&mut other, &p, 40, small) == now, "{} is another one in the export", m.name);
         let moves = !still.contains(&m.kind) || m.values.iter().any(|v| ["moves", "speed"].contains(&v.0));
         assert_eq!(now != later, moves, "{}", m.name);
-        // the dots of a broken television are smaller than these pixels, there is nothing to compare
         if m.kind != "mat_static" {
             let big = shot(&mut r, &p, 40, (1280, 720));
             assert!(far(&big, &now, 320, 4) < 8.0, "{} at another size: {}", m.name, far(&big, &now, 320, 4));
         }
-        // after a cut it goes on
         let mut q = p.clone();
         q.split(7, 30).unwrap();
         assert!(shot(&mut r, &q, 40, small) == now, "{} jumps at a cut", m.name);
@@ -76,7 +72,6 @@ fn one_can_look_through_what_belongs_on_top() {
     let size = (320, 180);
     let mut p = only(preset("White"), size);
     let at = |px: &[u8], x: usize, y: usize| [0, 1, 2].map(|i| px[(y * 320 + x) * 4 + i]);
-    // one nobody knows is not seen, the rest of the picture is
     p.place_above(Clip {
         id: 9,
         ..Clip::new(9, Kind::Material(VisualEffect { kind: "mat_hologram".into(), ..preset("White").make() }), 0, 90)
@@ -86,11 +81,9 @@ fn one_can_look_through_what_belongs_on_top() {
     p.clip_mut(9).unwrap().kind = Kind::Material(preset("Timer").make());
     let px = shot(&mut r, &p, 5, size);
     assert_eq!(at(&px, 5, 5), [255; 3]);
-    // the box: 60 % of 16 over white, graphics cards round differently
     let boxed = at(&px, 160, 65);
     assert!(boxed.iter().all(|c| c.abs_diff(112) <= 2), "{boxed:?}");
 
-    // the bar is as full as the clip is far
     let mut p = only(preset("Progress bar"), size);
     let orange = |px: &[u8]| (0..320).filter(|x| at(px, *x, 172)[0] > 240).count() as f32 / 320.0;
     for f in [0, 37, 75, 149] {
@@ -116,7 +109,6 @@ fn material_sheet() {
         for size in [(1920, 1080), (1080, 1920)] {
             let mut p = only(m, size);
             if m.top && m.kind != "mat_leader" {
-                // something to lie on
                 let c = Clip { id: 9, ..preset("Aurora").clip(p.fps, 0) };
                 p.place_under(c);
             }
@@ -158,7 +150,6 @@ fn shaders_are_made_beside_the_window() {
 #[test]
 fn what_space_needs_is_made_beside_the_window() {
     let mut r = Renderer::new(Gpu::headless().unwrap());
-    // the letters are not what this is about, and reading all fonts takes a while
     let letters = std::time::Instant::now();
     r.text_picture(&TextStyle::default(), 320, 180);
     println!("the first letters take {:?}", letters.elapsed());
@@ -180,7 +171,6 @@ fn what_space_needs_is_made_beside_the_window() {
         ready
     };
     assert!(!ask(&mut r), "nobody has made it yet");
-    // the window goes on drawing at the same time
     let mut slow = vec![];
     while !ask(&mut r) {
         assert!(clock.elapsed().as_secs() < 100, "the thread does not answer");
@@ -197,9 +187,7 @@ fn what_space_needs_is_made_beside_the_window() {
         slow.iter().rev().take(6).collect::<Vec<_>>()
     );
     assert!(longest < all / 2, "asking took {longest:?} of {all:?}");
-    // Handed over in one piece it held up every picture the window wanted until all of it was made
     assert!(slow.iter().max().is_none_or(|s| *s < all / 2), "the window waited {:?} of {all:?}", slow.iter().max());
-    // and what comes out is what a renderer draws that made everything itself
     let p = everything_in_space();
     let first = std::time::Instant::now();
     let one = r.project_picture(&p, 20, (320, 180)).data;

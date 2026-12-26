@@ -1,8 +1,6 @@
-//! Sounds of freesound.org: looking for them, and fetching one. Nothing here happens by itself, somebody has pressed Enter or
-//! clicked on a sound before (ui/library/freesound.rs).
-//!
-//! Every answer comes from strangers. What is said about a sound becomes a `Found` with short names and known licences, or it is
-//! left out, files are called by the number of their sound, and no address but those of Freesound is ever asked.
+//! Sounds of freesound.org: looking for them, and fetching one. Nothing here happens by itself, somebody has pressed Enter or clicked on a sound before (ui/library/freesound.rs).
+//! Every answer comes from strangers: only checked names and licences get in, files are named by the number of their sound, and no address but Freesound's is asked.
+use crate::lock::{Condvar, Mutex, caught};
 use crate::media::{cache_dir, probe};
 use crate::model::*;
 use crate::update;
@@ -11,16 +9,13 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex};
 
 const HOME: &str = "https://freesound.org";
-/// where everybody gets a key of their own
 pub const APPLY: &str = "https://freesound.org/apiv2/apply";
 /// what one answer has at most, they allow 150
 const PAGE: usize = 30;
 /// more than half an hour, their previews have about 190 kbit/s
 const MOST: u64 = 100_000_000;
-/// how many bars the small wave of a sound has
 pub const BARS: usize = 28;
 
 pub const LENGTHS: [&str; 5] = ["Any length", "Up to 2 s", "2 to 10 s", "10 s to 1 min", "Over 1 min"];
@@ -31,11 +26,9 @@ const THEIR_LENGTHS: [&str; 5] = ["", "[0 TO 2]", "[2 TO 10]", "[10 TO 60]", "[6
 // stays English
 const THEIR_KINDS: [&str; 6] = ["", "Sound effects", "Soundscapes", "Music", "Instrument samples", "Speech"];
 
-/// what somebody wants to find
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Ask {
     pub words: String,
-    /// sounds like this one instead of words
     pub like: Option<u64>,
     /// also those that may not be where money is earned
     pub all_licences: bool,
@@ -49,7 +42,6 @@ pub struct Ask {
 pub struct Found {
     pub credit: Credit,
     pub secs: f64,
-    /// addresses of the sound and of a picture of its wave
     sound: String,
     #[serde(default)]
     wave: String,
@@ -57,7 +49,6 @@ pub struct Found {
 
 #[derive(PartialEq, Debug)]
 pub struct Page {
-    /// how many there are in all
     pub count: u64,
     pub sounds: Vec<Found>,
     pub more: bool,
@@ -124,7 +115,7 @@ impl Freesound {
         if self.key.is_empty() {
             return Err(Trouble::Key(""));
         }
-        // it goes into a header, and what is no key does not have to be sent to find that out
+        // the key goes into a header, so it is checked first
         if self.key.len() > 200 || !self.key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(Trouble::Key(WRONG));
         }
@@ -143,7 +134,6 @@ impl Freesound {
         let id = v["id"].as_u64()?;
         let (licence, version) = Licence::read(v["license"].as_str()?)?;
         let name = Some(one_line(v["name"].as_str().unwrap_or(""), 200)).filter(|n| !n.is_empty()).unwrap_or(format!("Sound {id}"));
-        // without a name nobody could be credited
         let by = Some(one_line(v["username"].as_str()?, 100)).filter(|b| !b.is_empty())?;
         let secs = v["duration"].as_f64().filter(|s| (0.0..1e6).contains(s))?;
         let address = |v: &Value| v.as_str().filter(|u| self.is_theirs(u)).map(str::to_string);
@@ -183,16 +173,8 @@ impl Freesound {
 
     /// The file of a sound in the cache, fetched when it is not there yet.
     fn cached(&self, f: &Found, cache: &Path) -> Result<PathBuf, String> {
-        // two who want the same sound at once: the second one waits and takes what the first one has fetched
-        static COMING: (Mutex<BTreeSet<u64>>, Condvar) = (Mutex::new(BTreeSet::new()), Condvar::new());
         let id = f.credit.id;
-        let mut coming = COMING.1.wait_while(COMING.0.lock().unwrap(), |all| all.contains(&id)).unwrap();
-        coming.insert(id);
-        drop(coming);
-        let r = self.fetch(f, &cache.join(format!("freesound-{id}.heard")));
-        COMING.0.lock().unwrap().remove(&id);
-        COMING.1.notify_all();
-        r
+        alone(id, || self.fetch(f, &cache.join(format!("freesound-{id}.heard"))))
     }
     fn fetch(&self, f: &Found, at: &Path) -> Result<PathBuf, String> {
         if at.exists() {
@@ -257,6 +239,16 @@ impl Found {
     }
 }
 
+/// Two who want the same sound at once: the second one waits and takes what the first one has fetched.
+fn alone(id: u64, fetch: impl FnOnce() -> Result<PathBuf, String>) -> Result<PathBuf, String> {
+    static COMING: (Mutex<BTreeSet<u64>>, Condvar) = (Mutex::new(BTreeSet::new()), Condvar::new());
+    COMING.1.wait_while(COMING.0.lock().unwrap(), |all| all.contains(&id)).unwrap().insert(id);
+    let r = caught(fetch);
+    COMING.0.lock().unwrap().remove(&id);
+    COMING.1.notify_all();
+    r.unwrap_or_else(|| Err(t!("rustcut hit a bug with this file").into()))
+}
+
 const WRONG: &str = "Freesound does not know this key. Is all of it there?";
 
 /// What curl said, for people. Its own words stay out: they may have anything in them.
@@ -289,16 +281,14 @@ fn words(e: &str) -> Trouble {
     }
 }
 
-/// as a part of an address
 fn escaped(s: &str) -> String {
     let one = |b: u8| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") };
     s.bytes().map(one).collect()
 }
 
-/// How high the wave in a picture is, 0 to 255 for each of `BARS`: whatever is not as the ground in its first line. The colours of
-/// theirs are not ours.
+/// How high the wave in a picture is, 0 to 255 for each of `BARS`, against the ground colour of its first line.
 fn bars(png: &[u8]) -> Option<Vec<u8>> {
-    // its size stands at the start, look at that before anybody makes room for it
+    // the size stands at the start of the PNG header, checked before anything makes room for it
     let side = |at: usize| Some(u32::from_be_bytes(png.get(at..at + 4)?.try_into().ok()?) as usize);
     let (w, h) = (side(16)?, side(20)?);
     if !png.starts_with(b"\x89PNG") || !(BARS..=2000).contains(&w) || !(8..=1000).contains(&h) {

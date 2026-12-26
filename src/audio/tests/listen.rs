@@ -1,14 +1,12 @@
 //! Hits in a part of the spectrum, on known times and under louder things.
 use super::*;
 
-/// a drum of one tone at these moments
 fn drum(t: f32, hits: &[f32], hz: f32) -> f32 {
     let k = hits.partition_point(|h| *h <= t);
     let Some(since) = k.checked_sub(1).map(|k| t - hits[k]) else { return 0.0 };
     (since * 1000.0).min(1.0) * (-since / 0.06).exp() * (TAU * hz * since).sin()
 }
 
-/// chords that go on all the time, around `hz`
 fn pad(t: f32, hz: f32) -> f32 {
     [1.0, 1.26, 1.5].iter().map(|k| (TAU * hz * k * t).sin()).sum::<f32>() / 3.0 * (1.0 + 0.2 * (TAU * 0.3 * t).sin())
 }
@@ -20,11 +18,9 @@ fn studio(name: &str, secs: f32, wave: impl Fn(f32) -> f32) -> Studio {
     s
 }
 
-/// The frames on which a hit is the newest thing that happened, as a movement sees them: in the middle of a frame.
 fn begins(s: &Studio, tones: Tones, rise: f32, frames: i64) -> Vec<i64> {
     let since = |f: i64| s.bank.ask(&s.p, Ask::Hit(Hear::Mix, tones, rise), f as f64 + 0.5, true).ok().unwrap().since;
     let mut all: Vec<i64> = (0..frames).filter(|f| since(*f) < 1.0 / 30.0 + 1e-4).collect();
-    // one that lies between two frames to the millisecond is new on both
     all.dedup_by(|b, a| *b == *a + 1);
     all
 }
@@ -43,20 +39,16 @@ fn hits_are_heard_under_a_loud_pad() {
     let found = begins(&s, Tones::Low, 5.0, 420);
     println!("one look takes {:?}", begin.elapsed() / 420);
     assert_eq!((near(&found, &hits), found.len()), ((0, 0), 24), "{found:?}");
-    // the pad holds its notes, nothing is hit in there
     assert_eq!(begins(&s, Tones::From(400.0, 700.0), 5.0, 420).len(), 0);
-    // the picture in the panel says the same
     let shown = s.bank.hits_around(&s.p, Hear::Mix, Tones::Low, 5.0, 60.0, 4.0).ok().unwrap();
     assert_eq!((shown.len(), shown.iter().filter(|v| v.2).count()), (401, hits.iter().filter(|h| **h < 4.0).count()));
     let early = s.bank.hits_around(&s.p, Hear::Mix, Tones::Low, 5.0, 0.0, 4.0).ok().unwrap();
     assert!(early[..200].iter().all(|v| !v.2) && early.iter().filter(|v| v.2).count() == 3, "nothing is before the start");
-    // a line that is too high lets nothing through
     assert_eq!(begins(&s, Tones::Low, 40.0, 420).len(), 0);
 }
 
 #[test]
 fn the_line_goes_with_the_music() {
-    // loud for ten seconds, then the same drum 24 dB quieter with another pitch, then a break of two seconds in between
     let a: Vec<f32> = (0..20).map(|i| 0.5 + i as f32 * 0.5).collect();
     let b: Vec<f32> = (0..20).map(|i| 13.0 + i as f32 * 0.5).collect();
     let s = studio("line", 24.0, |t| {
@@ -78,13 +70,11 @@ fn louder_hits_are_stronger_and_a_held_note_is_steady() {
     assert!(at(6.1).strength > 0.95 && (0.5..0.7).contains(&at(5.1).strength), "{} {}", at(6.1).strength, at(5.1).strength);
     let level: Vec<f32> = (0..30).map(|i| at(6.05 + i as f64 / 32.0).level).collect();
     assert!(level[0] > 0.85 && level[14] < 0.2 && level.windows(2).take(28).all(|w| w[1] <= w[0] + 0.02), "{level:?}");
-    // a note of an organ does not tremble
     let s = studio("held", 6.0, |t| 0.3 * (TAU * 82.4 * t).sin() + 0.2 * (TAU * 110.0 * t).sin());
     let at = |t: f64| s.bank.ask(&s.p, Ask::Hit(Hear::Mix, Tones::Low, 5.0), t * 30.0, true).ok().unwrap();
     let level: Vec<f32> = (0..60).map(|i| at(2.0 + i as f64 / 30.0).level).collect();
     let (low, high) = level.iter().fold((1f32, 0f32), |(a, b), v| (a.min(*v), b.max(*v)));
     assert!(low > 0.8 && high - low < 0.12, "{low} to {high}");
-    // and is one hit at most, where it begins
     assert!(begins(&s, Tones::Low, 5.0, 180).iter().all(|f| *f < 3));
 }
 
@@ -100,29 +90,25 @@ fn the_beat_is_found_wherever_it_sits() {
         assert!(from <= hz && hz <= to && to / from < 8.0, "{hz}: {tones:?}");
         assert_eq!(near(&found, &hits), (0, 0), "{hz}: {found:?}");
     }
-    // eight hats in a second are clearer than the kick under them, and nothing anybody would move to
     let hats: Vec<f32> = (0..150).map(|i| 0.7 + i as f32 * 0.13).collect();
     let s = studio("sitsunder", 20.0, |t| 0.4 * drum(t, &hits, 60.0) + 0.3 * drum(t, &hats, 9000.0) + 0.05 * pad(t, 300.0));
     let (tones, rise) = s.bank.stands_out(&s.p, Hear::Mix, (0, 600)).unwrap();
     assert_eq!((tones.hz().1 < 200.0, near(&begins(&s, tones, rise, 600), &hits)), (true, (0, 0)), "{tones:?}");
-    // hats on every second beat, far below the music, are clearer than the kick too, but the kick is what one feels
     let (kicks, hats): (Vec<f32>, Vec<f32>) =
         ((0..36).map(|i| hits[i] + (i % 4 / 3) as f32 * 0.13).collect(), hits.iter().step_by(2).map(|t| t + 0.26).collect());
     let song = |t: f32, kick: f32| kick * drum(t, &kicks, 60.0) + 0.02 * drum(t, &hats, 9000.0) + 0.2 * pad(t, 300.0) + 0.06 * pad(t, 65.0);
     let s = studio("sitsheavy", 20.0, |t| song(t, 0.3));
     let (tones, rise) = s.bank.stands_out(&s.p, Hear::Mix, (0, 600)).unwrap();
     assert_eq!((tones.hz().1 < 200.0, near(&begins(&s, tones, rise, 600), &kicks)), (true, (0, 0)), "{tones:?}");
-    // without a kick they are all there is, however quiet
     let s = studio("sitsquiet", 20.0, |t| song(t, 0.0));
     let (tones, rise) = s.bank.stands_out(&s.p, Hear::Mix, (0, 600)).unwrap();
     assert_eq!((tones.hz().0 > 4000.0, near(&begins(&s, tones, rise, 600), &hats)), (true, (0, 0)), "{tones:?}");
-    // nothing to go by
     let s = studio("sitsnowhere", 10.0, |t| 0.5 * pad(t, 300.0));
     assert_eq!(s.bank.stands_out(&s.p, Hear::Mix, (0, 300)), None);
     assert_eq!(s.bank.stands_out(&Project::default(), Hear::Mix, (0, 300)), None, "nothing is there");
 }
 
-/// Real music: `DRUMS=folder`, see alike.rs. What is chosen there, and how much of it is a drum.
+/// Real music: `DRUMS=folder`, see alike.rs.
 #[test]
 #[ignore]
 fn where_real_songs_have_their_beat() {

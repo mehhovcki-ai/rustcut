@@ -97,7 +97,6 @@ impl View {
         let mid = row.center().y;
         let cell = |x: f32, w: f32| Rect::from_min_size(pos2(x, row.top()), vec2(w, ROW));
 
-        // the stopwatch
         let tip = if keyed { t!("Stop animating, removes all keys") } else { t!("Animate this value, starts with a key at the playhead") };
         let watch = icon(ui, cell(row.left() + 4.0, 20.0), "watch", !line.locked, tip, |paint, c| {
             let c = if keyed { theme::KEY } else { c };
@@ -117,7 +116,6 @@ impl View {
         let mut left = row.left() + 28.0;
         let mut right = row.right() - 6.0;
 
-        // previous key, key here, next key
         if row.width() >= 190.0 {
             right -= 48.0;
             let on = a.keys.iter().any(|k| k.t == t) && head - c.start == t;
@@ -145,7 +143,6 @@ impl View {
             right -= 4.0;
         }
 
-        // the number at the playhead
         let width = if row.width() >= 190.0 { 62.0 } else { 52.0 };
         let field = Rect::from_x_y_ranges(right - width..=right, row.top() + 1.0..=row.bottom() - 2.0);
         ui.spacing_mut().button_padding = vec2(4.0, 0.0);
@@ -186,7 +183,6 @@ impl View {
             _ => {
                 let mut v = now * info.show;
                 let old = v;
-                // a moment is found by hundredths of a second
                 let wide = if info.unit == "s" { 10.0 } else { (info.max - info.min) * info.show };
                 let speed = (wide / 400.0).clamp(0.01, 0.5) * if ui.input(|i| i.modifiers.command) { 10.0 } else { 1.0 };
                 let number = DragValue::new(&mut v)

@@ -7,7 +7,6 @@ fn limit(v: &[Frame]) -> Cut {
     t.listen(v);
     t.limit()
 }
-/// cut so many dB below the highest peak, then turned down
 fn cut_off(v: &[Frame], db: f32, then: f32) -> Vec<Frame> {
     let l = peak(v) * from_db(-db);
     v.iter().map(|v| v.map(|x| x.clamp(-l, l) * from_db(then))).collect()
@@ -15,11 +14,9 @@ fn cut_off(v: &[Frame], db: f32, then: f32) -> Vec<Frame> {
 fn repaired(v: &[Frame]) -> Vec<Frame> {
     apply(&Fx::Declip(Declip { cut: limit(v), found: true, ..Default::default() }), v)
 }
-/// chords with a bass and a beat
 fn song(secs: f32) -> Vec<Frame> {
     super::examples::music(secs)
 }
-/// through an encoder and back
 fn through(name: &str, v: &[Frame], codec: &[&str]) -> Vec<Frame> {
     let d = dir(name);
     let (raw, packed, back) = (d.join("a.f32"), d.join("a.mkv"), d.join("b.f32"));
@@ -40,7 +37,6 @@ fn through(name: &str, v: &[Frame], codec: &[&str]) -> Vec<Frame> {
     (0..v.len()).map(|i| out.get(i + lag).copied().unwrap_or_default()).collect()
 }
 
-/// prints how it went and gives the dB it is closer to what was there before
 fn gained(name: &str, clean: &[Frame], bad: &[Frame]) -> f32 {
     let l = limit(bad);
     let out = repaired(bad);
@@ -51,7 +47,6 @@ fn gained(name: &str, clean: &[Frame], bad: &[Frame]) -> f32 {
 
 #[test]
 fn tops_come_back() {
-    // for 3, 6 and 12 dB cut off
     for (name, clean, least) in [
         ("speech", speech(5.0, 130.0, 0.1), [9.0, 8.0, 6.0]),
         ("high voice", speech(5.0, 220.0, 0.1), [9.0, 8.0, 5.0]),
@@ -79,7 +74,6 @@ fn also_after_mp3_and_quieter() {
     }
 }
 
-/// in the program: learned from the clip, and still right when the clip gets another gain
 #[test]
 fn a_clip_is_repaired_whatever_its_gain() {
     let clean = speech(4.0, 130.0, 0.1);
@@ -101,7 +95,6 @@ fn a_clip_is_repaired_whatever_its_gain() {
         println!("clip gain {gain}: {b:.1} dB");
         assert!(b > 22.0);
     }
-    // enhance does it when it is needed, and takes no time for it when not
     for (sound, needed) in [(&bad, true), (&clean, false)] {
         let Fx::Enhance(e) = teach(&mut s, sound, Fx::Enhance(Enhance::default())).1 else { panic!() };
         assert_eq!((e.cut.known(), e.chain().len()), (needed, if needed { 6 } else { 5 }));

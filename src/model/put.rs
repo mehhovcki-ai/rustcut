@@ -1,6 +1,6 @@
+//! Puts a marked part of a file on the timeline: inserted, over what is there, or at the end.
 use super::*;
 
-/// ways to add a marked part of a file to the timeline
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Put {
     /// later clips make room
@@ -11,7 +11,6 @@ pub enum Put {
     End,
 }
 
-/// what to use of a file that has both
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Take {
     Both,
@@ -20,7 +19,6 @@ pub enum Take {
 }
 
 impl Project {
-    /// A clip that shows `from..to` seconds of a file, and the kind of track it belongs on.
     pub fn clip_of_part(&mut self, media: Id, from: f64, to: f64, take: Take, start: i64) -> Option<(TrackKind, Clip)> {
         let m = self.media(media)?;
         let (dur, still, audio) = (m.dur, m.still, m.audio);
@@ -38,9 +36,8 @@ impl Project {
         Some((kind, c))
     }
 
-    /// Put a marked part on the timeline. Three points are enough: with a range on the timeline the part
-    /// fills it from its in point, or backwards from its out point when only that is set. Without a range
-    /// it starts at `head`. Returns the new clip.
+    /// Puts a marked part on the timeline. With a range it fills it, from the in point, or backwards from the out point when only that is set.
+    /// Without a range it starts at `head`. Returns the new clip.
     pub fn put(&mut self, media: Id, marks: (Option<f64>, Option<f64>), take: Take, how: Put, head: i64) -> Option<Id> {
         let m = self.media(media)?;
         let (still, end) = (m.still, if m.still { 5.0 } else { m.dur });

@@ -35,7 +35,7 @@ src/
     emoji    the list of all emoji, from assets/emoji.txt
     space    what a clip has in 3D, cameras and lights as tables of values, and the ready scenes and camera moves
     put      a marked part of a file onto the timeline, three-point editing
-    file     save, load, relink
+    file     save, load, relink     away  files on other computers, out of reach until somebody says yes
   media/     talking to ffmpeg: probe, decode, thumbnails, cache
     spec     which frames to decode, as an ffmpeg command
     inside   what a decoder has to know about a file: its clock, its key frames, HLG, tiles
@@ -84,6 +84,7 @@ src/
     tracing  things that are followed: jobs, corrections, blur and names. The player marks them in preview/trace, the list is in inspector/trace
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
+    tutorial what a new person sees first: the steps, the bubble, the dimming, and the example, which `film_tests` makes
   lang.rs    the language of the window: `t!`, `tf!`, plural forms, the language of the system. Every folder may use it. The files are in lang/
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this computer and `rustcut check`
@@ -119,7 +120,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
 - **Only the window speaks another language.** Projects, settings, the command line, keys of effects and what goes to ffmpeg are English everywhere, a test compares them byte by byte. So names are translated where they are drawn, not where they are defined.
-- **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::input()`, which allows local files and nothing else.
+- **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::open()`, which takes kinds of files that stand for themselves. A path on another computer waits for a yes to that computer (`model/away.rs`), until then no system can open it.
 - **Saving is automatic.** `ui/files/saver.rs` is the only thread that writes projects: into their file once they have one, into `autosave/` before that. A lock file per draft and per open project tells windows apart, the system frees it after a crash. `tools/crash.sh` proves it with kill -9.
 - **Whoever writes a project into a file writes `p.packed()`.** Effects only know the number of their LUT, `packed` puts the tables beside them.
 - **New fields in saved structs** need `#[serde(default)]`, so older projects still open.

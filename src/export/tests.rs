@@ -55,10 +55,10 @@ fn every_frame_and_sample_lands_right() {
     beeps(&src);
 
     let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
-    put(&mut p, 0, &src, 0, 20, 50); // beep at source frame 60 -> 10
+    put(&mut p, 0, &src, 0, 20, 50);
     let back = put(&mut p, 0, &src, 20, 10, 5);
     p.clip_mut(back).unwrap().reverse = true;
-    put(&mut p, 0, &src, 45, 30, 25); // gap before it, beep at source frame 30 -> 50
+    put(&mut p, 0, &src, 45, 30, 25);
     let out = d.join("o.mp4");
     go(&p, &out, |_| {}).unwrap();
     let grey = decode(&out, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]);
@@ -80,7 +80,6 @@ fn every_frame_and_sample_lands_right() {
     assert!((loud(0) - 10.0).abs() < 0.1, "first beep at frame {}", loud(0));
     assert!((loud(30 * 1600) - 50.0).abs() < 0.1, "second beep at frame {}", loud(30 * 1600));
 
-    // other frame rate, other container, only a part
     let out = d.join("half.mkv");
     go(&p, &out, |s| (s.fps, s.range) = (Fps { num: 15, den: 1 }, Some((0, 20)))).unwrap();
     assert_eq!(decode(&out, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]).len() / size, 10);
@@ -91,7 +90,6 @@ fn every_frame_and_sample_lands_right() {
         assert!(std::fs::metadata(out).unwrap().len() > 100);
     }
 
-    // a failed export leaves the old file and no leftovers
     let old = d.join("old.mp4");
     std::fs::write(&old, "precious").unwrap();
     assert!(go(&p, &old, |s| s.encoder = "libnonsense".into()).is_err());
@@ -111,10 +109,8 @@ fn music_that_is_longer_ends_with_the_last_picture() {
     let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
     put(&mut p, 0, &film, 0, 60, 0);
     put(&mut p, 1, &song, 0, 105, 0);
-    // on a locked track too
     p.tracks[1].lock = true;
 
-    // the greys of all pictures in it, and the loudest sample in each half of a frame
     let look = |p: &Project, range: Option<(i64, i64)>| {
         let (video, sound) = (d.join("o.mp4"), d.join("o.wav"));
         go(p, &video, |s| s.range = range).unwrap();
@@ -134,13 +130,11 @@ fn music_that_is_longer_ends_with_the_last_picture() {
     let (grey, samples, top) = look(&p, None);
     assert_eq!((grey.len(), samples), (60, 96_000), "two seconds, to the sample");
     assert!((grey[59] as i32 - (16 + 2 * 59)).abs() <= 1, "the last picture is the last of the film: {}", grey[59]);
-    // half a second before the end it is half as loud, and silent at last
     near(top[50], 0.5);
     near(top[89], 0.25);
     assert!(top[119] < 0.01, "{}", top[119]);
     assert_eq!(p, whole, "nothing in the project is changed");
 
-    // all of the music: black to its end, and no fade
     p.sound_end = true;
     let (grey, samples, top) = look(&p, None);
     assert_eq!((grey.len(), samples), (105, 168_000));
@@ -148,7 +142,6 @@ fn music_that_is_longer_ends_with_the_last_picture() {
     near(top[119], 0.5);
     near(top[209], 0.5);
 
-    // An end that somebody marked is theirs, also behind the last picture. One that is only there does not count.
     p.sound_end = false;
     p.range = Some((30, 90));
     let (grey, samples, top) = look(&p, p.range);
@@ -157,10 +150,8 @@ fn music_that_is_longer_ends_with_the_last_picture() {
     near(top[59], 0.5);
     near(top[119], 0.5);
     near(look(&p, None).2[89], 0.25);
-    // at another frame rate
     go(&p, &d.join("half.mp4"), |s| s.fps = Fps { num: 15, den: 1 }).unwrap();
     assert_eq!(probe(&d.join("half.mp4")).unwrap().dur, 2.0);
-    // without a picture the sound is all there is
     p.tracks[0].clips.clear();
     p.range = None;
     let sound = d.join("alone.wav");
@@ -178,7 +169,6 @@ fn exports_never_use_proxies() {
     }
     let mut p = Project { w: 320, h: 180, ..Default::default() };
     put(&mut p, 0, &src, 0, 30, 0);
-    // a proxy with the wrong picture in it, so it shows when one is used
     let wrong = probe(&other).unwrap();
     drop(proxies(std::slice::from_ref(&wrong)));
     std::fs::rename(proxy_file(&wrong), proxy_file(&p.media[0])).unwrap();
@@ -195,7 +185,6 @@ fn exports_never_use_proxies() {
     };
     let red = middle(false);
     assert!(red[0] > 200 && red[1] < 40, "the wrong proxy is not used: {red:?}");
-    // what an export asks for is always the real one, even from a pool that has proxies
     let grey = middle(true);
     assert!(grey.iter().all(|v| v.abs_diff(128) < 4), "{grey:?}");
     for name in ["o.mp4", "o.png"] {
@@ -262,7 +251,6 @@ fn sound_longer_than_the_picture() {
     put(&mut p, 0, &src, 0, 15, 0);
     put(&mut p, 1, &src, 0, 60, 0);
     let out = d.join("o.mp4");
-    // the range reaches past the end
     go(&p, &out, |s| s.range = Some((0, 500))).unwrap();
     assert_eq!(decode(&out, &["-vf", "scale=2:2,format=gray", "-f", "rawvideo"]).len() / 4, 60);
     let samples = decode(&out, &["-f", "s16le", "-ac", "1"]).len() / 2;
@@ -278,16 +266,13 @@ fn trouble_is_named_and_cleaned_up() {
     let id = put(&mut p, 0, &src, 0, 60, 0);
     let e = go(&p, &d.join("nowhere/o.mp4"), |_| {}).unwrap_err();
     assert!(e.contains("could not write to"), "{e}");
-    // never over the footage itself
     let before = std::fs::read(&src).unwrap();
     assert!(go(&p, &src, |_| {}).unwrap_err().contains("replace a.mp4"));
     assert_eq!(std::fs::read(&src).unwrap(), before);
-    // a folder in the way stands for a file that a player keeps open
     let taken = d.join("taken.mp4");
     std::fs::create_dir_all(taken.join("x")).unwrap();
     assert_eq!(go(&p, &taken, |_| {}).unwrap(), d.join("taken 2.mp4"));
 
-    // cancel in the middle: quick, nothing left, no ffmpeg running
     p.clip_mut(id).unwrap().len = 100_000;
     let out = d.join("cancel me.mp4");
     let s = Settings { path: out.clone(), w: 1920, h: 1080, quality: 50, ..settings(&p) };
@@ -298,7 +283,6 @@ fn trouble_is_named_and_cleaned_up() {
             assert!(prog.end.lock().unwrap().is_none());
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        // the hard case: an encoder that hangs, and everything before it waits
         // the number in its folder is ours: other checkouts may be running the same test
         #[cfg(target_os = "linux")]
         let mine = format!("{}.*cancel me", std::process::id());
@@ -360,7 +344,6 @@ fn other_files_are_only_replaced_when_allowed() {
     assert_eq!(go(&p, &out, |s| s.replace = true).unwrap(), out);
     assert!(std::fs::metadata(&out).unwrap().len() > 100);
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing else is left");
-    // what another rustcut is just writing
     let other = d.join("mine.part.mp4");
     std::fs::write(&other, "half").unwrap();
     assert_eq!(go(&p, &out, |s| s.replace = false).unwrap(), d.join("mine 4.mp4"));
@@ -375,7 +358,6 @@ fn an_encoder_that_gives_up_is_replaced() {
     make(&["-f", "lavfi", "-i", "color=red:s=320x180", "-frames:v", "1"], &f);
     let mut p = Project { w: 320, h: 180, ..Default::default() };
     put(&mut p, 0, &f, 0, 60, 0);
-    // the first of these that is not in this PC, somebody might have a card
     let has = working(Format::H264);
     let missing = ["h264_nvenc", "h264_amf", "h264_qsv"].into_iter().find(|e| !has.contains(e)).unwrap();
     let mut set = Settings { encoder: missing.into(), path: d.join("o.mp4"), ..settings(&p) };
@@ -386,7 +368,6 @@ fn an_encoder_that_gives_up_is_replaced() {
     assert_eq!((prog.encoder.lock().unwrap().as_str(), prog.done.load(std::sync::atomic::Ordering::Relaxed)), ("libx264", 60));
     assert!(prog.note.lock().unwrap().as_ref().unwrap().contains("processor"));
     assert_eq!(probe(&set.path).unwrap().dur, 2.0);
-    // what has nothing to do with the encoder is not tried twice
     set.path = d.join("not here/o.mp4");
     let prog = Progress::default();
     run(&p, &set, gpu, &Bank::default(), &prog);
@@ -416,7 +397,6 @@ fn markers_are_chapters_of_the_file() {
     let out = go(&p, &d.join("o.mp4"), |s| s.chapters = true).unwrap();
     let name = |s: &str| s.to_string();
     assert_eq!(read(&out), [(0.0, 1.0, name("Start")), (1.0, 3.0, name("Ферма; a=b #1")), (3.0, 5.0, name("back\\slash"))]);
-    // only a part of it, at another frame rate
     let out = go(&p, &d.join("part.mp4"), |s| (s.chapters, s.range, s.fps) = (true, Some((60, 120)), Fps { num: 60, den: 1 })).unwrap();
     assert_eq!(read(&out), [(0.0, 1.0, name("Start")), (1.0, 2.0, name("back\\slash"))]);
     assert_eq!(read(&go(&p, &d.join("none.mp4"), |_| {}).unwrap()), []);
@@ -428,7 +408,6 @@ fn markers_are_chapters_of_the_file() {
 fn surround_and_echoes_get_into_the_file() {
     let d = dir("wide");
     let src = d.join("t.wav");
-    // a tone of its own for every speaker of 7.1, aac keeps only bass for the subwoofer
     let freq = |i: usize| if i == 4 { 60 } else { i * 300 };
     let tones = |n: usize| (1..=n).map(|i| format!("0.1*sin(2*PI*{}*t)", freq(i))).collect::<Vec<_>>().join("|");
     make(&["-f", "lavfi", "-i", &format!("aevalsrc={}:d=2:s=48000:c=7.1", tones(8)), "-c:a", "pcm_s16le"], &src);
@@ -456,7 +435,6 @@ fn surround_and_echoes_get_into_the_file() {
                 let heard: Vec<usize> = (1..=8).filter(|k| power(&one, freq(*k) as f32) > 0.03).collect();
                 match n {
                     8 => assert_eq!(heard, [c + 1], "{out:?}"),
-                    // sides and back come out of the same two
                     6 if c >= 4 => assert_eq!(heard, [c + 1, c + 3], "{out:?}"),
                     6 => assert_eq!(heard, [c + 1], "{out:?}"),
                     _ => {}
@@ -464,7 +442,6 @@ fn surround_and_echoes_get_into_the_file() {
             }
         }
     }
-    // folded down on request, and the echo of the last clip is part of the file
     p.speakers = Speakers::Five;
     let c = p.tracks[1].clips.last_mut().unwrap();
     slowed().into_iter().for_each(|e| _ = c.add_sound_effect(e));
@@ -508,16 +485,13 @@ fn sound_and_picture_stay_together_in_ramps() {
             go(&p, &out, |_| {}).unwrap();
             let grey = decode(&out, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]);
             let number = |f: i64| (grey[f.min(c.len - 1) as usize * 86400 + 320 * 90 + 160] as f64 - 16.0) / 2.0;
-            // before the first frame as if it went on
             let shows = |f: i64| if f < 0 { 2.0 * number(0) - number(-f) } else { number(f) };
             let pcm: Vec<i16> = bytemuck::pod_collect_to_vec(&decode(&out, &["-f", "s16le", "-ac", "1", "-ar", "48000"]));
             let loud: Vec<usize> = (0..pcm.len()).filter(|&i| pcm[i].unsigned_abs() > 3000).collect();
-            // where it gets loud after 40 ms of silence
             let starts = loud.iter().enumerate().filter(|(i, at)| *i == 0 || *at - loud[i - 1] > 1920).map(|(_, at)| *at as f64 / 1600.0);
             let starts: Vec<f64> = starts.collect();
             assert_eq!(starts.len(), 3, "{name} tape {tape} reverse {reverse}: {starts:?}");
             for (n, at) in starts.into_iter().enumerate() {
-                // backwards the end of a beep comes first, it lies in the third frame
                 let beep = if reverse { (3 - n) as f64 * 30.0 + 2.5 } else { (n + 1) as f64 * 30.0 };
                 let (a, b) = (shows(at.floor() as i64 - 1), shows(at.floor() as i64 + 1));
                 let (a, b) = (a.min(b) - 0.6, a.max(b) + 0.6);
@@ -528,8 +502,7 @@ fn sound_and_picture_stay_together_in_ramps() {
     crate::media::tests::clear(&d);
 }
 
-/// What is seen while editing has to be what comes out: transitions on every side of a cut, some that need random numbers or a
-/// second pass, and an echo, which the export has to collect from frames that are long gone.
+/// what is seen while editing comes out in the export, for every transition and an echo
 #[test]
 fn transitions_come_out_as_the_preview_shows_them() {
     let d = dir("turnout");
@@ -544,7 +517,6 @@ fn transitions_come_out_as_the_preview_shows_them() {
     let kinds = [("to_blur", Sits::Middle), ("to_glitch", Sits::Before), ("to_burn", Sits::After), ("to_page", Sits::Middle)];
     put(&mut p, 0, &a, 0, 30, 5);
     for (i, (key, sits)) in kinds.into_iter().enumerate() {
-        // the last one begins with its file, so there the first picture stands still
         let from = if i == 3 { 0 } else { 20 };
         let id = put(&mut p, 0, if i % 2 == 0 { &b } else { &a }, 30 + 30 * i as i64, 30, from);
         p.clip_mut(id).unwrap().trans = Some(Trans { sits, ..Trans::new(key, 14) });
@@ -559,7 +531,6 @@ fn transitions_come_out_as_the_preview_shows_them() {
     let gpu = Gpu::headless().unwrap();
     let mut r = Renderer::new(gpu.clone());
     r.pool.keep = 64 << 20;
-    // Without the codec in between nothing at all may differ. The way of an export: a new renderer, from the start, and it waits.
     let mut like_export = Renderer::new(gpu.clone());
     let exact: Vec<Vec<u8>> = (0..150)
         .map(|f| {
@@ -567,7 +538,6 @@ fn transitions_come_out_as_the_preview_shows_them() {
             like_export.grab(false).read(&gpu).unwrap()
         })
         .collect();
-    // as when somebody clicks about in the timeline
     let mut worst = (0.0, 0);
     for f in [30, 24, 33, 55, 59, 60, 63, 90, 92, 97, 103, 113, 118, 120, 126, 140, 27, 116] {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -578,13 +548,11 @@ fn transitions_come_out_as_the_preview_shows_them() {
         let seen = r.grab(false).read(&gpu).unwrap();
         assert!(seen == exact[f as usize], "frame {f} is another one in the export");
         let off = crate::render::tests::far(&film[f as usize * size..][..size], &seen, 640, 1);
-        // the frame next to it is what one would get when anything was off by one
         let next = crate::render::tests::far(&film[(f as usize + 1) * size..][..size], &seen, 640, 1);
         println!("frame {f}: {off:.2}, the next one {next:.2}");
         assert!(off < next, "frame {f} of the file is the one after it");
         worst = if off > worst.0 { (off, f) } else { worst };
     }
-    // The file keeps a quarter of the colours, how much that costs depends on the picture. The hard edges of a glitch are worst.
     assert!(worst.0 < 10.0, "frame {} is {} off", worst.1, worst.0);
     drop((r, like_export)); // their decoders have the files open
     clear(&d);
@@ -593,7 +561,7 @@ fn transitions_come_out_as_the_preview_shows_them() {
 #[test]
 fn materials_come_out_exactly() {
     let d = dir("material-files");
-    // graphics cards do not agree on the last step of a mixed colour, white and black have to be right on all
+    // graphics cards differ by a step on mixed colours, hence the tolerance
     for (name, want, off) in [("White", [235, 128, 128], 1), ("Black", [16, 128, 128], 1), ("Green screen", [129, 96, 55], 2)] {
         let preset = MATERIAL_PRESETS.iter().find(|p| p.name == name).unwrap();
         let mut p = Project { w: 160, h: 284, ..Default::default() };
@@ -621,7 +589,6 @@ fn shapes_keep_their_colours() {
     let d = dir("shapes");
     let mut p = Project { w: 640, h: 360, ..Default::default() };
     let colours = [[0xff, 0x3b, 0x30], [0xc8, 0x64, 0x32], [0x0a, 0x84, 0xff]];
-    // three boxes next to each other, an arrow that draws itself over them
     for (i, c) in colours.into_iter().enumerate() {
         let x = (i as f32 + 0.5) * 16.0 / 27.0;
         let mut clip = ShapePreset::find("Rectangle").unwrap().drawn(p.fps, [x - 0.25, 0.1], [x + 0.25, 0.9], false, 16.0 / 9.0);
@@ -647,7 +614,6 @@ fn shapes_keep_their_colours() {
             near(at(f, x, 10), [0; 3]);
         }
     }
-    // not there yet, half way, all of it
     near(at(0, 107, 180), colours[0]);
     near(at(10, 107, 180), [255; 3]);
     near(at(10, 533, 180), colours[2]);
@@ -664,7 +630,6 @@ fn an_export_right_after_a_change_inside_of_a_compound_clip() {
     let a = put(&mut p, 0, &src, 0, 60, 0);
     let id = p.make_compound(&[a].into()).unwrap().0;
     let (line, main) = (p.media_of(p.clip(id).unwrap()).unwrap().id, p.open);
-    // the same sounds are known already from the player, and one more use of it starts a second later
     let bank = Bank::default();
     bank.wait_all(&p, &Default::default()).unwrap();
     let mut c = Clip { id: p.id(), start: 60, len: 30, src_in: 1.0, ..p.clip(id).unwrap().clone() };
@@ -688,7 +653,6 @@ fn an_export_right_after_a_change_inside_of_a_compound_clip() {
     }
     let pcm: Vec<i16> = bytemuck::pod_collect_to_vec(&decode(&out, &["-f", "s16le", "-ac", "1", "-ar", "48000"]));
     let loud = |from: f32| pcm[(from * 48000.0) as usize..][..2400].iter().map(|v| v.unsigned_abs()).max().unwrap() as f32 / 32768.0;
-    // the beeps of the full seconds come half a second earlier now, at half their level
     assert!((loud(0.52) - 0.25).abs() < 0.03 && loud(0.1) < 0.01 && loud(1.1) < 0.01, "{} {} {}", loud(0.52), loud(0.1), loud(1.1));
     crate::media::tests::clear(&d);
 }
@@ -717,7 +681,6 @@ fn a_room_comes_out_as_the_preview_shows_it() {
     assert_eq!(film.len() / size, 20);
     let gpu = Gpu::headless().unwrap();
     let mut r = Renderer::new(gpu.clone());
-    // in any order, as when somebody clicks about
     for f in [12, 3, 18] {
         while !r.draw(&p, f, (640, 360), false) {
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -744,17 +707,14 @@ fn a_360_video_says_so() {
         let around = Project { globe: true, ..p.clone() };
         let out = d.join(format!("{name}.mp4"));
         go(&around, &out, own).unwrap();
-        // ffprobe reads it with its own code, and it still plays with its sound
         let m = probe(&out).unwrap();
         assert!(m.globe && m.audio && (m.w, m.h) == (640, 320), "{name}: {m:?}");
         let frames = |f: &Path| decode(f, &["-f", "rawvideo", "-pix_fmt", "gray"]).len() / (640 * 320);
         assert_eq!((frames(&out), frames(&plain)), (20, 20), "{name}");
-        // the note of version 1 is there too
         let bytes = std::fs::read(&out).unwrap();
         let has = |what: &[u8]| bytes.windows(what.len()).filter(|w| *w == what).count();
         assert_eq!((has(b"<GSpherical:ProjectionType>equirectangular"), has(b"sv3d"), has(b"st3d")), (1, 1, 1), "{name}");
     }
-    // a small planet out of such a file is an ordinary video again
     let mut q = Project { w: 320, h: 320, ..Default::default() };
     let m = q.id();
     q.media.push(Media { id: m, ..probe(&d.join("h264.mp4")).unwrap() });
@@ -793,7 +753,7 @@ fn stems_are_files_that_add_up_to_the_mix() {
     let whole = go(&p, &d.join("mix.flac"), |s| (s.format, s.range) = (Format::Flac, Some((0, 25)))).unwrap();
     let stems = |out: &Path, format, by| {
         let mut set = Settings { path: out.into(), format, stems: Some(by), range: Some((0, 25)), ..settings(&p) };
-        set.replace = true; // counts for files only
+        set.replace = true;
         let prog = Progress::default();
         run(&p, &set, Gpu::headless().unwrap(), &Bank::default(), &prog);
         let note = prog.note.lock().unwrap().clone();
@@ -808,7 +768,6 @@ fn stems_are_files_that_add_up_to_the_mix() {
     for (format, ext, by) in [(Format::Wav, "wav", By::Track), (Format::Flac, "flac", By::Group)] {
         let (r, note) = stems(&out, format, by);
         let folder = r.unwrap();
-        // the second one does not touch the first
         assert_eq!(folder, if ext == "wav" { out.clone() } else { d.join("My v1.2 2") });
         let files = list(&folder);
         let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
@@ -821,7 +780,6 @@ fn stems_are_files_that_add_up_to_the_mix() {
         assert!(off < 1e-6 && a.iter().any(|v| v.abs() > 0.05), "{ext}: {off}");
     }
     assert_eq!(leftovers(&d), Vec::<String>::new());
-    // nothing to hear, no folder for it, cancelled
     let (r, _) = stems(&d.join("nowhere/x"), Format::Wav, By::Track);
     assert!(r.unwrap_err().contains("could not write to"));
     p.tracks[0].mute = true;
@@ -849,7 +807,6 @@ fn formats_for_editing_keep_frames_colours_and_sound() {
     let d = dir("editing");
     let src = d.join("a.mov");
     beeps(&src);
-    // colours next to each other, 40 pixels each, thin enough to show when they are smeared
     let colours = [[255u8, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255], [255, 255, 255], [200, 120, 60]];
     let bars: Vec<String> = colours.iter().map(|c| format!("color=0x{:02x}{:02x}{:02x}:s=40x180", c[0], c[1], c[2])).collect();
     let still = d.join("bars.png");
@@ -860,7 +817,6 @@ fn formats_for_editing_keep_frames_colours_and_sound() {
     ]);
     a.extend(["-frames:v", "1", "-update", "1"]);
     make(&a, &still);
-    // what ffmpeg made of them, it goes through YUV itself
     let real = decode(&still, &["-pix_fmt", "rgb24", "-f", "rawvideo"]);
     let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
     put(&mut p, 0, &src, 0, 20, 50);
@@ -877,7 +833,7 @@ fn formats_for_editing_keep_frames_colours_and_sound() {
         println!("{name}: {} {} {} {}", v["codec_name"], v["profile"], v["pix_fmt"], v["codec_tag_string"]);
         assert_eq!((v["nb_frames"].as_str(), v["color_space"].as_str()), (Some("25"), Some("bt709")), "{name}");
         assert_eq!((v["width"].as_i64(), v["height"].as_i64(), s["codec_name"].as_str()), (Some(320), Some(180), Some("pcm_s24le")));
-        // The numbers in the file, with the formulas of BT.709 here: ffmpeg takes a short cut from 10 bits to RGB that is 2 off.
+        // ffmpeg's 10 bit to RGB is 2 off, so these are the BT.709 formulas
         let film: Vec<u16> = bytemuck::pod_collect_to_vec(&decode(&out, &["-pix_fmt", "yuv444p10le", "-f", "rawvideo"]));
         let plane = 320 * 180;
         assert_eq!(film.len(), 25 * plane * 3, "{name}");
@@ -887,7 +843,6 @@ fn formats_for_editing_keep_frames_colours_and_sound() {
             [y + 1.5748 * v, y - 0.187_324 * u - 0.468_124 * v, y + 1.8556 * u].map(|c| c * 255.0)
         };
         let far = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
-        // the number of each frame is its grey, the next one is 2.3 brighter
         let grey = (0..20).map(|f| far(rgb(f, 160), [2.0 * (50 + f) as f64 * 255.0 / 219.0; 3])).fold(0.0, f64::max);
         let bar = |i: usize| far(rgb(22, i * 40 + 20), [0, 1, 2].map(|k| real[(90 * 320 + i * 40 + 20) * 3 + k] as f64));
         let colour = (0..8).map(bar).fold(0.0, f64::max);
@@ -897,7 +852,6 @@ fn formats_for_editing_keep_frames_colours_and_sound() {
         let first = pcm.iter().position(|v| v.abs() > 0.06).unwrap();
         assert!((pcm.len(), first / 2 / 160) == (40000 * 2, 100), "{name}: {} samples, first beep at {first}", pcm.len());
     }
-    // what can not be is said before the work
     let bad = |out: &str, format, w| go(&p, &d.join(out), |s| (s.format, s.w) = (format, w)).unwrap_err();
     assert!(bad("x.mp4", Format::ProRes, 320).contains(".mov") && bad("x.mov", Format::Dnxhr, 200).contains("256"));
     assert_eq!(leftovers(&d), Vec::<String>::new());
@@ -931,12 +885,10 @@ fn what_is_empty_stays_transparent() {
             assert_eq!(corner[3], 0);
         }
     }
-    // the same in the 422 is on black
     let film = go(&p, &d.join("b.mov"), |s| s.format = Format::ProRes).unwrap();
     let px = decode(&film, &["-pix_fmt", "rgba", "-f", "rawvideo"]);
     let middle = &px[(90 * 320 + 160) * 4..][..4];
     assert!([100, 50, 20, 255].iter().zip(middle).all(|(a, b)| b.abs_diff(*a) <= 3), "{middle:?}");
-    // a folder that is there is left alone, and an old one is never mixed with new pictures
     let again = go(&p, &folder, |s| (s.format, s.replace, s.range) = (Format::Frames, true, Some((0, 2)))).unwrap();
     assert_eq!(again, d.join("100% %03d pictures 2"));
     assert_eq!([&folder, &again].map(|f| std::fs::read_dir(f).unwrap().count()), [6, 2]);
@@ -956,7 +908,6 @@ fn a_small_computer_saves_memory() {
             && !short_of_memory("libsvtav1", (3840, 2160), gb(10.0))
             && !short_of_memory("libx264", hd, None)
     );
-    // the encoders take these words
     for e in ["libx264", "libx265", "libsvtav1"] {
         let mut c = ffmpeg();
         c.args(["-f", "lavfi", "-i", "color=red:s=320x180:r=30", "-frames:v", "20", "-pix_fmt", "yuv420p", "-c:v", e]);

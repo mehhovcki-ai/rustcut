@@ -16,7 +16,6 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct State {
     typed: String,
-    /// a key that is being typed in
     key: String,
     /// length, kind and licences as they are chosen, the rest is not used
     how: Ask,
@@ -38,9 +37,7 @@ pub struct State {
     wanted: Option<u64>,
     playing: Option<(u64, Arc<Project>)>,
     shown: bool,
-    /// the filters are unfolded in a narrow panel
     filters: bool,
-    /// the server of a test
     #[cfg(test)]
     shop: Option<Freesound>,
 }
@@ -305,7 +302,6 @@ fn row(ed: &Editor, ui: &mut Ui, f: &Found, rect: Rect) -> Option<Do> {
     }
     let mut run = adds(ui, &r, ed.settings.one_click, rect).then_some(Do::Add);
 
-    // the wave plays it, the rest of the row adds it
     let pic = Rect::from_min_size(rect.min + vec2(3.0, 3.0), vec2(92.0, HIGH - 6.0));
     let l = ui.interact(pic, id.with("listen"), Sense::click());
     let at = s.playing.as_ref().filter(|p| p.0 == c.id).map(|p| ed.player.frame() as f32 / p.1.duration().max(1) as f32);
@@ -625,7 +621,6 @@ mod tests {
         ed.settings = Default::default();
         ed.replace_project(Project::default(), Some(d.join("p.rustcut")));
         ed.freesound.shop = Some(server.shop("k"));
-        // an answer that comes too late does not take the place of the newer one
         ask(&mut ed, "nothing".into());
         ask(&mut ed, "whoosh".into());
         until(&mut ed, |ed| !ed.freesound.waiting);
@@ -635,13 +630,11 @@ mod tests {
         until(&mut ed, |ed| !ed.freesound.waiting);
         assert_eq!(ed.freesound.found.len(), n as usize);
 
-        // listened to, it plays to its end and nothing is in the project
         let f = ed.freesound.found[3].clone();
         listen(&mut ed, f.clone());
         until(&mut ed, |ed| ed.freesound.plays());
         assert!(ed.p.media.is_empty() && !d.join("Sounds").exists());
         until(&mut ed, |ed| !ed.freesound.plays());
-        // a click while it plays, and playing the video, both end it
         listen(&mut ed, f.clone());
         until(&mut ed, |ed| ed.freesound.plays());
         listen(&mut ed, f.clone());
@@ -652,7 +645,6 @@ mod tests {
         assert!(!ed.freesound.plays());
         ed.play(0.0);
 
-        // to where the playhead was when it was clicked
         ed.seek(60);
         ed.add_found(f.clone(), None);
         ed.seek(0);
@@ -666,13 +658,11 @@ mod tests {
         ed.undo();
         assert!(ed.p.media.is_empty() && ed.credits().is_empty());
 
-        // the next project does not get what was asked for in this one
         ed.add_found(f.clone(), None);
         ed.replace_project(Project::default(), None);
         until(&mut ed, |ed| ed.freesound.coming.is_empty());
         assert!(ed.p.media.is_empty());
 
-        // no answer: what went wrong is there, and the next word works again
         ask(&mut ed, "nothing".into());
         until(&mut ed, |ed| !ed.freesound.waiting);
         assert!(matches!(&ed.freesound.trouble, Some(Trouble::Said(e)) if e.contains("questions a minute")));

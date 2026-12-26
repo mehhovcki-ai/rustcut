@@ -36,6 +36,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | ask a web address for something small, with a secret in the header | `update::ask`, small files from it: `update::get`. Both use the proxy of the settings |
 | who has to be named for a video | `p.credits(timeline)`, `credit_text` |
 | a file dialog | `ed.ask(Ask::...)` |
+| point at a button in the tutorial | `tutorial::spot(ui, name, rect)` where it is drawn, those of the toolbar and the player do so already. A step is a branch in `Tour::now`, `a_new_person_goes_through_the_tutorial` does it with the mouse |
 | start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
 | move the playhead by hand, with its sound | `ed.scrub(frame)`, by a command that only goes there: `ed.seek` |
 | play a few seconds of a clip to try something | `ed.listen_to(id)`, the playhead comes back |

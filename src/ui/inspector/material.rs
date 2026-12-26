@@ -26,7 +26,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         kind.values.iter().find(|v| v.key == key).map_or(0.0, |v| row::now(ed, &sel, Slot::Effect(MATERIAL, v, 0)).0)
     };
     let (shape, count) = (now(ed, "shape"), now(ed, "count"));
-    // only what does something at the moment
     let idle = |key: &str| match (kind.key, key) {
         ("mat_gradient", "three") => count < 1.0,
         ("mat_gradient", "four") => count < 2.0,
@@ -53,7 +52,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
 }
 
-/// A count and its clip are rarely of one length by themselves.
+/// Offers to make the clip as long as the material's time.
 fn fit(ed: &mut Editor, ui: &mut Ui, sel: &Sel, start: f64) {
     let want = (start * sel.p.fps.f64()).round() as i64;
     if want < 1 || sel.clips().all(|c| c.done + c.len == want) {
@@ -61,7 +60,7 @@ fn fit(ed: &mut Editor, ui: &mut Ui, sel: &Sel, start: f64) {
     }
     ui.add_space(6.0);
     let hint = t!("It ends with the last number then");
-    // an id of its own: the rows above have more parts while the mouse is on them, which would make it another button
+    // its own id, the rows above add parts while the mouse is on them
     let button = ui.push_id("fit", |ui| ui.button(tf!("Make the clip {} long", clock(start)))).inner;
     if button.on_hover_text(hint).clicked() {
         for c in sel.clips().filter(|c| want > c.done) {

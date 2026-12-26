@@ -24,7 +24,6 @@ pub struct Trans {
 /// The number transitions have as an effect, so everything that works on a `Slot` works on their values.
 pub const TRANS: Id = 1 << 41;
 
-/// where a transition is, seen from the cut
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Sits {
     /// it starts at the cut, the clip before plays on below it
@@ -43,7 +42,6 @@ pub struct TransKind {
     pub look: EffectKind,
     /// how it goes when nobody says otherwise
     pub ease: Ease,
-    /// takes `Trans::picture`
     pub picture: bool,
     /// the moment that says most about it, for a still picture
     pub shown: f32,
@@ -127,7 +125,6 @@ impl Trans {
     }
 }
 
-/// what of a track is seen at a frame
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Showing {
     pub clip: usize,
@@ -149,8 +146,7 @@ impl Track {
     pub fn touching(&self, i: usize) -> Option<&Clip> {
         self.before(i).filter(|b| !b.off)
     }
-    /// Frames the transition into clip `i` takes before and after the cut. It gets what there is room for: a clip that
-    /// is short, or has one at its other end too, makes it shorter.
+    /// Frames the transition into clip `i` takes before and after the cut, as many as there is room for.
     pub fn around(&self, i: usize) -> (i64, i64) {
         let Some(before) = self.touching(i) else { return (0, self.after(i)) };
         (self.wish(i).0.min(before.len - self.after(i - 1)), self.after(i))
@@ -200,8 +196,7 @@ impl Track {
 }
 
 impl Project {
-    /// Frames of the transition into a clip for which there is no footage, so a picture stands still: of the clip that
-    /// comes and of the one that goes.
+    /// Frames of the transition into a clip without footage, so a picture stands still, for the clip that comes and the one that goes.
     pub fn missing(&self, track: &Track, i: usize) -> (i64, i64) {
         let (before, after) = track.around(i);
         let goes = track.touching(i).map_or(0, |b| after - self.room(b).1);

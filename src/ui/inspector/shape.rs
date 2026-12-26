@@ -34,7 +34,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let now = |ed: &Editor, key: &str| value(key).map_or(0.0, |s| row::now(ed, &sel, s).0);
     let rows = |ed: &mut Editor, ui: &mut Ui, keys: &[&str]| {
         for (key, s) in keys.iter().filter_map(|k| Some((k, value(k)?))) {
-            // under its heading the short name is enough
             let name = match s.info().name {
                 "Line colour" | "Fill colour" => t!("Colour"),
                 "Second colour" => t!("Second"),
@@ -157,7 +156,6 @@ fn appear(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     if r.on_hover_text(t!("It is not there at the start of the clip and gets drawn")).clicked() {
         let half = (fps.f64() / 2.0).round() as i64;
         sel.change(ed, |c| {
-            // a drawing takes as long as its clip, a hand is not faster
             let long = if c.shape().is_some_and(|s| s.is_drawing()) { c.len } else { half };
             c.draws_itself(now.is_none().then_some(long));
         });

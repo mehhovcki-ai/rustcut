@@ -2,7 +2,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-/// The name for ffmpeg with the place of the number in it: "My video_000001.png" comes first. `target` is what the folder will be called.
+/// ffmpeg name pattern for the pictures, like "My video_000001.png"; `target` names the folder
 pub(super) fn pattern(folder: &Path, target: &Path) -> PathBuf {
     // a % in a name would be taken for the number
     let plain = |p: &Path| p.to_string_lossy().replace('%', "%%");

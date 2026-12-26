@@ -15,7 +15,7 @@ pub struct TextStyle {
     pub outline_color: [u8; 4],
     pub shadow: f32,
     pub back: Option<[u8; 4]>,
-    /// How long its lines get at 100 %, as a part of the width of the canvas. None: as long as they are, on a canvas it fits on.
+    /// how long lines get at 100 %, as a part of the canvas width. None: as long as they are
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wide: Option<f32>,
     /// how the word that is being said looks, None: like all others
@@ -26,7 +26,6 @@ pub struct TextStyle {
     pub lit: Option<Lit>,
 }
 
-/// `TextStyle::wide` goes from here
 pub const LINES_FROM: f32 = 0.02;
 pub const LINES_TO: f32 = 2.0;
 

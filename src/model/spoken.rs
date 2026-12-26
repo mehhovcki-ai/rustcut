@@ -200,8 +200,6 @@ impl Clip {
     }
 }
 
-// from speech to captions
-
 /// how much a caption shows at once
 #[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub enum Amount {
@@ -391,14 +389,11 @@ mod tests {
         assert_eq!(all[0], "This is the first sentence of the film.");
         assert!(all.iter().all(|c| c.lines().count() <= 2 && c.lines().all(|l| l.chars().count() <= 46)), "{all:#?}");
         assert!(all[1..].iter().all(|c| c.split_whitespace().count() > 3), "no word is left alone: {all:#?}");
-        // everything is there, in order
         assert_eq!(all.join(" ").split_whitespace().collect::<Vec<_>>(), t.iter().map(|w| &w.text[..]).collect::<Vec<_>>());
-        // small words go with what they belong to
         assert_eq!(
             folded(&talk("Later he was brought to the hospital of that town"), 30),
             "Later he was brought to\nthe hospital of that town".replace(" to\nthe", "\nto the")
         );
-        // on a phone less fits
         assert!(texts(&t, Amount::Lines, 0.56).iter().all(|c| c.lines().all(|l| l.chars().count() <= 27)));
         assert!(texts(&t, Amount::Few, 1.8).iter().all(|c| c.chars().count() <= 25 && !c.contains('\n')));
         assert_eq!(texts(&t, Amount::One, 1.8).len(), t.len());
@@ -409,7 +404,6 @@ mod tests {
         let t = talk("wait for | it now");
         let all = captions_of(&t, Amount::Lines, 1.8);
         assert_eq!(all.iter().map(|c| (&c.text[..], c.start)).collect::<Vec<_>>(), [("wait for", 0), ("it now", 2800)]);
-        // it stands long enough to be read, and never into the next one
         assert_eq!((all[0].end, all[1].end), (1000, 3800));
         let fast = captions_of(&talk("one. two. three."), Amount::One, 1.8);
         assert_eq!(fast.iter().map(|c| (c.start, c.end)).collect::<Vec<_>>(), [(0, 400), (400, 800), (800, 1100)]);
@@ -418,7 +412,6 @@ mod tests {
 
     #[test]
     fn long_speech_without_any_signs() {
-        // some languages and some models write none, and two hours of it must not take long
         let t = talk(&"слово за словом без остановки ".repeat(4000));
         let start = std::time::Instant::now();
         let all = captions_of(&t, Amount::Lines, 1.8);
@@ -443,7 +436,6 @@ mod tests {
         let now = seen(c);
         assert_eq!((now[3].1, now[7].1), (36, 60));
         assert!(now.windows(2).all(|w| w[0].1 <= w[1].1), "{now:?}");
-        // back as it was heard, nothing was lost
         c.write("we met in salts burg last year".into());
         assert_eq!(seen(c)[4], ("burg", 48, 90));
     }
@@ -457,17 +449,14 @@ mod tests {
         };
         let before = on(&p);
         assert_eq!(before[3], ("four".to_string(), 66));
-        // Enter before "three": the second one begins when that is said, not at a share of the letters
         let new = p.split_caption(id, SplitAt::Letter(8)).unwrap();
         assert_eq!((p.clip(new).unwrap().start, p.clip(new).unwrap().said.len()), (54, 3));
         assert_eq!(on(&p), before);
         p.join_captions(&[id, new].into()).unwrap();
         assert_eq!(on(&p), before);
-        // at the playhead, in the middle of a word
         let new = p.split_caption(id, SplitAt::Frame(56)).unwrap();
         assert_eq!((p.clip(id).unwrap().words(), p.clip(new).unwrap().words()), (Some("one two"), Some("three four five")));
         p.join_captions(&[id, new].into()).unwrap();
-        // cut off and pulled out again
         p.trim_start(id, 50, false);
         assert_eq!(on(&p), before);
         p.trim_start(id, 30, false);
@@ -488,7 +477,6 @@ mod tests {
         assert_eq!(lit(10.0), Some(("one", 4)), "no flicker between two words");
         assert_eq!(lit(12.0), Some(("two", 1)));
         assert_eq!([lit(30.0), lit(110.0)], [Some(("three", 4)), None], "when all is said nothing is lit");
-        // one from a file: the time is shared
         c.said = Arc::default();
         let at: Vec<i64> = c.spoken().iter().map(|w| w.t).collect();
         assert_eq!((at.len(), at[0]), (3, 0));
@@ -506,7 +494,6 @@ mod tests {
         assert!(text.contains(r#""version":6"#));
         let again = Project::load(&f).unwrap();
         assert_eq!(again.tracks, p.tracks);
-        // a stranger's numbers
         p.tracks
             .iter_mut()
             .flat_map(|t| &mut t.clips)

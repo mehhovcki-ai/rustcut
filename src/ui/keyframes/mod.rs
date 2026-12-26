@@ -1,3 +1,4 @@
+//! The keyframes panel: the keys of the selected clips as rows, or as curves.
 mod list;
 mod ops;
 mod plot;
@@ -35,7 +36,6 @@ pub struct View {
     scale: f32,
     scroll: f64,
     zoomed: bool,
-    /// where the playhead was the last time
     seen: i64,
     top: f32,
     /// share of the width the list takes
@@ -52,7 +52,6 @@ pub struct View {
 #[derive(Debug)]
 enum What {
     Clip(String),
-    /// the values of this effect come next
     Effect(String),
     Value(Slot),
     /// this many values are not shown
@@ -168,7 +167,6 @@ impl View {
             && ui.ctx().layer_id_at(pos).is_none_or(|l| l == ui.layer_id())
         {
             self.focus = area.contains(pos);
-            // the space bar plays the project then, as after a click in the timeline
             ed.source_focus &= !self.focus;
         }
 
@@ -227,7 +225,6 @@ impl Editor {
     pub fn keys_act(&mut self, a: Action) -> bool {
         let mut v = std::mem::take(&mut self.keys);
         let used = if a == Action::Paste {
-            // whatever was copied last is pasted, so keys can go to a clip that was just clicked in the timeline
             v.clips = selected(self);
             let keys = !v.clipboard.is_empty();
             if keys && v.clips.is_empty() {

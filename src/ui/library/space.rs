@@ -9,7 +9,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 const CARD: (u32, u32) = (320, 180);
-/// how long the little films on the cards are
 const LEN: i64 = 90;
 
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
@@ -18,7 +17,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let wide = ui.available_width() - 4.0;
     ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text(t!("Search camera, light, gold, neon")));
     ui.add_space(4.0);
-    // whoever looks for a word finds it in both parts
     let part = id.with("part");
     let mut thick: bool = ui.data(|d| d.get_temp(part)).unwrap_or(false);
     if word.trim().is_empty() {
@@ -92,17 +90,14 @@ fn cards(ed: &mut Editor, ui: &mut Ui, all: &[What], new: bool) -> Option<What> 
     add
 }
 
-/// the picture of a scene
 pub fn scene_picture(ed: &mut Editor, ui: &Ui, what: &'static SpacePreset, left: &mut u32) -> Option<TextureHandle> {
     picture(ed, ui, What::Scene(what), false, left)
 }
 
-/// the picture of a look for something thick
 pub fn solid_picture(ed: &mut Editor, ui: &Ui, what: &'static SolidPreset, left: &mut u32) -> Option<TextureHandle> {
     picture(ed, ui, What::Solid(what), false, left)
 }
 
-/// what is on a card
 #[derive(Clone, Copy)]
 enum What {
     Scene(&'static SpacePreset),
@@ -127,7 +122,6 @@ impl What {
             What::Scene(s) => film(s),
             What::Solid(s) => {
                 let mut p = Project { magnetic: false, ..Default::default() };
-                // black on black shows nothing, nor does glass with nothing behind it
                 // stays English, these are looked up
                 let behind = match s.name {
                     "Black gloss" | "Chocolate" | "Block" => "Studio",
@@ -222,7 +216,6 @@ pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
     let new = ed.edit().put_in_space(what, &ids, head, low);
     let Some(id) = new else { return };
     if title {
-        // so one can type over it at once
         (ed.sel, ed.focus_text) = (ids, true);
         return;
     }
@@ -237,7 +230,6 @@ pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
     }
 }
 
-/// a title and some coloured sheets, with the thing done to them
 fn film(what: &'static SpacePreset) -> Project {
     let mut p = Project { magnetic: false, ..Default::default() };
     let mut add = |c: Clip, at: [f32; 3], size: f32| {
@@ -279,7 +271,6 @@ fn film(what: &'static SpacePreset) -> Project {
         }
     }
     p.put_in_space(what, &ids, 0, low);
-    // a light alone falls on nothing one would know it by
     if what.name == "Floor" || what.name.ends_with("ight") || what.name == "Lamp" || what.name == "Sun" {
         // stays English, these are looked up
         let of = ["Floor", "Around"].map(|name| SPACE_PRESETS.iter().find(|s| s.name == name).expect("it is in the table"));
@@ -291,9 +282,7 @@ fn film(what: &'static SpacePreset) -> Project {
     p
 }
 
-/// the moment a card shows
 fn still(what: &SpacePreset) -> i64 {
-    // at half way most of them look at it straight on
     if what.name == "Title in a room" { LEN * 2 / 5 } else { LEN / 4 }
 }
 
@@ -307,11 +296,9 @@ fn picture(ed: &mut Editor, ui: &Ui, what: What, over: bool, left: &mut u32) -> 
         f.data.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data)
     };
-    // its still picture comes first, with everything both need
     if over && all.contains_key(what.name()) {
         let now = ui.input(|i| i.time);
         let from: f64 = ui.data_mut(|d| *d.get_temp_mut_or(since, now));
-        // it goes there and comes back
         let t = (((now - from) * 30.0) as i64 + LEN / 2) % (2 * LEN);
         ui.ctx().request_repaint();
         let image = make(ed, if t < LEN { t } else { 2 * LEN - 1 - t });
@@ -329,7 +316,6 @@ fn picture(ed: &mut Editor, ui: &Ui, what: What, over: bool, left: &mut u32) -> 
         ui.ctx().request_repaint();
         return None;
     }
-    // it takes a second or more, and the window goes on
     if !ed.renderer.warm_space(everything_in_space) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
         return None;

@@ -41,7 +41,6 @@ fn a_line_goes_where_the_mouse_went() {
     let m = c.shape().unwrap().outline().unwrap();
     assert!((m.get("width", 0, 0.0) - 0.6).abs() < 1e-5 && (m.get("height", 0, 0.0) - 0.2).abs() < 1e-5);
     assert!((c.get(Param::X, 0.0) * WIDE - (0.7 - WIDE / 2.0)).abs() < 1e-5);
-    // with Shift it keeps its shape
     let c = preset("Circle").drawn(FPS, [0.4, 0.5], [0.5, 0.8], true, WIDE);
     let m = c.shape().unwrap().outline().unwrap();
     assert_eq!(m.get("width", 0, 0.0), m.get("height", 0, 0.0));
@@ -64,10 +63,8 @@ fn nothing_else_moves_when_a_point_does() {
     let without = |all: &[[f32; 2]]| all.iter().enumerate().filter(|p| p.0 != 2).map(|p| *p.1).collect::<Vec<_>>();
     same(&without(&was), &without(&now));
     assert!((now[2][0] - was[2][0]).hypot(now[2][1] - was[2][1]) > 0.5);
-    // its box fits again
     let b = c.shape().unwrap().outline().unwrap().bounds(0.0);
     assert!([0.5, 0.5, 0.5, 0.5].iter().zip(b).all(|(a, b)| (a - b.abs()).abs() < 1e-3), "{b:?}");
-    // the same for lines of a drawing
     let mut d = Clip { kind: Kind::Shape(Figure::drawing()), ..c };
     let ink = |x: f32| Ink { colour: [255; 4], width: 0.02, erase: false, flat: false, points: vec![[x, 0.1, 1.0], [x + 0.1, 0.2, 1.0]] };
     let first = |c: &Clip| {
@@ -113,14 +110,12 @@ fn shapes_in_files() {
     let mut back: Project = serde_json::from_str(&text).unwrap();
     back.check().unwrap();
     assert_eq!(back, p);
-    // one of a newer version stays as it is, and is not drawn
     let newer = text.replacen("shape_form", "shape_hologram", 1);
     let mut back: Project = serde_json::from_str(&newer).unwrap();
     back.check().unwrap();
     assert_eq!(serde_json::to_string(&back).unwrap(), newer);
     let first = back.tracks.iter().flat_map(|t| &t.clips).find(|c| c.start == 0).unwrap();
     assert!(first.shape_at(0.0, WIDE).is_none());
-    // what nobody could draw
     let mut s = Figure::drawing();
     let point = |x: f32| [x, 0.0, 1.0];
     s.strokes = vec![Ink { colour: [0; 4], width: f32::NAN, erase: false, flat: false, points: vec![point(1e30), point(0.1)] }.into()];
@@ -140,7 +135,6 @@ fn drawing_itself_stays_at_the_start() {
     assert_eq!((to(&p, 0.0), to(&p, 15.0), p.clip(7).unwrap().drawn_in()), (0.0, 1.0, Some(15)));
     p.trim_end(7, 300, false);
     assert_eq!((to(&p, 7.5), to(&p, 15.0)), (0.5, 1.0));
-    // over the whole clip it goes on doing so
     p.clip_mut(7).unwrap().draws_itself(Some(300));
     p.trim_end(7, 100, false);
     assert_eq!(p.clip(7).unwrap().drawn_in(), Some(100));
@@ -155,7 +149,6 @@ fn a_shaking_hand_draws_a_smooth_line() {
     assert_eq!((line[0], line.last()), ([0.0, 0.002, 1.0], raw.last()));
     assert!(line.len() < 30, "{} points", line.len());
     assert!(line[1..line.len() - 1].iter().filter(|p| p[0] > 0.03 && p[0] < 0.56).all(|p| p[1].abs() < 5e-4));
-    // a corner that was meant is still there
     let raw = [[0.0, 0.0, 1.0], [0.3, 0.0, 1.0], [0.3, 0.3, 1.0]];
     assert!(Ink::smooth(&raw).iter().any(|p| (p[0] - 0.3).hypot(p[1]) < 0.012));
     assert_eq!(Ink::smooth(&raw[..1]).len(), 1);

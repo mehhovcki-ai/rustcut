@@ -5,13 +5,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// Something that is said, and from when to when in milliseconds. What a caption file holds, whoever made it.
+/// What is said, from when to when in milliseconds, as a caption file holds it.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Cue {
     pub start: i64,
     pub end: i64,
     pub text: String,
-    /// its words with their times when somebody was heard saying them, those of a file are not known
+    /// word times when somebody was heard saying them, not known for a file
     pub said: Vec<Said>,
 }
 
@@ -35,7 +35,6 @@ pub enum SplitAt {
 type Lane = Vec<(i64, i64, String)>;
 
 impl Clip {
-    /// what a text says
     pub fn words(&self) -> Option<&str> {
         if let Kind::Text(s) = &self.kind { Some(&s.text) } else { None }
     }
@@ -96,13 +95,11 @@ pub fn replaced(text: &str, find: &str, with: &str) -> Option<String> {
 }
 
 impl Project {
-    /// nothing on the timeline but captions, so the first video can still say how large and fast it is
     pub fn only_captions(&self) -> bool {
         self.tracks.iter().all(|t| t.captions || t.clips.is_empty())
     }
 
-    /// There is a main track below the captions, also when it was deleted or somebody moved them down. As the main track
-    /// they would be pushed together.
+    /// There is a main track below the captions, also after one was deleted or moved down.
     pub fn keep_a_main(&mut self) {
         if let Some(&t) = self.of_kind(TrackKind::Video).first()
             && self.tracks[t].captions
@@ -115,7 +112,7 @@ impl Project {
     /// found no place.
     pub fn add_captions(&mut self, name: &str, mut cues: Vec<Cue>, at: i64, like: &Clip) -> (Option<Id>, usize) {
         cues.sort_by_key(|c| (c.start, c.end));
-        // YouTube keeps every line until the one after the next, so all of them overlap and nobody speaks at the same time
+        // like YouTube: each line stays until the one after the next, so they overlap
         let over = cues.windows(2).filter(|w| w[0].end > w[1].start && w[0].start < w[1].start).count();
         let rolls = cues.len() >= 10 && over * 2 > cues.len();
         let fps = self.fps;
@@ -156,7 +153,6 @@ impl Project {
             };
             c.said = cue.said.into_iter().map(word).collect();
             let y = c.anim(Param::Y);
-            // away from the edge they stand at
             y.v = (y.v - (row + above) as f32 * HIGHER * if y.v < 0.0 { -1.0 } else { 1.0 }).clamp(-0.44, 0.44);
             first = first.or(Some(c.id));
             let clips = &mut self.tracks[base + row].clips;
@@ -240,10 +236,8 @@ impl Project {
             return Err("It is too short to split");
         }
         let new = self.cut(id, at.clamp(old.start + 1, old.end() - 1)).ok_or("It can not be split")?;
-        // a cut film goes on without a sign of the cut, but each caption comes and goes by itself
         let clips = &mut self.tracks[t].clips;
         if !heard.is_empty() {
-            // each half keeps its own, written as they are now
             let mine = |c: &Clip, first: bool| {
                 let some = heard.iter().filter(|w| (w.at.start < byte) == first);
                 let by = if first { 0 } else { c.start - old.start };

@@ -118,7 +118,6 @@ pub fn feed(encoder: &str) -> Vec<String> {
 
 /// Whether an export of this size has to save memory, with so many bytes `free`. An encoder of `lib` needs the most of it.
 pub fn short_of_memory(encoder: &str, (w, h): (u32, u32), free: Option<u64>) -> bool {
-    // measured with 1080p on four cores
     let per_pixel = match encoder {
         "libx264" => 220,
         "libx265" => 420,

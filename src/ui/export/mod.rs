@@ -8,6 +8,7 @@ pub use system::*;
 
 use crate::audio::{By, stems};
 use crate::export::{self, Format, PROFILES, Progress, encoder_name, estimate};
+use crate::lock::Mutex;
 use crate::model::{Fps, Project, credit_text};
 use crate::render::Renderer;
 use crate::ui::files::{Pick, clock, name_trouble, videos};
@@ -18,9 +19,9 @@ use eframe::egui::{self, Align, Color32, ColorImage, DragValue, Layout, RichText
 use queue::{Job, begin, follow};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Encoders that work, by format. None while they are being tried out.
@@ -348,7 +349,9 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let b = widgets::export("Export").min_size(vec2(160.0, 38.0));
-            if ui.add_enabled(trouble.is_none(), b).clicked() {
+            let r = ui.add_enabled(trouble.is_none(), b);
+            crate::ui::tutorial::spot(ui, "export_now", r.rect);
+            if r.clicked() {
                 // look again, the file may be there since a moment ago
                 if st.waits_for(&set.path) || set.folder() && set.path.exists() {
                     set.path = st.free(&set).unwrap_or(set.path);

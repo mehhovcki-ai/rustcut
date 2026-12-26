@@ -5,11 +5,9 @@ use std::borrow::Cow;
 
 /// one entry of the table
 pub struct Look {
-    /// saved in projects, never changes
     pub key: &'static str,
     pub name: &'static str,
     pub group: &'static str,
-    /// what else people call it
     pub search: &'static str,
     /// `EffectKind::key`, and what differs from its defaults by `Value::key`. A colour is r g b.
     pub effects: &'static [(&'static str, &'static [(&'static str, &'static [f32])])],
@@ -629,7 +627,6 @@ mod tests {
         c.add_effect(kind("glow"));
         c.add_effect(kind("grain"));
         assert_eq!(p.shown(&c), "Gaussian blur +2");
-        // a look has several effects and is one thing
         c.effects = look("noir");
         assert!(c.effects.len() > 1 && p.shown(&c) == "Noir");
         c.add_effect(kind("blur"));
@@ -640,7 +637,6 @@ mod tests {
         }
         c.name = "Dream".into();
         assert_eq!(p.shown(&c), "Dream");
-        // formulas find clips by this name, it is the same as ever
         c.name.clear();
         assert_eq!(p.called(&c), "Adjustment layer");
     }
@@ -658,7 +654,6 @@ mod tests {
         assert_eq!(has(&c), ["blur", "vignette b", "shadow"]);
         let ids: std::collections::BTreeSet<Id> = c.effects.iter().map(|e| e.id).collect();
         assert_eq!(ids.len(), 3);
-        // the same once more is no change
         let before = c.clone();
         c.put_effects(&look("b", &["vignette"]));
         assert_eq!(c.effects.iter().map(|e| &e.values).collect::<Vec<_>>(), before.effects.iter().map(|e| &e.values).collect::<Vec<_>>());
@@ -668,7 +663,6 @@ mod tests {
         assert_eq!(c.take_look_off(), 1);
         assert_eq!(has(&c), ["blur", "shadow"]);
         assert_eq!((c.look(), c.look_strength(0)), (None, None));
-        // projects from before there were looks have no such field, and new ones do not write an empty one
         let text = serde_json::to_string(&c.effects).unwrap();
         assert!(!text.contains("look"));
         assert_eq!(serde_json::from_str::<Vec<VisualEffect>>(&text).unwrap(), c.effects);

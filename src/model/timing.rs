@@ -10,7 +10,7 @@ pub enum Timing {
     Picture,
     /// they come closer together or move apart like the clip
     Stretch,
-    /// Those in the first and the last frames keep their distance to the start and the end, what is between them stretches.
+    /// The first and last frames keep their distance to the ends, what is between stretches.
     Ends { intro: i64, outro: i64 },
 }
 

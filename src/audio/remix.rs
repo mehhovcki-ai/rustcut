@@ -1,5 +1,4 @@
-//! Makes music longer or shorter: looks for beats after which the music goes on alike, and jumps between
-//! them until the length is right. The beginning and the end stay.
+//! Makes music longer or shorter by jumping between beats that sound alike. Beginning and end stay.
 use crate::audio::beats::tones;
 use crate::audio::*;
 use crate::model::*;
@@ -13,9 +12,7 @@ const JUMP: f32 = 0.05;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Remix {
-    /// from and to in seconds of the file, one after the other
     pub pieces: Vec<[f64; 2]>,
-    /// how alike the worst joint is: 1 goes on as it was, 0 is like jumping anywhere
     pub alike: f32,
 }
 
@@ -25,14 +22,12 @@ impl Remix {
     }
 }
 
-/// the sound of the first and of the second half of a beat
 type Look = [f32; 64];
 
 fn far(a: &Look, b: &Look) -> f32 {
     a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum()
 }
 
-/// Bring the part `a..b` seconds of a sound to `want` seconds. None when there are too few beats in it.
 pub fn remix(s: &[[i16; 2]], beats: &Beats, (a, b): (f64, f64), want: f64) -> Option<Remix> {
     let b = b.min(s.len() as f64 / SR as f64);
     let inside: Vec<usize> = (0..beats.at.len()).filter(|&i| a <= beats.at[i] && beats.at[i] < b).collect();
@@ -55,12 +50,11 @@ pub fn remix(s: &[[i16; 2]], beats: &Beats, (a, b): (f64, f64), want: f64) -> Op
             })
         })
         .collect();
-    // how different two beats of this music usually are
     let usual = {
         let pairs = (0..n).map(|i| far(&looks[i], &looks[(i * 7 + n / 3) % n]));
         (pairs.sum::<f32>() / n as f32).max(1e-6)
     };
-    // jumping from before beat i to beat j: what comes should sound like what would have come, and what was too
+    // jump from before beat i to beat j: the beats around both must sound alike
     let joint = |i: usize, j: usize| -> f32 {
         let mut sum = (0.0, 0.0);
         for (d, w) in [(-2i64, 0.5), (-1, 0.8), (0, 1.0), (1, 1.0), (2, 0.8), (3, 0.5)] {
@@ -81,7 +75,6 @@ pub fn remix(s: &[[i16; 2]], beats: &Beats, (a, b): (f64, f64), want: f64) -> Op
         })
         .collect();
 
-    // the cheapest way to be at a beat after so many
     let ends = (at[0] - a) + (b - at[n]);
     let beat = (at[n] - at[0]) / n as f64;
     let most = (((want - ends) / beat).round().max(2.0 * LEAST as f64) as usize + 4).min(20_000);
@@ -113,7 +106,6 @@ pub fn remix(s: &[[i16; 2]], beats: &Beats, (a, b): (f64, f64), want: f64) -> Op
             }
         }
     }
-    // the last beats have to come at the right time
     let wanted = ((want - ends) / beat).round().max(0.0) as usize;
     let mut best: Option<(f64, Remix)> = None;
     for k in wanted.saturating_sub(3).max(LEAST)..=(wanted + 3).min(most) {
@@ -151,7 +143,7 @@ pub fn remix(s: &[[i16; 2]], beats: &Beats, (a, b): (f64, f64), want: f64) -> Op
     best.map(|b| b.1)
 }
 
-/// Found beats are a few ms off. How much later the sound at `b` has to start so its waves lie on those at `a`.
+/// Found beats are a few ms off: how much later the sound at `b` has to start so its waves line up with `a`.
 fn lag(s: &[[i16; 2]], a: f64, b: f64) -> f64 {
     const REACH: i64 = 200; // in steps of 4 samples, 17 ms
     let at = |t: f64| (t * SR as f64) as i64;

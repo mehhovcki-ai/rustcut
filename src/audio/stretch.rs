@@ -71,33 +71,23 @@ impl<'a> Sound<'a> {
 /// a piece of the sound as it is, faded in and out around its middle
 #[derive(Clone, Copy)]
 struct Grain {
-    /// where its middle is in the sound
     at: f64,
-    /// 1 forwards, -1 backwards
     way: f64,
 }
 
-/// Plays a sound faster or slower without changing its pitch, also when the speed changes all the time.
-///
-/// What is heard is a chain of overlapping grains. As long as it does not get too far from where it should be, a grain
-/// goes on exactly where the last one was, and nothing is changed at all. Then it jumps to a place that looks alike.
-/// The start of a drum or a consonant is never cut and never played twice.
+/// Plays a sound faster or slower without changing its pitch, with a chain of overlapping grains that jumps to a place that looks alike.
 #[derive(Default)]
 pub(super) struct Stretch {
-    /// the number of the first of the two grains that sound now
     first: i64,
     grains: Option<[Grain; 2]>,
     next: i64,
-    /// the last sudden start that was heard
     hit: Option<f64>,
 }
 
 impl Stretch {
-    /// Samples `from..` as they are heard. `map` says which sample of the sound belongs to one that is heard, how many
-    /// it moves on there comes from it too. Another `from` than the next one starts anew. All channels of `out` get the
-    /// same grains, or a sound would wander between the speakers.
+    /// Samples `from..` as heard, `map` gives the sound's place for each one and how fast it moves there. All channels get the same grains.
     pub fn fill(&mut self, pcm: Sound, from: i64, out: &mut [f32], map: impl Fn(f64) -> f64) {
-        // halves of a cut clip count from other places, a rounding error between them must not lead to other grains
+        // rounded, or two halves of a cut clip would pick other grains
         let map = |x: f64| (map(x) * 64.0).round() / 64.0;
         let hop = HOP as i64;
         let n = pcm.channels;
@@ -122,7 +112,6 @@ impl Stretch {
             let [a, b] = self.grains.unwrap();
             let t = (x - n * hop) as f64;
             pcm.read(a.at + a.way * t, 1.0, o);
-            // the same place twice, no need to mix anything
             if a.at + a.way * hop as f64 == b.at && a.way == b.way {
                 continue;
             }
@@ -145,36 +134,31 @@ impl Stretch {
         }
         let on = last.at + way * hop;
         let v = speed.abs().max(1e-3);
-        // Playing slowly makes every millisecond off count more, but a jump needs room for one wave of a voice.
+        // slow playing makes every ms count more, a jump needs room for one wave of a voice
         let reach = (REACH * v).clamp(300.0, REACH);
-        // seen from `want` in the direction it is played
         let ahead = |at: f64| (at - want) * way;
         let heard = self.hit.map_or(f64::MIN, ahead);
-        // one that just started goes on undisturbed
         if (0.0..hop).contains(&(ahead(on) - heard)) && ahead(on).abs() < 3.0 * REACH * v.max(1.0) {
             return Grain { at: on, way };
         }
         let (mut low, mut high) = (-reach, reach);
         let from = (heard + 480.0).max(-hop);
-        // as far as this grain and the next have to carry
         let step = ahead(map(x + hop)).max(1e-3 * hop);
         let far = step.clamp(hop, 8.0 * hop) + reach;
         if let Some(hit) = onset(pcm, want + way * from, way, far - from) {
             let due = ahead(hit) / step * hop;
             if due < hop {
-                // it starts in the second half of this grain: have it there at the right moment
                 self.hit = Some(hit);
                 let at = hit - way * due.max(0.0);
                 return Grain { at: self.alike(pcm, last, at, way, (-48.0, 48.0)), way };
             }
-            // not yet
             high = high.min(ahead(hit) - hop);
             low = low.min(high - 2.0 * reach);
         }
         if ahead(on) >= low && ahead(on) <= high {
             return Grain { at: on, way };
         }
-        // Not back to before a start that was heard already. When both ends pull, the next start wins.
+        // not back before a heard start; when both ends pull, the next start wins
         low = low.max(heard + hop).min(high - 96.0);
         high = high.max(low + 96.0).min(low.max(-reach) + 2.0 * REACH);
         Grain { at: self.alike(pcm, last, want, way, (low, high)), way }
@@ -200,7 +184,6 @@ impl Stretch {
         };
         let far = |i: usize| 0.02 * ((low + (i * ROUGH) as f64) / REACH).abs() as f32;
         let best = (0..=steps).map(|i| (same(&mine, &other[i..i + N]) - far(i), i)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
-        // then every sample around it, and between them
         let mine: Vec<f32> = (0..HOP as i64).step_by(2).map(|i| get(start + w * i)).collect();
         let near = first + w * (best * ROUGH) as i64;
         let score = |d: i64| same(&mine, &(0..HOP as i64).step_by(2).map(|i| get(near + w * (d + i))).collect::<Vec<_>>());

@@ -1,3 +1,4 @@
+//! Cards of the library: a grid of them, the click that adds one, and the copy that follows the mouse.
 use super::{chip, elide, fitting, icons};
 use crate::ui::theme;
 use eframe::egui::{self, Id, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -15,8 +16,7 @@ pub fn grid(ui: &mut Ui, count: usize, narrowest: f32, height: impl Fn(f32) -> f
             for i in row * columns..((row + 1) * columns).min(count) {
                 let left = line.min + vec2((w + GAP) * (i - row * columns) as f32, 0.0);
                 let rect = Rect::from_min_size(left, vec2(w, h));
-                // In a place of its own: whatever a card takes up in there does not make the line higher. The list would have
-                // another length then whenever one looks, and jump at its end.
+                // a place of its own: a card can not make the line higher, or the list jumps at its end
                 item(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect)), i, rect);
             }
         }
@@ -113,7 +113,6 @@ pub fn ghost(ctx: &egui::Context, at: Pos2, name: &str, draw: impl FnOnce(&Paint
 
 #[test]
 fn the_end_of_a_list_stands_still() {
-    // whether it jumps depends on how high the panel is
     let mut wrong = vec![];
     for high in (200..460).step_by(13) {
         let (still, gap, end) = scrolled_to_the_end(high as f32);
@@ -128,7 +127,6 @@ fn scrolled_to_the_end(high: f32) -> (bool, f32, f32) {
     let ctx = egui::Context::default();
     let mut ends = vec![];
     for n in 0..300 {
-        // a wheel that is turned on and on, also long after the end
         let wheel = egui::Event::MouseWheel {
             source: egui::MouseWheelSource::Wheel,
             unit: egui::MouseWheelUnit::Point,
@@ -146,7 +144,6 @@ fn scrolled_to_the_end(high: f32) -> (bool, f32, f32) {
         let mut out = ctx.run_ui(input, |ui| {
             seen.clear();
             grid(ui, 30, 104.0, |w| w, &mut |ui, i, rect| {
-                // cards put scopes into their ui
                 ui.push_id(i, |ui| ui.interact(rect, ui.scope_id().with("card"), Sense::click()));
                 seen.push((i, rect));
             });
@@ -163,7 +160,6 @@ fn scrolled_to_the_end(high: f32) -> (bool, f32, f32) {
 #[test]
 fn one_click_or_two_add_a_card_once() {
     use egui::{Event, Key, Modifiers, pos2};
-    // on the picture, on its plus, dragged away, and with the keyboard: how often it was added, in all and after each press
     let run = |one: bool, at: Pos2, clicks: usize, wait: f64, to: Option<Pos2>, key: bool| {
         let ctx = egui::Context::default();
         let (mut time, mut added) = (0.0, 0);

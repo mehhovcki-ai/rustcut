@@ -17,6 +17,7 @@ public=$(tail -n 1 "${key%.key}.pub") # empty would be found everywhere
 [ -n "$public" ] && grep -Fq "\"$public\"" src/update.rs || { echo "this key is not the one in src/update.rs"; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "commit your changes first"; exit 1; }
 git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse '@{u}')" ] || { echo "push first"; exit 1; }
+tools/holes.py || { echo "a library has a known hole: take a newer one, or say in tools/holes.py why it does not matter"; exit 1; }
 # Packing takes long, and what was packed and looked at before is what should go out: `tools/release.sh pack` does only that
 dist="$host:rustcut/trees/$(basename "$PWD")/dist" commit=$(git rev-parse HEAD)
 packed=$(ssh -n -o BatchMode=yes "$host" "cat ${dist#*:}/commit" 2> /dev/null || true)

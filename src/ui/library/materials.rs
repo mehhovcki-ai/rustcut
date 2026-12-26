@@ -160,7 +160,6 @@ pub fn refresh(ed: &mut Editor) {
     let p = ed.p.clone();
     let clips = || p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.material().is_some() || c.shape().is_some());
     ed.swatches.clips.retain(|id, _| clips().any(|c| c.id == *id));
-    // as high as a tall track, in the shape of the canvas
     let wide = (96.0 * p.w as f32 / p.h as f32).clamp(16.0, 400.0) as u32;
     let size = (wide, 96);
     let mut left = 4;

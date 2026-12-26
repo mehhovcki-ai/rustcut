@@ -55,7 +55,6 @@ fn degrees(view: f32, angle: f32, canvas: Rect, by: Vec2) -> Vec2 {
     let each = match view {
         0.0 => (2.0 * (angle.to_radians() / 2.0).tan() / long).to_degrees(),
         WHOLE => 360.0 / canvas.width().max(1.0),
-        // a planet turns like a plate
         _ => 180.0 / long,
     };
     vec2(-by.x, by.y) * each

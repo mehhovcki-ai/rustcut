@@ -11,7 +11,6 @@ pub(super) fn samples(angle: f32, t: f64, end: f64, at: impl Fn(f64) -> Vec<Unif
     times(angle, t, end, &at).into_iter().map(at).collect()
 }
 
-/// the moments of it
 pub(super) fn times(angle: f32, t: f64, end: f64, at: &impl Fn(f64) -> Vec<Uniform>) -> Vec<f64> {
     let half = angle.clamp(0.0, 360.0) as f64 / 720.0;
     let (from, to) = ((t - half).max(t.min(0.0)), (t + half).min(end));

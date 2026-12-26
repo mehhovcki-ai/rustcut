@@ -89,6 +89,8 @@ pub struct Settings {
     /// the version that ran last, to say when it has changed
     pub last_version: String,
     pub recent: Vec<PathBuf>,
+    /// computers in the network whose files may be opened
+    pub computers: Vec<String>,
     /// what was used last from the search, by `search::What::key`
     pub searched: Vec<String>,
     /// show them when rustcut opens without a project
@@ -138,6 +140,7 @@ impl Default for Settings {
             channel: None,
             last_version: String::new(),
             recent: vec![],
+            computers: vec![],
             searched: vec![],
             start_page: true,
             discord: false,
@@ -164,6 +167,10 @@ pub fn config_dir() -> PathBuf {
 }
 
 impl Settings {
+    /// is there a file with them? Not before rustcut has run once
+    pub fn there() -> bool {
+        config_dir().join("settings.json").exists()
+    }
     pub fn load() -> Settings {
         let file = config_dir().join("settings.json");
         let Ok(bytes) = std::fs::read(&file) else { return Settings::default() };
@@ -171,6 +178,7 @@ impl Settings {
         if !whole {
             let _ = std::fs::write(config_dir().join("settings.broken.json"), bytes);
         }
+        s.computers.iter().for_each(|c| crate::model::away::allow(c));
         s
     }
     // ponytail: with two windows open the last one to save wins, merge field by field if that ever bites

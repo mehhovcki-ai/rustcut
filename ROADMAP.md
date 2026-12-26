@@ -31,14 +31,14 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 27 | 2 | 29 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 12 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 6 | 10 | 28 |
-| 0.5 | Mix, clean up and record sound | 19 | 4 | 23 |
+| 0.5 | Mix, clean up and record sound | 21 | 4 | 25 |
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
-| 0.8 | Background removal, tracking and other smart tools | 2 | 3 | 18 |
-| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 7 | 12 | 44 |
+| 0.8 | Background removal, tracking and other smart tools | 2 | 4 | 18 |
+| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 7 | 13 | 44 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 139 of 309 done, 73 started.
+**Until production:** 141 of 311 done, 75 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -445,7 +445,7 @@ rustcut counts as production ready when every box above and below is ticked.
 - [x] A full disk, a missing file or a broken video gives a clear message, not a crash
 - [ ] Projects from any earlier release still open. *So far: tested for the versions so far.*
 - [x] Rolling backups of every project
-- [ ] A project file from a stranger cannot run code or reach the network. *So far: only local files are opened and all values are checked, nobody has attacked it yet.*
+- [ ] A project file from a stranger cannot run code or reach the network. *So far: files on other computers are only opened after a yes to that computer, and all values are checked.*
 
 **Exports are right**
 - [x] Automatic tests compare exported frames, colours and sound with known results
@@ -467,11 +467,11 @@ rustcut counts as production ready when every box above and below is ticked.
 
 **Everyone can use it**
 - [ ] Full keyboard control, screen reader support, high contrast, reduced motion and colour-blind safe scopes
-- [ ] First-start tour, help inside the app, user guide and video tutorials
+- [ ] First-start tour, help inside the app, user guide and video tutorials. *So far: the tour, in the real window on an example film.*
 - [ ] Double click on a project opens it, and videos offer "Open with rustcut". *So far: on a Mac.*
 
 **It is ready to hand out**
-- [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 22 MB, not signed.*
+- [ ] Installer and portable zip, signed so Windows does not warn about them. *So far: portable zip, 49 MB with ffmpeg and speech inside, not signed.*
 - [ ] Updates inside the app, with stable and beta channels and a way back. *So far: asks, checks a signature and installs, with release, staging, beta and alpha channels. There is no way back yet.*
 - [ ] Crash reports you can read first and choose to send, and no tracking
 - [ ] A page that shows everything rustcut ever sends or fetches, with a switch for each

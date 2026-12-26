@@ -31,7 +31,6 @@ pub enum Blend {
 }
 
 impl Blend {
-    /// grouped by what they do, as in every other editor
     pub const GROUPS: [&'static [(Blend, &'static str)]; 6] = [
         &[(Blend::Normal, "Normal")],
         &[(Blend::Darken, "Darken"), (Blend::Multiply, "Multiply"), (Blend::ColourBurn, "Colour burn"), (Blend::LinearBurn, "Linear burn")],

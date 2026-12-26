@@ -1,9 +1,10 @@
+use crate::lock::Mutex;
 use crate::media::*;
 use std::io::{BufReader, Read};
 use std::process::Child;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, sync_channel};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Kills its ffmpeg when dropped. The thread reading from it notices and cleans up, so dropping never waits.
