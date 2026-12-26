@@ -22,7 +22,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
 }
 
 /// something to do, with a line about what one gets
-fn job(ui: &mut Ui, sign: &str, name: &str, about: &str) -> bool {
+pub(super) fn job(ui: &mut Ui, sign: &str, name: &str, about: &str) -> bool {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width() - 4.0, 42.0), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let color = under(ui.painter(), rect, &r, false, theme::RAISED);

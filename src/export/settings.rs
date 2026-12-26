@@ -27,6 +27,8 @@ pub struct Settings {
     pub range: Option<(i64, i64)>,
     /// markers become chapters of the video
     pub chapters: bool,
+    /// Names of caption tracks that players can switch on and off. They are not in the picture then.
+    pub captions: Vec<String>,
 }
 
 #[derive(Default)]

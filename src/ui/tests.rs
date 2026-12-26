@@ -68,6 +68,7 @@ fn random_commands_can_be_undone() {
         Save,
         SaveAs,
         Import,
+        ImportCaptions,
         Export,
         Settings,
         Undo,

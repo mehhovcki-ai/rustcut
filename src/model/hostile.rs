@@ -99,6 +99,13 @@ pub fn full() -> Project {
     let (id, _) = p.make_compound(&[inside].into()).unwrap();
     let twice = Clip { id: p.id(), start: 60, speed: 2.0, len: 30, ..p.clip(id).unwrap().clone() };
     p.place_on_top(twice);
+    let title = Clip::new(0, Kind::Text(TextStyle::default()), 0, 1);
+    p.add_captions(
+        "Captions",
+        vec![Cue { start: 100, end: 900, text: "a".into() }, Cue { start: 900, end: 1500, text: "b".into() }],
+        0,
+        &title,
+    );
     p.markers.push(Marker { t: 5, len: 3, ..Default::default() });
     (p.range, p.magnetic) = (Some((3, 40)), false);
     p.check().unwrap();
