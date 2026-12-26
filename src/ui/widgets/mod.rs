@@ -66,7 +66,7 @@ pub fn elide_center(paint: &Painter, center: Pos2, width: f32, text: &str, font:
     paint.galley(center - galley.size() / 2.0, galley, color);
 }
 
-fn elided(paint: &Painter, width: f32, text: &str, font: FontId, color: Color32) -> std::sync::Arc<eframe::egui::Galley> {
+pub fn elided(paint: &Painter, width: f32, text: &str, font: FontId, color: Color32) -> std::sync::Arc<eframe::egui::Galley> {
     let mut job = LayoutJob::simple_singleline(text.into(), font, color);
     job.wrap = TextWrapping::truncate_at_width(width.max(1.0));
     paint.layout_job(job)

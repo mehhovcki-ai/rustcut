@@ -106,7 +106,7 @@ fn behind(ed: &Editor, paint: &Painter, rect: Rect) {
     let clips = ed.p.tracks.iter().filter(|t| t.kind == TrackKind::Video).filter_map(|t| Some(&t.clips[t.at(head)?]));
     for c in clips {
         let Some(m) = ed.p.media_of(c) else { continue };
-        let Some(Some(s)) = ed.strips.get(&m.path) else { continue };
+        let Some(s) = ed.strip_of(m) else { continue };
         let h = (rect.width() / s.aspect).max(rect.height());
         let secs = c.source_at((head - c.start) as f64, ed.p.fps);
         let paint = paint.with_clip_rect(rect.intersect(paint.clip_rect()));

@@ -33,9 +33,13 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | write a sound file | `audio::write_sound(samples, folder, name)` |
 | what would go to the speakers, on a machine without any | `RUSTCUT_HEAR=file` in a debug build: f32, two channels, silence included |
 | markers, also those of clips | `Project::marks`, `mark_mut`, `remove_mark`, `chapters` |
+| something in every timeline, not only the open one | `p.in_all_lines(\|p\| ...)`, only looking: `p.all_tracks()`, clips that use a file: `p.uses(media)` |
+| can this lie in the open timeline | `p.refuses(media)`, `clip_from` and `replace` ask it themselves |
+| does a `Media` have a file | not when `m.is_line()`: no path to open, to probe or to look for |
+| small pictures of a file or a timeline | `ed.strip_of(media)` |
 | another file in a clip | `Project::replace` |
 | how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
-| the sound a clip plays | `bank.sound(media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(media, Heard::plain())` |
+| the sound a clip plays | `bank.sound(project, media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(project, media, Heard::plain())` |
 | where a clip is in its sound | `clip.sample_at(frames, fps)` |
 | a value with everything that moves it | `Project::value(clip, slot, t, ears)`, the whole clip: `leads.live(p, clip, t)`, never `clip.get` for what is drawn or heard |
 | the last and the next beat at a moment | `Project::beat_around(hear, every, t)` |

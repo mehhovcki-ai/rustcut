@@ -189,6 +189,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
         (Kind::Controller, _) => (theme::CONTROLLER, icons::ARROWS_OUT_CARDINAL, "Controller"),
         (Kind::Material(_), _) => (theme::MATERIAL_CLIP, icons::SWATCHES, "Material"),
+        (_, Some(m)) if m.is_line() => (theme::VIDEO_CLIP, icons::STACK, "Compound clip"),
         (Kind::Shape(s), _) if s.is_drawing() => (theme::MATERIAL_CLIP, icons::SCRIBBLE, "Drawing"),
         (Kind::Shape(_), _) => (theme::MATERIAL_CLIP, icons::SHAPES, "Shape"),
         (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
@@ -301,6 +302,14 @@ fn give_name(ed: &mut Editor, ui: &egui::Ui) {
         return; // they had different names, nothing was typed
     }
     let p = ed.p.clone();
+    // the only clip of a timeline: they are one thing to whoever made it, so both get the name
+    let line = |c: &Clip| p.media_of(c).filter(|m| m.is_line() && p.uses(m.id) == 1).map(|m| m.id);
+    if let Some(id) = ids.first().filter(|_| ids.len() == 1 && !text.is_empty()).and_then(|id| line(p.clip(*id)?)) {
+        let p = ed.edit();
+        p.media.iter_mut().filter(|m| m.id == id).for_each(|m| m.name = text.into());
+        ids.iter().for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| c.name.clear()));
+        return;
+    }
     Sel { p: p.clone(), ids }.change(ed, |c| {
         let plain = Clip { name: String::new(), ..c.clone() };
         c.name = if text == p.called(&plain) { String::new() } else { text.into() };

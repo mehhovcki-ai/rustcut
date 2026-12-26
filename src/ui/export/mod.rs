@@ -56,6 +56,10 @@ pub struct State {
     /// how many are in the settings file
     presets: usize,
     shot: Shot,
+    /// only the timeline that is open and not the main one around it
+    inner: bool,
+    /// the project it was, how that looks from the main timeline, and where the playhead was there
+    main: Option<(Arc<Project>, Arc<Project>, i64)>,
 }
 
 /// the picture in the window, drawn apart from the player's
@@ -133,6 +137,9 @@ fn opened(ed: &mut Editor, st: &mut State) {
     st.folder = c.folder.to_string_lossy().into_owned();
     st.exists = None;
     st.presets = ed.settings.export_presets.len();
+    // whoever is inside of a compound clip still means the video, a timeline that lies nowhere is one of its own
+    st.inner = ed.p.uses(ed.p.open) == 0;
+    st.main = None;
 }
 
 /// notice the end of an export, also with the window closed
@@ -189,8 +196,15 @@ fn fps_name(f: Fps) -> String {
 }
 
 fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
-    let p = ed.p.clone();
-    let head = ed.head();
+    let (mut p, mut head) = (ed.p.clone(), ed.head());
+    if let Some(main) = ed.way().first().filter(|m| !st.inner && **m != p.open) {
+        let (now, around, at) = st.main.take().filter(|m| Arc::ptr_eq(&m.0, &p)).unwrap_or_else(|| {
+            let (q, at) = ed.seen_from(*main);
+            (p.clone(), Arc::new(q), at)
+        });
+        st.main = Some((now, around.clone(), at));
+        (p, head) = (around, at);
+    }
     if let Some(path) = st.pick.poll() {
         if let Some(d) = path.parent() {
             st.folder = d.to_string_lossy().into_owned();
@@ -306,6 +320,18 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     ui.weak("Name");
     ui.add(TextEdit::singleline(&mut st.name).desired_width(WIDE));
     ui.end_row();
+
+    let way = ed.way();
+    if let [main, .., here] = way[..] {
+        ui.weak("Timeline");
+        ui.horizontal(|ui| {
+            for (id, inner) in [(main, false), (here, true)] {
+                let name = ed.p.media(id).map_or("", |m| &m.name);
+                ui.selectable_value(&mut st.inner, inner, name);
+            }
+        });
+        ui.end_row();
+    }
 
     ui.weak("Folder");
     ui.allocate_ui_with_layout(vec2(WIDE, theme::ROW), Layout::right_to_left(Align::Center), |ui| {

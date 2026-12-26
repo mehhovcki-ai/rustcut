@@ -81,6 +81,14 @@ fn a_compound_clip_and_what_was_there_before() {
     all.sort_by_key(|t| t.0);
     assert_eq!(all, [(0, 1.0, 3), (0, 0.5, 1), (1, 1.0, 1)]);
 
+    // the way in from the clip before is there again, with and without a magnet
+    for magnetic in [true, false] {
+        let mut p = Project { magnetic, ..before.clone() };
+        let id = p.make_compound(&set(&[b, text])).unwrap().0;
+        p.take_apart(&set(&[id]));
+        assert_eq!(p.clip(b).unwrap().trans, before.clip(b).unwrap().trans, "{magnetic}");
+    }
+
     // a clip in the middle that is not selected can not be in the way
     let mut p = film.clone();
     assert!(p.make_compound(&set(&[a, c])).is_err() && p == film);
@@ -209,6 +217,19 @@ fn no_timeline_lies_in_itself() {
     p.save(&f).unwrap();
     let why = Project::load(&f).unwrap_err();
     assert!(why.contains("lies in itself"), "{why}");
+    crate::media::tests::clear(&d);
+}
+
+#[test]
+fn a_timeline_is_no_file_whatever_the_project_says() {
+    let d = crate::media::tests::dir("tampered");
+    let f = d.join("a.rustcut");
+    let (mut p, [_, b, _, _, _]) = film();
+    compound(&mut p, &[b]);
+    let good = p.clone();
+    p.media.iter_mut().filter(|m| m.is_line()).for_each(|m| (m.still, m.loops, m.dur, m.path) = (true, true, 1e6, "/etc/passwd".into()));
+    p.save(&f).unwrap();
+    assert_eq!(Project::load(&f).unwrap(), good);
     crate::media::tests::clear(&d);
 }
 

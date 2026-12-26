@@ -80,6 +80,15 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.menu_button("Select", |ui| select(ed, ui));
     item(ed, ui, Action::Group, ed.sel.len() > 1);
     item(ed, ui, Action::Ungroup, c.group.is_some());
+    item(ed, ui, Action::MakeCompound, true);
+    if let Some(m) = ed.p.media_of(&c).filter(|m| m.is_line()).map(|m| m.id) {
+        ui.menu_button("Compound clip", |ui| {
+            ui.set_min_width(330.0);
+            item(ed, ui, Action::OpenCompound, true);
+            item(ed, ui, Action::TakeApart, true);
+            item(ed, ui, Action::MakeIndependent, ed.p.uses(m) > 1);
+        });
+    }
     ui.separator();
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
     let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;

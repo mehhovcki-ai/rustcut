@@ -120,6 +120,7 @@ pub struct Editor {
     pub settings_view: crate::ui::settings::View,
     pub music: crate::ui::music::State,
     pub record: crate::ui::record::State,
+    pub lines: crate::ui::lines::State,
     pub prompter: crate::ui::prompter::State,
     pub spectrum: crate::ui::spectrum::State,
     /// a command wants this panel on screen
@@ -243,6 +244,7 @@ impl Editor {
             settings_view: Default::default(),
             music: Default::default(),
             record: Default::default(),
+            lines: Default::default(),
             prompter: Default::default(),
             spectrum: Default::default(),
             show_panel: None,
@@ -318,10 +320,15 @@ impl Editor {
         }
     }
 
+    /// the small pictures of a file or a timeline
+    pub fn strip_of(&self, m: &Media) -> Option<&Strip> {
+        if m.is_line() { self.line_strip(m.id) } else { self.strips.get(&m.path)?.as_ref() }
+    }
+
     /// The small pictures a clip is shown with, of its file or its material.
     pub fn strip(&self, c: &Clip) -> Option<&Strip> {
         match self.p.media_of(c) {
-            Some(m) => self.strips.get(&m.path)?.as_ref(),
+            Some(m) => self.strip_of(m),
             None => self.swatches.of(c),
         }
     }
@@ -348,9 +355,13 @@ impl Editor {
     }
 
     /// everything that changed since the last time becomes one undo step
-    fn commit(&mut self) {
+    pub(super) fn commit(&mut self) {
         if Arc::ptr_eq(&self.p, &self.base) {
             return;
+        }
+        // going to another timeline is no part of a step
+        if self.p.open != self.base.open && self.base.media(self.p.open).is_some_and(|m| m.is_line()) {
+            Arc::make_mut(&mut self.base).open_line(self.p.open);
         }
         // a command that found nothing to do may have used up a number
         let nothing = |ed: &Editor| (Project { next_id: ed.p.next_id, ..(*ed.base).clone() }) == *ed.p;
@@ -388,6 +399,7 @@ impl Editor {
 
     pub fn undo(&mut self) {
         if let Some(Step { p, words }) = self.undo.pop_back() {
+            self.go_where_it_was(&p);
             self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
@@ -395,6 +407,7 @@ impl Editor {
     }
     pub fn redo(&mut self) {
         if let Some(Step { p, words }) = self.redo.pop() {
+            self.go_where_it_was(&p);
             self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
@@ -447,6 +460,7 @@ impl Editor {
         self.forgotten = false;
         self.redo.clear();
         self.sel.clear();
+        self.lines = Default::default();
         (self.source, self.lit, self.pasting) = (None, None, None);
         self.viewer.expect = None;
         self.path = path;
@@ -780,6 +794,7 @@ impl Editor {
         if let Some(n) = crate::media::hardware_news() {
             self.say(n);
         }
+        self.lines_tick();
         self.record_tick();
         self.prompter_tick();
         self.music_tick();
@@ -790,10 +805,8 @@ impl Editor {
     fn receive(&mut self, m: Msg) {
         match m {
             Msg::Gains(Ok(all)) => {
-                let p = self.edit();
-                for (id, gain) in all {
-                    p.clip_mut(id).into_iter().for_each(|c| c.set_gain(gain));
-                }
+                // they can be in a timeline that is not open any more
+                self.edit().in_all_lines(|p| all.iter().for_each(|(id, gain)| p.clip_mut(*id).into_iter().for_each(|c| c.set_gain(*gain))));
             }
             Msg::Gains(Err(e)) => self.complain(e),
             Msg::Do(f) if self.ctx.input(|i| i.pointer.any_down()) => self.later.push(f),

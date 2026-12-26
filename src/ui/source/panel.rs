@@ -360,7 +360,7 @@ fn picture(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui, area: R
     if let Some(at) = ui.ctx().pointer_latest_pos().filter(|_| r.dragged()) {
         let len = ((part.to - part.from) * p.fps.f64()).round() as i64;
         widgets::ghost(ui.ctx(), at, &clock(len, p.fps), |paint, r| {
-            if let Some(Some(strip)) = ed.strips.get(&m.path) {
+            if let Some(strip) = ed.strip_of(m) {
                 let pic = Rect::from_center_size(r.center(), vec2(r.height() * strip.aspect, r.height()));
                 paint.image(strip.tex.id(), pic, strip.uv(part.from), Color32::WHITE);
             } else if let Some(pcm) = ed.bank.get(&p, m, crate::audio::Heard::plain()) {

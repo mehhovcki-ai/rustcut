@@ -41,6 +41,13 @@ pub struct Timeline {
     pub speakers: Speakers,
 }
 
+impl Timeline {
+    /// What the item of the open one holds. Always the same, or a project would be another one by who was open before.
+    fn stand_in() -> Timeline {
+        Timeline { tracks: vec![], ..Project::default().blank() }
+    }
+}
+
 /// A timeline that is not open. Copies share it, and the same one is equal without a look inside.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -124,7 +131,7 @@ impl Project {
     /// Have an item for the timeline that is open, a project with a single one does without.
     fn name_the_open_one(&mut self) {
         if self.open == 0 {
-            let (id, line) = (self.id(), self.blank());
+            let (id, line) = (self.id(), Timeline::stand_in());
             // a rustcut that knows nothing of timelines must not open and save this
             (self.open, self.version) = (id, VERSION);
             self.media.push(Media::of_line(id, "Main".into(), line));
@@ -136,7 +143,8 @@ impl Project {
     pub fn new_line(&mut self) -> Id {
         self.name_the_open_one();
         let (id, line, name) = (self.id(), self.blank(), self.free_name("Timeline", 1));
-        self.media.push(Media { w: self.w, h: self.h, fps: self.fps.f64(), ..Media::of_line(id, name, line) });
+        self.media.push(Media::of_line(id, name, line));
+        self.count_line(id);
         id
     }
 
@@ -149,7 +157,7 @@ impl Project {
         let Some(line) = self.media(id).and_then(|m| m.line.clone()).filter(|_| id != self.open) else { return false };
         self.settle_lines();
         let mut t = Arc::unwrap_or_clone(line.0);
-        let empty = Line(Arc::new(self.blank()));
+        let empty = Line(Arc::new(Timeline::stand_in()));
         self.swap(&mut t);
         let was = std::mem::replace(&mut self.open, id);
         self.keep_line(was, Line(Arc::new(t)));
@@ -161,7 +169,8 @@ impl Project {
         self.media.iter_mut().filter(|m| m.id == id).for_each(|m| m.line = Some(line.clone()));
     }
 
-    /// The timeline in a compound clip as a project of its own, to draw or mix it.
+    /// The timeline in a compound clip as a project of its own, to draw or mix it. Only for one that lies in the open timeline:
+    /// around it the open one is missing, there `open_line` on a copy is the way.
     pub fn inside(&self, m: &Media) -> Option<Project> {
         let mut t = (*m.line.as_ref()?.0).clone();
         let mut p = Project {
@@ -206,6 +215,19 @@ impl Project {
     pub fn all_tracks(&self) -> impl Iterator<Item = &Track> {
         let closed = self.media.iter().filter(|m| m.id != self.open).filter_map(|m| m.line.as_ref());
         self.tracks.iter().chain(closed.flat_map(|l| &l.0.tracks))
+    }
+
+    /// The timeline of a compound clip and all that lie in it, to see whether anything has changed. None when the open one is among
+    /// them: that one changes all the time.
+    pub fn lines_of(&self, m: &Media) -> Option<Vec<Line>> {
+        let (mut seen, mut out) = (BTreeSet::from([m.id]), vec![]);
+        let mut todo: Vec<&Media> = vec![m];
+        while let Some(line) = todo.pop().and_then(|m| m.line.as_ref()) {
+            out.push(line.clone());
+            let shown = line.0.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.media()).filter(|m| seen.insert(*m));
+            todo.extend(shown.filter_map(|m| self.media(m)).filter(|m| m.is_line()));
+        }
+        (!seen.contains(&self.open)).then_some(out)
     }
 
     /// the files that are seen or heard in the open timeline, also deep inside of its compound clips
@@ -291,6 +313,8 @@ impl Project {
         let path = Media::line_path(id, self.sound_key());
         let (w, h, fps, channels) = (self.w, self.h, self.fps.f64(), self.speakers.channels() as u8);
         if let Some(m) = self.media.iter_mut().find(|m| m.id == id) {
+            // a file from a stranger could say this
+            (m.still, m.loops, m.hdr) = (false, false, false);
             let sounds = if audio { vec![Sound { name: String::new(), channels }] } else { vec![] };
             (m.w, m.h, m.fps, m.dur, m.video, m.audio, m.sounds, m.alpha, m.path) = (w, h, fps, dur, video, audio, sounds, true, path);
         }
@@ -592,6 +616,7 @@ impl Project {
         };
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| of(c)) {
             c.follow = c.follow.filter(|f| families.contains(&f.to));
+            c.matte = c.matte.filter(|m| m.track == 0 || tracks.contains(&m.track));
             c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !families.contains(&of)));
             for d in &mut c.drives {
                 if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by {
@@ -746,6 +771,8 @@ impl Project {
                     // the others make room, or close up
                     let len: i64 = t.clips.iter().map(|c| c.len).sum();
                     self.tracks[home].clips.iter_mut().skip(i).for_each(|c| c.start += len - was.len);
+                }
+                if t.clips[0].start == was.start {
                     t.clips[0].trans = t.clips[0].trans.take().or(was.trans.clone());
                 }
                 Some(home).filter(|&h| main || t.clips.iter().all(|c| self.tracks[h].free(c.start, c.end())))

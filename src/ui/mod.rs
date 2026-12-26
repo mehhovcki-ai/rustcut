@@ -10,6 +10,7 @@ mod keyframes;
 mod keys;
 mod layouts;
 mod library;
+mod lines;
 mod loudness;
 mod mark;
 mod mixer;
