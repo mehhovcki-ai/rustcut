@@ -754,8 +754,9 @@ pub fn picture_part(
     painter: &Painter,
     tint: Color32,
 ) {
-    let Some(strip) = p.media_of(c).and_then(|m| ed.strip_of(m)) else { return };
-    quad(u, [l, t0, r, b], strip.tex.id(), strip.uv(c.moment(t, p.fps)), (c.flip_h, c.flip_v), v, painter, tint);
+    let Some(tiles) = p.media_of(c).and_then(|_| ed.tiles(c)) else { return };
+    let (tex, uv) = tiles.at(t, t, 0.0);
+    quad(u, [l, t0, r, b], tex, uv, (c.flip_h, c.flip_v), v, painter, tint);
 }
 
 #[allow(clippy::too_many_arguments)]
