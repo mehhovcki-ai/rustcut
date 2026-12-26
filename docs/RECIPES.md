@@ -283,6 +283,10 @@ The window is 1600 x 900, pictures land in `shots/` here. Drags need several sma
 
 `tools/remote.sh tools/speech.sh` builds the engine for Windows and Linux into `~/rustcut/speech-small`, `package.sh` takes it from there. A development build finds it with `RUSTCUT_SPEECH=~/rustcut/speech-small/linux/rustcut-speech`. No test needs it but `really_listens` in src/speech/tests.rs, which says what it wants to know. The others go by what the engine wrote down once.
 
+## The download for Linux
+
+`tools/remote.sh tools/ffmpeg.sh linux` builds our ffmpeg into `~/rustcut/ffmpeg-small-linux`, and `package.sh` puts it beside rustcut. That, rustcut and the engine for speech are linked with `tools/zig.sh`, so they start from glibc 2.28 on. `fits_old` in there stops all three when a file asks for a newer one, for a library that not everybody has, or names a folder of the build machine. A development build has no ffmpeg beside it and takes the one of the system.
+
 ## The Mac
 
 There is none here, so a machine at GitHub stands in (`.github/workflows/mac.yml`, `gh workflow run mac.yml`). It builds our ffmpeg once and keeps it, makes the package with `tools/package-mac.sh`, runs all tests with that ffmpeg, and then `tools/try-mac.sh` uses the package with the mouse. Its pictures are the artifact `shots`, the package is the artifact `package`.

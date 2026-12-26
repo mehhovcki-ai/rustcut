@@ -58,7 +58,7 @@ Editors that are easy keep moving the export behind a subscription. Editors that
 
 **Windows 10 or 11:** get the `windows.zip` from the [releases](https://github.com/rustcut/rustcut/releases), unpack it into a folder of its own and start `rustcut.exe`. Keep the other files next to it. Windows may warn about an unknown publisher, because the program is not signed with a paid certificate.
 
-**Linux:** install `ffmpeg` and a Vulkan driver, unpack the `linux.tar.gz` and start `rustcut`.
+**Linux** (glibc 2.28 or newer: Ubuntu 20.04, Debian 10, Fedora 29 and later): unpack the `linux.tar.gz` and start `rustcut`. Nothing has to be installed but the driver of your graphics card.
 
 **Mac with an Apple chip (M1 or newer), macOS 11 or later:** get the `macos.tar.gz`, open it with a double click and drag `rustcut` into your Applications folder. Everything it needs is inside. rustcut is not signed with a paid Apple certificate, so macOS stops it the first time:
 

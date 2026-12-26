@@ -72,6 +72,7 @@ set(CMAKE_C_COMPILER $host-clang)
 set(CMAKE_CXX_COMPILER $host-clang++)
 set(CMAKE_RC_COMPILER $host-windres)
 C
+. "$here/zig.sh"
 # Processors from 2008 on. The ones left out get the closest of these
 cpus="x64 sse42 sandybridge haswell alderlake skylakex icelake zen4"
 build() { # windows or linux
@@ -79,11 +80,12 @@ build() { # windows or linux
     if [ $1 = windows ]; then
         more=(-DCMAKE_TOOLCHAIN_FILE="$work/mingw.cmake" -DCMAKE_SHARED_LINKER_FLAGS=-static -DCMAKE_MODULE_LINKER_FLAGS=-static) lib=$work/libvulkan-1.a
     else
-        more=(-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ "-DCMAKE_SHARED_LINKER_FLAGS=-static-libstdc++ -static-libgcc" "-DCMAKE_MODULE_LINKER_FLAGS=-static-libstdc++ -static-libgcc" -DCMAKE_BUILD_RPATH='$ORIGIN') lib=$work/libvulkan-stub.so
+        b=b-zig # not in the folder where gcc once built, cmake would mix them
+        more=(-DCMAKE_C_COMPILER="$zig/cc" -DCMAKE_CXX_COMPILER="$zig/c++" -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN') lib=$work/libvulkan-stub.so
     fi
     cmake -S whisper -B $b "${common[@]}" "${more[@]}" -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON \
         -DVulkan_INCLUDE_DIR="$work/vulkan/include" -DVulkan_LIBRARY="$lib" -DVulkan_GLSLC_EXECUTABLE="$work/b-glslc/glslc/glslc" \
-        -DSPIRV-Headers_DIR="$work/spirv-here/share/cmake/SPIRV-Headers" -DCMAKE_CXX_FLAGS="-I$work/spirv-here/include" || return
+        -DSPIRV-Headers_DIR="$work/spirv-here/share/cmake/SPIRV-Headers" -DCMAKE_C_FLAGS="-ffile-prefix-map=$HOME=" -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$HOME= -I$work/spirv-here/include" || return
     ninja -C $b -j$jobs whisper parakeet ggml-vulkan || return
     rm -rf "$to" && mkdir -p "$to" || return
     if [ $1 = windows ]; then
@@ -92,7 +94,7 @@ build() { # windows or linux
     else
         # by the names the programs ask for, links do not survive a zip
         cp -L $(printf "$b/bin/libggml-cpu-%s.so " $cpus) $b/bin/libggml-vulkan.so $b/bin/lib{ggml,ggml-base,whisper,parakeet}.so.1 "$to/" &&
-            g++ "${cpp[@]}" -static-libstdc++ -static-libgcc -o "$to/rustcut-speech" -L$b/bin -lwhisper -lparakeet -lggml -lggml-base \
+            "$zig/c++" "${cpp[@]}" -o "$to/rustcut-speech" -L$b/bin -lwhisper -lparakeet -lggml -lggml-base \
                 -Wl,-rpath,'$ORIGIN' && strip "$to"/*
     fi && cp whisper/LICENSE "$to/LICENSE.txt" || return
     # A library that asks for one nobody has is left out without a word, and then nothing listens
@@ -101,10 +103,9 @@ build() { # windows or linux
         asks=$(for f in "$to"/*.exe "$to"/*.dll; do llvm-readobj --coff-imports "$f" | sed -n 's/^  Name: //p'; done | sort -u |
             grep -viE '^(api-ms-win-crt-.*|kernel32|advapi32|vulkan-1|(lib)?(ggml|ggml-base|whisper|parakeet))\.dll$')
     else
-        asks=$(for f in "$to"/rustcut-speech "$to"/*.so*; do readelf -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; done | sort -u |
-            grep -vE '^(lib(c|m|dl|pthread)\.so.*|ld-linux.*|libvulkan\.so\.1|lib(ggml|ggml-base|whisper|parakeet)\.so\.1)$')
+        asks=$(fits_old 'lib(vulkan|ggml|ggml-base|whisper|parakeet)\.so\.1' "$to"/rustcut-speech "$to"/*.so*)
     fi
-    [ -z "$asks" ] || { echo "nobody has these: $asks"; return 1; }
+    [ -z "$asks" ] || { echo "not everybody has these: $asks"; return 1; }
 }
 for s in ${*:-windows linux}; do step $s build $s; done
 du -sh "$out"/*
