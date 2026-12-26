@@ -229,7 +229,7 @@ impl Editor {
                 };
                 // one may have gone on to another timeline
                 ed.commit();
-                ed.go_where_it_was(&was);
+                ed.go_where_it_was(&was, "The recording is");
                 let fps = ed.p.fps;
                 // the second of the file that belongs to the first frame
                 let src = r.start.map_or(0.0, |s| (fps.sample(from) - s) as f64 / SR as f64);

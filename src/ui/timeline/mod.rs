@@ -197,7 +197,7 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
         (Blade, icons::KNIFE, 2, true, Some(blade)),
         (Undo, icons::ARROW_U_UP_LEFT, 3, undo, None),
         (Redo, icons::ARROW_U_UP_RIGHT, 8, redo, None),
-        (Split, icons::SQUARE_SPLIT_HORIZONTAL, 0, some, None),
+        (Split, icons::SCISSORS, 0, some, None),
         (TrimStart, icons::ALIGN_LEFT_SIMPLE, 9, some, None),
         (TrimEnd, icons::ALIGN_RIGHT_SIMPLE, 10, some, None),
         (Delete, icons::TRASH, 4, any, None),
@@ -218,9 +218,18 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
     let count = (left.len() + right.len()) as i32;
     let room = room.min(count);
     let gap = |ui: &mut egui::Ui| ui.add_space(if room == count { 14.0 } else { 0.0 });
+    // what everybody looks for first has its word on it, the others have to do with their signs
+    let words = ui.available_width() > (count + 3) as f32 * WIDE;
     let button = |ed: &mut Editor, ui: &mut egui::Ui, (a, icon, order, on, lit): (Action, &str, i32, bool, Option<bool>)| {
         if order < room {
-            let r = ui.add_enabled_ui(on, |ui| icon_button(ui, icon, lit, a.info().0)).inner;
+            let draw = |ui: &mut egui::Ui| match a {
+                Split if words => {
+                    let rect = ui.allocate_space(vec2(66.0, theme::BAR)).1;
+                    widgets::toggle(ui, rect, icon, "Split", false)
+                }
+                _ => icon_button(ui, icon, lit, a.info().0),
+            };
+            let r = ui.add_enabled_ui(on, draw).inner;
             let tip = tip(ed, a);
             if r.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked() {
                 ed.act(a);

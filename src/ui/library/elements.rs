@@ -1,8 +1,8 @@
 //! Things that need no file, under one tab: they are all put on the video the same way.
-use super::{emoji, layouts, materials, shapes, space};
-use crate::ui::widgets::{choice, icons};
-use crate::ui::{Editor, theme};
-use eframe::egui::{self, Sense, Ui, vec2};
+use super::{choose, emoji, layouts, materials, shapes, space};
+use crate::ui::Editor;
+use crate::ui::widgets::icons;
+use eframe::egui::Ui;
 
 type Show = fn(&mut Editor, &mut Ui);
 
@@ -17,16 +17,10 @@ const PARTS: [(&str, &str, &str, Show); 6] = [
 ];
 
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
-    let id = egui::Id::unique("elements");
-    let mut open: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
-    let row = ui.allocate_exact_size(vec2(ui.available_width() - 4.0, theme::ROW), Sense::hover()).0;
-    let items: Vec<_> = PARTS.iter().enumerate().map(|(i, p)| (if row.width() < 360.0 { p.1 } else { p.0 }, p.2, i == open)).collect();
-    if let Some(i) = choice(ui, row, &items) {
-        open = i;
+    let (open, new) = choose(ui, "elements", &PARTS.map(|p| (p.0, p.1, p.2)));
+    if new {
         ed.draw.tool = None;
         ed.layouts.open = None;
-        ui.data_mut(|d| d.insert_temp(id, i));
     }
-    ui.add_space(4.0);
     ui.push_id(open, |ui| PARTS[open].3(ed, ui));
 }

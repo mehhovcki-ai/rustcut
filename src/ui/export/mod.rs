@@ -527,7 +527,7 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
             });
             if known.is_none() {
                 ui.spinner();
-                ui.weak("finding out what this PC can do");
+                ui.weak("Finding out what this PC can do");
             }
         });
         ui.end_row();

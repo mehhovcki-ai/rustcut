@@ -162,14 +162,20 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         ui,
         words,
         "Save at least every",
-        "Projects save themselves right after a change. This counts while one goes on, like a long drag",
+        "Every change is saved at once. While you keep dragging something, it is saved this often",
         |ui| {
             ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
         },
     );
-    row(ui, words, "Begin with the last projects", "When rustcut opens without a project. Without it you start with an empty one", |ui| {
-        ui.checkbox(&mut s.start_page, "");
-    });
+    row(
+        ui,
+        words,
+        "Begin with the last projects",
+        "When you open rustcut, choose what to go on with. Off: it opens an empty project",
+        |ui| {
+            ui.checkbox(&mut s.start_page, "");
+        },
+    );
     row(
         ui,
         words,
@@ -195,7 +201,7 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     row(ui, words, "Ask about updates", "When there is a new version. Important security fixes are always announced", |ui| {
         ui.checkbox(&mut ed.settings.ask_update, "");
     });
-    row(ui, words, "Keep looking for updates", "While rustcut is open. Without it, only once at the start", |ui| {
+    row(ui, words, "Keep looking for updates", "While rustcut is open. Off: only when it starts", |ui| {
         let s = &mut ed.settings;
         ui.add_enabled(s.poll_update, DragValue::new(&mut s.poll_minutes).range(5..=1440).prefix("every ").suffix(" min"));
         ui.checkbox(&mut s.poll_update, "");

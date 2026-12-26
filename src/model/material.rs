@@ -387,7 +387,7 @@ pub static MATERIAL_PRESETS: [MaterialPreset; 38] = [
         &[("one", hex(0xffd27a)), ("two", hex(0xff9d2e)), ("ground", hex(0x2a1404)), ("size", n(0.11)), ("amount", n(0.6))],
     ),
     ground("Stars", "mat_stars", "space night sky universe background fon", &[("speed", n(0.0))]),
-    ground("Flight through stars", "mat_stars", "space starfield warp moving background fon", &[("speed", n(3.0))]),
+    ground("Star flight", "mat_stars", "flight through stars space starfield warp moving background fon", &[("speed", n(3.0))]),
     ground("TV static", "mat_static", "noise snow no signal television", &[]),
     ground("Colour bars", "mat_bars", "test picture smpte ebu signal television", &[]),
     top("Countdown", "mat_leader", "film leader numbers 5 4 3 2 1 start intro", &[]),

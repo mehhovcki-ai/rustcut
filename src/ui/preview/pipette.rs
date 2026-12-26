@@ -72,7 +72,7 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
         ed.pipette = None;
         let grey = new.iter().copied().fold(0.0, f32::max) - new.iter().copied().fold(1.0, f32::min) < 0.12;
         if grey && matches!(slot, Slot::Effect(id, ..) if first.effect(id).is_some_and(|e| e.kind == "chroma_key")) {
-            ed.say("This is almost grey. \"Remove by brightness\" is made for black and white backgrounds.");
+            ed.say("This is almost grey. \"Black screen\" is made for black and white backgrounds.");
         }
     }
     true

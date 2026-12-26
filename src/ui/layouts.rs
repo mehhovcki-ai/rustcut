@@ -54,19 +54,19 @@ pub static LAYOUTS: [Layout; 14] = [
     layout("Small square", "A square one in the corner", None, &[ALL, Field::Small { high: 0.34, ratio: 1.0, round: 0.12 }]),
     layout("Small upright", "A phone video in the corner", None, &[ALL, Field::Small { high: 0.5, ratio: 9.0 / 16.0, round: 0.12 }]),
     layout(
-        "Webcam above game",
+        "Webcam above",
         "The game below, the webcam above it",
         Some(false),
         &[Field::Part([0.0, 0.36, 1.0, 1.0]), Field::Part([0.0, 0.0, 1.0, 0.36])],
     ),
     layout(
-        "Webcam below game",
+        "Webcam below",
         "The game above, the webcam below it",
         Some(false),
         &[Field::Part([0.0, 0.0, 1.0, 0.64]), Field::Part([0.0, 0.64, 1.0, 1.0])],
     ),
     layout(
-        "Webcam beside game",
+        "Webcam beside",
         "The game large, the webcam in a strip beside it",
         Some(true),
         &[Field::Part([0.0, 0.0, 0.75, 1.0]), Field::Part([0.75, 0.0, 1.0, 1.0])],

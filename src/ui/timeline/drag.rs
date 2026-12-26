@@ -760,6 +760,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
             v.dropping = false;
             ed.sel = id.into_iter().collect();
             crate::ui::library::transitions::show_details(ed, ui);
+            id.into_iter().for_each(|id| ed.show_turn(id));
         }
         return;
     }
@@ -774,9 +775,10 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         if area.dnd_release_payload::<Dragged>().is_some() {
             v.dropping = false;
             if id.is_none() {
-                ed.say("drop an effect on a clip with a picture");
+                ed.say("Drop an effect on a clip with a picture");
             }
             ed.sel = id.into_iter().collect();
+            ed.go_see(&ed.sel.clone());
             ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), TAB));
         } else {
             v.target = id;

@@ -1,5 +1,6 @@
 use crate::model::*;
-use crate::ui::widgets::{self, big, chip, choice, clock, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring};
+use crate::ui::widgets::{self, big, chip, choice, clock, drop_frame, dropdown, elide, ghost, grid, icons, main, modal, ring, seen};
+use crate::ui::workspace::Panel;
 use crate::ui::{Action, Ask, Editor, Swap, theme};
 use eframe::egui::{self, Align2, Color32, Painter, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 use std::collections::{BTreeSet, HashSet};
@@ -70,16 +71,24 @@ enum Do {
 
 /// The imported files.
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
-    let id = egui::Id::unique("media bin");
+    bin(ed, ui, false);
+}
+
+/// the files, or only those that are nothing but `sound`
+pub fn bin(ed: &mut Editor, ui: &mut Ui, sound: bool) {
+    let id = egui::Id::unique(("media bin", sound));
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     view.check(ed);
-    let run = if ed.p.media.is_empty() {
-        empty(ed, ui);
+    let none = !ed.p.media.iter().any(|m| !sound || is_sound(m));
+    if !none || sound {
+        tools(ed, ui, &mut view, sound, none);
+        ui.add_space(4.0);
+    }
+    let run = if none {
+        empty(ed, ui, sound);
         None
     } else {
-        tools(ed, ui, &mut view);
-        ui.add_space(4.0);
-        items(ed, ui, &view)
+        items(ed, ui, &view, sound)
     };
     match run {
         Some(Do::Add(m)) => add(ed, m),
@@ -89,7 +98,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         Some(Do::Details(m)) => view.details = Some(m),
         Some(Do::Remove(m)) if m == ed.p.open => ed.say("This timeline is open. Go to another one to remove it"),
         Some(Do::Remove(m)) if ed.p.uses(m) > 0 => view.remove = Some(m),
-        Some(Do::Remove(m)) => ed.edit().remove_media(m),
+        Some(Do::Remove(m)) => {
+            // a file is still on the disk, but a timeline is work that is nowhere else. Nothing is lost, so nobody is asked
+            let line = ed.p.media(m).filter(|m| m.is_line()).map(|m| m.name.clone());
+            ed.edit().remove_media(m);
+            if let Some(name) = line {
+                ed.say(format!("{name} is removed. Undo brings it back"));
+            }
+        }
         Some(Do::Open(m)) => ed.open_line(m),
         Some(Do::Name(m)) => ed.name_line(m),
         Some(Do::Copy(m)) => _ = ed.edit().copy_line(m),
@@ -108,10 +124,20 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     ui.data_mut(|d| d.insert_temp(id, view));
 }
 
-fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
+fn is_sound(m: &Media) -> bool {
+    !m.video && !m.is_line()
+}
+
+fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View, sound: bool, none: bool) {
     ui.horizontal(|ui| {
         if ui.button("Import").on_hover_text("Add files to the project").clicked() {
             ed.act(Action::Import);
+        }
+        if sound && ui.button("Record voice").on_hover_text("Record the microphone while the video plays").clicked() {
+            ed.show_panel = Some(Panel::Record);
+        }
+        if none {
+            return;
         }
         let end = ui.available_rect_before_wrap();
         let rect = Rect::from_min_size(pos2(end.right() - 64.0, end.top()), vec2(60.0, theme::ROW));
@@ -120,6 +146,9 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
             view.list = i == 1;
         }
     });
+    if none {
+        return;
+    }
     let line = vec2(ui.available_width() - 4.0, theme::ROW);
     ui.allocate_ui_with_layout(line, egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let name = |s: Sort| match s {
@@ -138,13 +167,17 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View) {
 }
 
 /// the whole empty area is the button
-fn empty(ed: &mut Editor, ui: &mut Ui) {
+fn empty(ed: &mut Editor, ui: &mut Ui, sound: bool) {
     let area = ui.available_rect_before_wrap().shrink2(vec2(0.0, 6.0));
     let r = ui.allocate_rect(area, Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Import"));
     drop_frame(ui, area, r.hovered());
     if ed.importing > 0 {
         ui.put(Rect::from_center_size(area.center(), vec2(24.0, 24.0)), egui::Spinner::new());
+    } else if sound {
+        // no shop with songs that cost something later, and nobody should wonder where they are
+        let hint = "rustcut has no music of its own. Bring a song you are allowed to use";
+        widgets::empty(ui, area, icons::MUSIC_NOTES, "Drop music or sounds here or click", hint);
     } else {
         widgets::empty(ui, area, icons::PLUS, "Drop files here or click", "Video, sound and pictures");
     }
@@ -153,9 +186,9 @@ fn empty(ed: &mut Editor, ui: &mut Ui) {
     }
 }
 
-fn items(ed: &Editor, ui: &mut Ui, view: &View) -> Option<Do> {
+fn items(ed: &Editor, ui: &mut Ui, view: &View, sound: bool) -> Option<Do> {
     let word = view.filter.trim().to_lowercase();
-    let mut files: Vec<&Media> = ed.p.media.iter().filter(|m| m.name.to_lowercase().contains(&word)).collect();
+    let mut files: Vec<&Media> = ed.p.media.iter().filter(|m| (!sound || is_sound(m)) && m.name.to_lowercase().contains(&word)).collect();
     match view.sort {
         Sort::Added => {}
         Sort::Name => files.sort_by_cached_key(|m| m.name.to_lowercase()),
@@ -387,7 +420,7 @@ fn confirm(ed: &mut Editor, view: &mut View) {
     let n = ed.p.uses(m.id);
     let clips = if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
     let r = modal(&ed.ctx.clone(), "remove media", 300.0, |ui| {
-        ui.heading(format!("Remove {}?", m.name));
+        ui.heading(format!("Remove {}?", seen(&m.name)));
         let place = if ed.p.open == 0 { "on the timeline" } else { "of this project" };
         ui.weak(format!("{clips} {place} will be removed with it."));
         ui.add_space(8.0);
@@ -436,7 +469,7 @@ fn details(ed: &Editor, view: &mut View) {
         lines.push(("File", m.path.display().to_string()));
     }
     let r = modal(&ed.ctx, "media details", 360.0, |ui| {
-        ui.add(egui::Label::new(RichText::new(&m.name).heading()).truncate());
+        ui.add(egui::Label::new(RichText::new(seen(&m.name)).heading()).truncate());
         ui.add_space(4.0);
         egui::Grid::new("details").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
             for (name, value) in lines {

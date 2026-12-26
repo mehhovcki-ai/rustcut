@@ -331,7 +331,7 @@ impl Editor {
 
     pub fn source_put(&mut self, how: Put) {
         let Some(media) = self.viewer.media().map(|m| m.id) else {
-            self.say("open a file in the Source panel first");
+            self.say("Open a file in the Source panel first");
             return;
         };
         let (marks, take, head) = (self.viewer.marks(), self.viewer.take, self.head());
