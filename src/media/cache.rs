@@ -12,7 +12,7 @@ pub fn cache_dir() -> PathBuf {
 fn cached(dir: &Path) -> Vec<(SystemTime, u64, PathBuf)> {
     let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
     files
-        .filter(|e| e.path().extension().is_some_and(|x| x == "pcm" || x == "proxy" || x == "part"))
+        .filter(|e| e.path().extension().is_some_and(|x| x == "pcm" || x == "proxy" || x == "steady" || x == "part"))
         .filter_map(|e| e.metadata().ok().map(|m| (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len(), e.path())))
         .collect()
 }
