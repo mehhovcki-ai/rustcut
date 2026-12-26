@@ -17,6 +17,8 @@ mod formula;
 pub mod fuzz;
 mod gaps;
 mod gesture;
+#[cfg(test)]
+pub mod hostile;
 mod keyframe;
 mod live;
 mod looks;
