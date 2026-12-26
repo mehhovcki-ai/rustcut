@@ -330,6 +330,18 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
             if let Some(c) = row.color(rect, c) {
                 set_colour(ed, sel, s, c);
             }
+            let first = sel.clips().next().filter(|c| matches!((s, &c.kind), (Slot::Effect(..), Kind::Media(_))));
+            if let Some(id) = first.map(|c| c.id) {
+                let at = Rect::from_min_size(rect.right_top() + vec2(GAP, 0.0), vec2(26.0, rect.height()));
+                let on = ed.pipette == Some((id, s));
+                let hint = "Take the colour from the picture";
+                if widgets::icon_at(&row.ui, at, row.ui.scope_id().with("pipette"), icons::EYEDROPPER, Some(on), hint)
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    ed.pipette = (!on).then_some((id, s));
+                }
+            }
         }
         ValueKind::Switch => {
             let on = now(ed, sel, s).0 >= 0.5;

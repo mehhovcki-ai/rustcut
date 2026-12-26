@@ -127,6 +127,8 @@ pub struct Editor {
     pub cropping: bool,
     /// the mask whose outline can be pulled in the player
     pub masking: crate::ui::preview::mask::State,
+    /// a colour is being taken from the picture of this clip, and where it goes
+    pub pipette: Option<(Id, Slot)>,
     /// somebody wants to see the keyframes panel
     pub show_keys: bool,
     pub crop_shape: Option<f32>,
@@ -225,6 +227,7 @@ impl Editor {
             focus_text: false,
             cropping: false,
             masking: Default::default(),
+            pipette: None,
             show_keys: false,
             crop_shape: None,
             source: None,

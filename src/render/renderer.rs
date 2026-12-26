@@ -723,6 +723,11 @@ impl Renderer {
         ready
     }
 
+    /// The picture of a clip that is on the canvas right now, as it came out of its file.
+    pub fn source_picture(&self, id: Id) -> Option<Arc<Frame>> {
+        self.pictures.get(&id).map(|p| p.frame.clone()).filter(|f| !f.data.is_empty())
+    }
+
     /// what a clip shows, before any effect
     fn picture(&self, id: Id) -> &wgpu::BindGroup {
         self.tweens.get(&id).map_or_else(|| &self.pictures[&id].bind, |t| &t.1)

@@ -538,6 +538,9 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
 impl Editor {
     /// Commands that mean the mask while one is worked on.
     pub fn mask_act(&mut self, a: Action) -> bool {
+        if a == Action::Deselect && self.pipette.take().is_some() {
+            return true;
+        }
         let Some((id, at)) = self.masking.on else { return false };
         let p = self.p.clone();
         let Some(m) = p.clip(id).and_then(|c| c.mask(at)) else { return false };

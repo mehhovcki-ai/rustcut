@@ -51,6 +51,8 @@ pub struct Value {
     /// stored value * show = value on screen
     pub show: f32,
     pub scale: Scale,
+    /// for the few who need it, folded away in the details
+    pub more: bool,
 }
 
 /// how a slider or a line on screen is divided
@@ -106,7 +108,7 @@ pub static MIX: Value = Value::share("mix", "Mix", 1.0);
 
 impl Value {
     const fn new(key: &'static str, name: &'static str, kind: ValueKind, min: f32, max: f32, default: f32) -> Value {
-        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even }
+        Value { key, name, kind, min, max, default: [default; 4], unit: "", show: 1.0, scale: Scale::Even, more: false }
     }
     pub const fn number(key: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> Value {
         Value::new(key, name, ValueKind::Number, min, max, default)
@@ -117,6 +119,9 @@ impl Value {
     /// 0 to 100 %
     pub const fn share(key: &'static str, name: &'static str, default: f32) -> Value {
         Value::number(key, name, 0.0, 1.0, default).percent(1.0)
+    }
+    pub const fn more(self) -> Value {
+        Value { more: true, ..self }
     }
     /// typed numbers and sliders go up to `max`
     pub const fn upto(self, max: f32) -> Value {

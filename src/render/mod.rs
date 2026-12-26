@@ -6,6 +6,8 @@ mod chain;
 mod footage;
 mod gpu;
 mod grab;
+#[cfg(test)]
+mod key_tests;
 mod layout;
 mod mask;
 #[cfg(test)]

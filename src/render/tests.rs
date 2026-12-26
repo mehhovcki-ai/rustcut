@@ -390,6 +390,10 @@ fn effects() {
             panic!("{}: {e}", kind.key);
         }
         for id in ids {
+            // white letters are neither dark nor green
+            if kind.group == "Remove background" && id == text {
+                continue;
+            }
             let mut p = p.clone();
             let c = p.clip_mut(id).unwrap();
             c.add_effect(kind);
