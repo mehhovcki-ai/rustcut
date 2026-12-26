@@ -101,7 +101,7 @@ impl Film {
     fn new(m: &Media) -> Film {
         // both sides are multiples of 16, that bends the picture by less than one sees
         // tests are built without what makes it quick
-        let places = if cfg!(test) && std::env::var_os("RUSTCUT_PEOPLE").is_none() { 256.0 * 144.0 } else { PLACES };
+        let places = if cfg!(test) && std::env::var_os("RUSTCUT_PEOPLE").is_none() { 160.0 * 96.0 } else { PLACES };
         let k = (places / (m.w.max(1) as f64 * m.h.max(1) as f64)).sqrt().min(1.0);
         let side = |x: u32| ((x as f64 * k / 16.0).round() as u32 * 16).clamp(32, 2048);
         let spec = Spec {
