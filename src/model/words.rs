@@ -387,7 +387,7 @@ fn value(p: Param) -> &'static str {
     use Param::*;
     match p {
         X | Y | Z => "position",
-        Scale => "size",
+        Scale | Width | Height => "size",
         Rotation | TurnX | TurnY => "rotation",
         AnchorX | AnchorY => "anchor",
         Opacity => "opacity",

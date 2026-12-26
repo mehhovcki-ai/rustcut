@@ -189,7 +189,8 @@ impl Seat {
     pub fn take(&self, p: &Project, c: &mut Clip) {
         let (Some(natural), canvas) = (natural(p, c), canvas(p)) else { return };
         // it stands still from here on
-        for param in [Param::X, Param::Y, Param::Scale, Param::CropL, Param::CropT, Param::CropR, Param::CropB] {
+        for param in [Param::X, Param::Y, Param::Scale, Param::Width, Param::Height, Param::CropL, Param::CropT, Param::CropR, Param::CropB]
+        {
             let v = c.get(param, 0.0);
             *c.anim(param) = Anim { v, ..Default::default() };
         }

@@ -59,7 +59,7 @@ fn amount(c: &Clip, s: Slot, t: i64) -> f32 {
     let i = s.info();
     let by = match s {
         Slot::Clip(Param::X | Param::Y) => 5.0,
-        Slot::Clip(Param::Scale) => 20.0,
+        Slot::Clip(Param::Scale | Param::Width | Param::Height) => 20.0,
         Slot::Clip(Param::Rotation) => 10.0,
         _ => ((i.max - i.min) * i.show * 0.3).clamp(0.01, 200.0),
     };
@@ -137,7 +137,7 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
 
     let i = s.info();
     let wide = ((i.max - i.min) * i.show).min(400.0) as f64;
-    let wide = if matches!(s, Slot::Clip(Param::X | Param::Y | Param::Scale)) { 100.0 } else { wide };
+    let wide = if matches!(s, Slot::Clip(Param::X | Param::Y | Param::Scale | Param::Width | Param::Height)) { 100.0 } else { wide };
     let number = |slide: (f64, f64), unit| Num { min: -1e5, max: 1e5, slide, log: false, step: wide / 400.0, decimals: 2, unit };
     let secs = |ui: &mut Ui, name: &str, v: &mut f32| {
         let n = Num { min: 0.02, max: 2.0, slide: (0.02, 2.0), log: true, step: 0.01, decimals: 2, unit: " s" };

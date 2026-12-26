@@ -37,6 +37,9 @@ pub enum Param {
     Z,
     TurnX,
     TurnY,
+    // stretched along its own axes, beside `Scale`, see `Clip::scales`
+    Width,
+    Height,
 }
 
 pub struct ParamInfo {
@@ -50,10 +53,12 @@ pub struct ParamInfo {
 }
 
 impl Param {
-    pub const PICTURE: [Param; 11] = [
+    pub const PICTURE: [Param; 13] = [
         Param::X,
         Param::Y,
         Param::Scale,
+        Param::Width,
+        Param::Height,
         Param::Rotation,
         Param::Opacity,
         Param::AnchorX,
@@ -91,6 +96,11 @@ impl Param {
         Param::BackA,
     ];
 
+    /// two of these are compared by how many times as large one is, all others by how far apart they are
+    pub fn grows(self) -> bool {
+        matches!(self, Param::Scale | Param::Width | Param::Height)
+    }
+
     pub fn info(self) -> ParamInfo {
         let (name, min, max, default, unit, show) = match self {
             Param::X => ("Position X", -2.0, 2.0, 0.0, "%", 100.0),
@@ -99,6 +109,8 @@ impl Param {
             Param::TurnX => ("Rotation X", -3600.0, 3600.0, 0.0, "°", 1.0),
             Param::TurnY => ("Rotation Y", -3600.0, 3600.0, 0.0, "°", 1.0),
             Param::Scale => ("Scale", 0.01, 10.0, 1.0, "%", 100.0),
+            Param::Width => ("Width", 0.01, 10.0, 1.0, "%", 100.0),
+            Param::Height => ("Height", 0.01, 10.0, 1.0, "%", 100.0),
             Param::Rotation => ("Rotation", -3600.0, 3600.0, 0.0, "°", 1.0),
             Param::AnchorX => ("Anchor X", -1.0, 1.0, 0.0, "%", 100.0),
             Param::AnchorY => ("Anchor Y", -1.0, 1.0, 0.0, "%", 100.0),

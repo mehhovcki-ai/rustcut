@@ -167,7 +167,8 @@ pub(super) fn place_in(
     let at = t;
     let g = |p| c.get(p, t);
     let scale = g(Param::Scale).max(0.0001);
-    let (w, h) = (natural.0 * scale, natural.1 * scale);
+    let [wide, high] = c.ratio(t);
+    let (w, h) = (natural.0 * scale * wide, natural.1 * scale * high);
     let (px, py) = (g(Param::AnchorX) * 0.5, g(Param::AnchorY) * 0.5);
     let (u0, v0) = (0.5 + px, 0.5 + py);
     let (l, t) = (g(Param::CropL), g(Param::CropT));
@@ -435,21 +436,28 @@ pub fn sheet(
     })
 }
 
+const SIZES: [Param; 3] = [Param::Scale, Param::Width, Param::Height];
+
 /// Scale to draw a clip with effects at. A growing one takes few steps, each size needs textures of its own.
 /// `now` is the clip as it is at that moment.
 pub(super) fn sharpness(c: &Clip, now: &Clip, t: f64) -> f32 {
-    let now = now.get(Param::Scale, t).max(0.0001);
-    let driven = c.drive(Param::Scale.into()).is_some();
-    if !driven && c.anim_at(Param::Scale).is_none_or(|a| a.keys.is_empty()) { now } else { 2f32.powf((now.log2() * 4.0).ceil() / 4.0) }
+    // ponytail: one that is stretched has more pixels than it needs in the other direction
+    let [wide, high] = now.scales(t);
+    let now = wide.max(high).max(0.0001);
+    let moves = |p: Param| c.drive(p.into()).is_some() || c.anim_at(p).is_some_and(|a| !a.keys.is_empty());
+    let still = !SIZES.into_iter().any(moves);
+    if still { now } else { 2f32.powf((now.log2() * 4.0).ceil() / 4.0) }
 }
 
 /// biggest scale the clip reaches, rounded up to a power of two so dragging does not restart decoders
 pub(super) fn detail(p: &Project, c: &Clip) -> f32 {
     let most = |c: &Clip| {
-        c.anim_at(Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max))
+        let of =
+            |p: Param| c.anim_at(p).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max));
+        of(Param::Scale) * of(Param::Width).max(of(Param::Height))
     };
     // nobody knows how far something else moves it, twice as large is still sharp
-    let more = if c.drive(Param::Scale.into()).is_some() { 2.0 } else { 1.0 };
+    let more = if SIZES.into_iter().any(|p| c.drive(p.into()).is_some()) { 2.0 } else { 1.0 };
     let (mut top, mut follow) = (most(c) * more, c.follow);
     // the ones in front may grow too
     for _ in 0..DEEPEST {

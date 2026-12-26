@@ -330,6 +330,21 @@ fn files() {
     assert!(Project::load(&f).unwrap_err().contains("damaged"));
     std::fs::write(&f, format!(r#"{{"version": {}, "shape": "round"}}"#, VERSION + 1)).unwrap();
     assert!(Project::load(&f).unwrap_err().contains("newer"));
+    // only what is stretched, or asks for that, needs the newest rustcut
+    let number = |p: &Project| {
+        p.save(&f).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&f).unwrap()).unwrap()["version"].as_u64().unwrap() as u32
+    };
+    p.tracks[0].clips[0].speed = 1.0;
+    let mut q = p.clone();
+    assert!(number(&q) < VERSION);
+    q.tracks[0].clips[0].anim(Param::Width).v = 1.5;
+    assert_eq!(number(&q), VERSION);
+    assert_eq!(Project::load(&f).unwrap().tracks[0].clips[0].ratio(0.0), [1.5, 1.0]);
+    let by = Source::Formula("height / 2".into());
+    p.tracks[0].clips[0]
+        .set_drive(Param::X.into(), Some(Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: false }));
+    assert_eq!(number(&p), VERSION);
     // a save that fails keeps the old file and leaves nothing behind
     let taken = dir.join("folder.rustcut");
     std::fs::create_dir_all(taken.join("full")).unwrap();

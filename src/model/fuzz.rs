@@ -287,7 +287,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                         c.add_motion(when, Motion { listen, ..Motion::new(all[d.below(all.len())], Fps { num: 30, den: 1 }) });
                     }
                     _ => {
-                        let all = [Param::X, Param::Scale, Param::Rotation, Param::CropL, Param::Opacity, Param::Volume];
+                        let all = [Param::X, Param::Scale, Param::Width, Param::Rotation, Param::CropL, Param::Opacity, Param::Volume];
                         let (k, v) = (d.pick(&all).unwrap(), d.below(400) as f32 / 100.0 - 1.0);
                         c.anim(k).key(d.below(300) as i64, v);
                     }

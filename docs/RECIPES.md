@@ -12,6 +12,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | put a clip somewhere | `Project::insert`, `overwrite`, `place` (first free track), `place_above` (text) |
 | closest cut, marker or edge | `Project::snap` |
 | frames, seconds, samples | `Fps::secs`, `sample`, `frame_of_sample`, `nearest` |
+| how large a clip is across and down | `clip.scales(t)`, never `Param::Scale` alone. How much it is stretched: `clip.ratio(t)` |
 | a value of a clip at a moment | `clip.get(Param::X, t)`, change it: `clip.anim(p).set(t, v)` which respects keyframes |
 | which moment of its file a clip shows, and back | `clip.source_at(k, fps)`, `clip.moment(t, fps)`, `clip.frame_at(secs, fps)`, the part it uses: `clip.part(fps)` |
 | the picture of its file a frame shows, and every use of one | `p.picture_at(clip, k)`, `p.uses_of(media, n)`, show it: `ed.source_open(media, Some(n))` |

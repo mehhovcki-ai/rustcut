@@ -240,6 +240,16 @@ fn dragging_handles() {
     let [(Param::CropR, v)] = go(&c, Grab::Crop(2), vec2(960.0, 1020.0), vec2(960.0, -5000.0))[..] else { panic!() };
     assert_eq!(v, 0.99);
 
+    // turned like that its right side is below: twice as far from the middle is twice as wide, and to the side nothing happens
+    let below = vec2(960.0, 540.0 + 480.0);
+    assert_eq!(go(&c, Grab::Stretch(2), below, vec2(700.0, 540.0 + 960.0)), [(Param::Width, 2.0)]);
+    let [(Param::Height, s)] = go(&c, Grab::Stretch(1), vec2(960.0 + 270.0, 540.0), vec2(960.0 + 135.0, 0.0))[..] else { panic!() };
+    assert!((s - 0.5).abs() < 1e-4, "{s}");
+    c.anim(Param::AnchorX).v = 1.0;
+    let edge = vec2(960.0 + 960.0, 540.0);
+    assert_eq!(go(&c, Grab::Stretch(2), edge, edge + vec2(0.0, 99.0)), [(Param::Width, 1.0)], "the side with the anchor stays");
+    c.anim(Param::AnchorX).v = 0.0;
+
     assert!((angle(vec2(5.0, 5.0), vec2(5.0, 0.0), vec2(10.0, 5.0)) - 90.0).abs() < 1e-3, "clockwise is more");
     assert!((angle(vec2(0.0, 0.0), vec2(-9.0, 1.0), vec2(-9.0, -1.0)) - 12.68).abs() < 0.01, "the short way around");
 

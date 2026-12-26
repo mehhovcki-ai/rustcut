@@ -27,13 +27,23 @@ pub struct Follow {
     /// It is laid onto the four corners of the thing and covers it, like a picture on a screen. Its own numbers count on that surface.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fill: bool,
+    /// How much the one in front was stretched then. Who follows is not stretched along, but stays on the same spot of it.
+    #[serde(default = "plain", skip_serializing_if = "is_plain")]
+    pub wide: [f32; 2],
+}
+
+fn plain() -> [f32; 2] {
+    [1.0; 2]
+}
+fn is_plain(w: &[f32; 2]) -> bool {
+    *w == plain()
 }
 
 impl Follow {
     /// all of what `to` does
     pub fn all(to: Id) -> Follow {
         let rest = [0.5, 0.5, 1.0, 0.0];
-        Follow { to, place: true, size: true, turn: true, rest, deep: None, trace: None, quad: None, fill: false }
+        Follow { to, place: true, size: true, turn: true, rest, deep: None, trace: None, quad: None, fill: false, wide: plain() }
     }
 }
 

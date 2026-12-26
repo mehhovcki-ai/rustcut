@@ -235,7 +235,9 @@ fn attach(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
             if let Some(c) = p.clip_mut(id) {
                 c.follow.iter_mut().for_each(|f| f.fill = true);
                 // a small picture in a corner would be small in a corner of the screen
-                [Param::X, Param::Y, Param::Scale, Param::Rotation].iter().for_each(|v| _ = c.params.remove(v));
+                [Param::X, Param::Y, Param::Scale, Param::Width, Param::Height, Param::Rotation]
+                    .iter()
+                    .for_each(|v| _ = c.params.remove(v));
             }
         }
         *ed.edit() = p;

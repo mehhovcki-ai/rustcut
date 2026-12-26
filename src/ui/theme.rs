@@ -84,10 +84,12 @@ pub const ADJUST_CLIP: Color32 = Color32::from_rgb(84, 68, 36);
 pub const MARKERS: [[u8; 3]; 6] = [[255, 214, 92], [240, 84, 92], [110, 190, 110], [90, 160, 220], [180, 120, 210], [232, 232, 232]];
 
 /// one quiet colour per value for its curve, in the order of `Param::PICTURE` and `Param::SOUND`
-const CURVES: [Color32; 13] = [
+const CURVES: [Color32; 15] = [
     Color32::from_rgb(208, 112, 104),
     Color32::from_rgb(124, 176, 112),
     Color32::from_rgb(110, 158, 208),
+    Color32::from_rgb(150, 186, 222),
+    Color32::from_rgb(92, 134, 180),
     Color32::from_rgb(178, 138, 204),
     Color32::from_rgb(208, 208, 200),
     Color32::from_rgb(200, 146, 140),
