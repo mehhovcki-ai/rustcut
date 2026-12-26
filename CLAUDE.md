@@ -8,8 +8,9 @@ Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
 - Look at the ui after changing it: `tools/remote.sh "tools/shot.sh name project <<'X' ... X"`, then read `shots/name.png`. The script feeds mouse and keys with xdotool.
 - Logic in `model/`, `media/`, `render/`, `audio/`, `export/` gets a test in that folder's `tests.rs` that fails when it breaks.
 - `docs/UI.md` says how the interface should feel. Follow it for anything on screen.
-- Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation. Comments say why, not what.
+- Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation.
 - Take ideas from other editors, not their code. rustcut is GPL-3.0-only, a new library has to fit that: tools/licences.py checks it when packaging.
+- **Few comments, in three places only:** one or two lines at the top of a file on what it is for, a short summary over a function (what it does, takes and gives), and where the code can not be understood without one. No comment over fields, tests or steps that can be read. Reasons belong in the commit message or docs/DECISIONS.md. `// stays English` and `SAFETY` stay, tools and people need them.
 - `tools/fmt.sh` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
 
 ## Several people at once
