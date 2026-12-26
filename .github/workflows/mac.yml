@@ -65,4 +65,17 @@ jobs:
           path: shots
       - name: all tests, with the ffmpeg of the package
         if: always()
-        run: PATH=~/rustcut/ffmpeg-small/bin:$PATH cargo test --no-fail-fast
+        run: |
+          export PATH=~/rustcut/ffmpeg-small/bin:$PATH
+          cargo test --no-fail-fast & t=$!
+          # They take 4 minutes. A test that hung once took the machine and its log along, so say where it stands and end it
+          (
+            sleep 900
+            echo "STILL RUNNING, this is where:"
+            ps -axo pid,ppid,etime,command | grep -E 'rustcut|ffmpeg|ffprobe' | grep -v grep | cut -c1-300
+            for p in $(pgrep -f 'out/rustcut-|deps/rustcut-'); do sample $p 2 2>/dev/null | head -500; done
+            pkill -9 -f 'out/rustcut-|deps/rustcut-'
+          ) & w=$!
+          code=0; wait $t || code=$?
+          kill $w 2>/dev/null || true
+          exit $code
