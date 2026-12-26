@@ -258,6 +258,10 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
     row(ui, find, "Remove tracks that become empty", "When their last clip is moved away or deleted. Tracks you add yourself stay", |ui| {
         ui.checkbox(&mut s.drop_empty_tracks, "");
     });
+    let about = "Your profile there says what you do, how long the video is, and since when. Never a name or a picture of it";
+    row(ui, find, "Show rustcut in Discord", about, |ui| {
+        ui.checkbox(&mut s.discord, "");
+    });
     row(ui, find, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });

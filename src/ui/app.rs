@@ -1,4 +1,5 @@
 use crate::media::HWACCEL;
+use crate::presence::{self, Doing, Now};
 use crate::render::{Gpu, Renderer};
 #[cfg(target_os = "macos")]
 use crate::ui::mac;
@@ -181,6 +182,10 @@ impl App {
         let ctx = ui.ctx().clone();
         let ed = &mut self.ed;
         ed.tick();
+        presence::set(ed.settings.discord.then(|| {
+            let part = ed.export.progress().map(|p| Doing::Exporting((p * 100.0) as u8));
+            Now { doing: part.unwrap_or(self.space.doing()), video: ed.p.fps.secs(ed.p.duration()) }
+        }));
         for a in keys::pressed(&ctx, &ed.settings.keys) {
             ed.act(a);
         }

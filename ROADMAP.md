@@ -37,10 +37,10 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 1 | 3 | 18 |
-| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 2 | 10 | 43 |
+| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 3 | 10 | 44 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 133 of 307 done, 70 started.
+**Until production:** 134 of 308 done, 70 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -385,6 +385,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Preview, audio device, colour, export, privacy and file location settings
 - [ ] Settings per project that override the global ones
 - [ ] Profiles, reset per setting, and export and import of everything
+- [x] Your Discord profile can say what you are doing in rustcut, never a name or a picture. Off until you switch it on
 
 **Controls**
 - [ ] Every action can be bound to keys, mouse buttons and gestures. *So far: keys.*

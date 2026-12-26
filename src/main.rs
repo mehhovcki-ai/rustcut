@@ -7,6 +7,7 @@ mod export;
 mod fetch;
 mod media;
 mod model;
+mod presence;
 mod render;
 mod speech;
 mod ui;

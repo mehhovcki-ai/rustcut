@@ -181,7 +181,7 @@ fn timeline(p: &Project) -> Vec<Entry> {
 }
 
 /// what people from other programs call a setting
-const SETTINGS: [(&str, &str); 9] = [
+const SETTINGS: [(&str, &str); 10] = [
     ("Save at least every", "autosave auto-save"),
     ("Size of texts and buttons", "ui interface scale zoom font"),
     ("Accent colour", "theme color"),
@@ -190,6 +190,7 @@ const SETTINGS: [(&str, &str); 9] = [
     ("Use the graphics card to read videos", "gpu hardware acceleration decoding"),
     ("Sound while moving the playhead", "audio scrubbing"),
     ("Use at most", "cache disk space"),
+    ("Show rustcut in Discord", "rpc rich presence status activity"),
     ("Shortcuts", "keyboard keys hotkeys keymap"),
 ];
 

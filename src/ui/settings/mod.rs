@@ -87,6 +87,8 @@ pub struct Settings {
     pub searched: Vec<String>,
     /// show them when rustcut opens without a project
     pub start_page: bool,
+    /// say in the Discord profile that rustcut is open
+    pub discord: bool,
     /// what the last export used
     pub export: export::Choice,
     /// what the last recording used
@@ -129,6 +131,7 @@ impl Default for Settings {
             recent: vec![],
             searched: vec![],
             start_page: true,
+            discord: false,
             export: Default::default(),
             record: Default::default(),
             prompter: Default::default(),

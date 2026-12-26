@@ -1,3 +1,4 @@
+use crate::presence::Doing;
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{icon_button, icons, tab};
@@ -281,6 +282,16 @@ impl Workspace {
         if ui.data_mut(|d| d.remove_temp::<bool>(move_mixer())).is_some() {
             self.move_mixer();
             self.save();
+        }
+    }
+
+    /// for the profile in Discord. A page of one's own has a name that is nobody's business
+    pub fn doing(&self) -> Doing {
+        match self.tabs.get(self.at).and_then(|t| t.base) {
+            Some(Page::Animate) => Doing::Animating,
+            Some(Page::Sound) => Doing::Sound,
+            Some(Page::Colour) => Doing::Colour,
+            _ => Doing::Cutting,
         }
     }
 
