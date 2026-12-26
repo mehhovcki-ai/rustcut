@@ -25,7 +25,8 @@ fn made(uv: vec2f) -> vec4f {
                 let edge = min(far.x, far.y) * size;
                 a = select(cover(edge), 1.0 - cover(edge), ((i.x + i.y) & 1) == 0);
             }
-            default: { a = cover((min(row(p.x), row(p.y)) - v.thick * 0.5) * size); }
+            // half a step aside, or lines would lie right on the edge of the canvas
+            default: { a = cover((min(row(p.x + 0.5), row(p.y + 0.5)) - v.thick * 0.5) * size); }
         }
     }
     let top = ink(v.colour, a);

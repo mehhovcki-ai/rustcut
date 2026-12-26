@@ -1,5 +1,6 @@
 fn made(uv: vec2f) -> vec4f {
-    let size = max(v.size, 0.005);
+    // goes by the shorter side, so it fits on a phone too
+    let size = max(v.size, 0.005) * min(span().x, 1.0);
     var secs = max(select(v.start + e.time, v.start - e.time, v.way == 1u), 0.0);
     // a clock that counts down shows the second that has begun, so it says 10 at first and 0 at the end
     if v.way == 1u && v.tenths == 0u {

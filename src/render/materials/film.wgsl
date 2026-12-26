@@ -8,14 +8,15 @@ fn made(uv: vec2f) -> vec4f {
 
     if v.dust > 0.0 {
         let cell = 0.17;
-        let i = vec2i(floor(p / cell));
-        for (var y = -1; y <= 1; y++) {
-            for (var x = -1; x <= 1; x++) {
-                let at = i + vec2i(x, y);
+        // the four closest squares, nothing reaches further
+        let near = vec2i(floor(p / cell - 0.5));
+        for (var y = 0; y <= 1; y++) {
+            for (var x = 0; x <= 1; x++) {
+                let at = near + vec2i(x, y);
                 if random(at, salt) > v.dust * 0.32 {
                     continue;
                 }
-                let c = (vec2f(at) + vec2f(random(at, salt + 1u), random(at, salt + 2u))) * cell;
+                let c = (vec2f(at) + 0.2 + 0.6 * vec2f(random(at, salt + 1u), random(at, salt + 2u))) * cell;
                 let q = spun(p - c, random(at, salt + 3u) * 360.0);
                 let own = random(at, salt + 4u);
                 var a = 0.0;

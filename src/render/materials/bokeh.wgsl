@@ -6,12 +6,13 @@ fn made(uv: vec2f) -> vec4f {
     // far ones are small and sharp, near ones large and faint
     for (var layer = 0u; layer < 4u; layer++) {
         let near = f32(layer) / 3.0;
-        let most = max(v.size, 0.005) * mix(0.35, 1.0, near);
+        let most = max(v.size, 0.005) * mix(0.45, 1.0, near);
         let cell = most * 1.25;
         let q = p + vec2f(sin(t * 0.13 + f32(layer)) * 0.04, t * mix(0.006, 0.022, near));
-        let i = vec2i(floor(q / cell));
-        for (var y = -1; y <= 1; y++) {
-            for (var x = -1; x <= 1; x++) {
+        // the four closest squares, none of them reaches further
+        let i = vec2i(floor(q / cell - 0.5));
+        for (var y = 0; y <= 1; y++) {
+            for (var x = 0; x <= 1; x++) {
                 let at = i + vec2i(x, y);
                 let s = salt + layer * 8u;
                 if random(at, s) > v.amount * mix(0.75, 0.4, near) {
