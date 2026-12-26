@@ -62,7 +62,12 @@ impl Project {
             return Err(NEWER.into());
         }
         let ok = |x: f64, lo: f64, hi: f64| x.is_finite() && x >= lo && x <= hi;
-        let mut bad = p.media.iter().any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
+        // what is said about a timeline is counted anew below
+        let mut bad = p
+            .media
+            .iter()
+            .filter(|m| !m.is_line())
+            .any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         p.media.iter_mut().for_each(|m| m.beats.tidy());
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
