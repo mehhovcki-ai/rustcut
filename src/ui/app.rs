@@ -269,7 +269,8 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     ed.find_missing();
                 }
                 ui.separator();
-                if ui.button("Quit").clicked() {
+                let key = if cfg!(target_os = "macos") { keys::pretty("Ctrl+Q") } else { String::new() };
+                if ui.add(egui::Button::new("Quit").shortcut_text(RichText::new(key).weak())).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
