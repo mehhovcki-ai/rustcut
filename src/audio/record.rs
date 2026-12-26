@@ -601,9 +601,6 @@ impl Wav {
                 out.extend(&(((x.clamp(-1.0, 1.0) * 8_388_607.0) as i32) << 8).to_le_bytes()[1..]);
             }
         }
-        if self.bytes + out.len() as u64 > u32::MAX as u64 - 100 {
-            return Err(std::io::Error::other(t!("the file has reached 4 GB, start a new one")));
-        }
         self.file.write_all(&out)?;
         self.bytes += out.len() as u64;
         self.sizes()?;
@@ -615,11 +612,12 @@ impl Wav {
         Ok(())
     }
 
-    /// the header always tells how much there is
+    /// The header always tells how much there is. Its numbers end at 4 GB, that is 4 hours in stereo: the largest one means
+    /// "until the end of the file" to ffmpeg, so a longer recording is whole for us and for most others.
     fn sizes(&mut self) -> std::io::Result<()> {
         for (at, size) in [(4, self.bytes + 36), (40, self.bytes)] {
             self.file.seek(SeekFrom::Start(at))?;
-            self.file.write_all(&(size as u32).to_le_bytes())?;
+            self.file.write_all(&u32::try_from(size).unwrap_or(u32::MAX).to_le_bytes())?;
         }
         self.file.seek(SeekFrom::End(0)).map(drop)
     }
@@ -800,6 +798,26 @@ pub(super) mod tests {
         // sound from before the start is not in the file, and a late start is silence
         assert_eq!(Clock { zero: 5.0, early: vec![], now: None }.fit(4.995, 0, 480, 48000.0), (0, 240));
         assert_eq!(Clock { zero: 5.0, early: vec![], now: None }.fit(5.5, 0, 480, 48000.0), (24000, 0));
+    }
+
+    #[test]
+    #[cfg(not(windows))] // there the hole in the file would really be written
+    fn five_hours_in_one_file() {
+        let d = crate::media::tests::dir("fivehours");
+        let path = d.join("long.wav");
+        let mut wav = Wav::new(File::create(&path).unwrap(), 48000, false).unwrap();
+        wav.bytes = 5 * 3600 * 48000 * 6 - 6 * 48000;
+        wav.file.set_len(HEAD as u64 + wav.bytes).unwrap();
+        wav.file.seek(SeekFrom::End(0)).unwrap();
+        wav.push(&vec![[0.5; 2]; 48000]).unwrap();
+        wav.finish().unwrap();
+        assert!((crate::media::probe(&path).unwrap().dur - 18000.0).abs() < 0.001);
+        // and the last second can be found
+        let mut c = crate::media::ffmpeg();
+        c.args(["-ss", "17999.5", "-i"]).arg(&path).args(["-f", "s16le", "-"]).stdout(std::process::Stdio::piped());
+        let end = c.output().unwrap().stdout;
+        assert_eq!((end.len(), i16::from_le_bytes([end[0], end[1]])), (24000 * 4, 16383)); // half as loud as it can be
+        crate::media::tests::clear(&d);
     }
 
     #[test]
