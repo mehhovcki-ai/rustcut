@@ -26,7 +26,10 @@ impl Check {
                     self.stop.store(true, Ordering::Relaxed);
                 }
                 ui.spinner();
-            } else if ui.add(if self.report.is_none() { main("Start") } else { big("Try again") }).clicked() {
+            } else if ui
+                .add(if self.report.is_none() { main(crate::lang::text_in("command", "Start")) } else { big("Try again") })
+                .clicked()
+            {
                 self.start(ed);
             }
             let Some(r) = self.report.as_ref().map(|r| r.lock().unwrap()) else { return };
@@ -62,7 +65,8 @@ impl Check {
                             ui.add(egui::Label::new(&l.what).truncate());
                         });
                         let text = RichText::new(&l.result);
-                        let said = ui.label(if l.state == State::Bad { text.color(theme::BAD) } else { text });
+                        let text = if l.state == State::Bad { text.color(theme::BAD) } else { text };
+                        let said = ui.add(egui::Label::new(text).wrap());
                         if !l.said.is_empty() {
                             said.on_hover_text(&l.said);
                         }

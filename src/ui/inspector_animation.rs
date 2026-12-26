@@ -101,7 +101,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     // the grid scrolls on its own, so the length below it stays in sight
     let tall = (ui.clip_rect().height() * 0.5).clamp(80.0, 330.0);
     egui::ScrollArea::vertical().id_salt(("animation grid", tab as u8)).max_height(tall).show(ui, |ui| {
-        let columns = ((ui.available_width() / (76.0 * (0.6 + 0.4 * crate::lang::now().room))) as usize)
+        let columns = ((ui.available_width() / (76.0 * crate::lang::now().room)) as usize)
             .clamp(if crate::lang::now().room > 1.2 { 2 } else { 3 }, 12);
         let gap = 6.0;
         // the scroll bar gets its own space
@@ -489,7 +489,7 @@ fn tile(
     let rect = Rect::from_min_size(all.min, vec2(w, w * 0.62));
     frame(ui, &r, rect, on);
     let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
-    ui.painter().text(all.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
+    widgets::elide_center(ui.painter(), all.center_bottom() - vec2(0.0, 8.0), w + 4.0, name, theme::SMALL, color);
     let Some(kind) = kind else {
         icons::paint(ui.painter(), rect.center(), icons::PROHIBIT, 20.0, theme::DIM, false);
         return (r, false);

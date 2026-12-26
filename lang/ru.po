@@ -3217,6 +3217,10 @@ msgstr "Стрелка"
 msgid "End"
 msgstr "Конец"
 
+msgctxt "command"
+msgid "Start"
+msgstr "Начать"
+
 msgid "Start"
 msgstr "Начало"
 

@@ -26,8 +26,9 @@ struct Walk {
 fn foreign(text: &str, known: &BTreeSet<&str>) -> bool {
     let signs = |c: char| !(c.is_alphanumeric() || "-./_+".contains(c));
     let text = &text.replace("RGB-", "").replace("libx264", "");
-    // folders, and names of the sound card
-    if text.starts_with(['/', '~']) || text.contains("Audio Device") {
+    // folders, on Windows they begin with a letter and on a server with two strokes, and names of the sound card
+    let folder = text.starts_with(['/', '~']) || text.starts_with(r"\\") || text.get(1..3) == Some(r":\");
+    if folder || text.contains("Audio Device") {
         return false;
     }
     text.split(signs)
@@ -191,7 +192,8 @@ impl Walk {
 }
 
 /// names of keys, and what the project of the test has
-const OURS: [&str; 24] = [
+const OURS: [&str; 25] = [
+    "English",
     "Ctrl",
     "Shift",
     "Alt",
@@ -395,6 +397,14 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
         w.look(&format!("settings {section}"));
         sweep(&mut w, whole.shrink2(size * 0.2));
     }
+    // languages are called as their own people call them, and the title is on the screen however much there is
+    w.click("Общие");
+    let title = w.now.iter().rfind(|n| n.0 == "Настройки").unwrap().1;
+    assert!(title.top() > 8.0, "the settings are higher than the window: {title:?}");
+    w.click("Русский");
+    w.look("settings, languages");
+    assert!(w.find("English").is_some(), "{:?}", w.now);
+    w.key(Key::Escape);
     w.app.ed.show_settings = false;
     w.look("settings closed");
     w.app.ed.act(Action::Search);
@@ -413,6 +423,15 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
     w.look("export, more");
     sweep(&mut w, whole.shrink2(size * 0.2));
     w
+}
+
+#[test]
+fn folders_are_no_english() {
+    let is = |text: &str| foreign(text, &BTreeSet::new());
+    for folder in [r"C:\Users\somebody\Videos", r"\\server\films", "/Users/somebody/Movies", "/home/somebody/Videos", "~/Videos"] {
+        assert!(!is(folder), "{folder}");
+    }
+    assert!(is("Folder") && is("Папка: here") && !is("Папка"));
 }
 
 #[test]
