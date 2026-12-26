@@ -17,12 +17,17 @@ pub fn window_icon() -> egui::IconData {
     read(include_bytes!("../../assets/icon/rustcut.png"))
 }
 
+/// without the ground of the icon
+pub fn ferris() -> egui::IconData {
+    read(include_bytes!("../../assets/icon/ferris.png"))
+}
+
 fn read(png: &[u8]) -> egui::IconData {
     eframe::icon_data::from_png_bytes(png).expect("tools/icon.sh wrote it")
 }
 
 #[test]
 fn pictures_can_be_read() {
-    assert_eq!(window_icon().width, 256);
+    assert_eq!((window_icon().width, ferris().width), (256, 236));
     assert_eq!(read(include_bytes!("../../assets/icon/bar.png")).width, 52);
 }

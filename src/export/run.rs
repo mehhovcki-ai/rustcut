@@ -13,6 +13,7 @@ use std::time::Duration;
 
 /// Runs to the end on the calling thread. `gpu` can be shared with the window.
 pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress) {
+    let _awake = super::awake::Awake::new();
     // written next to the target and renamed at the end, so a failed export never eats an older file
     let ext = set.path.extension().map_or(set.format.ext().into(), |e| e.to_string_lossy().into_owned());
     let part = match unfinished(&set.path, &ext, set.folder()) {

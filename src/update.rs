@@ -1,7 +1,9 @@
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Where releases come from. It has to be readable without an account.
@@ -120,6 +122,45 @@ fn tool(name: &str) -> Command {
 fn run(mut c: Command) -> Result<Vec<u8>, String> {
     let o = c.output().map_err(|e| e.to_string())?;
     if o.status.success() { Ok(o.stdout) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+}
+
+/// Downloads that run. They would outlive rustcut, and Windows does not let go of a file that somebody writes to.
+static LOADING: Mutex<Vec<Child>> = Mutex::new(vec![]);
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// Start something that writes into a file, `stop` ends it.
+fn begin(mut c: Command) -> Result<u32, String> {
+    let mut all = LOADING.lock().unwrap();
+    if LEAVING.load(Ordering::Relaxed) {
+        return Err("rustcut was closed".into());
+    }
+    let child = c.stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let id = child.id();
+    all.push(child);
+    Ok(id)
+}
+fn wait(id: u32) -> Result<Vec<u8>, String> {
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let mut all = LOADING.lock().unwrap();
+        let Some(i) = all.iter().position(|c| c.id() == id) else { return Err("it was stopped".into()) };
+        let Some(how) = all[i].try_wait().map_err(|e| e.to_string())? else { continue };
+        let mut said = String::new();
+        all.swap_remove(i).stderr.map(|mut e| e.read_to_string(&mut said));
+        return if how.success() { Ok(vec![]) } else { Err(said.trim().to_string()) };
+    }
+}
+
+/// End the download, rustcut is closed.
+pub fn stop() {
+    LEAVING.store(true, Ordering::Relaxed);
+    end(|_| true);
+}
+fn end(which: impl Fn(&Child) -> bool) {
+    for mut c in LOADING.lock().unwrap().extract_if(.., |c| which(c)) {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
 }
 
 /// the way to GitHub for people who have trouble reaching it, empty: as the system is set up
@@ -242,7 +283,7 @@ fn once(url: &str, to: Option<&Path>) -> Result<Vec<u8>, String> {
         c.args(["-C", "-", "-o"]).arg(p);
     }
     c.arg("--").arg(url);
-    run(c)
+    if to.is_some() { wait(begin(c)?) } else { run(c) }
 }
 
 /// the newest release after `now` that is on this channel and has a file for this system
@@ -271,9 +312,9 @@ fn find(releases: &str, now: &str, channel: Channel) -> Result<Option<Offer>, St
     Ok(newer(&list, version(now).ok_or("no version")?, channel))
 }
 
-/// the download on its way
+/// The download on its way. One that another rustcut left behind has another name, so it is in nobody's way.
 fn part(dir: &Path) -> PathBuf {
-    dir.join(FOLDER).join(format!("new.{PACKED}"))
+    dir.join(FOLDER).join(format!("new-{}.{PACKED}", std::process::id()))
 }
 
 /// Bytes that are there and bytes there will be, None when nobody can say. Looks at the file, curl reports to nobody.
@@ -289,13 +330,21 @@ fn here(dir: &Path, o: &Offer) -> Option<(u64, u64)> {
 fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     let version = &offer.version;
     let work = dir.join(FOLDER);
+    let name = format!("rustcut-{version}-{SYSTEM}");
+    // On Windows the first stops at a file that is still open, and the others must not be there
     let _ = std::fs::remove_dir_all(&work);
+    for old in [&name, "new", "old"] {
+        let _ = std::fs::remove_dir_all(work.join(old));
+    }
     let blocked = |e| match dir.to_string_lossy().contains("/AppTranslocation/") {
         // until it is moved by hand, a Mac runs a downloaded program from a place that can not be changed
         true => format!("Version {version} can not be installed yet. Move rustcut into the Applications folder first, then start it there"),
-        false => format!("Version {version} can not be installed, {} can not be written to: {e}", dir.display()),
+        false => format!(
+            "Version {version} can not be installed, {} can not be written to: {e}",
+            dir.to_string_lossy().trim_start_matches(r"\\?\")
+        ),
     };
-    std::fs::create_dir(&work).map_err(blocked)?;
+    std::fs::create_dir_all(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
         let packed = part(dir);
         fetch(&offer.file, Some(&packed))?;
@@ -307,8 +356,7 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
         c.arg("-xf").arg(&packed).arg("-C").arg(&work);
         run(c)?;
         // the name inside is signed too, so an old release can not be handed out as a new one
-        let name = format!("rustcut-{version}-{SYSTEM}");
-        std::fs::rename(work.join(name), work.join("new")).map_err(|_| "it is another version than it says".to_string())?;
+        std::fs::rename(work.join(&name), work.join("new")).map_err(|_| "it is another version than it says".to_string())?;
         let _ = std::fs::remove_file(packed);
         Ok(())
     })();
@@ -651,5 +699,49 @@ mod tests {
         assert_eq!(of_mac(mac), some("socks5://127.0.0.1:10808"));
         assert_eq!(of_mac(&mac.replace("HTTPSEnable : 0", "HTTPSEnable : 1")), some("http://127.0.0.1:1"));
         assert_eq!(of_mac("<dictionary> {\n}"), None);
+    }
+
+    #[test]
+    fn a_file_that_somebody_holds_is_in_nobodys_way() {
+        let (app, list, key) = setup("held", "v9.9.9", |_| {});
+        let offer = find(&list, "0.1.3", Channel::Release).unwrap().unwrap();
+        let work = app.join(FOLDER);
+        std::fs::create_dir_all(work.join("a")).unwrap();
+        std::fs::create_dir_all(work.join("new/old stuff")).unwrap();
+        std::fs::write(work.join("a/new-1.zip"), "half").unwrap();
+        // as a curl that outlived its rustcut does it
+        #[cfg(windows)]
+        let held = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::File::options().read(true), 0)
+            .open(work.join("a/new-1.zip"))
+            .unwrap();
+        #[cfg(unix)]
+        let rights = |n| std::fs::set_permissions(work.join("a"), std::os::unix::fs::PermissionsExt::from_mode(n)).unwrap();
+        #[cfg(unix)]
+        rights(0o500);
+        let r = load(&app, &offer, &key).unwrap();
+        install(&r).unwrap();
+        assert_ne!(read(app.join(EXE)), "old program");
+        #[cfg(windows)]
+        drop(held);
+        #[cfg(unix)]
+        rights(0o700);
+        std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_download_ends_with_rustcut() {
+        // something that would go on for a minute
+        let mut c = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
+        if cfg!(windows) {
+            c.args(["-n", "60", "127.0.0.1"])
+        } else {
+            c.arg("60")
+        };
+        let id = begin(c).unwrap();
+        let start = std::time::Instant::now();
+        let job = std::thread::spawn(move || wait(id));
+        end(|c| c.id() == id);
+        assert_eq!(job.join().unwrap(), Err("it was stopped".into()));
+        assert!(start.elapsed().as_secs() < 20);
     }
 }
