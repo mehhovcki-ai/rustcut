@@ -8,7 +8,14 @@ use std::sync::{Arc, Mutex};
 const RELEASES: &str = "https://api.github.com/repos/rustcut/rustcut/releases?per_page=50";
 /// Only files signed with the other half of this key are installed, whoever gets hold of the download page.
 const KEY: &str = "RWTxXQkIoiBMjg4anwdhfPbGZGTEL0f6ySj3wtNTNWkjjlldiAunhvr7";
-const SYSTEM: &str = if cfg!(windows) { "windows" } else { "linux" };
+// There are no releases for the Mac yet, so one built there finds nothing newer. Its tests use the files for Linux.
+const SYSTEM: &str = if cfg!(windows) {
+    "windows"
+} else if cfg!(all(target_os = "macos", not(test))) {
+    "macos"
+} else {
+    "linux"
+};
 const PACKED: &str = if cfg!(windows) { "zip" } else { "tar.gz" };
 /// next to the program, so files can be moved into place in one go
 const FOLDER: &str = ".update";

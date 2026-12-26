@@ -79,7 +79,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     // a little air, so handles at the edge of the picture can be seen and held
     let air = if ed.fullscreen { 0.0 } else { 16.0 };
     let fit = ((area.size() - Vec2::splat(air)) / size).min_elem().max(0.001);
-    if ed.p.duration() == 0 && !ed.fullscreen {
+    if ed.p.end() == 0 && !ed.fullscreen {
         screen.drag = None;
         empty(ed, ui, area);
         return;

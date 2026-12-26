@@ -229,11 +229,16 @@ impl Workspace {
         }
     }
 
-    /// A command wants to show a panel: the microphone beside the details, what follows the time at the timeline.
+    /// A command wants to show a panel: the microphone beside the details, a file beside the player, what follows the time at the timeline.
     pub fn open(&mut self, panel: Panel) {
         let tree = self.tree();
         if tree.tiles.find_pane(&panel).is_none() {
-            let at = if panel == Panel::Record { Panel::Details } else { Panel::Timeline };
+            let at = match panel {
+                Panel::Record => Panel::Details,
+                // next to the player, so both pictures can be compared
+                Panel::Source => Panel::Library,
+                _ => Panel::Timeline,
+            };
             let host = tree.tiles.find_pane(&at).and_then(|id| tree.tiles.parent_of(id));
             let new = host
                 .filter(|h| matches!(tree.tiles.get_container(*h), Some(Container::Tabs(_))))

@@ -18,7 +18,7 @@ pub fn targets(ed: &Editor) -> BTreeSet<Id> {
     }
     let head = ed.head();
     let video = ed.p.tracks.iter().rev().filter(|t| t.kind == TrackKind::Video && !t.lock && !t.hide);
-    video.filter_map(|t| Some(t.clips[t.at(head)?].id)).take(1).collect()
+    video.filter_map(|t| Some(&t.clips[t.at(head)?])).filter(|c| !c.off).map(|c| c.id).take(1).collect()
 }
 
 /// The effects of the selected clips, from the first to the last that is drawn.

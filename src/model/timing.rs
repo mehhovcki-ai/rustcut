@@ -27,7 +27,7 @@ impl Timing {
         }
     }
     /// both ends together are never longer than the clip
-    pub(super) fn fit(self, len: i64) -> Timing {
+    pub fn fit(self, len: i64) -> Timing {
         match self {
             Timing::Ends { intro, outro } => {
                 let (intro, outro) = (intro.clamp(0, FAR), outro.clamp(0, FAR));

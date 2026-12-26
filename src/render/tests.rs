@@ -54,6 +54,16 @@ fn colours_transforms_and_transitions() {
         near(s(x, y), want);
     }
     p.clip_mut(b).unwrap().params.clear();
+    // switched off it is not there, and no transition into or out of it is
+    p.clip_mut(b).unwrap().off = true;
+    near(shot(&mut r, &p, 45)(160, 90), K);
+    p.clip_mut(b).unwrap().trans = Some(Trans { kind: TransKind::Dissolve, len: 20 });
+    near(shot(&mut r, &p, 31)(160, 90), K);
+    p.clip_mut(b).unwrap().off = false;
+    p.tracks[0].clips[0].off = true;
+    near(shot(&mut r, &p, 49)(160, 90), [0, 0, 249]);
+    p.tracks[0].clips[0].off = false;
+    p.clip_mut(b).unwrap().trans = None;
     for (kind, at) in [
         (TransKind::WipeLeft, [R, B]),
         (TransKind::WipeRight, [B, R]),
@@ -333,9 +343,9 @@ fn blend_modes() {
             for i in (0..got.len()).step_by(4) {
                 let of = |v: &[u8]| [0, 1, 2].map(|k| v[i + k] as f32 / 255.0);
                 let (b, s) = (of(&below), of(&top));
-                // the closer to grey, the more the hue is nothing but rounding
+                // the closer to grey, the more the hue is nothing but rounding, one step away from it says nothing
                 let strong = |c: [f32; 3]| c.iter().copied().fold(0.0, f32::max) - c.iter().copied().fold(1.0, f32::min);
-                let off = if mode == Blend::Hue { 2.0 + 1.5 * strong(b) / strong(s).max(0.01) } else { 2.0 };
+                let off = if mode == Blend::Hue { 2.0 + 1.5 * strong(b) / strong(s).max(0.003) } else { 2.0 };
                 // the picture on top was rounded to 8 bits for this test only, steep modes make a lot of that
                 let near = [-0.5, 0.0, 0.5].map(|d| mixed(mode, b, s.map(|x| (x + d / 255.0).clamp(0.0, 1.0))));
                 for k in 0..3 {
@@ -698,6 +708,9 @@ fn frames_through_ramps_are_exact() {
             // exactly between two frames either is right
             let right = [s, s + 0.06].iter().any(|s| n == count[(s.floor() as usize).min(99)]);
             assert!(right, "{name} reverse {} frame {k}: {n} instead of {s}", c.reverse);
+            // the Source panel goes to the same picture, `count` is what it shows
+            let own = p.picture_at(&c, k).unwrap();
+            assert!(n == count[own.min(99) as usize], "{name} reverse {} frame {k}: {n} is not picture {own}", c.reverse);
         }
     }
     std::fs::remove_dir_all(d).unwrap();
