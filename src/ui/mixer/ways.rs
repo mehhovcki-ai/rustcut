@@ -143,18 +143,15 @@ fn shared_reverb(p: &mut Project) -> Id {
 pub fn more(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
     let r = crate::ui::widgets::icon_at(ui, rect, ui.scope_id().with("more strips"), icons::PLUS, None, "New group or shared effect");
     popup(&r, 190.0, |ui| {
-        for (name, hint) in [
-            (t!("New group"), t!("One fader and one list of effects for several tracks. Choose it below mute and solo of a track")),
-            (t!("New shared reverb"), t!("One reverb for as many tracks as you like")),
-            (t!("New empty strip"), t!("For any other effect that several tracks share")),
-        ] {
+        let group = t!("One fader and one list of effects for several tracks. Choose it below mute and solo of a track");
+        let all: [(&str, &str, fn(&mut Project) -> Id); 3] = [
+            (t!("New group"), group, |p| p.add_bus("Group")),
+            (t!("New shared reverb"), t!("One reverb for as many tracks as you like"), shared_reverb),
+            (t!("New empty strip"), t!("For any other effect that several tracks share"), |p| p.add_bus("Shared")),
+        ];
+        for (name, hint, make) in all {
             if ui.add(Button::new(name).min_size(vec2(180.0, theme::ROW))).on_hover_text(hint).clicked() {
-                let p = ed.edit();
-                match name {
-                    "New group" => _ = p.add_bus("Group"),
-                    "New shared reverb" => _ = shared_reverb(p),
-                    _ => _ = p.add_bus("Shared"),
-                }
+                make(ed.edit());
                 ui.close();
             }
         }

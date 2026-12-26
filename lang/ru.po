@@ -483,7 +483,7 @@ msgid "Each file is one track with its effects, fader, ducking and the volume of
 msgstr "Каждый файл это одна дорожка с её эффектами, фейдером, приглушением и громкостью мастера."
 
 msgid "Each file is what a group, a shared effect or a track without a group gives to the mix, with the volume of the master."
-msgstr "Каждый файл это то, что группа, общий эффект или дорожка без группы даёт в микс, с громкостью мастера."
+msgstr "Каждый файл это то, что шина, общий эффект или дорожка без шины даёт в микс, с громкостью мастера."
 
 msgid " Together they are the mix before its limiter."
 msgstr " Вместе они дают микс до лимитера."
@@ -492,7 +492,7 @@ msgid " Together they are the mix."
 msgstr " Вместе они дают микс."
 
 msgid " Only nearly for {names}: an effect there listens to all of its tracks. One file for each group is exact."
-msgstr " Не совсем точно для {names}: эффект там слушает сразу все свои дорожки. По файлу на группу будет точно."
+msgstr " Не совсем точно для {names}: эффект там слушает сразу все свои дорожки. По файлу на шину будет точно."
 
 msgid " Nothing is heard of {} here, so there is no file."
 msgstr " Здесь не слышно: {}, поэтому файла нет."
@@ -645,8 +645,16 @@ msgstr "Составной клип"
 msgid "Compound"
 msgstr "Составной"
 
+msgctxt "name"
+msgid "Group"
+msgstr "Шина"
+
 msgid "Group"
 msgstr "Сгруппировать"
+
+msgctxt "name"
+msgid "Shared"
+msgstr "Общая"
 
 msgid "Shared"
 msgstr "Общий"
@@ -5005,16 +5013,16 @@ msgid "Select all"
 msgstr "Выделить всё"
 
 msgid "Select everything after the playhead"
-msgstr "Выделить всё после указателя"
+msgstr "Выделить всё после плейхеда"
 
 msgid "Select everything before the playhead"
-msgstr "Выделить всё до указателя"
+msgstr "Выделить всё до плейхеда"
 
 msgid "Select after the playhead on this track"
-msgstr "Выделить на этой дорожке после указателя"
+msgstr "Выделить на этой дорожке после плейхеда"
 
 msgid "Select before the playhead on this track"
-msgstr "Выделить на этой дорожке до указателя"
+msgstr "Выделить на этой дорожке до плейхеда"
 
 msgid "Select nothing"
 msgstr "Снять выделение"
@@ -5041,13 +5049,13 @@ msgid "Quote"
 msgstr "Цитата"
 
 msgid "Split at playhead"
-msgstr "Разрезать под указателем"
+msgstr "Разрезать под плейхедом"
 
 msgid "Trim start to playhead"
-msgstr "Подрезать начало до указателя"
+msgstr "Подрезать начало до плейхеда"
 
 msgid "Trim end to playhead"
-msgstr "Подрезать конец до указателя"
+msgstr "Подрезать конец до плейхеда"
 
 msgid "Freeze frame"
 msgstr "Стоп-кадр"
@@ -5290,7 +5298,7 @@ msgid "History of all steps"
 msgstr "История всех шагов"
 
 msgid "Hear the sound while moving the playhead"
-msgstr "Слышать звук при перемещении указателя"
+msgstr "Слышать звук при перемещении плейхеда"
 
 msgid "Copy the credits of the sounds"
 msgstr "Скопировать авторов звуков"
@@ -5479,7 +5487,7 @@ msgid "The magnet closed the gap. Switch it off to keep one"
 msgstr "Магнит закрыл промежуток. Чтобы его оставить, выключите магнит"
 
 msgid "Select the clip to crop, or move the playhead over it"
-msgstr "Выберите клип для кадрирования или наведите на него указатель"
+msgstr "Выберите клип для кадрирования или наведите на него плейхед"
 
 msgid "Not pasted: {}"
 msgstr "Не вставлено: {}"
@@ -5487,13 +5495,13 @@ msgstr "Не вставлено: {}"
 # ---------- ui/alike.rs ----------
 
 msgid "Select the music first, or move the playhead over it"
-msgstr "Сначала выберите музыку или наведите на неё указатель"
+msgstr "Сначала выберите музыку или наведите на неё плейхед"
 
 msgid "The sound of {} can not be read"
 msgstr "Звук {} не читается"
 
 msgid "Move the playhead over the music first"
-msgstr "Сначала наведите указатель на музыку"
+msgstr "Сначала наведите плейхед на музыку"
 
 msgid "Nothing begins there"
 msgstr "Там ничего не начинается"
@@ -5553,7 +5561,7 @@ msgid "Click a sound in the wave, for example one kick, and all others like it a
 msgstr "Щёлкните по звуку на волне, например по одной бочке, и найдутся все похожие"
 
 msgid "Take the one at the playhead"
-msgstr "Взять звук под указателем"
+msgstr "Взять звук под плейхедом"
 
 msgid "Or press {key}, also while it plays"
 msgstr "Или нажмите {key}, можно и во время воспроизведения"
@@ -5750,7 +5758,7 @@ msgid "Write the first one"
 msgstr "Написать первый"
 
 msgid "At the playhead"
-msgstr "Под указателем"
+msgstr "Под плейхедом"
 
 msgid "Use the texts on {name}"
 msgstr "Взять тексты с дорожки {name}"
@@ -5768,7 +5776,7 @@ msgid "New caption"
 msgstr "Новый субтитр"
 
 msgid "New caption at the playhead"
-msgstr "Новый субтитр под указателем"
+msgstr "Новый субтитр под плейхедом"
 
 msgid "New"
 msgstr "Новые"
@@ -5801,7 +5809,7 @@ msgid "The whole list"
 msgstr "Весь список"
 
 msgid "From the playhead on"
-msgstr "После указателя"
+msgstr "После плейхеда"
 
 msgid "Those before it stay"
 msgstr "Те, что раньше, останутся"
@@ -5874,7 +5882,7 @@ msgid "Split"
 msgstr "Разделить"
 
 msgid "At the playhead, or press Enter between two words"
-msgstr "Под указателем, или нажмите Enter между двумя словами"
+msgstr "Под плейхедом, или нажмите Enter между двумя словами"
 
 msgid "Join"
 msgstr "Объединить"
@@ -6151,13 +6159,13 @@ msgid "Each track"
 msgstr "Каждая дорожка"
 
 msgid "A file for every track that is heard, also through its group"
-msgstr "Файл для каждой дорожки, которую слышно, и через её группу тоже"
+msgstr "Файл для каждой дорожки, которую слышно, и через её шину тоже"
 
 msgid "Each group"
-msgstr "Каждая группа"
+msgstr "Каждая шина"
 
 msgid "A file for every group and shared effect, and for tracks that are in no group"
-msgstr "Файл для каждой группы и общего эффекта и для дорожек без группы"
+msgstr "Файл для каждой шины и общего эффекта и для дорожек без шины"
 
 msgid "Files"
 msgstr "Файлы"
@@ -7044,7 +7052,7 @@ msgid "The project file does not have the table of this LUT any more. Choose it 
 msgstr "В файле проекта больше нет таблицы этого LUT. Выберите его снова."
 
 msgid "The colour effects of this clip at the playhead as a .cube file, for other clips and other programs"
-msgstr "Цветовые эффекты этого клипа под указателем как файл .cube, для других клипов и других программ"
+msgstr "Цветовые эффекты этого клипа под плейхедом как файл .cube, для других клипов и других программ"
 
 msgid "Save the colours as a LUT"
 msgstr "Сохранить цвета как LUT"
@@ -7107,13 +7115,13 @@ msgid "Take the pipette and click on something that should be grey or white."
 msgstr "Возьмите пипетку и щёлкните по тому, что должно быть серым или белым."
 
 msgid "Finds the colour of the light in the picture at the playhead"
-msgstr "Находит цвет освещения в картинке под указателем"
+msgstr "Находит цвет освещения в картинке под плейхедом"
 
 msgid "Find it"
 msgstr "Найти"
 
 msgid "Move the playhead onto the clip first"
-msgstr "Сначала наведите указатель на клип"
+msgstr "Сначала наведите плейхед на клип"
 
 msgid "This picture is too dark or too bright to tell, try another moment"
 msgstr "Эта картинка слишком тёмная или слишком светлая, попробуйте другой момент"
@@ -7399,7 +7407,7 @@ msgid "Seven speakers around and a subwoofer. With two speakers you hear it fold
 msgstr "Семь динамиков вокруг и сабвуфер. На двух динамиках слышно сведённый звук"
 
 msgid "Press M to add a marker at the playhead, or Shift+M for one that moves with its clip."
-msgstr "Нажмите M, чтобы поставить маркер под указателем, или Shift+M для маркера, который движется с клипом."
+msgstr "Нажмите M, чтобы поставить маркер под плейхедом, или Shift+M для маркера, который движется с клипом."
 
 msgid "Go to this marker"
 msgstr "Перейти к этому маркеру"
@@ -7499,7 +7507,7 @@ msgid "Take the colour from the picture"
 msgstr "Взять цвет из картинки"
 
 msgid "Move the playhead onto the clip to add a key"
-msgstr "Наведите указатель на клип, чтобы добавить ключ"
+msgstr "Наведите плейхед на клип, чтобы добавить ключ"
 
 msgid "Remove this key"
 msgstr "Удалить этот ключ"
@@ -7741,7 +7749,7 @@ msgid "Play it backwards"
 msgstr "Играть задом наперёд"
 
 msgid "Hold the first picture for the whole clip. Shift+F holds the one at the playhead for two seconds instead"
-msgstr "Держать первый кадр весь клип. Shift+F вместо этого держит кадр под указателем две секунды"
+msgstr "Держать первый кадр весь клип. Shift+F вместо этого держит кадр под плейхедом две секунды"
 
 msgid "Freeze"
 msgstr "Заморозка"
@@ -8169,13 +8177,13 @@ msgid "Stop animating, removes all keys"
 msgstr "Прекратить анимацию, удалит все ключи"
 
 msgid "Animate this value, starts with a key at the playhead"
-msgstr "Анимировать это значение, первый ключ встанет под указателем"
+msgstr "Анимировать это значение, первый ключ встанет под плейхедом"
 
 msgid "Remove the key at the playhead"
-msgstr "Удалить ключ под указателем"
+msgstr "Удалить ключ под плейхедом"
 
 msgid "Add a key at the playhead"
-msgstr "Добавить ключ под указателем"
+msgstr "Добавить ключ под плейхедом"
 
 msgid "Hide this curve"
 msgstr "Скрыть эту кривую"
@@ -8314,10 +8322,10 @@ msgid "Higher swings slower"
 msgstr "Больше: качается медленнее"
 
 msgid "Paste at the playhead"
-msgstr "Вставить под указатель"
+msgstr "Вставить под плейхед"
 
 msgid "Move to the playhead"
-msgstr "Сдвинуть к указателю"
+msgstr "Сдвинуть к плейхеду"
 
 msgid "Reverse in time"
 msgstr "Развернуть во времени"
@@ -8471,7 +8479,7 @@ msgid "Add to the selected clip"
 msgstr "Добавить на выбранный клип"
 
 msgid "An effect goes on a clip. Select one, or move the playhead over it."
-msgstr "Эффект ставится на клип. Выберите его или наведите на него указатель."
+msgstr "Эффект ставится на клип. Выберите его или наведите на него плейхед."
 
 # ---------- ui/library/elements.rs ----------
 
@@ -8624,7 +8632,7 @@ msgid "Listen"
 msgstr "Прослушать"
 
 msgid "Add at the playhead"
-msgstr "Добавить под указателем"
+msgstr "Добавить под плейхедом"
 
 msgid "by {}, {}"
 msgstr "Автор: {}, {}"
@@ -8682,7 +8690,7 @@ msgid "Put it on the selected clip"
 msgstr "Поставить на выбранный клип"
 
 msgid "A look goes on a clip. Select one, or move the playhead over it."
-msgstr "Фильтр ставится на клип. Выберите его или наведите на него указатель."
+msgstr "Фильтр ставится на клип. Выберите его или наведите на него плейхед."
 
 # ---------- ui/library/luts.rs ----------
 
@@ -8722,10 +8730,10 @@ msgid "Try another word, such as white, pattern or clock"
 msgstr "Попробуйте другое слово, например белый, узор или часы"
 
 msgid "Add on top at the playhead"
-msgstr "Добавить поверх всего под указателем"
+msgstr "Добавить поверх всего под плейхедом"
 
 msgid "Add at the playhead, behind what is there"
-msgstr "Добавить под указателем, позади всего"
+msgstr "Добавить под плейхедом, позади всего"
 
 msgid "Add over everything, its effects work on all that is below"
 msgstr "Добавить поверх всего, эффекты действуют на то, что ниже"
@@ -8872,7 +8880,7 @@ msgid "Try another word, such as arrow or box, or draw it with the pen"
 msgstr "Попробуйте другое слово, например стрелка или блок, или нарисуйте пером"
 
 msgid "Add in the middle at the playhead"
-msgstr "Добавить в середину под указателем"
+msgstr "Добавить в середину под плейхедом"
 
 msgid "Draw it in the player, where and as large as you want it"
 msgstr "Нарисовать в плеере, где и какого размера нужно"
@@ -8887,7 +8895,7 @@ msgid "Draw on the video"
 msgstr "Рисовать на видео"
 
 msgid "All lines go onto one clip as long as it is at the playhead. In the details it can draw itself."
-msgstr "Все линии ложатся в один клип, пока он под указателем. В свойствах можно включить, чтобы он рисовался сам."
+msgstr "Все линии ложатся в один клип, пока он под плейхедом. В свойствах можно включить, чтобы он рисовался сам."
 
 msgid "Marker"
 msgstr "Маркер"
@@ -8916,7 +8924,7 @@ msgid "Pictures that move with the sound"
 msgstr "Картинки, которые движутся под звук"
 
 msgid "It goes on the timeline, at the playhead"
-msgstr "Запись ляжет на таймлайн под указателем"
+msgstr "Запись ляжет на таймлайн под плейхедом"
 
 msgid "Your words in large letters while you speak"
 msgstr "Ваши слова крупными буквами, пока вы говорите"
@@ -9051,7 +9059,7 @@ msgid "Try another word"
 msgstr "Попробуйте другое слово"
 
 msgid "Put it before the selected clip, or on the cut closest to the playhead"
-msgstr "Поставить перед выбранным клипом или на склейку, ближайшую к указателю"
+msgstr "Поставить перед выбранным клипом или на склейку, ближайшую к плейхеду"
 
 msgid "A transition goes between two clips that touch. Split a clip or add another one."
 msgstr "Переход ставится между двумя соседними клипами. Разрежьте клип или добавьте ещё один."
@@ -9203,13 +9211,13 @@ msgid "3 s"
 msgstr "3 с"
 
 msgid "Short term loudness at the playhead"
-msgstr "Кратковременная громкость под указателем"
+msgstr "Кратковременная громкость под плейхедом"
 
 msgid "0.4 s"
 msgstr "0,4 с"
 
 msgid "Momentary loudness at the playhead"
-msgstr "Мгновенная громкость под указателем"
+msgstr "Мгновенная громкость под плейхедом"
 
 msgid "whole so far"
 msgstr "всего до сих пор"
@@ -9341,7 +9349,7 @@ msgid "{:.1} s"
 msgstr "{:.1} с"
 
 msgid "Move the playhead onto the sound"
-msgstr "Наведите указатель на звук"
+msgstr "Наведите плейхед на звук"
 
 msgid "{}. Wheel: sharpness. Double click: on or off"
 msgstr "{}. Колесо: добротность. Двойной щелчок: вкл/выкл"
@@ -9376,7 +9384,7 @@ msgid "Show the line under the track"
 msgstr "Показать линию под дорожкой"
 
 msgid "Add a key at the playhead: the value changes over time"
-msgstr "Добавить ключ под указателем: значение меняется со временем"
+msgstr "Добавить ключ под плейхедом: значение меняется со временем"
 
 msgid "Listening to the sound"
 msgstr "Прослушивание звука"
@@ -9462,7 +9470,7 @@ msgid "Where it goes"
 msgstr "Куда идёт"
 
 msgid "Where it goes: into a group, or also to effects that several tracks share"
-msgstr "Куда идёт: в группу или ещё и в эффекты, общие для нескольких дорожек"
+msgstr "Куда идёт: в шину или ещё и в эффекты, общие для нескольких дорожек"
 
 msgid "Goes into"
 msgstr "Идёт в"
@@ -9477,7 +9485,7 @@ msgid "Before the fader"
 msgstr "До фейдера"
 
 msgid "+ Group"
-msgstr "+ Группа"
+msgstr "+ Шина"
 
 msgid "One fader and one list of effects for several tracks"
 msgstr "Один фейдер и один список эффектов для нескольких дорожек"
@@ -9495,13 +9503,13 @@ msgid "What went into it goes to the main mix again"
 msgstr "Всё, что в него шло, снова пойдёт в основной микс"
 
 msgid "New group or shared effect"
-msgstr "Новая группа или общий эффект"
-
-msgid "New group"
-msgstr "Новая группа"
+msgstr "Новая шина или общий эффект"
 
 msgid "One fader and one list of effects for several tracks. Choose it below mute and solo of a track"
 msgstr "Один фейдер и один список эффектов для нескольких дорожек. Выбирается под кнопками «звук» и «соло» дорожки"
+
+msgid "New group"
+msgstr "Новая шина"
 
 msgid "New shared reverb"
 msgstr "Новая общая реверберация"
@@ -9907,7 +9915,7 @@ msgid "A recording was cut off by a crash. All of it is still there."
 msgstr "Запись оборвалась из-за сбоя. Она вся на месте."
 
 msgid "Put it at the playhead"
-msgstr "Поставить под указатель"
+msgstr "Поставить под плейхед"
 
 msgid "Leave it"
 msgstr "Оставить"
@@ -10173,7 +10181,7 @@ msgid "gpu hardware acceleration decoding"
 msgstr "аппаратное ускорение декодирование gpu"
 
 msgid "Sound while moving the playhead"
-msgstr "Звук при перемещении указателя"
+msgstr "Звук при перемещении плейхеда"
 
 msgid "audio scrubbing"
 msgstr "скраббинг аудио"
@@ -10254,7 +10262,7 @@ msgid "Select a clip for it first"
 msgstr "Сначала выберите для этого клип"
 
 msgid "This is for a clip with sound. Select one, or move the playhead over it."
-msgstr "Это для клипа со звуком. Выберите его или наведите на него указатель."
+msgstr "Это для клипа со звуком. Выберите его или наведите на него плейхед."
 
 # ---------- ui/settings/check.rs ----------
 
@@ -10407,7 +10415,7 @@ msgid "Larger is easier to read, smaller leaves more room for the timeline"
 msgstr "Крупнее легче читать, мельче оставляет больше места таймлайну"
 
 msgid "Playhead, selection and the export button. Dark colours are made lighter so they show"
-msgstr "Указатель, выделение и кнопка экспорта. Тёмные цвета осветляются, чтобы их было видно"
+msgstr "Плейхед, выделение и кнопка экспорта. Тёмные цвета осветляются, чтобы их было видно"
 
 msgid "Pages and panels"
 msgstr "Страницы и панели"
@@ -10576,7 +10584,7 @@ msgstr "Щёлкните, чтобы снова отметить эту част
 # ---------- ui/source/viewer.rs ----------
 
 msgid "There is no clip with a file at the playhead"
-msgstr "Под указателем нет клипа с файлом"
+msgstr "Под плейхедом нет клипа с файлом"
 
 msgid "Open a file in the Source panel first"
 msgstr "Сначала откройте файл в панели «Исходник»"
@@ -10910,7 +10918,7 @@ msgstr "Длится"
 # ---------- ui/tracing.rs ----------
 
 msgid "Select a video first, or move the playhead over one. In a compound clip it goes on the videos inside"
-msgstr "Сначала выберите видео или наведите на него указатель. В составном клипе это делается на видео внутри"
+msgstr "Сначала выберите видео или наведите на него плейхед. В составном клипе это делается на видео внутри"
 
 msgid "{name} was lost on the way. Go there, put it right in the player, and it goes on from there"
 msgstr "Объект «{name}» потерялся по пути. Перейдите туда, поправьте рамку в плеере, и поиск продолжится оттуда"
