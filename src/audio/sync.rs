@@ -13,6 +13,8 @@ const PIECE: usize = 30_000;
 const EXACT: usize = 1 << 16;
 /// clocks that are further off than this do not exist, parts per million
 const WORST: f64 = 500.0;
+const SURE: f32 = 0.5;
+const APART: f64 = 0.02;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Match {
@@ -20,8 +22,31 @@ pub struct Match {
     pub offset: f64,
     /// parts per million the second one has to be played faster to stay in step
     pub drift: f64,
-    /// 0 to 1, how well the places agree. Do not trust anything below 0.5
     pub sure: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lost {
+    Nowhere,
+    Twice,
+}
+
+impl Match {
+    pub const SAME: Match = Match { offset: 0.0, drift: 0.0, sure: 1.0 };
+
+    /// which second of the first recording is second `t` of the second one
+    pub fn at(&self, t: f64) -> f64 {
+        self.offset + t / (1.0 + self.drift * 1e-6)
+    }
+    /// this one is the place of a recording, `next` that of another one in it
+    fn then(&self, next: &Match) -> Match {
+        let drift = ((1.0 + self.drift * 1e-6) * (1.0 + next.drift * 1e-6) - 1.0) * 1e6;
+        Match { offset: self.at(next.offset), drift, sure: self.sure.min(next.sure) }
+    }
+    /// both put a recording of this length to the same place
+    fn agrees(&self, o: &Match, secs: f64, by: f64) -> bool {
+        [0.0, secs].iter().all(|t| (self.at(*t) - o.at(*t)).abs() <= by)
+    }
 }
 
 /// How loud it gets every 10 ms, without how loud it is in general.
@@ -50,11 +75,45 @@ fn shape(s: &[[i16; 2]]) -> Vec<f32> {
         .collect()
 }
 
-/// `b` is found in `a`. None when they have nothing in common or are too short.
-pub fn sync(a: &[[i16; 2]], b: &[[i16; 2]]) -> Option<Match> {
-    let (x, y) = (shape(a), shape(b));
+/// Where every recording is in the time of `sounds[first]`, or why nobody can say. Cameras that never ran at the same moment find
+/// each other through one that did, a recorder for example that ran all the time.
+pub fn sync_all(sounds: &[&[[i16; 2]]], first: usize) -> Vec<Result<Match, Lost>> {
+    let shapes = each(sounds.len(), 2, |_, i| shape(sounds[i]));
+    let secs = |i: usize| sounds[i].len() as f64 / SR as f64;
+    let mut out = vec![Err(Lost::Nowhere); sounds.len()];
+    out[first] = Ok(Match::SAME);
+    let mut new = vec![first];
+    while !new.is_empty() {
+        let rest: Vec<usize> = (0..sounds.len()).filter(|i| out[*i] == Err(Lost::Nowhere)).collect();
+        let pairs: Vec<(usize, usize)> = rest.iter().flat_map(|i| new.iter().map(|by| (*i, *by))).collect();
+        let found = each(pairs.len(), 2, |_, n| {
+            let (i, by) = pairs[n];
+            find((sounds[by], &shapes[by]), (sounds[i], &shapes[i])).map(|m| out[by].unwrap().then(&m))
+        });
+        new.clear();
+        for i in rest {
+            let ways = || pairs.iter().zip(&found).filter(|(p, _)| p.0 == i).map(|(_, f)| *f);
+            let best = ways().flatten().max_by(|a, b| a.sure.total_cmp(&b.sure));
+            // one of those in between has a hole, or the same thing happened twice: nobody knows which way is right
+            let odd =
+                ways().any(|w| w == Err(Lost::Twice)) || best.is_some_and(|b| ways().flatten().any(|w| !w.agrees(&b, secs(i), APART)));
+            out[i] = match best {
+                _ if odd => Err(Lost::Twice),
+                Some(m) => {
+                    new.push(i);
+                    Ok(m)
+                }
+                None => Err(Lost::Nowhere),
+            };
+        }
+    }
+    out
+}
+
+/// `b` is found in `a`, both with their `shape`
+fn find((a, x): (&[[i16; 2]], &[f32]), (b, y): (&[[i16; 2]], &[f32])) -> Result<Match, Lost> {
     if x.len().min(y.len()) < 100 {
-        return None;
+        return Err(Lost::Nowhere);
     }
     // up to 8 pieces, evenly over the recording
     let len = y.len().min(PIECE);
@@ -86,7 +145,8 @@ pub fn sync(a: &[[i16; 2]], b: &[[i16; 2]]) -> Option<Match> {
             let share = (hi - lo) as f64 / len as f64;
             let v = v / (under * size).sqrt().max(1e-9) as f32 / (share.sqrt() as f32);
             match peaks.last_mut() {
-                Some(p) if lag - p.0 < 50 => {
+                // close enough together to see that a short loop fits everywhere
+                Some(p) if lag - p.0 < 10 => {
                     if v > p.1 {
                         *p = (lag, v);
                     }
@@ -107,8 +167,11 @@ pub fn sync(a: &[[i16; 2]], b: &[[i16; 2]]) -> Option<Match> {
         }
     }
     places.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let close: Vec<Match> = places.iter().take(4).filter_map(|p| exact(a, b, &found, p.0)).collect();
-    close.into_iter().max_by(|a, b| a.sure.total_cmp(&b.sure))
+    let close = places.iter().take(4).filter_map(|p| exact(a, b, &found, p.0)).filter(|m| m.sure >= SURE);
+    let close: Vec<Match> = close.collect();
+    let best = close.iter().max_by(|a, b| a.sure.total_cmp(&b.sure)).ok_or(Lost::Nowhere)?;
+    let secs = b.len() as f64 / SR as f64;
+    if close.iter().all(|m| m.agrees(best, secs, 0.002)) { Ok(*best) } else { Err(Lost::Twice) }
 }
 
 /// the same place, sample by sample. `rough` holds what the pieces said, in steps
@@ -161,6 +224,10 @@ fn exact(a: &[[i16; 2]], b: &[[i16; 2]], rough: &[(f64, f32)], at: f64) -> Optio
         let noise = (r.iter().map(|v| (v[0] as f64).powi(2)).sum::<f64>() / r.len() as f64).sqrt();
         if top == 0 || top + 1 >= r.len() || (r[top][0] as f64) < 6.0 * noise {
             continue; // silence here, or something only one of them heard
+        }
+        // a short loop fits as well a round later
+        if r.iter().enumerate().any(|(i, v)| i.abs_diff(top) > SR as usize / 200 && v[0] >= 0.9 * r[top][0]) {
+            continue;
         }
         let (l, m, h) = (r[top - 1][0] as f64, r[top][0] as f64, r[top + 1][0] as f64);
         let part = if l - 2.0 * m + h < 0.0 { 0.5 * (l - h) / (l - 2.0 * m + h) } else { 0.0 };
