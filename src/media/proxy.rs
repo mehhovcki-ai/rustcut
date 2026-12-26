@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use zune_jpeg::JpegDecoder;
@@ -43,6 +43,8 @@ pub struct Proxy {
     frames: Mutex<Frames>,
     child: Mutex<Option<Child>>,
     stop: AtomicBool,
+    /// counts up each time somebody looks for a picture that is not there: the last one asked for is made first
+    wanted: AtomicU64,
 }
 
 impl Proxy {
@@ -70,6 +72,7 @@ impl Proxy {
             frames: Mutex::new(Frames { file: None, at: vec![], stage: Stage::Waiting }),
             child: Mutex::default(),
             stop: AtomicBool::new(false),
+            wanted: AtomicU64::new(0),
         }
     }
 
@@ -266,8 +269,9 @@ pub struct Proxies(pub(super) Arc<Shop>);
 pub(super) struct Shop {
     pub(super) list: Mutex<HashMap<PathBuf, Arc<Proxy>>>,
     /// held by whoever is making one
-    turn: Mutex<()>,
+    pub(super) turn: Mutex<()>,
     playing: AtomicBool,
+    asked: AtomicU64,
 }
 
 impl Proxies {
@@ -297,8 +301,11 @@ impl Proxies {
                 let file = |p: &Proxy| Some(cache_dir().join(p.name()?));
                 // those that are there already do not wait in line
                 new.retain(|p| file(p).and_then(|f| p.load(&f)).is_none());
-                for p in new {
+                while !new.is_empty() {
                     let _turn = shop.turn.lock().unwrap_or_else(|e| e.into_inner());
+                    // an hour of film takes minutes, so the one somebody works with goes before the others
+                    let next = (0..new.len()).rev().max_by_key(|i| new[*i].wanted.load(Ordering::Relaxed)).unwrap_or(0);
+                    let p = new.remove(next);
                     match file(&p) {
                         Some(f) if !p.stopped() => p.make(&f, max, &shop.playing),
                         _ => p.fail(),
@@ -327,7 +334,10 @@ impl Proxies {
     pub(super) fn find(&self, spec: &Spec, k: i64) -> Option<(Arc<Proxy>, usize)> {
         let p = self.0.list.lock().unwrap().get(&spec.path)?.clone();
         let k = if spec.hold { 0 } else { spec.reverse.map_or(k, |len| len - 1 - k) };
-        let i = p.index(spec.src_in + spec.fps.secs(k) * spec.speed)?;
-        Some((p, i))
+        let i = p.index(spec.src_in + spec.fps.secs(k) * spec.speed);
+        if i.is_none() {
+            p.wanted.store(self.0.asked.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+        }
+        Some((p, i?))
     }
 }

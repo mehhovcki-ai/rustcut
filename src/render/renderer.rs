@@ -362,6 +362,8 @@ pub struct Renderer {
     /// both are being made on the side, with what else a scene in space needs
     building: Option<std::thread::JoinHandle<Building>>,
     basic: Option<std::thread::JoinHandle<warm::Basics>>,
+    /// The thread for `basic` or `building` broke down. It is not asked again, what it would have made is made where it is used
+    lost: [bool; 2],
     /// hands over its work in small pieces, so that others get to draw between them
     polite: bool,
     skins: HashMap<u64, Skin>,
@@ -468,6 +470,7 @@ impl Renderer {
             seen_around: None,
             building: None,
             basic: None,
+            lost: [false; 2],
             polite: false,
             skins: HashMap::new(),
             parts: HashMap::new(),
@@ -568,6 +571,7 @@ impl Renderer {
         (self.now, self.inside, self.room) = (frame, 0, (ROOM, 256));
         self.seen.clear();
         self.films = self.footage.unwrap_or(size);
+        self.chain.quick = self.quick;
         self.pool.turn_page();
         let ready = self.scene(p, frame, size, wait);
         if !wait {
@@ -1312,7 +1316,7 @@ impl Renderer {
 
     /// The same for everything in space. The thread draws `scene` once, a small picture that needs all of it.
     pub fn warm_space(&mut self, scene: impl FnOnce() -> Project) -> bool {
-        if self.stage.is_some() && self.lathe.is_some() && self.deep.is_some() && self.masks.is_some() {
+        if self.lost[1] || self.stage.is_some() && self.lathe.is_some() && self.deep.is_some() && self.masks.is_some() {
             return true;
         }
         let building = self.building.take().unwrap_or_else(|| {
@@ -1335,8 +1339,9 @@ impl Renderer {
             self.lathe = self.lathe.take().or(lathe);
             self.deep = self.deep.take().or(deep);
             self.masks = self.masks.take().or(masks);
+        } else {
+            self.lost[1] = true;
         }
-        // without the thread they are made where they are used
         true
     }
 
@@ -1480,10 +1485,14 @@ impl Renderer {
             let masks = self.draw_masks(enc, [(0, &s.masks)].into_iter().chain(effects), &s.scene, s.sheet.size);
             self.pause(enc);
             for (e, older) in &s.time {
-                let draw = |id: &Id| {
+                let bands = self.chain.bands(e, &s.scene, older.len(), s.sheet.size);
+                let draw = |(i, id): (usize, &Id)| {
                     let t = self.chain.shelf.take(&gpu.device, s.sheet.size.0, s.sheet.size.1, DEEP);
                     let view = t.create_view(&Default::default());
                     let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+                    if let Some([x, y, w, h]) = bands.as_ref().map(|b| b[i]) {
+                        pass.set_scissor_rect(x, y, w, h);
+                    }
                     pass.set_pipeline(&deep);
                     pass.set_bind_group(1, &self.pictures[id].bind, &[]);
                     for i in 0..s.sheet.parts.len() as u32 {
@@ -1493,7 +1502,7 @@ impl Renderer {
                     drop(pass);
                     t
                 };
-                let older: Vec<_> = older.iter().map(draw).collect();
+                let older: Vec<_> = older.iter().enumerate().map(draw).collect();
                 if let Some(done) = self.chain.through_time(&gpu, enc, &t, &older, (e, s.scene), &masks) {
                     self.chain.shelf.give(std::mem::replace(&mut t, done));
                 }

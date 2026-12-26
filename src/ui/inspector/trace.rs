@@ -114,7 +114,7 @@ fn body(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         let fps = t.trail.fps.f64();
         let misses = part.1 * fps > t.trail.end() as f64 + 1.5 || part.0 * fps < t.trail.first as f64 - 1.5;
         let words = match () {
-            _ if here < UNSURE => "Not sure here. Put the box right in the player, and it goes on from there",
+            _ if here < DOUBTFUL => "Not sure here. Put the box right in the player, and it goes on from there",
             _ if misses => "It was not followed through all of the clip",
             _ => "Pull the box in the player where it is wrong, and it goes on from there",
         };
@@ -196,7 +196,7 @@ fn bar(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
     let (back, next) = (all.with_max_x(all.left() + 22.0), all.with_min_x(all.right() - 22.0));
     let bar = Rect::from_x_y_ranges(back.right() + GAP..=next.left() - GAP, all.y_range().shrink(4.0));
     let at = ed.head() - c.start;
-    let weak = |k: i64| sureness(ed, c, t, k).is_some_and(|s| s < UNSURE);
+    let weak = |k: i64| sureness(ed, c, t, k).is_some_and(|s| s < DOUBTFUL);
     // where each part begins that is worth a look
     let find = |mut way: Box<dyn Iterator<Item = i64>>| way.find(|k| weak(*k) && (*k == 0 || !weak(*k - 1)));
     let (before, after) = (find(Box::new((0..at.clamp(0, c.len)).rev())), find(Box::new((at + 1).max(0)..c.len)));

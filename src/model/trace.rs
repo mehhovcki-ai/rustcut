@@ -20,7 +20,7 @@ pub struct Sight {
 }
 
 /// under this it is worth a look whether it is right
-pub const UNSURE: f32 = 0.5;
+pub const DOUBTFUL: f32 = 0.5;
 
 /// Where it is in every picture from the first to the last one that somebody looked at.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

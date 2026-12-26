@@ -40,7 +40,7 @@ impl Renderer {
     }
 
     fn basics(&mut self) -> bool {
-        if self.deep.is_some() && self.blender.is_some() && self.masks.is_some() && self.blur.is_some() {
+        if self.lost[0] || self.deep.is_some() && self.blender.is_some() && self.masks.is_some() && self.blur.is_some() {
             return true;
         }
         let making = self.basic.take().unwrap_or_else(|| {
@@ -56,8 +56,10 @@ impl Renderer {
             self.basic = Some(making);
             return false;
         }
-        // without the thread they are made where they are used
-        let Ok((deep, blender, masks, blur, pipes)) = making.join() else { return true };
+        let Ok((deep, blender, masks, blur, pipes)) = making.join() else {
+            self.lost[0] = true;
+            return true;
+        };
         self.deep.get_or_insert(deep);
         self.blender.get_or_insert(blender);
         self.masks.get_or_insert(masks);
@@ -113,4 +115,20 @@ fn a_thread_builds_what_a_project_needs() {
     println!("built in {all:?}, longest question {longest:?}, first picture {warm:?}, {own:?} without");
     assert!(x == y);
     clear(&d);
+}
+
+#[test]
+fn a_thread_that_breaks_down_is_not_started_again() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    r.basic = Some(std::thread::spawn(|| panic!("on purpose")));
+    r.building = Some(std::thread::spawn(|| panic!("on purpose")));
+    let start = std::time::Instant::now();
+    while !(r.basics() && r.warm_space(everything_in_space)) {
+        assert!(start.elapsed().as_secs() < 20);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    for _ in 0..3 {
+        assert!(r.basics() && r.warm_space(everything_in_space), "every other picture would be held back");
+        assert!(r.basic.is_none() && r.building.is_none());
+    }
 }
