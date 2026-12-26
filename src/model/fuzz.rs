@@ -165,7 +165,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(9) {
+                match d.below(10) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
                     6 => _ = c.add_mask(0, Form::ALL[d.below(6)].0, [1.6, 1.0]),
@@ -184,6 +184,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                         }
                     }
                     2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
+                    9 => c.matte = d.yes().then(|| Matte { track: d.below(9) as Id, luma: d.yes(), invert: d.yes() }),
                     8 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => {

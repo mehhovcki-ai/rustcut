@@ -83,12 +83,17 @@ static OWN: EffectKind = EffectKind {
     group: "",
     search: "",
     values: &[],
-    passes: &[Pass { run: "halve", size: PassSize::Full }, Pass { run: "cut", size: PassSize::Full }],
+    passes: &[
+        Pass { run: "halve", size: PassSize::Full },
+        Pass { run: "cut", size: PassSize::Full },
+        Pass { run: "matte", size: PassSize::Full },
+    ],
     room: Room::No,
     shader: include_str!("effects/own.wgsl"),
 };
 const HALF: usize = 0;
 const CUT: usize = 1;
+const MATTE: usize = 2;
 
 pub struct Chain {
     pub(super) shelf: Shelf,
@@ -279,6 +284,28 @@ impl Chain {
         let size = (input.width(), input.height());
         let out = self.pass(gpu, enc, &pipe, [&input, &input], mask, (&none, scene, false), size);
         self.shelf.give(input);
+        out
+    }
+
+    /// Cut `input` with the shape or the brightness of `by`, both as large as the canvas.
+    pub(super) fn matte(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        input: wgpu::Texture,
+        by: wgpu::Texture,
+        m: Matte,
+    ) -> wgpu::Texture {
+        let Some(pipe) = self.pipe(gpu, &OWN, MATTE) else { return input };
+        // the mix is of no use here, it says which way
+        let how = EffectNow { id: 0, kind: &OWN, values: vec![], mix: m.luma as u8 as f32 + 2.0 * m.invert as u8 as f32, masks: vec![] };
+        let size = (input.width(), input.height());
+        let all = [0.0, 0.0, 1.0, 1.0];
+        let scene = Scene { rect: all, all, unit: size.1 as f32, solid: false, time: 0.0, frame: 0, seed: 0, clip: 0 };
+        let mask = by.create_view(&Default::default());
+        let out = self.pass(gpu, enc, &pipe, [&input, &input], &mask, (&how, scene, false), size);
+        self.shelf.give(input);
+        self.shelf.give(by);
         out
     }
 

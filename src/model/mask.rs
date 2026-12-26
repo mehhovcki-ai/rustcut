@@ -56,6 +56,19 @@ impl Join {
     ];
 }
 
+/// What another track shows cuts this clip out. A track and not a clip, so cuts on either of them change nothing.
+/// Where nothing is on it nothing is seen of this clip either.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Matte {
+    /// `Track::id`. A track that is gone cuts nothing.
+    pub track: Id,
+    /// its brightness counts, not only its shape
+    #[serde(default)]
+    pub luma: bool,
+    #[serde(default)]
+    pub invert: bool,
+}
+
 /// Where a mask is: the effect it belongs to, 0 for the clip itself, and its own id.
 pub type MaskAt = (Id, Id);
 

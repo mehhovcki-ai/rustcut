@@ -11,13 +11,79 @@ use eframe::egui::{self, Align2, Color32, Painter, Rect, Sense, Shape, Stroke, U
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, of: Id) {
     let Some(first) = sel.clips().next().cloned() else { return };
     let masks = first.masks_of(of).to_vec();
-    if of == 0 && group(ui, "Mask", !masks.is_empty()) {
-        sel.change(ed, |c| c.masks.clear());
+    if of == 0 && group(ui, "Mask", !masks.is_empty() || first.matte.is_some()) {
+        sel.change(ed, |c| (c.masks.clear(), c.matte = None).0);
         return;
     }
     tiles(ed, ui, sel, &first, of);
     for (i, m) in masks.iter().enumerate() {
         head(ed, ui, sel, &first, of, m, i);
+    }
+    if of == 0 {
+        matte(ed, ui, sel, &first);
+    }
+}
+
+/// Another track that cuts this clip, such as a text that is filled with a video.
+fn matte(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
+    let p = ed.p.clone();
+    let mine: Vec<usize> = sel.ids.iter().filter_map(|id| p.find(*id)).map(|(t, _)| t).collect();
+    let others: Vec<usize> = p.of_kind(TrackKind::Video).into_iter().rev().filter(|t| !mine.contains(t)).collect();
+    if others.is_empty() && first.matte.is_none() {
+        return;
+    }
+    let middle = first.start + row::inside(first, ed.head());
+    // what lies there now says more than the name of a track
+    let name = |t: usize| {
+        let track = &p.tracks[t];
+        let clip = track.at(middle).map(|i| p.called(&track.clips[i]).lines().next().unwrap_or("").to_string());
+        clip.map_or(track.name.clone(), |c| format!("{}: {c}", track.name))
+    };
+    let now = first.matte.and_then(|m| p.tracks.iter().position(|t| t.id == m.track && t.id != 0));
+    let mut row = row::Row::new(ui, "Cut by");
+    let area = row.wide();
+    let mut new = None;
+    let mut inside = row.ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("matte"));
+    let shown = now.map_or("Nothing".into(), name);
+    crate::ui::widgets::dropdown("track", area.width() - 8.0, shown).show_ui(&mut inside, |ui| {
+        if ui.selectable_label(now.is_none(), "Nothing").clicked() {
+            new = Some(None);
+        }
+        for &t in &others {
+            if ui.selectable_label(now == Some(t), name(t)).clicked() {
+                new = Some(Some(t));
+            }
+        }
+    });
+    row.name.on_hover_text("This clip is only seen where another track shows something, like a video inside of letters");
+    match new {
+        Some(None) => sel.change(ed, |c| c.matte = None),
+        Some(Some(t)) => {
+            // a picture without transparent parts has no shape, only bright and dark
+            let track = &p.tracks[t];
+            let luma = track.at(middle).is_some_and(|i| {
+                let c = &track.clips[i];
+                c.masks.is_empty() && c.effects.is_empty() && p.media_of(c).is_some_and(|m| !m.alpha)
+            });
+            let id = ed.edit().track_id(t);
+            sel.change(ed, |c| c.matte = Some(Matte { track: id, luma, invert: false }));
+        }
+        None => {}
+    }
+    let Some(m) = first.matte.filter(|_| now.is_some()) else { return };
+    let mut rest = line(ui, theme::ROW);
+    let label = if rest.width() < 300.0 { 62.0 } else { 72.0 };
+    take(&mut rest, label);
+    let button = rest.with_min_x((rest.left() + 206.0).min(rest.right() - 26.0));
+    let items =
+        [("Shape", "Seen where the other one is not transparent", !m.luma), ("Brightness", "Seen where the other one is bright", m.luma)];
+    if let Some(i) = choice(ui, rest.with_max_x(button.left() - GAP), &items) {
+        sel.change(ed, |c| c.matte.iter_mut().for_each(|m| m.luma = i == 1));
+    }
+    let button = button.with_max_x(button.left() + 26.0);
+    let hint = "Turn inside out";
+    if icon_at(ui, button, ui.scope_id().with("matte inverted"), icons::CIRCLE_HALF, Some(m.invert), hint).on_hover_text(hint).clicked() {
+        sel.change(ed, |c| c.matte.iter_mut().for_each(|x| x.invert = !m.invert));
     }
 }
 
