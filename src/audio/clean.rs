@@ -103,7 +103,7 @@ impl ClickDsp {
 fn repair(x: &mut [f64], past: &mut [f32; PAST], hunt: Hunt) -> usize {
     past.rotate_left(CHUNK / PART);
     past[PAST - CHUNK / PART..].fill(0.0);
-    let Some(a) = foretell(x) else { return 0 };
+    let Some(a) = foretell::<{ ORDER + 1 }>(x) else { return 0 };
     let wrong = |x: &[f64], i: usize| a.iter().enumerate().map(|(k, a)| a * x[i - k]).sum::<f64>().abs() as f32;
     let mut e: Vec<f32> = (0..LOOK).map(|i| if i < ORDER { 0.0 } else { wrong(x, i) }).collect();
     let mut found = 0;
@@ -127,7 +127,7 @@ fn repair(x: &mut [f64], past: &mut [f32; PAST], hunt: Hunt) -> usize {
         if to - from > hunt.longest + ORDER || to + 2 * ORDER > LOOK {
             continue;
         }
-        fill(x, &a, from - 2, to + 1);
+        fill(x, &a, &(from - 2..to + 1).collect::<Vec<_>>());
         (from - 2..(to + ORDER + 1).min(LOOK)).for_each(|i| e[i] = wrong(x, i));
         found += 1;
     }
@@ -162,17 +162,17 @@ fn rest(e: &[f32], near: usize, gap: usize) -> f32 {
 }
 
 /// the weights that foretell a sample from the ones before it (Levinson and Durbin), None in silence
-fn foretell(x: &[f64]) -> Option<[f64; ORDER + 1]> {
+pub(super) fn foretell<const N: usize>(x: &[f64]) -> Option<[f64; N]> {
     let n = x.len() as f64;
     let w: Vec<f64> = x.iter().enumerate().map(|(i, x)| x * (0.5 - 0.5 * (std::f64::consts::TAU * (i as f64 + 0.5) / n).cos())).collect();
-    let r: [f64; ORDER + 1] = std::array::from_fn(|k| w.iter().zip(&w[k..]).map(|(a, b)| a * b).sum());
+    let r: [f64; N] = std::array::from_fn(|k| w.iter().zip(&w[k..]).map(|(a, b)| a * b).sum());
     if r[0] < 1e-9 {
         return None;
     }
-    let mut a = [0.0; ORDER + 1];
+    let mut a = [0.0; N];
     a[0] = 1.0;
     let mut left = r[0] * (1.0 + 1e-9);
-    for k in 1..=ORDER {
+    for k in 1..N {
         let m = -(0..k).map(|j| a[j] * r[k - j]).sum::<f64>() / left;
         let old = a;
         for j in 1..=k {
@@ -186,30 +186,34 @@ fn foretell(x: &[f64]) -> Option<[f64; ORDER + 1]> {
     Some(a)
 }
 
-/// new samples from `from` to `to`, so that all of them together are foretold as well as possible
-fn fill(x: &mut [f64], a: &[f64; ORDER + 1], from: usize, to: usize) {
-    let n = to - from;
-    let b: [f64; ORDER + 1] = std::array::from_fn(|k| (0..=ORDER - k).map(|j| a[j] * a[j + k]).sum());
-    let weight = |d: usize| if d <= ORDER { b[d] } else { 0.0 };
+/// New samples at these places, lowest first, so that all of them together are foretold as well as possible. None closer
+/// to the ends than there are weights.
+pub(super) fn fill<const N: usize>(x: &mut [f64], a: &[f64; N], places: &[usize]) {
+    let n = places.len();
+    let most = N - 1;
+    let b: [f64; N] = std::array::from_fn(|k| (0..N - k).map(|j| a[j] * a[j + k]).sum());
+    let weight = |d: usize| if d < N { b[d] } else { 0.0 };
+    // what is known counts, what is looked for is 0 for now
+    places.iter().for_each(|p| x[*p] = 0.0);
     // a band matrix, solved by Cholesky
-    let mut l = vec![[0.0; ORDER + 1]; n];
+    let mut l = vec![[0.0; N]; n];
     let mut y = vec![0.0; n];
     for i in 0..n {
-        let known = (from + i - ORDER..=from + i + ORDER).filter(|k| !(from..to).contains(k));
-        y[i] = -known.map(|k| weight(k.abs_diff(from + i)) * x[k]).sum::<f64>();
-        for j in i.saturating_sub(ORDER)..=i {
-            let sum: f64 = (i.saturating_sub(ORDER)..j).map(|k| if j - k <= ORDER { l[i][i - k] * l[j][j - k] } else { 0.0 }).sum();
-            let v = weight(i - j) + if i == j { 1e-9 } else { 0.0 } - sum;
+        let at = places[i];
+        y[i] = -(at - most..=at + most).map(|k| weight(k.abs_diff(at)) * x[k]).sum::<f64>();
+        for j in i.saturating_sub(most)..=i {
+            let sum: f64 = (i.saturating_sub(most)..j).map(|k| if j - k <= most { l[i][i - k] * l[j][j - k] } else { 0.0 }).sum();
+            let v = weight(at - places[j]) + if i == j { 1e-9 } else { 0.0 } - sum;
             l[i][i - j] = if i == j { v.max(1e-12).sqrt() } else { v / l[j][0] };
         }
-        let sum: f64 = (i.saturating_sub(ORDER)..i).map(|k| l[i][i - k] * y[k]).sum();
+        let sum: f64 = (i.saturating_sub(most)..i).map(|k| l[i][i - k] * y[k]).sum();
         y[i] = (y[i] - sum) / l[i][0];
     }
     for i in (0..n).rev() {
-        let sum: f64 = (i + 1..(i + ORDER + 1).min(n)).map(|k| l[k][k - i] * y[k]).sum();
+        let sum: f64 = (i + 1..(i + N).min(n)).map(|k| l[k][k - i] * y[k]).sum();
         y[i] = (y[i] - sum) / l[i][0];
     }
-    x[from..to].copy_from_slice(&y);
+    places.iter().zip(y).for_each(|(p, y)| x[*p] = y);
 }
 
 /// A steep cut below the voice, and a shelf that goes down while the bass is louder than a voice would make it.

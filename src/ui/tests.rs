@@ -54,8 +54,23 @@ fn random_commands_can_be_undone() {
 
     // no dialogs, no files, no windows
     use Action::*;
-    let no =
-        [New, Open, Projects, Save, SaveAs, Import, Export, Settings, Undo, Redo, SourceInsert, SourceOverwrite, SourceEnd, Fullscreen];
+    let no = [
+        New,
+        Open,
+        Projects,
+        Save,
+        SaveAs,
+        Import,
+        Export,
+        Settings,
+        Undo,
+        Redo,
+        SourceInsert,
+        SourceOverwrite,
+        SourceEnd,
+        Fullscreen,
+        ScrubSound,
+    ];
     let acts: Vec<Action> = Action::ALL.iter().copied().filter(|a| !no.contains(a)).collect();
 
     let ctx = eframe::egui::Context::default();

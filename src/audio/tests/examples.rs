@@ -24,7 +24,7 @@ fn mix(a: &[Frame], b: &[Frame], k: f32) -> Vec<Frame> {
     a.iter().zip(b).map(|(a, b)| [a[0] + b[0] * k, a[1] + b[1] * k]).collect()
 }
 /// four chords with a bass and a beat
-fn music(secs: f32) -> Vec<Frame> {
+pub fn music(secs: f32) -> Vec<Frame> {
     let chords = [[220.0, 261.6, 329.6], [174.6, 220.0, 261.6], [130.8, 164.8, 196.0], [196.0, 246.9, 293.7]];
     let n = (secs * SR as f32) as usize;
     (0..n)
@@ -89,6 +89,18 @@ fn examples() {
         write(&format!("ex-{:02}-{name}-before", 10 + i), &dirty);
         write(&format!("ex-{:02}-{name}-after", 10 + i), &out);
     }
+    for (name, sound) in [("voice", &voice), ("music", &music(8.0))] {
+        for db in [6.0, 12.0] {
+            let l = peak(sound) * from_db(-db);
+            let bad: Vec<Frame> = sound.iter().map(|v| v.map(|x| x.clamp(-l, l))).collect();
+            let fx = teach(&bad, Fx::Declip(Declip::default()));
+            write(&format!("ex-15-too-loud-{name}-{db}-dB-before"), &bad);
+            write(&format!("ex-15-too-loud-{name}-{db}-dB-after"), &apply(&fx, &bad));
+            if (name, db) == ("voice", 12.0) {
+                write("demo-too-loud", &bad.iter().map(|v| v.map(|x| x * 0.8)).collect::<Vec<_>>());
+            }
+        }
+    }
     let poor = mix(&mix(&voice, &hiss, 0.6), &hum, 0.5).iter().map(|v| v.map(|x| x * 0.15)).collect::<Vec<_>>();
     write("ex-20-enhance-before", &poor);
     write("ex-20-enhance-after", &apply(&teach(&poor, Fx::Enhance(Enhance::default())), &poor));
@@ -113,6 +125,14 @@ fn examples() {
     for (name, fx) in Fx::Distortion(Distortion::default()).presets() {
         write(&format!("ex-43-{}", name.to_lowercase().replace(' ', "-")), &apply(&fx, &song));
     }
+
+    let mut p = Project { w: 1280, h: 720, ..Default::default() };
+    p.add_track(TrackKind::Audio);
+    let (id, c) = (p.id(), p.id());
+    let file = std::env::current_dir().unwrap().join("shots/demo-too-loud.wav");
+    p.media.push(Media { id, ..crate::media::probe(&file).unwrap() });
+    p.tracks[1].clips.push(Clip::new(c, Kind::Media(id), 0, voice.len() as i64 * 30 / SR));
+    p.save(&std::env::current_dir().unwrap().join("shots/sound-too-loud.rustcut")).unwrap();
 
     // a project that has something of everything, for pictures
     let mut p = Project { w: 1280, h: 720, ..Default::default() };

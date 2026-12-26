@@ -476,6 +476,21 @@ impl Editor {
         self.ctx.request_repaint();
     }
 
+    /// The playhead is moved by hand, by mouse or in small steps, and one hears what is there. Only when it gets
+    /// somewhere else, so it is silent as soon as it rests.
+    pub fn scrub(&mut self, frame: i64) {
+        let from = self.head();
+        self.seek(frame);
+        if from != self.at && (self.rate == 0.0 || self.held) && self.viewer.rate == 0.0 {
+            self.hear(self.p.clone(), self.at, (self.at - from).signum());
+        }
+    }
+    pub(super) fn hear(&self, p: Arc<Project>, frame: i64, way: i64) {
+        if self.settings.scrub_sound && !self.recording() {
+            self.player.scrub(p, frame, way);
+        }
+    }
+
     pub fn play(&mut self, rate: f64) {
         self.stop_recording();
         self.source_halt(); // there is one player for both
@@ -737,7 +752,7 @@ impl Editor {
             Msg::Gains(Ok(all)) => {
                 let p = self.edit();
                 for (id, gain) in all {
-                    p.clip_mut(id).into_iter().for_each(|c| c.gain = gain);
+                    p.clip_mut(id).into_iter().for_each(|c| c.set_gain(gain));
                 }
             }
             Msg::Gains(Err(e)) => self.complain(e),

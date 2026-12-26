@@ -140,7 +140,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let Some(k) = all.min_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs())) else { return };
         let to = c.start + (k.round() as i64).clamp(0, c.len - 1);
         if to != ed.head() {
-            ed.seek(to);
+            ed.scrub(to);
         }
     }
 }

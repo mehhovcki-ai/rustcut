@@ -116,7 +116,7 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
     if let Some(p) = r.interact_pointer_pos() {
         let to = (secs(p.x) * ed.p.fps.f64()).round() as i64;
         if to != ed.head() {
-            ed.seek(to);
+            ed.scrub(to);
         }
     }
     // small names for the three lines
