@@ -1,4 +1,4 @@
-use crate::model::{Project, replace_file};
+use crate::model::{Project, VERSION, replace_file};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -54,6 +54,28 @@ pub struct Lost {
     pub age: Duration,
     /// its place in the list when that was made
     pub number: usize,
+    pub trouble: Option<String>,
+    /// what had to be left out of it
+    pub told: Vec<String>,
+}
+
+/// Gives the draft in a file and what had to be left out of it, or the path of its project as far as it can be read, and why it can not be opened.
+fn read(file: &Path) -> Result<(Work, Vec<String>), (Option<PathBuf>, String)> {
+    let bytes = std::fs::read(file).map_err(|e| (None, e.to_string()))?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let path = v["path"].as_str().map(PathBuf::from);
+    let newer = v["project"]["version"].as_u64().is_some_and(|n| n > VERSION as u64);
+    let why = if newer { t!("this project was made with a newer rustcut") } else { t!("it is damaged") };
+    let work = serde_json::from_slice::<Work>(&bytes).ok();
+    let checked = |mut w: Work| Arc::make_mut(&mut w.project).check_and_tell().ok().map(|told| (w, told));
+    work.and_then(checked).ok_or((path, why.into()))
+}
+
+#[cfg(test)]
+impl Lost {
+    pub fn slot_name(&self) -> PathBuf {
+        self.slot.file.clone()
+    }
 }
 
 pub fn lost(dir: &Path) -> Vec<Lost> {
@@ -70,12 +92,12 @@ pub fn lost(dir: &Path) -> Vec<Lost> {
         }
         let Ok(_lock) = lock(&file.with_extension("lock")) else { continue };
         let slot = Slot { file, _lock };
-        let work = std::fs::read(&slot.file).ok().and_then(|b| serde_json::from_slice::<Work>(&b).ok());
-        let Some(mut work) = work else { continue };
-        if Arc::make_mut(&mut work.project).check().is_ok() {
-            let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
-            out.push(Lost { slot, work, age: age.unwrap_or_default(), number: 0 });
-        }
+        let (work, told, trouble) = match read(&slot.file) {
+            Ok((w, told)) => (w, told, None),
+            Err((path, why)) => (Work { path, project: Default::default() }, vec![], Some(why)),
+        };
+        let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+        out.push(Lost { slot, work, age: age.unwrap_or_default(), number: 0, trouble, told });
     }
     out.sort_by_key(|l: &Lost| l.age);
     out.iter_mut().enumerate().for_each(|(i, l)| l.number = i);

@@ -879,3 +879,73 @@ fn the_copy_somebody_waits_for_is_made_first() {
     all.iter().for_each(|m| _ = std::fs::remove_file(proxy_file(m)));
     clear(&d);
 }
+
+#[test]
+fn what_is_taken_in_can_be_opened_again() {
+    let d = dir("limits");
+    for (h, fine) in [(32768, true), (32770, false)] {
+        let f = d.join(format!("{h}.png"));
+        make(&["-f", "lavfi", "-i", &format!("color=gray:s=16x{h}"), "-frames:v", "1", "-pix_fmt", "gray"], &f);
+        let r = probe(&f);
+        assert_eq!(r.is_ok(), fine, "{r:?}");
+        let m = r.unwrap_or(Media { id: 1, path: f, video: true, still: true, w: 1080, h: 40000, ..Default::default() });
+        let p = Project { media: vec![Media { id: 1, ..m.clone() }], next_id: 2, ..Default::default() };
+        p.save(&d.join("p.rustcut")).unwrap();
+        assert_eq!(Project::load(&d.join("p.rustcut")).unwrap().media[0].h, m.h);
+    }
+    let f = d.join("clock.mkv");
+    let late = ["-vf", "setpts='if(eq(N,29),2e7/TB,PTS)'", "-fps_mode", "passthrough", "-pix_fmt", "yuv420p"];
+    make(&["-f", "lavfi", "-i", "color=gray:s=64x36:r=30:d=1"].into_iter().chain(late).collect::<Vec<_>>(), &f);
+    let m = Media { id: 1, ..probe(&f).unwrap() };
+    assert!(m.dur > 0.0 && m.dur <= MOST_SECONDS, "{}", m.dur);
+    let mut p = Project { media: vec![Media { dur: 2e7, ..m }], next_id: 2, ..Default::default() };
+    p.check().unwrap();
+    assert_eq!(p.media[0].dur, MOST_SECONDS);
+    clear(&d);
+}
+
+/// ends every ffmpeg that has this file open
+#[cfg(target_os = "linux")]
+pub fn kill(path: &Path) {
+    let _ = std::process::Command::new("pkill").args(["-KILL", "-f"]).arg(path).status();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_ffmpeg_that_dies_is_not_the_end_of_the_file() {
+    let d = dir("dies");
+    let f = d.join("long.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc=s=64x36:r=30:d=60", "-pix_fmt", "yuv420p"], &f);
+    let m = probe(&f).unwrap();
+    // it is started again a few times, so every one of them has to die
+    let on = std::sync::atomic::AtomicBool::new(true);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while on.load(std::sync::atomic::Ordering::Relaxed) {
+                kill(&f);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let mut s = Stream::open(Spec { w: 640, h: 360, ..spec(&m, Fps { num: 30, den: 1 }) }, 0, 0, 1, true);
+        let right = (0..1800).take_while(|k| s.get(*k, true, |_, _| {}).1).count();
+        on.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(right < 1800, "the last picture stood still, and nobody said so");
+    });
+    // half a way is none, and nothing of it is kept
+    let once = std::cell::Cell::new(false);
+    let r = super::steady::look(&m, |_| (!once.replace(true)).then(|| kill(&f)).unwrap_or_default());
+    assert!(r.is_none() && super::steady::load(&m).is_none());
+    assert!(super::steady::look(&m, |_| ()).is_some());
+    clear(&d);
+}
+
+#[test]
+fn a_failed_look_into_a_file_is_not_remembered() {
+    let d = dir("nolook");
+    let f = d.join("a.ts");
+    make(&["-f", "lavfi", "-i", "testsrc=s=64x36:r=30:d=1", "-pix_fmt", "yuv420p"], &f);
+    // what is left when ffprobe did not start
+    assert_eq!(super::inside::note(&f, &serde_json::Value::Null).start, 0.0);
+    assert!(inside(&f).start > 1.0);
+    clear(&d);
+}

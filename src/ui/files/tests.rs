@@ -40,6 +40,26 @@ fn drafts_belong_to_one_window() {
 }
 
 #[test]
+fn a_draft_that_can_not_be_opened_is_shown_all_the_same() {
+    let d = dir("baddraft");
+    let film = Path::new("/films/holiday.rustcut");
+    let put = |n: u32, text: &str| std::fs::write(d.join(format!("9-{n}.json")), text).unwrap();
+    let good = serde_json::to_string(&work(Some(film), 640)).unwrap();
+    put(1, &good);
+    put(2, &good.replace("\"fps\":{\"num\":30", "\"fps\":{\"num\":0"));
+    put(3, &good.replace("\"version\":1,", "\"version\":999,\"unheard\":[],"));
+    put(4, "{\"path\":");
+    let mut all = lost(&d);
+    all.sort_by_key(|l| l.slot_name());
+    let name = |l: &Lost| l.work.path.as_deref() == Some(film);
+    assert_eq!(all.iter().map(name).collect::<Vec<_>>(), [true, true, true, false]);
+    let words: Vec<_> = all.iter().map(|l| l.trouble.clone().unwrap_or_default()).collect();
+    assert_eq!(words, ["", "it is damaged", "this project was made with a newer rustcut", "it is damaged"]);
+    drop(all);
+    crate::media::tests::clear(&d);
+}
+
+#[test]
 fn projects_save_themselves() {
     let d = dir("saver");
     let file = d.join("p.rustcut");

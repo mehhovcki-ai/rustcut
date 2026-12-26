@@ -315,11 +315,16 @@ fn drafts(ed: &mut Editor, ui: &mut Ui) {
         // the pictures are numbered as they were at the start
         image(ui.painter(), pic, ed.files.start.about.get(&What::Draft(l.number)));
         let name = l.work.path.as_ref().and_then(|p| p.file_stem()).map_or(t!("Project without a name").into(), |s| s.to_string_lossy());
-        let p = &l.work.project;
-        words(ui, rect, &name, &tf!("{}, {}. Not saved when rustcut closed", clock(p.main_secs()), ago(l.age)), theme::DIM);
+        match &l.trouble {
+            None => {
+                let about = tf!("{}, {}. Not saved when rustcut closed", clock(l.work.project.main_secs()), ago(l.age));
+                words(ui, rect, &name, &about, theme::DIM)
+            }
+            Some(e) => words(ui, rect, &name, &tf!("Can not be opened: {e}"), theme::BAD),
+        }
         let low = Rect::from_min_max(pos2(pic.left() + 6.0, pic.bottom() - theme::BAR - 6.0), pic.max - vec2(6.0, 6.0));
         let mut ui = ui.new_child(UiBuilder::new().max_rect(low).id_salt(i).layout(Layout::left_to_right(Align::Center)));
-        if ui.add(main("Continue")).clicked() {
+        if l.trouble.is_none() && ui.add(main("Continue")).clicked() {
             open = Some(i);
         }
         if ui.add(big("Delete")).on_hover_text(t!("Throw this draft away")).clicked() {

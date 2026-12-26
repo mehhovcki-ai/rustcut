@@ -73,12 +73,19 @@ pub fn probe(path: &Path) -> Result<Media, String> {
         if m.w == 0 || m.h == 0 {
             return Err(tf!("{}: the picture is damaged", m.name));
         }
+        if m.w.max(m.h) > MOST_PIXELS {
+            let (w, h, most) = (m.w, m.h, MOST_PIXELS);
+            return Err(tf!(
+                "{}: the picture is too large, {w} x {h} pixels. More than {most} on a side do not work, so make it smaller first",
+                m.name
+            ));
+        }
     }
-    if !m.still && m.dur <= 0.0 {
-        // browsers and crashed recorders leave it out, then only reading all of it helps
+    if !m.still && !(m.dur > 0.0 && m.dur <= MOST_SECONDS) {
+        // browsers and crashed recorders leave it out, or say nonsense, then only reading all of it helps
         let all = packets(path, &[]);
         let from = all.iter().map(|p| p.0).reduce(f64::min).unwrap_or(0.0);
-        m.dur = all.iter().map(|p| p.0 + p.1 - from).fold(0.0, f64::max);
+        m.dur = all.iter().map(|p| p.0 + p.1 - from).fold(0.0, f64::max).min(MOST_SECONDS);
     }
     if !m.still && m.dur <= 0.0 {
         return Err(tf!("{}: could not read its length", m.name));

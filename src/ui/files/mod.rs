@@ -600,10 +600,13 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
                         .map_or(t!("Project without a name").into(), |s| s.to_string_lossy());
                     ui.vertical(|ui| {
                         ui.label(name);
-                        ui.weak(tf!("{} long, {}", clock(p.main_secs()), ago(l.age)));
+                        match &l.trouble {
+                            None => _ = ui.weak(tf!("{} long, {}", clock(l.work.project.main_secs()), ago(l.age))),
+                            Some(e) => _ = ui.label(RichText::new(tf!("Can not be opened: {e}")).color(theme::BAD)),
+                        }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(if i == 0 { main("Continue") } else { big("Continue") }).clicked() {
+                        if l.trouble.is_none() && ui.add(if i == 0 { main("Continue") } else { big("Continue") }).clicked() {
                             open = Some(i);
                         }
                         if ui.add(big("Delete")).clicked() {

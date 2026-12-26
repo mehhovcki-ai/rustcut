@@ -2,6 +2,13 @@ use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+pub const MOST_PIXELS: u32 = 32768;
+/// what older projects may hold
+pub(super) const SAVED_PIXELS: u32 = 1 << 24;
+
+/// in seconds, a file that says more has a broken clock
+pub const MOST_SECONDS: f64 = 1e7;
+
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Media {
     pub id: Id,
