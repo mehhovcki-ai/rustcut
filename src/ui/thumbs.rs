@@ -165,6 +165,13 @@ impl Editor {
         Some(Tiles { ed: self, c, strip, m, from: a.min(b), to: a.max(b) })
     }
 
+    /// Texture and place in it of a file at `secs`, or at most `span` seconds later. `wide` as in `Tiles::at`.
+    pub fn picture_of(&self, m: &Media, secs: f64, span: f64, wide: f32) -> Option<(TextureId, Rect)> {
+        let fps = self.p.fps.f64();
+        let c = Clip::new(0, Kind::Media(m.id), 0, ((m.dur * fps) as i64).max(1));
+        Some(self.tiles(&c)?.at(secs * fps, (secs + span * 4.0) * fps, wide))
+    }
+
     fn may_make_thumbs(&self) -> bool {
         self.rate == 0.0 && self.viewer.rate == 0.0 && !self.export.running() && !self.recording()
     }
