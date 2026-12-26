@@ -3,7 +3,7 @@ name: pull request
 on:
   pull_request:
   push:
-    branches: [main, ci-linux]
+    branches: [main, "ci-linux*"]
   workflow_dispatch:
 concurrency:
   group: pull-${{ github.ref }}
