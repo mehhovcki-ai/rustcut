@@ -258,7 +258,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Tools**
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring. *So far: all built and tested with a computed microphone, nobody has tried a real one.*
 - [ ] Teleprompter next to the recording
-- [ ] Hear the sound while scrubbing
+- [x] Hear the sound while scrubbing
 - [ ] Fill holes in speech with the quiet of the same room
 - [x] Lower the music automatically when someone speaks
 - [ ] Find beats, mark them and snap cuts to them. *So far: works on computed songs from 60 to 180 beats per minute, not tried with real music.*

@@ -14,6 +14,7 @@ mod player;
 mod record;
 mod remix;
 mod repair;
+mod scrub;
 mod shape;
 mod space;
 mod speakers;

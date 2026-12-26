@@ -34,7 +34,7 @@ src/
     renderer draws layers, transitions (transitions/, one shader each)    grab  reads the picture back
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
-  audio/     pcm (decoded sound), bank (all of them), player, meter (levels for the ui), loudness (LUFS)
+  audio/     pcm (decoded sound), bank (all of them), player, scrub (heard while the playhead is moved), meter (levels for the ui), loudness (LUFS)
     mix      Mixer: tracks, groups and sends into the sound of player and export
     clips    the clips of a track: speed, fades, gain, effects of their own
     stretch  another speed at the same pitch
