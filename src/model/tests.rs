@@ -925,6 +925,52 @@ fn backgrounds_go_under_the_video_and_move_nothing() {
 }
 
 #[test]
+fn backgrounds_live_with_the_magnet_and_the_gaps() {
+    // two clips of 100 frames under the magnet, with a background below the second one and its cut
+    let mut p = Project { next_id: 20, ..Default::default() };
+    p.media.push(Media { id: 10, dur: 100.0, video: true, w: 64, h: 36, fps: 30.0, ..Default::default() });
+    p.tracks[0].clips = [(1, 0), (2, 100), (3, 200)].map(|(id, start)| Clip::new(id, Kind::Media(10), start, 100)).into();
+    p.place_under(Clip { len: 60, ..material("White", 5, 120) });
+    let after = |p: &Project, change: &dyn Fn(&mut Project)| {
+        let mut q = p.clone();
+        change(&mut q);
+        // what the editor does after every change
+        q.pack_main();
+        q.follow_main(p);
+        q.check().unwrap();
+        q
+    };
+    let at = |p: &Project, id: Id| p.clip(id).map(|c| (c.start, c.len));
+    // what sits on a main clip goes where that goes, also from below
+    let q = after(&p, &|q| q.delete(&[1].into(), true));
+    assert_eq!((at(&q, 2), at(&q, 5)), (Some((0, 100)), Some((20, 60))));
+    let q = after(&p, &|q| q.move_clips(&[2].into(), 150, TrackKind::Video, 0));
+    assert_eq!((at(&q, 2), at(&q, 5)), (Some((200, 100)), Some((220, 60))));
+    // the background itself moves nothing
+    let q = after(&p, &|q| q.delete(&[5].into(), true));
+    assert_eq!([1, 2, 3].map(|id| at(&q, id).unwrap().0), [0, 100, 200]);
+    // a split of everything at a frame, then the pieces lie as before
+    let q = after(&p, &|q| [2, 5].iter().for_each(|id| _ = q.split(*id, 150)));
+    let lengths = |t: usize| q.tracks[t].clips.iter().map(|c| (c.start, c.len)).collect::<Vec<_>>();
+    assert_eq!((lengths(0), lengths(1).len()), (vec![(120, 30), (150, 30)], 4));
+    // a range is taken out of both
+    let q = after(&p, &|q| assert!(q.take_out((110, 140), true)));
+    assert_eq!((q.duration(), q.tracks[0].clips[0].start, q.tracks[0].clips[0].len), (270, 110, 40));
+
+    // without the magnet: a moment that has only a background is no gap, an empty one is closed on all tracks
+    let mut p = Project { magnetic: false, ..p };
+    p.tracks[1].clips[1].start = 300;
+    p.tracks[1].clips[2].start = 500;
+    p.clip_mut(5).unwrap().start = 100;
+    let q = after(&p, &|q| assert_eq!(q.close_all_gaps(), 2));
+    assert_eq!([5, 2, 3].map(|id| at(&q, id).unwrap().0), [100, 160, 260]);
+    // the gaps of its own track: it keeps its beginning, only what is between two of them goes
+    p.place_under(material("Night", 6, 400));
+    let q = after(&p, &|q| assert_eq!(q.close_gaps(0), 1));
+    assert_eq!([5, 6, 2, 3].map(|id| at(&q, id).unwrap().0), [100, 160, 300, 500]);
+}
+
+#[test]
 fn a_progress_bar_is_as_long_as_the_rest_of_the_video() {
     let bar = MATERIAL_PRESETS.iter().find(|p| p.name == "Progress bar").unwrap();
     let mut p = Project { magnetic: false, ..Default::default() };
