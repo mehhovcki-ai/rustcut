@@ -38,6 +38,7 @@ mod timing;
 mod track;
 mod transition;
 mod visual;
+mod words;
 
 pub use animation::*;
 pub use arrange::Landing;
@@ -68,3 +69,4 @@ pub use timing::*;
 pub use track::*;
 pub use transition::*;
 pub use visual::*;
+pub use words::*;

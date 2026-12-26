@@ -262,6 +262,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 let (undo, redo) = (ed.can_undo(), ed.can_redo());
                 item(ed, ui, Action::Undo, undo);
                 item(ed, ui, Action::Redo, redo);
+                item(ed, ui, Action::ShowHistory, true);
                 use Action::*;
                 for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
                     item(ed, ui, a, true);

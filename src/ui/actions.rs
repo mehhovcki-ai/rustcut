@@ -100,6 +100,7 @@ pub enum Action {
     FitMusic,
     ShowTones,
     ShowLoudness,
+    ShowHistory,
 }
 
 impl Action {
@@ -199,6 +200,7 @@ impl Action {
             FitMusic,
             ShowTones,
             ShowLoudness,
+            ShowHistory,
         ]
     };
 
@@ -298,6 +300,7 @@ impl Action {
             Action::FitMusic => ("Fit the music to a length", ""),
             Action::ShowTones => ("Tones: look at the sound and repair it", ""),
             Action::ShowLoudness => ("Loudness over time", ""),
+            Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
         }
     }
 }
@@ -535,6 +538,7 @@ impl Editor {
             }
             Action::ShowTones => self.show_panel = Some(Panel::Tones),
             Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),
+            Action::ShowHistory => self.show_panel = Some(Panel::History),
             Action::SyncSound
             | Action::FindBeats
             | Action::TapBeat
