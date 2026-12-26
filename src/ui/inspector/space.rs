@@ -107,11 +107,16 @@ fn thickness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         sel.change(ed, |c| what.put(c));
         return;
     }
+    body(ed, ui, &sel, &["thick", "edge", "cut", "stuff", "polish", "front", "front_colour", "side", "side_colour", "glow"]);
+}
+
+/// Some values of what is thick, here and in the tab of a text.
+pub fn body(ed: &mut Editor, ui: &mut Ui, sel: &Sel, keys: &[&str]) {
     let value = |key: &str| SOLID.values.iter().find(|v| v.key == key).map(|v| Slot::Effect(BODY, v, 0)).expect("it is in the table");
-    let get = |ed: &Editor, key: &str| now(ed, &sel, value(key)).0;
-    for key in ["thick", "edge", "cut", "stuff", "polish", "front", "front_colour", "side", "side_colour", "glow"] {
+    let get = |ed: &Editor, key: &str| now(ed, sel, value(key)).0;
+    for key in keys {
         // only what does something at the moment
-        let idle = match key {
+        let idle = match *key {
             "cut" => get(ed, "edge") <= 0.0,
             "polish" => [0.0, 4.0].contains(&get(ed, "stuff")),
             "front_colour" => get(ed, "front") < 1.0,
@@ -121,7 +126,7 @@ fn thickness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         if !idle {
             let s = value(key);
             let name = if key.ends_with("_colour") { "Colour" } else { s.info().name };
-            ui.push_id(key, |ui| row::show(ed, ui, &sel, name, s));
+            ui.push_id(key, |ui| row::show(ed, ui, sel, name, s));
         }
     }
 }

@@ -1,8 +1,8 @@
-use super::Sel;
 use super::row::{self, GAP, Row, changed, color, group, line, reset, take};
+use super::{Sel, space};
 use crate::model::*;
-use crate::ui::library::{pictures, styles, text_texture};
-use crate::ui::widgets::{icon_at, icons, ring, toggle};
+use crate::ui::library::{self, pictures, styles, text_texture};
+use crate::ui::widgets::{choice, icon_at, icons, ring, toggle};
 use crate::ui::{Editor, theme};
 use eframe::egui::text::CCursorRange;
 use eframe::egui::{self, Color32, Popup, PopupCloseBehavior, Rect, Sense, TextEdit, Ui, pos2, vec2};
@@ -53,7 +53,19 @@ pub fn whole_list(ed: &Editor, ui: &mut Ui, sel: Sel) -> Sel {
     if on { more } else { sel }
 }
 
+/// What can be around the letters. Thick ones have an edge instead, and what they do not show is not offered (`Clip::style`).
 fn around(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let solid = sel.clips().all(|c| c.is_solid());
+    if solid {
+        let slots = sel.clips().next().and_then(|c| c.body.as_ref()).map_or(vec![], |b| b.slots());
+        if group(ui, "Thickness", changed(sel, &slots)) {
+            reset(ed, sel, &slots);
+        }
+        space::body(ed, ui, sel, &["thick", "edge", "cut", "stuff", "polish", "side", "side_colour", "glow"]);
+        if front(ed, sel).is_some() {
+            return;
+        }
+    }
     const AROUND: [Param; 4] = [Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR];
     let (back, _) = look(sel, |s| s.back);
     if group(ui, "Around it", back.is_some() || changed(sel, &AROUND[..3])) {
@@ -64,7 +76,9 @@ fn around(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if row::now(ed, sel, Param::Outline).0 > 0.0 || changed(sel, &[Param::Outline]) {
         row::show(ed, ui, sel, "", Param::OutlineR);
     }
-    row::show(ed, ui, sel, "Shadow", Param::Shadow);
+    if !solid {
+        row::show(ed, ui, sel, "Shadow", Param::Shadow);
+    }
     let mut row = Row::new(ui, "Box");
     let on = back.is_some();
     let switch = row.wide().with_max_x(row.control.left() + 72.0);
@@ -95,10 +109,17 @@ fn letters(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     row::show(ed, ui, sel, "Size", Param::TextSize);
     shape(ed, ui, sel);
 
-    if group(ui, "Colour", changed(sel, &[Param::TextR])) {
-        reset(ed, sel, &[Param::TextR]);
+    let colour = front(ed, sel).unwrap_or(Slot::Clip(Param::TextR));
+    if group(ui, "Colour", changed(sel, &[colour])) {
+        reset(ed, sel, &[colour]);
     }
-    swatches(ed, ui, sel);
+    swatches(ed, ui, sel, colour);
+}
+
+/// The colour one sees on thick letters when it is not that of the text: gold is a colour of its own.
+fn front(ed: &Editor, sel: &Sel) -> Option<Slot> {
+    let slot = |key: &str| SOLID.values.iter().find(|v| v.key == key).map(|v| Slot::Effect(BODY, v, 0));
+    slot("front_colour").filter(|_| sel.clips().all(|c| c.is_solid()) && slot("front").is_some_and(|s| row::now(ed, sel, s).0 >= 1.0))
 }
 
 pub fn is_emoji(c: &Clip) -> bool {
@@ -160,38 +181,94 @@ fn words(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
 }
 
-/// The looks of the library, a click gives one to the words that are there.
+/// Flat on the canvas or in 3D, and the looks there are for that. A click gives one to the words that are there.
 fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     group(ui, "Style", false);
+    let (deep, mixed) = sel.same(|c| c.space.is_some());
+    let row = line(ui, theme::ROW);
+    let parts = [
+        ("Flat", "On the canvas, with outline, shadow and box", !deep && !mixed),
+        ("3D", "Thick letters of gold, glass or neon, turned to any side", deep && !mixed),
+    ];
+    if let Some(i) = choice(ui, row.with_max_x(row.left() + row.width().min(160.0)), &parts) {
+        space::stand(ed, sel, i == 1);
+        return;
+    }
+    if deep { solids(ed, ui, sel) } else { flats(ed, ui, sel) }
+}
+
+/// Small pictures, all of them in sight. `is` says which one it is now, returned are the ones under the mouse and clicked.
+fn tiles(ui: &mut Ui, names: &[&str], is: Option<usize>, draw: &mut dyn FnMut(&mut Ui, usize, Rect)) -> (Option<usize>, Option<usize>) {
+    let (mut over, mut hit) = (None, None);
+    let wide = ui.available_width().max(row::NARROW);
+    let columns = ((wide + GAP) / (60.0 + GAP)).floor();
+    let w = ((wide + GAP) / columns - GAP).floor();
+    let mut rest = Rect::NOTHING;
+    for (i, name) in names.iter().enumerate() {
+        if i % columns as usize == 0 {
+            rest = line(ui, (w * 9.0 / 16.0).round());
+        }
+        let rect = take(&mut rest, w);
+        let r = ui.interact(rect, ui.scope_id().with(("style", name)), Sense::click());
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is == Some(i), *name));
+        ui.painter().rect_filled(rect, theme::ROUND, theme::LINE);
+        draw(ui, i, rect);
+        if is == Some(i) || r.hovered() || r.has_focus() {
+            ring(ui.painter(), rect, is == Some(i));
+        }
+        over = over.or(r.hovered().then_some(i));
+        hit = hit.or(r.on_hover_text(*name).clicked().then_some(i));
+    }
+    (over, hit)
+}
+
+/// The ones of the library.
+fn flats(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (all, pictures) = (styles(), pictures(ed, ui));
-    let mut pick = None;
-    egui::ScrollArea::horizontal().id_salt("styles").show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = GAP;
-            for (i, (name, look, ..)) in all.iter().enumerate() {
-                let (rect, r) = ui.allocate_exact_size(vec2(76.0, 44.0), Sense::click());
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *name));
-                ui.painter().rect_filled(rect, theme::ROUND, theme::LINE);
-                if let Some(t) = pictures.get(&i) {
-                    let size = t.resolution_vec2();
-                    let k = (rect.width() / 430.0).min((rect.width() - 8.0) / size.x).min((rect.height() - 8.0) / size.y);
-                    ui.painter().image(t.id(), Rect::from_center_size(rect.center(), size * k), WHOLE, Color32::WHITE);
-                }
-                if r.hovered() || r.has_focus() {
-                    ring(ui.painter(), rect, false);
-                }
-                if r.on_hover_text(*name).clicked() {
-                    pick = Some(look.clone());
-                }
-            }
-        });
+    let bare = |s: &TextStyle| TextStyle { text: String::new(), font: String::new(), ..s.clone() };
+    let (mine, mixed) = look(sel, bare);
+    let is = all.iter().position(|s| !mixed && bare(&s.1) == mine);
+    let names: Vec<&str> = all.iter().map(|s| s.0).collect();
+    let (_, hit) = tiles(ui, &names, is, &mut |ui, i, rect| {
+        let Some(t) = pictures.get(&i) else { return };
+        let size = t.resolution_vec2();
+        let k = (rect.width() / 250.0).min((rect.width() - 8.0) / size.x).min((rect.height() - 8.0) / size.y);
+        ui.painter().image(t.id(), Rect::from_center_size(rect.center(), size * k), WHOLE, Color32::WHITE);
     });
-    if let Some(look) = pick {
+    if let Some(i) = hit {
         // its colours count, not the keys of the ones before
         reset(ed, sel, &Param::TEXT_ROWS);
-        style(ed, sel, |s| *s = TextStyle { text: std::mem::take(&mut s.text), font: std::mem::take(&mut s.font), ..look.clone() });
+        style(ed, sel, |s| *s = TextStyle { text: std::mem::take(&mut s.text), font: std::mem::take(&mut s.font), ..all[i].1.clone() });
     }
 }
+
+/// What letters in space are made of. Only that changes, their words, place and movement stay.
+fn solids(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let names: Vec<&str> = [THIN].into_iter().chain(SOLID_PRESETS.iter().map(|s| s.name)).collect();
+    let (now, mixed) = sel.same(|c| if c.is_solid() { c.solid_name() } else { Some(THIN) });
+    let is = names.iter().position(|n| !mixed && now == Some(n));
+    let mut left = 1;
+    let (over, hit) = tiles(ui, &names, is, &mut |ui, i, rect| match i.checked_sub(1) {
+        None => _ = ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Abc", theme::strong(theme::TITLE), theme::TEXT),
+        Some(i) => {
+            if let Some(t) = library::space::solid_picture(ed, ui, &SOLID_PRESETS[i], &mut left) {
+                ui.painter().image(t.id(), rect, WHOLE, Color32::WHITE);
+            }
+        }
+    });
+    let put = |i: usize, c: &mut Clip| match i.checked_sub(1) {
+        None => c.thicken(false),
+        Some(i) => SOLID_PRESETS[i].put(c),
+    };
+    if let Some(i) = hit {
+        sel.change(ed, |c| put(i, c));
+    } else if let Some(i) = over {
+        ed.try_on(&sel.ids, |c| put(i, c));
+    }
+}
+
+/// letters in space that are a sheet
+const THIN: &str = "Thin";
 
 const WHOLE: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
 
@@ -220,8 +297,8 @@ fn shape(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 }
 
 /// Usual colours, the last ones that were made, and a field to make one.
-fn swatches(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
-    let (now, mixed) = row::colour(ed, sel, Param::TextR);
+fn swatches(ed: &mut Editor, ui: &mut Ui, sel: &Sel, slot: Slot) {
+    let (now, mixed) = row::colour(ed, sel, slot);
     let id = egui::Id::unique("recent colours");
     let mut recent: Vec<[u8; 4]> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let all = line(ui, theme::ROW);
@@ -257,10 +334,10 @@ fn swatches(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ui.data_mut(|d| d.insert_temp(id, recent));
     }
     if let Some(c) = hit {
-        row::set_colour(ed, sel, Param::TextR, c);
+        row::set_colour(ed, sel, slot, c);
     }
     let room = if rest.width() >= 60.0 { 60.0 } else { 18.0 };
-    row::keys(ed, ui, take(&mut rest, room), all, sel, &[Param::TextR]);
+    row::keys(ed, ui, take(&mut rest, room), all, sel, &[slot]);
 }
 
 const DEFAULT: &str = "Default";

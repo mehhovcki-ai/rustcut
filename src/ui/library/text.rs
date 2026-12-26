@@ -63,6 +63,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         ed.act(Action::ShowCaptions);
     }
     ui.add_space(4.0);
+    let parts = [
+        ("Flat", icons::TEXT_T, "Titles, captions and names on the video"),
+        ("3D", icons::CUBE, "Titles of gold, glass or neon, and one in a room"),
+    ];
+    if super::choose(ui, "texts", &parts).0 == 1 {
+        return super::space::titles(ed, ui);
+    }
     let (styles, pictures) = (styles(), pictures(ed, ui));
     let mut add = None;
     grid(ui, styles.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
