@@ -388,7 +388,7 @@ fn confirm(ed: &mut Editor, view: &mut View) {
     let clips = if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
     let r = modal(&ed.ctx.clone(), "remove media", 300.0, |ui| {
         ui.heading(format!("Remove {}?", m.name));
-        let place = if ed.p.open == 0 { "on the timeline" } else { "in all timelines" };
+        let place = if ed.p.open == 0 { "on the timeline" } else { "of this project" };
         ui.weak(format!("{clips} {place} will be removed with it."));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
