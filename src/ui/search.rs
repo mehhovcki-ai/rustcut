@@ -842,6 +842,8 @@ mod tests {
             ("noir", "Looks: Noir"),
             ("whip", "Transitions: Whip pan"),
             ("arrow", "Shapes: Arrow"),
+            ("effect on timeline", "Commands: Add adjustment layer"),
+            ("adjustment", "Commands: Add adjustment layer"),
             ("fire", "Emoji: Fire"),
             ("🔥", "Emoji: Fire"),
             ("lower third", "Texts: Lower third"),

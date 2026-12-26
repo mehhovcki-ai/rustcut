@@ -92,8 +92,7 @@ fn adjustment(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
     if card.plus(ui, ed.settings.one_click, "Add over everything, its effects work on all that is below") {
         ed.act(Action::AddAdjustment);
     }
-    let clip = Clip::new(0, Kind::Adjust, 0, (ed.p.fps.f64() * 5.0).round() as i64);
-    card.drag(ui, (TrackKind::Video, clip), t!("Adjustment layer"), draw);
+    card.drag(ui, (TrackKind::Video, Clip::layer(ed.p.fps, &[])), t!("Adjustment layer"), draw);
 }
 
 pub fn put(ed: &mut Editor, what: &MaterialPreset) {

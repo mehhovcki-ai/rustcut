@@ -175,11 +175,12 @@ pub fn button(ed: &mut Editor, ui: &Ui, rect: Rect, put: Option<Put>) {
 }
 
 /// what can be done with the file of a card
-pub fn menu(ed: &mut Editor, ui: &mut Ui, dots: Rect, r: &Response, (name, path): (&str, &Path)) {
+pub fn menu(ed: &mut Editor, ui: &mut Ui, dots: Rect, r: &Response, (name, path): (&str, &Path), more: impl Fn(&mut Ui)) {
     let what = tf!("Delete {name}");
     let dots = icon_at(ui, dots, r.id.with("dots"), icons::DOTS_THREE, None, &what).on_hover_text(&what);
     // Clips have the table itself, they do not need the file
     let mut choices = |ui: &mut Ui| {
+        more(ui);
         ui.menu_button(t!("Delete"), |ui| {
             if ui.button(tf!("Delete {name} for good")).clicked() {
                 if let Err(e) = std::fs::remove_file(path) {

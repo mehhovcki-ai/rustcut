@@ -423,7 +423,7 @@ fn yours(ed: &mut Editor, ui: &mut egui::Ui, ids: &BTreeSet<Id>, first: &Clip) {
                     if over {
                         widgets::ring(ui.painter(), pic, false);
                     }
-                    saved::menu(ui, Rect::from_min_size(pic.right_top() + vec2(-24.0, 2.0), vec2(22.0, 18.0)), &r, item);
+                    saved::menu(ui, Rect::from_min_size(pic.right_top() + vec2(-24.0, 2.0), vec2(22.0, 18.0)), &r, item, |_| {});
                 }
             });
         }
@@ -675,7 +675,7 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
                         for item in row {
                             let (rect, r) = tile(ui, item.what, &item.name, item.what == now);
                             let dots = Rect::from_min_size(rect.right_top() + vec2(-22.0, 2.0), vec2(20.0, 16.0));
-                            saved::menu(ui, dots, &r, item);
+                            saved::menu(ui, dots, &r, item, |_| {});
                         }
                     });
                 }

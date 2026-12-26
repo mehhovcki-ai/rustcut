@@ -78,6 +78,8 @@ struct View {
     swap: Option<Id>,
     /// `ed.p` holds something from the library that was not let go yet
     dropping: bool,
+    /// it was let go just now, on a track that may be new and half out of sight
+    dropped: bool,
     missing: Arc<Mutex<BTreeSet<PathBuf>>>,
     checked: Option<Instant>,
 }
@@ -394,11 +396,12 @@ fn navigate(ed: &mut Editor, v: &mut View, ui: &egui::Ui, all: Rect, rect: Rect)
         v.sel = ed.sel.clone();
         // something new, or chosen in the player: its track comes into view. What is clicked here must not run away
         let chosen = |r: &&Row| ed.p.tracks[r.t].clips.iter().any(|c| ed.sel.contains(&c.id));
-        let seen = ui.rect_contains_pointer(all);
+        let seen = ui.rect_contains_pointer(all) && !v.dropped;
         for r in rows.iter().rev().filter(chosen).filter(|_| !seen) {
             v.y = v.y.max(r.bottom + 4.0 - rect.bottom()).min(r.top - 4.0 - rect.top());
         }
     }
+    v.dropped = false;
     if v.tall != lanes.tall {
         v.tall = lanes.tall;
         // it has just grown

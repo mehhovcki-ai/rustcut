@@ -1,6 +1,7 @@
 //! Ready-made looks: a few effects with values that go well together. On a clip they are ordinary effects that remember
 //! which look they came with.
 use crate::model::*;
+use std::borrow::Cow;
 
 /// one entry of the table
 pub struct Look {
@@ -530,6 +531,28 @@ impl Clip {
     pub fn look(&self) -> Option<&str> {
         self.effects.iter().map(|e| e.look.as_str()).find(|l| !l.is_empty())
     }
+    /// An adjustment layer with these effects, five seconds long. Whoever puts it somewhere gives it an id and a place.
+    pub fn layer(fps: Fps, effects: &[VisualEffect]) -> Clip {
+        let mut c = Clip::new(0, Kind::Adjust, 0, (fps.f64() * 5.0).round() as i64);
+        c.put_effects(effects);
+        c
+    }
+    /// Its effects for people: "Glow", or "Glow +2" with two more. A look is one of them, however many it is made of.
+    pub fn effects_called(&self) -> Option<Cow<'_, str>> {
+        let (mut all, mut looks) = (Vec::<Cow<str>>::new(), false);
+        for e in &self.effects {
+            if e.look.is_empty() {
+                all.extend(e.kind().map(|k| t!(k.name).into()));
+            } else if !std::mem::replace(&mut looks, true) {
+                let ready = Look::ALL.iter().find(|l| l.key == e.look).map(|l| t!(l.name));
+                // those of the user have their own name behind the first word
+                let own = || e.look.strip_prefix("saved ").or(e.look.strip_prefix("lut ")).unwrap_or(&e.look);
+                all.push(ready.unwrap_or_else(own).into());
+            }
+        }
+        let first = all.first()?.clone();
+        Some(if all.len() > 1 { format!("{first} +{}", all.len() - 1).into() } else { first })
+    }
     fn look_mixes(&self) -> Vec<Slot> {
         self.effects.iter().filter(|e| !e.look.is_empty()).filter_map(|e| e.slot(MIX.key, 0)).collect()
     }
@@ -592,6 +615,34 @@ mod tests {
             assert!(Look::found(w, "").count() > 2, "{w}");
         }
         assert!(Look::found("retro", COLOUR).next().is_none() && first("submarine").is_none());
+    }
+
+    #[test]
+    fn an_adjustment_layer_is_called_like_what_it_does() {
+        let p = Project::default();
+        let kind = |key: &str| EffectKind::find(key).unwrap();
+        let look = |key: &str| Look::ALL.iter().find(|l| l.key == key).unwrap().effects();
+        let mut c = Clip::new(7, Kind::Adjust, 0, 100);
+        assert_eq!(p.shown(&c), "Adjustment layer");
+        c.add_effect(kind("blur"));
+        assert_eq!(p.shown(&c), "Gaussian blur");
+        c.add_effect(kind("glow"));
+        c.add_effect(kind("grain"));
+        assert_eq!(p.shown(&c), "Gaussian blur +2");
+        // a look has several effects and is one thing
+        c.effects = look("noir");
+        assert!(c.effects.len() > 1 && p.shown(&c) == "Noir");
+        c.add_effect(kind("blur"));
+        assert_eq!(p.shown(&c), "Noir +1");
+        for look in ["saved My look", "lut My look"] {
+            c.effects = vec![VisualEffect { look: look.into(), ..VisualEffect::new(1, kind("colour")) }];
+            assert_eq!(p.shown(&c), "My look");
+        }
+        c.name = "Dream".into();
+        assert_eq!(p.shown(&c), "Dream");
+        // formulas find clips by this name, it is the same as ever
+        c.name.clear();
+        assert_eq!(p.called(&c), "Adjustment layer");
     }
 
     #[test]

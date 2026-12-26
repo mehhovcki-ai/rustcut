@@ -63,7 +63,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
 
     film(ed);
-    let (mut add, mut over) = (None, None);
+    let (mut add, mut over, mut lay) = (None, None, None);
     // a few each time, so opening the tab does not stop the window
     let mut left = 3;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
@@ -83,15 +83,22 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, ed.settings.one_click, "Add to the selected clip") {
+        if card.plus(ui, ed.settings.one_click, "Add to the clip that is selected or at the playhead") {
             add = Some(kind);
         }
+        card.r.context_menu(|ui| {
+            if offer(ui) {
+                lay = Some(kind);
+            }
+        });
         card.drag(ui, what, t!(kind.name), draw);
     });
     if over.is_none() {
         ed.reel.moving = None;
     }
-    if let Some(kind) = add {
+    if let Some(kind) = lay {
+        alone(ed, &[VisualEffect::new(1, kind)]);
+    } else if let Some(kind) = add {
         put(ed, kind);
     } else if let Some(kind) = over.filter(|_| !ui.input(|i| i.pointer.any_down())) {
         // the player shows it on the clip itself
@@ -125,11 +132,25 @@ pub fn example(kind: &EffectKind) -> Option<Vec<VisualEffect>> {
     Some(vec![VisualEffect { values, ..VisualEffect::new(1, kind) }])
 }
 
+/// On the timeline as a clip of its own, for the menus of the cards and when there is no clip it could go on.
+pub fn alone(ed: &mut Editor, what: &[VisualEffect]) {
+    if ed.p.duration() == 0 {
+        return ed.say("Add a video or a photo first, an effect needs something below it");
+    }
+    ed.add_layer(what, None);
+    ed.say("It is a clip of its own and works on everything below it. Drag its ends to where it should begin and stop.");
+}
+
+/// in the menu of a card
+pub fn offer(ui: &mut Ui) -> bool {
+    let hint = t!("At the playhead, as a clip of its own that works on everything below. Or drag the card there");
+    ui.button(t!("Put it on the timeline")).on_hover_text(hint).clicked()
+}
+
 pub fn put(ed: &mut Editor, kind: &'static EffectKind) {
     let ids = targets(ed);
     if ids.is_empty() {
-        ed.say("An effect goes on a clip. Select one, or move the playhead over it.");
-        return;
+        return alone(ed, &[VisualEffect::new(1, kind)]);
     }
     for id in &ids {
         if let Some(c) = ed.edit().clip_mut(*id) {
