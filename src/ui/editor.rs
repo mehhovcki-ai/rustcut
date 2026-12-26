@@ -876,7 +876,7 @@ impl Editor {
                 let folder = new.path.parent().unwrap_or(Path::new("")).to_path_buf();
                 let p = self.edit();
                 if let Some(m) = p.media.iter_mut().find(|m| m.id == id) {
-                    *m = Media { id, parts: std::mem::take(&mut m.parts), ..new };
+                    *m = Media { id, parts: std::mem::take(&mut m.parts), beats: std::mem::take(&mut m.beats), ..new };
                 }
                 let n = p.relink(&folder);
                 if n > 0 {
@@ -963,4 +963,14 @@ fn folders_give_the_files_in_them() {
     let want: Vec<_> = ["1.jpg", "2.MP4", "b/3.wav", "b/ü 日本/4.mkv"].iter().map(|f| d.join(f)).collect();
     assert_eq!(got, [vec![lone], want].concat());
     crate::media::tests::clear(&d);
+}
+
+#[test]
+fn a_file_that_is_found_keeps_what_was_done_to_it() {
+    use crate::render::{Gpu, Renderer};
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let old = Media { id: 1, dur: 9.0, beats: Beats { at: vec![1.0, 2.0], bar: 4, first: 0 }, ..Default::default() };
+    ed.edit().media.push(old.clone());
+    ed.receive(Msg::Found(1, Ok(Media { path: "there.wav".into(), beats: Beats::default(), ..old.clone() })));
+    assert_eq!((&ed.p.media[0].path, &ed.p.media[0].beats), (&PathBuf::from("there.wav"), &old.beats));
 }
