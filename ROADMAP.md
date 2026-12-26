@@ -196,8 +196,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Morph cut that hides a jump in an interview
 
 **3D**
-- [ ] Layers in 3D space, with camera, lights, shadows and depth of field. *So far: all of it is built and was tried in the window with a software renderer: ready scenes, camera moves, handles, focus on a layer, three kinds of light, a floor. Nobody has used it on a real graphics card or on Windows.*
-- [ ] 3D text and imported 3D models. *So far: text, shapes, emoji, logos, photos and videos in 3D can be thick, with edges, six materials, 14 ready looks and keys on every value. Tried with a software renderer only. Models can not be imported.*
+- [ ] Layers in 3D space, with camera, lights, shadows and depth of field. *So far: all of it is built and was tried in the window with a software renderer: ready scenes, camera moves, handles, focus on a layer, three kinds of light, a floor. On Windows with a real graphics card two people tried the ready title in a room, the rest not yet.*
+- [ ] 3D text and imported 3D models. *So far: text, shapes, emoji, logos, photos and videos in 3D can be thick, with edges, six materials, 14 ready looks and keys on every value. A gold title plays smoothly on a tester's graphics card. Models can not be imported.*
 - [ ] 360° video: view, reframe and export. *So far: files are recognised or get a hint, a flat view, small planet and tunnel with keys on everything, looking around with the mouse, 360° timelines with flat titles in them, and exports that say what they are. Tried with made-up footage and a software renderer, no camera file and no upload yet.*
 
 ## 0.4: text and captions
@@ -419,7 +419,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Plugins run isolated, ask before touching files or the network, and cannot take the editor down
 - [ ] Stable plugin interface with version checks, documentation, examples and a starter template
 - [ ] Plugin manager: install, update, switch off, and safe mode without plugins
-- [ ] OpenFX video plugins and VST3 audio plugins
+- [ ] OpenFX video plugins, and VST3 and CLAP audio plugins in the mixer
 
 **Library**
 - [ ] Local library for templates, stickers, sounds, music, LUTs, fonts and presets
