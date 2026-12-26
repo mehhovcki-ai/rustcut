@@ -149,6 +149,10 @@ impl Value {
         let v = Value::new(key, name, ValueKind::Point, -2.0, 2.0, 0.0);
         Value { min: -2.0, ..v.percent(2.0) }
     }
+    /// where a point is when nobody moved it
+    pub const fn at(self, x: f32, y: f32) -> Value {
+        Value { default: [x, y, 0.0, 0.0], ..self }
+    }
     pub const fn switch(key: &'static str, name: &'static str, on: bool) -> Value {
         Value::new(key, name, ValueKind::Switch, 0.0, 1.0, on as u8 as f32)
     }
@@ -195,7 +199,7 @@ impl std::fmt::Debug for Value {
 
 impl EffectKind {
     pub fn find(key: &str) -> Option<&'static EffectKind> {
-        EffectKind::all().find(|k| k.key == key)
+        EffectKind::all().chain(&MATERIALS).find(|k| k.key == key)
     }
     /// its own values and the mix
     pub fn values(&self) -> impl Iterator<Item = &'static Value> + use<> {
@@ -246,8 +250,20 @@ impl VisualEffect {
     /// Every value for a list: a colour once, a point as x and y.
     pub fn slots(&self) -> Vec<Slot> {
         let shown = |v: &Value| if v.kind == ValueKind::Colour { 1 } else { v.parts() };
-        let values = self.kind().into_iter().flat_map(|k| k.values());
+        // a material has nothing to be mixed with, its clip has an opacity
+        let values = self.kind().into_iter().flat_map(|k| k.values()).filter(|v| self.id != MATERIAL || v.key != MIX.key);
         values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
+    }
+    /// what it is at a moment, `get` knows the values
+    pub(super) fn now(&self, kind: &'static EffectKind, mix: f32, get: impl Fn(Slot) -> f32) -> EffectNow {
+        let part = |v, i: usize| if i < Value::parts(v) as usize { get(Slot::Effect(self.id, v, i as u8)) } else { 0.0 };
+        EffectNow {
+            id: self.id,
+            kind,
+            values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
+            mix,
+            masks: vec![],
+        }
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {
         self.slot(v.key, part)?;
@@ -295,12 +311,9 @@ impl Clip {
         let mut out = vec![];
         for e in self.effects.iter().filter(|e| !e.off) {
             let Some(kind) = e.kind() else { continue };
-            let get = |v, part| self.get(Slot::Effect(e.id, v, part), t);
-            let mix = get(&MIX, 0);
+            let mix = self.get(Slot::Effect(e.id, &MIX, 0), t);
             if mix > 0.0 {
-                let values =
-                    kind.values.iter().map(|v| std::array::from_fn(|i| if i < v.parts() as usize { get(v, i as u8) } else { 0.0 }));
-                out.push(EffectNow { id: e.id, kind, values: values.collect(), mix, masks: masks_now(&e.masks, t) });
+                out.push(EffectNow { masks: masks_now(&e.masks, t), ..e.now(kind, mix, |s| self.get(s, t)) });
             }
         }
         out

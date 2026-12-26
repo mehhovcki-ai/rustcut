@@ -39,6 +39,15 @@ impl Project {
     /// on its track when the picture goes up. When something is in the way they land on the closest free spot.
     /// Moving past the last track makes a new one.
     pub fn move_clips(&mut self, ids: &BTreeSet<Id>, mut dt: i64, kind: TrackKind, dtrack: i32) {
+        // only materials go below the main track
+        let held = |t: &Track| !t.lock && t.clips.iter().any(|c| ids.contains(&c.id));
+        let picture = |t: &&Track| t.kind == TrackKind::Video && !t.lock;
+        let mut clips = self.tracks.iter().filter(picture).flat_map(|t| &t.clips).filter(|c| ids.contains(&c.id));
+        let ground = kind == TrackKind::Video && clips.all(|c| c.material().is_some());
+        let low = self.of_kind(kind).iter().position(|&t| held(&self.tracks[t])).map_or(0, |r| r as i32);
+        if ground && low + dtrack < 0 && self.under().is_empty() {
+            self.add_under();
+        }
         let main = self.of_kind(TrackKind::Video).first().copied();
         let hosts: Vec<(i64, i64)> =
             main.map_or(vec![], |t| self.tracks[t].clips.iter().filter(|c| ids.contains(&c.id)).map(|c| (c.start, c.end())).collect());
@@ -51,18 +60,20 @@ impl Project {
         let home: BTreeMap<Id, usize> = moving.iter().map(|(t, c)| (c.id, *t)).collect();
         // they move as one block, or clips from two tracks could end up on top of each other
         let old = self.of_kind(kind);
-        let row = |t: usize| old.iter().position(|&x| x == t).map(|r| r as i32);
+        let under = self.under();
+        let row = |t: usize| old.iter().position(|&x| x == t).map(|r| r as i32).or((ground && under.contains(&t)).then_some(-1));
         let used: BTreeSet<i32> = moving.iter().filter_map(|(t, _)| row(*t)).collect();
         if let (Some(low), Some(high)) = (used.first(), used.last()) {
-            let d = dtrack.max(-low);
+            let d = dtrack.max(-low - ground as i32);
             while (self.of_kind(kind).len() as i32) <= high + d {
                 self.add_track(kind);
             }
             let new = self.of_kind(kind);
-            if !used.iter().any(|r| self.tracks[new[(r + d) as usize]].lock) {
+            let to = |r: i32| if r + d < 0 { under[0] } else { new[(r + d) as usize] };
+            if d != 0 && !used.iter().any(|r| self.tracks[to(*r)].lock) {
                 for (t, _) in &mut moving {
                     if let Some(r) = row(*t) {
-                        *t = new[(r + d) as usize];
+                        *t = to(r);
                     }
                 }
             }
@@ -200,10 +211,10 @@ impl Project {
         let same = |a: &Track, b: &Track| (a.kind, &a.name) == (b.kind, &b.name);
         for i in (0..self.tracks.len()).rev() {
             let t = &self.tracks[i];
-            let plain = Track { height: t.height, shown: t.shown.clone(), ..Track::new(t.kind, t.name.clone()) };
+            let plain = Track { height: t.height, shown: t.shown.clone(), under: t.under, ..Track::new(t.kind, t.name.clone()) };
             let old = || before.tracks.iter().filter(|o| same(o, t));
             let emptied = *t == plain && old().count() > 0 && old().all(|o| !o.clips.is_empty());
-            if emptied && self.of_kind(t.kind)[0] != i {
+            if emptied && self.of_kind(t.kind).first() != Some(&i) {
                 self.tracks.remove(i);
             }
         }

@@ -14,6 +14,9 @@ mod layout;
 mod mask;
 #[cfg(test)]
 mod mask_tests;
+mod material;
+#[cfg(test)]
+mod material_tests;
 mod renderer;
 #[cfg(test)]
 pub mod tests;
@@ -27,6 +30,7 @@ pub use chain::*;
 pub use gpu::*;
 pub use grab::*;
 pub use layout::*;
+pub use material::see_through;
 pub use renderer::*;
 pub use text::*;
 

@@ -31,16 +31,16 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 7 | 4 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 8 | 6 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
-| 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
+| 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 91 of 305 done, 49 started.
+**Until production:** 92 of 305 done, 54 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -160,10 +160,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video
-- [ ] Solid colour, gradient, noise and pattern generators
+- [x] Solid colour, gradient, noise and pattern generators. *So far: 38 ready ones under Materials, also paper, film, lights, stars and colour bars.*
 - [ ] Stickers, emoji, GIFs and Lottie animations
 - [ ] Split screens, picture in picture and gameplay with webcam from ready-made layouts
-- [ ] Progress bar, timer and countdown
+- [ ] Progress bar, timer and countdown. *So far: all three are there, with one look each for the timer and the countdown. Their figures are our own, another font is not possible yet.*
 - [ ] Node view for complex compositing
 
 **Masks and keying**

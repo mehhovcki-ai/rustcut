@@ -9,6 +9,7 @@ use std::sync::Arc;
 pub mod attributes;
 pub mod effects;
 mod mask;
+mod material;
 mod picture;
 mod place;
 mod project;
@@ -70,6 +71,9 @@ fn tabs(sel: &Sel) -> Vec<Tab> {
     }
     if sel.only(visual::fits).is_some() {
         tabs.push(("Visualiser", visual::show));
+    }
+    if sel.only(material::fits).is_some() {
+        tabs.push(("Material", material::show));
     }
     if sel.only(picture::fits).is_some() {
         let footage = sel.clips().any(|c| matches!(c.kind, Kind::Media(_)));
@@ -166,11 +170,12 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let pic = Rect::from_center_size(pic.center(), vec2(58.0, 33.0));
     let paint = ui.painter().with_clip_rect(pic.intersect(ui.clip_rect()));
     let media = p.media_of(first);
-    let strip = media.and_then(|m| ed.strips.get(&m.path)?.as_ref()).filter(|_| media.is_some_and(|m| m.video));
+    let strip = ed.strip(first).filter(|_| media.is_none_or(|m| m.video));
     let (fill, sign, kind) = match (&first.kind, media) {
         (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, "Text"),
         (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, "Works on everything below"),
         (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
+        (Kind::Material(_), _) => (theme::MATERIAL_CLIP, icons::SWATCHES, "Material"),
         (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
         (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, "Picture"),
         _ => (theme::VIDEO_CLIP, icons::FILM_STRIP, "Video"),

@@ -490,3 +490,29 @@ fn sound_and_picture_stay_together_in_ramps() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn materials_come_out_exactly() {
+    let d = dir("materials");
+    // graphics cards do not agree on the last step of a mixed colour, white and black have to be right on all
+    for (name, want, off) in [("White", [235, 128, 128], 1), ("Black", [16, 128, 128], 1), ("Green screen", [129, 96, 55], 2)] {
+        let preset = MATERIAL_PRESETS.iter().find(|p| p.name == name).unwrap();
+        let mut p = Project { w: 160, h: 284, ..Default::default() };
+        let c = Clip { len: 12, ..preset.clip(p.fps, 0) };
+        p.place_ground(Clip { id: 1, ..c });
+        let out = d.join("o.mp4");
+        go(&p, &out, |_| {}).unwrap();
+        let yuv = decode(&out, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]);
+        let (luma, size) = (160 * 284, 160 * 284 * 3 / 2);
+        assert_eq!(yuv.len() / size, 12, "{name}");
+        for picture in yuv.chunks(size) {
+            let (y, rest) = picture.split_at(luma);
+            let (u, v) = rest.split_at(luma / 4);
+            for (plane, want) in [y, u, v].into_iter().zip(want) {
+                let (low, high) = (*plane.iter().min().unwrap(), *plane.iter().max().unwrap());
+                assert!(low + off >= want && high <= want + off, "{name}: {low} to {high} instead of {want}");
+            }
+        }
+    }
+    clear(&d);
+}
