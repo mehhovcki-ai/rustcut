@@ -1,7 +1,7 @@
 use crate::model::*;
 use crate::render::{Leads, Renderer, Uniform, carry, outline, place, placed};
 use crate::ui::inspector::effects::point;
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, layouts, theme};
 use eframe::egui::epaint::Vertex;
 use eframe::egui::{
     Color32, CursorIcon, Mesh, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
@@ -21,10 +21,10 @@ pub struct View {
 }
 
 impl View {
-    pub(super) fn show(&self, p: Vec2) -> Pos2 {
+    pub fn show(&self, p: Vec2) -> Pos2 {
         self.canvas.min + p * self.k
     }
-    pub(super) fn find(&self, p: Pos2) -> Vec2 {
+    pub fn find(&self, p: Pos2) -> Vec2 {
         (p - self.canvas.min) / self.k
     }
 }
@@ -116,6 +116,8 @@ pub struct Drag {
     head: i64,
     /// where the guides are while snapped, across and down
     snapped: [Option<f32>; 2],
+    /// the clip it changes places with when it is let go
+    swap: Option<Id>,
     /// the movement so far when it is being recorded: frames of the timeline and what the drag said there
     seen: Option<Vec<(i64, Vec<(Param, f32)>)>>,
 }
@@ -293,7 +295,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         }
         let from = v.find(at);
         let head = if v.pick { ed.head() } else { v.head };
-        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head, snapped: [None; 2], seen });
+        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head, snapped: [None; 2], swap: None, seen });
         if capture && under && ed.rate <= 0.0 {
             ed.play_along();
         }
@@ -314,13 +316,18 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             return false;
         }
     }
-    if !r.dragged_by(PointerButton::Primary) {
-        *drag = None;
+    if !r.dragged_by(PointerButton::Primary)
+        && let Some(d) = drag.take()
+        && let Some(other) = d.swap
+    {
+        ed.redo_drag(|p| _ = layouts::swap(p, [d.id, other], d.head));
     }
     if let (Some(d), Some(at)) = (drag.as_mut(), r.interact_pointer_pos()) {
         // a guide that catches the clip would be a jerk in a recorded movement
         let free = keys.command || d.recording();
         pull(ed, d, v, v.find(at), keys.shift, free);
+        let alone = v.pick && d.grab == Grab::Move && !free && mine.len() == 1;
+        d.swap = alone.then(|| layouts::partner(&ed.base, d.id, d.head, v.find(at))).flatten();
     }
 
     let mut beside = false;
@@ -579,6 +586,9 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
                 let at = goes(&p, &c, (s.0 - c.start) as f64, natural, canvas, leads);
                 painter.circle(v.show(at), 1.5, theme::KEY, Stroke::new(0.5, theme::BACK));
             }
+        }
+        if let Some(other) = d.swap {
+            layouts::paint_partner(&ed.base, other, d.head, v, painter);
         }
         if d.grab == Grab::Move {
             return;

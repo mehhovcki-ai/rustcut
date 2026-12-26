@@ -13,7 +13,7 @@ mod follow;
 mod mask;
 mod material;
 mod picture;
-mod place;
+pub mod place;
 mod project;
 pub mod ramp;
 pub mod row;

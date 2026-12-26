@@ -156,7 +156,7 @@ fn shape(ed: &mut Editor, s: &'static ShapePreset, d: &Drag, to: [f32; 2], even:
     ed.redo_drag(|p| {
         id = p.id();
         (c.id, c.start) = (id, d.head);
-        p.place_above(c);
+        p.place_on_top(c);
     });
     ed.sel = [id].into();
     if done {
@@ -176,7 +176,7 @@ fn pen(ed: &mut Editor, head: i64) {
     let p = ed.edit();
     (c.id, c.start) = (p.id(), head);
     let id = c.id;
-    p.place_above(c);
+    p.place_on_top(c);
     ed.sel = [id].into();
     ed.masking.open(id, (SHAPE, 1));
     ed.open_tab = Some("Shape");
@@ -228,7 +228,7 @@ fn stroke(ed: &mut Editor, d: &mut Drag, to: Pos2, v: View, wide: f32, ui: &Ui) 
         id = on.unwrap_or_else(|| {
             let c = Clip::new(p.id(), Kind::Shape(Figure::drawing()), head, long);
             let id = c.id;
-            p.place_above(c);
+            p.place_on_top(c);
             id
         });
         if let Some(c) = p.clip_mut(id) {

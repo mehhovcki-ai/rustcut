@@ -5,6 +5,7 @@ use eframe::egui::{self, Ui};
 pub mod effects;
 mod elements;
 mod emoji;
+mod layouts;
 mod looks;
 pub mod materials;
 pub mod media;

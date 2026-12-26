@@ -14,18 +14,18 @@ const PLACE: [Param; 3] = [Param::X, Param::Y, Param::Scale];
 pub const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB];
 
 /// a place a clip can be sent to with one click
-struct Spot {
-    name: &'static str,
-    hint: &'static str,
+pub struct Spot {
+    pub name: &'static str,
+    pub hint: &'static str,
     /// left, top, right and bottom of the area it goes to, as parts of the canvas
-    area: [f32; 4],
-    how: How,
+    pub area: [f32; 4],
+    pub how: How,
     /// which side it leans on when it does not fill the area, from 0 to 1
-    lean: f32,
+    pub lean: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum How {
+pub enum How {
     /// all of it is seen
     Fit,
     /// nothing of the area stays empty, the canvas hides the rest
@@ -42,10 +42,10 @@ const SPOTS: [Spot; 5] = [
     Spot { name: "Corner", hint: "Small in the corner, over another video", area: [0.64, 0.64, 0.96, 0.96], how: How::Fit, lean: 1.0 },
 ];
 
-type Values = Vec<(Param, f32)>;
+pub type Values = Vec<(Param, f32)>;
 
 /// left, top, right and bottom of the clip on the canvas, in canvas pixels, without its animations
-fn bounds(c: &Clip, t: f64, natural: Vec2, canvas: Vec2) -> Rect {
+pub fn bounds(c: &Clip, t: f64, natural: Vec2, canvas: Vec2) -> Rect {
     let u = place(c, t, &[], natural.into(), canvas.into());
     Rect::from_points(&u.corners().map(Pos2::from))
 }
@@ -76,7 +76,7 @@ fn same(a: &[f32], b: &[f32]) -> bool {
 }
 
 /// what the values of the clip are once it is at `spot`
-fn sent(c: &Clip, t: i64, natural: Vec2, canvas: Vec2, spot: &Spot) -> Values {
+pub fn sent(c: &Clip, t: i64, natural: Vec2, canvas: Vec2, spot: &Spot) -> Values {
     let mut c = c.clone();
     let [l, top, r, b] = spot.area;
     let area = Rect::from_min_max(pos2(l * canvas.x, top * canvas.y), pos2(r * canvas.x, b * canvas.y));

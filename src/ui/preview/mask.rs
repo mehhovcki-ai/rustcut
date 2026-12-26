@@ -710,7 +710,8 @@ fn pull(ed: &mut Editor, d: &mut Drag, (id, at): (Id, MaskAt), place: &Place, to
 impl Editor {
     /// Commands that mean the mask while one is worked on.
     pub fn mask_act(&mut self, a: Action) -> bool {
-        if a == Action::Deselect && (self.pipette.take().is_some() || self.draw.tool.take().is_some()) {
+        if a == Action::Deselect && (self.pipette.take().is_some() || self.draw.tool.take().is_some() || self.layouts.open.take().is_some())
+        {
             return true;
         }
         let Some((id, at)) = self.masking.on else { return false };

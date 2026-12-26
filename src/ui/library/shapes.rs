@@ -55,7 +55,7 @@ pub fn put(ed: &mut Editor, mut c: Clip) {
     let p = ed.edit();
     (c.id, c.start) = (p.id(), head);
     let (id, drawn) = (c.id, c.drawn_in().unwrap_or(0));
-    p.place_above(c);
+    p.place_on_top(c);
     ed.draw.tool = None;
     ed.sel = [id].into();
     ed.seek(head + drawn);

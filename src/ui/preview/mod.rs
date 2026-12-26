@@ -80,7 +80,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     // a little air, so handles at the edge of the picture can be seen and held
     let air = if ed.fullscreen { 0.0 } else { 16.0 };
     let fit = ((area.size() - Vec2::splat(air)) / size).min_elem().max(0.001);
-    if ed.p.end() == 0 && !ed.fullscreen && ed.draw.tool.is_none() {
+    if ed.p.end() == 0 && !ed.fullscreen && ed.draw.tool.is_none() && ed.layouts.open.is_none() {
         screen.drag = None;
         empty(ed, ui, area);
         return;
@@ -129,6 +129,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     handles::overlays(ed.overlay, view.canvas, &painter);
     pipette::first_guess(ed);
     draw::dropped(ed, &r, view, &painter);
+    crate::ui::layouts::fields(ed, &r, view, ui, &painter);
     if picking {
         pipette::paint(ed, &r, view, &painter);
         return;
