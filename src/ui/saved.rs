@@ -126,7 +126,7 @@ pub fn field<T: Saved>(ui: &mut Ui, what: Option<&T>) {
         let wide = (ui.available_width() - 64.0 - 34.0).clamp(80.0, 200.0);
         ui.add_enabled_ui(what.is_some(), |ui| {
             let field =
-                ui.add_sized(vec2(wide, theme::ROW), TextEdit::singleline(&mut name).hint_text("Name").vertical_align(egui::Align::Center));
+                ui.add_sized(vec2(wide, theme::ROW), TextEdit::singleline(&mut name).hint_text("Name").align(egui::Align2::LEFT_CENTER));
             let path = file(&folder::<T>(), &name);
             let word = if path.exists() { "Replace" } else { "Save" };
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
