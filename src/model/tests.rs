@@ -2583,3 +2583,18 @@ fn masks_of_strangers_are_repaired() {
     assert_eq!((ids.len(), c.effects[0].masks.len()), (3, 32));
     assert_eq!(c.masks[1].path[0][0].keys[0].t, 2);
 }
+
+#[test]
+fn backgrounds_of_two_tracks_do_not_land_on_each_other() {
+    let mut p = Project { next_id: 20, magnetic: false, ..Default::default() };
+    p.place_under(material("White", 1, 0));
+    p.place_under(material("Black", 2, 10));
+    let tracks = [1, 2].map(|id| p.find(id).unwrap().0);
+    assert!(tracks[0] != tracks[1] && p.under().len() == 2);
+    for up in [1, 2, -1] {
+        let mut q = p.clone();
+        q.move_clips(&[1, 2].into(), 30, TrackKind::Video, up);
+        assert!(q.tracks.iter().all(|t| t.clips.windows(2).all(|w| w[0].end() <= w[1].start)), "{up} tracks up");
+        assert_eq!([1, 2].map(|id| q.clip(id).unwrap().start), [30, 40]);
+    }
+}
