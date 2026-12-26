@@ -632,9 +632,6 @@ impl Editor {
                 self.say(format!("Not pasted: {}", why.to_lowercase()));
                 continue;
             }
-            if let Some(t) = &mut c.trans {
-                t.picture = t.picture.and_then(|m| from.media(m)).map(|m| self.adopt(m.clone()));
-            }
             let p = self.edit();
             c.id = p.id();
             copies.push((old.id, c.id));

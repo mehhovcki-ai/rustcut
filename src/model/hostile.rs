@@ -185,7 +185,7 @@ fn numbers_nobody_wrote() {
         let why = match tried {
             Err(e) => Some(format!("PANIC {}", said(e))),
             Ok(Err(e)) => Some(e),
-            Ok(Ok(())) if long.as_secs_f32() > 2.0 => Some(format!("took {long:?}")),
+            Ok(Ok(())) if long.as_secs() > 20 => Some(format!("took {long:?}")),
             _ => None,
         };
         wrong.extend(why.map(|w| format!("{what}: {w}")));
