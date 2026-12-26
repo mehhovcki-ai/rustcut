@@ -4,6 +4,7 @@ use crate::media::{Frame, Pool, Spec};
 use crate::model::*;
 use crate::render::between::{Passes, Tween};
 use crate::render::blur::{Blur, samples};
+use crate::render::mask::MaskPainter;
 use crate::render::*;
 use eframe::wgpu;
 use std::collections::HashMap;
@@ -47,6 +48,7 @@ type Pair = (Spec, i64, [(i64, Arc<Frame>); 2]);
 struct Stack {
     clip: Id,
     sheet: Sheet,
+    masks: Vec<MaskNow>,
     effects: Vec<EffectNow>,
     scene: Scene,
 }
@@ -67,7 +69,7 @@ impl Stack {
         u: &Uniform,
         look: Look,
         (scale, natural): (f32, (f32, f32)),
-        effects: Vec<EffectNow>,
+        (masks, effects): (Vec<MaskNow>, Vec<EffectNow>),
         limit: u32,
         split: impl FnOnce(Uniform) -> Vec<Uniform>,
     ) -> Option<Stack> {
@@ -87,7 +89,7 @@ impl Stack {
             seed: look.seed as u32,
             clip: look.clip,
         };
-        Some(Stack { clip: look.clip, sheet, effects, scene })
+        Some(Stack { clip: look.clip, sheet, masks, effects, scene })
     }
 }
 
@@ -114,10 +116,8 @@ pub struct Renderer {
     deep: Option<wgpu::RenderPipeline>,
     blender: Option<wgpu::RenderPipeline>,
     pub chain: Chain,
-    /// Cut a picture or one of its effects to a shape: by clip and effect, effect 0 is the picture itself, before any effect.
-    /// A mask covers the whole picture before cropping, its red says how much is seen. Whoever makes masks puts them here
-    /// before `draw`.
-    pub masks: Masks,
+    /// made when the first mask is drawn
+    masks: Option<MaskPainter>,
     /// the frame drawn last, `natural` means that moment
     now: i64,
     luma: wgpu::RenderPipeline,
@@ -186,7 +186,7 @@ impl Renderer {
             deep: None,
             blender: None,
             chain: Chain::new(&gpu, sampler.clone()),
-            masks: Masks::new(),
+            masks: None,
             now: 0,
             luma,
             chroma,
@@ -426,9 +426,9 @@ impl Renderer {
                 };
 
                 let effects = c.effects_at(t);
-                let masked = self.masks.contains_key(&(c.id, 0));
+                let masks = c.masks_at(t);
                 // letters that mix with the picture below have to become one picture first, they overlap
-                if effects.is_empty() && !masked && (letters.is_none() || c.blend == Blend::Normal) {
+                if effects.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
                     show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));
                     self.source(c.id, pic, between);
                     continue;
@@ -438,11 +438,11 @@ impl Renderer {
                 let look = Look {
                     clip: c.id,
                     seed: if c.seed == 0 { c.id } else { c.seed },
-                    solid: !pic.rgba && !masked,
+                    solid: !pic.rgba && masks.is_empty(),
                     time: p.fps.secs(run) as f32,
                     frame: run as i32,
                 };
-                let Some(stack) = Stack::new(&whole(t), look, (sharpness(c, t), natural), effects, limit, |u| split(u, t)) else {
+                let Some(stack) = Stack::new(&whole(t), look, (sharpness(c, t), natural), (masks, effects), limit, |u| split(u, t)) else {
                     continue;
                 };
                 show(From::Stack(stacks.len()), samples(shutter, t, end, |t| vec![stack.sheet.place(&whole(t))]));
@@ -545,6 +545,7 @@ impl Renderer {
         self.gpu.queue.submit([enc.finish()]);
         made.into_iter().chain(blurred).map(|m| m.0).chain(below).for_each(|t| self.chain.shelf.give(t));
         self.chain.shelf.tidy();
+        self.masks.iter_mut().for_each(|m| m.tidy());
     }
 
     /// What effects make of a small picture, for the cards of the library.
@@ -567,7 +568,7 @@ impl Renderer {
         let mut layers = vec![layer(ground, From::Clip), layer(u, From::Clip)];
         let mut stacks = vec![];
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
-        if let Some(stack) = Stack::new(&u, look, (k, size), effects.to_vec(), limit, |u| vec![u]) {
+        if let Some(stack) = Stack::new(&u, look, (k, size), (vec![], effects.to_vec()), limit, |u| vec![u]) {
             layers[1] = layer(stack.sheet.place(&u), From::Stack(0));
             stacks.push(stack);
         }
@@ -606,10 +607,11 @@ impl Renderer {
                     at += 1;
                 }
             }
-            if let Some(mask) = self.masks.get(&(s.clip, 0)) {
+            let masks = self.draw_masks(enc, s, s.sheet.size);
+            if let Some(mask) = masks.get(&(s.clip, 0)) {
                 t = self.chain.cut(&gpu, enc, t, s.scene, mask);
             }
-            if let Some(done) = self.chain.run(&gpu, enc, &t, &s.effects, s.scene, &self.masks) {
+            if let Some(done) = self.chain.run(&gpu, enc, &t, &s.effects, s.scene, &masks) {
                 self.chain.shelf.give(std::mem::replace(&mut t, done));
             }
             let view = t.create_view(&Default::default());
@@ -617,6 +619,18 @@ impl Renderer {
             out.push((t, bind));
         }
         out
+    }
+
+    /// the masks of a clip and of its effects, as large as its texture
+    fn draw_masks(&mut self, enc: &mut wgpu::CommandEncoder, s: &Stack, size: (u32, u32)) -> Masks {
+        let all = [(0, &s.masks)].into_iter().chain(s.effects.iter().map(|e| (e.id, &e.masks)));
+        let all = all.filter(|m| !m.1.is_empty());
+        let d = &self.gpu.device;
+        all.map(|(id, masks)| {
+            let painter = self.masks.get_or_insert_with(|| MaskPainter::new(d, self.sampler.clone()));
+            ((s.clip, id), painter.draw(d, enc, &mut self.chain.shelf, masks, ((s.clip, id), &s.scene), size))
+        })
+        .collect()
     }
 
     /// Add up what moving clips look like while the shutter is open. Their uniforms begin at `first`.

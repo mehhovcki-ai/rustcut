@@ -38,7 +38,7 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
         _ => false,
     };
     let own = Param::PICTURE.into_iter().filter(|_| picture).chain(Param::TEXT_ROWS.into_iter().filter(text));
-    let effects = c.effects.iter().filter(|_| picture).flat_map(|e| e.slots());
+    let effects = c.picture_slots().into_iter().filter(|_| picture);
     let time = p.media_of(c).filter(|m| !m.still).map(|_| Param::Time);
     let heard = c.sound_effects.iter().filter(|_| sound).flat_map(|e| e.slots());
     let sound = Param::SOUND.into_iter().filter(|_| sound);

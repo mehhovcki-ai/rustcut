@@ -161,6 +161,8 @@ impl View {
                     parts.into_iter().zip(new).for_each(|(s, v)| set(s, v as f32 / 255.0));
                 }
             }
+            // it is changed in the player
+            ValueKind::Path => {}
             ValueKind::Switch => {
                 let on = now >= 0.5;
                 if ui.put(field, Button::new(if on { "On" } else { "Off" })).clicked() {
@@ -200,7 +202,7 @@ impl View {
         }
         right -= width + 4.0;
 
-        if self.curves && keyed && slot.kind() != ValueKind::Colour {
+        if self.curves && keyed && !matches!(slot.kind(), ValueKind::Colour | ValueKind::Path) {
             let shown = !self.hidden.contains(&slot);
             let tip = if shown { "Hide this curve" } else { "Show this curve" };
             let dot = icon(ui, cell(left - 3.0, 14.0), "curve", true, tip, |paint, _| {

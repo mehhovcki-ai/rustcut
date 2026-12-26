@@ -68,6 +68,7 @@ impl Part {
                 Part::Picture => {
                     params(c, &Param::PICTURE);
                     (c.flip_h, c.flip_v, c.blend, c.shutter) = (from.flip_h, from.flip_v, from.blend, from.shutter);
+                    c.masks = from.masks.clone();
                 }
                 Part::Sound => {
                     params(c, &Param::SOUND);

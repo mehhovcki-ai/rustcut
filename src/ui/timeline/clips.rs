@@ -168,7 +168,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         if let Some([x, _]) = shown.filter(|x| x[0] > left - 6.0) {
             if x - 8.0 - left > 90.0 { right = right.min(x - 8.0) } else { left = x + 9.0 }
         }
-        if right - left > 40.0 && (c.blend != Blend::Normal || !c.effects.is_empty()) {
+        if right - left > 40.0 && (c.blend != Blend::Normal || !c.effects.is_empty() || !c.masks.is_empty()) {
             icons::paint(paint, pos2(right - 5.0, name.center().y), icons::SPARKLE, 12.0, ink, true);
             right -= 16.0;
         }

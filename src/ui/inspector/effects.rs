@@ -1,5 +1,5 @@
 use super::row::{self, GAP, line, take};
-use super::{Sel, picture};
+use super::{Sel, mask, picture};
 use crate::model::*;
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{elide, empty, icon_at, icons};
@@ -134,6 +134,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
                 _ => row::show(ed, ui, sel, &s.name(), s),
             }
         }
+        mask::show(ed, ui, sel, e.id);
     });
     ui.add_space(4.0);
     (all, drag)

@@ -1,4 +1,5 @@
 pub mod handles;
+pub mod mask;
 mod meter;
 #[cfg(test)]
 mod tests;
@@ -112,7 +113,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     screen.pan = screen.pan.clamp(-most, most);
     let view = View { canvas: Rect::from_center_size(area.center() + screen.pan, size * k), k, head: ed.head(), pick: true };
 
-    if handles::edit(ed, &mut screen.drag, &r, view, ui) {
+    if !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
     }
     let head = shown(ed);
@@ -120,7 +121,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     picture(&painter, tex, view.canvas);
     handles::overlays(ed.overlay, view.canvas, &painter);
     // handles are for the picture at the playhead
-    if ed.skim.is_none() || ed.rate != 0.0 {
+    if (ed.skim.is_none() || ed.rate != 0.0) && !mask::paint(ed, view, area, ui, &painter) {
         handles::paint(ed, &screen.drag, view, area, ui, &painter);
     }
 

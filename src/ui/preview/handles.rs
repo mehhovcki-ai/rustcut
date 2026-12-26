@@ -21,10 +21,10 @@ pub struct View {
 }
 
 impl View {
-    fn show(&self, p: Vec2) -> Pos2 {
+    pub(super) fn show(&self, p: Vec2) -> Pos2 {
         self.canvas.min + p * self.k
     }
-    fn find(&self, p: Pos2) -> Vec2 {
+    pub(super) fn find(&self, p: Pos2) -> Vec2 {
         (p - self.canvas.min) / self.k
     }
 }
@@ -299,7 +299,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
 }
 
 /// the double arrow closest to a direction
-fn arrow(d: Vec2) -> CursorIcon {
+pub(super) fn arrow(d: Vec2) -> CursorIcon {
     let i = (d.angle().to_degrees() / 45.0).round() as i32;
     [CursorIcon::ResizeHorizontal, CursorIcon::ResizeNwSe, CursorIcon::ResizeVertical, CursorIcon::ResizeNeSw][i.rem_euclid(4) as usize]
 }

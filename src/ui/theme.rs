@@ -117,7 +117,10 @@ pub fn curve(s: Slot) -> Color32 {
         }
         // any, but the same one every time
         Slot::Sound(id, v) => v.key.bytes().map(usize::from).sum::<usize>() + id as usize * 3,
-        Slot::Effect(id, v, part) => v.key.bytes().map(usize::from).sum::<usize>() + part as usize * 5 + id as usize * 3,
+        Slot::Path((of, id), ..) => (of + id) as usize,
+        Slot::Effect(id, v, part) | Slot::Mask((_, id), v, part) => {
+            v.key.bytes().map(usize::from).sum::<usize>() + part as usize * 5 + id as usize * 3
+        }
     };
     CURVES[i % CURVES.len()]
 }

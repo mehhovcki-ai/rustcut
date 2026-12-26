@@ -648,7 +648,7 @@ fn unknown_effects_survive() {
     let f = d.join("p.rustcut");
     let (mut p, _) = blurred();
     let values = [("size".to_string(), vec![Anim { v: 3.0, ..Default::default() }])].into();
-    p.tracks[0].clips[0].effects.insert(0, VisualEffect { id: 2, kind: "from_the_future".into(), off: false, values });
+    p.tracks[0].clips[0].effects.insert(0, VisualEffect { id: 2, kind: "from_the_future".into(), off: false, values, masks: vec![] });
     p.save(&f).unwrap();
     let q = Project::load(&f).unwrap();
     assert_eq!(p, q);
@@ -1300,4 +1300,90 @@ fn slipping_a_clip_with_time_keys_leaves_a_project_that_opens() {
     let was = shows(&p);
     p.check().unwrap();
     assert!((shows(&p) - was).abs() < 1e-5);
+}
+
+/// a text over 100 frames with a path of four points on it, and one on its blur
+fn masked() -> (Project, MaskAt, MaskAt) {
+    let (mut p, _) = blurred();
+    let c = &mut p.tracks[0].clips[0];
+    let of = c.effects[0].id;
+    let (a, b) = (c.add_mask(0, Form::Path, [1.6, 1.0]).unwrap(), c.add_mask(of, Form::Path, [1.6, 1.0]).unwrap());
+    for at in [a, b] {
+        let m = c.mask_mut(at).unwrap();
+        for [x, y] in [[-0.2, -0.2], [0.4, -0.2], [0.4, 0.2], [-0.2, 0.2]] {
+            m.reshape(0, |all| all.push([x, y, 0.0, 0.0, 0.0, 0.0]));
+        }
+        m.close([1.6, 1.0]);
+    }
+    (p, a, b)
+}
+
+#[test]
+fn a_closed_path_sits_in_its_box() {
+    let (p, a, _) = masked();
+    let m = p.clip(7).unwrap().mask(a).unwrap();
+    // 0.6 x 0.4 canvas heights around a point 0.1 to the right of the middle of a picture that is 1.6 wide
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} is not {b}");
+    near(m.get("width", 0, 0.0), 0.6);
+    near(m.get("height", 0, 0.0), 0.4);
+    near(m.get("centre", 0, 0.0), 0.0625);
+    assert!(m.bounds(0.0).iter().zip([-0.5, -0.5, 0.5, 0.5]).all(|(a, b)| (a - b).abs() < 1e-3));
+    let q = m.outside([0.5, 0.5], [1.6, 1.0], 0.0);
+    near(q[0], 0.4);
+    near(q[1], 0.2);
+    near(m.inside(q, [1.6, 1.0], 0.0)[0], 0.5);
+}
+
+#[test]
+fn a_shape_moves_as_a_whole() {
+    let (mut p, a, b) = masked();
+    let slot = p.clip(7).unwrap().mask(a).unwrap().shape_slot(0).unwrap();
+    assert_eq!((slot.parts().len(), slot.kind(), slot.name().as_str()), (24, ValueKind::Path, "Shape"));
+    let c = p.clip_mut(7).unwrap();
+    // without keys it is the same at all times
+    c.mask_mut(a).unwrap().reshape(30, |all| all[1][0] += 0.1);
+    assert!((c.mask(a).unwrap().point(1, 0.0)[0] - 0.6).abs() < 1e-3);
+    // with one, a change of one point is a key for all of them, and straight ahead from one to the next
+    for s in slot.parts() {
+        let v = c.get(s, 10.0);
+        c.anim_mut(s).unwrap().keys = vec![Key { t: 10, v, ease: Ease::Linear }];
+    }
+    c.mask_mut(a).unwrap().reshape(30, |all| all[2][1] += 1.0);
+    assert!(slot.parts().iter().all(|s| c.anim_at(*s).unwrap().keys.iter().map(|k| k.t).eq([10, 30])));
+    assert!((c.mask(a).unwrap().point(2, 20.0)[1] - 1.0).abs() < 1e-3);
+    // keys and shapes go along with cuts, and with the blur the other one sits on
+    let was = |t: f64| p.clip(7).unwrap().mask(a).unwrap().point(2, t);
+    let (at20, at15) = (was(20.0), was(15.0));
+    let mut q = p.clone();
+    let right = q.split(7, 15).unwrap();
+    assert_eq!(q.clip(right).unwrap().mask(a).unwrap().point(2, 5.0), at20);
+    assert_eq!(q.clip(7).unwrap().mask(a).unwrap().point(2, 14.0), was(14.0));
+    // the same mask on another clip has another address
+    let (c, mut other) = (p.clip(7).unwrap().clone(), p.clip(7).unwrap().clone());
+    other.id = 9;
+    other.effects[0].id = 5;
+    assert_eq!((other.twin_mask(&c, b), other.twin_mask(&c, a)), (Some((5, b.1)), Some(a)));
+    assert_eq!(other.like(&c, slot), Some(slot));
+    other.mask_mut(a).unwrap().split_at(0, 0.5);
+    assert_eq!(other.like(&c, slot), None, "five points are not four");
+    // a frozen frame keeps the shape it had
+    p.clip_mut(7).unwrap().kind = Kind::Media(1);
+    let still = p.freeze(7, 15, 40).unwrap();
+    assert!(p.clip(still).unwrap().mask(a).unwrap().path.iter().flatten().all(|a| a.keys.is_empty()));
+    assert_eq!(p.clip(still).unwrap().mask(a).unwrap().point(2, 0.0), at15);
+}
+
+#[test]
+fn masks_of_strangers_are_repaired() {
+    let (mut p, ..) = masked();
+    let c = p.clip_mut(7).unwrap();
+    let m = c.masks[0].clone();
+    c.masks = vec![Mask { id: 0, ..m.clone() }, m.clone(), m.clone()];
+    c.masks[1].path[0][0].keys = [9, 2].map(|t| Key { t, v: 1.0, ease: Ease::Linear }).into();
+    c.effects[0].masks = vec![m; 100];
+    p.check().unwrap();
+    let c = p.clip(7).unwrap();
+    let ids: std::collections::BTreeSet<Id> = c.masks.iter().map(|m| m.id).collect();
+    assert_eq!((ids.len(), c.effects[0].masks.len()), (3, 32));
+    assert_eq!(c.masks[1].path[0][0].keys[0].t, 2);
 }

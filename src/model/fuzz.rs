@@ -156,9 +156,24 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(6) {
+                match d.below(8) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
+                    6 => _ = c.add_mask(0, Form::ALL[d.below(6)].0, [1.6, 1.0]),
+                    7 => {
+                        // draw on a mask, or give it keys
+                        let at = (0, 1 + d.below(3) as Id);
+                        let (t, v) = (d.below(300) as i64, d.below(100) as f32 / 100.0 - 0.5);
+                        let n = c.mask(at).map_or(0, |m| m.path.len());
+                        if let Some(m) = c.mask_mut(at) {
+                            match (m.shape == Form::Path, d.yes()) {
+                                (true, true) => m.path.push([v, -v, 0.0, v, 0.0, 0.0].map(|v| Anim { v, ..Default::default() })),
+                                (true, false) if n > 2 && m.open => m.close([1.6, 1.0]),
+                                (true, false) if n > 0 => m.split_at(d.below(n), 0.3),
+                                _ => m.anims_mut().for_each(|a| a.key(t, v)),
+                            }
+                        }
+                    }
                     2 => c.trans = Some(Trans { kind: TransKind::ALL[d.below(11)].0, len: 1 + d.below(60) as i64 }),
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => c.anim_loop = Some(Motion::new(MotionKind::LOOP[d.below(MotionKind::LOOP.len())], Fps { num: 30, den: 1 })),

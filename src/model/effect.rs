@@ -17,6 +17,9 @@ pub struct VisualEffect {
     /// By `Value::key`, one `Anim` for every part of the value. What was never changed is not in here.
     #[serde(default)]
     pub values: BTreeMap<String, Vec<Anim>>,
+    /// where the effect is seen
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<Mask>,
 }
 
 /// one entry of the tables
@@ -71,6 +74,8 @@ pub enum ValueKind {
     Switch,
     /// saved as the place in this list, so new ones go to the end
     Choice(&'static [&'static str]),
+    /// the points of a mask, all of them together
+    Path,
 }
 
 pub struct Pass {
@@ -198,6 +203,7 @@ pub struct EffectNow {
     /// in the order of `EffectKind::values`
     pub values: Vec<[f32; 4]>,
     pub mix: f32,
+    pub masks: Vec<MaskNow>,
 }
 
 impl EffectNow {
@@ -219,7 +225,7 @@ impl EffectNow {
 
 impl VisualEffect {
     pub fn new(id: Id, kind: &EffectKind) -> VisualEffect {
-        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new() }
+        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), masks: vec![] }
     }
     pub fn kind(&self) -> Option<&'static EffectKind> {
         EffectKind::find(&self.kind)
@@ -237,12 +243,17 @@ impl VisualEffect {
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {
         self.slot(v.key, part)?;
-        let all = self.values.entry(v.key.into()).or_default();
-        for i in all.len()..v.parts() as usize {
-            all.push(Anim { v: v.default[i], ..Default::default() });
-        }
-        all.get_mut(part as usize)
+        own_anim(&mut self.values, v, part)
     }
+}
+
+/// a value out of such a map, made when it is not there
+pub(super) fn own_anim<'a>(values: &'a mut BTreeMap<String, Vec<Anim>>, v: &'static Value, part: u8) -> Option<&'a mut Anim> {
+    let all = values.entry(v.key.into()).or_default();
+    for i in all.len()..v.parts() as usize {
+        all.push(Anim { v: v.default[i], ..Default::default() });
+    }
+    all.get_mut(part as usize)
 }
 
 /// Effects come from projects and presets of strangers. Repairs what can be repaired.
@@ -259,6 +270,8 @@ pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
         }
         e.values.values_mut().for_each(|v| v.truncate(16));
         e.values.values_mut().flatten().for_each(Anim::tidy);
+        tidy_masks(&mut e.masks);
+        e.masks.iter_mut().flat_map(|m| m.anims_mut()).for_each(Anim::tidy);
     }
 }
 
@@ -279,7 +292,7 @@ impl Clip {
             if mix > 0.0 {
                 let values =
                     kind.values.iter().map(|v| std::array::from_fn(|i| if i < v.parts() as usize { get(v, i as u8) } else { 0.0 }));
-                out.push(EffectNow { id: e.id, kind, values: values.collect(), mix });
+                out.push(EffectNow { id: e.id, kind, values: values.collect(), mix, masks: masks_now(&e.masks, t) });
             }
         }
         out

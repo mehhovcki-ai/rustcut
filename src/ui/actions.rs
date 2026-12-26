@@ -262,7 +262,7 @@ impl Action {
 
 impl Editor {
     pub fn act(&mut self, a: Action) {
-        if self.source_focus && self.source_act(a) || self.keys_act(a) {
+        if self.source_focus && self.source_act(a) || self.keys_act(a) || self.mask_act(a) {
             return;
         }
         let head = self.head();
