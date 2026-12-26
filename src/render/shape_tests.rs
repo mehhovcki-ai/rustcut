@@ -182,7 +182,11 @@ fn moving_stickers_go_round() {
     let gif = "[0]split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=dither=none";
     for (name, args) in [("a.gif", vec!["-filter_complex", gif]), ("a.apng", vec!["-f", "apng", "-pix_fmt", "rgba"])] {
         let f = d.join(name);
-        make(&[&["-f", "lavfi", "-i", film], &args[..]].concat(), &f);
+        // our own ffmpeg for Windows reads APNG, but can not write it
+        if crate::media::tests::cannot_make(&[&["-f", "lavfi", "-i", film], &args[..]].concat(), &f).is_some() {
+            assert!(name != "a.gif");
+            continue;
+        }
         let mut p = Project { w: 64, h: 36, ..Default::default() };
         let id = put(&mut p, 0, &f, 0, 30, 0);
         let m = p.media_of(p.clip(id).unwrap()).unwrap();
