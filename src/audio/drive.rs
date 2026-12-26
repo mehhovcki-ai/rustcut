@@ -155,11 +155,11 @@ impl Bank {
                     _ => volume * share * c.get(Param::Volume, t - c.start as f64) * c.fade((t - c.start as f64).min(c.len as f64)),
                 };
                 let Some(m) = p.media_of(c).filter(|m| m.audio && !c.freeze) else { continue };
-                match self.sound(m, c, wait) {
+                match self.sound(p, m, c, wait) {
                     Some(pcm) => {
                         let t = t - c.start as f64;
                         let high = if c.pitch() == Pitch::Along { c.rate(t, p.fps).abs().clamp(0.01, 100.0) } else { 1.0 };
-                        out.push((pcm, c.sample_at(t, p.fps), gain, high as f32))
+                        out.push((pcm.clone(), c.sample_at(t, p.fps), gain * pcm.gain, high as f32))
                     }
                     None if self.error(m, Heard::by(c)).is_some() => {}
                     None => return Err(Wait),

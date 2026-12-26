@@ -99,7 +99,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             }
         }
         if let Some(m) = sound.filter(|_| body.height() > 4.0) {
-            match ed.bank.sound(m, c, false) {
+            match ed.bank.sound(&ed.p, m, c, false).or_else(|| ed.bank.before(m, Heard::by(c))) {
                 Some(pcm) => wave(paint, c, &pcm, body, l.rect.x_range(), l.scale, ed.p.fps),
                 None if ed.bank.error(m, Heard::by(c)).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
                 None => {}

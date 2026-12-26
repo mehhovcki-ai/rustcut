@@ -4,7 +4,7 @@ use crate::audio::*;
 use crate::model::*;
 use std::sync::atomic::AtomicBool;
 
-/// more is not listened to, in seconds, evenly spread
+/// more is not needed to know a noise or a voice, in seconds, evenly spread
 const ENOUGH: usize = 90;
 
 /// A project in which nothing sounds but what reaches one effect.
@@ -43,27 +43,27 @@ fn before(p: &Project, whose: Whose, fx: usize) -> Option<Project> {
     Some(q)
 }
 
-/// The sound between two frames, or all of it, without the silence where there is nothing.
-fn listen(p: &Project, bank: &Bank, range: Option<(i64, i64)>, stop: &AtomicBool) -> Vec<Frame> {
+/// The sound between two frames, or all of it, piece by piece without the silence where there is nothing. With `enough`
+/// seconds only so much of it, evenly spread.
+fn listen(p: &Project, bank: &Bank, range: Option<(i64, i64)>, enough: usize, stop: &AtomicBool, mut hear: impl FnMut(&[Frame])) {
     let clips = || p.tracks.iter().flat_map(|t| &t.clips);
     let all = (clips().map(|c| c.start).min().unwrap_or(0), clips().map(|c| c.end()).max().unwrap_or(0));
     let (a, b) = range.unwrap_or(all);
     let (a, b) = (p.fps.sample(a), p.fps.sample(b));
     let part = SR * 3;
     let count = ((b - a) / part).max(1);
-    let step = (count as usize).div_ceil(ENOUGH / 3).max(1);
-    let mut out = vec![];
+    let step = (count as usize).div_ceil(enough / 3).max(1);
+    let mut mixer = Mixer::new(None);
     for k in (0..count).step_by(step) {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
-            return vec![];
+            return;
         }
         let from = a + k * part;
         let to = if k + 1 == count { b } else { from + part };
         let mut piece = vec![[0f32; 2]; (to - from).clamp(0, 2 * part) as usize];
-        Mixer::new(None).mix(p, bank, from, 1, &mut piece);
-        out.extend(piece.chunks(CHUNK).filter(|c| peak(c) > 1e-5).flatten());
+        mixer.mix(p, bank, from, 1, &mut piece);
+        hear(&piece.chunks(CHUNK).filter(|c| peak(c) > 1e-5).flatten().copied().collect::<Vec<_>>());
     }
-    out
 }
 
 /// Let an effect hear what reaches it and give it back with what it learned. `range` is a piece with nothing but noise,
@@ -73,10 +73,17 @@ pub fn learn(p: &Project, bank: &Bank, whose: Whose, fx: usize, range: Option<(i
     let mut new = whose.effects(p).and_then(|l| l.get(fx)).ok_or_else(gone)?.fx;
     let q = before(p, whose, fx).ok_or_else(gone)?;
     bank.wait_all(&q, stop)?;
-    let sound = listen(&q, bank, range, stop);
+    let mut sound = vec![];
+    listen(&q, bank, range, ENOUGH, stop, |v| sound.extend_from_slice(v));
     if sound.len() < 2 * SPAN {
         return Err("there is no sound to listen to here".into());
     }
+    // somebody may shout once in an hour, so this wants to hear everything
+    let limit = || {
+        let mut tops = Tops::default();
+        listen(&q, bank, None, usize::MAX, stop, |v| tops.listen(v));
+        tops.limit()
+    };
     match &mut new {
         Fx::Noise(n) => n.profile = profile(&sound, range.is_some()),
         Fx::Hum(h) => {
@@ -86,7 +93,13 @@ pub fn learn(p: &Project, bank: &Bank, whose: Whose, fx: usize, range: Option<(i
                 None => h.amount = 0.0,
             }
         }
-        Fx::Enhance(e) => enhance(e, &sound, range.is_some()),
+        Fx::Enhance(e) => {
+            if range.is_none() {
+                e.cut = limit();
+            }
+            enhance(e, &sound, range.is_some());
+        }
+        Fx::Declip(d) => (d.cut, d.found) = (limit(), true),
         _ => {}
     }
     Ok(new)
@@ -234,7 +247,8 @@ pub fn even_out(p: &Project, bank: &Bank, ids: &[Id], peaks: bool, stop: &Atomic
     let level = |id: Id, gain: f32| -> Result<f32, String> {
         // as it is heard, with its volume and effects
         let mut c = p.clip(id).ok_or("the clip is gone")?.clone();
-        (c.trans, c.gain) = (None, gain);
+        c.trans = None;
+        c.set_gain(gain);
         let range = (p.fps.sample(c.start), p.fps.sample(c.end()));
         let mut q = Project { fps: p.fps, media: p.media.clone(), tracks: vec![], ..Default::default() };
         q.master.limiter = false;

@@ -210,6 +210,7 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
         (Link, icons::LINK_SIMPLE_HORIZONTAL, 11, true, Some(link)),
         (Snap, icons::ARROW_LINE_RIGHT, 7, true, Some(snap)),
         (Magnetic, icons::MAGNET_STRAIGHT, 6, true, Some(magnetic)),
+        (ScrubSound, icons::EAR, 16, true, Some(ed.settings.scrub_sound)),
     ];
     // one place is for the menu, or for the space between the groups when everything fits
     let room = (ui.available_width() / WIDE) as i32 - 1;
@@ -363,7 +364,7 @@ fn find_missing(ed: &Editor, v: &mut View) {
     v.checked = Some(Instant::now());
     let (p, ctx, missing) = (ed.p.clone(), ed.ctx.clone(), v.missing.clone());
     std::thread::spawn(move || {
-        let gone = p.media.iter().filter(|m| !m.path.exists()).map(|m| m.path.clone()).collect();
+        let gone = p.media.iter().filter(|m| !m.is_line() && !m.path.exists()).map(|m| m.path.clone()).collect();
         let mut old = missing.lock().unwrap();
         if *old != gone {
             *old = gone;

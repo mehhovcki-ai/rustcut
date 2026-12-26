@@ -103,6 +103,7 @@ pub enum Action {
     ShowTones,
     ShowLoudness,
     ShowHistory,
+    ScrubSound,
 }
 
 impl Action {
@@ -205,6 +206,7 @@ impl Action {
             ShowTones,
             ShowLoudness,
             ShowHistory,
+            ScrubSound,
         ]
     };
 
@@ -307,6 +309,7 @@ impl Action {
             Action::ShowTones => ("Tones: look at the sound and repair it", ""),
             Action::ShowLoudness => ("Loudness over time", ""),
             Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
+            Action::ScrubSound => ("Hear the sound while moving the playhead", "Shift+S"),
         }
     }
 }
@@ -479,10 +482,10 @@ impl Editor {
             Action::Stop => self.play(0.0),
             Action::PlayForward => self.play(if self.rate >= 1.0 { (self.rate * 2.0).min(8.0) } else { 1.0 }),
             Action::PlayBack => self.play(if self.rate <= -1.0 { (self.rate * 2.0).max(-8.0) } else { -1.0 }),
-            Action::StepBack => self.seek(head - 1),
-            Action::StepForward => self.seek(head + 1),
-            Action::JumpBack => self.seek(head - second),
-            Action::JumpForward => self.seek(head + second),
+            Action::StepBack => self.scrub(head - 1),
+            Action::StepForward => self.scrub(head + 1),
+            Action::JumpBack => self.scrub(head - second),
+            Action::JumpForward => self.scrub(head + second),
             Action::Start => self.seek(0),
             Action::End => self.seek(self.p.duration()),
             Action::PrevCut | Action::NextCut => {
@@ -534,6 +537,12 @@ impl Editor {
             Action::ZoomOut => self.zoom(1.0 / 1.4),
             Action::ZoomFit => self.zoom_fit = true,
             Action::Snap => self.snap = !self.snap,
+            Action::ScrubSound => {
+                self.settings.scrub_sound = !self.settings.scrub_sound;
+                if let Err(e) = self.settings.save() {
+                    self.complain(e);
+                }
+            }
             Action::Magnetic => {
                 let p = self.edit();
                 p.magnetic = !p.magnetic;
@@ -615,12 +624,13 @@ impl Editor {
         let Some(first) = clips.iter().map(|c| c.2.start).min() else { return };
         let mut new = BTreeSet::new();
         let mut groups = std::collections::BTreeMap::new();
-        let mut copies = vec![];
+        let (mut copies, mut known) = (vec![], Default::default());
         for (t, kind, old) in clips {
-            let mut c = old.clone();
-            if let Kind::Media(_) = c.kind {
-                let Some(m) = from.media_of(old) else { continue };
-                c.kind = Kind::Media(self.adopt(m.clone()));
+            let p = self.edit();
+            let Some(mut c) = p.bring(&from, old, &mut known) else { continue };
+            if let Some(why) = p.media_of(&c).map(|m| m.id).and_then(|m| p.refuses(m)) {
+                self.say(format!("Not pasted: {}", why.to_lowercase()));
+                continue;
             }
             if let Some(t) = &mut c.trans {
                 t.picture = t.picture.and_then(|m| from.media(m)).map(|m| self.adopt(m.clone()));
@@ -640,7 +650,7 @@ impl Editor {
                 p.place(kind, c);
             }
         }
-        self.edit().rewire(&copies);
+        self.edit().settle_copies(&copies);
         self.sel = new;
     }
 }

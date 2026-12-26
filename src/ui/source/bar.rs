@@ -35,7 +35,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
     let frame = mouse.map(|m| (at(m.x) as i64).min(len - 1));
     if let Some(f) = frame.filter(|_| bar.is_pointer_button_down_on()) {
         if f != ed.source_head() || ed.viewer.skim.is_some() {
-            ed.source_seek(f);
+            ed.source_scrub(f);
         }
     } else if !bar.hovered() || ed.viewer.rate != 0.0 {
         ed.viewer.skim = None;
@@ -90,7 +90,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
     }
     if m.audio {
         paint.rect_filled(low, 0.0, theme::body(theme::AUDIO_CLIP));
-        match ed.bank.get(m, crate::audio::Heard::plain()) {
+        match ed.bank.get(&p, m, crate::audio::Heard::plain()) {
             Some(pcm) => wave(&paint, low, &pcm, 0.0, p.fps.secs(len), theme::GOOD),
             None if ed.bank.error(m, crate::audio::Heard::plain()).is_none() => {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(200))

@@ -38,6 +38,12 @@ impl<'a> Piece<'a> {
         // without footage there is no sound either, it begins and ends where the file does
         let missing = p.missing(track, i);
         let (early, late) = (lead.map_or(0, |t| t.0 - missing.0), next.map_or(0, |t| t.1 - p.missing(track, i + 1).1));
+        // A timeline that is heard from its first moment, or to its last, has the short fades at its edges in it already.
+        let whole = p.media_of(c).filter(|m| m.is_line() && !c.remapped()).map_or([false; 2], |m| {
+            let (a, b) = c.part(p.fps);
+            let ends = [a < 1e-4, b > m.dur - 1e-4];
+            if c.reverse { [ends[1], ends[0]] } else { ends }
+        });
         Piece {
             p,
             c,
@@ -47,8 +53,8 @@ impl<'a> Piece<'a> {
             last: p.fps.sample(c.end() + late),
             lead,
             next,
-            open: missing.0 > 0 || lead.is_none() && !before.is_some_and(|b| p.sounds(b)),
-            shut: next.is_some_and(|t| late < t.1) || next.is_none() && !after.is_some_and(|n| p.sounds(n)),
+            open: !whole[0] && (missing.0 > 0 || lead.is_none() && !before.is_some_and(|b| p.sounds(b))),
+            shut: !whole[1] && (next.is_some_and(|t| late < t.1) || next.is_none() && !after.is_some_and(|n| p.sounds(n))),
             fps: p.fps,
             first: (c.src_in * SR as f64).round() as i64,
         }
@@ -284,7 +290,7 @@ impl ClipChains {
             }
             any = true;
             let how = Heard::mixed(p, m, c);
-            let Some(pcm) = bank.start(m, how, &c.repairs) else {
+            let Some(pcm) = bank.start(p, m, how, &c.repairs).or_else(|| bank.before(m, how)) else {
                 *ready &= bank.error(m, how).is_some();
                 continue;
             };
@@ -295,7 +301,7 @@ impl ClipChains {
             let n = source.sound.channels;
             let line = source.line(&mut voice.0, &pieces, at, pieces[0].early, way);
             for x in &pieces {
-                let level = if x.c.gain == 0.0 { 1.0 } else { from_db(x.c.gain) } / 32768.0;
+                let level = if x.c.gain == 0.0 { 1.0 } else { from_db(x.c.gain) } * pcm.gain / 32768.0;
                 if source.plain() {
                     let out = &mut out[0];
                     x.each(at, |j, g| {
@@ -342,7 +348,7 @@ impl ClipChains {
             return false;
         }
         let how = Heard::mixed(p, m, head);
-        let Some(pcm) = bank.start(m, how, &head.repairs) else {
+        let Some(pcm) = bank.start(p, m, how, &head.repairs).or_else(|| bank.before(m, how)) else {
             *ready &= bank.error(m, how).is_some();
             return true;
         };
@@ -378,7 +384,7 @@ impl ClipChains {
             let n = source.sound.channels;
             let line = source.line(&mut voice.0, &pieces, from, start, way);
             for (x, piece) in pieces.iter().enumerate() {
-                let level = if piece.c.gain == 0.0 { 1.0 } else { from_db(piece.c.gain) } / 32768.0;
+                let level = if piece.c.gain == 0.0 { 1.0 } else { from_db(piece.c.gain) } * pcm.gain / 32768.0;
                 for j in if x == 0 { start } else { piece.from }.max(from)..piece.last.min(from + STEP) {
                     let i = (j - from) as usize;
                     if source.plain() {

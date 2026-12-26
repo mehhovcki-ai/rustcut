@@ -117,7 +117,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if area.height() < 40.0 || area.width() < 60.0 {
         return;
     }
-    let pcm = ed.bank.sound(&m, &c, false);
+    let pcm = ed.bank.sound(&ed.p, &m, &c, false);
     let r = ui.interact(area, ui.scope_id().with("tones"), Sense::click_and_drag());
     navigate(ed, ui, &r, area, own);
     let map = Map { rect: area, look: ed.spectrum.look };
@@ -140,7 +140,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let Some(k) = all.min_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs())) else { return };
         let to = c.start + (k.round() as i64).clamp(0, c.len - 1);
         if to != ed.head() {
-            ed.seek(to);
+            ed.scrub(to);
         }
     }
 }

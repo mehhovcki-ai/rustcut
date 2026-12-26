@@ -19,7 +19,8 @@ pub fn late(fx: &Fx) -> usize {
         Fx::Distortion(_) | Fx::Exciter(_) => 1,
         Fx::Clicks(_) | Fx::Mouth(_) => ClickDsp::LATE,
         Fx::Noise(_) | Fx::Echo(_) | Fx::Voice(_) => Stft::LATE,
-        Fx::Enhance(_) => EnhanceDsp::LATE,
+        Fx::Declip(_) => DeclipDsp::LATE,
+        Fx::Enhance(e) => e.chain().iter().map(late).sum(),
         _ => 0,
     }
 }
@@ -80,7 +81,7 @@ dsps! {
     Expander: ExpandDsp, Transients: HitDsp, Exciter: ExciteDsp, Width: WidthDsp,
     Chorus: ChorusDsp, Flanger: FlangeDsp, Phaser: PhaseDsp, Tremolo: TremoloDsp, Distortion: DirtDsp,
     Voice: VoiceDsp, Noise: NoiseDsp, Hum: HumDsp, Clicks: ClickDsp, Mouth: ClickDsp, Echo: EchoDsp, Wind: WindDsp,
-    Enhance: EnhanceDsp,
+    Enhance: EnhanceDsp, Declip: DeclipDsp,
 }
 
 pub struct Stage {
@@ -104,7 +105,7 @@ impl Stage {
     }
     /// can it take over these settings and keep its memory
     pub fn fits(&self, fx: &Fx) -> bool {
-        std::mem::discriminant(&self.now) == std::mem::discriminant(fx)
+        std::mem::discriminant(&self.now) == std::mem::discriminant(fx) && late(&self.now) == late(fx)
     }
     pub fn run(&mut self, fx: &Fx, off: bool, bufs: &mut [Chunk]) -> Work {
         let was_off = std::mem::replace(&mut self.off, off);
@@ -202,12 +203,11 @@ impl Chain {
 }
 
 /// a chain behind one amount
-pub struct EnhanceDsp([Stage; 5]);
+pub struct EnhanceDsp(Vec<Stage>);
 
 impl EnhanceDsp {
-    pub const LATE: usize = Stft::LATE;
     pub fn new(e: &Enhance, at: i64) -> EnhanceDsp {
-        EnhanceDsp(e.chain().map(|fx| Stage::new(&fx, false, at)))
+        EnhanceDsp(e.chain().iter().map(|fx| Stage::new(fx, false, at)).collect())
     }
     pub fn run(&mut self, e: &Enhance, _: &Levels, buf: &mut Chunk) -> Work {
         let mut last = NO_WORK;
