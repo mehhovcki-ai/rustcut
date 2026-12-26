@@ -61,7 +61,9 @@ fn fit(ed: &mut Editor, ui: &mut Ui, sel: &Sel, start: f64) {
     }
     ui.add_space(6.0);
     let hint = "It ends with the last number then";
-    if ui.button(format!("Make the clip {} long", clock(start))).on_hover_text(hint).clicked() {
+    // an id of its own: the rows above have more parts while the mouse is on them, which would make it another button
+    let button = ui.push_id("fit", |ui| ui.button(format!("Make the clip {} long", clock(start)))).inner;
+    if button.on_hover_text(hint).clicked() {
         for c in sel.clips().filter(|c| want > c.done) {
             let p = ed.edit();
             // on the magnetic track what follows makes room, elsewhere nothing moves
