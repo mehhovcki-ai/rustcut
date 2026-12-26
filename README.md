@@ -35,6 +35,8 @@
 
 **Not yet:** 🚧 removing a background without a green screen, several cameras at once, templates, plugins.
 
+<a id="install"></a>
+
 ## 📦 Install
 
 | | |
@@ -44,6 +46,8 @@
 | 🍎 **Mac, M1 or newer** | Open `macos.tar.gz`, drag rustcut into Applications |
 
 Windows or your Mac complains at the first start? [Here is what to click, and why.](docs/INSTALL.md)
+
+<a id="is-it-safe"></a>
 
 ## 🛡️ Is it safe?
 
