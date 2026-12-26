@@ -2897,3 +2897,13 @@ fn a_value_follows_markers() {
     assert_eq!(version(&p), 1);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn colours_of_a_file_are_ones_we_know() {
+    let mut p = Project::default();
+    for (said, is) in [("bt709", "bt709"), ("bt601", "bt601"), ("bt2020", "bt2020"), ("", ""), ("ycgco", "bt709")] {
+        p.media = vec![Media { id: 1, dur: 1.0, matrix: said.into(), ..Default::default() }];
+        p.check().unwrap();
+        assert_eq!(p.media[0].matrix, is, "{said}");
+    }
+}

@@ -879,3 +879,10 @@ fn the_copy_somebody_waits_for_is_made_first() {
     all.iter().for_each(|m| _ = std::fs::remove_file(proxy_file(m)));
     clear(&d);
 }
+
+#[test]
+fn unknown_colours_are_read_as_rec_709() {
+    let of = |matrix| scaled(Path::new("a.mp4"), Some(matrix), false, (64, 36), "area", Some("bt709"), "");
+    assert_eq!(of("ycgco"), of("bt709"));
+    assert_ne!(of("bt601"), of("bt709"));
+}
