@@ -1,12 +1,10 @@
 use super::row::{self, GAP, line, take};
 use super::{Sel, picture};
 use crate::model::*;
-use crate::ui::settings::config_dir;
 use crate::ui::widgets::{elide, empty, icon_at, icons};
-use crate::ui::{Editor, theme};
-use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, Sense, Stroke, TextEdit, Ui, pos2, vec2};
+use crate::ui::{Editor, saved, theme};
+use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// name of the tab
@@ -203,92 +201,33 @@ fn bar(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     Popup::menu(&saved).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| presets(ed, ui, sel, first));
 }
 
-fn folder() -> PathBuf {
-    config_dir().join("presets").join("effects")
-}
-
-/// a name that is a file name on every system
-fn file(dir: &Path, name: &str) -> PathBuf {
-    let ok = |c: char| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' };
-    dir.join(format!("{}.json", name.trim().chars().take(80).map(ok).collect::<String>()))
-}
-
-fn save(path: &Path, stack: &[VisualEffect]) -> Result<(), String> {
-    let text = serde_json::to_vec(stack).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(path.parent().unwrap_or(path)).and_then(|_| replace_file(path, &text)).map_err(|e| plain(&e))
-}
-
-/// these files get handed around, so they are checked like a project
-fn load(path: &Path) -> Result<Vec<VisualEffect>, String> {
-    let text = std::fs::read(path).map_err(|e| plain(&e))?;
-    let mut stack: Vec<VisualEffect> = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
-    tidy_effects(&mut stack);
-    Ok(stack)
-}
-
 fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
-    ui.set_width(240.0);
+    ui.set_width(260.0);
     // menus take the air out of everything in them
     ui.spacing_mut().button_padding = vec2(8.0, 4.0);
-    let dir = folder();
-    let id = ui.scope_id().with("name");
-    let mut name: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.path()).collect();
-    files.retain(|f| f.extension().is_some_and(|e| e == "json"));
-    files.sort();
+    let all = saved::all::<Vec<VisualEffect>>(ui.ctx());
     egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-        for path in &files {
-            let title = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            let mut rest = line(ui, theme::BAR).shrink2(vec2(2.0, 0.0));
-            let cross = rest.with_min_x(rest.right() - 26.0);
-            rest.max.x = cross.left() - GAP;
-            let r = ui.put(rest, Button::selectable(false, "").min_size(rest.size()));
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &title));
-            elide(ui.painter(), rest.left_center() + vec2(8.0, 0.0), rest.width() - 12.0, &title, theme::BODY, theme::TEXT);
+        for item in all.iter() {
+            let mut rect = line(ui, theme::BAR).shrink2(vec2(2.0, 0.0));
+            let dots = rect.with_min_x(rect.right() - 26.0);
+            rect.max.x = dots.left() - GAP;
+            let r = ui.put(rect, Button::selectable(false, "").min_size(rect.size()));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &item.name));
+            elide(ui.painter(), rect.left_center() + vec2(8.0, 0.0), rect.width() - 12.0, &item.name, theme::BODY, theme::TEXT);
             if r.clicked() {
-                match load(path) {
-                    Ok(stack) => sel.change(ed, |c| append(c, &stack)),
-                    Err(e) => ed.complain(format!("{title}: {e}")),
-                }
+                sel.change(ed, |c| append(c, &item.what));
                 ui.close();
-            } else if r.hovered()
-                && let Ok(stack) = load(path)
-            {
-                ed.try_on(&sel.ids, |c| append(c, &stack));
+            } else if r.hovered() {
+                ed.try_on(&sel.ids, |c| append(c, &item.what));
             }
-            // there is no undo for a file, so it takes two clicks
-            let sure = egui::Id::unique("preset to delete");
-            let armed = ui.data(|d| d.get_temp::<PathBuf>(sure)).is_some_and(|p| p == *path);
-            let what = if armed { format!("Click again to delete {title}") } else { format!("Delete {title}") };
-            let r = icon_at(ui, cross, ui.scope_id().with(("delete", &title)), icons::TRASH, Some(armed), &what).on_hover_text(&what);
-            if r.clicked() && armed {
-                let _ = std::fs::remove_file(path);
-            } else if r.clicked() {
-                ui.data_mut(|d| d.insert_temp(sure, path.clone()));
-            } else if armed && !r.hovered() {
-                ui.data_mut(|d| d.remove::<PathBuf>(sure));
-            }
+            saved::menu(ui, dots, &r, item);
         }
     });
-    if files.is_empty() {
+    if all.is_empty() {
         ui.horizontal_wrapped(|ui| ui.weak("Save the effects of a clip here to use them again on others."));
     }
     ui.separator();
-    ui.add_enabled_ui(!first.effects.is_empty(), |ui| {
-        let mut rest = line(ui, theme::BAR);
-        let field = take(&mut rest, 150.0).shrink2(vec2(0.0, 2.0));
-        ui.put(field, TextEdit::singleline(&mut name).hint_text("Name"));
-        let path = file(&dir, &name);
-        let word = if path.exists() { "Replace" } else { "Save" };
-        let on = !name.trim().is_empty();
-        if ui.add_enabled_ui(on, |ui| ui.put(rest, Button::new(word))).inner.clicked() {
-            match save(&path, &first.effects) {
-                Ok(()) => name.clear(),
-                Err(e) => ed.complain(format!("could not save: {e}")),
-            }
-        }
-    });
-    ui.data_mut(|d| d.insert_temp(id, name));
+    saved::field(ui, Some(&first.effects).filter(|e| !e.is_empty()));
 }
 
 /// where a point of an effect is drawn in the player
@@ -324,22 +263,5 @@ mod tests {
             c.effects.iter().map(|e| (e.id, e.kind.as_str())).collect::<Vec<_>>(),
             [(1, "blur"), (2, "glow"), (3, "blur"), (4, "glow")]
         );
-    }
-
-    #[test]
-    fn saved_stacks_come_back_checked() {
-        let d = crate::media::tests::dir("presets");
-        let path = file(&d.join("new"), " ../My: look ");
-        assert_eq!(path, d.join("new").join("___My_ look.json"));
-        let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 10);
-        let id = c.add_effect(EffectKind::find("blur").unwrap());
-        let s = c.effect(id).unwrap().slot("radius", 0).unwrap();
-        c.anim_mut(s).unwrap().keys = [9, 2].map(|t| Key { t, v: 0.1, ease: Ease::Linear }).into();
-        save(&path, &c.effects).unwrap();
-        let back = load(&path).unwrap();
-        assert_eq!(back[0].values["radius"][0].keys.iter().map(|k| k.t).collect::<Vec<_>>(), [2, 9]);
-        std::fs::write(&path, "{").unwrap();
-        assert!(load(&path).is_err());
-        std::fs::remove_dir_all(d).unwrap();
     }
 }

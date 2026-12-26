@@ -185,7 +185,7 @@ impl Ease {
     }
 
     /// keep numbers from a file inside the range the formulas can take
-    pub(super) fn tidy(&mut self) {
+    pub fn tidy(&mut self) {
         match self {
             Ease::Bezier(x1, y1, x2, y2) => {
                 (*x1, *x2) = (x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));

@@ -15,7 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        include: # Windows takes longest and a release waits for it, so two machines share the work
+          - { os: windows-latest, part: files, which: "export:: media:: audio::" }
+          - { os: windows-latest, part: rest, which: "--skip export:: --skip media:: --skip audio::" }
+          - { os: macos-latest, part: all, which: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -39,4 +42,4 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ffmpeg
       - run: rustup toolchain install stable --profile minimal
-      - run: cargo +stable test --no-fail-fast
+      - run: cargo +stable test --no-fail-fast -- ${{ matrix.which }}

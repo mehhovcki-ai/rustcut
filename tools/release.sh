@@ -9,7 +9,7 @@
 set -e
 cd "$(dirname "$0")/.."
 key=${RUSTCUT_SIGN_KEY:-~/.config/rustcut-release/minisign.key}
-repo=${RUSTCUT_RELEASE_REPO:-mehhovcki-ai/rustcut}
+repo=${RUSTCUT_RELEASE_REPO:-rustcut/rustcut}
 host=${RUSTCUT_HOST:-vpnbox}
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 grep -q "$(tail -1 "${key%.key}.pub")" src/update.rs || { echo "this key is not the one in src/update.rs"; exit 1; }

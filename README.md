@@ -8,7 +8,7 @@
 
 No watermark, no "Pro" button on the export, no account, no upload. Your files stay on your PC.
 
-[**Download**](https://github.com/mehhovcki-ai/rustcut/releases) · [Roadmap](ROADMAP.md) · [Report a problem](https://github.com/mehhovcki-ai/rustcut/issues)
+[**Download**](https://github.com/rustcut/rustcut/releases) · [Roadmap](ROADMAP.md) · [Report a problem](https://github.com/rustcut/rustcut/issues)
 
 ![The rustcut window: effects on the left, the player in the middle, details on the right, the timeline below](docs/rustcut.webp)
 
@@ -36,7 +36,7 @@ The newest things here can be a little ahead of the download. Masks, green scree
 
 ## Install
 
-**Windows 10 or 11:** get the `windows.zip` from the [releases](https://github.com/mehhovcki-ai/rustcut/releases), unpack it into a folder of its own and start `rustcut.exe`. Keep the other files next to it. Windows may warn about an unknown publisher, because the program is not signed with a paid certificate.
+**Windows 10 or 11:** get the `windows.zip` from the [releases](https://github.com/rustcut/rustcut/releases), unpack it into a folder of its own and start `rustcut.exe`. Keep the other files next to it. Windows may warn about an unknown publisher, because the program is not signed with a paid certificate.
 
 **Linux:** install `ffmpeg` and a Vulkan driver, unpack the `linux.tar.gz` and start `rustcut`.
 
@@ -46,7 +46,7 @@ rustcut looks for new versions on GitHub and asks before it installs one. That i
 
 ## Help
 
-Try it on your own footage and [tell us](https://github.com/mehhovcki-ai/rustcut/issues) what broke, what felt odd, and what you miss. Say which graphics card you have: AMD and NVIDIA work, we have not heard from anybody with Intel graphics yet.
+Try it on your own footage and [tell us](https://github.com/rustcut/rustcut/issues) what broke, what felt odd, and what you miss. Say which graphics card you have: AMD and NVIDIA work, we have not heard from anybody with Intel graphics yet.
 
 To work on the code, start with [docs/START.md](docs/START.md). `cargo build --release` with a current stable Rust is all it takes, on Linux with the ALSA headers (`libasound2-dev`).
 
