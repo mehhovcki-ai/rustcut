@@ -287,6 +287,9 @@ pub struct Renderer {
     masks: Option<MaskPainter>,
     /// the frame drawn last, `natural` means that moment
     now: i64,
+    /// The key of the clip whose timeline is being drawn, 0 for the one on the canvas, and the keys of the clips in there.
+    inside: u64,
+    keys: HashMap<(u64, Id), u64>,
     luma: wgpu::RenderPipeline,
     chroma: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
@@ -301,6 +304,8 @@ pub struct Renderer {
 
 /// pictures per second of the footage on the cards of the library
 pub const CARD_RATE: Fps = Fps { num: 12, den: 1 };
+/// Keys of clips inside of others begin here. Above are the bits for `OLDER` and the like.
+const NESTED: u64 = 1 << (SLOT - 1);
 /// stands for the clip in the numbers of their earlier pictures
 const CARD_OLDER: Id = (1 << 40) - 1;
 
@@ -360,6 +365,8 @@ impl Renderer {
             chain: Chain::new(&gpu, sampler.clone()),
             masks: None,
             now: 0,
+            inside: 0,
+            keys: HashMap::new(),
             luma,
             chroma,
             sampler,
@@ -381,14 +388,24 @@ impl Renderer {
         self.text.draw(s, w, h)
     }
 
-    fn text_frame(&mut self, c: &Clip, s: &TextStyle, size: (u32, u32), sharp: f32) -> Arc<Frame> {
+    /// What decoders and textures of a clip are kept by. A clip inside of another one can be on screen twice, at different
+    /// moments, so there it depends on the clips around it. On the canvas it is the id.
+    fn key(&mut self, id: Id) -> u64 {
+        if self.inside == 0 {
+            return id;
+        }
+        let new = NESTED + self.keys.len() as u64;
+        *self.keys.entry((self.inside, id)).or_insert(new)
+    }
+
+    fn text_frame(&mut self, key: u64, s: &TextStyle, size: (u32, u32), sharp: f32) -> Arc<Frame> {
         let h = (size.1 as f32 * sharp) as u32;
         let w = (size.0 as f32 * sharp) as u32;
-        if let Some(t) = self.texts.get(&(c.id, w, h)).filter(|t| t.0 == *s) {
+        if let Some(t) = self.texts.get(&(key, w, h)).filter(|t| t.0 == *s) {
             return t.1.clone();
         }
         let f = Arc::new(self.text.draw(s, w, h));
-        self.texts.insert((c.id, w, h), (s.clone(), f.clone()));
+        self.texts.insert((key, w, h), (s.clone(), f.clone()));
         f
     }
 
@@ -402,7 +419,7 @@ impl Renderer {
             Kind::Text(_) => {
                 let k = p.h as f32 / 540.0;
                 let Some(s) = c.style((self.now - c.start) as f64) else { return (1.0, 1.0) };
-                let f = self.text_frame(c, &s, ((p.w as f32 / k) as u32, 540), 1.0);
+                let f = self.text_frame(c.id, &s, ((p.w as f32 / k) as u32, 540), 1.0);
                 (f.w as f32 * k, f.h as f32 * k)
             }
         }
@@ -428,7 +445,8 @@ impl Renderer {
             }
         }
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
-        let mattes = Mattes::new(p, frame);
+        let mut mattes = Mattes::new(p, frame);
+        mattes.0.iter_mut().for_each(|m| m.1 = self.key(m.1));
         let used = |i: usize| mattes.0.iter().any(|m| m.2 == i);
         let video: Vec<(usize, &Track)> =
             p.tracks.iter().enumerate().filter(|(i, t)| t.kind == TrackKind::Video && (!t.hide || used(*i))).collect();
@@ -460,7 +478,8 @@ impl Renderer {
             {
                 let l = pick(p, n, m, size, k);
                 self.pool.rate = Some(l.rate);
-                self.pool.prepare(n.id, &l.spec, l.k);
+                let key = self.key(n.id);
+                self.pool.prepare(key, &l.spec, l.k);
             }
             // the last frame before it goes around, and the first one after
             let jump = self.round.map(|(from, to)| if step < 0 { (frame - from, to - 1) } else { (to - 1 - frame, from) });
@@ -469,7 +488,8 @@ impl Renderer {
             {
                 for c in s.leaving.into_iter().chain([s.clip]).map(|i| &track.clips[i]) {
                     if let Some(m) = p.media_of(c).filter(|m| m.video) {
-                        self.pool.prepare_again(c.id, &spec(p, c, m, size), to - c.start);
+                        let key = self.key(c.id);
+                        self.pool.prepare_again(key, &spec(p, c, m, size), to - c.start);
                     }
                 }
             }
@@ -478,6 +498,7 @@ impl Renderer {
 
             for i in showing.leaving.into_iter().chain([showing.clip]) {
                 let (c, leaving) = (&track.clips[i], i != showing.clip);
+                let key = self.key(c.id);
                 let t = (frame - c.start) as f64;
                 let tail = track.tail(i);
                 // ponytail: a text whose size or colour moves is painted anew for every frame, on the processor
@@ -485,27 +506,27 @@ impl Renderer {
                 let mut between = None;
                 let mut effects = c.effects_at(t);
                 // before the picture of now, so the decoder only has to go forwards
-                let older = self.older(p, c, &mut effects, frame, size, wait, &mut ready);
+                let older = self.older(p, c, key, &mut effects, frame, size, wait, &mut ready);
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
                         let s = style.as_deref().unwrap_or(s);
                         let sharp = detail(c).clamp(0.5, 4.0);
-                        let f = self.text_frame(c, s, size, sharp);
+                        let f = self.text_frame(key, s, size, sharp);
                         let n = (f.w as f32 / sharp, f.h as f32 / sharp);
                         (Some(f), n)
                     }
                     Kind::Visual(v) => {
                         let natural = v.size(canvas_px);
                         let px = |x: f32| ((x * detail(c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
-                        ready &= self.visual(p, c.id, v, frame, (px(natural.0), px(natural.1)), wait);
-                        (self.pictures.get(&c.id).map(|p| p.frame.clone()), natural)
+                        ready &= self.visual(p, key, v, frame, (px(natural.0), px(natural.1)), wait);
+                        (self.pictures.get(&key).map(|p| p.frame.clone()), natural)
                     }
                     Kind::Material(_) => {
                         let Some(now) = c.material_at(t) else { continue };
                         let run = t as i64 + c.done;
                         let px = material::size(canvas_px, detail(c), self.gpu.device.limits().max_texture_dimension_2d);
-                        self.material(c.id, &now, (p.fps.secs(run), run), px);
-                        (self.pictures.get(&c.id).map(|p| p.frame.clone()), canvas_px)
+                        self.material(key, &now, (p.fps.secs(run), run), px);
+                        (self.pictures.get(&key).map(|p| p.frame.clone()), canvas_px)
                     }
                     Kind::Adjust => (Some(Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] })), canvas_px),
                     Kind::Media(_) => {
@@ -513,9 +534,9 @@ impl Renderer {
                         let l = pick(p, c, m, size, frame - c.start);
                         self.pool.rate = Some(l.rate);
                         let (f, right) = match l.mix {
-                            None => self.pool.get(c.id, &l.spec, l.k, wait),
+                            None => self.pool.get(key, &l.spec, l.k, wait),
                             Some((x, next)) => {
-                                let (mut pair, mut right) = self.pair(c.id, &l, next, wait);
+                                let (mut pair, mut right) = self.pair(key, &l, next, wait);
                                 if self.passes.is_none() {
                                     (pair, right) = (Err(pair.map_or_else(|f| f, |p| Some(p[0].clone()))), false);
                                 }
@@ -553,12 +574,12 @@ impl Renderer {
                 if let Some(s) = style.as_deref().filter(|_| c.moves_letters(t, tail)) {
                     let sharp = detail(c).clamp(0.5, 4.0);
                     let (w, h) = ((size.0 as f32 * sharp) as u32, (size.1 as f32 * sharp) as u32);
-                    if self.letters.get(&c.id).is_none_or(|l| (&l.0, l.1, l.2) != (s, w, h)) {
+                    if self.letters.get(&key).is_none_or(|l| (&l.0, l.1, l.2) != (s, w, h)) {
                         let l = self.text.letters(s, w, h);
-                        self.letters.insert(c.id, (s.clone(), w, h, Arc::new(l.frame), l.boxes, l.size));
+                        self.letters.insert(key, (s.clone(), w, h, Arc::new(l.frame), l.boxes, l.size));
                     }
-                    pic = self.letters[&c.id].3.clone();
-                    letters = Some((s.back, &self.letters[&c.id]));
+                    pic = self.letters[&key].3.clone();
+                    letters = Some((s.back, &self.letters[&key]));
                 }
                 // one picture, or all the letters of a text
                 let split = |u: Uniform, t: f64| {
@@ -584,7 +605,7 @@ impl Renderer {
 
                 let run = t as i64 + c.done;
                 let look = Look {
-                    clip: c.id,
+                    clip: key,
                     seed: if c.seed == 0 { c.id } else { c.seed },
                     solid: !pic.rgba && c.masks_at(t).is_empty(),
                     time: p.fps.secs(run) as f32,
@@ -600,18 +621,18 @@ impl Renderer {
                     if let Some((x, _)) = showing.turn {
                         u.more[0] *= if leaving { 1.0 - x } else { x };
                     }
-                    layers.push(Layer { clip: c.id, u, blend: c.blend, from: From::Below(adjusts.len()) });
+                    layers.push(Layer { clip: key, u, blend: c.blend, from: From::Below(adjusts.len()) });
                     adjusts.push(Adjust::new(&u, c.masks_at(t), effects, look, limit));
                     continue;
                 }
                 if let Some(e) = behind.into_iter().next().filter(|_| matches!(c.kind, Kind::Media(_))) {
-                    let look = Look { clip: c.id, seed: c.id, solid: !pic.rgba, time: p.fps.secs(run) as f32, frame: run as i32 };
+                    let look = Look { clip: key, seed: c.id, solid: !pic.rgba, time: p.fps.secs(run) as f32, frame: run as i32 };
                     let mut u = whole(t);
                     u.more[0] *= e.mix;
                     let shown = u.crop;
                     if let Some((stack, u)) = behind_clip(u, shown, natural, e, look, limit) {
                         let side = if showing.turn.is_some() { &mut sides[!leaving as usize] } else { &mut layers };
-                        side.push(Layer { clip: c.id, u, blend: Blend::Normal, from: From::Stack(stacks.len()) });
+                        side.push(Layer { clip: key, u, blend: Blend::Normal, from: From::Stack(stacks.len()) });
                         stacks.push(stack);
                     }
                 }
@@ -620,18 +641,18 @@ impl Renderer {
                     let (boxes, from) = if samples.len() == 1 {
                         (samples.remove(0), from)
                     } else {
-                        moving.push(Moving { clip: c.id, from, samples });
+                        moving.push(Moving { clip: key, from, samples });
                         (vec![Uniform::sheet(canvas_px)], From::Blur(moving.len() - 1))
                     };
                     let side = if showing.turn.is_some() { &mut sides[!leaving as usize] } else { &mut layers };
-                    side.extend(boxes.into_iter().map(|u| Layer { clip: c.id, u, blend: c.blend, from }));
+                    side.extend(boxes.into_iter().map(|u| Layer { clip: key, u, blend: c.blend, from }));
                 };
 
                 let masks = c.masks_at(t);
                 // letters that mix with the picture below have to become one picture first, they overlap
                 if effects.is_empty() && older.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
                     show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));
-                    self.source(c.id, pic, between);
+                    self.source(key, pic, between);
                     continue;
                 }
                 let Some(mut stack) = Stack::new(&whole(t), look, (sharpness(c, t), natural), (masks, effects), limit, |u| split(u, t))
@@ -641,10 +662,11 @@ impl Renderer {
                 stack.time = older;
                 show(From::Stack(stacks.len()), samples(shutter, t, end, |t| vec![stack.sheet.place(&whole(t))]));
                 stacks.push(stack);
-                self.source(c.id, pic, between);
+                self.source(key, pic, between);
             }
 
             let c = &track.clips[showing.clip];
+            let key = self.key(c.id);
             let Some((x, gone)) = showing.turn else { continue };
             if sides.iter().all(|s| s.is_empty()) {
                 continue;
@@ -654,12 +676,12 @@ impl Renderer {
                 time: p.fps.secs(gone) as f32,
                 frame: gone as i32,
                 seed: if c.seed == 0 { c.id } else { c.seed } as u32,
-                clip: c.id,
+                clip: key,
                 ..Scene::of_turn(size, t.at(x), x)
             };
             if let Some(m) = t.picture.filter(|_| t.kind().picture).and_then(|id| p.media(id)).filter(|m| m.video) {
                 // a video is played once from its start to its end, however long the transition is
-                let guide = c.id | GUIDE;
+                let guide = key | GUIDE;
                 let (before, after) = track.around(showing.clip);
                 let mut film = Clip::new(guide, Kind::Media(m.id), 0, before + after);
                 film.speed = (m.dur / p.fps.secs(before + after)).max(0.01);
@@ -678,7 +700,7 @@ impl Renderer {
             }
             // the mode of the clip one sees more of
             let blend = if x < 0.5 { showing.leaving.unwrap_or(showing.clip) } else { showing.clip };
-            layers.push(Layer { clip: c.id, u: Uniform::sheet(canvas_px), blend: track.clips[blend].blend, from: From::Turn(turns.len()) });
+            layers.push(Layer { clip: key, u: Uniform::sheet(canvas_px), blend: track.clips[blend].blend, from: From::Turn(turns.len()) });
             turns.push(Turn { sides, at: [0; 3], look, scene });
         }
         let drawn = layers.iter().chain(turns.iter().flat_map(|t| t.sides.iter().flatten())).map(|l| l.clip);
@@ -687,7 +709,7 @@ impl Renderer {
         let mut matted = vec![];
         let showing = video.iter().filter_map(|(n, t)| Some((*n, *t, t.showing(frame)?)));
         let showing = showing.flat_map(|(n, t, s)| s.leaving.into_iter().chain([s.clip]).map(move |i| (n, t, i)));
-        let cutting: HashSet<Id> = showing.filter(|(n, _, i)| p.cuts(*n, *i)).map(|(_, t, i)| t.clips[i].id).collect();
+        let cutting: HashSet<Id> = showing.filter(|(n, _, i)| p.cuts(*n, *i)).map(|(_, t, i)| self.key(t.clips[i].id)).collect();
         if !mattes.0.is_empty() || !cutting.is_empty() {
             let of = |i: usize| spans.iter().position(|s| s.0 == i).map(|s| spans[s].1..spans.get(s + 1).map_or(layers.len(), |s| s.1));
             let of = |i: usize| of(i).map_or(&[][..], |r| &layers[r]);
@@ -1190,6 +1212,7 @@ impl Renderer {
         &mut self,
         p: &Project,
         c: &Clip,
+        key: u64,
         effects: &mut Vec<EffectNow>,
         frame: i64,
         size: (u32, u32),
@@ -1216,9 +1239,9 @@ impl Renderer {
                 let bytes = l.spec.w as usize * l.spec.h as usize * if l.spec.alpha { 4 } else { 2 };
                 self.pool.keep = self.pool.keep.max(bytes * (round as usize + 16));
                 self.pool.rate = Some(l.rate);
-                let (f, right) = self.pool.get(c.id, &l.spec, l.k, wait);
+                let (f, right) = self.pool.get(key, &l.spec, l.k, wait);
                 *ready &= right;
-                let id = OLDER | (k.rem_euclid(round.min(4096)) as u64) << SLOT | c.id;
+                let id = OLDER | (k.rem_euclid(round.min(4096)) as u64) << SLOT | key;
                 if let Some(f) = f {
                     self.upload(id, f);
                 }
@@ -1481,4 +1504,20 @@ pub(super) fn begin<'a>(
         occlusion_query_set: None,
         multiview_mask: None,
     })
+}
+
+#[test]
+fn a_clip_inside_of_two_others_has_two_keys() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    assert_eq!(r.key(7), 7, "on the canvas it is the id");
+    let mut at = |inside| {
+        r.inside = inside;
+        [r.key(7), r.key(8), r.key(7)]
+    };
+    let (a, b) = (at(1), at(2));
+    assert_eq!((a[0], b[0]), (a[2], b[2]));
+    let deeper = at(a[0]);
+    let all: HashSet<u64> = [a, b, deeper].concat().into_iter().collect();
+    assert_eq!(all.len(), 6);
+    assert!(all.iter().all(|k| (NESTED..OLDER >> 13).contains(k)), "{all:?}");
 }
