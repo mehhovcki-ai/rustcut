@@ -304,6 +304,12 @@ impl Editor {
 
     /// do `then`, after asking when work would be lost
     fn leave_for(&mut self, then: Then) {
+        if self.speaking() {
+            // its clip comes in a moment, and it belongs to this project
+            self.end_recording();
+            self.restart = false;
+            return self.say("The recording has ended and goes on the timeline. Do that again to leave the project");
+        }
         if self.path.is_some() {
             if self.write_now() { self.go(then) } else { self.ask_name(Some(then), self.files.trouble.clone().unwrap_or_default()) }
         } else if self.unsaved() {
