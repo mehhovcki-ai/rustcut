@@ -279,7 +279,7 @@ pub fn paint(ed: &mut Editor, r: &Response, v: View, area: Rect, painter: &Paint
     let words = match ed.tracing.progress(trace) {
         Some(x) => format!("{}, {:.0} %", t.name, x * 100.0),
         None if sure == 0.0 => format!("{}: not seen here", t.name),
-        None if sure < UNSURE => format!("{}: not sure", t.name),
+        None if sure < DOUBTFUL => format!("{}: not sure", t.name),
         None => t.name.clone(),
     };
     let top = on.iter().fold(Pos2::new(f32::MAX, f32::MAX), |a, p| a.min(*p));
@@ -294,7 +294,7 @@ pub fn paint(ed: &mut Editor, r: &Response, v: View, area: Rect, painter: &Paint
 pub fn tone(sure: f32) -> eframe::egui::Color32 {
     match sure {
         s if s <= 0.0 => theme::BAD,
-        s if s < UNSURE => theme::KEY,
+        s if s < DOUBTFUL => theme::KEY,
         _ => theme::accent(),
     }
 }
