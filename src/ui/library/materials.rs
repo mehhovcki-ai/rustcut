@@ -96,7 +96,7 @@ fn adjustment(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
     card.drag(ui, (TrackKind::Video, clip), "Adjustment layer", draw);
 }
 
-fn put(ed: &mut Editor, what: &MaterialPreset) {
+pub fn put(ed: &mut Editor, what: &MaterialPreset) {
     let head = ed.head();
     let mut c = what.clip(ed.p.fps, ed.p.duration() - head);
     let p = ed.edit();

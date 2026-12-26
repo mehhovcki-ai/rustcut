@@ -4,7 +4,9 @@ mod presets;
 mod tests;
 mod window;
 
-pub use window::{View, show};
+#[cfg(test)]
+pub use presets::all as sets;
+pub use window::{Section, View, all, go, show};
 
 use crate::model::replace_file;
 use crate::ui::{Action, export, keys, prompter, record};
@@ -79,6 +81,8 @@ pub struct Settings {
     /// the version that ran last, to say when it has changed
     pub last_version: String,
     pub recent: Vec<PathBuf>,
+    /// what was used last from the search, by `search::What::key`
+    pub searched: Vec<String>,
     /// show them when rustcut opens without a project
     pub start_page: bool,
     /// what the last export used
@@ -119,6 +123,7 @@ impl Default for Settings {
             channel: None,
             last_version: String::new(),
             recent: vec![],
+            searched: vec![],
             start_page: true,
             export: Default::default(),
             record: Default::default(),

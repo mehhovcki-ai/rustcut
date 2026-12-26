@@ -90,17 +90,28 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     ui.data_mut(|d| d.insert_temp(id, (picked, word)));
 
     if let Some(kind) = add {
-        let head = ed.head();
-        match all.iter().min_by_key(|c| (!ed.sel.contains(&c.0), (c.1 - head).abs())) {
-            Some(&(clip, _)) => {
-                put(ed, kind.look.key, &[clip]);
-                ed.sel = [clip].into();
-                show_details(ed, ui);
-                ed.show_turn(clip);
-            }
-            None => ed.say(NO_CUT),
-        }
+        add_one(ed, kind);
     }
+}
+
+/// before the selected clip, or on the cut closest to the playhead
+pub fn add_one(ed: &mut Editor, kind: &TransKind) {
+    let head = ed.head();
+    match cuts(&ed.p).iter().min_by_key(|c| (!ed.sel.contains(&c.0), (c.1 - head).abs())) {
+        Some(&(clip, _)) => {
+            put(ed, kind.look.key, &[clip]);
+            ed.sel = [clip].into();
+            show_details(ed);
+            ed.show_turn(clip);
+        }
+        None => ed.say(NO_CUT),
+    }
+}
+
+/// The picture of one for a list. The pieces of footage it shows are looked for first.
+pub fn small(ed: &mut Editor, ui: &Ui, kind: &'static TransKind, left: &mut u32) -> Option<TextureHandle> {
+    film(ed, &cuts(&ed.p));
+    still(ed, ui, kind, left)
 }
 
 const NO_CUT: &str = "A transition goes between two clips that touch. Split a clip or add another one.";
@@ -112,15 +123,14 @@ fn cuts(p: &Project) -> Vec<(Id, i64)> {
 }
 
 /// Open the tab of the details that has the transition of the selected clip.
-pub fn show_details(ed: &Editor, ui: &Ui) {
+pub fn show_details(ed: &mut Editor) {
     let Some((t, i)) = ed.sel.first().and_then(|id| ed.p.find(*id)) else { return };
     let track = &ed.p.tracks[t];
-    let tab = match track.clips[i].kind {
+    ed.open_tab = Some(match track.clips[i].kind {
         _ if track.kind == TrackKind::Audio => "Sound",
         Kind::Media(_) => "Video",
         _ => "Position",
-    };
-    ui.data_mut(|d| d.insert_temp(egui::Id::unique("inspector tab"), tab));
+    });
 }
 
 fn put(ed: &mut Editor, key: &str, clips: &[Id]) {

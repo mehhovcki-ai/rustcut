@@ -1,14 +1,16 @@
 use super::{UseProxies, config_dir, presets};
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
-use crate::ui::widgets::{dropdown, window};
+use crate::ui::widgets::{dropdown, ring, window};
 use crate::ui::{Action, Editor, Settings, export, keys, theme, updating};
 use crate::update::{self, Channel, State};
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, atomic::AtomicBool};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Default)]
-enum Section {
+pub enum Section {
     #[default]
     General,
     Look,
@@ -18,8 +20,62 @@ enum Section {
     Check,
 }
 
+impl Section {
+    const ALL: [(Section, &'static str); 6] = [
+        (Section::General, "General"),
+        (Section::Look, "Look"),
+        (Section::Playback, "Playback"),
+        (Section::Storage, "Storage"),
+        (Section::Shortcuts, "Shortcuts"),
+        (Section::Check, "Check this computer"),
+    ];
+}
+
+/// what the rows of a section are drawn for
+#[derive(Clone, Copy, Default)]
+struct Find<'a> {
+    /// only those with these words, in small letters
+    words: &'a str,
+    /// draw nothing, write down name and explanation of every row
+    list: Option<&'a RefCell<Vec<(String, String)>>>,
+    /// the one somebody came for, and whether they came just now
+    spot: Option<(&'a str, bool)>,
+}
+
+/// Every setting: where it is, its name, and what is said about it.
+pub fn all(ed: &mut Editor, ui: &mut Ui) -> Vec<(Section, String, String)> {
+    let mut out: Vec<_> = Section::ALL[4..].iter().map(|s| (s.0, s.1.to_string(), "settings".to_string())).collect();
+    let v = View::default();
+    let mut ui = ui.new_child(egui::UiBuilder::new().invisible());
+    let sections: [(Section, &dyn Fn(&mut Editor, Find, &mut Ui)); 4] = [
+        (Section::General, &general),
+        (Section::Look, &look),
+        (Section::Playback, &playback),
+        (Section::Storage, &|ed, f, ui| storage(ed, &v, f, ui)),
+    ];
+    for (section, rows) in sections {
+        let list = RefCell::default();
+        rows(ed, Find { list: Some(&list), ..Default::default() }, &mut ui);
+        out.extend(list.into_inner().into_iter().map(|(name, about)| (section, name, about)));
+    }
+    out
+}
+
+/// how long the setting somebody came for has a line around it
+const SPOT: Duration = Duration::from_millis(2500);
+
+/// Open the window at this setting.
+pub fn go(ed: &mut Editor, section: Section, name: &str) {
+    let v = &mut ed.settings_view;
+    (v.section, v.spot) = (section, Some((name.into(), None)));
+    v.search.clear();
+    ed.show_settings = true;
+}
+
 #[derive(Default)]
 pub struct View {
+    /// see `go`, with the moment it was first seen
+    spot: Option<(String, Option<Instant>)>,
     section: Section,
     was_open: bool,
     /// as they are in the file
@@ -48,14 +104,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     ui.set_width(140.0);
                     ui.add(TextEdit::singleline(&mut v.search).hint_text("Search").desired_width(132.0));
                     ui.add_space(6.0);
-                    for (s, name) in [
-                        (Section::General, "General"),
-                        (Section::Look, "Look"),
-                        (Section::Playback, "Playback"),
-                        (Section::Storage, "Storage"),
-                        (Section::Shortcuts, "Shortcuts"),
-                        (Section::Check, "Check this computer"),
-                    ] {
+                    for (s, name) in Section::ALL {
                         let on = v.section == s && v.search.is_empty();
                         let b = egui::Button::selectable(on, name).min_size(vec2(140.0, theme::BAR));
                         if ui.add(b).clicked() {
@@ -71,18 +120,26 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                     let words = v.search.trim().to_lowercase();
                     if !words.is_empty() {
                         // everything that fits, wherever it is
-                        general(ed, &words, ui);
-                        look(ed, &words, ui);
-                        playback(ed, &words, ui);
-                        storage(ed, &v, &words, ui);
+                        let find = Find { words: &words, ..Default::default() };
+                        general(ed, find, ui);
+                        look(ed, find, ui);
+                        playback(ed, find, ui);
+                        storage(ed, &v, find, ui);
                         shortcuts(ed, &mut v, &words, ui);
                         return;
                     }
+                    let first = v.spot.as_ref().is_some_and(|s| s.1.is_none());
+                    if let Some((_, seen)) = &mut v.spot {
+                        seen.get_or_insert(Instant::now());
+                        ui.ctx().request_repaint_after(SPOT);
+                    }
+                    v.spot = v.spot.take().filter(|s| s.1.is_some_and(|t| t.elapsed() < SPOT));
+                    let find = Find { spot: v.spot.as_ref().map(|s| (s.0.as_str(), first)), ..Default::default() };
                     match v.section {
-                        Section::General => general(ed, "", ui),
-                        Section::Look => look(ed, "", ui),
-                        Section::Playback => playback(ed, "", ui),
-                        Section::Storage => storage(ed, &v, "", ui),
+                        Section::General => general(ed, find, ui),
+                        Section::Look => look(ed, find, ui),
+                        Section::Playback => playback(ed, find, ui),
+                        Section::Storage => storage(ed, &v, find, ui),
                         Section::Shortcuts => shortcuts(ed, &mut v, "", ui),
                         Section::Check => v.check.show(ed, ui),
                     }
@@ -131,10 +188,14 @@ fn measure(v: &View, ctx: &egui::Context, max: Option<u64>) {
 }
 
 /// One setting, left out when it does not fit the search
-fn row(ui: &mut Ui, words: &str, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
-    if !name.to_lowercase().contains(words) && !about.to_lowercase().contains(words) {
+fn row(ui: &mut Ui, find: Find, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    if let Some(list) = find.list {
+        return list.borrow_mut().push((name.into(), about.into()));
+    }
+    if !name.to_lowercase().contains(find.words) && !about.to_lowercase().contains(find.words) {
         return;
     }
+    let top = ui.cursor().top();
     // what there is to set comes first, the words get the room that is left
     let words = |ui: &mut Ui| {
         ui.vertical(|ui| {
@@ -144,6 +205,14 @@ fn row(ui: &mut Ui, words: &str, name: &str, about: &str, add: impl FnOnce(&mut 
         })
     };
     egui::Sides::new().height(theme::BAR).spacing(16.0).shrink_left().wrap_mode(egui::TextWrapMode::Wrap).show(ui, words, add);
+    if let Some((_, first)) = find.spot.filter(|s| s.0 == name) {
+        let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top() - ui.spacing().item_spacing.y)
+            .expand2(vec2(4.0, 3.0));
+        ring(ui.painter(), rect, true);
+        if first {
+            ui.scroll_to_rect(rect, Some(Align::Center));
+        }
+    }
     ui.add_space(8.0);
 }
 
@@ -156,11 +225,11 @@ fn pick<T: PartialEq + Copy>(ui: &mut Ui, id: &str, value: &mut T, all: &[(T, &s
     });
 }
 
-fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
+fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
     let s = &mut ed.settings;
     row(
         ui,
-        words,
+        find,
         "Save at least every",
         "Every change is saved at once. While you keep dragging something, it is saved this often",
         |ui| {
@@ -169,7 +238,7 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     );
     row(
         ui,
-        words,
+        find,
         "Begin with the last projects",
         "When you open rustcut, choose what to go on with. Off: it opens an empty project",
         |ui| {
@@ -178,23 +247,17 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     );
     row(
         ui,
-        words,
+        find,
         "One click adds from the library",
         "Effects, texts, shapes, transitions and all other cards. Off: a click only selects one, a double click or its + adds it",
         |ui| {
             ui.checkbox(&mut s.one_click, "");
         },
     );
-    row(
-        ui,
-        words,
-        "Remove tracks that become empty",
-        "When their last clip is moved away or deleted. Tracks you add yourself stay",
-        |ui| {
-            ui.checkbox(&mut s.drop_empty_tracks, "");
-        },
-    );
-    row(ui, words, "Steps to undo", "More steps need more memory", |ui| {
+    row(ui, find, "Remove tracks that become empty", "When their last clip is moved away or deleted. Tracks you add yourself stay", |ui| {
+        ui.checkbox(&mut s.drop_empty_tracks, "");
+    });
+    row(ui, find, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });
     let state = ed.update.lock().unwrap().clone();
@@ -207,28 +270,28 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         State::Loading(o) => updating::progress(&o.version, crate::update::progress(o)).1,
         State::Failed(e) => e.clone(),
     };
-    row(ui, words, "Ask about updates", "When there is a new version. Important security fixes are always announced", |ui| {
+    row(ui, find, "Ask about updates", "When there is a new version. Important security fixes are always announced", |ui| {
         ui.checkbox(&mut ed.settings.ask_update, "");
     });
-    row(ui, words, "Keep looking for updates", "While rustcut is open. Off: only when it starts", |ui| {
+    row(ui, find, "Keep looking for updates", "While rustcut is open. Off: only when it starts", |ui| {
         let s = &mut ed.settings;
         ui.add_enabled(s.poll_update, DragValue::new(&mut s.poll_minutes).range(5..=1440).prefix("every ").suffix(" min"));
         ui.checkbox(&mut s.poll_update, "");
     });
     let wrong = update::proxy(&ed.settings.proxy).err();
     let hint = wrong.unwrap_or("When GitHub is slow or blocked for you. Empty: as your system is set up".into());
-    row(ui, words, "Proxy for updates", &hint, |ui| {
+    row(ui, find, "Proxy for updates", &hint, |ui| {
         ui.add(TextEdit::singleline(&mut ed.settings.proxy).hint_text("socks5://127.0.0.1:1080").desired_width(190.0));
     });
     let mut channel = ed.channel();
-    row(ui, words, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
+    row(ui, find, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
     if channel != ed.channel() {
         ed.settings.channel = Some(channel);
         // what was found may not be on the new one
         ed.declined = None;
         ed.look_for_update(false);
     }
-    row(ui, words, "Version", &about, |ui| match state {
+    row(ui, find, "Version", &about, |ui| match state {
         State::Found(o) => {
             if ui.button("Update").clicked() {
                 ed.accept_update(o);
@@ -243,7 +306,7 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
             }
         }
     });
-    row(ui, words, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
+    row(ui, find, "Older versions of projects", "The last 10 versions of every project are kept in case something went wrong", |ui| {
         if ui.button("Show folder").clicked() {
             let dir = config_dir().join("backups");
             let _ = std::fs::create_dir_all(&dir);
@@ -252,15 +315,15 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
     });
 }
 
-fn look(ed: &mut Editor, words: &str, ui: &mut Ui) {
+fn look(ed: &mut Editor, find: Find, ui: &mut Ui) {
     let s = &mut ed.settings;
-    row(ui, words, "Size of texts and buttons", "Larger is easier to read, smaller leaves more room for the timeline", |ui| {
+    row(ui, find, "Size of texts and buttons", "Larger is easier to read, smaller leaves more room for the timeline", |ui| {
         let all = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
         let names = all.map(|x| format!("{:.0}%", x * 100.0));
         let all: Vec<(f32, &str)> = all.into_iter().zip(names.iter().map(|n| n.as_str())).collect();
         pick(ui, "scale", &mut s.ui_scale, &all);
     });
-    row(ui, words, "Accent colour", "Playhead, selection and the export button. Dark colours are made lighter so they show", |ui| {
+    row(ui, find, "Accent colour", "Playhead, selection and the export button. Dark colours are made lighter so they show", |ui| {
         ui.color_edit_button_srgb(&mut s.accent).on_hover_text("Any other colour");
         for (c, name) in theme::ACCENTS.iter().rev() {
             let (rect, r) = ui.allocate_exact_size(vec2(18.0, theme::BAR), egui::Sense::click());
@@ -276,39 +339,33 @@ fn look(ed: &mut Editor, words: &str, ui: &mut Ui) {
     });
     row(
         ui,
-        words,
+        find,
         "Pages and panels",
         "Right click a page at the top to rename, copy, move or remove it. View > Arrange panels lets you drag every panel",
         |_| {},
     );
 }
 
-fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
+fn playback(ed: &mut Editor, find: Find, ui: &mut Ui) {
     let s = &mut ed.settings;
-    row(ui, words, "Preview quality", "Lower plays more smoothly on a slow PC. The exported video is not affected", |ui| {
+    row(ui, find, "Preview quality", "Lower plays more smoothly on a slow PC. The exported video is not affected", |ui| {
         let all = [(360, "360p, fastest"), (540, "540p"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "2160p, sharpest")];
         pick(ui, "preview", &mut s.preview_height, &all);
     });
-    row(ui, words, "Proxies", "Small copies of your videos, so moving through them is instant. Exports never use them", |ui| {
+    row(ui, find, "Proxies", "Small copies of your videos, so moving through them is instant. Exports never use them", |ui| {
         let all = [(UseProxies::Auto, "Automatic"), (UseProxies::Always, "Always play them"), (UseProxies::Never, "Off")];
         pick(ui, "proxies", &mut s.proxies, &all);
     });
-    row(ui, words, "Sound while moving the playhead", "A short piece wherever it gets to, silence as soon as it rests", |ui| {
+    row(ui, find, "Sound while moving the playhead", "A short piece wherever it gets to, silence as soon as it rests", |ui| {
         ui.checkbox(&mut s.scrub_sound, "");
     });
-    row(
-        ui,
-        words,
-        "Use the graphics card to read videos",
-        "Faster. Switch it off when the picture flickers or shows wrong colours",
-        |ui| {
-            ui.checkbox(&mut s.hwaccel, "");
-        },
-    );
+    row(ui, find, "Use the graphics card to read videos", "Faster. Switch it off when the picture flickers or shows wrong colours", |ui| {
+        ui.checkbox(&mut s.hwaccel, "");
+    });
 }
 
-fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
-    if words.is_empty() {
+fn storage(ed: &mut Editor, v: &View, find: Find, ui: &mut Ui) {
+    if find.words.is_empty() && find.list.is_none() {
         let about =
             "rustcut keeps the sound of your files and small copies of your videos ready. It makes them again when they are needed.";
         ui.weak(about);
@@ -316,16 +373,16 @@ fn storage(ed: &mut Editor, v: &View, words: &str, ui: &mut Ui) {
     }
     let busy = v.busy.load(Ordering::Relaxed);
     let size = export::size_name(v.cache.load(Ordering::Relaxed));
-    row(ui, words, "Space used now", "Files of the open project are never deleted", |ui| {
+    row(ui, find, "Space used now", "Files of the open project are never deleted", |ui| {
         if ui.add_enabled(!busy, egui::Button::new("Clear")).clicked() {
             measure(v, &ed.ctx, Some(0));
         }
         ui.label(if busy { "counting".into() } else { size });
     });
-    row(ui, words, "Use at most", "What was not used for longest is deleted first", |ui| {
+    row(ui, find, "Use at most", "What was not used for longest is deleted first", |ui| {
         ui.add(DragValue::new(&mut ed.settings.cache_gb).range(1..=2000).suffix(" GB"));
     });
-    row(ui, words, "Folder", &cache_dir().display().to_string(), |ui| {
+    row(ui, find, "Folder", &cache_dir().display().to_string(), |ui| {
         if ui.button("Show folder").clicked() {
             export::open_with_system(&cache_dir());
         }

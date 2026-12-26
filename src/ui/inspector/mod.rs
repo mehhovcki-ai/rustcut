@@ -157,6 +157,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
         ed.cropping = false;
     }
     ui.data_mut(|d| d.insert_temp(on, what));
+    ed.cropping |= std::mem::take(&mut ed.start_crop);
     // the outline of a shape is there on every tab
     let mask = ed.masking.on.is_some_and(|on| on.1.0 != SHAPE);
     if mask && body.is_none_or(|b| b.0 != effects::TAB && !b.0.starts_with(['V', 'P'])) {

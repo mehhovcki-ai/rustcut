@@ -160,7 +160,7 @@ enum Thing {
 pub struct SpacePreset {
     pub name: &'static str,
     pub hint: &'static str,
-    search: &'static str,
+    pub search: &'static str,
     thing: Thing,
 }
 

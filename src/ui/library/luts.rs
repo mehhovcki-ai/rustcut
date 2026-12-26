@@ -143,6 +143,17 @@ pub fn add(ed: &mut Editor, files: Vec<PathBuf>, put: Option<Put>) {
     });
 }
 
+/// one of those in the folder, on these clips
+pub fn wear(ed: &mut Editor, clips: BTreeSet<Id>, name: String, path: PathBuf) {
+    ed.spawn_here(move || {
+        let made = Cube::load(&path);
+        Msg::Do(Box::new(move |ed| match made {
+            Ok(t) => looks::wear(ed, clips, &[effect(&name, Arc::new(t))]),
+            Err(e) => ed.complain(format!("{name}: {e}")),
+        }))
+    });
+}
+
 /// ask for files
 pub fn choose(ed: &Editor, put: Option<Put>) {
     ed.spawn_here(move || {

@@ -143,7 +143,7 @@ pub fn enhance(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 }
 
 /// what a voice looks like on its tile
-fn sign(voice: &str) -> &'static str {
+pub fn sign(voice: &str) -> &'static str {
     match voice {
         "Deep" => icons::ARROW_DOWN,
         "High" => icons::ARROW_UP,
@@ -204,11 +204,15 @@ pub fn voice_tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     ui.add_space(4.0);
     if let Some(v) = pick {
-        sel.change(ed, |c| c.put_voice(v));
-        ed.mixer.close(); // the window of an effect that may be gone
-        if let Some(id) = sel.ids.first() {
-            ed.listen_to(*id);
-        }
+        wear_voice(ed, sel, v);
+    }
+}
+
+pub fn wear_voice(ed: &mut Editor, sel: &Sel, voice: Option<&str>) {
+    sel.change(ed, |c| c.put_voice(voice));
+    ed.mixer.close(); // the window of an effect that may be gone
+    if let Some(id) = sel.ids.first() {
+        ed.listen_to(*id);
     }
 }
 

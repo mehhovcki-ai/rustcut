@@ -27,6 +27,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | background work | `ed.spawn(\|\| Msg::...)`, the answer arrives in `Editor::receive`. With numbers of clips or files in it: `ed.spawn_here`, it is dropped when another project is open by then |
 | show a change in the player while the mouse is on it | `ed.try_on(&ids, \|clip\| ...)` in every frame, nothing is changed |
 | what an effect does to a small picture | `renderer.effect_picture` |
+| a new kind of card in the library | `Card::plus` for the click, a `put` that adds it without the panel, and a variant of `What` in ui/search.rs |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
@@ -188,7 +189,7 @@ One entry in `SOLID_PRESETS` (model/solid.rs), only what differs from the defaul
 
 ## A new command
 
-Add it to `Action` (ui/actions.rs): the enum, `ALL`, `info()` with name and key, `act()`. It then has a key (empty for rare commands that have a menu entry), can be rebound, and `keys` tests that no two share one. Buttons and menus call `ed.act(...)`, tooltips use `keys::bound`. If a panel needs keys for itself, look how `source_focus` and the keyframes panel take them first.
+Add it to `Action` (ui/actions.rs): the enum, `ALL`, `info()` with name and key, `act()`. It then has a key (empty for rare commands that have a menu entry), can be rebound, is found by the search, and `keys` tests that no two share one. What people from other editors call it goes into `words()`. Buttons and menus call `ed.act(...)`, tooltips use `keys::bound`. If a panel needs keys for itself, look how `source_focus` and the keyframes panel take them first.
 
 ## A new panel
 
@@ -196,7 +197,7 @@ Add it to `Panel` in ui/workspace.rs, and to the pages where it belongs. `pub fn
 
 ## A new setting
 
-A field in ui/settings/mod.rs with a default, a `row` in window.rs with words people would search for. It is saved when the window closes.
+A field in ui/settings/mod.rs with a default, a `row` in window.rs with words people would search for. It is saved when the window closes. The search finds it by its row, other words for it go into `SETTINGS` in ui/search.rs.
 
 ## Saved things
 
