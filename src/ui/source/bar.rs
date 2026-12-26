@@ -78,7 +78,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
         low = rect;
     }
     if m.video
-        && let Some(Some(strip)) = ed.strips.get(&m.path)
+        && let Some(strip) = ed.strip_of(m)
     {
         let paint = paint.with_clip_rect(top);
         let w = top.height() * strip.aspect;

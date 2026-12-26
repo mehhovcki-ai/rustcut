@@ -4,7 +4,7 @@ use crate::audio::even_out;
 use crate::model::*;
 use crate::ui::widgets::{dropdown, fold, icon_at, icons};
 use crate::ui::{Editor, Msg, mixer, theme};
-use eframe::egui::{Align2, Ui, UiBuilder, vec2};
+use eframe::egui::{Align2, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 
 const QUIET: f64 = -60.0;
 
@@ -27,6 +27,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     volume(ed, ui, &sel);
 
     enhance(ed, ui, &sel);
+    voices(ed, ui, &sel);
     let first = sel.ids.first().copied().unwrap_or(0);
     if group(ui, "Sound effects", sel.clips().any(|c| !c.sound_effects.is_empty())) {
         sel.change(ed, |c| c.sound_effects.clear());
@@ -139,6 +140,73 @@ fn enhance(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             });
         }
     }
+}
+
+/// what a voice looks like on its tile
+fn sign(voice: &str) -> &'static str {
+    match voice {
+        "Deep" => icons::ARROW_DOWN,
+        "High" => icons::ARROW_UP,
+        "Chipmunk" => icons::RABBIT,
+        "Helium" => icons::BALLOON,
+        "Giant" => icons::FOOTPRINTS,
+        "Monster" => icons::SKULL,
+        "Robot" => icons::ROBOT,
+        "Alien" => icons::ALIEN,
+        "Whisper" => icons::WIND,
+        "Anonymous" => icons::DETECTIVE,
+        "Phone" => icons::PHONE,
+        "Radio" => icons::RADIO,
+        "Old radio" => icons::CASSETTE_TAPE,
+        "Megaphone" => icons::MEGAPHONE,
+        "Under water" => icons::WAVES,
+        "Next room" => icons::DOOR,
+        "Cave" => icons::MOUNTAINS,
+        "Stadium" => icons::COURT_BASKETBALL,
+        _ => icons::PROHIBIT,
+    }
+}
+
+/// Ready-made voices. One click puts one on and plays a few seconds of the clip, the next click plays the same words.
+fn voices(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let (now, mixed) = sel.same(|c| c.worn_voice().map(String::from));
+    let name = match &now {
+        _ if mixed => "Voice changer: mixed".into(),
+        Some(v) => format!("Voice changer: {v}"),
+        None => "Voice changer".to_string(),
+    };
+    fold(ui, &name, "voices", |ui| {
+        const GAP: f32 = 4.0;
+        let all: Vec<Option<&str>> = std::iter::once(None).chain(crate::model::voices().map(Some)).collect();
+        let wide = ui.available_width();
+        let columns = ((wide + GAP) / (74.0 + GAP)).floor().max(1.0) as usize;
+        let w = ((wide + GAP) / columns as f32 - GAP).floor();
+        let mut pick = None;
+        for line in all.chunks(columns) {
+            let area = ui.allocate_exact_size(vec2(wide, 48.0), Sense::hover()).0;
+            for (i, voice) in line.iter().enumerate() {
+                let rect = Rect::from_min_size(area.min + vec2((w + GAP) * i as f32, 0.0), vec2(w, 46.0));
+                let name = voice.unwrap_or("None");
+                let on = !mixed && now.as_deref() == *voice;
+                let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+                r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
+                let color = crate::ui::widgets::under(ui.painter(), rect, &r, on, theme::RAISED);
+                icons::paint(ui.painter(), rect.center_top() + vec2(0.0, 16.0), sign(name), 18.0, color, false);
+                ui.painter().text(rect.center_bottom() - vec2(0.0, 6.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
+                if r.clicked() {
+                    pick = Some(*voice);
+                }
+            }
+        }
+        ui.add_space(4.0);
+        if let Some(v) = pick {
+            sel.change(ed, |c| c.put_voice(v));
+            ed.mixer.close(); // the window of an effect that may be gone
+            if let Some(id) = sel.ids.first() {
+                ed.listen_to(*id);
+            }
+        }
+    });
 }
 
 /// clip gain, and several clips brought to the same loudness

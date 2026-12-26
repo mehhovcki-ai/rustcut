@@ -131,12 +131,14 @@ impl Viewer {
 }
 
 /// a project that shows all of one file
-fn whole(m: &Media, fps: Fps) -> Project {
+fn whole(m: &Media, fps: Fps, all: &[Media]) -> Project {
     let mut p = Project { fps, next_id: m.id, ..Default::default() }; // every file gets its own decoder
     if m.video {
         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
     }
     p.media.push(m.clone());
+    // the clips in a timeline want theirs
+    p.media.extend(all.iter().filter(|o| m.is_line() && o.id != m.id).cloned());
     if let Some((kind, c)) = p.clip_from(m.id, 0) {
         p.place(kind, c);
     }
@@ -163,7 +165,8 @@ impl Editor {
         let p = self.p.clone();
         let m = self.source.and_then(|id| p.media(id));
         let fps = m.map(|m| m.own_rate(p.fps));
-        if self.viewer.media() != m || self.viewer.p.as_ref().map(|p| p.fps) != fps {
+        let inside = |q: &Project| m.is_some_and(|m| m.is_line()) && q.media[1..].iter().ne(p.media.iter().filter(|o| Some(*o) != m));
+        if self.viewer.media() != m || self.viewer.p.as_ref().is_some_and(|q| inside(q)) || self.viewer.p.as_ref().map(|p| p.fps) != fps {
             let old = self.viewer.media().map(|m| m.path.clone());
             let other = old.as_ref() != m.map(|m| &m.path);
             if other {
@@ -178,7 +181,7 @@ impl Editor {
                 v.skim = None;
                 self.source_focus = shown && m.is_some();
             }
-            self.viewer.p = m.zip(fps).map(|(m, fps)| Arc::new(whole(m, fps)));
+            self.viewer.p = m.zip(fps).map(|(m, fps)| Arc::new(whole(m, fps, &p.media)));
             self.ctx.request_repaint();
         }
 

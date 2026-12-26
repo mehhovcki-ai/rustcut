@@ -620,6 +620,26 @@ fn a_graphics_card_that_fails_is_replaced_by_the_processor() {
 }
 
 #[test]
+fn a_damaged_place_does_not_end_a_video() {
+    let d = dir("damaged");
+    let m = counted(&d, "a.mp4", "30", &["-g", "10"]);
+    let mut bytes = std::fs::read(&m.path).unwrap();
+    // the pictures lie behind each other in the middle of the file
+    let middle = bytes.len() / 2;
+    bytes[middle..middle + 6].fill(0x55);
+    std::fs::write(&m.path, bytes).unwrap();
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    let mut pool = Pool::default();
+    for k in [0, 1, 30, 80, 99] {
+        assert_eq!(number(&pool.get(1, &s, k, true).0.unwrap()), k);
+    }
+    // read through in one go, only pictures up to the next key frame may be wrong
+    let wrong: Vec<i64> = (0..100).filter(|&k| number(&pool.get(2, &s, k, true).0.unwrap()) != k).collect();
+    assert!(!wrong.is_empty() && wrong.len() < 12 && !wrong.contains(&99), "{wrong:?}");
+    clear(&d);
+}
+
+#[test]
 fn going_around_has_the_first_picture_ready() {
     let d = dir("round");
     let m = counted(&d, "a.mp4", "30", &["-g", "300"]);
@@ -660,7 +680,7 @@ fn a_decoder_that_does_not_start_is_tried_again() {
     let (f, right) = Pool::default().get(1, &s, 7, true);
     assert!(right && number(&f.unwrap()) == 7);
     later.join().unwrap();
-    std::fs::rename(&m.path, &away).unwrap();
+    let s = Spec { path: d.join("never.mp4"), ..s };
     let (f, right) = Pool::default().get(1, &s, 7, true);
     assert!(f.is_none() && !right, "nothing came, and that is not the right picture");
     clear(&d);

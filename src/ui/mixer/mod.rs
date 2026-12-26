@@ -52,6 +52,19 @@ pub struct State {
     looked: Option<Arc<Project>>,
 }
 
+impl State {
+    /// another timeline is open, its strips have the same numbers and are others
+    pub fn forget(&mut self) {
+        (self.learning, self.looked) = (None, None);
+        self.gave_up.clear();
+        self.close();
+    }
+    /// close the window with the settings of an effect
+    pub fn close(&mut self) {
+        self.open = None;
+    }
+}
+
 /// what is only on screen and belongs to no project
 #[derive(Default)]
 struct View {

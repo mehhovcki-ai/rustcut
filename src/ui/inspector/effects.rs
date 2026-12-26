@@ -146,9 +146,11 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
 
 /// How far looking at the file is, for effects that have to know all of it.
 fn footage(ed: &Editor, ui: &mut Ui, c: &Clip) {
-    let film = ed.p.media_of(c).filter(|m| m.video && !m.still && !c.freeze);
+    let film = ed.p.media_of(c).filter(|m| m.video && !m.still && !m.is_line() && !c.freeze);
     match film.map(|m| crate::media::camera_progress(&m.path)) {
-        None => _ = ui.weak("It needs a video that plays, a still picture neither shakes nor flickers."),
+        None => _ = ui.weak(
+            "It needs a video that plays, a still picture neither shakes nor flickers. In a compound clip it goes on the videos inside.",
+        ),
         Some(Some(Err(()))) => _ = ui.weak("This file could not be read to its end, so nothing is changed."),
         Some(Some(Ok(x))) => {
             ui.weak(format!("Looking at the whole video, {:.0} %", x * 100.0));

@@ -31,16 +31,16 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 9 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 10 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
-| 0.5 | Mix, clean up and record sound | 15 | 4 | 21 |
+| 0.5 | Mix, clean up and record sound | 18 | 3 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 115 of 305 done, 54 started.
+**Until production:** 118 of 305 done, 54 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -156,7 +156,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Layers**
 - [x] All common blend modes
 - [x] Adjustment layers
-- [ ] Compound clips you can still edit inside, and several timelines in one project
+- [ ] Compound clips you can still edit inside, and several timelines in one project. *So far: all of it is built and was tried in the window with a software renderer, nobody has used it on a real graphics card or on Windows. Slow motion of a compound clip repeats frames.*
 - [x] Track mattes: use one layer's shape or brightness to cut another
 - [x] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [x] Freehand drawing on the video. *Pressure of a pen is read where the system tells it, that was not tried with a real one.*
@@ -250,16 +250,16 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Effects**
 - [x] Equaliser, compressor, limiter, gate, expander and de-esser
 - [x] Reverb, delay, chorus, flanger, phaser, distortion and telephone
-- [ ] Pitch, time stretch and voice changer presets. *So far: pitch and voices, and any speed with the pitch kept or bent along.*
+- [x] Pitch, time stretch and voice changer presets
 - [x] Remove noise, hum, clicks, echo and wind
 - [x] Repair recordings that were too loud
 - [x] One-click voice enhancement
 
 **Tools**
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring. *So far: all built and tested with a computed microphone, nobody has tried a real one.*
-- [ ] Teleprompter next to the recording
+- [x] Teleprompter next to the recording
 - [x] Hear the sound while scrubbing
-- [ ] Fill holes in speech with the quiet of the same room
+- [x] Fill holes in speech with the quiet of the same room
 - [x] Lower the music automatically when someone speaks
 - [ ] Find beats, mark them and snap cuts to them. *So far: works on computed songs from 60 to 180 beats per minute, not tried with real music.*
 - [x] Sync separate recordings by sound, also when their clocks run apart

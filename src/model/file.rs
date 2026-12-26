@@ -85,6 +85,9 @@ impl Project {
         let mut bad = p.fps.den == 0 || !ok(p.fps.f64(), 1.0, 480.0) || !(16..=16384).contains(&p.w) || !(16..=16384).contains(&p.h);
         let mut top = 0;
         p.master.limit();
+        if let Some((most, _)) = p.script.char_indices().nth(200_000) {
+            p.script.truncate(most);
+        }
         p.shutter = p.shutter.clamp(0.0, 360.0);
         top = p.buses.iter().map(|b| b.id).fold(top, Id::max);
         p.limit_buses();

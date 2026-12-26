@@ -18,10 +18,12 @@ src/
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
+    timeline  several timelines in one project, compound clips: which one is open, what lies in what
     words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
     material  colours, patterns, clocks: pictures without a file, entries like those of effects, and the list of ready ones
+    room     holes in speech, and laying noise into them
     shape    arrows, boxes, drawings: what is seen of a line at a moment, and the list of ready ones. The outline is a mask
     emoji    the list of all emoji, from assets/emoji.txt
     put      a marked part of a file onto the timeline, three-point editing
@@ -47,7 +49,7 @@ src/
     stretch  another speed at the same pitch
     stage    one effect with its memory, and chains of them, late ones included
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
-    spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    learn  effects that listen first
+    spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    room  more of the quiet of a recording    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
@@ -73,6 +75,9 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Sound is mixed in chunks of 256 samples** counted from where playing began, so the size of a block changes nothing. An effect that has to look ahead says so in `stage::late`, and `Plan` lets everything before it run earlier.
 - **Whoever draws a clip starts from the live one.** `Project::live(clip, t, ears)` writes into a copy what does not come from its own keys: music, beats, links, formulas, turning along the path. In render and ui ask `leads.live`, `renderer.leads(p, clip)` also knows the sizes of the clips it follows. A plain `clip.get` is its own number, for the fields that change it. Nothing may depend on what was drawn before.
 - **Changing the project** in the ui happens through `ed.edit()`. Undo is automatic: `ed.settle()` makes one step of everything that changed once the mouse is up and no text field is active. Never push undo steps by hand.
+- **One timeline is open** and its tracks are `Project::tracks`. All others lie in a `Media` with a `line`, and opening one changes places with it. So code that works on "the project" works on the open timeline. What concerns all of it, like removing a file, goes through `in_all_lines` or `all_tracks`. Going to another timeline is no step for undo, every step knows where it was made.
+- **A compound clip is a clip whose file is a timeline.** The renderer draws that on a clear canvas (`Renderer::nested`), and its sound is a mix in the `Bank`, under a path that changes with everything one can hear in it. While a timeline is open its item holds an empty stand-in, so look at the ones around it through `open_line` on a copy.
+- **Decoders and textures are kept by `Renderer::key`,** not by the id of a clip: a clip inside of a compound clip can be on screen twice, at different moments.
 - **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
 - **The playhead is where the sound is.** `Player` counts samples at any speed, with or without a sound card, and `ed.head()` asks it. Pictures that come too late are left out, sound never waits. `pool.step` tells the decoders the direction and speed.
 - **Proxies are only for looking.** The pool shows them while the mouse scrubs, backwards, faster than normal, and where a file is too slow to play. The real picture follows 80 ms after the playhead rests. Exports make their own `Renderer`, whose pool has no proxies, and `get(wait: true)` never returns one.

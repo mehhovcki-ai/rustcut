@@ -7,6 +7,13 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::{Action, Drop, Editor, Swap};
 use std::sync::Arc;
 
+/// The same project, whichever timeline is open: going to another one is no step.
+fn same(a: &Project, b: &Project) -> bool {
+    let mut b = b.clone();
+    b.open_line(a.open);
+    Project { next_id: a.next_id, ..b } == *a
+}
+
 #[test]
 fn random_commands_can_be_undone() {
     let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
@@ -70,6 +77,7 @@ fn random_commands_can_be_undone() {
         SourceEnd,
         Fullscreen,
         ScrubSound,
+        FillRoom,
     ];
     let acts: Vec<Action> = Action::ALL.iter().copied().filter(|a| !no.contains(a)).collect();
 
@@ -111,7 +119,7 @@ fn random_commands_can_be_undone() {
             ed.play(0.0);
             ed.settle();
             let last = states.last_mut().unwrap();
-            if (Project { next_id: ed.p.next_id, ..(**last).clone() }) != *ed.p {
+            if !same(&ed.p, last) {
                 states.push(ed.p.clone());
             } else {
                 *last = ed.p.clone(); // no step for a number that was used up
@@ -144,18 +152,18 @@ fn random_commands_can_be_undone() {
         words.extend(names.iter().map(|n| n.to_string()));
         for n in [0, now / 2, now] {
             ed.go_to_step(n);
-            assert!(*ed.p == *states[n] && *ed.step(now).unwrap() == *states[now], "seed {seed}: step {n}");
+            assert!(same(&ed.p, &states[n]) && same(&ed.step(now).unwrap(), &states[now]), "seed {seed}: step {n}");
         }
         let last = ed.p.clone();
         for want in states.iter().rev().skip(1) {
             ed.undo();
-            assert!(*ed.p == **want, "seed {seed}: undo gives another project");
+            assert!(same(&ed.p, want), "seed {seed}: undo gives another project");
         }
         assert!(!ed.can_undo());
         while ed.can_redo() {
             ed.redo();
         }
-        assert!(*ed.p == *last && !Arc::ptr_eq(&ed.p, &states[0]), "seed {seed}: redo gives another project");
+        assert!(same(&ed.p, &last) && !Arc::ptr_eq(&ed.p, &states[0]), "seed {seed}: redo gives another project");
         seed += 1;
     }
     println!("{} projects, steps: {words:#?}", seed - 1);
@@ -215,6 +223,84 @@ fn a_folder_lines_up_and_files_are_replaced() {
     assert_eq!(shown(&ed, 0)[0], want(&[("1 long.mp4", 0, 90)])[0]);
     drop(ed);
     clear(&d);
+}
+
+#[test]
+fn into_a_compound_clip_and_back() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.replace_project(Project::default(), None);
+    let done = |ed: &mut Editor, a: Action| {
+        ed.act(a);
+        ed.settle();
+    };
+    for at in [0, 90, 180] {
+        let p = ed.edit();
+        let id = p.id();
+        p.tracks[0].clips.push(Clip::new(id, Kind::Text(TextStyle { text: format!("{at}"), ..Default::default() }), at, 90));
+        ed.settle();
+    }
+    done(&mut ed, Action::LeaveTimeline);
+    assert!(ed.way().is_empty(), "with a single timeline there is nothing to say");
+    ed.sel = ed.p.tracks[0].clips[1..].iter().map(|c| c.id).collect();
+    done(&mut ed, Action::MakeCompound);
+    let clip = *ed.sel.first().unwrap();
+    let (main, steps) = (ed.p.open, ed.steps().1);
+    assert_eq!((ed.p.tracks[0].clips.len(), ed.way(), steps), (2, vec![main], 4));
+
+    // in at the picture that is on screen, and back to where one was
+    ed.seek(100);
+    done(&mut ed, Action::OpenCompound);
+    let inner = ed.p.open;
+    assert_eq!((ed.way(), ed.head(), ed.steps().1), (vec![main, inner], 10, steps));
+    ed.seek(33);
+    let first = ed.p.tracks[0].clips[0].id;
+    ed.edit().trim_end(first, 60, true);
+    ed.settle();
+    assert_eq!(ed.steps().1, steps + 1);
+    done(&mut ed, Action::LeaveTimeline);
+    assert_eq!((ed.p.open, ed.head(), ed.sel.clone(), ed.steps().1), (main, 100, [clip].into(), steps + 1));
+    assert_eq!(ed.p.clip(clip).unwrap().len, 150);
+
+    // seen from inside the main timeline still has all of it
+    ed.enter(clip);
+    let (around, at) = ed.seen_from(main);
+    assert_eq!((at, around.tracks[0].clips.len()), (100, 2));
+    let m = around.media_of(around.clip(clip).unwrap()).unwrap();
+    assert_eq!(around.inside(m).unwrap().tracks[0].clips.len(), 2);
+    ed.seek(33);
+    ed.leave();
+
+    // undo goes to where the change was, and redo shows it there too
+    ed.undo();
+    assert_eq!((ed.p.open, ed.head(), ed.p.tracks[0].clips[0].len), (inner, 33, 90));
+    ed.open_line(main);
+    assert_eq!((ed.p.clip(clip).unwrap().len, ed.can_redo()), (180, true), "looking around does not cost the redo");
+    ed.redo();
+    assert_eq!((ed.p.open, ed.p.tracks[0].clips[0].len), (inner, 60));
+    // far back there was no such timeline
+    ed.go_to_step(1);
+    assert_eq!((ed.p.open, ed.p.tracks[0].clips.len(), ed.way().len()), (0, 1, 0));
+    ed.go_to_step(steps + 1);
+    ed.open_line(main);
+
+    // put into itself it is refused, and the same clip in another place is not
+    ed.sel = [clip].into();
+    done(&mut ed, Action::Copy);
+    done(&mut ed, Action::Paste);
+    assert_eq!(ed.p.uses(inner), 2);
+    ed.enter(clip);
+    let before = ed.p.clone();
+    done(&mut ed, Action::Paste);
+    assert!(same(&ed.p, &before) && ed.toasts.iter().any(|t| t.0.contains("lie in itself")), "{:?}", ed.toasts);
+    done(&mut ed, Action::LeaveTimeline);
+    ed.sel = [clip].into();
+    done(&mut ed, Action::MakeIndependent);
+    assert_eq!(ed.p.uses(inner), 1);
+    ed.sel = [clip].into();
+    done(&mut ed, Action::TakeApart);
+    assert!(ed.sel.len() == 2 && ed.p.clip(clip).is_none());
+    done(&mut ed, Action::NewTimeline);
+    assert_eq!((ed.p.end(), ed.way().len()), (0, 2));
 }
 
 /// Numbers mean other things in another project: a track that cuts, a file a transition goes by.

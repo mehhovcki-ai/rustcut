@@ -10,6 +10,7 @@ mod keyframes;
 mod keys;
 mod layouts;
 mod library;
+mod lines;
 mod loudness;
 #[cfg(target_os = "macos")]
 mod mac;
@@ -17,7 +18,9 @@ mod mark;
 mod mixer;
 mod music;
 mod preview;
+mod prompter;
 mod record;
+mod room;
 mod saved;
 mod settings;
 mod source;

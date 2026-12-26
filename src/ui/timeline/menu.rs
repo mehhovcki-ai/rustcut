@@ -21,6 +21,14 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
             {
                 ed.edit().close_gap(t, gap);
             }
+            let hole = gap.and_then(|g| ed.p.hole(t, g));
+            if ui
+                .add_enabled(hole.is_some(), egui::Button::new(Action::FillRoom.info().0))
+                .on_hover_text("Takes the noise from a moment of the same recording in which nobody speaks")
+                .clicked()
+            {
+                ed.fill_room(hole.into_iter().collect());
+            }
             if ui.add_enabled(!gaps.is_empty(), egui::Button::new(Action::CloseGaps.info().0)).clicked() {
                 ed.edit().close_gaps(t);
             }
@@ -72,6 +80,15 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.menu_button("Select", |ui| select(ed, ui));
     item(ed, ui, Action::Group, ed.sel.len() > 1);
     item(ed, ui, Action::Ungroup, c.group.is_some());
+    item(ed, ui, Action::MakeCompound, true);
+    if let Some(m) = ed.p.media_of(&c).filter(|m| m.is_line()).map(|m| m.id) {
+        ui.menu_button("Compound clip", |ui| {
+            ui.set_min_width(330.0);
+            item(ed, ui, Action::OpenCompound, true);
+            item(ed, ui, Action::TakeApart, true);
+            item(ed, ui, Action::MakeIndependent, ed.p.uses(m) > 1);
+        });
+    }
     ui.separator();
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
     let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
@@ -125,7 +142,7 @@ fn select(ed: &mut Editor, ui: &mut egui::Ui) {
 /// what can be done with a marked range, nothing when there is none
 fn range(ed: &mut Editor, ui: &mut egui::Ui) {
     if ed.p.range.is_some() {
-        for a in [Action::Lift, Action::Extract, Action::RangeClear] {
+        for a in [Action::Lift, Action::Extract, Action::FillRoom, Action::RangeClear] {
             item(ed, ui, a, true);
         }
         ui.separator();
@@ -162,6 +179,7 @@ fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {
             item(ed, ui, a, kind == TrackKind::Video);
         }
     });
+    item(ed, ui, Action::FillRoom, sound);
     item(ed, ui, Action::SyncSound, sound && ed.sel.len() > 1);
     item(ed, ui, Action::FitMusic, sound && kind == TrackKind::Audio);
     item(ed, ui, Action::ShowTones, sound);

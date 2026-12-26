@@ -62,6 +62,10 @@ enum Do {
     Light(Id),
     Next(Id),
     Swap(Id),
+    /// timelines only
+    Open(Id),
+    Name(Id),
+    Copy(Id),
 }
 
 /// The imported files.
@@ -83,8 +87,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         Some(Do::Find(m)) => ed.ask(Ask::Relink(m)),
         Some(Do::Source(m)) => ed.source_open(m, None),
         Some(Do::Details(m)) => view.details = Some(m),
-        Some(Do::Remove(m)) if uses(&ed.p, m) > 0 => view.remove = Some(m),
-        Some(Do::Remove(m)) => remove(ed.edit(), m),
+        Some(Do::Remove(m)) if m == ed.p.open => ed.say("This timeline is open. Go to another one to remove it"),
+        Some(Do::Remove(m)) if ed.p.uses(m) > 0 => view.remove = Some(m),
+        Some(Do::Remove(m)) => ed.edit().remove_media(m),
+        Some(Do::Open(m)) => ed.open_line(m),
+        Some(Do::Name(m)) => ed.name_line(m),
+        Some(Do::Copy(m)) => _ = ed.edit().copy_line(m),
         Some(Do::Light(m)) => ed.lit = Some(m).filter(|m| ed.lit != Some(*m)),
         Some(Do::Next(m)) => {
             ed.lit = Some(m);
@@ -200,7 +208,11 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
 
     let mut run = None;
     let time = at.map_or(m.dur, |x| x as f64 * m.dur);
-    let about = if missing { "Missing" } else { kind(m) };
+    let about = match () {
+        _ if missing => "Missing",
+        _ if m.is_line() && m.id == ed.p.open => "Open now",
+        _ => kind(m),
+    };
     let color = if missing { theme::BAD } else { theme::DIM };
     let small = theme::SMALL;
     // the button on the right, then the length, the name gets what is left
@@ -256,10 +268,16 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         run = Some(Do::Light(m.id));
     }
     if r.double_clicked() {
-        run = Some(if missing { Do::Find(m.id) } else { Do::Add(m.id) });
+        run = Some(match () {
+            _ if m.is_line() => Do::Open(m.id),
+            _ if missing => Do::Find(m.id),
+            _ => Do::Add(m.id),
+        });
     }
     r.context_menu(|ui| {
-        for (name, what) in [
+        let line = [("Open", Do::Open(m.id)), ("Rename", Do::Name(m.id)), ("Duplicate", Do::Copy(m.id))];
+        let own = if m.is_line() { &line[..] } else { &[] };
+        for (name, what) in own.iter().copied().chain([
             ("Add to timeline", Do::Add(m.id)),
             ("Open in Source", Do::Source(m.id)),
             ("Next use on the timeline", Do::Next(m.id)),
@@ -267,8 +285,17 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
             ("Find file", Do::Find(m.id)),
             ("Show details", Do::Details(m.id)),
             ("Remove from project", Do::Remove(m.id)),
-        ] {
-            let can = !matches!(what, Do::Next(_) | Do::Swap(_)) || uses(&ed.p, m.id) > 0;
+        ]) {
+            if m.is_line() && matches!(what, Do::Find(_)) {
+                continue;
+            }
+            let can = match what {
+                Do::Next(_) => next(&ed.p, m.id, 0).is_some(),
+                Do::Swap(_) => ed.p.uses(m.id) > 0,
+                Do::Add(_) | Do::Source(_) if m.is_line() => ed.p.refuses(m.id).is_none(),
+                Do::Open(_) | Do::Remove(_) => m.id != ed.p.open,
+                _ => true,
+            };
             if ui.add_enabled(can, egui::Button::new(name)).clicked() {
                 run = Some(what);
                 ui.close();
@@ -282,7 +309,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
 fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f32>) {
     paint.rect_filled(rect, theme::ROUND, theme::BACK);
     if m.video {
-        if let Some(Some(s)) = ed.strips.get(&m.path) {
+        if let Some(s) = ed.strip_of(m) {
             let k = (rect.width() / s.aspect).min(rect.height());
             // without mouse a moment from inside the file, the first frame is often black
             let secs = at.unwrap_or(0.1) as f64 * m.dur;
@@ -319,6 +346,9 @@ fn wave(ed: &Editor, paint: &Painter, rect: Rect, m: &Media) {
 pub fn add(ed: &mut Editor, media: Id) {
     let (head, sel) = (ed.head(), ed.sel.clone());
     let p = ed.edit();
+    if let Some(why) = p.refuses(media) {
+        return ed.say(why);
+    }
     let Some((kind, mut c)) = p.clip_from(media, head) else { return };
     let (id, main) = (c.id, p.of_kind(TrackKind::Video).first().copied());
     match main.filter(|&t| kind == TrackKind::Video && p.magnetic && !p.tracks[t].lock) {
@@ -349,31 +379,21 @@ fn next(p: &Project, media: Id, head: i64) -> Option<(i64, Id)> {
     all().filter(|c| c.0 > head).min().or_else(|| all().min())
 }
 
-fn uses(p: &Project, media: Id) -> usize {
-    let takes = |c: &Clip| c.takes.iter().any(|t| t.media == media);
-    p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == Kind::Media(media) || takes(c)).count()
-}
-
-/// also from locked tracks, a clip without its file would make the project unreadable
-fn remove(p: &mut Project, media: Id) {
-    p.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.kind != Kind::Media(media)));
-    p.media.retain(|m| m.id != media);
-}
-
 fn confirm(ed: &mut Editor, view: &mut View) {
     let Some(m) = view.remove.and_then(|id| ed.p.media(id)).cloned() else {
         view.remove = None;
         return;
     };
-    let n = uses(&ed.p, m.id);
+    let n = ed.p.uses(m.id);
     let clips = if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
     let r = modal(&ed.ctx.clone(), "remove media", 300.0, |ui| {
         ui.heading(format!("Remove {}?", m.name));
-        ui.weak(format!("{clips} on the timeline will be removed with it."));
+        let place = if ed.p.open == 0 { "on the timeline" } else { "of this project" };
+        ui.weak(format!("{clips} {place} will be removed with it."));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add(main(&format!("Remove file and {clips}"))).clicked() {
-                remove(ed.edit(), m.id);
+            if ui.add(main(&format!("Remove {} and {clips}", if m.is_line() { "timeline" } else { "file" }))).clicked() {
+                ed.edit().remove_media(m.id);
                 ui.close();
             }
             if ui.add(big("Cancel")).clicked() {
@@ -397,18 +417,24 @@ fn details(ed: &Editor, view: &mut View) {
         lines.push(("Length", clock(m.dur)));
     }
     if m.video {
-        lines.push(("Codec", m.vcodec.clone()));
+        if !m.is_line() {
+            lines.push(("Codec", m.vcodec.clone()));
+        }
         lines.push(("Size", format!("{} x {}", m.w, m.h)));
         if !m.still {
             lines.push(("Frame rate", format!("{} fps", (m.fps * 1000.0).round() / 1000.0)));
         }
-        lines.push(("HDR", yes(m.hdr)));
-        lines.push(("Transparent", yes(m.alpha)));
+        if !m.is_line() {
+            lines.push(("HDR", yes(m.hdr)));
+            lines.push(("Transparent", yes(m.alpha)));
+        }
         lines.push(("Sound", yes(m.audio)));
     }
-    let n = uses(&ed.p, m.id);
+    let n = ed.p.uses(m.id);
     lines.push(("Used", if n == 1 { "once".into() } else { format!("{n} times") }));
-    lines.push(("File", m.path.display().to_string()));
+    if !m.is_line() {
+        lines.push(("File", m.path.display().to_string()));
+    }
     let r = modal(&ed.ctx, "media details", 360.0, |ui| {
         ui.add(egui::Label::new(RichText::new(&m.name).heading()).truncate());
         ui.add_space(4.0);
@@ -431,6 +457,7 @@ fn details(ed: &Editor, view: &mut View) {
 
 fn kind(m: &Media) -> &'static str {
     match (m.video, m.still) {
+        _ if m.is_line() => "Timeline",
         (true, true) => "Picture",
         (true, false) => "Video",
         _ => "Sound",
@@ -462,9 +489,9 @@ mod tests {
         let at = |head| next(&p, 1, head).unwrap().0;
         assert_eq!((at(b), at(a), next(&p, 9, 0)), (a, if a == b { a } else { b }, None));
         p.tracks[0].lock = true;
-        assert_eq!(uses(&p, 1), 2);
-        remove(&mut p, 1);
-        assert_eq!((uses(&p, 1), uses(&p, 2), p.media.len()), (0, 1, 1));
+        assert_eq!(p.uses(1), 2);
+        p.remove_media(1);
+        assert_eq!((p.uses(1), p.uses(2), p.media.len()), (0, 1, 1));
     }
 
     #[test]

@@ -1562,6 +1562,26 @@ fn every_sound_effect_is_in_the_menu_and_describes_itself() {
 }
 
 #[test]
+fn a_clip_wears_one_voice() {
+    let (mut p, id) = setup();
+    let c = p.clip_mut(id[0]).unwrap();
+    c.add_sound_effect(Effect::new(Fx::by_name("Remove noise").unwrap()));
+    for v in ["Robot", "Cave", "Monster"] {
+        c.put_voice(Some(v));
+        assert_eq!(c.worn_voice(), Some(v));
+        assert_eq!(c.sound_effects.len(), 1 + preset(v).len());
+        assert_eq!(c.sound_effects[0].fx.name(), "Remove noise");
+    }
+    let ids: std::collections::BTreeSet<_> = c.sound_effects.iter().map(|e| e.id).collect();
+    assert_eq!(ids.len(), c.sound_effects.len());
+    // it is known again after saving
+    let again: Clip = serde_json::from_str(&serde_json::to_string(&*c).unwrap()).unwrap();
+    assert_eq!(again.worn_voice(), Some("Monster"));
+    c.put_voice(None);
+    assert_eq!((c.worn_voice(), c.sound_effects.len()), (None, 1));
+}
+
+#[test]
 fn repairs_from_a_stranger() {
     let (mut p, id) = setup();
     let c = p.clip_mut(id[0]).unwrap();

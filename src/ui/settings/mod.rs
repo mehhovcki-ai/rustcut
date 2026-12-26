@@ -7,7 +7,7 @@ mod window;
 pub use window::{View, show};
 
 use crate::model::replace_file;
-use crate::ui::{Action, export, keys, record};
+use crate::ui::{Action, export, keys, prompter, record};
 use crate::update::Channel;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -81,6 +81,7 @@ pub struct Settings {
     pub export: export::Choice,
     /// what the last recording used
     pub record: record::Choice,
+    pub prompter: prompter::Choice,
     pub tools: Tools,
     pub export_presets: BTreeMap<String, export::Choice>,
     /// speed curves the user saved
@@ -115,6 +116,7 @@ impl Default for Settings {
             start_page: true,
             export: Default::default(),
             record: Default::default(),
+            prompter: Default::default(),
             tools: Default::default(),
             export_presets: BTreeMap::new(),
             curves: BTreeMap::new(),
@@ -166,6 +168,8 @@ fn read(text: &str) -> (Settings, bool) {
     s.undo_steps = s.undo_steps.clamp(10, 10_000);
     s.transition = s.transition.clamp(0.04, 10.0);
     s.ui_scale = s.ui_scale.clamp(0.5, 3.0);
+    s.prompter.speed = s.prompter.speed.clamp(40.0, 320.0);
+    s.prompter.size = s.prompter.size.clamp(20.0, 200.0);
     s.poll_minutes = s.poll_minutes.clamp(5, 1440); // GitHub allows 60 looks an hour for everyone behind one address
     (s, whole)
 }

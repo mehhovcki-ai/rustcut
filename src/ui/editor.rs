@@ -97,6 +97,8 @@ pub struct Editor {
     /// it plays, but the mouse holds the playhead: silence, and nothing moves until the button is let go
     held: bool,
     pub looping: bool,
+    /// a few seconds of a clip are played to try something: where the playhead was, and where it stops
+    listen: Option<(i64, i64)>,
     /// the playhead while standing still, ask `head()`
     at: i64,
 
@@ -118,6 +120,8 @@ pub struct Editor {
     pub settings_view: crate::ui::settings::View,
     pub music: crate::ui::music::State,
     pub record: crate::ui::record::State,
+    pub lines: crate::ui::lines::State,
+    pub prompter: crate::ui::prompter::State,
     pub spectrum: crate::ui::spectrum::State,
     /// a command wants this panel on screen
     pub show_panel: Option<crate::ui::workspace::Panel>,
@@ -223,6 +227,7 @@ impl Editor {
             rate: 0.0,
             held: false,
             looping: false,
+            listen: None,
             at: 0,
             player: Player::new(bank.clone()),
             bank,
@@ -239,6 +244,8 @@ impl Editor {
             settings_view: Default::default(),
             music: Default::default(),
             record: Default::default(),
+            lines: Default::default(),
+            prompter: Default::default(),
             spectrum: Default::default(),
             show_panel: None,
             later: vec![],
@@ -313,10 +320,15 @@ impl Editor {
         }
     }
 
+    /// the small pictures of a file or a timeline
+    pub fn strip_of(&self, m: &Media) -> Option<&Strip> {
+        if m.is_line() { self.line_strip(m.id) } else { self.strips.get(&m.path)?.as_ref() }
+    }
+
     /// The small pictures a clip is shown with, of its file or its material.
     pub fn strip(&self, c: &Clip) -> Option<&Strip> {
         match self.p.media_of(c) {
-            Some(m) => self.strips.get(&m.path)?.as_ref(),
+            Some(m) => self.strip_of(m),
             None => self.swatches.of(c),
         }
     }
@@ -343,9 +355,13 @@ impl Editor {
     }
 
     /// everything that changed since the last time becomes one undo step
-    fn commit(&mut self) {
+    pub(super) fn commit(&mut self) {
         if Arc::ptr_eq(&self.p, &self.base) {
             return;
+        }
+        // going to another timeline is no part of a step
+        if self.p.open != self.base.open && self.base.media(self.p.open).is_some_and(|m| m.is_line()) {
+            Arc::make_mut(&mut self.base).open_line(self.p.open);
         }
         // a command that found nothing to do may have used up a number
         let nothing = |ed: &Editor| (Project { next_id: ed.p.next_id, ..(*ed.base).clone() }) == *ed.p;
@@ -383,6 +399,7 @@ impl Editor {
 
     pub fn undo(&mut self) {
         if let Some(Step { p, words }) = self.undo.pop_back() {
+            self.go_where_it_was(&p);
             self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
@@ -390,6 +407,7 @@ impl Editor {
     }
     pub fn redo(&mut self) {
         if let Some(Step { p, words }) = self.redo.pop() {
+            self.go_where_it_was(&p);
             self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words });
             self.base = self.p.clone();
             self.after_swap();
@@ -442,6 +460,7 @@ impl Editor {
         self.forgotten = false;
         self.redo.clear();
         self.sel.clear();
+        self.lines = Default::default();
         (self.source, self.lit, self.pasting) = (None, None, None);
         self.viewer.expect = None;
         self.path = path;
@@ -484,6 +503,7 @@ impl Editor {
     /// The playhead is moved by hand, by mouse or in small steps, and one hears what is there. Only when it gets
     /// somewhere else, so it is silent as soon as it rests.
     pub fn scrub(&mut self, frame: i64) {
+        self.listen = None;
         let from = self.head();
         self.seek(frame);
         if from != self.at && (self.rate == 0.0 || self.held) && self.viewer.rate == 0.0 {
@@ -496,7 +516,31 @@ impl Editor {
         }
     }
 
+    /// Play a few seconds of a clip from its next loud moment, then go back. Again: the same moment again, to compare.
+    pub fn listen_to(&mut self, id: Id) {
+        if self.rate != 0.0 && self.listen.is_none() {
+            return; // it is heard already
+        }
+        let back = self.listen.map_or(self.head(), |l| l.0);
+        let Some(c) = self.p.clip(id).cloned() else { return };
+        let second = self.p.fps.f64();
+        let from = if back >= c.start && back as f64 + 1.5 * second < c.end() as f64 { back } else { c.start };
+        let pcm = self.p.media_of(&c).and_then(|m| self.bank.sound(&self.p, m, &c, false));
+        let loud = pcm.and_then(|pcm| {
+            let top = *pcm.peaks.iter().max()?;
+            let at = |f: i64| pcm.peaks.get((c.moment((f - c.start) as f64, self.p.fps) * 100.0) as usize).copied().unwrap_or(0);
+            (from..c.end()).find(|f| at(*f) > top / 4)
+        });
+        let from = loud.map_or(from, |f| (f - (second * 0.1) as i64).max(from));
+        let end = c.end().min(from + (second * 4.0) as i64) + (c.tail().min(1.5) * second) as i64;
+        self.play(0.0);
+        self.at = from;
+        self.play(1.0);
+        self.listen = Some((back, end.min(self.p.duration())));
+    }
+
     pub fn play(&mut self, rate: f64) {
+        self.listen = None;
         self.stop_recording();
         self.source_halt(); // there is one player for both
         self.at = self.head();
@@ -549,6 +593,10 @@ impl Editor {
         self.player.update(&p, round);
         self.renderer.round = round;
         let head = self.head();
+        if let Some((back, _)) = self.listen.filter(|l| head >= l.1) {
+            self.play(0.0);
+            return self.seek(back);
+        }
         let over = if self.rate > 0.0 { head >= to } else { head < from + round.is_none() as i64 };
         if over && round.is_some() {
             self.seek(if self.rate > 0.0 { from } else { to - 1 });
@@ -746,7 +794,9 @@ impl Editor {
         if let Some(n) = crate::media::hardware_news() {
             self.say(n);
         }
+        self.lines_tick();
         self.record_tick();
+        self.prompter_tick();
         self.music_tick();
         self.follow();
         self.source_tick();
@@ -755,10 +805,8 @@ impl Editor {
     fn receive(&mut self, m: Msg) {
         match m {
             Msg::Gains(Ok(all)) => {
-                let p = self.edit();
-                for (id, gain) in all {
-                    p.clip_mut(id).into_iter().for_each(|c| c.set_gain(gain));
-                }
+                // they can be in a timeline that is not open any more
+                self.edit().in_all_lines(|p| all.iter().for_each(|(id, gain)| p.clip_mut(*id).into_iter().for_each(|c| c.set_gain(*gain))));
             }
             Msg::Gains(Err(e)) => self.complain(e),
             Msg::Do(f) if self.ctx.input(|i| i.pointer.any_down()) => self.later.push(f),

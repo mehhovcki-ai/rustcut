@@ -61,6 +61,11 @@ impl Spec {
             let seek = zero - clock.start - clock.early;
             if hwaccel && !self.alpha {
                 c.args(["-hwaccel", *hardware::KIND.lock().unwrap()]);
+                // A busy Apple chip loses pictures. ffmpeg would show the one before instead and be happy, so it has to
+                // stop there, and the processor goes on.
+                if cfg!(target_os = "macos") {
+                    c.arg("-xerror");
+                }
             }
             if self.alpha && (self.vcodec == "vp8" || self.vcodec == "vp9") {
                 c.args(["-c:v", if self.vcodec == "vp8" { "libvpx" } else { "libvpx-vp9" }]); // the native decoders drop alpha

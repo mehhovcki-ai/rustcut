@@ -1,7 +1,9 @@
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{icon_button, icons, tab};
-use crate::ui::{Editor, history, inspector, keyframes, library, loudness, mixer, record, source, spectrum, theme, timeline, transport};
+use crate::ui::{
+    Editor, history, inspector, keyframes, library, loudness, mixer, prompter, record, source, spectrum, theme, timeline, transport,
+};
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
 use egui_tiles::{
     Behavior, Container, ContainerKind, Linear, LinearDir, SimplificationOptions, TabState, Tabs, Tile, TileId, Tiles, Tree, UiResponse,
@@ -22,10 +24,11 @@ pub enum Panel {
     Loudness,
     Tones,
     History,
+    Prompter,
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 11] = [
+    pub const ALL: [(Panel, &'static str); 12] = [
         (Panel::Library, "Library"),
         (Panel::Source, "Source"),
         (Panel::Player, "Player"),
@@ -37,6 +40,7 @@ impl Panel {
         (Panel::Loudness, "Loudness"),
         (Panel::Tones, "Tones"),
         (Panel::History, "History"),
+        (Panel::Prompter, "Teleprompter"),
     ];
     pub fn name(self) -> &'static str {
         Panel::ALL.iter().find(|p| p.0 == self).unwrap().1
@@ -238,7 +242,7 @@ impl Workspace {
             let at = match panel {
                 Panel::Record | Panel::History => Panel::Details,
                 // next to the player, so both pictures can be compared
-                Panel::Source => Panel::Library,
+                Panel::Source | Panel::Prompter => Panel::Library,
                 _ => Panel::Timeline,
             };
             let host = tree.tiles.find_pane(&at).and_then(|id| tree.tiles.parent_of(id));
@@ -439,6 +443,7 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::Loudness => inside(ui, &mut |ui| loudness::show(ed, ui)),
             Panel::Tones => inside(ui, &mut |ui| spectrum::show(ed, ui)),
             Panel::History => inside(ui, &mut |ui| history::show(ed, ui)),
+            Panel::Prompter => inside(ui, &mut |ui| prompter::show(ed, ui)),
             Panel::Source => source::show(ed, &self.screen.state, ui),
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),
