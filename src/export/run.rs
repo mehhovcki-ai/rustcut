@@ -88,15 +88,11 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         return Err("there is nothing to export".into());
     }
     let p = p;
-    if let Some(m) = p
-        .media
-        .iter()
-        .find(|m| !m.path.exists() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| p.media_of(c).is_some_and(|x| x.id == m.id)))
-    {
+    if let Some(m) = p.needs().into_iter().find(|m| !m.path.exists()) {
         return Err(format!("{} is missing. File > Find missing files helps to find it again", m.name));
     }
     if let Ok(target) = set.path.canonicalize()
-        && let Some(m) = p.media.iter().find(|m| m.path.canonicalize().is_ok_and(|p| p == target))
+        && let Some(m) = p.media.iter().filter(|m| !m.is_line()).find(|m| m.path.canonicalize().is_ok_and(|p| p == target))
     {
         return Err(format!("this would replace {}, a file the project uses. Choose another name", m.name));
     }
@@ -117,7 +113,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     let channels = speakers.channels();
     if wants_sound && has_sound {
         *prog.stage.lock().unwrap() = "Preparing the sound";
-        bank.wait_all(&p, &prog.stop)?;
+        let _all = bank.wait_all(&p, &prog.stop)?;
         let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(sound).map_err(file_error)?);
         let (mut at, end) = (p.fps.sample(from), p.fps.sample(to));
         let mut block = vec![0f32; 48000 * channels];
@@ -243,15 +239,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                     break;
                 }
                 if f % 60 == 0 {
-                    let near = f..=f + set.fps.f64() as i64 * 2;
-                    let keep = p
-                        .tracks
-                        .iter()
-                        .flat_map(|t| &t.clips)
-                        .filter(|c| c.start <= *near.end() && c.end() + set.fps.f64() as i64 * 10 >= f)
-                        .map(|c| c.id)
-                        .collect();
-                    r.pool.keep_only(&keep);
+                    r.close_far(&p, f, 10.0);
                 }
                 grabs.push_back(r.grab(nv12));
                 if grabs.len() >= 3 {

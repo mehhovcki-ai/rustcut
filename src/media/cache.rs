@@ -50,6 +50,7 @@ pub(super) fn clean(dir: &Path, max: u64) {
         let writing = path.extension().is_some_and(|x| x == "part") && when.elapsed().unwrap_or_default() < Duration::from_secs(600);
         let free = || std::fs::File::open(&path).is_ok_and(|f| f.try_lock().is_ok());
         if !writing && free() && std::fs::remove_file(&path).is_ok() {
+            let _ = std::fs::remove_file(path.with_extension("gain"));
             total -= len;
         }
     }
@@ -78,5 +79,5 @@ fn cleaning_leaves_what_is_in_use() {
     used.unlock().unwrap(); // closing it is not enough while another test starts a process and that still holds a copy
     clean(&d, 0);
     assert_eq!(left(), "new.part note.txt");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

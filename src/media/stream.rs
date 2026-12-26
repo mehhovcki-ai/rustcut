@@ -32,6 +32,8 @@ pub struct Stream {
     pub(super) next: i64,
     pub(super) first: i64,
     pub(super) ended: bool,
+    /// ffmpeg did not give a single picture and was not happy
+    failed: Arc<AtomicBool>,
     /// Looks for the last frame of the source, for a place somewhere behind its end.
     pub(super) tail: bool,
     pub(super) opened: Instant,
@@ -46,12 +48,13 @@ impl Stream {
         let (tx, rx) = sync_channel(ahead);
         let child = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
-        let (slot, stopped, s) = (child.clone(), stop.clone(), spec.clone());
+        let failed = Arc::new(AtomicBool::new(false));
+        let (slot, stopped, nothing, s) = (child.clone(), stop.clone(), failed.clone(), spec.clone());
         std::thread::spawn(move || {
             let bytes = s.frame_bytes();
             // how many pictures came, and whether ffmpeg was happy at the end
             let run = |first: i64, count: Option<usize>, hwaccel: bool, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
-                let Ok(mut c) = s.command(first, count, hwaccel).spawn() else { return (0, true) };
+                let Ok(mut c) = s.command(first, count, hwaccel).spawn() else { return (0, false) };
                 let mut pipe = BufReader::with_capacity(1 << 20, c.stdout.take().unwrap());
                 {
                     let mut slot = slot.lock().unwrap();
@@ -86,14 +89,23 @@ impl Stream {
             };
             let pass = |first: i64, count: Option<usize>, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
                 let hwaccel = !s.alpha && !s.still && hardware::usable(&s.vcodec);
-                let (got, good) = run(first, count, hwaccel, out);
-                if good || !hwaccel || count.is_some_and(|n| got >= n) {
-                    return;
+                let (mut got, mut good) = run(first, count, hwaccel, out);
+                // The graphics card gave up: the processor goes on from there. It gave up too: a busy computer may have no
+                // room for one more program just now, and what is missing would be black in a finished video.
+                for (n, pause) in [0, 100, 600].into_iter().enumerate().skip(!hwaccel as usize) {
+                    if good || count.is_some_and(|n| got >= n) || stopped.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(pause));
+                    let more;
+                    (more, good) = run(first + got as i64, count.map(|n| n - got), false, out);
+                    if n == 0 && (more > 0 || good) {
+                        hardware::give_up(&s.vcodec);
+                    }
+                    got += more;
                 }
-                // the graphics card gave up, the processor goes on from there
-                let (more, good) = run(first + got as i64, count.map(|n| n - got), false, out);
-                if more > 0 || good {
-                    hardware::give_up(&s.vcodec);
+                if !good && got == 0 {
+                    nothing.store(true, Ordering::Relaxed);
                 }
             };
             match s.reverse {
@@ -149,6 +161,7 @@ impl Stream {
             next: first,
             first,
             ended: false,
+            failed,
             tail: false,
             opened: now,
             asked: false,
@@ -194,7 +207,9 @@ impl Stream {
             self.from = i64::MIN;
             self.held = None;
         }
-        let right = at == Some(k) || (self.ended && at.is_none_or(|i| i < k));
+        // the player shows nothing then, an export has to say so
+        let nothing = wait && at.is_none() && self.failed.load(Ordering::Relaxed);
+        let right = at == Some(k) || (self.ended && at.is_none_or(|i| i < k) && !nothing);
         (self.held.clone().or(self.cur.clone()), right)
     }
 }

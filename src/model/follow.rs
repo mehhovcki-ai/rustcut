@@ -26,6 +26,17 @@ impl Clip {
     }
 }
 
+impl Clip {
+    /// the families it follows or gets a value from
+    pub fn leaders(&self) -> impl Iterator<Item = Id> {
+        let of = |d: &Drive| match d.by {
+            Source::Value(of, _) | Source::Sound { hear: Hear::Clip(of), .. } | Source::Beat { hear: Hear::Clip(of), .. } => Some(of),
+            _ => None,
+        };
+        self.follow.map(|f| f.to).into_iter().chain(self.drives.iter().filter_map(of))
+    }
+}
+
 impl Project {
     pub fn family(&self, of: Id) -> impl Iterator<Item = &Clip> {
         self.tracks.iter().flat_map(|t| &t.clips).filter(move |c| c.family() == of)
@@ -84,6 +95,7 @@ impl Project {
         let inside: BTreeSet<Id> = ids.iter().filter_map(|id| self.clip(*id)).map(|c| c.family()).collect();
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| ids.contains(&c.id)) {
             c.follow = c.follow.filter(|f| inside.contains(&f.to));
+            c.matte = None;
             c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !inside.contains(&of)));
             for d in &mut c.drives {
                 if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by

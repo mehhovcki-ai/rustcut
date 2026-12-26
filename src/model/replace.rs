@@ -8,6 +8,9 @@ impl Project {
     /// when not. Returns the clips that became shorter because the file is.
     pub fn replace(&mut self, ids: &BTreeSet<Id>, media: Id, same_part: bool) -> Result<BTreeSet<Id>, String> {
         let m = self.media(media).ok_or("this file is not in the project")?.clone();
+        if let Some(why) = self.refuses(media) {
+            return Err(why.to_lowercase());
+        }
         // separated sound of the same file goes along with its picture
         let mut all = ids.clone();
         for c in ids.iter().filter_map(|id| self.clip(*id)).filter(|c| c.group.is_some()) {

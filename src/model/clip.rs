@@ -12,6 +12,8 @@ pub enum Kind {
     Controller,
     /// a picture without a file: a colour, a pattern, a clock
     Material(VisualEffect),
+    /// lines and surfaces: an arrow, a box, a drawing
+    Shape(Figure),
     /// An adjustment layer: shows nothing itself, its effects work on everything below it.
     Adjust,
 }
@@ -183,6 +185,10 @@ impl Clip {
     }
     pub fn end(&self) -> i64 {
         self.start + self.len
+    }
+    /// the file or timeline it shows
+    pub fn media(&self) -> Option<Id> {
+        if let Kind::Media(m) = self.kind { Some(m) } else { None }
     }
     /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too
     /// and the masks go along.

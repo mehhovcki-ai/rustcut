@@ -64,7 +64,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         Kind::Text(_) => theme::TEXT_CLIP,
         Kind::Visual(_) => theme::AUDIO_CLIP,
         Kind::Controller => theme::CONTROLLER,
-        Kind::Material(_) => theme::MATERIAL_CLIP,
+        Kind::Material(_) | Kind::Shape(_) => theme::MATERIAL_CLIP,
         Kind::Adjust => theme::ADJUST_CLIP,
         Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
         Kind::Media(_) => theme::VIDEO_CLIP,
@@ -99,7 +99,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             }
         }
         if let Some(m) = sound.filter(|_| body.height() > 4.0) {
-            match ed.bank.sound(m, c, false) {
+            match ed.bank.sound(&ed.p, m, c, false).or_else(|| ed.bank.before(m, Heard::by(c))) {
                 Some(pcm) => wave(paint, c, &pcm, body, l.rect.x_range(), l.scale, ed.p.fps),
                 None if ed.bank.error(m, Heard::by(c)).is_none() => ed.ctx.request_repaint_after(Duration::from_millis(200)),
                 None => {}
@@ -164,9 +164,17 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let icon = match (&c.kind, kind) {
                 _ if gone => icons::PROHIBIT,
                 _ if c.off => icons::EYE_SLASH,
+                (Kind::Text(s), _) if s.font == EMOJI => icons::SMILEY,
                 (Kind::Text(_), _) => icons::TEXT_T,
                 (Kind::Controller, _) => icons::ARROWS_OUT_CARDINAL,
                 (Kind::Material(_), _) => icons::SWATCHES,
+                (Kind::Shape(s), _) => {
+                    if s.is_drawing() {
+                        icons::SCRIBBLE
+                    } else {
+                        icons::SHAPES
+                    }
+                }
                 (Kind::Adjust, _) => icons::CIRCLE_HALF,
                 (_, TrackKind::Audio) | (Kind::Visual(_), _) => icons::WAVEFORM,
                 _ if media.is_some_and(|m| m.still) => icons::IMAGE,

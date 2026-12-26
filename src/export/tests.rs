@@ -111,7 +111,7 @@ fn every_frame_and_sample_lands_right() {
     assert!(go(&p, &old, |s| s.encoder = "libnonsense".into()).is_err());
     assert_eq!(std::fs::read(&old).unwrap(), b"precious");
     assert!(std::fs::read_dir(&d).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("part")));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn odd_sizes_rates_and_encoders() {
     }
     let r = go(&p, &d.join("big.mp4"), |s| s.w = 1 << 20);
     assert!(r.unwrap_err().contains("not possible"));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn sound_longer_than_the_picture() {
     assert_eq!(decode(&out, &["-vf", "scale=2:2,format=gray", "-f", "rawvideo"]).len() / 4, 60);
     let samples = decode(&out, &["-f", "s16le", "-ac", "1"]).len() / 2;
     assert!(samples.abs_diff(96000) < 1200, "{samples}");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn trouble_is_named_and_cleaned_up() {
     std::fs::remove_file(&src).unwrap();
     assert!(go(&p, &out, |_| {}).unwrap_err().contains("a.mp4 is missing"));
     assert_eq!(leftovers(&d), Vec::<String>::new());
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn other_files_are_only_replaced_when_allowed() {
     assert_eq!(go(&p, &out, |s| s.replace = true).unwrap(), out);
     assert!(std::fs::metadata(&out).unwrap().len() > 100);
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing else is left");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn sound_and_picture_stay_together_in_ramps() {
             }
         }
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// What is seen while editing has to be what comes out: transitions on every side of a cut, some that need random numbers or a
@@ -581,4 +581,81 @@ fn materials_come_out_exactly() {
         }
     }
     clear(&d);
+}
+
+#[test]
+fn shapes_keep_their_colours() {
+    let d = dir("shapes");
+    let mut p = Project { w: 640, h: 360, ..Default::default() };
+    let colours = [[0xff, 0x3b, 0x30], [0xc8, 0x64, 0x32], [0x0a, 0x84, 0xff]];
+    // three boxes next to each other, an arrow that draws itself over them
+    for (i, c) in colours.into_iter().enumerate() {
+        let x = (i as f32 + 0.5) * 16.0 / 27.0;
+        let mut clip = ShapePreset::find("Rectangle").unwrap().drawn(p.fps, [x - 0.25, 0.1], [x + 0.25, 0.9], false, 16.0 / 9.0);
+        clip.shape_mut().unwrap().set("colour", [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
+        (clip.id, clip.len) = (p.id(), 30);
+        p.place_above(clip);
+    }
+    let mut arrow = ShapePreset::find("Arrow").unwrap().drawn(p.fps, [0.0, 0.5], [16.0 / 9.0, 0.5], false, 16.0 / 9.0);
+    arrow.shape_mut().unwrap().set("ink", [1.0; 4]);
+    arrow.draws_itself(Some(20));
+    (arrow.id, arrow.len) = (p.id(), 30);
+    p.place_above(arrow);
+    let out = d.join("o.mp4");
+    go(&p, &out, |_| {}).unwrap();
+    let all = decode(&out, &["-f", "rawvideo", "-pix_fmt", "rgb24"]);
+    let at = |f: usize, x: usize, y: usize| <[u8; 3]>::try_from(&all[((f * 360 + y) * 640 + x) * 3..][..3]).unwrap();
+    let near = |a: [u8; 3], b: [u8; 3]| assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3), "{a:?} instead of {b:?}");
+    for f in [0, 29] {
+        for (i, c) in colours.into_iter().enumerate() {
+            let x = ((i as f32 + 0.5) * 16.0 / 27.0 * 360.0) as usize;
+            near(at(f, x, 80), c);
+            near(at(f, x, 280), c);
+            near(at(f, x, 10), [0; 3]);
+        }
+    }
+    // not there yet, half way, all of it
+    near(at(0, 107, 180), colours[0]);
+    near(at(10, 107, 180), [255; 3]);
+    near(at(10, 533, 180), colours[2]);
+    near(at(29, 533, 180), [255; 3]);
+    clear(&d);
+}
+
+#[test]
+fn an_export_right_after_a_change_inside_of_a_compound_clip() {
+    let d = dir("nestedexport");
+    let src = d.join("src.mov");
+    beeps(&src);
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+    let a = put(&mut p, 0, &src, 0, 60, 0);
+    let id = p.make_compound(&[a].into()).unwrap().0;
+    let (line, main) = (p.media_of(p.clip(id).unwrap()).unwrap().id, p.open);
+    // the same sounds are known already from the player, and one more use of it starts a second later
+    let bank = Bank::default();
+    bank.wait_all(&p, &Default::default()).unwrap();
+    let mut c = Clip { id: p.id(), start: 60, len: 30, src_in: 1.0, ..p.clip(id).unwrap().clone() };
+    c.muted = true;
+    p.tracks[0].clips.push(c);
+    p.open_line(line);
+    p.slip(a, 15);
+    p.clip_mut(a).unwrap().anim(Param::Volume).v = 0.5;
+    p.open_line(main);
+    let out = d.join("out.mp4");
+    let prog = Progress::default();
+    run(&p, &Settings { path: out.clone(), ..settings(&p) }, Gpu::headless().unwrap(), &bank, &prog);
+    prog.end.lock().unwrap().take().unwrap().unwrap();
+    let grey = decode(&out, &["-f", "rawvideo", "-pix_fmt", "yuv420p"]);
+    let size = 320 * 180 * 3 / 2;
+    assert_eq!(grey.len() / size, 90);
+    for f in 0..90 {
+        let n = if f < 60 { f + 15 } else { f - 60 + 30 + 15 };
+        let v = grey[f * size + 90 * 320 + 160] as i32;
+        assert!((v - (16 + 2 * n as i32)).abs() <= 2, "frame {f} shows {v}");
+    }
+    let pcm: Vec<i16> = bytemuck::pod_collect_to_vec(&decode(&out, &["-f", "s16le", "-ac", "1", "-ar", "48000"]));
+    let loud = |from: f32| pcm[(from * 48000.0) as usize..][..2400].iter().map(|v| v.unsigned_abs()).max().unwrap() as f32 / 32768.0;
+    // the beeps of the full seconds come half a second earlier now, at half their level
+    assert!((loud(0.52) - 0.25).abs() < 0.03 && loud(0.1) < 0.01 && loud(1.1) < 0.01, "{} {} {}", loud(0.52), loud(0.1), loud(1.1));
+    crate::media::tests::clear(&d);
 }

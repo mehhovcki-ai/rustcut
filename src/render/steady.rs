@@ -21,7 +21,7 @@ impl Steady {
             return true;
         }
         let c = &track.clips[i];
-        let film = p.media_of(c).filter(|m| m.video && !m.still && !c.freeze);
+        let film = p.media_of(c).filter(|m| m.video && !m.still && !m.is_line() && !c.freeze);
         let way = film.and_then(|m| camera_way(m, wait));
         let known = way.is_some() || film.is_none_or(|m| crate::media::camera_progress(&m.path) == Some(Err(())));
         effects.retain_mut(|e| {
@@ -53,7 +53,10 @@ impl Steady {
             return *crop;
         }
         let crop = way.crop(from, to, set[0], set[1], set[2]);
-        self.crops.retain(|id, _| p.find(*id).is_some());
+        // clips of timelines inside come by as well, so nobody knows here which ones are still used
+        if self.crops.len() > 500 {
+            self.crops.clear();
+        }
         self.crops.insert(c.id, (key, crop));
         crop
     }

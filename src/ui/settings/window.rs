@@ -278,6 +278,9 @@ fn playback(ed: &mut Editor, words: &str, ui: &mut Ui) {
         let all = [(UseProxies::Auto, "Automatic"), (UseProxies::Always, "Always play them"), (UseProxies::Never, "Off")];
         pick(ui, "proxies", &mut s.proxies, &all);
     });
+    row(ui, words, "Sound while moving the playhead", "A short piece wherever it gets to, silence as soon as it rests", |ui| {
+        ui.checkbox(&mut s.scrub_sound, "");
+    });
     row(
         ui,
         words,

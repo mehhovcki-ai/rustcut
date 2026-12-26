@@ -35,7 +35,32 @@ pub fn cannot_make(args: &[&str], out: &Path) -> Option<String> {
     assert!(LACKS.iter().any(|l| said.contains(l)), "{said}");
     Some(said.lines().next().unwrap_or("").into())
 }
+/// Filters in these arguments that our own small ffmpeg for Windows does not have. Here on Linux nobody would notice.
+fn not_ours(args: &[&str]) -> Vec<String> {
+    let ours: Vec<&str> = include_str!("../../tools/ffmpeg.sh").split(|c: char| !(c.is_alphanumeric() || c == '_')).collect();
+    let graph = |i: &usize| {
+        *i > 0 && ["-vf", "-af", "-filter_complex"].contains(&args[i - 1]) || *i > 2 && args[i - 3..*i] == ["-f", "lavfi", "-i"]
+    };
+    let (mut quoted, mut before) = (false, ' ');
+    let mut split = |c: char| {
+        quoted ^= c == '\'';
+        !quoted && std::mem::replace(&mut before, c) != '\\' && (c == ',' || c == ';')
+    };
+    let all = (0..args.len()).filter(graph).flat_map(|i| args[i].split(&mut split).collect::<Vec<_>>());
+    let name = |f: &str| {
+        f.trim_start_matches(|c| c == ' ').rsplit(']').next().unwrap_or("").split(['=', '@', '[']).next().unwrap_or("").to_string()
+    };
+    all.map(|f| name(f.split('=').next().unwrap_or(""))).filter(|n| !n.is_empty() && !ours.contains(&n.as_str())).collect()
+}
+#[test]
+fn filters_we_do_not_ship_are_noticed() {
+    let args =
+        ["-f", "lavfi", "-i", "color=red:s=4x4,geq=r='mod(X,2)':g=0:b=0[a];[a]hue=h=1", "-i", "a,b.mp4", "-vf", "geq=r=mod(X\\,2),concat"];
+    assert_eq!(not_ours(&args), ["hue", "concat"]);
+}
+
 pub fn make(args: &[&str], out: &Path) {
+    assert!(not_ours(args).is_empty(), "add {:?} to tools/ffmpeg.sh or take another filter", not_ours(args));
     let r = ffmpeg().args(args).arg(out).stderr(Stdio::piped()).output().unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
 }
@@ -615,5 +640,28 @@ fn going_around_has_the_first_picture_ready() {
     }
     assert_eq!(pool.streams.len(), 1);
     drop(pool);
+    clear(&d);
+}
+
+/// A computer with too much to do may not start one more program. The picture has to come a moment later, and when it never
+/// comes an export has to know, or there are black frames in a finished video and nobody is told.
+#[test]
+fn a_decoder_that_does_not_start_is_tried_again() {
+    let d = dir("again");
+    let m = counted(&d, "a.mp4", "30", &[]);
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    let away = d.join("away.mp4");
+    std::fs::rename(&m.path, &away).unwrap();
+    let back = (away.clone(), m.path.clone());
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        std::fs::rename(back.0, back.1).unwrap();
+    });
+    let (f, right) = Pool::default().get(1, &s, 7, true);
+    assert!(right && number(&f.unwrap()) == 7);
+    later.join().unwrap();
+    std::fs::rename(&m.path, &away).unwrap();
+    let (f, right) = Pool::default().get(1, &s, 7, true);
+    assert!(f.is_none() && !right, "nothing came, and that is not the right picture");
     clear(&d);
 }

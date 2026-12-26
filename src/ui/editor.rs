@@ -142,6 +142,9 @@ pub struct Editor {
     pub cropping: bool,
     /// the mask whose outline can be pulled in the player
     pub masking: crate::ui::preview::mask::State,
+    /// what the mouse draws in the player
+    pub draw: crate::ui::preview::draw::State,
+    pub layouts: crate::ui::layouts::State,
     /// the details should show this tab next
     pub open_tab: Option<&'static str>,
     /// a colour is being taken from the picture of this clip, and where it goes
@@ -251,6 +254,8 @@ impl Editor {
             focus_name: false,
             cropping: false,
             masking: Default::default(),
+            draw: Default::default(),
+            layouts: Default::default(),
             pipette: None,
             open_tab: None,
             show_keys: false,
@@ -343,7 +348,8 @@ impl Editor {
             return;
         }
         // a command that found nothing to do may have used up a number
-        if (Project { next_id: self.p.next_id, ..(*self.base).clone() }) != *self.p {
+        let nothing = |ed: &Editor| (Project { next_id: ed.p.next_id, ..(*ed.base).clone() }) == *ed.p;
+        if !nothing(self) {
             // the first clip shows from start to end, however long it is
             self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
@@ -359,9 +365,13 @@ impl Editor {
             if self.settings.drop_empty_tracks {
                 self.edit().drop_emptied(&base);
             }
-            let words = step_words(&base, &self.p, &self.selected());
-            self.undo.push_back(Step { p: base, words });
-            self.redo.clear();
+            self.edit().settle_lines();
+            // a clip that found no room went home, and the track it was offered is gone again
+            if !nothing(self) {
+                let words = step_words(&base, &self.p, &self.selected());
+                self.undo.push_back(Step { p: base, words });
+                self.redo.clear();
+            }
             while self.undo.len() > self.settings.undo_steps.max(1) {
                 self.undo.pop_front();
                 self.forgotten = true;
@@ -469,6 +479,21 @@ impl Editor {
             self.player.play(p, self.at, self.rate as i64);
         }
         self.ctx.request_repaint();
+    }
+
+    /// The playhead is moved by hand, by mouse or in small steps, and one hears what is there. Only when it gets
+    /// somewhere else, so it is silent as soon as it rests.
+    pub fn scrub(&mut self, frame: i64) {
+        let from = self.head();
+        self.seek(frame);
+        if from != self.at && (self.rate == 0.0 || self.held) && self.viewer.rate == 0.0 {
+            self.hear(self.p.clone(), self.at, (self.at - from).signum());
+        }
+    }
+    pub(super) fn hear(&self, p: Arc<Project>, frame: i64, way: i64) {
+        if self.settings.scrub_sound && !self.recording() {
+            self.player.scrub(p, frame, way);
+        }
     }
 
     pub fn play(&mut self, rate: f64) {
@@ -669,7 +694,7 @@ impl Editor {
 
     /// the number of a file in the project, it is added when it is new
     pub(super) fn adopt(&mut self, mut m: Media) -> Id {
-        if let Some(old) = self.p.media.iter().find(|x| x.path == m.path) {
+        if let Some(old) = self.p.media.iter().find(|x| !x.is_line() && x.path == m.path) {
             return old.id;
         }
         let p = self.edit();
@@ -702,7 +727,7 @@ impl Editor {
         while let Ok(m) = self.rx.try_recv() {
             self.receive(m);
         }
-        for m in self.p.clone().media.iter().filter(|m| m.video) {
+        for m in self.p.clone().media.iter().filter(|m| m.video && !m.is_line()) {
             // each of these is a program that wants the whole computer
             if self.strips_open < 4 && !self.strips.contains_key(&m.path) {
                 self.strips_open += 1;
@@ -732,7 +757,7 @@ impl Editor {
             Msg::Gains(Ok(all)) => {
                 let p = self.edit();
                 for (id, gain) in all {
-                    p.clip_mut(id).into_iter().for_each(|c| c.gain = gain);
+                    p.clip_mut(id).into_iter().for_each(|c| c.set_gain(gain));
                 }
             }
             Msg::Gains(Err(e)) => self.complain(e),
@@ -749,7 +774,9 @@ impl Editor {
             }
             Msg::Thumbs(path, t) => {
                 self.strips_open -= 1;
-                let strip = t.map(|t| Strip::new(&self.ctx, &t));
+                let round = self.p.media.iter().find(|m| m.path == path && m.loops && m.dur > 0.0).map(|m| m.dur);
+                let mut strip = t.map(|t| Strip::new(&self.ctx, &t));
+                strip.iter_mut().for_each(|s| s.round = round);
                 self.strips.insert(path, strip);
             }
             Msg::Imported(all, at) => {
@@ -769,7 +796,7 @@ impl Editor {
                         self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
-                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.end() == 0 {
+                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.end() == 0 {
                         // a new project takes the shape of its first video
                         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
                         p.fps = Fps::nearest(m.fps);
@@ -886,5 +913,5 @@ fn folders_give_the_files_in_them() {
     let got = unfold(vec![lone.clone(), d.clone()]);
     let want: Vec<_> = ["1.jpg", "2.MP4", "b/3.wav", "b/ü 日本/4.mkv"].iter().map(|f| d.join(f)).collect();
     assert_eq!(got, [vec![lone], want].concat());
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

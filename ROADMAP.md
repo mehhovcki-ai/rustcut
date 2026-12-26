@@ -31,16 +31,16 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 8 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 9 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
-| 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
+| 0.5 | Mix, clean up and record sound | 15 | 4 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 110 of 305 done, 53 started.
+**Until production:** 115 of 305 done, 54 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -158,11 +158,11 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
 - [x] Track mattes: use one layer's shape or brightness to cut another
-- [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
-- [ ] Freehand drawing on the video
+- [x] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
+- [x] Freehand drawing on the video. *Pressure of a pen is read where the system tells it, that was not tried with a real one.*
 - [x] Solid colour, gradient, noise and pattern generators. *So far: 38 ready ones under Materials, also paper, film, lights, stars and colour bars.*
-- [ ] Stickers, emoji, GIFs and Lottie animations
-- [ ] Split screens, picture in picture and gameplay with webcam from ready-made layouts
+- [ ] Stickers, emoji, GIFs and Lottie animations. *So far: all emoji, and GIF, APNG and WebP that go round. No Lottie, docs/DECISIONS.md says why.*
+- [x] Split screens, picture in picture and gameplay with webcam from ready-made layouts
 - [ ] Progress bar, timer and countdown. *So far: all three are there, with one look each for the timer and the countdown. Their figures are our own, another font is not possible yet.*
 - [ ] Node view for complex compositing
 
@@ -252,13 +252,13 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Reverb, delay, chorus, flanger, phaser, distortion and telephone
 - [ ] Pitch, time stretch and voice changer presets. *So far: pitch and voices, and any speed with the pitch kept or bent along.*
 - [x] Remove noise, hum, clicks, echo and wind
-- [ ] Repair recordings that were too loud
+- [x] Repair recordings that were too loud
 - [x] One-click voice enhancement
 
 **Tools**
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring. *So far: all built and tested with a computed microphone, nobody has tried a real one.*
 - [ ] Teleprompter next to the recording
-- [ ] Hear the sound while scrubbing
+- [x] Hear the sound while scrubbing
 - [ ] Fill holes in speech with the quiet of the same room
 - [x] Lower the music automatically when someone speaks
 - [ ] Find beats, mark them and snap cuts to them. *So far: works on computed songs from 60 to 180 beats per minute, not tried with real music.*

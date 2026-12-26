@@ -85,7 +85,7 @@ fn colours_transforms_and_transitions() {
     let all: Vec<_> = (0..180).flat_map(|y| (0..320).map(move |x| (x, y))).map(|(x, y)| s(x, y)).collect();
     assert!(all.iter().filter(|c| **c == [255; 3]).count() > 300, "white letters");
     assert!(all.iter().filter(|c| **c == [0, 255, 0]).count() > 300, "green outline");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// average difference of two pictures, the first `k` times as large as the second
@@ -157,7 +157,7 @@ fn animations() {
         // fine lines are a little softer in the small one
         assert!(apart < 6.0, "{kind:?} looks different at another size: {apart}");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn a_picture_moves_with_a_sound() {
     assert!(r.grab(false).read(&gpu).unwrap() == loud, "the player shows what the export makes");
     // a player that has not decoded it yet says that the picture is not final
     assert!(!Renderer::new(gpu.clone()).draw(&p, 60, (640, 360), false));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -537,7 +537,7 @@ fn blend_modes() {
             }
         }
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// a picture over the whole canvas, and a text on top
@@ -622,7 +622,7 @@ fn effects() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -755,7 +755,7 @@ fn effect_stacks() {
         shot(&mut r, &p, 9);
     }
     assert_eq!(r.chain.shelf.len(), 0);
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// Draws every effect as it is when added, to look at: `SHEET=photo.jpg cargo test sheet -- --ignored`, then shots/effects-*.png.
@@ -1019,7 +1019,7 @@ fn frames_through_ramps_are_exact() {
             assert!(n == count[own.min(99) as usize], "{name} reverse {} frame {k}: {n} is not picture {own}", c.reverse);
         }
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -1188,7 +1188,7 @@ fn slow_motion_in_a_project() {
             }
         }
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -1235,7 +1235,7 @@ fn motion_blur() {
     assert!(shot(&with(&p, Some(0.0), 180.0), 30) == sharp);
     // and before it moves nothing changes
     assert!(shot(&with(&p, Some(180.0), 0.0), 10) == shot(&p, 10));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// Leaves out every second frame of real footage and makes it again. Prints how far off that is, how long it takes,
@@ -1397,7 +1397,7 @@ fn transitions() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(r.chain.shelf.len() < 12, "textures pile up: {}", r.chain.shelf.len());
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// The same frame has to come out whatever was shown before it, and in the preview as in the export.
@@ -1480,7 +1480,7 @@ fn adjustment_layers_fade_in_a_transition() {
         p.tracks[t].clips = vec![layer(900, 0, key)];
         assert!(shot(&p, 10) == bare, "{key}");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// Six moments of every transition, to look at: `SHEET=one.mp4 NEXT=other.mp4 cargo test sheet_of_transitions -- --ignored`, then
@@ -1566,5 +1566,5 @@ fn speed_of_looks() {
     }
     rows.sort_by(|a, b| b.0.total_cmp(&a.0));
     rows.iter().for_each(|(ms, key)| println!("{ms:6.0} {key}"));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

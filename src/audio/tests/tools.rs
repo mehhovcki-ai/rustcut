@@ -2,7 +2,7 @@
 use super::*;
 
 /// how strong `freq` is in a piece of sound, 1 for a full scale sine
-fn tone(v: &[[i16; 2]], freq: f32) -> f32 {
+pub(super) fn tone(v: &[[i16; 2]], freq: f32) -> f32 {
     let (mut re, mut im) = (0f64, 0f64);
     let w = hann(v.len());
     for (i, (v, w)) in v.iter().zip(&w).enumerate() {
@@ -93,7 +93,7 @@ fn painting_repairs_the_sound() {
     let id = s.clip(0, m, 0, 90, 0).id;
     let sound = |s: &Studio| {
         let c = s.p.clip(id).unwrap();
-        s.bank.sound(s.p.media_of(c).unwrap(), c, true).unwrap()
+        s.bank.sound(&s.p, s.p.media_of(c).unwrap(), c, true).unwrap()
     };
     let part = |p: &Pcm| p.samples()[SR as usize..SR as usize * 6 / 5].to_vec();
     let before = sound(&s);
@@ -400,7 +400,7 @@ fn a_recording_lands_where_it_was_spoken() {
     assert_eq!((m.dur, m.sounds[0].channels), (5.0, 2));
     let pcm = Bank::default();
     let c = Clip::new(1, Kind::Media(1), 0, 10);
-    near(tone(&pcm.sound(&m, &c, true).unwrap().samples()[48000..96000], 300.0), 0.5, 0.005);
+    near(tone(&pcm.sound(&Project::default(), &m, &c, true).unwrap().samples()[48000..96000], 300.0), 0.5, 0.005);
     // what a crash leaves is found and gets a name
     assert_eq!(left_behind(&d), [copy.clone()]);
     assert_eq!(finished(&copy).unwrap(), d.join("copy of a crash.wav"));
@@ -417,7 +417,7 @@ fn a_recording_lands_where_it_was_spoken() {
     assert_eq!(r.path, d.join("Voice 2.wav"));
     near(crate::media::probe(&r.path).unwrap().dur as f32, 1.0, 0.001);
     assert!(tape.record(&d.join("Voice 2.wav/no"), "x").err().unwrap().contains("Could not record"));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]

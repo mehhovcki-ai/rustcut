@@ -9,8 +9,8 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 # There is no graphics card here, and what stands in for one starts 32 threads in every program that asks, ffmpeg too.
 # With several builds at a time the machine ran out of threads, then ffmpeg froze and tests failed at random.
 export LP_NUM_THREADS=2
-# Every test starts a few ffmpeg as well, 32 tests at once from several checkouts are too many again.
-export RUST_TEST_THREADS=8
+# Every test starts a few ffmpeg as well, 32 tests at once from several checkouts are too many again, and so were 8.
+export RUST_TEST_THREADS=5
 
 # this machine has other jobs: at most three builds at a time, the rest wait in line
 # Each has a third of the cores to itself. ffmpeg starts threads for all it sees, several times, and the machine has

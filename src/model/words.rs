@@ -28,6 +28,9 @@ pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
     if a.magnetic != b.magnetic {
         return format!("Magnet {}", on(b.magnetic)); // the gaps it closes are its doing
     }
+    if let Some(words) = timelines(a, b, &old, &new) {
+        return words;
+    }
     let gone: Vec<&Media> = a.media.iter().filter(|m| b.media(m.id).is_none()).collect();
     if !gone.is_empty() {
         return format!("Removed {} from the project", files(&gone));
@@ -38,6 +41,34 @@ pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
         .or_else(|| tracks(a, b))
         .or_else(|| rest(a, b))
         .unwrap_or("Changed the project".into())
+}
+
+/// what happened to whole timelines and compound clips
+fn timelines(a: &Project, b: &Project, old: &BTreeMap<Id, (usize, &Clip)>, new: &BTreeMap<Id, (usize, &Clip)>) -> Option<String> {
+    let lines = |p: &Project, not: &Project| {
+        // the item a project gets for its only timeline is not worth a word
+        let one = if not.open == 0 { p.open } else { 0 };
+        p.media.iter().filter(|m| m.is_line() && m.id != one && not.media(m.id).is_none()).cloned().collect::<Vec<_>>()
+    };
+    let (come, gone) = (lines(b, a), lines(a, b));
+    let shows = |c: &Clip, all: &[Media]| matches!(c.kind, Kind::Media(id) if all.iter().any(|m| m.id == id));
+    let removed: Vec<&Clip> = old.iter().filter(|c| !new.contains_key(c.0)).map(|c| c.1.1).collect();
+    if let Some((_, c)) = new.iter().filter(|c| !old.contains_key(c.0)).map(|c| c.1).find(|c| shows(c.1, &come)) {
+        return Some(format!("Made {} of {}", called(b, c), if removed.len() == 1 { "a clip".into() } else { some(a, &removed) }));
+    }
+    let apart: Vec<&Clip> = removed.into_iter().filter(|c| a.media_of(c).is_some_and(|m| m.is_line())).collect();
+    if !apart.is_empty() && new.keys().any(|id| !old.contains_key(id)) {
+        return Some(format!("Took {} apart", some(a, &apart)));
+    }
+    if let Some(m) = come.first() {
+        let own = new.values().find(|c| shows(c.1, &come)).map(|c| old.get(&c.1.id).map_or("a clip".into(), |o| called(a, o.1)));
+        return Some(own.map_or_else(|| format!("Added {}", short(&m.name)), |c| format!("Gave {c} a timeline of its own")));
+    }
+    if !gone.is_empty() {
+        return Some(format!("Removed {} from the project", files(&gone.iter().collect::<Vec<_>>())));
+    }
+    let named = a.media.iter().filter(|m| m.is_line()).find_map(|m| Some((m, b.media(m.id).filter(|n| n.name != m.name)?)));
+    named.map(|(x, y)| format!("Renamed {} to {}", short(&x.name), short(&y.name)))
 }
 
 fn clips(p: &Project) -> BTreeMap<Id, (usize, &Clip)> {
@@ -182,7 +213,19 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     let time = |c: &Clip| c.params.get(&Param::Time).cloned();
     // the keys of a progress bar stretch with it, that is no other look
     let trimmed = a.len != b.len && a.material().zip(b.material()).is_some_and(|(x, y)| x.kind == y.kind);
-    if a.kind != b.kind && !trimmed {
+    if let (Kind::Shape(x), Kind::Shape(y)) = (&a.kind, &b.kind)
+        && a.len == b.len
+        && x != y
+    {
+        // something was drawn, or a point of an outline moved and its clip with it
+        return match y.strokes.len().cmp(&x.strokes.len()) {
+            std::cmp::Ordering::Greater => say("Drew on {}"),
+            std::cmp::Ordering::Less => say("Took a line off {}"),
+            _ if x.look.masks != y.look.masks => vec![Did::Set("shape")],
+            _ => vec![Did::Set("look")],
+        };
+    }
+    if a.kind != b.kind && !trimmed && a.shape().is_none() {
         return match (&a.kind, &b.kind) {
             (Kind::Text(x), Kind::Text(y)) if x.text != y.text => say("Wrote {}"),
             (Kind::Text(_), Kind::Text(_)) => vec![Did::Set("text style")],
@@ -267,6 +310,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         ("direction", (a.flip_h, a.flip_v) != (b.flip_h, b.flip_v)),
         ("blending", a.blend != b.blend),
         ("masks", a.masks != b.masks),
+        ("track matte", a.matte != b.matte),
         ("motion blur", a.shutter != b.shutter),
         ("loudness", a.gain != b.gain),
         ("sound track", (a.sound, a.side, &a.route) != (b.sound, b.side, &b.route)),
@@ -354,7 +398,7 @@ fn rest(a: &Project, b: &Project) -> Option<String> {
     if !new.is_empty() {
         return Some(format!("Imported {}", files(&new)));
     }
-    if let Some((x, y)) = a.media.iter().zip(&b.media).find(|(x, y)| x != y) {
+    if let Some((x, y)) = a.media.iter().zip(&b.media).filter(|m| !m.0.is_line()).find(|(x, y)| x != y) {
         return Some(match () {
             _ if x.path != y.path => format!("Found {}", short(&y.name)),
             _ if x.beats != y.beats => format!("Changed the beats of {}", short(&y.name)),

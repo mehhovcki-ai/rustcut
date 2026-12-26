@@ -25,7 +25,7 @@ pub struct Spec {
 }
 
 impl Spec {
-    pub(super) fn frame_bytes(&self) -> usize {
+    pub fn frame_bytes(&self) -> usize {
         let n = self.w as usize * self.h as usize;
         if self.alpha { n * 4 } else { n * 3 / 2 }
     }

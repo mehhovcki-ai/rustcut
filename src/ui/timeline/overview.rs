@@ -47,7 +47,7 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
         v.drag = Some(Drag::new(Grip::Window { scroll: ed.scroll, scale: ed.scale, side, strip: bar.rect }, l, pos));
     }
     if bar.clicked() && side == 0 {
-        ed.seek(frame.round() as i64);
+        ed.scrub(frame.round() as i64);
     }
 }
 
@@ -89,7 +89,7 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, rect: Rect)
                 (Kind::Adjust, _) => paint.rect_filled(r, 0.0, theme::ADJUST_CLIP),
                 (Kind::Visual(_), _) => paint.rect_filled(r, 0.0, theme::AUDIO_CLIP),
                 (Kind::Controller, _) => paint.rect_filled(r, 0.0, theme::CONTROLLER),
-                (Kind::Material(_), None) => paint.rect_filled(r, 0.0, theme::MATERIAL_CLIP),
+                (Kind::Material(_) | Kind::Shape(_), None) => paint.rect_filled(r, 0.0, theme::MATERIAL_CLIP),
                 // the film in its own colours, so a scene is found by how it looks
                 (_, Some(s)) => {
                     let mut mesh = Mesh::default();

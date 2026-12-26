@@ -74,5 +74,5 @@ fn visualisers_show_the_sound() {
     assert_eq!(lit(&px, 0..320, 0..150), 0);
     let px = shot(&mut r, &set(&p, Visual { hear: Hear::Track(track), ..v }), 60, small);
     assert!(lit(&px, 0..80, 0..150) > 1000);
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }

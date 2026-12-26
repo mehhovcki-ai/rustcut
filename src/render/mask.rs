@@ -174,7 +174,10 @@ impl MaskPainter {
     ) {
         let full = [size.0 as f32, size.1 as f32];
         let mut reach = m.feather / 2.0 * scene.unit;
-        let small = (reach / REACH).max(1.0).log2().ceil().exp2();
+        // and one that would not fit with the space around it
+        let most = d.limits().max_texture_dimension_2d as f32 - 2.0 * (REACH + 1.0);
+        let least = if full[0].max(full[1]) > most { 2.0 } else { 1.0 };
+        let small = (reach / REACH).max(least).log2().ceil().exp2();
         reach /= small;
         let unit = scene.unit / small;
         // a soft edge at the border has to know what is behind it

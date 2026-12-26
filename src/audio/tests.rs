@@ -1,8 +1,11 @@
 use super::*;
 mod curves;
+mod declip;
 mod effects;
 mod examples;
 mod mixing;
+mod nested;
+mod scrub;
 use crate::media::ffmpeg;
 use crate::media::tests::dir;
 use crate::model::*;
@@ -612,7 +615,7 @@ fn double_speed_and_backwards() {
         assert!((place(out[99]) - last).abs() < 4.0, "{speed}: ends at {}", place(out[99]));
         assert!((out[99][0] + out[99][1]).abs() < 1e-3);
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]

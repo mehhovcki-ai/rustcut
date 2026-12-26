@@ -145,6 +145,7 @@ fn read(file: &Path) -> Option<Frame> {
 /// A frame that tells something: many projects begin and end in black.
 fn picture(r: &mut Renderer, p: &Project) -> Option<Frame> {
     let mut p = p.clone();
+    p.open_line(p.main_line());
     // these would have to hear all of their sound first
     p.tracks.iter_mut().for_each(|t| t.clips.retain(|c| !matches!(c.kind, Kind::Visual(_))));
     let k = (PIC.0 as f32 / p.w as f32).min(PIC.1 as f32 / p.h as f32);

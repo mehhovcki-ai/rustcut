@@ -2284,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "rustcut"
-version = "0.1.3-beta.5"
+version = "0.1.3-beta.6"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -2300,6 +2300,8 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "unicode-script",
+ "zeno",
  "zune-jpeg",
 ]
 

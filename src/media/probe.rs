@@ -66,6 +66,7 @@ pub fn probe(path: &Path) -> Result<Media, String> {
         // these can be one picture or many
         if ["gif", "apng", "webp_anim"].contains(&format) {
             m.still = packets(path, &["-read_intervals", "%+#2"]).len() < 2;
+            m.loops = !m.still;
         }
         if m.w == 0 || m.h == 0 {
             return Err(format!("{}: the picture is damaged", m.name));

@@ -1,6 +1,9 @@
 use crate::media::Frame;
-use crate::model::TextStyle;
-use cosmic_text::{Align, Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight};
+use crate::model::{EMOJI, TextStyle};
+use cosmic_text::fontdb::FaceInfo;
+use cosmic_text::{
+    Align, Attrs, Buffer, Color, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping, Style, SwashCache, Weight,
+};
 
 /// a text ready to be moved letter by letter
 pub struct Letters {
@@ -17,10 +20,31 @@ pub struct Text {
     cache: SwashCache,
 }
 
+/// Emoji in any text are ours and not those of the system, or a project would look different on every computer.
+struct Own(Vec<&'static str>);
+
+impl Fallback for Own {
+    fn common_fallback(&self) -> &[&'static str] {
+        &self.0
+    }
+    fn forbidden_fallback(&self) -> &[&'static str] {
+        PlatformFallback.forbidden_fallback()
+    }
+    fn script_fallback(&self, script: unicode_script::Script, locale: &str) -> &[&'static str] {
+        PlatformFallback.script_fallback(script, locale)
+    }
+}
+
 impl Default for Text {
     fn default() -> Self {
-        let mut fonts = FontSystem::new();
-        fonts.db_mut().load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec()); // a system without fonts would panic
+        let (locale, mut db) = FontSystem::new().into_locale_and_db();
+        db.load_font_data(epaint_default_fonts::UBUNTU_LIGHT.to_vec()); // a system without fonts would panic
+        db.load_font_data(include_bytes!("../../assets/Twemoji.ttf").to_vec());
+        // a font only stands in for another one of its weight, and there are no bold emoji
+        let regular = db.faces().find(|f| f.families.iter().any(|f| f.0 == EMOJI)).cloned();
+        regular.into_iter().for_each(|f| _ = db.push_face_info(FaceInfo { weight: Weight::BOLD, ..f }));
+        let fonts =
+            FontSystem::new_with_locale_and_db_and_fallback(locale, db, Own([&[EMOJI], PlatformFallback.common_fallback()].concat()));
         Text { fonts, cache: SwashCache::new() }
     }
 }
@@ -28,6 +52,8 @@ impl Default for Text {
 impl Text {
     pub fn fonts(&self) -> Vec<String> {
         let mut names: Vec<String> = self.fonts.db().faces().filter_map(|f| Some(f.families.first()?.0.clone())).collect();
+        // nobody writes with it, its signs are in every other font too
+        names.retain(|n| n != EMOJI);
         names.sort();
         names.dedup();
         names
@@ -268,4 +294,27 @@ fn blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
         run(h, w, &|l, i| i * w + l);
     }
     a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Emoji, emoji};
+
+    #[test]
+    fn every_emoji_has_a_picture() {
+        let mut t = Text::default();
+        let mut count = 0;
+        for e in emoji() {
+            let f = t.draw(&TextStyle { size: 64.0, ..Emoji::style(e.sign) }, 1080, 1080);
+            // one sign, about as wide as it is high, and not the box for a missing one
+            let seen = f.data.chunks(4).filter(|p| p[3] > 127).count();
+            assert!(f.w < 110 && seen > 250, "{} {}: {} wide, {seen} pixels", e.sign, e.name, f.w);
+            count += 1;
+        }
+        assert!(count > 1800, "{count}");
+        // in a text of any font too, in colour
+        let f = t.draw(&TextStyle { text: "ab \u{1f525}".into(), ..Default::default() }, 1080, 1080);
+        assert!(f.data.chunks(4).filter(|p| p[3] > 250 && p[0] > 200 && p[2] < 90).count() > 100);
+    }
 }

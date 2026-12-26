@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 
 pub const SLOWEST: f64 = 0.1;
 pub const FASTEST: f64 = 100.0;
+/// Most of a day in frames. A clip of a thousand years from a stranger must not be walked through to its end.
+const LONGEST_LOOK: i64 = 2_000_000;
 
 /// A point of a speed curve. `ease` shapes the way to the next one: Linear, Hold for a sudden change, or smooth.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -274,7 +276,7 @@ impl Clip {
         }
         let mut out = vec![];
         let mut a = self.moment(0.0, fps);
-        for k in 0..self.len {
+        for k in 0..self.len.min(LONGEST_LOOK) {
             let b = self.moment(k as f64 + 1.0, fps);
             out.extend(inside(a.min(b), a.max(b)).map(|i| (i, k as f64 + (at[i] - a) / (b - a))));
             a = b;
@@ -303,7 +305,7 @@ impl Clip {
     /// first and last second of the source the clip uses
     pub fn part(&self, fps: Fps) -> (f64, f64) {
         if self.remapped() && !self.freeze {
-            let all = (0..=self.len).map(|k| self.moment(k as f64, fps));
+            let all = (0..=self.len.min(LONGEST_LOOK)).chain([self.len]).map(|k| self.moment(k as f64, fps));
             return all.fold((f64::MAX, f64::MIN), |r, s| (r.0.min(s), r.1.max(s)));
         }
         (self.src_in, if self.freeze { self.src_in } else { self.run(fps.secs(self.len)) })
