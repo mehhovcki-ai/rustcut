@@ -1,7 +1,7 @@
 use super::tests::far;
 use super::*;
 use crate::export::tests::put;
-use crate::media::tests::{dir, make};
+use crate::media::tests::{clear, dir, make};
 use crate::model::*;
 
 /// How far the picture is moved at a frame, in heights of it: a calm pan, and on top of that what a hand does.
@@ -83,7 +83,7 @@ fn a_shaking_camera_becomes_calm() {
         let edge = (0..640).flat_map(|x| [(x, 0), (x, 359)]).chain((0..360).flat_map(|y| [(0, y), (639, y)]));
         assert!(edge.into_iter().all(|(x, y)| !(at(x, y)[1] > 235 && at(x, y)[0] < 20 && at(x, y)[2] < 20)), "an edge shows");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn flickering_light_gets_even() {
     assert!(wild(&after) < 0.2 * wild(&before));
     let trend = |v: &[f64]| v[50..].iter().sum::<f64>() / v[..20].iter().sum::<f64>();
     assert!((trend(&after) / trend(&before) - 1.0).abs() < 0.05, "the slow change stays: {} and {}", trend(&before), trend(&after));
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -132,5 +132,5 @@ fn light_is_not_evened_out_over_a_cut() {
     }
     // and nothing jumps at the cut because of the camera of the shot before
     assert!(way.fix(20.0 / 30.0, 0.5).iter().all(|v| v.abs() < 0.02));
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }

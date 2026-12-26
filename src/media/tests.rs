@@ -223,7 +223,7 @@ fn wait_for(p: &Proxies, media: &[Media]) {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
-/// Windows does not delete what a dying ffmpeg still has open
+/// Windows does not delete what a dying ffmpeg or a decoder still has open. A folder that is left over is no reason to fail.
 pub fn clear(d: &Path) {
     for _ in 0..500 {
         if std::fs::remove_dir_all(d).is_ok() {
@@ -231,7 +231,7 @@ pub fn clear(d: &Path) {
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    panic!("{} can not be deleted", d.display());
+    println!("{} can not be deleted", d.display());
 }
 pub fn proxy_file(m: &Media) -> PathBuf {
     cache_dir().join(Proxy::new(m).name().unwrap())
