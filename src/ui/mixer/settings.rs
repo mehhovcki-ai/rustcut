@@ -3,7 +3,7 @@ use super::effects::{LOWERED, change, same};
 use super::{Open, audible, learning, pictures};
 use crate::audio::Whose;
 use crate::model::*;
-use crate::ui::widgets::{choice, dropdown, icons, math, slider, window as window_frame};
+use crate::ui::widgets::{choice, dropdown, icons, math, slider, under, window as window_frame};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Context, Grid, Rect, RichText, Sense, Slider, SliderClamping, Ui, vec2};
 
@@ -102,6 +102,9 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
             fx.set_sort(k);
         }
     }
+    if matches!(fx, Fx::Noise(_) | Fx::Isolate(_)) {
+        two_ways(ui, &mut fx);
+    }
     let (level, cut) = (ed.mixer.watched.level, ed.mixer.watched.cut);
     let keys = Keys { whose, i, t, e: e.clone() };
     match &mut fx {
@@ -150,6 +153,33 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
     }
     if fx != was {
         apply(ed, whose, i, t, was, fx);
+    }
+}
+
+/// The two ways to take out noise side by side: when to take which, what stays and what goes.
+fn two_ways(ui: &mut Ui, fx: &mut Fx) {
+    let isolates = matches!(fx, Fx::Isolate(_));
+    let area = ui.allocate_exact_size(vec2(360.0, 56.0), Sense::hover()).0;
+    let wide = (area.width() - 4.0) / 2.0;
+    for (k, name) in [t!("A steady noise"), t!("A voice with clatter around it")].into_iter().enumerate() {
+        let rect = Rect::from_min_size(area.min + vec2((wide + 4.0) * k as f32, 0.0), vec2(wide, area.height()));
+        let (voice, on) = (k == 1, isolates == (k == 1));
+        let r = ui.interact(rect, ui.scope_id().with(("way", k)), Sense::click());
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+        let color = under(ui.painter(), rect, &r, on, theme::RAISED);
+        let signs =
+            [(icons::USER_SOUND, true), (icons::MUSIC_NOTES, !voice), (icons::KEYBOARD, !voice), (icons::CAR, !voice), (icons::FAN, false)];
+        for (i, (sign, stays)) in signs.into_iter().enumerate() {
+            let at = rect.center_top() + vec2((i as f32 - 2.0) * 30.0, 19.0);
+            icons::paint(ui.painter(), at, sign, 20.0, if stays { color } else { theme::DIM }, false);
+            if !stays {
+                ui.painter().line_segment([at + vec2(-10.0, 9.0), at + vec2(10.0, -9.0)], egui::Stroke::new(1.5, theme::BAD));
+            }
+        }
+        ui.painter().text(rect.center_bottom() - vec2(0.0, 5.0), egui::Align2::CENTER_BOTTOM, name, theme::SMALL, color);
+        if r.clicked() && !on {
+            *fx = if voice { Fx::Isolate(Isolate::default()) } else { Fx::Noise(Noise::default()) };
+        }
     }
 }
 

@@ -3766,6 +3766,9 @@ msgstr "Очистка"
 msgid "Remove noise"
 msgstr "Убрать шум"
 
+msgid "Isolate voice"
+msgstr "Выделить голос"
+
 msgid "Remove hum"
 msgstr "Убрать гул"
 
@@ -3832,8 +3835,11 @@ msgstr "Грубо и громко: мягко, жёстко, лампа или 
 msgid "Deeper, higher, robot, whisper"
 msgstr "Ниже, выше, робот, шёпот"
 
-msgid "Takes away hiss and steady noise, after listening to it"
-msgstr "Убирает шипение и ровный шум, сначала послушав его"
+msgid "Takes away hiss and steady noise, after listening to it. Music stays too"
+msgstr "Убирает шипение и ровный шум, сначала послушав его. Музыка тоже остаётся"
+
+msgid "Leaves only the voice: keys, traffic and fans get far quieter. Not for music, that suffers"
+msgstr "Оставляет только голос: клавиши, машины и вентиляторы становятся намного тише. Не для музыки, она портится"
 
 msgid "Takes away the hum of mains power and its overtones"
 msgstr "Убирает гул электросети и его обертоны"
@@ -9498,6 +9504,12 @@ msgstr "Разобрать"
 
 msgid "Puts the effects it is made of in its place, to change each of them"
 msgstr "Ставит на его место эффекты, из которых он состоит, чтобы менять каждый"
+
+msgid "A steady noise"
+msgstr "Ровный шум"
+
+msgid "A voice with clatter around it"
+msgstr "Голос, а вокруг шумно"
 
 msgid "Double click: back to the start value"
 msgstr "Двойной щелчок: к начальному значению"

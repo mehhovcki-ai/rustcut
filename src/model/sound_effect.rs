@@ -122,6 +122,7 @@ pub enum Fx {
     Wind(Wind),
     Enhance(Enhance),
     Declip(Declip),
+    Isolate(Isolate),
 }
 
 /// One number of an effect and what it is.
@@ -492,6 +493,11 @@ settings!(Noise {
     more = 0.0, "Sensitivity", -12.0, 12.0, " dB";
 } and { profile: Profile = Profile::default() });
 
+settings!(
+    /// leaves only voices, it knows them without listening first
+    Isolate { amount = 30.0, "Take off", 0.0, 40.0, " dB"; }
+);
+
 /// The level at which the tops of a recording were cut off, 0 where they were not.
 #[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -601,7 +607,19 @@ pub const GROUPS: [(&str, &[&str]); 6] = [
     ("Space", &["Reverb", "Delay", "Stereo width"]),
     ("Movement", &["Chorus", "Flanger", "Phaser", "Tremolo"]),
     ("Voice", &["Enhance voice", "Voice changer"]),
-    ("Clean up", &["Remove noise", "Remove hum", "Remove clicks", "Mouth noise", "Less echo", "Wind and rumble", "Repair distortion"]),
+    (
+        "Clean up",
+        &[
+            "Remove noise",
+            "Isolate voice",
+            "Remove hum",
+            "Remove clicks",
+            "Mouth noise",
+            "Less echo",
+            "Wind and rumble",
+            "Repair distortion",
+        ],
+    ),
 ];
 
 macro_rules! every {
@@ -637,7 +655,8 @@ every! {
     Tremolo, "Tremolo", "Louder and quieter in a steady beat, or from side to side";
     Distortion, "Distortion", "Rough and loud: soft, hard, tube or bit crusher";
     Voice, "Voice changer", "Deeper, higher, robot, whisper";
-    Noise, "Remove noise", "Takes away hiss and steady noise, after listening to it";
+    Noise, "Remove noise", "Takes away hiss and steady noise, after listening to it. Music stays too";
+    Isolate, "Isolate voice", "Leaves only the voice: keys, traffic and fans get far quieter. Not for music, that suffers";
     Hum, "Remove hum", "Takes away the hum of mains power and its overtones";
     Clicks, "Remove clicks", "Repairs clicks, pops and crackle";
     Mouth, "Mouth noise", "Takes away small smacks and clicks of the mouth";
@@ -682,6 +701,7 @@ impl Fx {
             Fx::Wind(x) => x.knobs(),
             Fx::Enhance(x) => x.knobs(),
             Fx::Declip(x) => x.knobs(),
+            Fx::Isolate(x) => x.knobs(),
         }
     }
     /// what sorts of this effect there are, and which it is
@@ -860,7 +880,7 @@ impl Fx {
             Fx::Echo(_) => vec![("Living room", echo(0.5, 0.4)), ("Empty room", echo(0.6, 0.8)), ("Big hall", echo(0.8, 1.8))],
             Fx::Wind(_) => vec![("Rumble only", wind(0.35, 70.0)), ("Wind", wind(0.7, 90.0)), ("Storm", wind(1.0, 130.0))],
             // these listen instead
-            Fx::Noise(_) | Fx::Hum(_) | Fx::Enhance(_) | Fx::Declip(_) => vec![],
+            Fx::Noise(_) | Fx::Hum(_) | Fx::Enhance(_) | Fx::Declip(_) | Fx::Isolate(_) => vec![],
         }
     }
 }

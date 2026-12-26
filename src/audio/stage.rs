@@ -20,6 +20,7 @@ pub fn late(fx: &Fx) -> usize {
         Fx::Clicks(_) | Fx::Mouth(_) => ClickDsp::LATE,
         Fx::Noise(_) | Fx::Echo(_) | Fx::Voice(_) => Stft::LATE,
         Fx::Declip(_) => DeclipDsp::LATE,
+        Fx::Isolate(_) => IsolateDsp::LATE,
         Fx::Enhance(e) => e.chain().iter().map(late).sum(),
         _ => 0,
     }
@@ -33,6 +34,8 @@ fn warm(fx: &Fx) -> usize {
     match fx {
         Fx::Hum(h) if h.amount > 0.0 => 120,
         Fx::Enhance(e) if e.hum > 0.0 => 120,
+        // the network remembers what it heard
+        Fx::Isolate(_) => 120,
         _ if late(fx) > 0 => WARM,
         _ => 0,
     }
@@ -81,7 +84,7 @@ dsps! {
     Expander: ExpandDsp, Transients: HitDsp, Exciter: ExciteDsp, Width: WidthDsp,
     Chorus: ChorusDsp, Flanger: FlangeDsp, Phaser: PhaseDsp, Tremolo: TremoloDsp, Distortion: DirtDsp,
     Voice: VoiceDsp, Noise: NoiseDsp, Hum: HumDsp, Clicks: ClickDsp, Mouth: ClickDsp, Echo: EchoDsp, Wind: WindDsp,
-    Enhance: EnhanceDsp, Declip: DeclipDsp,
+    Enhance: EnhanceDsp, Declip: DeclipDsp, Isolate: IsolateDsp,
 }
 
 pub struct Stage {
