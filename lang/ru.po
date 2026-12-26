@@ -8479,7 +8479,7 @@ msgid "Try another word, or choose All"
 msgstr "Попробуйте другое слово или выберите «Все»"
 
 msgid "Add to the clip that is selected or at the playhead"
-msgstr "Добавить на клип, который выбран или стоит под указателем"
+msgstr "Добавить на клип, который выбран или стоит под плейхедом"
 
 msgid "Add a video or a photo first, an effect needs something below it"
 msgstr "Сначала добавьте видео или фото, эффекту нужно что-то под ним"
@@ -8699,7 +8699,7 @@ msgid "No look with that name"
 msgstr "Нет фильтра с таким именем"
 
 msgid "Put it on the clip that is selected or at the playhead"
-msgstr "Поставить на клип, который выбран или стоит под указателем"
+msgstr "Поставить на клип, который выбран или стоит под плейхедом"
 
 msgid "Select a clip to take its look off"
 msgstr "Выберите клип, чтобы снять с него фильтр"
