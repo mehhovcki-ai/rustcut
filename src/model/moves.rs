@@ -3,7 +3,8 @@
 use crate::model::*;
 
 /// numbers that are somewhere else on every clip: they move as far, or grow by as much, from where they are
-const FROM_HERE: [Param; 7] = [Param::X, Param::Y, Param::Z, Param::Rotation, Param::TurnX, Param::TurnY, Param::Scale];
+const FROM_HERE: [Param; 9] =
+    [Param::X, Param::Y, Param::Z, Param::Rotation, Param::TurnX, Param::TurnY, Param::Scale, Param::Width, Param::Height];
 
 fn travels(p: Param) -> bool {
     Param::PICTURE.contains(&p) || Param::SPACE.contains(&p)
@@ -69,7 +70,7 @@ impl Clip {
             let mut a = a.clone();
             if let Some(i) = FROM_HERE.iter().position(|x| x == p) {
                 let (rest, here) = (rest[i], here[i]);
-                a.keys.iter_mut().for_each(|k| k.v = if *p == Param::Scale { k.v / rest.max(1e-3) * here } else { k.v - rest + here });
+                a.keys.iter_mut().for_each(|k| k.v = if p.grows() { k.v / rest.max(1e-3) * here } else { k.v - rest + here });
             }
             self.params.insert(*p, a);
         }

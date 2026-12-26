@@ -7335,6 +7335,12 @@ msgstr "Положение и размер"
 msgid "Size "
 msgstr "Размер "
 
+msgid "Width and height change together again"
+msgstr "Ширина и высота снова меняются вместе"
+
+msgid "Stretch it in width or height alone"
+msgstr "Растянуть только по ширине или по высоте"
+
 msgid "Place and size of the clip"
 msgstr "Положение и размер клипа"
 

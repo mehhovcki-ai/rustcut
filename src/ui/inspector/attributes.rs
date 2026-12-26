@@ -23,8 +23,19 @@ enum Part {
     SoundEffects,
 }
 
-const PLACE: [Param; 9] =
-    [Param::X, Param::Y, Param::Scale, Param::Rotation, Param::AnchorX, Param::AnchorY, Param::Z, Param::TurnX, Param::TurnY];
+const PLACE: [Param; 11] = [
+    Param::X,
+    Param::Y,
+    Param::Scale,
+    Param::Width,
+    Param::Height,
+    Param::Rotation,
+    Param::AnchorX,
+    Param::AnchorY,
+    Param::Z,
+    Param::TurnX,
+    Param::TurnY,
+];
 const CROP: [Param; 4] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB];
 
 impl Part {
@@ -313,6 +324,7 @@ mod tests {
         let mut p = Project::default();
         let mut a = Clip::new(1, text("a", 50.0), 0, 100);
         a.anim(Param::Scale).key(5, 2.0);
+        a.anim(Param::Width).v = 1.5;
         (a.fade_out, a.flip_h, a.blend) = (80, true, Blend::Screen);
         a.anim(Param::TextR).key(5, 0.5);
         a.add_effect(EffectKind::find("blur").unwrap());

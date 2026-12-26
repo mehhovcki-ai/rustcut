@@ -40,7 +40,7 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
     // one cannot see a controller, only where it is
     // and a camera or a light has no size, a light no direction
     let seen = |v: &Param| match c.kind {
-        Kind::Controller => Param::PICTURE[..4].contains(v),
+        Kind::Controller => Param::PICTURE[..6].contains(v),
         Kind::Camera(_) => [Param::X, Param::Y, Param::Rotation].contains(v) || Param::SPACE.contains(v),
         Kind::Light(_) => [Param::X, Param::Y, Param::Z].contains(v),
         _ => true,

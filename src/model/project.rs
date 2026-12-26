@@ -48,9 +48,11 @@ pub struct Project {
     pub luts: Vec<Arc<Cube>>,
 }
 
-/// The newest version a file can have: things in its videos were followed, it knows when each word of its captions is said, or it
-/// has a sound whose author has to be named. An older rustcut would forget all three.
-pub const VERSION: u32 = 6;
+/// The newest version a file can have: something in it is stretched in one direction, an older rustcut does not know that value.
+pub const VERSION: u32 = 7;
+/// Things in its videos were followed, it knows when each word of its captions is said, or it has a sound whose author has to be
+/// named. An older rustcut would forget all three.
+pub const TRACED: u32 = 6;
 /// A value in it follows markers, an animation goes by what is heard, or the sound goes on after the last picture. An older rustcut
 /// can not read the first and would forget the others.
 pub const LISTENS: u32 = 5;

@@ -16,7 +16,7 @@ fn points(c: &Clip) -> Vec<[f32; 2]> {
     let (sin, cos) = g(Param::Rotation).to_radians().sin_cos();
     let flip = [c.flip_h, c.flip_v].map(|f| if f { -1.0 } else { 1.0 });
     let place = |p: [f32; 2]| {
-        let [x, y] = [0, 1].map(|i| (p[i] * flip[i] - anchor[i]) * g(Param::Scale));
+        let [x, y] = [0, 1].map(|i| (p[i] * flip[i] - anchor[i]) * c.scales(0.0)[i]);
         [g(Param::X) * WIDE + anchor[0] + x * cos - y * sin, g(Param::Y) + anchor[1] + x * sin + y * cos]
     };
     f.outline.nodes.iter().map(|n| place(n[0])).collect()
@@ -50,7 +50,9 @@ fn a_line_goes_where_the_mouse_went() {
 #[test]
 fn nothing_else_moves_when_a_point_does() {
     let mut c = preset("Lightning").clip(FPS);
-    for (p, v) in [(Param::X, 0.2), (Param::Y, -0.1), (Param::Scale, 1.7), (Param::Rotation, 33.0), (Param::AnchorX, 0.6)] {
+    for (p, v) in
+        [(Param::X, 0.2), (Param::Y, -0.1), (Param::Scale, 1.7), (Param::Rotation, 33.0), (Param::AnchorX, 0.6), (Param::Width, 1.6)]
+    {
         c.anim(p).v = v;
     }
     c.flip_h = true;
@@ -75,7 +77,7 @@ fn nothing_else_moves_when_a_point_does() {
         let g = |p| c.get(p, 0.0);
         let anchor = [g(Param::AnchorX) / 2.0 * s.size()[0], 0.0];
         let (sin, cos) = g(Param::Rotation).to_radians().sin_cos();
-        let (x, y) = ((-(p[0] - middle[0]) - anchor[0]) * g(Param::Scale), (p[1] - middle[1]) * g(Param::Scale));
+        let (x, y) = ((-(p[0] - middle[0]) - anchor[0]) * c.scales(0.0)[0], (p[1] - middle[1]) * c.scales(0.0)[1]);
         [g(Param::X) * WIDE + anchor[0] + x * cos - y * sin, g(Param::Y) + x * sin + y * cos]
     };
     d.draw(0.0, ink(0.0), WIDE);
