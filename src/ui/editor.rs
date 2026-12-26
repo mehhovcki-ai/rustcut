@@ -343,7 +343,8 @@ impl Editor {
             return;
         }
         // a command that found nothing to do may have used up a number
-        if (Project { next_id: self.p.next_id, ..(*self.base).clone() }) != *self.p {
+        let nothing = |ed: &Editor| (Project { next_id: ed.p.next_id, ..(*ed.base).clone() }) == *ed.p;
+        if !nothing(self) {
             // the first clip shows from start to end, however long it is
             self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
@@ -359,9 +360,13 @@ impl Editor {
             if self.settings.drop_empty_tracks {
                 self.edit().drop_emptied(&base);
             }
-            let words = step_words(&base, &self.p, &self.selected());
-            self.undo.push_back(Step { p: base, words });
-            self.redo.clear();
+            self.edit().settle_lines();
+            // a clip that found no room went home, and the track it was offered is gone again
+            if !nothing(self) {
+                let words = step_words(&base, &self.p, &self.selected());
+                self.undo.push_back(Step { p: base, words });
+                self.redo.clear();
+            }
             while self.undo.len() > self.settings.undo_steps.max(1) {
                 self.undo.pop_front();
                 self.forgotten = true;
@@ -669,7 +674,7 @@ impl Editor {
 
     /// the number of a file in the project, it is added when it is new
     pub(super) fn adopt(&mut self, mut m: Media) -> Id {
-        if let Some(old) = self.p.media.iter().find(|x| x.path == m.path) {
+        if let Some(old) = self.p.media.iter().find(|x| !x.is_line() && x.path == m.path) {
             return old.id;
         }
         let p = self.edit();

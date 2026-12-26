@@ -43,6 +43,9 @@ mod take;
 pub mod tests;
 mod text_style;
 mod time;
+mod timeline;
+#[cfg(test)]
+mod timeline_tests;
 mod timing;
 mod track;
 mod transition;
@@ -82,6 +85,7 @@ pub use sync::*;
 pub use take::*;
 pub use text_style::*;
 pub use time::*;
+pub use timeline::*;
 pub use timing::*;
 pub use track::*;
 pub use transition::*;

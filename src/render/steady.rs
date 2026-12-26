@@ -21,7 +21,7 @@ impl Steady {
             return true;
         }
         let c = &track.clips[i];
-        let film = p.media_of(c).filter(|m| m.video && !m.still && !c.freeze);
+        let film = p.media_of(c).filter(|m| m.video && !m.still && !m.is_line() && !c.freeze);
         let way = film.and_then(|m| camera_way(m, wait));
         let known = way.is_some() || film.is_none_or(|m| crate::media::camera_progress(&m.path) == Some(Err(())));
         effects.retain_mut(|e| {

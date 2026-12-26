@@ -184,6 +184,10 @@ impl Clip {
     pub fn end(&self) -> i64 {
         self.start + self.len
     }
+    /// the file or timeline it shows
+    pub fn media(&self) -> Option<Id> {
+        if let Kind::Media(m) = self.kind { Some(m) } else { None }
+    }
     /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too
     /// and the masks go along.
     pub fn flip(&mut self, over: bool) {
