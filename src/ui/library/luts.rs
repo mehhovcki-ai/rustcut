@@ -115,7 +115,7 @@ pub fn on(clips: BTreeSet<Id>) -> Option<Put> {
     }
     Some(Box::new(|ed, name, t| {
         looks::wear(ed, clips, &[effect(name, t)]);
-        ed.say(format!("{name} is on the clip. It is in Looks too, under LUTs"));
+        ed.say(tf!("{name} is on the clip. It is in Looks too, under LUTs"));
     }))
 }
 
@@ -134,10 +134,10 @@ pub fn add(ed: &mut Editor, files: Vec<PathBuf>, put: Option<Put>) {
                     let (name, cube) = good.remove(0);
                     match put {
                         Some(put) => put(ed, &name, Arc::new(cube)),
-                        None => ed.say(format!("{name} is in Looks now, under LUTs")),
+                        None => ed.say(tf!("{name} is in Looks now, under LUTs")),
                     }
                 }
-                n => ed.say(format!("{n} LUTs are in Looks now, under LUTs")),
+                n => ed.say(tf!("{n} LUTs are in Looks now, under LUTs")),
             }
         }))
     });
@@ -168,7 +168,7 @@ pub fn choose(ed: &Editor, put: Option<Put>) {
 
 /// a button that asks for files
 pub fn button(ed: &mut Editor, ui: &Ui, rect: Rect, put: Option<Put>) {
-    let hint = "Add LUTs, .cube files. Dropping them on the window works too";
+    let hint = t!("Add LUTs, .cube files. Dropping them on the window works too");
     if icon_at(ui, rect, ui.scope_id().with("add luts"), icons::FOLDER_OPEN, None, hint).on_hover_text(hint).clicked() {
         choose(ed, put);
     }
@@ -176,14 +176,14 @@ pub fn button(ed: &mut Editor, ui: &Ui, rect: Rect, put: Option<Put>) {
 
 /// what can be done with the file of a card
 pub fn menu(ed: &mut Editor, ui: &mut Ui, dots: Rect, r: &Response, (name, path): (&str, &Path)) {
-    let what = format!("Delete {name}");
+    let what = tf!("Delete {name}");
     let dots = icon_at(ui, dots, r.id.with("dots"), icons::DOTS_THREE, None, &what).on_hover_text(&what);
     // Clips have the table itself, they do not need the file
     let mut choices = |ui: &mut Ui| {
-        ui.menu_button("Delete", |ui| {
-            if ui.button(format!("Delete {name} for good")).clicked() {
+        ui.menu_button(t!("Delete"), |ui| {
+            if ui.button(tf!("Delete {name} for good")).clicked() {
                 if let Err(e) = std::fs::remove_file(path) {
-                    ed.complain(format!("Could not delete {name}: {}", plain(&e)));
+                    ed.complain(tf!("Could not delete {name}: {}", plain(&e)));
                 }
                 ed.luts.looked = None;
                 ui.close();

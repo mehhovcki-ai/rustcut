@@ -26,7 +26,7 @@ pub(super) fn write(
     let stopped = || prog.stop.load(Ordering::Relaxed);
     let all = stems(p, by);
     if all.is_empty() {
-        return Err("there is no sound to export".into());
+        return Err(t!("there is no sound to export").into());
     }
     *prog.stage.lock().unwrap() = "Preparing the sound";
     let _all = bank.wait_all(p, &prog.stop)?;
@@ -44,7 +44,7 @@ pub(super) fn write(
             _ => c.args(["-c:a", "pcm_f32le", "-rf64", "auto"]),
         };
         let child = c.arg(input(&path)).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn();
-        files.push((child.map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?, path, 0f32));
+        files.push((child.map_err(|e| tf!("could not start ffmpeg, it should sit next to rustcut: {e}"))?, path, 0f32));
     }
     *prog.stage.lock().unwrap() = "";
     let channels = speakers.channels();
@@ -86,27 +86,31 @@ pub(super) fn write(
         return Err(e);
     }
     if silent.len() == count {
-        return Err("there is no sound in this part".into());
+        return Err(t!("there is no sound in this part").into());
     }
     let mut note = match by {
-        By::Track => "Each file is one track with its effects, fader, ducking and the volume of the master.",
+        By::Track => t!("Each file is one track with its effects, fader, ducking and the volume of the master."),
         By::Group => {
-            "Each file is what a group, a shared effect or a track without a group gives to the mix, with the volume of the master."
+            t!("Each file is what a group, a shared effect or a track without a group gives to the mix, with the volume of the master.")
         }
     }
     .to_string();
-    note += if p.master.limiter || boost != 1.0 { " Together they are the mix before its limiter." } else { " Together they are the mix." };
+    note += if p.master.limiter || boost != 1.0 {
+        t!(" Together they are the mix before its limiter.")
+    } else {
+        t!(" Together they are the mix.")
+    };
     let list = |names: &[&str]| names.join(", ");
     let bent = if by == By::Track { bent(p, &all) } else { vec![] };
     if !bent.is_empty() {
         let names = bent.join(", ");
-        note += &format!(" Only nearly for {names}: an effect there listens to all of its tracks. One file for each group is exact.");
+        note += &tf!(" Only nearly for {names}: an effect there listens to all of its tracks. One file for each group is exact.");
     }
     if !silent.is_empty() {
-        note += &format!(" Nothing is heard of {} here, so there is no file.", list(&silent));
+        note += &tf!(" Nothing is heard of {} here, so there is no file.", list(&silent));
     }
     if !loud.is_empty() {
-        note += &format!(" Too loud for FLAC and cut off: {}. WAV has room for it.", list(&loud));
+        note += &tf!(" Too loud for FLAC and cut off: {}. WAV has room for it.", list(&loud));
     }
     *prog.note.lock().unwrap() = Some(note);
     Ok(())

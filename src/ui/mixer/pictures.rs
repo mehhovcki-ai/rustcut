@@ -47,7 +47,7 @@ fn room(ui: &mut Ui, r: &Reverb) {
         pos2(x(from + r.decay), rect.bottom()),
     ];
     paint.add(Shape::convex_polygon(line.to_vec(), theme::RAISED, Stroke::new(1.5, theme::TEXT)));
-    let text = format!("{:.1} s", r.decay);
+    let text = tf!("{:.1} s", r.decay);
     paint.text(rect.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, text, theme::SMALL, theme::DIM);
 }
 
@@ -123,7 +123,7 @@ fn tops(ed: &Editor, ui: &mut Ui, whose: Whose, fx: &Fx, d: &Declip) {
     const WIDE: usize = 720;
     let (rect, paint) = field(ui, 130.0);
     let Some(v) = around(ed, whose, 3 * SPAN) else {
-        paint.text(rect.center(), Align2::CENTER_CENTER, "Move the playhead onto the sound", theme::BODY, theme::DIM);
+        paint.text(rect.center(), Align2::CENTER_CENTER, t!("Move the playhead onto the sound"), theme::BODY, theme::DIM);
         return;
     };
     let old: Vec<[f32; 2]> = v.iter().map(|v| [*v; 2]).collect();
@@ -170,7 +170,7 @@ fn spectrum(ed: &Editor, ui: &mut Ui, whose: Whose, noise: Option<&Noise>) {
             paint.rect_filled(Rect::from_min_max(pos2(left, y(to_db(top))), pos2(left + 2.0, rect.bottom())), 0.0, theme::ON);
         }
     } else {
-        paint.text(rect.center(), Align2::CENTER_CENTER, "Move the playhead onto the sound", theme::BODY, theme::DIM);
+        paint.text(rect.center(), Align2::CENTER_CENTER, t!("Move the playhead onto the sound"), theme::BODY, theme::DIM);
     }
     if let Some(n) = noise.filter(|n| n.profile.known()) {
         let line = spread(&n.profile).into_iter().enumerate().skip(2);
@@ -242,7 +242,7 @@ pub fn equaliser(ui: &mut Ui, eq: &mut Eq, band: &mut usize) {
         } else {
             paint.circle(at, 4.5, theme::BACK, Stroke::new(1.0, dim(color)));
         }
-        r.on_hover_text(format!("{}. Wheel: sharpness. Double click: on or off", Eq::NAMES[i]));
+        r.on_hover_text(tf!("{}. Wheel: sharpness. Double click: on or off", t!(Eq::NAMES[i])));
     }
 }
 
@@ -262,15 +262,15 @@ fn transfer(ui: &mut Ui, out: impl Fn(f32) -> f32, level: f32) {
     if level > -60.0 {
         paint.circle_filled(at(level, out(level)), 4.5, theme::KEY);
     }
-    paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, "in", theme::SMALL, theme::DIM);
-    paint.text(rect.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, "out", theme::SMALL, theme::DIM);
+    paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, crate::lang::text_in("signal", "in"), theme::SMALL, theme::DIM);
+    paint.text(rect.left_top() + vec2(4.0, 3.0), Align2::LEFT_TOP, crate::lang::text_in("signal", "out"), theme::SMALL, theme::DIM);
 }
 
 /// how much an effect takes off right now, standing when it has a height
 fn reduction(ui: &mut Ui, cut: f32, height: f32) {
     let stand = height > 0.0;
     ui.with_layout(if stand { egui::Layout::top_down(egui::Align::Min) } else { *ui.layout() }, |ui| {
-        ui.weak(format!("Takes off {cut:.1} dB"));
+        ui.weak(tf!("Takes off {cut:.1} dB"));
         let size = if stand { vec2(16.0, height - 24.0) } else { vec2(ui.available_width(), 8.0) };
         let rect = ui.allocate_exact_size(size, Sense::hover()).0;
         ui.painter().rect_filled(rect, 0.0, theme::BACK);

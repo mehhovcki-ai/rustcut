@@ -10,6 +10,7 @@ use egui_tiles::{
     Behavior, Container, ContainerKind, Linear, LinearDir, SimplificationOptions, TabState, Tabs, Tile, TileId, Tiles, Tree, UiResponse,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 #[cfg(test)]
 use std::collections::BTreeSet;
 
@@ -157,7 +158,7 @@ fn add(tree: &mut Tree<Panel>, panel: Panel, at: Panel, share: Option<f32>) {
 
 fn title(tiles: &Tiles<Panel>, id: TileId) -> String {
     match tiles.get(id) {
-        Some(Tile::Pane(p)) => p.name().into(),
+        Some(Tile::Pane(p)) => t!(p.name()).into(),
         Some(Tile::Container(c)) => c.children().map(|c| title(tiles, *c)).collect::<Vec<_>>().join(", "),
         None => String::new(),
     }
@@ -171,6 +172,17 @@ struct Tab {
     base: Option<Page>,
     /// None until it is opened for the first time
     tree: Option<Tree<Panel>>,
+}
+
+impl Tab {
+    /// its name in the language of the window, as long as nobody gave it another one
+    fn shown(&self) -> Cow<'_, str> {
+        match Page::ALL.iter().find(|p| Some(p.0) == self.base) {
+            Some(p) if p.1 == self.name => crate::lang::text_in("page", &self.name).into(),
+            _ if self.name.trim().is_empty() => t!("Page").into(),
+            _ => crate::lang::given(&self.name),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -323,13 +335,13 @@ impl Workspace {
         let mut change = None;
         for i in 0..self.tabs.len() {
             let t = &self.tabs[i];
-            let (name, on) = (if t.name.trim().is_empty() { "Page" } else { &t.name }, self.at == i);
-            let wide = ui.painter().layout_no_wrap(name.into(), theme::BODY, theme::TEXT).size().x + 24.0;
+            let (name, on) = (t.shown(), self.at == i);
+            let wide = ui.painter().layout_no_wrap(name.to_string(), theme::BODY, theme::TEXT).size().x + 24.0;
             let (rect, r) = ui.allocate_exact_size(vec2(wide, ui.max_rect().height()), Sense::click());
-            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, name));
-            tab(ui.painter(), rect, &r, name, None, on);
-            let hint = Page::ALL.iter().find(|p| Some(p.0) == t.base).map_or("Your own page", |p| p.2);
-            let r = r.on_hover_text(format!("{hint}\nRight click to change this page"));
+            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, &*name));
+            tab(ui.painter(), rect, &r, &name, None, on);
+            let hint = Page::ALL.iter().find(|p| Some(p.0) == t.base).map_or(t!("Your own page"), |p| t!(p.2));
+            let r = r.on_hover_text(tf!("{hint}\nRight click to change this page"));
             if r.clicked() {
                 if t.base == Some(Page::Colour) && !on {
                     library::for_colour(ui);
@@ -348,11 +360,13 @@ impl Workspace {
         }
         let plus = icon_button(ui, icons::PLUS, None, "Add a page");
         egui::Popup::menu(&plus).show(|ui| {
-            if ui.button("New page like this one").clicked() {
+            if ui.button(t!("New page like this one")).clicked() {
                 change = Some((self.at, Change::Copy));
             }
             for (page, name, hint) in Page::ALL {
-                if !self.tabs.iter().any(|t| t.base == Some(page)) && ui.button(name).on_hover_text(hint).clicked() {
+                if !self.tabs.iter().any(|t| t.base == Some(page))
+                    && ui.button(crate::lang::text_in("page", name)).on_hover_text(t!(hint)).clicked()
+                {
                     self.tabs.push(page.tab());
                     self.at = self.tabs.len() - 1;
                     self.save();
@@ -367,13 +381,15 @@ impl Workspace {
 
     fn page_menu(&mut self, ui: &mut Ui, i: usize) -> Option<Change> {
         ui.set_min_width(180.0);
-        let name = egui::TextEdit::singleline(&mut self.tabs[i].name).char_limit(24).desired_width(130.0);
-        let name = ui.horizontal(|ui| [ui.weak("Name"), ui.add(name)]).inner[1].clone();
+        let mut typed = self.tabs[i].shown().to_string();
+        let name = egui::TextEdit::singleline(&mut typed).char_limit(24).desired_width(130.0);
+        let name = ui.horizontal(|ui| [ui.weak(t!("Name")), ui.add(name)]).inner[1].clone();
         // ready to type, or the letters would be shortcuts
         if ui.memory(|m| m.focused().is_none()) && !name.lost_focus() {
             name.request_focus();
         }
         if name.changed() {
+            self.tabs[i].name = typed;
             self.save();
         }
         if name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -382,11 +398,11 @@ impl Workspace {
         let count = self.tabs.len();
         let mut out = None;
         for (text, can, what) in [
-            ("Move left", i > 0, Change::Move(i.saturating_sub(1))),
-            ("Move right", i + 1 < count, Change::Move(i + 1)),
-            ("New page like this one", true, Change::Copy),
-            ("Reset the layout", self.tabs[i].base.is_some(), Change::Reset),
-            ("Remove", count > 1, Change::Remove),
+            (t!("Move left"), i > 0, Change::Move(i.saturating_sub(1))),
+            (t!("Move right"), i + 1 < count, Change::Move(i + 1)),
+            (t!("New page like this one"), true, Change::Copy),
+            (t!("Reset the layout"), self.tabs[i].base.is_some(), Change::Reset),
+            (t!("Remove"), count > 1, Change::Remove),
         ] {
             if ui.add_enabled(can, egui::Button::new(text)).clicked() {
                 out = Some(what);
@@ -428,6 +444,7 @@ impl Workspace {
     /// the View menu: panels on and off, moving them, back to the original layout
     pub fn menu(&mut self, ui: &mut Ui) {
         for (panel, name) in Panel::ALL {
+            let name = t!(name);
             let tree = self.tree();
             let id = tree.tiles.find_pane(&panel);
             let mut on = id.is_some_and(|id| tree.tiles.is_visible(id));
@@ -446,16 +463,17 @@ impl Workspace {
             }
         }
         ui.separator();
-        if ui.checkbox(&mut self.arranging, "Arrange panels").on_hover_text("Shows a header on every panel to drag it by").changed() {
+        if ui.checkbox(&mut self.arranging, t!("Arrange panels")).on_hover_text(t!("Shows a header on every panel to drag it by")).changed()
+        {
             self.save();
             ui.close();
         }
-        if ui.add_enabled(self.tabs[self.at].base.is_some(), egui::Button::new("Reset this page")).clicked() {
+        if ui.add_enabled(self.tabs[self.at].base.is_some(), egui::Button::new(t!("Reset this page"))).clicked() {
             self.change(self.at, Change::Reset);
             self.save();
             ui.close();
         }
-        if ui.button("Reset all pages").on_hover_text("Brings back the pages rustcut comes with, your own ones go").clicked() {
+        if ui.button(t!("Reset all pages")).on_hover_text(t!("Brings back the pages rustcut comes with, your own ones go")).clicked() {
             *self = Workspace::default();
             self.save();
             ui.close();
@@ -514,7 +532,7 @@ impl Behavior<Panel> for Panes<'_> {
         UiResponse::None
     }
     fn tab_title_for_pane(&mut self, panel: &Panel) -> WidgetText {
-        panel.name().into()
+        t!(panel.name()).into()
     }
     /// Several in one place are called what they are, and not "Vertical".
     fn tab_title_for_tile(&mut self, tiles: &Tiles<Panel>, id: TileId) -> WidgetText {

@@ -206,13 +206,18 @@ fn out_of_sight(ed: &Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, heads: 
     let down = rows.iter().filter(full).filter(|r| (r.top + r.bottom) / 2.0 > l.rect.bottom()).count();
     let wide = heads.width() - 4.0;
     let places = [
-        (up, icons::ARROW_UP, heads.top() - RULER + 1.0, "above", f32::MIN),
-        (down, icons::ARROW_DOWN, heads.bottom() - RULER + 1.0, "below", f32::MAX),
+        (up, icons::ARROW_UP, heads.top() - RULER + 1.0, true, f32::MIN),
+        (down, icons::ARROW_DOWN, heads.bottom() - RULER + 1.0, false, f32::MAX),
     ];
-    for (n, sign, y, place, to) in places.into_iter().filter(|p| p.0 > 0) {
+    for (n, sign, y, above, to) in places.into_iter().filter(|p| p.0 > 0) {
         let rect = Rect::from_min_size(pos2(heads.left(), y), vec2(wide, RULER - 3.0));
-        let tip = format!("{n} more {} {place}", if n == 1 { "track" } else { "tracks" });
-        if ui.push_id(place, |ui| widgets::toggle(ui, rect, sign, &n.to_string(), false)).inner.on_hover_text(tip).clicked() {
+        let tip = match above {
+            true if n == 1 => t!("1 more track above").into(),
+            true => tf!("{n} more tracks above"),
+            false if n == 1 => t!("1 more track below").into(),
+            false => tf!("{n} more tracks below"),
+        };
+        if ui.push_id(above, |ui| widgets::toggle(ui, rect, sign, &n.to_string(), false)).inner.on_hover_text(tip).clicked() {
             v.y = to; // `navigate` knows where that ends
             ui.ctx().request_repaint();
         }
@@ -254,15 +259,16 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
     let room = room.min(count);
     let gap = |ui: &mut egui::Ui| ui.add_space(if room == count { 14.0 } else { 0.0 });
     // what everybody looks for first has its word on it, the others have to do with their signs
-    let words = ui.available_width() > (count + 3) as f32 * WIDE;
+    let words = ui.available_width() > (count + 4) as f32 * WIDE;
     let button = |ed: &mut Editor, ui: &mut egui::Ui, (a, icon, order, on, lit): (Action, &str, i32, bool, Option<bool>)| {
         if order < room {
             let draw = |ui: &mut egui::Ui| match a {
                 Split if words => {
-                    let rect = ui.allocate_space(vec2(66.0, theme::BAR)).1;
-                    widgets::toggle(ui, rect, icon, "Split", false)
+                    let word = crate::lang::text_in("timeline", "Split");
+                    let rect = ui.allocate_space(vec2(widgets::toggle_room(ui, word, 66.0), theme::BAR)).1;
+                    widgets::toggle(ui, rect, icon, word, false)
                 }
-                _ => icon_button(ui, icon, lit, a.info().0),
+                _ => icon_button(ui, icon, lit, a.name()),
             };
             let r = ui.add_enabled_ui(on, draw).inner;
             let tip = tip(ed, a);
@@ -282,7 +288,7 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
             button(ed, ui, b);
         }
         if room < count {
-            let more = icon_button(ui, icons::DOTS_THREE, None, "More").on_hover_text("More");
+            let more = icon_button(ui, icons::DOTS_THREE, None, "More").on_hover_text(t!("More"));
             egui::Popup::menu(&more).show(|ui| {
                 ui.set_min_width(230.0);
                 for (a, _, order, on, lit) in left.into_iter().chain(right.into_iter().rev()) {
@@ -305,7 +311,7 @@ fn toolbar(ed: &mut Editor, ui: &mut egui::Ui) {
                 ui.spacing_mut().slider_width = 120.0;
                 let least = smallest(&ed.p, ui.ctx().content_rect().width()).min(scale);
                 let zoom = egui::Slider::new(&mut scale, least..=*ZOOM.end()).logarithmic(true).show_value(false).trailing_fill(false);
-                if widgets::slider(ui, zoom).on_hover_text("Zoom").changed() {
+                if widgets::slider(ui, zoom).on_hover_text(t!("Zoom")).changed() {
                     ed.zoom(scale / ed.scale);
                 }
             }
@@ -484,7 +490,7 @@ fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
     }
     if ed.p.end() == 0 {
         let at = pos2(l.rect.center().x, l.main + (56.0 + MAIN) / 2.0);
-        paint.text(at, egui::Align2::CENTER_CENTER, "Drag media here to start", theme::BODY, theme::DIM);
+        paint.text(at, egui::Align2::CENTER_CENTER, t!("Drag media here to start"), theme::BODY, theme::DIM);
     }
     let x = l.x(v.head);
     let paint = ui.painter().with_clip_rect(ruler.union(l.rect));

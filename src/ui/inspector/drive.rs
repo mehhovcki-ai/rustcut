@@ -29,16 +29,16 @@ pub fn choices(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot) {
     };
     let sound = Source::Sound { hear: Hear::Mix, tones: Tones::Low, smooth: 0.15 };
     if !s.heard() {
-        item(ui, true, "Follow the music", "More when it is loud, first of all the bass", sound);
+        item(ui, true, t!("Follow the music"), t!("More when it is loud, first of all the bass"), sound);
     }
-    item(ui, true, "Follow the beat", "A push on every beat", Source::Beat { hear: Hear::Mix, every: 1, fall: 0.4 });
+    item(ui, true, t!("Follow the beat"), t!("A push on every beat"), Source::Beat { hear: Hear::Mix, every: 1, fall: 0.4 });
     let other = others(&ed.p, sel, s).into_iter().next();
     let by = other.map(|(of, v)| Source::Value(of, v)).unwrap_or(Source::Formula("value".into()));
-    item(ui, matches!(by, Source::Value(..)), "Follow another value", "Of this clip or of another one", by);
-    item(ui, true, "Formula", "Like value + wiggle(3, 20)", Source::Formula("value".into()));
+    item(ui, matches!(by, Source::Value(..)), t!("Follow another value"), t!("Of this clip or of another one"), by);
+    item(ui, true, t!("Formula"), t!("Like value + wiggle(3, 20)"), Source::Formula("value".into()));
     if first.drive(s).is_some() {
         ui.separator();
-        if ui.button("Let nothing move it").clicked() {
+        if ui.button(t!("Let nothing move it")).clicked() {
             each(ed, sel, s, |c, s, _| c.set_drive(s, None));
         }
     }
@@ -116,18 +116,20 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
     head.max.x = cross.left() - GAP;
     ui.painter().rect_filled(head.with_max_x(cross.right()), theme::ROUND, theme::RAISED);
     let (sign, what) = match &d.by {
-        Source::Sound { .. } => (icons::WAVEFORM, "follows the music"),
-        Source::Beat { .. } => (icons::WAVEFORM, "follows the beat"),
+        Source::Sound { .. } => (icons::WAVEFORM, t!("follows the music")),
+        Source::Beat { .. } => (icons::WAVEFORM, t!("follows the beat")),
         Source::Value(..) => (icons::LINK_SIMPLE_HORIZONTAL, "follows"),
-        Source::Formula(_) => (icons::MAGIC_WAND, "follows a formula"),
-        Source::Marks { .. } => (icons::FLAG_PENNANT, "follows markers"),
+        Source::Formula(_) => (icons::MAGIC_WAND, t!("follows a formula")),
+        Source::Marks { .. } => (icons::FLAG_PENNANT, t!("follows markers")),
     };
     icons::paint(ui.painter(), head.left_center() + egui::vec2(12.0, 0.0), sign, 14.0, theme::KEY, false);
-    let shown = now.as_ref().map_or(String::new(), |v| format!("{:.1}{}", v, s.info().unit));
+    let shown = now.as_ref().map_or(String::new(), |v| tf!("{:.1}{}", v, t!(s.info().unit)));
     let value = ui.painter().text(head.right_center() - egui::vec2(4.0, 0.0), egui::Align2::RIGHT_CENTER, shown, theme::SMALL, theme::DIM);
     let from = head.left_center() + egui::vec2(24.0, 0.0);
     elide(ui.painter(), from, value.left() - from.x - 6.0, &format!("{} {what}", s.name()), theme::BODY, theme::TEXT);
-    if icon_at(ui, cross, ui.scope_id().with("gone"), icons::X, None, "Let nothing move it").on_hover_text("Let nothing move it").clicked()
+    if icon_at(ui, cross, ui.scope_id().with("gone"), icons::X, None, "Let nothing move it")
+        .on_hover_text(t!("Let nothing move it"))
+        .clicked()
     {
         each(ed, sel, s, |c, s, _| c.set_drive(s, None));
         return;
@@ -150,7 +152,7 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
     match &mut d.by {
         Source::Marks { fall, .. } => {
             much(ui, &mut d.factor);
-            secs(ui, "Falls in", fall);
+            secs(ui, t!("Falls in"), fall);
             fold(ui, "More", "drive", |ui| add(ui, &mut d.replace));
         }
         Source::Sound { hear, tones, smooth } => {
@@ -167,28 +169,28 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
             much(ui, &mut d.factor);
             fold(ui, "More", "drive", |ui| {
                 listen(ui, &p, hear);
-                secs(ui, "Falls in", smooth);
+                secs(ui, t!("Falls in"), smooth);
                 add(ui, &mut d.replace);
             });
         }
         Source::Beat { hear, every, fall } => {
             let rect = line(ui, theme::ROW);
-            let all = [(1, "Every beat"), (2, "Every 2nd"), (4, "Every 4th"), (8, "Every 8th")];
+            let all = [(1, t!("Every beat")), (2, t!("Every 2nd")), (4, t!("Every 4th")), (8, t!("Every 8th"))];
             if let Some(i) = choice(ui, rect, &all.map(|(n, name)| (name, "", n == *every))) {
                 *every = all[i].0;
             }
             much(ui, &mut d.factor);
             if p.beat_around(*hear, 1, p.duration() as f64).is_none() {
                 ui.horizontal(|ui| {
-                    ui.weak("No beats are known yet");
-                    if ui.button("Find them").clicked() {
+                    ui.weak(t!("No beats are known yet"));
+                    if ui.button(t!("Find them")).clicked() {
                         ed.act(Action::FindBeats);
                     }
                 });
             }
             fold(ui, "More", "drive", |ui| {
                 listen(ui, &p, hear);
-                secs(ui, "Falls in", fall);
+                secs(ui, t!("Falls in"), fall);
                 add(ui, &mut d.replace);
             });
         }
@@ -202,9 +204,9 @@ fn one(ed: &mut Editor, ui: &mut Ui, sel: &Sel, s: Slot, c: &Clip, old: &Drive) 
         }
         Source::Formula(text) => {
             let edit = TextEdit::multiline(text).desired_rows(2).desired_width(ui.available_width()).char_limit(LONGEST);
-            ui.add(edit.font(theme::BODY).hint_text("value + wiggle(3, 20)"));
+            ui.add(edit.font(theme::BODY).hint_text(t!("value + wiggle(3, 20)")));
             if let Err(e) = &now {
-                ui.add(egui::Label::new(RichText::new(format!("{e}. Until then its own value counts")).color(theme::BAD)).wrap());
+                ui.add(egui::Label::new(RichText::new(tf!("{e}. Until then its own value counts")).color(theme::BAD)).wrap());
             }
             fold(ui, "What it can use", "formula", |ui| help(ui, text));
         }
@@ -224,7 +226,7 @@ fn pushes(ui: &mut Ui, p: &Project, by: &mut Source) {
     let area = Row::new(ui, "On").wide();
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area).id_salt("pushes"));
     dropdown("pushes", area.width() - 8.0, now.clone().unwrap_or("Every beat".into())).height(300.0).show_ui(&mut ui, |ui| {
-        if ui.selectable_label(now.is_none(), "Every beat").clicked() && now.is_some() {
+        if ui.selectable_label(now.is_none(), t!("Every beat")).clicked() && now.is_some() {
             *by = Source::Beat { hear: Hear::Mix, every: 1, fall: 0.4 };
         }
         for (name, ..) in all {
@@ -238,22 +240,22 @@ fn pushes(ui: &mut Ui, p: &Project, by: &mut Source) {
 /// which sound
 pub fn listen(ui: &mut Ui, p: &Project, hear: &mut Hear) {
     let song = |t: &Track| t.clips.iter().any(|c| p.media_of(c).is_some_and(|m| m.audio));
-    let name = match *hear {
-        Hear::Mix => "Everything".into(),
-        Hear::Track(id) => p.tracks.iter().find(|t| t.id == id).map_or("?".into(), |t| t.name.clone()),
-        Hear::Clip(id) => p.clip(id).map_or("?".into(), |c| p.called(c).to_string()),
+    let name: String = match *hear {
+        Hear::Mix => t!("Everything").into(),
+        Hear::Track(id) => p.tracks.iter().find(|t| t.id == id).map_or("?".into(), |t| crate::lang::given(&t.name).into()),
+        Hear::Clip(id) => p.clip(id).map_or("?".into(), |c| p.shown(c).into()),
     };
     let row = Row::new(ui, "Listens to");
     let area = row.wide();
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area).id_salt("listen"));
     dropdown("sound", area.width() - 8.0, name).height(300.0).show_ui(&mut ui, |ui| {
-        ui.selectable_value(hear, Hear::Mix, "Everything");
+        ui.selectable_value(hear, Hear::Mix, t!("Everything"));
         for t in p.tracks.iter().filter(|t| t.id != 0 && song(t)) {
-            ui.selectable_value(hear, Hear::Track(t.id), &t.name);
+            ui.selectable_value(hear, Hear::Track(t.id), crate::lang::given(&t.name));
         }
         ui.separator();
         for c in p.tracks.iter().flat_map(|t| &t.clips).filter(|c| p.sounds(c)).take(100) {
-            ui.selectable_value(hear, Hear::Clip(c.id), p.called(c));
+            ui.selectable_value(hear, Hear::Clip(c.id), p.shown(c));
         }
     });
 }
@@ -261,7 +263,10 @@ pub fn listen(ui: &mut Ui, p: &Project, hear: &mut Hear) {
 fn add(ui: &mut Ui, replace: &mut bool) {
     let mut rect = line(ui, theme::ROW);
     take(&mut rect, 72.0);
-    let all = [("Add", "To the value and its keyframes", !*replace), ("Replace", "The value and its keyframes do not count", *replace)];
+    let all = [
+        (t!("Add"), t!("To the value and its keyframes"), !*replace),
+        (t!("Replace"), t!("The value and its keyframes do not count"), *replace),
+    ];
     if let Some(i) = choice(ui, rect, &all) {
         *replace = i == 1;
     }
@@ -273,12 +278,12 @@ fn link(ui: &mut Ui, p: &Project, sel: &Sel, s: Slot, head: i64, of: &mut Id, wh
     let area = line(ui, theme::ROW);
     let half = (area.width() - GAP) / 2.0;
     let (a, b) = (area.with_max_x(area.left() + half), area.with_min_x(area.right() - half));
-    let name = lead.map_or("gone", |c| p.called(c));
+    let name = lead.map_or(t!("gone").into(), |c| p.shown(c));
     let mut left = ui.new_child(UiBuilder::new().max_rect(a).id_salt("clip"));
     dropdown("clip", half - 8.0, name).height(300.0).show_ui(&mut left, |ui| {
         for (id, first) in others(p, sel, s) {
             let Some(c) = p.lead(id, head as f64) else { continue };
-            let own = if sel.ids.contains(&c.id) { "This clip" } else { p.called(c) };
+            let own = if sel.ids.contains(&c.id) { t!("This clip").into() } else { p.shown(c) };
             if ui.selectable_label(id == *of, own).clicked() && id != *of {
                 *of = id;
                 // the same value when it has it
@@ -290,7 +295,7 @@ fn link(ui: &mut Ui, p: &Project, sel: &Sel, s: Slot, head: i64, of: &mut Id, wh
     });
     let Some(c) = lead else { return };
     let mut right = ui.new_child(UiBuilder::new().max_rect(b).id_salt("value"));
-    dropdown("value", half - 8.0, c.slot(what).map_or("gone".into(), |s| s.name())).height(300.0).show_ui(&mut right, |ui| {
+    dropdown("value", half - 8.0, c.slot(what).map_or(t!("gone").into(), |s| s.name())).height(300.0).show_ui(&mut right, |ui| {
         for v in values(c).into_iter().filter(|v| !(sel.ids.contains(&c.id) && *v == s)) {
             let Some(a) = v.address() else { continue };
             if ui.selectable_label(a == *what, v.name()).clicked() {
@@ -324,8 +329,8 @@ fn help(ui: &mut Ui, text: &mut String) {
         let name = take(&mut rest, 128.0);
         let color = if r.hovered() { theme::TEXT } else { theme::DIM };
         elide(ui.painter(), name.left_center(), name.width(), word, theme::BODY, theme::TEXT);
-        elide(ui.painter(), rest.left_center(), rest.width(), about, theme::SMALL, color);
-        if r.on_hover_text(format!("{about}\nClick to add it")).clicked() && text.len() + word.len() + 3 <= LONGEST {
+        elide(ui.painter(), rest.left_center(), rest.width(), t!(about), theme::SMALL, color);
+        if r.on_hover_text(tf!("{}\nClick to add it", t!(about))).clicked() && text.len() + word.len() + 3 <= LONGEST {
             let gap = if text.is_empty() || text.ends_with([' ', '(', '+', '-', '*', '/']) { "" } else { " + " };
             text.push_str(&format!("{gap}{word}"));
         }

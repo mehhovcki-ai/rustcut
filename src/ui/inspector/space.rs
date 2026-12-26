@@ -3,7 +3,7 @@ use super::row::{self, Row, changed, group, keys, line, now, reset, set, take};
 use super::{Sel, follow, picture};
 use crate::model::*;
 use crate::render::{Aff, Eye};
-use crate::ui::widgets::{choice, dropdown, fold, icons, toggle};
+use crate::ui::widgets::{choice, dropdown, fold, icons, toggle, toggle_room};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, CursorIcon, Pos2, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, vec2};
 
@@ -25,8 +25,8 @@ pub fn layer(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         reset(ed, &sel, &moved);
     }
     let mut rest = line(ui, theme::ROW);
-    let hint = "It stands in space: with depth, turned to any side, seen by a camera and lit by lights";
-    if toggle(ui, take(&mut rest, 72.0), icons::CUBE, "3D", on).on_hover_text(hint).clicked() {
+    let hint = t!("It stands in space: with depth, turned to any side, seen by a camera and lit by lights");
+    if toggle(ui, take(&mut rest, toggle_room(ui, "3D", 72.0)), icons::CUBE, "3D", on).on_hover_text(hint).clicked() {
         stand(ed, &sel, !on);
     }
     if !on {
@@ -48,9 +48,9 @@ pub fn layer(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut row = Row::new(ui, "Light");
     let area = row.all();
     let of = [
-        ("Lit", "Lights make it brighter and darker", Takes::Light),
-        ("Not lit", "It looks the same in any light", Takes::Nothing),
-        ("Shadows", "Only the shadows on it are seen, so something can stand on filmed ground", Takes::Shadows),
+        (t!("Lit"), t!("Lights make it brighter and darker"), Takes::Light),
+        (t!("Not lit"), t!("It looks the same in any light"), Takes::Nothing),
+        (t!("Shadows"), t!("Only the shadows on it are seen, so something can stand on filmed ground"), Takes::Shadows),
     ];
     let change = |ed: &mut Editor, f: &dyn Fn(&mut Standing)| sel.change(ed, |c| c.space.iter_mut().for_each(f));
     if let Some(i) = choice(&row.ui, area, &of.map(|(name, hint, t)| (name, hint, takes == Some(t)))) {
@@ -65,7 +65,7 @@ pub fn layer(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         change(ed, &|s| s.shine = v as f32 / 100.0);
     }
     let mut throws = sel.same(|c| c.space.is_some_and(|s| s.throws)).0;
-    if ui.checkbox(&mut throws, "Throws a shadow").changed() {
+    if ui.checkbox(&mut throws, t!("Throws a shadow")).changed() {
         change(ed, &|s| s.throws = throws);
     }
 }
@@ -79,8 +79,8 @@ fn thickness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         reset(ed, &sel, &slots);
     }
     let mut rest = line(ui, theme::ROW);
-    let hint = "A thing and not a sheet: letters, shapes, logos and photos get sides, an edge and a material";
-    if toggle(ui, take(&mut rest, 72.0), icons::CUBE, "Thick", on).on_hover_text(hint).clicked() {
+    let hint = t!("A thing and not a sheet: letters, shapes, logos and photos get sides, an edge and a material");
+    if toggle(ui, take(&mut rest, toggle_room(ui, "Thick", 72.0)), icons::CUBE, "Thick", on).on_hover_text(hint).clicked() {
         sel.change(ed, |c| c.thicken(!on));
     }
     if !on {
@@ -91,10 +91,10 @@ fn thickness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (name, mixed) = sel.same(|c| c.solid_name());
     let mut list = ui.new_child(UiBuilder::new().max_rect(area).id_salt("solids"));
     let mut pick = None;
-    let shown = if mixed { "mixed" } else { name.unwrap_or("Your own") };
+    let shown = t!(if mixed { "mixed" } else { name.unwrap_or(t!("Your own")) });
     dropdown("solid looks", area.width() - 8.0, shown).height(420.0).show_ui(&mut list, |ui| {
         for what in &SOLID_PRESETS {
-            let r = ui.selectable_label(!mixed && name == Some(what.name), what.name);
+            let r = ui.selectable_label(!mixed && name == Some(what.name), t!(what.name));
             if r.hovered() {
                 ed.try_on(&sel.ids, |c| what.put(c));
             }
@@ -125,7 +125,7 @@ pub fn body(ed: &mut Editor, ui: &mut Ui, sel: &Sel, keys: &[&str]) {
         };
         if !idle {
             let s = value(key);
-            let name = if key.ends_with("_colour") { "Colour" } else { s.info().name };
+            let name = if key.ends_with("_colour") { t!("Colour") } else { s.info().name };
             ui.push_id(key, |ui| row::show(ed, ui, sel, name, s));
         }
     }
@@ -162,7 +162,11 @@ fn ball(ui: &mut Ui, [x, y, z]: [f64; 3], camera: bool) -> Option<[f64; 2]> {
     let area = line(ui, 104.0);
     let r = ui.interact(area, ui.scope_id().with("ball"), Sense::click_and_drag()).on_hover_and_drag_cursor(CursorIcon::Grab);
     r.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Slider, true, if camera { "Where the camera stands" } else { "Which way it is turned" })
+        egui::WidgetInfo::labeled(
+            egui::Role::Slider,
+            true,
+            if camera { t!("Where the camera stands") } else { t!("Which way it is turned") },
+        )
     });
     let paint = ui.painter_at(area);
     paint.rect_filled(area, theme::ROUND, theme::BACK);
@@ -206,7 +210,7 @@ fn ball(ui: &mut Ui, [x, y, z]: [f64; 3], camera: bool) -> Option<[f64; 2]> {
     if r.hovered() || r.dragged() {
         paint.rect_stroke(area, theme::ROUND, Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
     }
-    let r = r.on_hover_text("Drag to turn, with Shift in steps. A double click turns it back");
+    let r = r.on_hover_text(t!("Drag to turn, with Shift in steps. A double click turns it back"));
     if r.double_clicked() {
         return Some([0.0; 2]);
     }
@@ -247,7 +251,7 @@ pub fn camera(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     };
     if !ed.p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.space.is_some() && !c.unseen()) {
         ui.add_space(8.0);
-        ui.weak("Nothing stands in 3D yet, so the camera changes nothing. Select a clip and switch 3D on.");
+        ui.weak(t!("Nothing stands in 3D yet, so the camera changes nothing. Select a clip and switch 3D on."));
     }
     let place = [Slot::Clip(Param::TurnX), Slot::Clip(Param::TurnY), Slot::Clip(Param::Rotation), distance];
     if group(ui, "Where it stands", changed(&sel, &place)) {
@@ -298,13 +302,13 @@ fn moves(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let area = row.wide();
     let mut list = ui.new_child(UiBuilder::new().max_rect(area).id_salt("moves"));
     let mut pick = None;
-    dropdown("ready", area.width() - 8.0, "Choose one").height(360.0).show_ui(&mut list, |ui| {
+    dropdown("ready", area.width() - 8.0, t!("Choose one")).height(360.0).show_ui(&mut list, |ui| {
         for what in SPACE_PRESETS.iter().filter(|p| p.is_camera()) {
-            let r = ui.selectable_label(false, if what.name == "Camera" { "None" } else { what.name });
+            let r = ui.selectable_label(false, t!(if what.name == "Camera" { t!("None") } else { what.name }));
             if r.hovered() {
                 ed.try_on(&sel.ids, |c| what.film(c));
             }
-            if r.on_hover_text(what.hint).clicked() {
+            if r.on_hover_text(t!(what.hint)).clicked() {
                 pick = Some(what);
             }
         }
@@ -321,10 +325,10 @@ fn sharp_one(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let p = ed.p.clone();
     let head = ed.head();
     let (on, mixed) = sel.same(|c| c.space.map_or(0, |s| s.focus));
-    let called = |of: Id| p.lead(of, head as f64).map_or("?".into(), |c| p.called(c).to_string());
+    let called = |of: Id| p.lead(of, head as f64).map_or("?".into(), |c| p.shown(c).to_string());
     let shown = match on {
         _ if mixed => "mixed".into(),
-        0 => "What it looks at".into(),
+        0 => t!("What it looks at").into(),
         of => called(of),
     };
     let row = Row::new(ui, "Sharp is");
@@ -332,7 +336,7 @@ fn sharp_one(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut list = ui.new_child(UiBuilder::new().max_rect(area).id_salt("sharp"));
     let mut pick = None;
     dropdown("clips", area.width() - 8.0, shown).height(360.0).show_ui(&mut list, |ui| {
-        if ui.selectable_label(on == 0 && !mixed, "What it looks at").clicked() {
+        if ui.selectable_label(on == 0 && !mixed, t!("What it looks at")).clicked() {
             pick = Some(0);
         }
         ui.separator();
@@ -364,7 +368,7 @@ pub fn light(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(e) = first.light() else { return };
     if !ed.p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.space.is_some() && !c.unseen()) {
         ui.add_space(8.0);
-        ui.weak("Nothing stands in 3D yet, so there is nothing to shine on. Select a clip and switch 3D on.");
+        ui.weak(t!("Nothing stands in 3D yet, so there is nothing to shine on. Select a clip and switch 3D on."));
     }
     group(ui, "Light", false);
     let (kind, mixed) = sel.same(|c| c.light().map(|l| l.kind.clone()));
@@ -381,8 +385,8 @@ pub fn light(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         row::show(ed, ui, &sel, s.info().name, s);
     }
     let place = [Param::X, Param::Y, Param::Z];
-    group(ui, if e.kind == "light_point" { "Where it is" } else { "Where it comes from" }, false);
-    for (name, p) in ["Across", "Up, down", "Depth"].into_iter().zip(place) {
+    group(ui, if e.kind == "light_point" { t!("Where it is") } else { t!("Where it comes from") }, false);
+    for (name, p) in [t!("Across"), t!("Up, down"), t!("Depth")].into_iter().zip(place) {
         row::show(ed, ui, &sel, name, p);
     }
     follow::show(ed, ui, &sel);

@@ -111,8 +111,8 @@ impl Editor {
                 let count = if cut { p.cut_at_beats(&ids, n) } else { p.place_on_beats(&ids, n) };
                 match (cut, count) {
                     (_, 0) => self.say("No beat falls on these clips. Put the music under them first"),
-                    (true, n) => self.say(format!("Cut at {n} beats")),
-                    (false, n) => self.say(format!("{n} clips now end on a beat")),
+                    (true, n) => self.say(tf!("Cut at {n} beats")),
+                    (false, n) => self.say(tf!("{n} clips now end on a beat")),
                 }
             }
             Action::FindAlike => self.find_alike(),
@@ -186,10 +186,10 @@ impl Editor {
                 for (m, beats) in found {
                     match beats {
                         Some((b, sure)) if sure >= SURE => {
-                            ed.say(format!("{}: {:.0} beats per minute", m.name, b.bpm().unwrap_or(0.0)));
+                            ed.say(tf!("{}: {:.0} beats per minute", m.name, b.bpm().unwrap_or(0.0)));
                             ed.set_beats(m.id, b);
                         }
-                        _ => ed.say(format!("{}: no steady beat found. Play it and press {tap} on every beat to set them by hand", m.name)),
+                        _ => ed.say(tf!("{}: no steady beat found. Play it and press {tap} on every beat to set them by hand", m.name)),
                     }
                 }
                 then(ed);
@@ -245,7 +245,7 @@ impl Editor {
                 }
                 match b {
                     Some(b) => {
-                        ed.say(format!("{:.0} beats per minute", b.bpm().unwrap_or(0.0)));
+                        ed.say(tf!("{:.0} beats per minute", b.bpm().unwrap_or(0.0)));
                         ed.set_beats(m.id, b);
                     }
                     None => ed.say("The taps were too uneven, try again"),
@@ -356,7 +356,7 @@ impl Editor {
         let Some(f) = &mut self.music.fit else { return };
         let Some((c, m)) = f.before.clip(f.clip).and_then(|c| Some((c.clone(), f.before.media_of(c)?.clone()))) else { return };
         if m.beats.at.is_empty() {
-            f.result = Some(Err("Without beats there is nothing to jump between.".into()));
+            f.result = Some(Err(t!("Without beats there is nothing to jump between.").into()));
             return;
         }
         f.turn += 1;
@@ -388,7 +388,7 @@ impl Editor {
                         f.after = Some(p.clone());
                         ed.p = p;
                     }
-                    None => f.result = Some(Err("This piece is too short to be changed, it needs at least 18 beats.".into())),
+                    None => f.result = Some(Err(t!("This piece is too short to be changed, it needs at least 18 beats.").into())),
                 }
             }))
         });
@@ -409,9 +409,9 @@ pub fn overlay(ed: &Editor, paint: &Painter, area: Rect) {
     let n = t.at.len();
     let span = (t.at[n - 1] - t.at[0]).abs();
     let text = if n > 3 && span > 0.0 {
-        format!("{:.0} beats per minute, stop tapping when it is right", 60.0 * (n - 1) as f64 / span)
+        tf!("{:.0} beats per minute, stop tapping when it is right", 60.0 * (n - 1) as f64 / span)
     } else {
-        format!("{n} of at least 4 taps")
+        tf!("{n} of at least 4 taps")
     };
     let text = paint.layout_no_wrap(text, theme::BODY, theme::TEXT);
     let back = Rect::from_center_size(area.center_top() + vec2(0.0, 24.0), text.size() + vec2(20.0, 10.0));
@@ -428,7 +428,7 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
     let l = ed.music.lined.as_ref().unwrap();
     let s = &mut ed.settings.tools;
     window(ctx, "Lined up by sound", "lined up", &mut open, 380.0, None, |ui| {
-        ui.weak(format!("{} stays, the others were moved to it", l.name));
+        ui.weak(tf!("{} stays, the others were moved to it", l.name));
         ui.add_space(6.0);
         let any = l.found.iter().any(|f| f.2.is_some_and(|m| m.sure >= SURE));
         for (_, name, m) in &l.found {
@@ -436,26 +436,23 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
             match m {
                 Some(m) if m.sure >= SURE => {
                     let way = if m.offset < 0.0 { "earlier" } else { "later" };
-                    let drift = if m.drift == 0.0 {
-                        String::new()
-                    } else {
-                        format!(". Its clock is off by {:.0} ms per hour", m.drift.abs() * 3.6)
-                    };
-                    ui.weak(format!("Began {:.3} s {way}, {:.0}% sure{drift}", m.offset.abs(), m.sure * 100.0));
+                    let drift =
+                        if m.drift == 0.0 { String::new() } else { tf!(". Its clock is off by {:.0} ms per hour", m.drift.abs() * 3.6) };
+                    ui.weak(tf!("Began {:.3} s {way}, {:.0}% sure{drift}", m.offset.abs(), m.sure * 100.0));
                 }
                 _ => {
-                    ui.label(RichText::new("Not moved, its sound could not be found in the other one for certain").color(theme::KEY));
+                    ui.label(RichText::new(t!("Not moved, its sound could not be found in the other one for certain")).color(theme::KEY));
                 }
             }
             ui.add_space(4.0);
         }
         ui.add_enabled_ui(mine && any, |ui| {
-            ui.checkbox(&mut s.sync_mute, "Only hear the separate recording, not the camera");
-            ui.checkbox(&mut s.sync_group, "Keep them together");
+            ui.checkbox(&mut s.sync_mute, t!("Only hear the separate recording, not the camera"));
+            ui.checkbox(&mut s.sync_group, t!("Keep them together"));
             let drift = l.found.iter().any(|f| f.2.is_some_and(|m| m.drift != 0.0));
             ui.add_enabled_ui(drift, |ui| {
-                let hint = "Plays it faster or slower by less than anybody can hear, so it does not run away";
-                ui.checkbox(&mut s.sync_clock, "Correct the clock").on_hover_text(hint);
+                let hint = t!("Plays it faster or slower by less than anybody can hear, so it does not run away");
+                ui.checkbox(&mut s.sync_clock, t!("Correct the clock")).on_hover_text(hint);
             });
         });
     });
@@ -479,10 +476,10 @@ fn fitted(ed: &mut Editor, ctx: &egui::Context) {
     let own = f.before.clip(f.clip).map_or(0.0, |c| ed.p.fps.secs(c.len));
     let (busy, result) = (f.busy || f.result.is_none(), f.result.clone());
     window(ctx, "Fit the music", "fit music", &mut open, 340.0, None, |ui| {
-        ui.weak(format!("It is {} long. The beginning and the end stay, in between it jumps where it sounds alike.", clock(own)));
+        ui.weak(tf!("It is {} long. The beginning and the end stay, in between it jumps where it sounds alike.", clock(own)));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label("New length");
+            ui.label(t!("New length"));
             let field = DragValue::new(&mut want).range(5.0..=3600.0).speed(0.5).max_decimals(1).custom_parser(time);
             ui.add(field.custom_formatter(|v, _| format!("{}.{:.0}", clock(v), (v.fract() * 10.0).floor())).update_while_editing(false));
             for (name, secs) in [("0:15", 15.0), ("0:30", 30.0), ("1:00", 60.0)] {
@@ -491,12 +488,12 @@ fn fitted(ed: &mut Editor, ctx: &egui::Context) {
                 }
             }
         });
-        ui.checkbox(&mut exact, "Exactly this long")
-            .on_hover_text("Jumps are whole beats. The rest is made up by up to 2% more or less speed");
+        ui.checkbox(&mut exact, t!("Exactly this long"))
+            .on_hover_text(t!("Jumps are whole beats. The rest is made up by up to 2% more or less speed"));
         ui.add_space(4.0);
         answer(ui, busy, &result);
         ui.add_space(4.0);
-        ui.weak("The cuts are normal cuts, you can move them.");
+        ui.weak(t!("The cuts are normal cuts, you can move them."));
     });
     if ui_closed(ctx, open) {
         ed.music.fit = None;
@@ -516,24 +513,24 @@ fn ui_closed(ctx: &egui::Context, open: bool) -> bool {
 
 fn answer(ui: &mut Ui, busy: bool, result: &Option<Result<(f64, usize, f32), String>>) {
     match result {
-        _ if busy => drop(ui.weak("Listening to it")),
+        _ if busy => drop(ui.weak(t!("Listening to it"))),
         Some(Ok((secs, joints, alike))) => {
             let how = match alike {
-                a if *a > 0.8 => "nobody will notice them",
-                a if *a > 0.55 => "listen to them once",
-                _ => "one of them can be heard, try another length",
+                a if *a > 0.8 => t!("nobody will notice them"),
+                a if *a > 0.55 => t!("listen to them once"),
+                _ => t!("one of them can be heard, try another length"),
             };
             let cuts = match joints {
-                0 => "Nothing had to change".into(),
-                1 => format!(
+                0 => t!("Nothing had to change").into(),
+                1 => tf!(
                     "One joint, {}",
-                    how.replace("nobody will notice them", "nobody will notice it")
-                        .replace("listen to them once", "listen to it once")
-                        .replace("one of them can be heard", "it can be heard")
+                    how.replace(t!("nobody will notice them"), t!("nobody will notice it"))
+                        .replace(t!("listen to them once"), t!("listen to it once"))
+                        .replace(t!("one of them can be heard"), t!("it can be heard"))
                 ),
-                n => format!("{n} joints, {how}"),
+                n => tf!("{n} joints, {how}"),
             };
-            ui.label(format!("Now {}.{:.0}. {cuts}.", clock(*secs), (secs.fract() * 10.0).floor()));
+            ui.label(tf!("Now {}.{:.0}. {cuts}.", clock(*secs), (secs.fract() * 10.0).floor()));
         }
         Some(Err(e)) => drop(ui.label(RichText::new(e).color(theme::KEY))),
         None => {}
@@ -559,33 +556,33 @@ pub fn details(ed: &mut Editor, ui: &mut Ui, m: &Media) {
     ui.horizontal_wrapped(|ui| {
         if ed.beats_busy(m.id) {
             ui.spinner();
-            ui.weak("Listening for the beat");
+            ui.weak(t!("Listening for the beat"));
         } else if let Some(bpm) = m.beats.bpm() {
-            ui.label(RichText::new(format!("{bpm:.1}")).font(theme::strong(theme::TITLE)));
-            ui.weak(if m.beats.bar > 0 { format!("beats per minute, {} in a bar", m.beats.bar) } else { "beats per minute".into() });
+            ui.label(RichText::new(tf!("{bpm:.1}")).font(theme::strong(theme::TITLE)));
+            ui.weak(if m.beats.bar > 0 { tf!("beats per minute, {} in a bar", m.beats.bar) } else { t!("beats per minute").into() });
         } else {
-            button(ed, ui, Action::FindBeats, "Find the beat");
-            ui.weak("marks it on the clip, and cuts snap to it");
+            button(ed, ui, Action::FindBeats, t!("Find the beat"));
+            ui.weak(t!("marks it on the clip, and cuts snap to it"));
         }
     });
     ui.horizontal_wrapped(|ui| {
-        button(ed, ui, Action::FindAlike, "Find sounds like one");
-        ui.weak("point at a kick, and all of them get a marker");
+        button(ed, ui, Action::FindAlike, t!("Find sounds like one"));
+        ui.weak(t!("point at a kick, and all of them get a marker"));
     });
     if m.beats.at.is_empty() {
         return;
     }
     ui.horizontal_wrapped(|ui| {
-        button(ed, ui, Action::BeatsHalf, "Half as many");
-        button(ed, ui, Action::BeatsDouble, "Twice as many");
-        button(ed, ui, Action::BeatsShift, "Half a beat later");
-        button(ed, ui, Action::BeatsClear, "Remove");
+        button(ed, ui, Action::BeatsHalf, t!("Half as many"));
+        button(ed, ui, Action::BeatsDouble, t!("Twice as many"));
+        button(ed, ui, Action::BeatsShift, t!("Half a beat later"));
+        button(ed, ui, Action::BeatsClear, t!("Remove"));
     });
     ui.horizontal_wrapped(|ui| {
-        ui.weak("Cut the video at");
-        button(ed, ui, Action::CutBeats, "every beat");
-        button(ed, ui, Action::CutBeats2, "every 2nd");
-        button(ed, ui, Action::CutBeats4, "every 4th");
+        ui.weak(t!("Cut the video at"));
+        button(ed, ui, Action::CutBeats, t!("every beat"));
+        button(ed, ui, Action::CutBeats2, t!("every 2nd"));
+        button(ed, ui, Action::CutBeats4, t!("every 4th"));
     });
 }
 

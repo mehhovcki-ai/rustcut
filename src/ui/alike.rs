@@ -3,7 +3,7 @@
 use crate::audio::{APART, Alike, Hit, border};
 use crate::model::*;
 use crate::ui::editor::Msg;
-use crate::ui::widgets::{clock, icon_at, icon_button, icons, item, main, ring, slider, tip};
+use crate::ui::widgets::{clock, icon_at, icon_button, icons, item, main, name_field, ring, slider, tip};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::{self, Align2, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Slider, Stroke, TextEdit, Ui, pos2, vec2};
 use std::collections::BTreeSet;
@@ -171,7 +171,7 @@ impl Editor {
                 };
                 if ready.is_none() {
                     ed.music.alike = None;
-                    return ed.complain(format!("The sound of {} can not be read", m.name));
+                    return ed.complain(tf!("The sound of {} can not be read", m.name));
                 }
                 s.ready = ready;
                 for (at, reach) in std::mem::take(&mut s.waiting) {
@@ -283,6 +283,7 @@ impl Editor {
         let Some(s) = self.search() else { return };
         s.name = s.name.trim().to_string();
         if s.name.is_empty() {
+            // stays English, it is saved
             s.name = "Sound".into();
         }
         let found = s.found();
@@ -296,24 +297,24 @@ impl Editor {
         }
         let p = self.edit();
         let count: usize = mine.into_iter().map(|id| p.put_found(id, &name, color, &found)).sum();
-        self.say(if count == 1 { format!("1 marker {name}") } else { format!("{count} markers {name}") });
+        self.say(if count == 1 { tf!("1 marker {name}") } else { tf!("{count} markers {name}") });
         self.search().unwrap().done = Some(found);
     }
 
     /// Cut at all markers or those with a name, or put one clip on each.
     pub fn use_marks(&mut self, cut: bool, name: Option<&str>) {
         if self.p.mark_frames(name).is_empty() {
-            return self.say(format!("There are no markers yet. {} puts them on music", Action::FindAlike.info().0));
+            return self.say(tf!("There are no markers yet. {} puts them on music", Action::FindAlike.name()));
         }
         let ids = self.selected();
         let p = self.edit();
         let count = if cut { p.cut_at_marks(&ids, name) } else { p.place_on_marks(&ids, name) };
         self.say(match (cut, count) {
-            (_, 0) => "No marker falls on these clips. Put the music under them first".into(),
-            (true, 1) => "Cut at 1 marker".into(),
-            (true, n) => format!("Cut at {n} markers"),
-            (false, 1) => "1 clip now ends on a marker".into(),
-            (false, n) => format!("{n} clips now end on a marker"),
+            (_, 0) => t!("No marker falls on these clips. Put the music under them first").into(),
+            (true, 1) => t!("Cut at 1 marker").into(),
+            (true, n) => tf!("Cut at {n} markers"),
+            (false, 1) => t!("1 clip now ends on a marker").into(),
+            (false, n) => tf!("{n} clips now end on a marker"),
         });
     }
 }
@@ -350,14 +351,14 @@ pub fn point(ed: &mut Editor, ui: &Ui, area: &Response, c: &Clip, k: f64, scale:
         if area.clicked() {
             ed.play_hit(t);
         }
-        return Some("Example, click to hear it".into());
+        return Some(t!("Example, click to hear it").into());
     }
     if let Some(t) = no {
         ui.set_cursor_icon(CursorIcon::PointingHand);
         if area.clicked() {
             s.change(|p| p.no.retain(|o| *o != t));
         }
-        return Some("Put it back".into());
+        return Some(t!("Put it back").into());
     }
     if let Some(t) = near(&s.found()) {
         ui.set_cursor_icon(CursorIcon::PointingHand);
@@ -367,7 +368,7 @@ pub fn point(ed: &mut Editor, ui: &Ui, area: &Response, c: &Clip, k: f64, scale:
                 ed.play_hit(t);
             }
         }
-        return Some("Not this one".into());
+        return Some(t!("Not this one").into());
     }
     ui.set_cursor_icon(CursorIcon::Crosshair);
     let reach = (3.0 * REACH as f64 * one).max(0.03);
@@ -377,7 +378,7 @@ pub fn point(ed: &mut Editor, ui: &Ui, area: &Response, c: &Clip, k: f64, scale:
     if area.clicked() {
         ed.take(to, 0.02, !alt || first);
     }
-    Some(if first { "Find all like this" } else { "This one too" }.into())
+    Some(if first { t!("Find all like this") } else { t!("This one too") }.into())
 }
 
 /// lines over the wave of a clip, `left` is where it begins
@@ -437,14 +438,15 @@ pub fn bar(ed: &mut Editor, ui: &mut Ui) {
     let reading = s.ready.is_none().then(|| {
         let c = p.tracks.iter().flat_map(|t| &t.clips).find(|c| s.is(c));
         let pcm = c.and_then(|c| ed.bank.sound(&p, p.media_of(c)?, c, false));
-        pcm.map_or("Reading the sound".into(), |pcm| format!("Listening to it {:.0}%", (pcm.looked() * 100.0).floor()))
+        pcm.map_or(t!("Reading the sound").into(), |pcm| tf!("Listening to it {:.0}%", (pcm.looked() * 100.0).floor()))
     });
     let (mut close, mut put, mut here, mut again) = (false, false, false, false);
     let (mut hear, mut drop, mut then) = (None, None, None);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let s = ed.music.alike.as_mut().unwrap();
-        close = icon_button(ui, icons::X, None, "Close").on_hover_text("Close (Esc). What you picked stays until you come back").clicked();
+        close =
+            icon_button(ui, icons::X, None, "Close").on_hover_text(t!("Close (Esc). What you picked stays until you come back")).clicked();
         if let Some(text) = reading {
             ui.spinner();
             ui.label(text);
@@ -453,15 +455,15 @@ pub fn bar(ed: &mut Editor, ui: &mut Ui) {
         }
         let found = s.found();
         if found.is_empty() && s.picks.yes.is_empty() {
-            ui.label("Click a sound in the wave, for example one kick, and all others like it are found");
-            here = ui.button("Take the one at the playhead").on_hover_text(format!("Or press {key}, also while it plays")).clicked();
+            ui.label(t!("Click a sound in the wave, for example one kick, and all others like it are found"));
+            here = ui.button(t!("Take the one at the playhead")).on_hover_text(tf!("Or press {key}, also while it plays")).clicked();
             return;
         }
         let done = s.done.as_ref() == Some(&found);
         let angle = |v: f32| (v.acos() - ENDS[0].acos()) / (ENDS[1].acos() - ENDS[0].acos());
         let mut more = angle(s.least().clamp(ENDS[1], ENDS[0]));
         if !s.picks.yes.is_empty() {
-            ui.weak("Fewer");
+            ui.weak(t!("Fewer"));
             ui.spacing_mut().slider_width = 130.0;
             let r = slider(ui, Slider::new(&mut more, 0.0..=1.0).show_value(false));
             if r.double_clicked() {
@@ -469,29 +471,29 @@ pub fn bar(ed: &mut Editor, ui: &mut Ui) {
             } else if r.changed() {
                 s.least = Some((ENDS[0].acos() + more * (ENDS[1].acos() - ENDS[0].acos())).cos());
             }
-            r.on_hover_text("How alike they have to be. Double click: as it was found");
-            ui.weak("More");
+            r.on_hover_text(t!("How alike they have to be. Double click: as it was found"));
+            ui.weak(crate::lang::text_in("how alike", "More"));
         }
         // those that are seen, one that is trimmed off is no marker
         let count: usize = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| s.is(c)).map(|c| c.when(&found, p.fps).len()).sum();
-        let strong = egui::RichText::new(format!("{count} found")).font(theme::strong(theme::BODY.size));
+        let strong = egui::RichText::new(tf!("{count} found")).font(theme::strong(theme::BODY.size));
         ui.add_sized([62.0, theme::ROW], egui::Label::new(strong));
         let there = p.found_marks().into_iter().find(|m| m.0 == s.name.trim());
         if done {
             let name = s.name.clone();
-            ui.weak(format!("are markers {name} now"));
-            if ui.button("Cut the video at them").on_hover_text("The selected clips, or the main track").clicked() {
+            ui.weak(tf!("are markers {} now", crate::lang::given(&name)));
+            if ui.button(t!("Cut the video at them")).on_hover_text(t!("The selected clips, or the main track")).clicked() {
                 then = Some((true, name.clone()));
             }
-            if ui.button("One clip on each").on_hover_text("Clips and pictures get as long as it is to the next marker").clicked() {
+            if ui.button(t!("One clip on each")).on_hover_text(t!("Clips and pictures get as long as it is to the next marker")).clicked() {
                 then = Some((false, name));
             }
-            again = ui.button("Another sound").clicked();
+            again = ui.button(t!("Another sound")).clicked();
             return;
         }
         let dot = ui.allocate_exact_size(vec2(theme::ROW, theme::ROW), Sense::click());
         ui.painter().rect_filled(dot.0.shrink(5.0), theme::ROUND, theme::rgb(s.color));
-        dot.1.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Colour of the markers"));
+        dot.1.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t!("Colour of the markers")));
         egui::Popup::menu(&dot.1).show(|ui| {
             ui.horizontal(|ui| {
                 for c in theme::MARKERS {
@@ -507,16 +509,19 @@ pub fn bar(ed: &mut Editor, ui: &mut Ui) {
                 }
             });
         });
-        dot.1.on_hover_text("Colour of the markers");
-        ui.add(TextEdit::singleline(&mut s.name).hint_text("Kick").desired_width(90.0).char_limit(60).margin(vec2(5.0, 3.0)));
+        dot.1.on_hover_text(t!("Colour of the markers"));
+        let field = |n: &mut String| {
+            ui.add(TextEdit::singleline(n).hint_text(t!("Kick")).desired_width(90.0).char_limit(60).margin(vec2(5.0, 3.0)))
+        };
+        name_field(&mut s.name, field);
         let word = match &there {
-            Some(_) => "Replace markers",
-            None => "Put markers",
+            Some(_) => t!("Replace markers"),
+            None => t!("Put markers"),
         };
         let r = ui.add_enabled(count > 0, main(word));
         put = match there {
-            Some((name, _, n)) => r.on_hover_text(format!("There are {n} markers {name} from an earlier search")),
-            None => r.on_hover_text("On the clip, so they go where it goes"),
+            Some((name, _, n)) => r.on_hover_text(tf!("There are {n} markers {name} from an earlier search")),
+            None => r.on_hover_text(t!("On the clip, so they go where it goes")),
         }
         .clicked();
         ui.add_space(8.0);
@@ -524,23 +529,23 @@ pub fn bar(ed: &mut Editor, ui: &mut Ui) {
         let hidden = s.picks.yes.len().saturating_sub(SHOWN);
         for (i, t) in s.picks.yes.iter().enumerate().skip(hidden) {
             let (id, rect) = ui.allocate_space(vec2(84.0, theme::ROW));
-            let r = ui.interact(rect, id, Sense::click()).on_hover_text("Hear this example");
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hear this example"));
+            let r = ui.interact(rect, id, Sense::click()).on_hover_text(t!("Hear this example"));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t!("Hear this example")));
             let ink = crate::ui::widgets::under(ui.painter(), rect, &r, false, theme::RAISED);
             icons::paint(ui.painter(), rect.left_center() + vec2(11.0, 0.0), icons::PLAY, 11.0, theme::rgb(s.color), true);
             let text = format!("{}.{:.0}", clock(*t), (t.fract() * 10.0).floor());
             ui.painter().text(rect.left_center() + vec2(21.0, 0.0), Align2::LEFT_CENTER, text, theme::BODY, ink);
             let cross = rect.with_min_x(rect.right() - 22.0);
-            if icon_at(ui, cross, id.with("gone"), icons::X, None, "Not an example").on_hover_text("Not an example").clicked() {
+            if icon_at(ui, cross, id.with("gone"), icons::X, None, "Not an example").on_hover_text(t!("Not an example")).clicked() {
                 drop = Some(i);
             } else if r.clicked() {
                 hear = Some(*t);
             }
         }
         if hidden > 0 {
-            ui.weak(format!("and {hidden} more"));
+            ui.weak(tf!("and {hidden} more"));
         } else if ui.available_width() > 400.0 {
-            ui.weak("Click a line to take it away, or a sound that is missing");
+            ui.weak(t!("Click a line to take it away, or a sound that is missing"));
         }
     });
     if let Some(t) = hear {
@@ -577,12 +582,13 @@ pub fn menu(ed: &mut Editor, ui: &mut Ui) {
     }
     for (name, color, count) in ed.p.found_marks().into_iter().take(12) {
         ui.separator();
-        let (cut, place) = (format!("Cut at {name}"), format!("One clip per {name}"));
+        let shown = crate::lang::given(&name);
+        let (cut, place) = (tf!("Cut at {shown}"), tf!("One clip per {shown}"));
         let dot = |ui: &Ui, r: &Response| {
             let at = Pos2::new(r.rect.right() - 12.0, r.rect.center().y);
             ui.painter().circle_filled(at, 4.0, theme::rgb(color));
         };
-        let r = ui.button(cut).on_hover_text(format!("{count} markers"));
+        let r = ui.button(cut).on_hover_text(tf!("{count} markers"));
         dot(ui, &r);
         if r.clicked() {
             ed.use_marks(true, Some(&name));
@@ -599,10 +605,10 @@ pub fn list(ed: &mut Editor, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(16.0, theme::ROW), Sense::hover());
             ui.painter().rect_filled(r.shrink2(vec2(2.0, 6.0)), theme::ROUND, theme::rgb(color));
-            ui.label(crate::ui::widgets::seen(&name));
-            ui.weak(if count == 1 { "1 found".into() } else { format!("{count} found") });
+            ui.label(crate::ui::widgets::seen(&crate::lang::given(&name)));
+            ui.weak(if count == 1 { t!("1 found").into() } else { tf!("{count} found") });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, icons::X, None, "Remove them").on_hover_text("Remove all of them").clicked() {
+                if icon_button(ui, icons::X, None, "Remove them").on_hover_text(t!("Remove all of them")).clicked() {
                     ed.edit().remove_found(&name);
                 }
             });

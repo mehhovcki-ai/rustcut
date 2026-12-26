@@ -16,8 +16,8 @@ impl Check {
     pub fn show(&mut self, ed: &mut Editor, ui: &mut Ui) {
         let running = self.report.as_ref().is_some_and(|r| r.lock().unwrap().now.is_some());
         if self.report.is_none() {
-            ui.label("Tries every way to read and write videos on your graphics card, plays one and exports one.");
-            ui.weak("It takes about a minute and changes nothing. Useful when videos stutter, look wrong or do not export.");
+            ui.label(t!("Tries every way to read and write videos on your graphics card, plays one and exports one."));
+            ui.weak(t!("It takes about a minute and changes nothing. Useful when videos stutter, look wrong or do not export."));
             ui.add_space(8.0);
         }
         ui.horizontal(|ui| {
@@ -31,11 +31,11 @@ impl Check {
             }
             let Some(r) = self.report.as_ref().map(|r| r.lock().unwrap()) else { return };
             if let Some(now) = &r.now {
-                ui.weak(now);
+                ui.weak(t!(now));
             } else {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(12.0);
-                    let copy = ui.add(big("Copy report")).on_hover_text("For a bug report. It has no names, files or folders in it");
+                    let copy = ui.add(big("Copy report")).on_hover_text(t!("For a bug report. It has no names, files or folders in it"));
                     if copy.clicked() {
                         ui.ctx().copy_text(r.text());
                         ed.say("Copied, paste it where you report the problem");
@@ -52,7 +52,7 @@ impl Check {
         let room = (ui.ctx().content_rect().height() * 0.8 - 150.0).clamp(160.0, 390.0);
         ScrollArea::vertical().max_height(room).auto_shrink(false).show(ui, |ui| {
             for (name, lines) in &r.groups {
-                ui.label(RichText::new(*name).font(theme::strong(theme::BODY.size)));
+                ui.label(RichText::new(t!(name)).font(theme::strong(theme::BODY.size)));
                 // what other PCs have is only worth a line
                 let (away, here): (Vec<_>, Vec<_>) = lines.iter().partition(|l| l.state == State::NotHere);
                 for l in here {
@@ -70,7 +70,7 @@ impl Check {
                 }
                 if !away.is_empty() {
                     let all: Vec<_> = away.iter().map(|l| l.what.as_str()).collect();
-                    ui.weak(format!("Not in this computer: {}", all.join("; ")));
+                    ui.weak(tf!("Not in this computer: {}", all.join("; ")));
                 }
                 ui.add_space(8.0);
             }
@@ -83,7 +83,7 @@ impl Check {
     fn start(&mut self, ed: &mut Editor) {
         ed.play(0.0);
         let shared = Shared::default();
-        shared.lock().unwrap().now = Some("Starting".into());
+        shared.lock().unwrap().now = Some(t!("Starting").into());
         self.stop = Arc::new(AtomicBool::new(false));
         self.report = Some(shared.clone());
         let (gpu, ctx, stop) = (ed.renderer.gpu.clone(), ed.ctx.clone(), self.stop.clone());

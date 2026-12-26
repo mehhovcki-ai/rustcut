@@ -139,7 +139,7 @@ pub fn switch(ed: &mut Editor, ui: &mut Ui, area: Rect) {
     }
     let spot = Rect::from_min_size(area.right_top() + vec2(-112.0, 8.0), vec2(104.0, theme::ROW));
     let mut child = ui.new_child(eframe::egui::UiBuilder::new().max_rect(spot).id_salt("around"));
-    let hint = "See this 360° video as somebody does who watches it";
+    let hint = t!("See this 360° video as somebody does who watches it");
     if crate::ui::widgets::toggle(&child, spot, crate::ui::widgets::icons::ARROWS_OUT_CARDINAL, "Look around", ed.overlay.around)
         .on_hover_text(hint)
         .clicked()

@@ -20,20 +20,20 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
         let gaps = here.map_or(vec![], |(t, _)| ed.p.gaps(t));
         if let Some((t, at)) = here {
             let gap = gaps.iter().copied().find(|g| (g.0..g.1).contains(&at));
-            if ui.add_enabled(gap.is_some(), egui::Button::new("Close this gap")).clicked()
+            if ui.add_enabled(gap.is_some(), egui::Button::new(t!("Close this gap"))).clicked()
                 && let Some(gap) = gap
             {
                 ed.edit().close_gap(t, gap);
             }
             let hole = gap.and_then(|g| ed.p.hole(t, g));
             if ui
-                .add_enabled(hole.is_some(), egui::Button::new(Action::FillRoom.info().0))
-                .on_hover_text("Takes the noise from a moment of the same recording in which nobody speaks")
+                .add_enabled(hole.is_some(), egui::Button::new(Action::FillRoom.name()))
+                .on_hover_text(t!("Takes the noise from a moment of the same recording in which nobody speaks"))
                 .clicked()
             {
                 ed.fill_room(hole.into_iter().collect());
             }
-            if ui.add_enabled(!gaps.is_empty(), egui::Button::new(Action::CloseGaps.info().0)).clicked() {
+            if ui.add_enabled(!gaps.is_empty(), egui::Button::new(Action::CloseGaps.name())).clicked() {
                 ed.edit().close_gaps(t);
             }
         }
@@ -43,7 +43,7 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
         item(ed, ui, Action::Paste, pasteable);
         item(ed, ui, Action::AddText, true);
         item(ed, ui, Action::Marker, true);
-        ui.menu_button("Select", |ui| select(ed, ui));
+        ui.menu_button(t!("Select"), |ui| select(ed, ui));
         ui.separator();
         switches(ed, v, ui);
         return;
@@ -53,7 +53,7 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     let media = matches!(c.kind, Kind::Media(_));
 
     if let Some(t) = v.menu_key {
-        if ui.button("Delete keyframe").clicked() {
+        if ui.button(t!("Delete keyframe")).clicked() {
             remove_key(ed, c.id, level(kind), t);
             v.menu_key = None;
         }
@@ -74,16 +74,16 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     item(ed, ui, Action::OnOff, true);
     crate::ui::layouts::menu(ed, ui);
     item(ed, ui, Action::Rename, true);
-    ui.menu_button("Colour on the timeline", |ui| {
+    ui.menu_button(t!("Colour on the timeline"), |ui| {
         if let Some(new) = colors(ui, Some(c.color)) {
             each(ed, |x| x.color = new);
             ui.close();
         }
     });
     item(ed, ui, Action::ClipMarker, true);
-    ui.menu_button("Select", |ui| select(ed, ui));
+    ui.menu_button(t!("Select"), |ui| select(ed, ui));
     let line = ed.p.media_of(&c).filter(|m| m.is_line()).map(|m| m.id);
-    ui.menu_button("Group and compound clip", |ui| {
+    ui.menu_button(t!("Group and compound clip"), |ui| {
         ui.set_min_width(330.0);
         item(ed, ui, Action::Group, ed.sel.len() > 1);
         item(ed, ui, Action::Ungroup, c.group.is_some());
@@ -96,38 +96,38 @@ fn lines(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.separator();
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
     let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
-    ui.menu_button("Speed", |ui| {
+    ui.menu_button(t!("Speed"), |ui| {
         ui.set_min_width(230.0);
-        if ui.add_enabled(media, egui::Button::new(if c.reverse { "Play forwards" } else { "Reverse" })).clicked() {
+        if ui.add_enabled(media, egui::Button::new(if c.reverse { t!("Play forwards") } else { t!("Reverse") })).clicked() {
             each(ed, Clip::turn_around);
         }
         item(ed, ui, Action::SpeedCurve, moves && c.ramp.is_none());
         item(ed, ui, Action::TimeKeys, moves && !c.remapped());
     });
-    ui.menu_button("Transition", |ui| {
+    ui.menu_button(t!("Transition"), |ui| {
         // sound only knows one, a crossfade
         let sound = kind != TrackKind::Video;
         let now = c.trans.as_ref().map(|t| t.kind().look.key);
         for k in TransKind::all().take(if sound { 1 } else { usize::MAX }).map(|k| &k.look) {
-            if ui.selectable_label(now == Some(k.key), if sound { "Crossfade" } else { k.name }).clicked() {
+            if ui.selectable_label(now == Some(k.key), if sound { t!("Crossfade") } else { k.name }).clicked() {
                 let usual = ed.usual_turn();
                 each(ed, |x| x.turn_into(k.key, usual));
             }
         }
     });
-    ui.menu_button("Sound", |ui| sounds(ed, ui, &c, kind));
+    ui.menu_button(t!("Sound"), |ui| sounds(ed, ui, &c, kind));
     ui.separator();
     item(ed, ui, Action::MatchFrame, media);
     if ui
-        .add_enabled(media, egui::Button::new("Replace file"))
-        .on_hover_text(format!("Effects and keyframes stay. Or hold {} and drop a file on the clip", keys::ALT))
+        .add_enabled(media, egui::Button::new(t!("Replace file")))
+        .on_hover_text(tf!("Effects and keyframes stay. Or hold {} and drop a file on the clip", keys::ALT))
         .clicked()
     {
         ed.ask(Ask::Replace(Swap::Clip(c.id)));
     }
     if let Kind::Media(file) = c.kind
         && ed.p.users(file).len() > 1
-        && ui.button("Replace file everywhere").on_hover_text("In every clip that shows it").clicked()
+        && ui.button(t!("Replace file everywhere")).on_hover_text(t!("In every clip that shows it")).clicked()
     {
         ed.ask(Ask::Replace(Swap::File(file)));
     }
@@ -157,7 +157,7 @@ fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {
     ui.set_min_width(230.0);
     let media = matches!(c.kind, Kind::Media(_));
     let sound = ed.p.media_of(c).is_some_and(|m| m.audio) && !c.freeze;
-    if ui.add_enabled(media, egui::Button::new(if c.muted { "Unmute" } else { "Mute" })).clicked() {
+    if ui.add_enabled(media, egui::Button::new(if c.muted { t!("Unmute") } else { t!("Mute") })).clicked() {
         each(ed, |x| x.muted = !c.muted);
     }
     item(ed, ui, Action::DetachAudio, media && kind == TrackKind::Video && !c.muted);
@@ -166,7 +166,7 @@ fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {
     item(ed, ui, Action::SeparateSounds, sounds > 1);
     item(ed, ui, Action::SeparateSides, wide && sounds > 0);
     ui.separator();
-    ui.menu_button("Beats", |ui| {
+    ui.menu_button(t!("Beats"), |ui| {
         ui.set_min_width(230.0);
         use Action::*;
         let known = ed.p.media_of(c).is_some_and(|m| !m.beats.at.is_empty());
@@ -184,7 +184,7 @@ fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {
         }
     });
     item(ed, ui, Action::FindAlike, sound);
-    ui.menu_button("Markers", |ui| crate::ui::alike::menu(ed, ui));
+    ui.menu_button(t!("Markers"), |ui| crate::ui::alike::menu(ed, ui));
     item(ed, ui, Action::FillRoom, sound);
     item(ed, ui, Action::SyncSound, sound && ed.sel.len() > 1);
     item(ed, ui, Action::FitMusic, sound && kind == TrackKind::Audio);
@@ -205,7 +205,7 @@ pub fn colors(ui: &mut egui::Ui, now: Option<Option<[u8; 3]>>) -> Option<Option<
             if now == Some(c) || dot.hovered() {
                 ring(ui.painter(), r, now == Some(c));
             }
-            if dot.on_hover_text(if c.is_some() { "This colour" } else { "No colour of its own" }).clicked() {
+            if dot.on_hover_text(if c.is_some() { t!("This colour") } else { t!("No colour of its own") }).clicked() {
                 hit = Some(c);
             }
         }
@@ -214,10 +214,10 @@ pub fn colors(ui: &mut egui::Ui, now: Option<Option<[u8; 3]>>) -> Option<Option<
 }
 
 fn switches(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
-    ui.checkbox(&mut v.skim, "Preview under the mouse");
+    ui.checkbox(&mut v.skim, t!("Preview under the mouse"));
     // trims push the rest of the track along, also outside of the main track
     let mut on = ed.ripple;
-    if ui.checkbox(&mut on, Action::Ripple.info().0).clicked() {
+    if ui.checkbox(&mut on, Action::Ripple.name()).clicked() {
         ed.act(Action::Ripple);
     }
 }

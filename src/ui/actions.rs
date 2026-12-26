@@ -254,6 +254,10 @@ impl Action {
         ]
     };
 
+    /// its name in the language of the window, `info` has the English one
+    pub fn name(self) -> &'static str {
+        t!(self.info().0)
+    }
     /// name and default keys
     pub fn info(self) -> (&'static str, &'static str) {
         match self {
@@ -512,7 +516,7 @@ impl Editor {
                 let Some(range) = self.p.range else {
                     let key = |a| keys::pretty(keys::bound(&self.settings.keys, a));
                     let (from, to) = (key(Action::RangeIn), key(Action::RangeOut));
-                    return self.say(format!("Mark a range first: {from} where it starts, {to} where it ends"));
+                    return self.say(tf!("Mark a range first: {from} where it starts, {to} where it ends"));
                 };
                 let p = self.edit();
                 let closed = p.take_out(range, a == Action::Extract);
@@ -834,7 +838,7 @@ impl Editor {
             let p = self.edit();
             let Some(mut c) = p.bring(&from, old, &mut known) else { continue };
             if let Some(why) = p.media_of(&c).map(|m| m.id).and_then(|m| p.refuses(m)) {
-                self.say(format!("Not pasted: {}", why.to_lowercase()));
+                self.say(tf!("Not pasted: {}", why.to_lowercase()));
                 continue;
             }
             let p = self.edit();

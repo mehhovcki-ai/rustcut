@@ -229,7 +229,7 @@ impl Project {
 
     /// what a drive makes of a value at a moment in numbers as on screen, or what is wrong with it
     pub fn driven(&self, c: &Clip, d: &Drive, t: f64, ears: Ears) -> Result<f32, String> {
-        let s = c.slot(&d.what).ok_or("its value is gone")?;
+        let s = c.slot(&d.what).ok_or(t!("its value is gone"))?;
         self.moved(c, s, d, t, &Asked::new(ears), &mut vec![(c.id, s)])
     }
 
@@ -254,14 +254,14 @@ impl Project {
         let of = |c: &Clip, s: Slot, way: &mut Vec<(Id, Slot)>| show(s, self.asked(c, s, now - c.start as f64, q, way));
         let ears = |hear, tones, smooth| {
             if s.heard() {
-                return Err(String::from("a sound can not follow how loud another one is, use ducking in the mixer"));
+                return Err(String::from(t!("a sound can not follow how loud another one is, use ducking in the mixer")));
             }
             Ok(q.sound(Ask::Level(hear, tones, smooth), now).map_or(0.0, |h| h.level))
         };
         let got = match &d.by {
             Source::Value(family, a) => {
-                let l = self.lead(*family, now).ok_or("the clip it follows is gone")?;
-                let s = l.slot(a).ok_or("the value it follows is gone")?;
+                let l = self.lead(*family, now).ok_or(t!("the clip it follows is gone"))?;
+                let s = l.slot(a).ok_or(t!("the value it follows is gone"))?;
                 of(l, s, way)
             }
             Source::Sound { hear, tones, smooth } => ears(*hear, *tones, *smooth)?,
@@ -304,7 +304,7 @@ impl Project {
                 };
                 let v = formula(text, &names, if c.seed == 0 { c.id } else { c.seed })? as f32;
                 let wrong = wrong.take();
-                return wrong.map_or(if v.is_finite() { Ok(v) } else { Err("the result is too large".into()) }, Err);
+                return wrong.map_or(if v.is_finite() { Ok(v) } else { Err(t!("the result is too large").into()) }, Err);
             }
         };
         let own = if d.replace { 0.0 } else { show(s, c.get(s, t)) };

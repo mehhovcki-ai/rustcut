@@ -2,7 +2,7 @@
 use super::Sel;
 use super::row::{self, GAP, Num, group, line, number, take};
 use crate::model::*;
-use crate::ui::widgets::{dropdown, elide, icon_at, icons, readout, ring, toggle, under};
+use crate::ui::widgets::{dropdown, elide, icon_at, icons, readout, ring, toggle, toggle_room, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, CursorIcon, Id as Name, Painter, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
@@ -23,7 +23,7 @@ pub fn ceiling(r: &Ramp) -> f64 {
 
 /// a speed the way people say it
 pub fn times(v: f64) -> String {
-    format!("{}x", if v < 9.95 { (v * 100.0).round() / 100.0 } else { v.round() })
+    tf!("{}x", crate::lang::point(if v < 9.95 { (v * 100.0).round() / 100.0 } else { v.round() }))
 }
 
 /// the curve of a ramp over the part `from..to` of the source
@@ -84,8 +84,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     let last = chosen + 1 == bend.len();
     if !last {
-        let ways = [(Ease::InOut, "Smooth"), (Ease::Linear, "Even"), (Ease::Hold, "Sudden")];
-        let shown = ways.iter().find(|w| w.0 == ease).map_or("Smooth", |w| w.1);
+        let ways = [(Ease::InOut, t!("Smooth")), (Ease::Linear, t!("Even")), (Ease::Hold, t!("Sudden"))];
+        let shown = ways.iter().find(|w| w.0 == ease).map_or(t!("Smooth"), |w| w.1);
         let area = take(&mut rest, 92.0);
         ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
             dropdown("way", area.width(), shown).show_ui(ui, |ui| {
@@ -97,23 +97,24 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             })
         })
         .response
-        .on_hover_text("How the speed gets to the next point");
+        .on_hover_text(t!("How the speed gets to the next point"));
     }
-    let hint = "Remove this point, a double click on it does the same";
+    let hint = t!("Remove this point, a double click on it does the same");
     let area = take(&mut rest, theme::ROW);
     if chosen > 0 && !last && icon_at(ui, area, ui.scope_id().with("remove point"), icons::X, None, hint).on_hover_text(hint).clicked() {
         new.remove(chosen);
     }
     let secs = c.frame_at(part.0 + at * (part.1 - part.0), fps).map_or(0.0, |k| fps.secs(k.round() as i64));
-    elide(ui.painter(), rest.left_center(), rest.width(), &format!("at {secs:.2} s"), theme::BODY, theme::DIM);
+    elide(ui.painter(), rest.left_center(), rest.width(), &tf!("at {secs:.2} s"), theme::BODY, theme::DIM);
     if new != bend {
         set(ed, sel, &new, ramp.keep);
     }
 
     let mut rest = line(ui, theme::BAR);
-    let hint =
-        "The clip stays as long as it is and shows more or less of the footage. Off: it shows the same footage and gets longer or shorter";
-    let area = take(&mut rest, 116.0);
+    let hint = t!(
+        "The clip stays as long as it is and shows more or less of the footage. Off: it shows the same footage and gets longer or shorter"
+    );
+    let area = take(&mut rest, toggle_room(ui, "Keep length", 116.0));
     if toggle(ui, area, icons::LOCK_SIMPLE, "Keep length", ramp.keep).on_hover_text(hint).clicked() {
         sel.change(ed, |c| c.ramp.iter_mut().for_each(|r| r.keep = !ramp.keep));
     }
@@ -122,7 +123,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 /// tiles with a small picture of each curve, and the place to save one
 fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: &Bend, keep: bool) {
     let own: Vec<(String, Bend)> = ed.settings.curves.iter().map(|(n, b)| (n.clone(), b.clone())).collect();
-    let made = Ramp::ready().into_iter().map(|(n, b)| (n.to_string(), b));
+    let made = Ramp::ready().into_iter().map(|(n, b)| (t!(n).to_string(), b));
     let all: Vec<(String, Bend)> = made.chain(own.iter().cloned()).collect();
     let first_own = all.len() - own.len();
     let columns = ((ui.available_width() + GAP) / (62.0 + GAP)).floor().clamp(3.0, 5.0) as usize;
@@ -137,8 +138,8 @@ fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: &Bend, keep: bool) {
             let Some((name, bend)) = all.get(*k) else {
                 let color = under(ui.painter(), rect, &r, false, theme::RAISED);
                 icons::paint(ui.painter(), rect.center(), icons::PLUS, icons::SIZE, color, false);
-                ui.painter().text(rect.center_bottom() + vec2(0.0, 9.0), Align2::CENTER_CENTER, "Save", theme::SMALL, theme::DIM);
-                save(ed, &r.on_hover_text("Keep this curve for other clips"), now);
+                ui.painter().text(rect.center_bottom() + vec2(0.0, 9.0), Align2::CENTER_CENTER, t!("Save"), theme::SMALL, theme::DIM);
+                save(ed, &r.on_hover_text(t!("Keep this curve for other clips")), now);
                 continue;
             };
             let on = alike(bend, now);
@@ -158,7 +159,7 @@ fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: &Bend, keep: bool) {
             }
             if *k >= first_own {
                 r.context_menu(|ui| {
-                    if ui.button("Delete this curve").clicked() {
+                    if ui.button(t!("Delete this curve")).clicked() {
                         ed.settings.curves.remove(name);
                         keep_settings(ed);
                     }
@@ -173,10 +174,10 @@ fn save(ed: &mut Editor, r: &egui::Response, now: &Bend) {
     let menu = egui::Popup::menu(r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     menu.show(|ui| {
         let mut name: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-        let field = ui.add(egui::TextEdit::singleline(&mut name).hint_text("Name of the curve").desired_width(150.0));
+        let field = ui.add(egui::TextEdit::singleline(&mut name).hint_text(t!("Name of the curve")).desired_width(150.0));
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let ok = !name.trim().is_empty() && !Ramp::ready().iter().any(|r| r.0 == name.trim());
-        if ui.add_enabled(ok, egui::Button::new("Save")).clicked() || (enter && ok) {
+        if ui.add_enabled(ok, egui::Button::new(t!("Save"))).clicked() || (enter && ok) {
             ed.settings.curves.insert(name.trim().into(), now.clone());
             keep_settings(ed);
             name.clear();
@@ -309,7 +310,7 @@ fn editor(ed: &mut Editor, ui: &mut Ui, sel: &Sel, c: &Clip, now: &Ramp, bend: &
     }
     match note {
         Some((mouse, text)) => readout(&paint, mouse, area, text),
-        None => drop(r.on_hover_text("Drag a point, or the line to bend it there. Double click adds a point or removes it")),
+        None => drop(r.on_hover_text(t!("Drag a point, or the line to bend it there. Double click adds a point or removes it"))),
     }
     chosen
 }
@@ -325,12 +326,14 @@ pub fn between(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         sel.change(ed, |c| c.between = Between::Repeat);
     }
     let all = [
-        (Between::Repeat, "Repeat frames", "Every frame of the footage stays up until the next one. Sharp, but it can stutter"),
-        (Between::Blend, "Blend frames", "Two frames on top of each other. Softer and quick to make"),
+        (Between::Repeat, t!("Repeat frames"), t!("Every frame of the footage stays up until the next one. Sharp, but it can stutter")),
+        (Between::Blend, t!("Blend frames"), t!("Two frames on top of each other. Softer and quick to make")),
         (
             Between::Flow,
-            "Make new frames",
-            "Finds out how everything moves and draws what was in between (optical flow). Smoothest. While it plays you see blended frames, stop to see the real ones, an export has them all",
+            t!("Make new frames"),
+            t!(
+                "Finds out how everything moves and draws what was in between (optical flow). Smoothest. While it plays you see blended frames, stop to see the real ones, an export has them all"
+            ),
         ),
     ];
     let area = line(ui, theme::ROW);
@@ -353,8 +356,8 @@ pub fn blur(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (now, mixed) = sel.same(|c| c.shutter);
     let on = now.unwrap_or(all) > 0.0;
     let mut rest = line(ui, theme::BAR);
-    let hint = "Blurs the clip along its way when keyframes or an animation move it, like a camera does";
-    if toggle(ui, take(&mut rest, 116.0), icons::WIND, "On", on && !mixed).on_hover_text(hint).clicked() {
+    let hint = t!("Blurs the clip along its way when keyframes or an animation move it, like a camera does");
+    if toggle(ui, take(&mut rest, toggle_room(ui, "On", 116.0)), icons::WIND, "On", on && !mixed).on_hover_text(hint).clicked() {
         let to = if on { 0.0 } else { 180.0 };
         // nothing of its own when that is what the project does anyway
         sel.change(ed, |c| c.shutter = Some(to).filter(|t| *t != all));

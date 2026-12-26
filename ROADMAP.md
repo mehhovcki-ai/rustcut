@@ -14,8 +14,6 @@ Last updated on 25 December 2026. The first test versions run on Windows and Lin
 - Jumping to a far away frame takes 0.3 to 0.5 seconds, the quick copies above are meant to fix that
 - Nobody has checked yet how the sound effects sound, only that their numbers are right
 
-**Soon:** all texts of the program move into one place, so translations do not get harder with every new feature.
-
 **After that:** the rest of 0.1 on real graphics cards, then speed ramps (0.2), effects and masks (0.3) and automatic captions (0.4).
 
 **Decisions that stay**
@@ -37,10 +35,10 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
-| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 2 | 10 | 43 |
+| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 6 | 12 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 128 of 307 done, 65 started.
+**Until production:** 132 of 307 done, 67 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -379,7 +377,7 @@ These run on your PC. Models are downloaded only when you first use a tool.
 
 **Settings**
 - [ ] One searchable settings window that covers everything the editor does. *So far: searchable, does not cover everything yet.*
-- [ ] General: language, start screen, autosave, undo depth, units, default lengths. *So far: autosave, undo depth, size of the interface.*
+- [ ] General: language, start screen, autosave, undo depth, units, default lengths. *So far: language, autosave, undo depth, size of the interface.*
 - [ ] Performance: graphics card, decoder, memory, threads, cache, preview quality. *So far: decoder, cache and preview quality.*
 - [ ] Timeline: snapping, ripple rules, track heights, clip labels, scroll and zoom behaviour
 - [ ] Preview, audio device, colour, export, privacy and file location settings
@@ -402,13 +400,13 @@ These run on your PC. Models are downloaded only when you first use a tool.
 - [ ] Custom default values for every clip, effect and transition
 
 **Languages**
-- [ ] Every text of the program in one place, with a test that finds forgotten ones
-- [ ] Language of the system by default, changed in the settings without a restart
-- [ ] English and Russian first, then German, Spanish, Portuguese, French, Polish, Ukrainian, Turkish, Chinese, Japanese and Korean
-- [ ] Plural forms, numbers, dates and units as each language has them
+- [x] Every text of the program in one place, with a test that finds forgotten ones
+- [x] Language of the system by default, changed in the settings without a restart
+- [ ] English and Russian first, then German, Spanish, Portuguese, French, Polish, Ukrainian, Turkish, Chinese, Japanese and Korean. *So far: English and Russian.*
+- [x] Plural forms, numbers, dates and units as each language has them
 - [ ] Room for longer words, fonts for every script, and a mirrored layout for right-to-left languages *So far: letters of every script are drawn with fonts of the system, names from right to left are in order. Not yet: text fields, where egui puts words from left to right and the caret a few letters beside its place.*
-- [ ] Search finds commands and settings in the own language and in English
-- [ ] Translations anyone can correct on a website, checked before they come into a release
+- [x] Search finds commands and settings in the own language and in English
+- [ ] Translations anyone can correct on a website, checked before they come into a release. *So far: a .po file that needs no programming, not on a website.*
 - [ ] Guide, templates and release notes in those languages too
 
 **Plugins**

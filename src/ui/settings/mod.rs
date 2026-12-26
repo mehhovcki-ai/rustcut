@@ -49,6 +49,8 @@ pub struct Settings {
     /// only the shortcuts that differ from the defaults
     #[serde(deserialize_with = "known_keys")]
     pub keys: BTreeMap<Action, String>,
+    /// code of a language, empty: that of the system
+    pub language: String,
     /// a crash costs at most this much work
     pub autosave_secs: u64,
     pub hwaccel: bool,
@@ -103,6 +105,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             keys: BTreeMap::new(),
+            language: String::new(),
             autosave_secs: 5,
             hwaccel: true,
             scope: 0,
@@ -137,6 +140,12 @@ impl Default for Settings {
 }
 
 pub fn config_dir() -> PathBuf {
+    if cfg!(test) {
+        // not those of whoever runs the tests
+        let dir = std::env::temp_dir().join("rustcut-test");
+        let _ = std::fs::create_dir_all(&dir);
+        return dir;
+    }
     crate::media::our_dir("APPDATA", "Library/Application Support", ("XDG_CONFIG_HOME", ".config"))
 }
 
@@ -153,7 +162,7 @@ impl Settings {
     // ponytail: with two windows open the last one to save wins, merge field by field if that ever bites
     pub fn save(&self) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        replace_file(&config_dir().join("settings.json"), &text).map_err(|e| format!("could not save the settings: {e}"))
+        replace_file(&config_dir().join("settings.json"), &text).map_err(|e| tf!("could not save the settings: {e}"))
     }
 }
 

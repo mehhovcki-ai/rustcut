@@ -88,7 +88,7 @@ impl View {
             let locked = p.find(c.id).is_some_and(|(t, _)| p.tracks[t].lock);
             let mut add = |what| out.push(Line { clip: c.id, start: c.start, len: c.len, locked, what });
             if clips.len() > 1 {
-                add(What::Clip(p.called(c).into()));
+                add(What::Clip(p.shown(c).into()));
             }
             // the values of the clip itself, then those of one effect after the other
             let of = |s: &Slot| match s {
@@ -101,9 +101,9 @@ impl View {
                 let (with, without): (Vec<Slot>, Vec<Slot>) = values.iter().partition(|v| keyed(c, v));
                 more += without.len();
                 let name = match of(&values[0]) {
-                    (1, id, _) => c.effect(id).and_then(|e| e.kind()).map(|k| k.name.to_string()),
-                    (3, of, id) => c.mask((of, id)).map(|m| format!("Mask: {}", m.shape.name())),
-                    (_, id, _) => c.sound_effect(id).map(|e| e.fx.name().to_string()),
+                    (1, id, _) => c.effect(id).and_then(|e| e.kind()).map(|k| t!(k.name).to_string()),
+                    (3, of, id) => c.mask((of, id)).map(|m| tf!("Mask: {}", t!(m.shape.name()))),
+                    (_, id, _) => c.sound_effect(id).map(|e| t!(e.fx.name()).to_string()),
                 };
                 name.filter(|_| all || !with.is_empty()).into_iter().for_each(|name| add(What::Effect(name)));
                 with.iter().chain(without.iter().filter(|_| all)).for_each(|v| add(What::Value(*v)));
@@ -188,7 +188,7 @@ impl View {
         );
         self.bar(ed, &mut inside);
 
-        let split = body.left() + body.width() * self.list.unwrap_or((230.0 / body.width()).min(0.58));
+        let split = body.left() + body.width() * self.list.unwrap_or(((95.0 + 135.0 * crate::lang::now().room) / body.width()).min(0.58));
         let (list, plot) = body.split_left_right_at_x(split.round());
         let edge = Rect::from_x_y_ranges(split - 3.0..=split + 3.0, body.y_range());
 

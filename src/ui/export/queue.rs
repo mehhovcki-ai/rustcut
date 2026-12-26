@@ -76,14 +76,14 @@ impl State {
     }
     /// what the big button of the main window says
     pub fn title(&self) -> String {
-        let Some(part) = self.progress() else { return "Export".into() };
-        let more = if self.waiting() > 0 { format!(", {} more", self.waiting()) } else { String::new() };
-        format!("Exporting {:.0}%{more}", (part * 100.0).floor())
+        let Some(part) = self.progress() else { return t!("Export").into() };
+        let more = if self.waiting() > 0 { tf!(", {} more", self.waiting()) } else { String::new() };
+        tf!("Exporting {:.0}%{more}", (part * 100.0).floor())
     }
     /// of the window while something runs, with a name only when there are several
     pub(super) fn heading(&self) -> String {
         let j = self.jobs.get(self.now()).filter(|_| self.jobs.len() > 1);
-        j.map_or("Exporting".into(), |j| format!("Exporting {}", seen(&name(&j.set.path))))
+        j.map_or(t!("Exporting").into(), |j| tf!("Exporting {}", seen(&name(&j.set.path))))
     }
     /// Move the `i`th to another place among those that wait.
     fn shift(&mut self, i: usize, by: isize) {
@@ -138,11 +138,9 @@ pub(super) fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     st.exists = None;
     match &result {
         Err(e) if e == export::CANCELLED => ed.say("Export cancelled, nothing was left behind"),
-        Err(_) if !ed.show_export => {
-            ed.complain(format!("The export of {} did not work. Open Export to see why", name(&st.jobs[i].set.path)))
-        }
+        Err(_) if !ed.show_export => ed.complain(tf!("The export of {} did not work. Open Export to see why", name(&st.jobs[i].set.path))),
         Ok(p) if !ed.show_export => {
-            ed.say(format!("Exported {}", name(p)));
+            ed.say(tf!("Exported {}", name(p)));
             note.iter().for_each(|n| ed.say(n));
         }
         _ => {}
@@ -168,8 +166,8 @@ pub(super) fn above(st: &mut State, ui: &mut Ui) {
             st.more = false;
         }
         let text = match (&st.run, st.jobs.get(st.now())) {
-            (Some(_), Some(j)) => format!("{} is being written. This one begins after it.", seen(&name(&j.set.path))),
-            _ => "The others are done.".into(),
+            (Some(_), Some(j)) => tf!("{} is being written. This one begins after it.", seen(&name(&j.set.path))),
+            _ => t!("The others are done.").into(),
         };
         ui.add(Label::new(RichText::new(text).weak()).truncate());
     });
@@ -185,13 +183,16 @@ pub(super) fn below(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.separator();
     ui.horizontal(|ui| {
         ui.set_min_height(theme::BAR);
-        if ui.add(big("Export another")).on_hover_text("Another size, a part or another project. It waits until this one is done").clicked()
+        if ui
+            .add(big("Export another"))
+            .on_hover_text(t!("Another size, a part or another project. It waits until this one is done"))
+            .clicked()
         {
             st.more = true;
         }
         if st.waiting() > 0 || st.then_close {
             ui.add_space(8.0);
-            ui.checkbox(&mut st.then_close, "Close rustcut when all are done");
+            ui.checkbox(&mut st.then_close, t!("Close rustcut when all are done"));
         }
     });
     if st.jobs.len() > 1 {
@@ -204,11 +205,11 @@ pub(super) fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let (bad, all) = (st.bad(), st.jobs.len());
     ui.add_space(8.0);
     let text = if bad == 0 && all == 2 {
-        "Both exports are ready".into()
+        t!("Both exports are ready").into()
     } else if bad == 0 {
-        format!("All {all} exports are ready")
+        tf!("All {all} exports are ready")
     } else {
-        format!("{bad} of {all} exports did not work")
+        tf!("{bad} of {all} exports did not work")
     };
     ui.label(RichText::new(text).font(theme::strong(theme::BIG)));
     list(ed, st, ui);
@@ -236,7 +237,7 @@ fn list(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         for (i, j) in st.jobs.iter().enumerate().filter(|(i, _)| !running || *i != now) {
             if i == 0 && now > 0 && running || i == first {
                 ui.add_space(6.0);
-                ui.weak(if i < now { "Done" } else { "Next" });
+                ui.weak(if i < now { t!("Done") } else { t!("Next") });
             }
             ui.push_id(i, |ui| row(j, (i > first, i + 1 < st.jobs.len()), ui, |a| act = Some((i, a))));
         }
@@ -260,10 +261,12 @@ fn row(j: &Job, can: (bool, bool), ui: &mut Ui, mut act: impl FnMut(Do)) {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), theme::BAR), Layout::right_to_left(Align::Center), |ui| {
         let about = match &j.done {
             None => {
-                if icon_button(ui, icons::X, None, "Remove").on_hover_text("Take it out of the list").clicked() {
+                if icon_button(ui, icons::X, None, "Remove").on_hover_text(t!("Take it out of the list")).clicked() {
                     act(Do::Remove);
                 }
-                for (on, icon, word, a) in [(can.1, icons::ARROW_DOWN, "Later", Do::Down), (can.0, icons::ARROW_UP, "Earlier", Do::Up)] {
+                for (on, icon, word, a) in
+                    [(can.1, icons::ARROW_DOWN, t!("Later"), Do::Down), (can.0, icons::ARROW_UP, t!("Earlier"), Do::Up)]
+                {
                     if ui.add_enabled_ui(on, |ui| icon_button(ui, icon, None, word)).inner.on_hover_text(word).clicked() {
                         act(a);
                     }
@@ -272,23 +275,26 @@ fn row(j: &Job, can: (bool, bool), ui: &mut Ui, mut act: impl FnMut(Do)) {
             }
             Some(Done { result: Ok(path), took, bytes, .. }) => {
                 let folder = path.is_dir();
-                if !folder && icon_button(ui, icons::PLAY, None, "Open file").on_hover_text("Open file").clicked() {
+                if !folder && icon_button(ui, icons::PLAY, None, "Open file").on_hover_text(t!("Open file")).clicked() {
                     super::open_with_system(path);
                 }
-                let word = if folder { "Open folder" } else { "Show in folder" };
+                let word = if folder { t!("Open folder") } else { t!("Show in folder") };
                 if icon_button(ui, icons::FOLDER_OPEN, None, word).on_hover_text(word).clicked() {
                     if folder { super::open_with_system(path) } else { super::show_in_folder(path) }
                 }
-                RichText::new(format!("{}, finished in {}", size_name(*bytes), clock(took.as_secs_f64()))).weak()
+                RichText::new(tf!("{}, finished in {}", size_name(*bytes), clock(took.as_secs_f64()))).weak()
             }
             Some(Done { result: Err(e), .. }) => {
-                if icon_button(ui, icons::COPY, None, "Copy the message").on_hover_text("Copy the message").clicked() {
+                if icon_button(ui, icons::COPY, None, "Copy the message").on_hover_text(t!("Copy the message")).clicked() {
                     ui.ctx().copy_text(e.clone());
                 }
-                if icon_button(ui, icons::ARROW_CLOCKWISE, None, "Try again").on_hover_text("Try again, with the same project").clicked() {
+                if icon_button(ui, icons::ARROW_CLOCKWISE, None, "Try again")
+                    .on_hover_text(t!("Try again, with the same project"))
+                    .clicked()
+                {
                     act(Do::Again);
                 }
-                RichText::new("Did not work").color(theme::BAD)
+                RichText::new(t!("Did not work")).color(theme::BAD)
             }
         };
         ui.label(about);

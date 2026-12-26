@@ -1,0 +1,108 @@
+//! What is saved is the same in every language.
+use crate::lang;
+use crate::model::fuzz::{Dice, start, step};
+use crate::model::*;
+use crate::render::{Gpu, Renderer};
+use crate::ui::{Action, Editor};
+
+/// as in its file, without the moments the clips were made
+fn saved(p: &Project) -> String {
+    let all = serde_json::to_string_pretty(p).unwrap();
+    all.lines().filter(|l| !l.contains("\"born\"")).collect::<Vec<_>>().join("\n")
+}
+
+/// a project, the settings and the list of steps after the same work in this language
+fn work(code: &str) -> (String, String, Vec<String>) {
+    lang::speak(code);
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.settings = Default::default();
+    ed.replace_project(Project::default(), None);
+    use Action::*;
+    for a in [
+        AddText,
+        AddAdjustment,
+        AddCamera,
+        SelectAll,
+        Copy,
+        Paste,
+        Split,
+        Marker,
+        ClipMarker,
+        Group,
+        Ungroup,
+        NewTimeline,
+        AddText,
+        SelectAll,
+        MakeCompound,
+        OpenCompound,
+        LeaveTimeline,
+        MakeIndependent,
+        Rename,
+        Duplicate,
+        OnOff,
+        Stand3D,
+    ] {
+        ed.act(a);
+        ed.settle();
+        ed.seek(ed.head() + 7);
+    }
+    for kind in [TrackKind::Video, TrackKind::Audio] {
+        ed.edit().add_track(kind);
+        ed.settle();
+    }
+    for name in ["Group", "Reverb", "Shared"] {
+        ed.edit().add_bus(name);
+        ed.settle();
+    }
+    for s in [&SHAPE_PRESETS[0], &SHAPE_PRESETS[3]] {
+        let c = s.clip(ed.p.fps);
+        ed.edit().place_on_top(c);
+        ed.settle();
+    }
+    let steps = ed.steps().0.iter().map(|s| s.to_string()).collect();
+    (saved(&ed.p.packed()), serde_json::to_string_pretty(&ed.settings).unwrap(), steps)
+}
+
+#[test]
+fn saved_files_are_the_same_in_every_language() {
+    let (project, settings, steps) = work("en");
+    for l in &lang::ALL[1..] {
+        let (p, s, words) = work(l.code);
+        let other: Vec<_> = project.lines().zip(p.lines()).filter(|(a, b)| a != b).collect();
+        assert!(project == p, "{}: {other:?}", l.code);
+        assert_eq!(settings, s, "{}", l.code);
+        // the history is not saved and speaks the language
+        assert_eq!(steps.len(), words.len());
+        assert!(steps.iter().zip(&words).all(|(a, b)| a != b), "{steps:?} {words:?}");
+    }
+    // any other edit
+    let edits = |code| {
+        lang::speak(code);
+        let (mut p, mut dice) = (start(), Dice::new(5));
+        (0..200).for_each(|_| _ = step(&mut p, &mut dice));
+        saved(&p)
+    };
+    assert_eq!(edits("en"), edits("ru"));
+    lang::speak("en");
+}
+
+#[test]
+fn the_list_of_steps_changes_its_language() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.settings = Default::default();
+    ed.replace_project(Project::default(), None);
+    for _ in 0..3 {
+        ed.act(Action::AddText);
+        ed.settle();
+    }
+    ed.undo();
+    let words = |ed: &Editor| ed.steps().0.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let english = words(&ed);
+    ed.settings.language = "ru".into();
+    ed.speak();
+    let russian = words(&ed);
+    assert!(english.iter().zip(&russian).all(|(a, b)| a != b), "{english:?} {russian:?}");
+    ed.settings.language = "en".into();
+    ed.speak();
+    assert_eq!(words(&ed), english);
+}

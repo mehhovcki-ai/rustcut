@@ -160,7 +160,7 @@ impl Item {
         // two windows that write into one file make rubbish. The system lets go of the lock when one of them crashes
         let lock = at.with_extension("lock");
         let held = std::fs::File::options().read(true).write(true).create(true).truncate(false).open(lock).map_err(plain)?;
-        held.try_lock().map_err(|_| "Another window of rustcut is fetching it")?;
+        held.try_lock().map_err(|_| t!("Another window of rustcut is fetching it"))?;
         if length(&part) > self.size {
             std::fs::remove_file(&part).map_err(plain)?;
         }
@@ -171,7 +171,7 @@ impl Item {
         let sum = std::fs::File::open(&part).and_then(sha256).map_err(plain)?;
         if sum != self.sha256 {
             let _ = std::fs::remove_file(&part);
-            return Err("What came is not the right file, it was thrown away".into());
+            return Err(t!("What came is not the right file, it was thrown away").into());
         }
         std::fs::rename(&part, at).map_err(plain)
     }
@@ -188,12 +188,12 @@ impl Item {
     fn remove_in(&self, dir: &Path) -> Result<(), String> {
         let at = dir.join(self.file);
         if job(&at, |j| j.error.is_none()) == Some(true) {
-            return Err(format!("{} is on its way, stop it first", self.name));
+            return Err(tf!("{} is on its way, stop it first", self.name));
         }
         JOBS.lock().unwrap().as_mut().map(|jobs| jobs.remove(&at));
         for p in [part(&at), at.with_extension("lock"), at] {
             if p.exists() {
-                std::fs::remove_file(&p).map_err(|e| format!("{} can not be deleted: {}", self.name, crate::model::plain(&e)))?;
+                std::fs::remove_file(&p).map_err(|e| tf!("{} can not be deleted: {}", self.name, crate::model::plain(&e)))?;
             }
         }
         Ok(())

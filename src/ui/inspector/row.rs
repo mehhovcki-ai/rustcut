@@ -58,15 +58,15 @@ pub fn group(ui: &mut Ui, name: &str, changed: bool) -> bool {
     ui.add_space(12.0);
     let rect = line(ui, 22.0);
     let r = ui.interact(rect, ui.scope_id().with(("group", name)), Sense::CLICK);
-    elide(ui.painter(), rect.left_center(), rect.width() - 50.0, name, theme::strong(theme::BODY.size), theme::TEXT);
+    elide(ui.painter(), rect.left_center(), rect.width() - 50.0, t!(name), theme::strong(theme::BODY.size), theme::TEXT);
     if !changed {
         return false;
     }
     let word = rect.with_min_x(rect.right() - 44.0);
     let reset = ui.interact(word, r.id.with("reset"), Sense::click());
-    reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Reset {name}")));
+    reset.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tf!("Reset {}", t!(name))));
     let color = if reset.hovered() || reset.has_focus() { theme::TEXT } else { theme::DIM };
-    ui.painter().text(word.right_center(), egui::Align2::RIGHT_CENTER, "Reset", theme::SMALL, color);
+    ui.painter().text(word.right_center(), egui::Align2::RIGHT_CENTER, t!("Reset"), theme::SMALL, color);
     reset.clicked() || r.double_clicked()
 }
 
@@ -87,11 +87,11 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
         _ => math(s),
     });
     if mixed {
-        d = d.custom_formatter(|_, _| "mixed".into());
+        d = d.custom_formatter(|_, _| t!("mixed").into());
     } else if n.unit == SIDES {
         d = d.custom_formatter(|v, _| side_name(v)).custom_parser(side);
     } else {
-        d = d.prefix(prefix).suffix(n.unit);
+        d = d.prefix(t!(prefix)).suffix(t!(n.unit));
         if sound && v <= n.min {
             d = d.custom_formatter(|_, _| "-inf".into());
         }
@@ -109,11 +109,11 @@ pub fn number(ui: &mut Ui, rect: Rect, prefix: &str, (v, mixed): (f64, bool), n:
     r.changed().then_some(x)
 }
 
-/// Room for the name of a value. No name is longer, a test looks at that.
+/// Room for the name of a value in English, `label` has it for the language of the window. No name is longer, a test looks at that.
 pub const LABEL: f32 = 76.0;
 /// the same in a panel of this width, very narrow ones have to cut some names off
 pub fn label(width: f32) -> f32 {
-    if width < 270.0 { 62.0 } else { LABEL }
+    (if width < 270.0 { 62.0 } else { LABEL }) * crate::lang::now().room
 }
 
 impl Row {
@@ -132,7 +132,9 @@ impl Row {
         let keys = take(&mut rest, keys);
         // clickable, but Tab goes from field to field
         let area = ui.interact(label, ui.scope_id().with("name"), Sense::CLICK);
-        elide(ui.painter(), label.left_center(), label.width(), name, theme::BODY, theme::DIM);
+        let name = t!(name);
+        let font = widgets::fitting(ui.painter(), name, label.width());
+        elide(ui.painter(), label.left_center(), label.width(), name, font, theme::DIM);
         Row { ui, name: area, control, value, keys }
     }
 
@@ -157,7 +159,7 @@ impl Row {
     /// a field that opens a list
     pub fn opener(&mut self, rect: Rect, text: &str) -> Response {
         let r = self.ui.put(rect, egui::Button::new(""));
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, text));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, t!(text)));
         icons::paint(self.ui.painter(), rect.right_center() - vec2(12.0, 0.0), icons::CARET_DOWN, 12.0, theme::DIM, false);
         r
     }
@@ -204,9 +206,9 @@ pub fn color(ui: &mut Ui, rect: Rect, c: [u8; 4]) -> Option<[u8; 4]> {
 
 pub fn icon(ui: &Ui, rect: Rect, hint: &str, draw: impl FnOnce(&Painter, Rect, Color32)) -> Response {
     let r = ui.interact(rect, ui.scope_id().with(hint), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t!(hint)));
     draw(ui.painter(), rect, if r.hovered() || r.has_focus() { theme::TEXT } else { theme::DIM });
-    r.on_hover_text(hint)
+    r.on_hover_text(t!(hint))
 }
 
 /// for `icon`
@@ -218,7 +220,7 @@ pub fn sign(icon: &str) -> impl FnOnce(&Painter, Rect, Color32) {
 pub fn plain(ui: &mut Ui, name: &str, v: (f64, bool), n: &Num, default: f64) -> Option<f64> {
     let mut row = Row::new(ui, name);
     let new = row.slider(v, n);
-    let reset = row.name.on_hover_text("Double click to reset").double_clicked();
+    let reset = row.name.on_hover_text(t!("Double click to reset")).double_clicked();
     if reset { Some(default) } else { new }.filter(|x| *x != v.0 || v.1)
 }
 
@@ -347,7 +349,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
             if let Some(id) = first.map(|c| c.id) {
                 let at = Rect::from_min_size(rect.right_top() + vec2(GAP, 0.0), vec2(26.0, rect.height()));
                 let on = ed.pipette == Some((id, s));
-                let hint = "Take the colour from the picture";
+                let hint = t!("Take the colour from the picture");
                 if widgets::icon_at(&row.ui, at, row.ui.scope_id().with("pipette"), icons::EYEDROPPER, Some(on), hint)
                     .on_hover_text(hint)
                     .clicked()
@@ -369,13 +371,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
             let now = (v.round() as usize).min(of.len() - 1);
             let mut new = None;
             let mut area = row.ui.new_child(UiBuilder::new().max_rect(row.wide()).id_salt("choice"));
-            widgets::dropdown("list", row.wide().width() - 8.0, if mixed { "mixed" } else { of[now] }).show_ui(&mut area, |ui| {
-                for (i, name) in of.iter().enumerate() {
-                    if ui.selectable_label(i == now && !mixed, *name).clicked() {
-                        new = Some(i);
+            widgets::dropdown("list", row.wide().width() - 8.0, if mixed { t!("mixed") } else { crate::lang::text_in(name, of[now]) })
+                .show_ui(&mut area, |ui| {
+                    for (i, one) in of.iter().enumerate() {
+                        if ui.selectable_label(i == now && !mixed, crate::lang::text_in(name, one)).clicked() {
+                            new = Some(i);
+                        }
                     }
-                }
-            });
+                });
             if let Some(i) = new {
                 set(ed, sel, s, i as f32);
             }
@@ -389,7 +392,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
     let rect = row.keys;
     let all = row.name.rect.union(rect);
     let place = row.name.rect.union(row.wide());
-    if row.name.on_hover_text("Double click to reset").double_clicked() {
+    if row.name.on_hover_text(t!("Double click to reset")).double_clicked() {
         reset(ed, sel, &[s]);
     }
     // the diamond has a menu of its own
@@ -439,9 +442,9 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     let mut easing = area.data(|d| d.get_temp(open).unwrap_or(false));
 
     let hint = match () {
-        _ if here == 0 => "Move the playhead onto the clip to add a key",
-        _ if on => "Remove this key",
-        _ => "Add a key: the value changes over time from here",
+        _ if here == 0 => t!("Move the playhead onto the clip to add a key"),
+        _ if on => t!("Remove this key"),
+        _ => t!("Add a key: the value changes over time from here"),
     };
     let diamond = icon(&area, cell(if roomy { 1.0 } else { 0.0 }), hint, |paint, r, color| {
         let color = match () {
@@ -476,26 +479,26 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     }
     let mut go = None;
     if roomy {
-        if before.is_some() && icon(&area, cell(0.0), "Previous key", sign(icons::CARET_LEFT)).clicked() {
+        if before.is_some() && icon(&area, cell(0.0), t!("Previous key"), sign(icons::CARET_LEFT)).clicked() {
             go = before;
         }
-        if after.is_some() && icon(&area, cell(2.0), "Next key", sign(icons::CARET_RIGHT)).clicked() {
+        if after.is_some() && icon(&area, cell(2.0), t!("Next key"), sign(icons::CARET_RIGHT)).clicked() {
             go = after;
         }
         if let Some(ease) = ease.filter(|_| on) {
-            easing ^= icon(&area, cell(3.0), "How it moves to the next key", |paint, r, color| curve(paint, r, ease, color)).clicked();
+            easing ^= icon(&area, cell(3.0), t!("How it moves to the next key"), |paint, r, color| curve(paint, r, ease, color)).clicked();
         }
     }
     diamond.context_menu(|ui| {
-        for (name, to) in [("Previous key", before), ("Next key", after)] {
+        for (name, to) in [(t!("Previous key"), before), (t!("Next key"), after)] {
             if ui.add_enabled(to.is_some(), egui::Button::new(name)).clicked() {
                 go = to;
             }
         }
-        if ui.add_enabled(on, egui::Button::new("How it moves to the next key")).clicked() {
+        if ui.add_enabled(on, egui::Button::new(t!("How it moves to the next key"))).clicked() {
             easing = !easing;
         }
-        if ui.add_enabled(animated, egui::Button::new("Remove all keys")).clicked() {
+        if ui.add_enabled(animated, egui::Button::new(t!("Remove all keys"))).clicked() {
             sel.change(ed, |c| {
                 let t = inside(c, head);
                 for s in mine(c) {
@@ -514,7 +517,7 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     let Some(old) = ease.filter(|_| on && easing) else { return };
     let mut now = old;
     ui.horizontal(|ui| {
-        ui.add_space(line.width().min(LABEL) + GAP);
+        ui.add_space(label(line.width()) + GAP);
         inspector_animation::ease_button(ui, &mut now);
     });
     // not only when it says it is done, so dragging its numbers shows at once

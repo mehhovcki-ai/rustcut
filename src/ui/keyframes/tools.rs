@@ -23,6 +23,7 @@ fn stays() -> MenuConfig {
 
 /// a button that shows the curve itself
 fn common(ui: &mut Ui, ease: Ease, tip: &str, on: bool) -> Response {
+    let tip = t!(tip);
     let (rect, r) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::click());
     let c = under(ui.painter(), rect, &r, on, Color32::TRANSPARENT);
     let area = rect.shrink2(vec2(7.0, 8.0));
@@ -31,7 +32,7 @@ fn common(ui: &mut Ui, ease: Ease, tip: &str, on: bool) -> Response {
         pos2(area.left() + x * area.width(), area.bottom() - ease.at(x).clamp(-0.3, 1.3) * area.height())
     };
     ui.painter().line((0..=32).map(point).collect(), Stroke::new(1.5, c));
-    r.on_hover_text(tip).on_disabled_hover_text(format!("{tip}\nSelect keys first"))
+    r.on_hover_text(tip).on_disabled_hover_text(tf!("{tip}\nSelect keys first"))
 }
 
 impl View {
@@ -79,7 +80,7 @@ impl View {
             }
             if now.is_none() && self.sel.len() > 1 {
                 picker.painter().rect_filled(rect, theme::ROUND, theme::BACK);
-                picker.painter().text(rect.center(), Align2::CENTER_CENTER, "Mixed", theme::BODY, theme::TEXT);
+                picker.painter().text(rect.center(), Align2::CENTER_CENTER, t!("Mixed"), theme::BODY, theme::TEXT);
             }
             if wide >= 760.0 {
                 self.numbers(ed, ui);
@@ -88,7 +89,7 @@ impl View {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // no room for everything, the right click menu has it too
             if !(self.curves && wide < 290.0)
-                && ui.add(Button::new("Fit").min_size(vec2(0.0, theme::BAR))).on_hover_text("Show the whole clip").clicked()
+                && ui.add(Button::new(t!("Fit")).min_size(vec2(0.0, theme::BAR))).on_hover_text(t!("Show the whole clip")).clicked()
             {
                 self.zoomed = false;
             }
@@ -96,7 +97,7 @@ impl View {
                 self.timing(ed, ui);
             }
             if wide >= 400.0 {
-                let tip = format!(
+                let tip = tf!(
                     "{}\nThen drag, turn or scale the clip in the player: the video plays and it follows your hand",
                     tip(ed, Action::Capture)
                 );
@@ -105,8 +106,8 @@ impl View {
                 }
             }
             if self.curves {
-                let b = Button::selectable(self.speed, "Speed").min_size(vec2(0.0, theme::BAR));
-                if ui.add(b).on_hover_text("Show how fast the values change").clicked() {
+                let b = Button::selectable(self.speed, t!("Speed")).min_size(vec2(0.0, theme::BAR));
+                if ui.add(b).on_hover_text(t!("Show how fast the values change")).clicked() {
                     self.speed = !self.speed;
                 }
             }
@@ -125,19 +126,19 @@ impl View {
         };
         match &mut e {
             Ease::Bezier(x1, y1, x2, y2) => {
-                field(ui, x1, "", "First handle, time", 0.0..=1.0, 0.01);
-                field(ui, y1, "", "First handle, value", -3.0..=4.0, 0.01);
-                field(ui, x2, "", "Second handle, time", 0.0..=1.0, 0.01);
-                field(ui, y2, "", "Second handle, value", -3.0..=4.0, 0.01);
+                field(ui, x1, "", t!("First handle, time"), 0.0..=1.0, 0.01);
+                field(ui, y1, "", t!("First handle, value"), -3.0..=4.0, 0.01);
+                field(ui, x2, "", t!("Second handle, time"), 0.0..=1.0, 0.01);
+                field(ui, y2, "", t!("Second handle, value"), -3.0..=4.0, 0.01);
             }
             Ease::Steps(n) => {
-                ui.weak("Steps");
+                ui.weak(t!("Steps"));
                 ui.add(DragValue::new(n).range(1..=1000).speed(0.1));
             }
             Ease::Spring { stiffness, damping, mass } => {
-                field(ui, stiffness, "Stiffness", "Higher swings faster", 1.0..=2000.0, 1.0);
-                field(ui, damping, "Damping", "Higher calms down sooner", 0.0..=200.0, 0.2);
-                field(ui, mass, "Mass", "Higher swings slower", 0.1..=20.0, 0.05);
+                field(ui, stiffness, t!("Stiffness"), t!("Higher swings faster"), 1.0..=2000.0, 1.0);
+                field(ui, damping, t!("Damping"), t!("Higher calms down sooner"), 0.0..=200.0, 0.2);
+                field(ui, mass, t!("Mass"), t!("Higher swings slower"), 0.1..=20.0, 0.05);
             }
             _ => {}
         }
@@ -152,10 +153,10 @@ impl View {
         let target = self.target.filter(|t| ed.p.clip(t.0).is_some());
         let item = |ui: &mut Ui, on: bool, name: &str| ui.add_enabled(on, Button::new(name)).clicked();
         for (a, name, on) in [
-            (Action::Cut, "Cut", some),
-            (Action::Copy, "Copy", some),
-            (Action::Paste, "Paste at the playhead", !self.clipboard.is_empty()),
-            (Action::Delete, "Delete", some),
+            (Action::Cut, t!("Cut"), some),
+            (Action::Copy, t!("Copy"), some),
+            (Action::Paste, t!("Paste at the playhead"), !self.clipboard.is_empty()),
+            (Action::Delete, t!("Delete"), some),
         ] {
             if item(ui, on, name) {
                 self.act(ed, a);
@@ -163,19 +164,19 @@ impl View {
         }
         ui.separator();
         let head = ed.head();
-        if item(ui, some, "Move to the playhead") {
+        if item(ui, some, t!("Move to the playhead")) {
             self.sel = ops::align(ed.edit(), &self.sel, head);
         }
-        if item(ui, self.sel.len() > 1, "Reverse in time") {
+        if item(ui, self.sel.len() > 1, t!("Reverse in time")) {
             self.sel = ops::reverse(ed.edit(), &self.sel);
         }
         let clips: BTreeSet<Id> = self.sel.iter().map(|k| k.0).collect();
         if clips.len() > 1 {
-            SubMenuButton::new("One clip after the other").config(stays()).ui(ui, |ui| {
+            SubMenuButton::new(t!("One clip after the other")).config(stays()).ui(ui, |ui| {
                 let (mut by, mut order) = self.after;
-                ui.add(DragValue::new(&mut by).range(0..=1000).speed(0.1).suffix(" frames apart"));
-                ui.weak("Who begins");
-                Order::ALL.iter().for_each(|(o, name)| _ = ui.radio_value(&mut order, *o, *name));
+                ui.add(DragValue::new(&mut by).range(0..=1000).speed(0.1).suffix(t!(" frames apart")));
+                ui.weak(t!("Who begins"));
+                Order::ALL.iter().for_each(|(o, name)| _ = ui.radio_value(&mut order, *o, t!(name)));
                 if (by, order) != self.after {
                     self.after = (by, order);
                     self.sel = ops::stagger(ed.edit(), &self.sel, by, order);
@@ -183,46 +184,46 @@ impl View {
             });
         }
         if let Some(Ease::Bezier(..) | Ease::Steps(_) | Ease::Spring { .. }) = self.ease(&ed.p) {
-            SubMenuButton::new("Numbers of the ease").config(stays()).ui(ui, |ui| self.numbers(ed, ui));
+            SubMenuButton::new(t!("Numbers of the ease")).config(stays()).ui(ui, |ui| self.numbers(ed, ui));
         }
         ui.separator();
         if let Some(v) = target {
             let name = v.1.name();
-            if item(ui, true, &format!("Select all keys of {name}")) {
+            if item(ui, true, &tf!("Select all keys of {name}")) {
                 self.sel = keys_of(&ed.p, v).collect();
             }
         }
-        if item(ui, true, "Select all keys") {
+        if item(ui, true, t!("Select all keys")) {
             self.act(ed, Action::SelectAll);
         }
-        if item(ui, self.zoomed, "Show the whole clip") {
+        if item(ui, self.zoomed, t!("Show the whole clip")) {
             self.zoomed = false;
         }
         let Some((id, slot)) = target else { return };
         if slot.address().is_some() {
             let sel = Selected::new(&ed.p, &[id].into(), |_, _, _| true);
-            ui.menu_button("Let something move it", |ui| drive::choices(ed, ui, &sel, slot));
+            ui.menu_button(t!("Let something move it"), |ui| drive::choices(ed, ui, &sel, slot));
         }
         if self.curves {
-            if item(ui, true, &format!("Show only the curve of {}", slot.name())) {
+            if item(ui, true, &tf!("Show only the curve of {}", slot.name())) {
                 self.hidden = self.lines(&ed.p).iter().filter_map(|l| l.slot()).filter(|s| *s != slot).collect();
             }
-            if item(ui, !self.hidden.is_empty(), "Show all curves") {
+            if item(ui, !self.hidden.is_empty(), t!("Show all curves")) {
                 self.hidden.clear();
             }
         }
         let Some(now) = ed.p.clip(id).and_then(|c| c.anim_at(slot)).filter(|a| a.keys.len() > 1).map(|a| a.after) else { return };
         ui.separator();
-        SubMenuButton::new("After the last key").config(stays()).ui(ui, |ui| {
+        SubMenuButton::new(t!("After the last key")).config(stays()).ui(ui, |ui| {
             let mut after = now;
             for (a, name) in After::ALL {
                 let on = std::mem::discriminant(&a) == std::mem::discriminant(&now);
-                if ui.radio(on, name).clicked() && !on {
+                if ui.radio(on, t!(name)).clicked() && !on {
                     after = a;
                 }
             }
             if let After::Times(n) = &mut after {
-                ui.add(DragValue::new(n).range(1..=1000).speed(0.1).suffix(" times"));
+                ui.add(DragValue::new(n).range(1..=1000).speed(0.1).suffix(t!(" times")));
             }
             if after != now
                 && let Some(c) = ops::open(ed.edit(), id)

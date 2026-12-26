@@ -71,8 +71,8 @@ fn tab() -> egui::Id {
 pub fn for_colour(ui: &Ui) {
     let at = |name: &str| TABS.iter().position(|t| t.0 == name);
     let open: Option<usize> = ui.data(|d| d.get_temp(tab()));
-    if open.is_none() || ![at("Effects"), at("Looks")].contains(&open) {
-        ui.data_mut(|d| d.insert_temp(tab(), at("Effects").unwrap_or(0)));
+    if open.is_none() || ![at(t!("Effects")), at(t!("Looks"))].contains(&open) {
+        ui.data_mut(|d| d.insert_temp(tab(), at(t!("Effects")).unwrap_or(0)));
     }
 }
 
@@ -102,27 +102,29 @@ mod tests {
     use crate::model::*;
     use eframe::egui::text::Fonts;
 
-    /// A name that ends in dots says nothing. A card is never narrower than this.
+    /// A name that ends in dots says nothing. A card is never narrower than this. Languages with longer words get smaller letters
+    /// where they need them, and more room beside the sliders.
     #[test]
     fn names_fit_under_their_cards() {
-        let mut fonts = Fonts::new(Default::default(), theme::fonts());
-        let mut wide = |name: &str| fonts.with_pixels_per_point(1.0).layout_no_wrap(name.into(), theme::BODY, theme::TEXT).size().x;
-        let layouts = crate::ui::layouts::LAYOUTS.iter().map(|l| l.name);
-        let looks = EffectKind::all().map(|k| k.name).chain(TransKind::all().map(|k| k.look.name));
-        let visuals = visuals::styles().into_iter().map(|v| v.0);
-        let materials = MATERIAL_PRESETS.iter().map(|m| m.name);
-        let all = layouts
-            .chain(looks)
-            .chain(visuals)
-            .chain(materials)
-            .chain(crate::model::SPACE_PRESETS.iter().map(|s| s.name).chain(SOLID_PRESETS.iter().map(|s| s.name)))
-            .map(|n| (n, 104.0));
-        let long: Vec<_> = all.chain(SHAPE_PRESETS.iter().map(|s| (s.name, 88.0))).filter(|(n, w)| wide(n) > *w).collect();
-        assert!(long.is_empty(), "{long:?}");
-        // and next to their sliders
-        let kinds = EffectKind::all().chain(TransKind::all().map(|k| &k.look)).chain(&SHAPES);
-        let long: Vec<_> =
-            kinds.flat_map(|k| k.values).filter(|v| wide(v.name) > crate::ui::inspector::row::LABEL).map(|v| v.name).collect();
-        assert!(long.is_empty(), "{long:?}");
+        for lang in &crate::lang::ALL {
+            crate::lang::speak(lang.code);
+            let mut fonts = Fonts::new(Default::default(), theme::fonts());
+            let small = if lang.code == "en" { theme::BODY } else { theme::SMALL };
+            let mut wide =
+                |name: &str| fonts.with_pixels_per_point(1.0).layout_no_wrap(t!(name).into(), small.clone(), theme::TEXT).size().x;
+            let layouts = crate::ui::layouts::LAYOUTS.iter().map(|l| l.name);
+            let effects = EffectKind::all().map(|k| k.name).chain(TransKind::all().map(|k| k.look.name));
+            let visuals = visuals::styles().into_iter().map(|v| v.0);
+            let materials = MATERIAL_PRESETS.iter().map(|m| m.name).chain(Look::ALL.iter().map(|l| l.name));
+            let space = SPACE_PRESETS.iter().map(|s| s.name).chain(SOLID_PRESETS.iter().map(|s| s.name));
+            let all = layouts.chain(effects).chain(visuals).chain(materials).chain(space).map(|n| (n, 104.0));
+            let long: Vec<_> = all.chain(SHAPE_PRESETS.iter().map(|s| (s.name, 88.0))).filter(|(n, w)| wide(n) > *w).collect();
+            assert!(long.is_empty(), "{}: {long:?}", lang.code);
+            // and next to their sliders
+            let kinds = EffectKind::all().chain(TransKind::all().map(|k| &k.look)).chain(&SHAPES);
+            let label = crate::ui::inspector::row::label(300.0);
+            let long: Vec<_> = kinds.flat_map(|k| k.values).filter(|v| wide(v.name) > label).map(|v| v.name).collect();
+            assert!(long.is_empty(), "{}: {long:?}", lang.code);
+        }
     }
 }

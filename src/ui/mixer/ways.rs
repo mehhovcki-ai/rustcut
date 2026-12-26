@@ -17,7 +17,7 @@ fn popup(r: &Response, width: f32, add: impl FnOnce(&mut Ui)) {
 /// a gain from silent to +12 dB
 fn gain(ui: &mut Ui, now: f32) -> Option<f32> {
     let mut h = fader_place(to_db(now));
-    let text = |h: f64| if h <= 0.0 { "off".into() } else { format!("{:+.1} dB", fader_level(h as f32)) };
+    let text = |h: f64| if h <= 0.0 { "off".into() } else { tf!("{:+.1} dB", fader_level(h as f32)) };
     let read = |s: &str| crate::ui::widgets::math(s).map(|db| fader_place(db as f32) as f64);
     ui.spacing_mut().slider_width = 110.0;
     let s = Slider::new(&mut h, 0.0..=1.0).custom_formatter(move |h, _| text(h)).custom_parser(read).update_while_editing(false);
@@ -28,7 +28,7 @@ fn gain(ui: &mut Ui, now: f32) -> Option<f32> {
 pub fn button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     let p = ed.p.clone();
     let Some(tr) = p.strip(t) else { return };
-    let out = p.bus(tr.out).map_or("Main", |b| &p.buses[b].name);
+    let out = p.bus(tr.out).map_or(crate::lang::text_in("mixer", "Main").into(), |b| crate::lang::given(&p.buses[b].name));
     let text = if rect.width() < 40.0 {
         if tr.out == 0 && tr.sends.is_empty() { ">".into() } else { format!(">{}", tr.goes().filter(|g| *g != 0).count()) }
     } else if tr.sends.is_empty() {
@@ -37,11 +37,11 @@ pub fn button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
         format!("> {out} +{}", tr.sends.len())
     };
     let r = ui.interact(rect, ui.scope_id().with("ways"), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Where it goes"));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t!("Where it goes")));
     under(ui.painter(), rect, &r, false, theme::RAISED);
     crate::ui::widgets::elide(ui.painter(), rect.left_center() + vec2(6.0, 0.0), rect.width() - 10.0, &text, theme::SMALL, theme::TEXT);
     popup(&r, 250.0, |ui| menu(ed, ui, t));
-    r.on_hover_text("Where it goes: into a group, or also to effects that several tracks share");
+    r.on_hover_text(t!("Where it goes: into a group, or also to effects that several tracks share"));
 }
 
 fn menu(ed: &mut Editor, ui: &mut Ui, t: usize) {
@@ -50,16 +50,16 @@ fn menu(ed: &mut Editor, ui: &mut Ui, t: usize) {
     let bus = t.checked_sub(p.tracks.len());
     if bus.is_some() {
         ui.horizontal(|ui| {
-            ui.weak("Name");
-            let mut name = tr.name.clone();
+            ui.weak(t!("Name"));
+            let mut name = crate::lang::given(&tr.name).into();
             if ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)).changed() {
                 ed.edit().strip_mut(t).unwrap().name = name;
             }
         });
     }
     let may = p.may_feed(t);
-    let name = |id: Id| p.bus(id).map_or("Main", |b| &p.buses[b].name);
-    ui.weak("Goes into");
+    let name = |id: Id| p.bus(id).map_or(crate::lang::text_in("mixer", "Main").into(), |b| crate::lang::given(&p.buses[b].name));
+    ui.weak(t!("Goes into"));
     ui.horizontal_wrapped(|ui| {
         for id in std::iter::once(0).chain(may.iter().copied()) {
             if ui.selectable_label(tr.out == id, name(id)).clicked() {
@@ -68,12 +68,19 @@ fn menu(ed: &mut Editor, ui: &mut Ui, t: usize) {
         }
     });
     ui.separator();
-    ui.weak("Also to, as much as you want");
+    ui.weak(t!("Also to, as much as you want"));
     for &id in may.iter().filter(|id| **id != tr.out) {
         ui.push_id(id, |ui| {
             let send = tr.sends.iter().find(|s| s.to == id);
             ui.horizontal(|ui| {
-                crate::ui::widgets::elide(ui.painter(), ui.cursor().left_top() + vec2(0.0, 11.0), 62.0, name(id), theme::BODY, theme::TEXT);
+                crate::ui::widgets::elide(
+                    ui.painter(),
+                    ui.cursor().left_top() + vec2(0.0, 11.0),
+                    62.0,
+                    &name(id),
+                    theme::BODY,
+                    theme::TEXT,
+                );
                 ui.add_space(66.0);
                 let now = if send.is_some() { ed.strip_value(t, Lane::Send(id)) } else { 0.0 };
                 let Some(v) = gain(ui, now) else { return };
@@ -88,11 +95,11 @@ fn menu(ed: &mut Editor, ui: &mut Ui, t: usize) {
                 ui.horizontal(|ui| {
                     ui.add_space(66.0);
                     let mut pre = s.pre;
-                    let hint = "On: it keeps going there when the fader is down. Off: the fader turns it down too";
-                    if ui.checkbox(&mut pre, "Before the fader").on_hover_text(hint).changed() {
+                    let hint = t!("On: it keeps going there when the fader is down. Off: the fader turns it down too");
+                    if ui.checkbox(&mut pre, t!("Before the fader")).on_hover_text(hint).changed() {
                         ed.edit().strip_mut(t).unwrap().sends.iter_mut().filter(|s| s.to == id).for_each(|s| s.pre = pre);
                     }
-                    if ui.small_button("Remove").clicked() {
+                    if ui.small_button(t!("Remove")).clicked() {
                         ed.edit().strip_mut(t).unwrap().sends.retain(|s| s.to != id);
                     }
                 });
@@ -100,12 +107,12 @@ fn menu(ed: &mut Editor, ui: &mut Ui, t: usize) {
         });
     }
     ui.horizontal_wrapped(|ui| {
-        if ui.button("+ Group").on_hover_text("One fader and one list of effects for several tracks").clicked() {
+        if ui.button(t!("+ Group")).on_hover_text(t!("One fader and one list of effects for several tracks")).clicked() {
             let p = ed.edit();
             let id = p.add_bus("Group");
             p.strip_mut(t).unwrap().out = id;
         }
-        if ui.button("+ Shared reverb").on_hover_text("One reverb for as many tracks as you like").clicked() {
+        if ui.button(t!("+ Shared reverb")).on_hover_text(t!("One reverb for as many tracks as you like")).clicked() {
             let p = ed.edit();
             let id = shared_reverb(p);
             p.strip_mut(t).unwrap().sends.push(Feed { to: id, level: Anim { v: from_db(-12.0), ..Default::default() }, pre: false });
@@ -113,7 +120,7 @@ fn menu(ed: &mut Editor, ui: &mut Ui, t: usize) {
     });
     if let Some(b) = bus {
         ui.separator();
-        if ui.button("Remove this strip").on_hover_text("What went into it goes to the main mix again").clicked() {
+        if ui.button(t!("Remove this strip")).on_hover_text(t!("What went into it goes to the main mix again")).clicked() {
             ed.edit().remove_bus(b);
             ed.mixer.modes.remove(&t);
             ui.close();
@@ -137,9 +144,9 @@ pub fn more(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
     let r = crate::ui::widgets::icon_at(ui, rect, ui.scope_id().with("more strips"), icons::PLUS, None, "New group or shared effect");
     popup(&r, 190.0, |ui| {
         for (name, hint) in [
-            ("New group", "One fader and one list of effects for several tracks. Choose it below mute and solo of a track"),
-            ("New shared reverb", "One reverb for as many tracks as you like"),
-            ("New empty strip", "For any other effect that several tracks share"),
+            (t!("New group"), t!("One fader and one list of effects for several tracks. Choose it below mute and solo of a track")),
+            (t!("New shared reverb"), t!("One reverb for as many tracks as you like")),
+            (t!("New empty strip"), t!("For any other effect that several tracks share")),
         ] {
             if ui.add(Button::new(name).min_size(vec2(180.0, theme::ROW))).on_hover_text(hint).clicked() {
                 let p = ed.edit();
@@ -152,7 +159,7 @@ pub fn more(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
             }
         }
     });
-    r.on_hover_text("New group or shared effect");
+    r.on_hover_text(t!("New group or shared effect"));
 }
 
 /// how the strip treats moves while playing, and which line is shown under the track
@@ -168,14 +175,14 @@ pub fn automation(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
         "Moves over time: play them, or record them while the video plays",
     );
     popup(&r, 250.0, |ui| {
-        ui.weak("When you move something while it plays");
+        ui.weak(t!("When you move something while it plays"));
         for (m, name, hint) in Record::ALL {
-            if ui.radio(mode == m, format!("{name}: {}", hint.to_lowercase())).clicked() {
+            if ui.radio(mode == m, format!("{}: {}", t!(name), t!(hint).to_lowercase())).clicked() {
                 ed.mixer.modes.insert(t, m);
             }
         }
         ui.separator();
-        ui.weak("Line under the track");
+        ui.weak(t!("Line under the track"));
         lines(ed, ui, t);
     });
 }
@@ -192,7 +199,7 @@ pub fn lines(ed: &mut Editor, ui: &mut Ui, t: usize) {
             *pick = Some(l);
         }
     };
-    if ui.selectable_label(tr.shown.is_none(), "None").clicked() {
+    if ui.selectable_label(tr.shown.is_none(), t!("None")).clicked() {
         pick = None;
     }
     for l in tr.lanes(&p).into_iter().filter(|l| !matches!(l, Lane::Fx(..))) {
@@ -200,9 +207,9 @@ pub fn lines(ed: &mut Editor, ui: &mut Ui, t: usize) {
     }
     for (i, e) in tr.effects.iter().enumerate() {
         ui.push_id(i, |ui| {
-            ui.menu_button(e.fx.name(), |ui| {
+            ui.menu_button(t!(e.fx.name()), |ui| {
                 for (k, knob) in e.fx.clone().knobs().iter().enumerate() {
-                    entry(ui, Lane::Fx(i, k as u8), knob.name, &mut pick);
+                    entry(ui, Lane::Fx(i, k as u8), t!(knob.name), &mut pick);
                 }
             })
         });
@@ -215,13 +222,13 @@ pub fn lines(ed: &mut Editor, ui: &mut Ui, t: usize) {
 /// a tiny room with the dot, opens the large one
 pub fn room_button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     let r = ui.interact(rect, ui.scope_id().with("room"), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Place in the room"));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t!("Place in the room")));
     under(ui.painter(), rect, &r, false, theme::RAISED);
     let (pan, back) = (ed.strip_value(t, Lane::Pan), ed.strip_value(t, Lane::Back));
     let inner = rect.shrink(4.0);
     ui.painter().circle_filled(dot(inner, pan, back), 2.5, theme::TEXT);
     popup(&r, 200.0, |ui| room(ed, ui, t));
-    r.on_hover_text("Place in the room: left, right, in front or behind");
+    r.on_hover_text(t!("Place in the room: left, right, in front or behind"));
 }
 
 fn dot(rect: Rect, pan: f32, back: f32) -> egui::Pos2 {
@@ -232,7 +239,7 @@ fn room(ed: &mut Editor, ui: &mut Ui, t: usize) {
     let p = ed.p.clone();
     let Some(tr) = p.strip(t) else { return };
     let (rect, r) = ui.allocate_exact_size(vec2(200.0, 170.0), Sense::click_and_drag());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "Place in the room"));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, t!("Place in the room")));
     let paint = ui.painter_at(rect);
     paint.rect_filled(rect, CornerRadius::from(theme::ROUND), theme::BACK);
     let inner = rect.shrink2(vec2(22.0, 22.0));
@@ -277,11 +284,11 @@ fn room(ed: &mut Editor, ui: &mut Ui, t: usize) {
         ed.set_strip(t, Lane::Pan, 0.0);
         ed.set_strip(t, Lane::Back, 0.0);
     }
-    ui.label(format!("{}, {:.0}% behind", side_name(pan as f64 * 100.0), back * 100.0));
+    ui.label(tf!("{}, {:.0}% behind", side_name(pan as f64 * 100.0), back * 100.0));
     let mut place = tr.place;
     for (v, name, hint) in [
-        (&mut place.middle, "Middle speaker", "What both sides share comes out of the middle speaker, good for voices"),
-        (&mut place.low, "Subwoofer", "Send the bass below 120 Hz to the subwoofer too"),
+        (&mut place.middle, t!("Middle speaker"), t!("What both sides share comes out of the middle speaker, good for voices")),
+        (&mut place.low, t!("Subwoofer"), t!("Send the bass below 120 Hz to the subwoofer too")),
     ] {
         ui.weak(name).on_hover_text(hint);
         ui.spacing_mut().slider_width = 130.0;

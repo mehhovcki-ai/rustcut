@@ -51,15 +51,15 @@ pub fn show(ed: &Editor, both: &mut [Level; 2], ui: &mut Ui, area: Rect) {
     let all = Rect::from_min_max(pos2(area.max.x - 18.0, area.min.y + 8.0), area.max - vec2(5.0, 8.0));
     let peak = both[0].peak.max(both[1].peak);
     let tip = match (clipped, peak > QUIET) {
-        (true, _) => "Too loud: the sound is cut off at the top. Turn a clip down.".to_string(),
-        (_, true) => format!("Sound level, peak {peak:.1} dB"),
-        _ => "Sound level".into(),
+        (true, _) => t!("Too loud: the sound is cut off at the top. Turn a clip down.").to_string(),
+        (_, true) => tf!("Sound level, peak {peak:.1} dB"),
+        _ => t!("Sound level").into(),
     };
     if !ed.overlay.meter || ed.fullscreen {
         if clipped {
             let spot = Rect::from_min_max(pos2(area.max.x - 76.0, area.min.y + 8.0), pos2(area.max.x - 8.0, area.min.y + 28.0));
             ui.painter().rect_filled(spot, theme::ROUND, theme::BACK);
-            ui.put(spot, egui::Label::new(egui::RichText::new("too loud").color(theme::BAD)).sense(Sense::hover())).on_hover_text(tip);
+            ui.put(spot, egui::Label::new(egui::RichText::new(t!("too loud")).color(theme::BAD)).sense(Sense::hover())).on_hover_text(tip);
         }
         return;
     }

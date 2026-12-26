@@ -23,12 +23,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
 
     let mut row = Row::new(ui, "Type");
-    let name = |k: &'static TransKind| if sound { "Crossfade" } else { k.look.name };
+    let name = |k: &'static TransKind| if sound { t!("Crossfade") } else { t!(k.look.name) };
     let unknown = TransKind::find(&first.look.kind).is_none();
     let area = row.wide();
     let mut pick = None;
     row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-        let shown = if mixed { "mixed" } else { name(kind) };
+        let shown = if mixed { t!("mixed") } else { name(kind) };
         dropdown("kind", area.width(), if unknown { first.look.kind.as_str() } else { shown }).show_ui(ui, |ui| {
             for k in TransKind::all().take(if sound { 1 } else { usize::MAX }) {
                 if ui.selectable_label(k.look.key == first.look.kind && !mixed, name(k)).clicked() {
@@ -37,7 +37,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             }
         })
     });
-    if row.icon(remove_area(&row), "Remove the transition", row::sign(icons::X)).clicked() {
+    if row.icon(remove_area(&row), t!("Remove the transition"), row::sign(icons::X)).clicked() {
         sel.change(ed, |c| c.trans = None);
         return;
     }
@@ -73,7 +73,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             for s in slots.into_iter().filter(|s| !idle(s)) {
                 match s {
                     Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
-                        let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
+                        let both = [0, 1].map(|i| ([t!("X "), t!("Y ")][i as usize], Slot::Effect(id, v, i)));
                         picture::pair(ed, ui, &sel, v.name, both, false);
                     }
                     _ => row::show(ed, ui, &sel, &s.name(), s),
@@ -98,18 +98,18 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let around = |c: &Clip| place(c).map_or((0, 0), |(t, i)| t.around(i));
     let missing = |c: &Clip| place(c).map_or((0, 0), |(t, i)| p.missing(t, i));
     if unknown {
-        ui.weak("This version does not know this transition and shows a dissolve. It stays in the project.");
+        ui.weak(t!("This version does not know this transition and shows a dissolve. It stays in the project."));
     }
     if !sound && !sel.clips().any(touches) {
-        ui.weak("No clip ends where this one starts, so it comes in over the tracks below.");
+        ui.weak(t!("No clip ends where this one starts, so it comes in over the tracks below."));
     }
     if let Some(c) = sel.clips().find(|c| around(c).0 + around(c).1 < c.trans.as_ref().map_or(0, |t| t.len)) {
         let (a, b) = around(c);
-        ui.weak(format!("The clips are too short for that, so it takes {:.2} s.", fps.secs(a + b)));
+        ui.weak(tf!("The clips are too short for that, so it takes {:.2} s.", fps.secs(a + b)));
     }
     if let Some((comes, goes)) = sel.clips().map(missing).find(|m| m.0 + m.1 > 0).filter(|_| !sound) {
-        let which = if goes >= comes { "The file of the clip before ends here" } else { "The file of this clip begins here" };
-        ui.weak(format!(
+        let which = if goes >= comes { t!("The file of the clip before ends here") } else { t!("The file of this clip begins here") };
+        ui.weak(tf!(
             "{which}, so its last picture stands still for {:.2} s. Trim the clip, or choose another place.",
             fps.secs(goes.max(comes))
         ));
@@ -121,11 +121,11 @@ fn guide(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: Option<Id>) {
     const NONE: &str = "The pattern";
     let mut row = Row::new(ui, "Goes by");
     let area = row.wide();
-    let name = now.and_then(|id| sel.p.media(id)).map_or(NONE, |m| m.name.as_str());
+    let name = now.and_then(|id| sel.p.media(id)).map_or(t!(NONE), |m| m.name.as_str());
     let mut pick = None;
     row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
         let r = dropdown("guide", area.width(), name).show_ui(ui, |ui| {
-            if ui.selectable_label(now.is_none(), NONE).clicked() {
+            if ui.selectable_label(now.is_none(), t!(NONE)).clicked() {
                 pick = Some(None);
             }
             for m in sel.p.media.iter().filter(|m| m.video && !m.is_line()) {
@@ -134,7 +134,7 @@ fn guide(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: Option<Id>) {
                 }
             }
         });
-        r.response.on_hover_text("A picture or video of the project: where it is dark the new clip comes first. A video plays once");
+        r.response.on_hover_text(t!("A picture or video of the project: where it is dark the new clip comes first. A video plays once"));
     });
     if let Some(id) = pick {
         change(ed, sel, |t| t.picture = id);

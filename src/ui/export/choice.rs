@@ -112,10 +112,10 @@ impl Choice {
     /// where it goes, `name` is what somebody typed
     pub fn target(&self, p: &Project, folder: &Path, name: &str) -> PathBuf {
         if self.format == Format::Frames {
-            return folder.join(format!("{name} pictures"));
+            return folder.join(tf!("{name} pictures"));
         }
         if self.parts(p).is_some() {
-            return folder.join(format!("{name} stems"));
+            return folder.join(tf!("{name} stems"));
         }
         let ext = self.ext();
         folder.join(format!("{}.{ext}", name.strip_suffix(&format!(".{ext}")).unwrap_or(name)))

@@ -29,14 +29,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut rest = line(ui, theme::BAR);
     let w = ((rest.width() - GAP) / 2.0).min(116.0);
     let (back, _) = sel.same(|c| c.reverse);
-    if toggle(ui, take(&mut rest, w), icons::REWIND, "Reverse", back).on_hover_text("Play it backwards").clicked() {
+    if toggle(ui, take(&mut rest, w), icons::REWIND, "Reverse", back).on_hover_text(t!("Play it backwards")).clicked() {
         sel.change(ed, Clip::turn_around);
     }
     // music has no picture that could stand still
     if !frozen && sel.only(|t, _, _| t.kind == TrackKind::Video).is_none() {
         return;
     }
-    let hint = "Hold the first picture for the whole clip. Shift+F holds the one at the playhead for two seconds instead";
+    let hint = t!("Hold the first picture for the whole clip. Shift+F holds the one at the playhead for two seconds instead");
     if toggle(ui, take(&mut rest, w), icons::SNOWFLAKE, "Freeze", frozen).on_hover_text(hint).clicked() {
         let p = sel.p.clone();
         sel.change(ed, |c| {
@@ -72,9 +72,9 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let area = line(ui, theme::BAR);
     let area = area.with_max_x(area.right().min(area.left() + 400.0));
     let ways = [
-        (Way::Normal, "Normal", "The same speed all the way"),
-        (Way::Curve, "Curve", "The speed changes on the way, with a curve you can bend here or on the clip"),
-        (Way::Keys, "Keyframes", "Keyframes say which moment of the footage is shown when"),
+        (Way::Normal, crate::lang::text_in("speed", "Normal"), t!("The same speed all the way")),
+        (Way::Curve, t!("Curve"), t!("The speed changes on the way, with a curve you can bend here or on the clip")),
+        (Way::Keys, t!("Keyframes"), t!("Keyframes say which moment of the footage is shown when")),
     ];
     if let Some(i) = choice(ui, area, &ways.map(|w| (w.1, w.2, w.0 == now && !unlike))) {
         let to = ways[i].0;
@@ -91,7 +91,7 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         return;
     }
     if unlike {
-        ui.weak("These clips are not played the same way. Choose one for all of them.");
+        ui.weak(t!("These clips are not played the same way. Choose one for all of them."));
         return;
     }
     match now {
@@ -99,8 +99,8 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         Way::Curve => ramp::show(ed, ui, sel),
         Way::Keys => {
             ui.add_space(4.0);
-            ui.weak("Change \"Source time\" in the keyframes panel: a rising line plays, a flat one holds the picture, a falling one plays backwards.");
-            if ui.button("Show the keyframes").clicked() {
+            ui.weak(t!("Change \"Source time\" in the keyframes panel: a rising line plays, a flat one holds the picture, a falling one plays backwards."));
+            if ui.button(t!("Show the keyframes")).clicked() {
                 ed.show_keys = true;
             }
             pitch(ed, ui, sel);
@@ -127,7 +127,7 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         for (i, v) in QUICK.into_iter().enumerate() {
             let rect = Rect::from_min_size(area.min + vec2(w * i as f32, 0.0), vec2(w - GAP, area.height()));
             let r = ui.interact(rect, ui.scope_id().with(("speed", i)), Sense::click());
-            let (name, on) = (format!("{v}x"), !mixed && v == speed);
+            let (name, on) = (tf!("{}x", crate::lang::point(v)), !mixed && v == speed);
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
             under(ui.painter(), rect, &r, on, theme::RAISED);
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
@@ -146,10 +146,10 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 let rect = take(&mut rest, w);
                 let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
                 let on = tape && !unclear && !mixed && v == speed && !echo;
-                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, t!(name)));
                 under(ui.painter(), rect, &r, on, theme::RAISED);
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
-                if r.on_hover_text(hint).clicked() {
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, t!(name), theme::BODY, theme::TEXT);
+                if r.on_hover_text(t!(hint)).clicked() {
                     new = Some(Box::new(move |_| v));
                     along = Some(true);
                     soft = echo.then_some(false);
@@ -159,14 +159,14 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 pitch_toggle(ed, ui, sel, take(&mut rest, w));
             }
             let mut row = line(ui, theme::BAR);
-            let name = "Slowed + reverb";
+            let name = t!("Slowed + reverb");
             let rect = take(&mut row, 2.0 * w + GAP);
             let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
             let on = echo && !unclear && !mixed && speed == STYLES[0].1;
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
             under(ui.painter(), rect, &r, on, theme::RAISED);
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::BODY, theme::TEXT);
-            if r.on_hover_text("Slowed, with more bass and a soft reverb that rings on after the end").clicked() {
+            if r.on_hover_text(t!("Slowed, with more bass and a soft reverb that rings on after the end")).clicked() {
                 new = Some(Box::new(|_| STYLES[0].1));
                 (along, soft) = (Some(true), Some(true));
             }
@@ -189,7 +189,7 @@ fn speed(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ((part.1 - part.0) * 100.0).round() / 100.0
     });
     let after = fps.secs(len);
-    for (name, secs, field) in [("Before", before, false), ("Now", after, true)] {
+    for (name, secs, field) in [(t!("Before"), before, false), (t!("Now"), after, true)] {
         let mut rest = line(ui, theme::ROW);
         let label = take(&mut rest, 46.0);
         ui.painter().text(label.left_center(), Align2::LEFT_CENTER, name, theme::BODY, theme::DIM);
@@ -240,8 +240,8 @@ fn pitch(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 
 fn pitch_toggle(ed: &mut Editor, ui: &mut Ui, sel: &Sel, rect: Rect) {
     let (tape, unclear) = sel.same(|c| c.tape);
-    let word = if rect.width() > 100.0 { "Pitch follows" } else { "Pitch" };
-    let hint = "On: the pitch goes up and down with the speed, like a tape. Off: voices keep their pitch";
+    let word = if rect.width() > 100.0 { t!("Pitch follows") } else { t!("Pitch") };
+    let hint = t!("On: the pitch goes up and down with the speed, like a tape. Off: voices keep their pitch");
     if toggle(ui, rect, icons::WAVEFORM, word, tape && !unclear).on_hover_text(hint).clicked() {
         let to = !tape || unclear;
         sel.change(ed, |c| c.tape = to);
@@ -302,7 +302,7 @@ fn time_field(ui: &mut Ui, rect: Rect, (secs, mixed): (f64, bool)) -> Option<f64
     let field = DragValue::new(&mut x).range(0.01..=360_000.0).speed(0.05).update_while_editing(false);
     let mut area = ui.new_child(UiBuilder::new().max_rect(rect));
     let r = area.put(rect, field.custom_formatter(show).custom_parser(read_time));
-    r.on_hover_text("Type how long it should be, like 1:30. The speed follows").changed().then_some(x)
+    r.on_hover_text(t!("Type how long it should be, like 1:30. The speed follows")).changed().then_some(x)
 }
 
 #[test]

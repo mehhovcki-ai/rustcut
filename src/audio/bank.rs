@@ -150,7 +150,7 @@ impl Bank {
             }
             let slots = self.0.0.lock().unwrap();
             match slots.get(&key).map(|s| &s.got) {
-                Some(Some(Err(e))) => return Err(format!("sound of {}: {e}", m.name)),
+                Some(Some(Err(e))) => return Err(tf!("sound of {}: {e}", m.name)),
                 Some(None) => _ = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap(),
                 _ => {}
             }

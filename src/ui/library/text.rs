@@ -9,7 +9,7 @@ const BLACK: [u8; 4] = [0, 0, 0, 255];
 const YELLOW: [u8; 4] = [255, 222, 60, 255];
 
 /// name, look, and where it sits on the canvas
-pub fn styles() -> Vec<Style> {
+pub fn styles() -> Vec<Style<&'static str>> {
     let s = |text: &str, size: f32, bold: bool| TextStyle { text: text.into(), size, bold, ..Default::default() };
     vec![
         ("Plain", s("Your text", 90.0, false), 0.0, 0.0),
@@ -64,8 +64,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
     ui.add_space(4.0);
     let parts = [
-        ("Flat", icons::TEXT_T, "Titles, captions and names on the video"),
-        ("3D", icons::CUBE, "Titles of gold, glass or neon, and one in a room"),
+        (t!("Flat"), icons::TEXT_T, t!("Titles, captions and names on the video")),
+        ("3D", icons::CUBE, t!("Titles of gold, glass or neon, and one in a room")),
     ];
     if super::choose(ui, "texts", &parts).0 == 1 {
         return super::space::titles(ed, ui);
@@ -74,7 +74,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut add = None;
     grid(ui, styles.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let (name, look, x, y) = &styles[i];
-        let card = Card::new(ui, rect, name);
+        let card = Card::new(ui, rect, crate::lang::text_in("text style", name));
         let draw = |paint: &Painter, r: Rect| {
             let Some(t) = pictures.get(&i) else { return };
             let size = t.resolution_vec2();
@@ -93,7 +93,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         }
         // the timeline gives it an id and a place
         let clip = clip(look, *x, *y, ed.p.fps);
-        card.drag(ui, (TrackKind::Video, clip), name, |paint, r| {
+        card.drag(ui, (TrackKind::Video, clip), crate::lang::text_in("text style", name), |paint, r| {
             paint.rect_filled(r, theme::ROUND, theme::LINE);
             draw(paint, r)
         });
@@ -103,7 +103,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
 }
 
-pub type Style = (&'static str, TextStyle, f32, f32);
+/// its name is in English, others look for it
+pub type Style<S = &'static str> = (S, TextStyle, f32, f32);
 
 /// a new text at the playhead
 pub fn put(ed: &mut Editor, (_, look, x, y): &Style) {

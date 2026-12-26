@@ -1,6 +1,7 @@
 //! Ready-made looks and the sets of effects people saved, on the user's own footage. One click puts one on.
 use super::effects::{film, moving, still};
 use super::luts;
+use crate::lang;
 use crate::model::*;
 use crate::ui::inspector::effects::targets;
 use crate::ui::inspector::row::{self, Num};
@@ -50,16 +51,16 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let ids = clips(ed);
     ui.horizontal(|ui| {
         let folder = 26.0;
-        let list = (ui.available_width() * 0.42).min(124.0);
+        let list = (ui.available_width() * 0.36).min(124.0);
         let field = (ui.available_width() - list - folder - 22.0).max(60.0);
-        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search looks"));
-        dropdown("groups", list, if group.is_empty() { "All" } else { group }).show_ui(ui, |ui| {
-            ui.selectable_value(&mut group, "", "All");
+        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text(t!("Search looks")));
+        dropdown("groups", list, t!(if group.is_empty() { t!("All") } else { group })).show_ui(ui, |ui| {
+            ui.selectable_value(&mut group, "", t!("All"));
             for l in Look::ALL.chunk_by(|a, b| a.group == b.group) {
-                ui.selectable_value(&mut group, l[0].group, l[0].group);
+                ui.selectable_value(&mut group, l[0].group, t!(l[0].group));
             }
-            ui.selectable_value(&mut group, YOURS, YOURS);
-            ui.selectable_value(&mut group, luts::GROUP, luts::GROUP);
+            ui.selectable_value(&mut group, YOURS, t!(YOURS));
+            ui.selectable_value(&mut group, luts::GROUP, t!(luts::GROUP));
         });
         let rect = ui.allocate_exact_size(vec2(folder, theme::ROW), Sense::hover()).0;
         luts::button(ed, ui, rect, luts::on(ids.clone()));
@@ -69,21 +70,21 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
 
     let mut all = vec![];
     if word.trim().is_empty() {
-        all.push(Choice { key: String::new(), name: "None".into(), effects: vec![], saved: None, file: None });
+        all.push(Choice { key: String::new(), name: t!("None").into(), effects: vec![], saved: None, file: None });
     }
     for (i, item) in mine.iter().enumerate().filter(|_| group.is_empty() || group == YOURS) {
-        if has_words(&format!("{} {YOURS}", item.name), &word) {
+        if has_words(&item.name, YOURS, &word) {
             let (key, effects) = self::mine(item);
             all.push(Choice { key, name: item.name.clone(), effects, saved: Some(i), file: None });
         }
     }
     let files = if group.is_empty() || group == luts::GROUP { luts::all(ed) } else { vec![] };
     let some = !files.is_empty();
-    for (name, path) in files.into_iter().filter(|f| has_words(&format!("{} {}", f.0, luts::GROUP), &word)) {
+    for (name, path) in files.into_iter().filter(|f| has_words(&f.0, luts::GROUP, &word)) {
         all.push(Choice { key: format!("lut {name}"), name, effects: vec![], saved: None, file: Some(path) });
     }
     let ready = Look::found(&word, group);
-    all.extend(ready.map(|l| Choice { key: l.key.into(), name: l.name.into(), effects: l.effects(), saved: None, file: None }));
+    all.extend(ready.map(|l| Choice { key: l.key.into(), name: t!(l.name).into(), effects: l.effects(), saved: None, file: None }));
     ui.data_mut(|d| d.insert_temp(id, (word, group)));
     if all.is_empty() || (group == YOURS && mine.is_empty()) || (group == luts::GROUP && !some) {
         let area = ui.available_rect_before_wrap();
@@ -184,9 +185,9 @@ pub fn wear(ed: &mut Editor, ids: BTreeSet<Id>, look: &[VisualEffect]) {
     ed.sel = ids;
 }
 
-fn has_words(name: &str, words: &str) -> bool {
-    let name = name.to_lowercase();
-    words.to_lowercase().split_whitespace().all(|w| name.contains(w))
+fn has_words(name: &str, group: &str, words: &str) -> bool {
+    let all = lang::low(name) + " " + &lang::both(group);
+    lang::low(words).split_whitespace().all(|w| all.contains(w))
 }
 
 /// How much of the look is seen, on all these clips. Always in its place, or the cards would jump.

@@ -78,7 +78,7 @@ fn corners(ed: &mut Editor, ui: &mut Ui, paint: &Painter, rect: Rect, sel: &Sel,
         }
         // inside the strip also without a fade, so it can be seen and held
         let at = pos2(x.clamp(rect.left() + 6.0, rect.right() - 6.0), rect.top() + 6.0);
-        let name = if start { "Fade in" } else { "Fade out" };
+        let name = if start { t!("Fade in") } else { t!("Fade out") };
         let r = ui.interact(Rect::from_center_size(at, vec2(18.0, 18.0)), ui.scope_id().with(name), Sense::click_and_drag());
         r.widget_info(|| egui::WidgetInfo::slider(true, ed.p.fps.secs(len), name));
         let r = r.on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
@@ -89,7 +89,7 @@ fn corners(ed: &mut Editor, ui: &mut Ui, paint: &Painter, rect: Rect, sel: &Sel,
         } else if r.double_clicked() {
             fade(ed, sel, start, 0);
         }
-        r.on_hover_text(format!("{name}: drag the corner. Double click takes it away"));
+        r.on_hover_text(tf!("{name}: drag the corner. Double click takes it away"));
     }
 }
 
@@ -102,7 +102,7 @@ fn handle(paint: &Painter, at: Pos2, r: &Response) {
 pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let rect = line(ui, 84.0);
     let r = ui.interact(rect, ui.scope_id().with("sound"), Sense::click_and_drag());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "Volume line"));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, t!("Volume line")));
     let c = sel.clips().next().unwrap().clone();
     let scale = rect.width() / c.len as f32;
     let inner = rect.shrink2(vec2(0.0, 6.0));
@@ -188,6 +188,6 @@ pub fn sound(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     corners(ed, ui, &paint, rect, sel, &c);
     if under.is_some() && held.is_none() {
-        r.on_hover_text_at_pointer(format!("Drag it to change the volume. {}+click adds a key or takes it away", keys::ALT));
+        r.on_hover_text_at_pointer(tf!("Drag it to change the volume. {}+click adds a key or takes it away", keys::ALT));
     }
 }

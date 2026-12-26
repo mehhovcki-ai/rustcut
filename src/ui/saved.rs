@@ -55,7 +55,7 @@ impl Saved for Project {
     const WHAT: &'static str = "a saved animation";
     fn check(&mut self) -> Result<(), String> {
         Project::check(self)?;
-        self.moving_clip().map(|_| ()).ok_or("nothing moves in it".into())
+        self.moving_clip().map(|_| ()).ok_or(t!("nothing moves in it").into())
     }
     fn text(&self) -> serde_json::Result<Vec<u8>> {
         serde_json::to_vec(&self.packed())
@@ -86,10 +86,10 @@ fn write<T: Saved>(path: &Path, what: &T) -> Result<(), String> {
 fn read<T: Saved>(path: &Path) -> Result<T, String> {
     // nothing anybody saves here gets near that, and a huge file would stop the window
     if std::fs::metadata(path).map_err(|e| plain(&e))?.len() > 16 << 20 {
-        return Err("the file is too large".into());
+        return Err(t!("the file is too large").into());
     }
     let text = std::fs::read(path).map_err(|e| plain(&e))?;
-    let mut what: T = serde_json::from_slice(&text).map_err(|_| format!("this is not {}", T::WHAT))?;
+    let mut what: T = serde_json::from_slice(&text).map_err(|_| tf!("this is not {}", T::WHAT))?;
     what.check()?;
     Ok(what)
 }
@@ -141,20 +141,20 @@ pub fn field<T: Saved>(ui: &mut Ui, what: Option<&T>) {
         ui.spacing_mut().item_spacing.x = 4.0;
         let wide = (ui.available_width() - 64.0 - 34.0).clamp(80.0, 200.0);
         ui.add_enabled_ui(what.is_some(), |ui| {
-            let field =
-                ui.add_sized(vec2(wide, theme::ROW), TextEdit::singleline(&mut name).hint_text("Name").align(egui::Align2::LEFT_CENTER));
+            let field = ui
+                .add_sized(vec2(wide, theme::ROW), TextEdit::singleline(&mut name).hint_text(t!("Name")).align(egui::Align2::LEFT_CENTER));
             let path = file(&folder::<T>(), &name);
-            let word = if path.exists() { "Replace" } else { "Save" };
+            let word = if path.exists() { t!("Replace") } else { t!("Save") };
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let on = !name.trim().is_empty();
             let click = ui.add_enabled(on, Button::new(word).min_size(vec2(60.0, theme::ROW))).clicked();
             if let (true, Some(what)) = (on && (click || enter), what) {
-                done::<T>(&ctx, write(&path, what).map_err(|e| format!("could not save: {e}")));
+                done::<T>(&ctx, write(&path, what).map_err(|e| tf!("could not save: {e}")));
                 name.clear();
             }
         });
         let (rid, rect) = ui.allocate_space(vec2(28.0, theme::ROW));
-        let hint = "Add one from a file somebody gave you";
+        let hint = t!("Add one from a file somebody gave you");
         if icon_at(ui, rect, rid, icons::FOLDER_OPEN, None, hint).on_hover_text(hint).clicked() {
             let ctx = ctx.clone();
             std::thread::spawn(move || {
@@ -174,25 +174,25 @@ pub fn field<T: Saved>(ui: &mut Ui, what: Option<&T>) {
 /// Share and delete: three dots at `dots`, and the same with a right click on the thing itself.
 pub fn menu<T: Saved>(ui: &mut Ui, dots: Rect, r: &Response, item: &Item<T>) {
     r.context_menu(|ui| choices(ui, item));
-    let what = format!("Share or delete {}", item.name);
+    let what = tf!("Share or delete {}", item.name);
     let dots = icon_at(ui, dots, r.id.with("dots"), icons::DOTS_THREE, None, &what).on_hover_text(what);
     egui::Popup::menu(&dots).show(|ui| choices(ui, item));
 }
 
 fn choices<T: Saved>(ui: &mut Ui, item: &Item<T>) {
-    if ui.button("Save as a file to share").clicked() {
+    if ui.button(t!("Save as a file to share")).clicked() {
         let (from, name) = (item.path.clone(), format!("{}.json", item.name));
         let ctx = ui.ctx().clone();
         std::thread::spawn(move || {
             if let Some(to) = rfd::FileDialog::new().add_filter("rustcut", &["json"]).set_file_name(name).save_file() {
-                done::<T>(&ctx, std::fs::copy(from, to).map(|_| ()).map_err(|e| format!("could not save: {}", plain(&e))));
+                done::<T>(&ctx, std::fs::copy(from, to).map(|_| ()).map_err(|e| tf!("could not save: {}", plain(&e))));
             }
         });
         ui.close();
     }
     // there is no undo for a file, so it takes one more click
-    ui.menu_button("Delete", |ui| {
-        if ui.button(format!("Delete {} for good", item.name)).clicked() {
+    ui.menu_button(t!("Delete"), |ui| {
+        if ui.button(tf!("Delete {} for good", item.name)).clicked() {
             done::<T>(ui.ctx(), std::fs::remove_file(&item.path).map_err(|e| plain(&e)));
             ui.close();
         }

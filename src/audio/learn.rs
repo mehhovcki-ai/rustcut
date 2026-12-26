@@ -111,14 +111,14 @@ fn highest(p: &Project, bank: &Bank, at: i64, len: i64) -> f32 {
 /// Let an effect hear what reaches it and give it back with what it learned. `range` is a piece with nothing but noise,
 /// without it the quietest moments are looked for. An error says in plain words what was missing.
 pub fn learn(p: &Project, bank: &Bank, whose: Whose, fx: usize, range: Option<(i64, i64)>, stop: &AtomicBool) -> Result<Fx, String> {
-    let gone = || "the effect is gone".to_string();
+    let gone = || t!("the effect is gone").to_string();
     let mut new = whose.effects(p).and_then(|l| l.get(fx)).ok_or_else(gone)?.fx;
     let q = before(p, whose, fx).ok_or_else(gone)?;
     bank.wait_all(&q, stop)?;
     let mut sound = vec![];
     listen(&q, bank, range, ENOUGH, false, stop, |v| sound.extend_from_slice(v));
     if sound.len() < 2 * SPAN {
-        return Err("there is no sound to listen to here".into());
+        return Err(t!("there is no sound to listen to here").into());
     }
     // somebody may shout once in an hour
     let limit = || {
@@ -290,7 +290,7 @@ fn enhance(e: &mut Enhance, sound: &[Frame], only_noise: bool) {
 pub fn even_out(p: &Project, bank: &Bank, ids: &[Id], peaks: bool, stop: &AtomicBool) -> Result<Vec<(Id, f32)>, String> {
     let level = |id: Id, gain: f32| -> Result<f32, String> {
         // as it is heard, with its volume and effects
-        let mut c = p.clip(id).ok_or("the clip is gone")?.clone();
+        let mut c = p.clip(id).ok_or(t!("the clip is gone"))?.clone();
         c.trans = None;
         c.set_gain(gain);
         let range = (p.fps.sample(c.start), p.fps.sample(c.end()));
@@ -311,7 +311,7 @@ pub fn even_out(p: &Project, bank: &Bank, ids: &[Id], peaks: bool, stop: &Atomic
         }
     }
     if all.is_empty() {
-        return Err("these clips are silent, or too short to measure".into());
+        return Err(t!("these clips are silent, or too short to measure").into());
     }
     let target = all.iter().map(|a| a.2).sum::<f32>() / all.len() as f32;
     for (id, gain, now) in &mut all {

@@ -73,6 +73,7 @@ src/
     listen   the rows of a loop that listens, with the equaliser
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
+  lang.rs    the language of the window: `t!`, `tf!`, plural forms, the language of the system. Every folder may use it. The files are in lang/
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this computer and `rustcut check`
   update.rs  finds, checks and installs new releases, made by tools/release.sh
@@ -103,6 +104,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Graphics cards may fail.** `Stream` goes on with the processor and `hardware::give_up` remembers the codec, `export::run` starts over with the software encoder. Both say so once.
 - **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
+- **Only the window speaks another language.** Projects, settings, the command line, keys of effects and what goes to ffmpeg are English everywhere, a test compares them byte by byte. So names are translated where they are drawn, not where they are defined.
 - **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::input()`, which allows local files and nothing else.
 - **Saving is automatic.** `ui/files/saver.rs` is the only thread that writes projects: into their file once they have one, into `autosave/` before that. A lock file per draft and per open project tells windows apart, the system frees it after a crash. `tools/crash.sh` proves it with kill -9.
 - **Whoever writes a project into a file writes `p.packed()`.** Effects only know the number of their LUT, `packed` puts the tables beside them.

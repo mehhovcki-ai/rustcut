@@ -6,10 +6,12 @@ use eframe::egui::{self, Align2, Key, TextEdit, Ui, vec2};
 pub fn title(ed: &mut Editor, ui: &mut Ui) {
     let name = ed.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
     let (state, color, hint) = match (&ed.files.trouble, &name) {
-        (Some(e), _) => ("Not saved", theme::BAD, format!("{e}. rustcut keeps trying, and a copy is in its own folder")),
-        (None, Some(_)) if ed.unsaved() => ("Saving", theme::DIM, String::new()),
-        (None, Some(_)) => ("Saved", theme::DIM, "Every change is saved by itself".into()),
-        (None, None) if ed.unsaved() => ("Draft", theme::DIM, "Kept safe on this computer. Give it a name to save it as a project".into()),
+        (Some(e), _) => (t!("Not saved"), theme::BAD, tf!("{e}. rustcut keeps trying, and a copy is in its own folder")),
+        (None, Some(_)) if ed.unsaved() => (t!("Saving"), theme::DIM, String::new()),
+        (None, Some(_)) => (t!("Saved"), theme::DIM, t!("Every change is saved by itself").into()),
+        (None, None) if ed.unsaved() => {
+            (t!("Draft"), theme::DIM, t!("Kept safe on this computer. Give it a name to save it as a project").into())
+        }
         (None, None) => ("", theme::DIM, String::new()),
     };
     // in the middle of the window, or right of the page buttons when there is no room for that
@@ -33,7 +35,7 @@ pub fn title(ed: &mut Editor, ui: &mut Ui) {
     let r = ui.interact(rect, ui.scope_id().with("project name"), egui::Sense::click());
     let mut job = egui::text::LayoutJob::default();
     let format = |font_id, color| egui::TextFormat { font_id, color, ..Default::default() };
-    job.append(&seen(name.as_deref().unwrap_or("Untitled")), 0.0, format(theme::strong(theme::BODY.size), theme::TEXT));
+    job.append(&seen(name.as_deref().unwrap_or(t!("Untitled"))), 0.0, format(theme::strong(theme::BODY.size), theme::TEXT));
     job.append(state, 10.0, format(theme::BODY, color));
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
     let text = ui.painter().layout_job(job);
@@ -43,7 +45,7 @@ pub fn title(ed: &mut Editor, ui: &mut Ui) {
     let at = Align2::CENTER_CENTER.align_size_within_rect(text.size(), rect).min;
     ui.painter().galley(at, text, theme::TEXT);
     let r = r.on_hover_cursor(egui::CursorIcon::Text).on_hover_ui(|ui| {
-        ui.label(if name.is_some() { "Click to rename" } else { "Click to name this project" });
+        ui.label(if name.is_some() { t!("Click to rename") } else { t!("Click to name this project") });
         if !hint.is_empty() {
             ui.weak(hint);
         }

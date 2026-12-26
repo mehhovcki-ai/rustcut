@@ -1,3 +1,4 @@
+use crate::lang;
 use crate::media::Frame;
 use crate::model::*;
 use crate::ui::editor::Msg;
@@ -41,14 +42,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let (mut word, mut group): (String, &'static str) = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     ui.horizontal(|ui| {
-        let list = 124.0;
+        let list = (ui.available_width() * 0.42).min(124.0);
         let field = (ui.available_width() - list - 14.0).max(60.0);
-        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search effects"));
-        dropdown("groups", list, if group.is_empty() { "All" } else { group }).show_ui(ui, |ui| {
-            ui.selectable_value(&mut group, "", "All");
+        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text(t!("Search effects")));
+        dropdown("groups", list, t!(if group.is_empty() { t!("All") } else { group })).show_ui(ui, |ui| {
+            ui.selectable_value(&mut group, "", t!("All"));
             let mut last = "";
             for k in EffectKind::all().filter(|k| std::mem::replace(&mut last, k.group) != k.group) {
-                ui.selectable_value(&mut group, k.group, k.group);
+                ui.selectable_value(&mut group, k.group, t!(k.group));
             }
         });
     });
@@ -67,7 +68,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut left = 3;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let kind = all[i];
-        let card = Card::new(ui, rect, kind.name);
+        let card = Card::new(ui, rect, t!(kind.name));
         let what = vec![VisualEffect::new(1, kind)];
         // what is only a tool until somebody uses it shows what it can do
         let shown = example(kind).unwrap_or_else(|| what.clone());
@@ -85,7 +86,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.plus(ui, ed.settings.one_click, "Add to the selected clip") {
             add = Some(kind);
         }
-        card.drag(ui, what, kind.name, draw);
+        card.drag(ui, what, t!(kind.name), draw);
     });
     if over.is_none() {
         ed.reel.moving = None;
@@ -143,7 +144,8 @@ pub fn put(ed: &mut Editor, kind: &'static EffectKind) {
 fn found(words: &str, group: &str) -> Vec<&'static EffectKind> {
     let mut all: Vec<_> = EffectKind::all().filter(|k| (group.is_empty() || k.group == group) && k.found(words)).collect();
     // "pin" is also in "spin" and "pincushion", but who types it wants the corner pin
-    all.sort_by_key(|k| !k.name.to_lowercase().contains(&words.trim().to_lowercase()));
+    let word = lang::low(words.trim());
+    all.sort_by_cached_key(|k| !lang::both(k.name).contains(&word));
     all
 }
 

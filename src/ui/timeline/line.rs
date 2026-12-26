@@ -140,7 +140,7 @@ fn one(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut Ui, strip: usize, rect
         paint.line(live.points.iter().map(|(t, v)| pos2(l.x(*t), y(*v))).collect(), Stroke::new(2.0, theme::BAD));
     }
     if held.is_none() && under.is_some() {
-        r.on_hover_text_at_pointer(format!("Drag it. A double click or {}+click adds a key or takes it away", keys::ALT));
+        r.on_hover_text_at_pointer(tf!("Drag it. A double click or {}+click adds a key or takes it away", keys::ALT));
     }
 }
 
@@ -164,7 +164,7 @@ pub(super) fn heads(ed: &mut Editor, l: &Lanes, ui: &mut Ui, area: Rect) {
         let mid = rect.center().y - if bus { 7.0 } else { 0.0 };
         elide(&paint, pos2(rect.left() + 8.0, mid), rect.width() - 24.0, short, theme::SMALL, color);
         if bus {
-            elide(&paint, pos2(rect.left() + 8.0, mid + 14.0), rect.width() - 24.0, &t.name, theme::SMALL, theme::DIM);
+            elide(&paint, pos2(rect.left() + 8.0, mid + 14.0), rect.width() - 24.0, &crate::lang::given(&t.name), theme::SMALL, theme::DIM);
         }
         icons::paint(&paint, pos2(rect.right() - 10.0, mid), icons::CARET_DOWN, 12.0, color, false);
         let value = t.lane_value(lane).map_or(String::new(), |of| of.text(ed.strip_value(strip, lane)));
@@ -179,6 +179,6 @@ pub(super) fn heads(ed: &mut Editor, l: &Lanes, ui: &mut Ui, area: Rect) {
             ui.set_min_width(180.0);
             mixer::lines(ed, ui, strip);
         });
-        r.on_hover_text(format!("{name}. Click to show another line"));
+        r.on_hover_text(tf!("{name}. Click to show another line"));
     }
 }

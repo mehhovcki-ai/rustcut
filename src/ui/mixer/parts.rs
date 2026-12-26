@@ -2,7 +2,7 @@
 use crate::audio::{Reading, Wide};
 use crate::model::*;
 use crate::ui::theme;
-use crate::ui::widgets::{elide, icons, math, side, side_name, under};
+use crate::ui::widgets::{elide, fitting, icons, math, side, side_name, under};
 use eframe::egui::{
     Align2, Color32, CursorIcon, DragValue, Painter, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
@@ -15,16 +15,21 @@ pub fn title(ui: &Ui, rect: Rect, text: &str, color: Color32) {
 
 /// a button that stays pressed
 pub fn toggle(ui: &Ui, rect: Rect, text: &str, on: bool, color: Color32, hint: &str) -> Response {
+    let r = ui.interact(rect, ui.scope_id().with(hint), Sense::click());
+    let (text, hint) = (t!(text), t!(hint));
     let name = hint.split(':').next().unwrap_or(text);
-    let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name));
     under(ui.painter(), rect, &r, false, if on { color } else { theme::RAISED });
     if on {
         ui.painter().rect_filled(rect, theme::ROUND, color);
     }
     let ink = if on && color == theme::KEY { theme::BACK } else { theme::TEXT };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, theme::BODY, ink);
-    if color == theme::ON {
+    let signed = color == theme::ON;
+    // in the middle, but never on the sign before it
+    let wide = ui.painter().layout_no_wrap(text.into(), theme::BODY, ink).size().x;
+    let left = if signed { (rect.center().x - wide / 2.0).max(rect.left() + 21.0) } else { rect.center().x - wide / 2.0 };
+    elide(ui.painter(), pos2(left, rect.center().y), rect.right() - left, text, fitting(ui.painter(), text, rect.right() - left), ink);
+    if signed {
         // the greys of on and off are not far apart
         power(ui.painter(), rect.left_center() + vec2(12.0, 0.0), on);
     }
@@ -64,7 +69,7 @@ fn small_number(ui: &mut Ui, rect: Rect, number: DragValue) -> Response {
 pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let (slide, text) = (rect.with_max_x(rect.right() - 36.0), rect.with_min_x(rect.right() - 32.0));
     let r = ui.interact(slide, ui.scope_id().with("pan"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
-    r.widget_info(|| WidgetInfo::slider(true, now as f64, "Pan"));
+    r.widget_info(|| WidgetInfo::slider(true, now as f64, t!("Pan")));
     let paint = ui.painter();
     let x = |v: f32| slide.center().x + v * (slide.width() / 2.0 - 3.0);
     let bar = Rect::from_x_y_ranges(slide.x_range(), slide.center().y - 1.5..=slide.center().y + 1.5);
@@ -93,11 +98,11 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
 /// the volume as a number that can be dragged and typed
 pub fn decibels(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let mut v = to_db(now).max(FLOOR) as f64;
-    let show = |v: f64, _: std::ops::RangeInclusive<usize>| if v <= FLOOR as f64 { "-inf dB".into() } else { format!("{:.1} dB", v + 0.0) };
+    let show = |v: f64, _: std::ops::RangeInclusive<usize>| if v <= FLOOR as f64 { "-inf dB".into() } else { tf!("{:.1} dB", v + 0.0) };
     let read = |s: &str| if s.to_lowercase().contains("inf") { Some(FLOOR as f64) } else { math(s) };
     let number = DragValue::new(&mut v).range(FLOOR as f64..=12.0).speed(0.1).custom_formatter(show).custom_parser(read);
     small_number(ui, rect, number)
-        .on_hover_text("Click to type, drag to change")
+        .on_hover_text(t!("Click to type, drag to change"))
         .changed()
         .then_some(fader_gain(v as f32))
         .filter(|v| *v != now)
@@ -140,7 +145,7 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
 
     let r = ui.interact(slide, ui.scope_id().with("fader"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeVertical);
     let db = to_db(now);
-    r.widget_info(|| WidgetInfo::slider(true, db as f64, format!("Volume of {name}")));
+    r.widget_info(|| WidgetInfo::slider(true, db as f64, tf!("Volume of {name}")));
     let mut new = pull(ui, &r, fader_place(db), -r.drag_delta().y / run.span()).map(|p| fader_gain(fader_level(p)));
     if r.double_clicked() {
         new = Some(1.0);
@@ -148,13 +153,13 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
     let handle = Rect::from_center_size(pos2(groove, y(db)), vec2(24.0, 14.0));
     paint.rect_filled(handle, theme::ROUND, theme::TEXT);
     paint.hline(handle.x_range().shrink(3.0), handle.center().y, Stroke::new(1.5, theme::BACK));
-    r.on_hover_text("Drag, with Shift finer. Double click: 0 dB");
+    r.on_hover_text(t!("Drag, with Shift finer. Double click: 0 dB"));
 
     let Some(n) = needle else { return new.filter(|v| *v != now) };
     let light = Rect::from_min_size(meter.min, vec2(meter.width(), 5.0));
     paint.rect_filled(light, 0.0, if n.clipped { theme::BAD } else { theme::RAISED });
     let clip = ui.interact(light.expand(4.0), ui.scope_id().with("clip"), Sense::click());
-    if clip.on_hover_text(if n.clipped { "It got over 0 dB. Click to reset" } else { "Lights up over 0 dB" }).clicked() {
+    if clip.on_hover_text(if n.clipped { t!("It got over 0 dB. Click to reset") } else { t!("Lights up over 0 dB") }).clicked() {
         *n = Needle::default();
     }
     let wide = (meter.width() + 1.0) / n.speakers as f32;

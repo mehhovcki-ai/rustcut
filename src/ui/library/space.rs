@@ -16,7 +16,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let mut word: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let wide = ui.available_width() - 4.0;
-    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search camera, light, gold, neon"));
+    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text(t!("Search camera, light, gold, neon")));
     ui.add_space(4.0);
     // whoever looks for a word finds it in both parts
     let part = id.with("part");
@@ -24,8 +24,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if word.trim().is_empty() {
         let row = ui.allocate_exact_size(vec2(wide, theme::ROW), Sense::hover()).0;
         let parts = [
-            ("Scenes", "A room, cameras, lights, a floor", !thick),
-            ("Thick", "Titles, logos and photos made of gold, glass, neon", thick),
+            (t!("Scenes"), t!("A room, cameras, lights, a floor"), !thick),
+            (t!("Thick"), t!("Titles, logos and photos made of gold, glass, neon"), thick),
         ];
         if let Some(i) = choice(ui, row, &parts) {
             thick = i == 1;
@@ -74,7 +74,7 @@ fn cards(ed: &mut Editor, ui: &mut Ui, all: &[What], new: bool) -> Option<What> 
     let mut left = 1;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let what = all[i];
-        let card = Card::new(ui, rect, what.name());
+        let card = Card::new(ui, rect, t!(what.name()));
         let tex = picture(ed, ui, what, card.over, &mut left);
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
@@ -82,11 +82,11 @@ fn cards(ed: &mut Editor, ui: &mut Ui, all: &[What], new: bool) -> Option<What> 
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, ed.settings.one_click, if new { "Add at the playhead" } else { what.hint() }) {
+        if card.plus(ui, ed.settings.one_click, if new { t!("Add at the playhead") } else { what.hint() }) {
             add = Some(what);
         }
         if let What::Solid(s) = what {
-            card.drag(ui, (TrackKind::Video, s.title(&ed.p)), s.name, draw);
+            card.drag(ui, (TrackKind::Video, s.title(&ed.p)), t!(s.name), draw);
         }
     });
     add
@@ -128,6 +128,7 @@ impl What {
             What::Solid(s) => {
                 let mut p = Project { magnetic: false, ..Default::default() };
                 // black on black shows nothing, nor does glass with nothing behind it
+                // stays English, these are looked up
                 let behind = match s.name {
                     "Black gloss" | "Chocolate" | "Block" => "Studio",
                     "Glass" | "Ice" | "Paper" => "Ocean",
@@ -138,7 +139,7 @@ impl What {
                 p.place_on_top(ground);
                 let mut c = s.title(&p);
                 if let Kind::Text(t) = &mut c.kind {
-                    (t.text, t.size) = ("Abc".into(), 560.0);
+                    (t.text, t.size) = (t!("Abc").into(), 560.0);
                 }
                 let id = p.id();
                 let len = c.len;
@@ -226,11 +227,9 @@ pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
         return;
     }
     ed.sel = [id].into();
-    ed.open_tab = match ed.p.clip(id) {
-        Some(c) if c.camera().is_some() => Some("Camera"),
-        Some(c) if c.light().is_some() => Some("Light"),
-        _ => None,
-    };
+    let new = ed.p.clip(id);
+    ed.open_tab = new.filter(|c| c.camera().is_some()).map(|_| "Camera");
+    ed.open_tab = new.filter(|c| c.light().is_some()).map(|_| "Light").or(ed.open_tab);
     if let Some((from, end)) = ed.p.clip(id).map(|c| (c.start, c.end()))
         && !(from..end).contains(&head)
     {
@@ -282,11 +281,12 @@ fn film(what: &'static SpacePreset) -> Project {
     p.put_in_space(what, &ids, 0, low);
     // a light alone falls on nothing one would know it by
     if what.name == "Floor" || what.name.ends_with("ight") || what.name == "Lamp" || what.name == "Sun" {
-        let by = |name: &str| SPACE_PRESETS.iter().find(|s| s.name == name).expect("it is in the table");
+        // stays English, these are looked up
+        let of = ["Floor", "Around"].map(|name| SPACE_PRESETS.iter().find(|s| s.name == name).expect("it is in the table"));
         if what.name != "Floor" {
-            p.put_in_space(by("Floor"), &ids, 0, low);
+            p.put_in_space(of[0], &ids, 0, low);
         }
-        p.put_in_space(by("Around"), &ids, 0, low);
+        p.put_in_space(of[1], &ids, 0, low);
     }
     p
 }

@@ -12,17 +12,17 @@ pub fn show(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     let old = std::fs::metadata(&set.path).ok();
     let mut go = None;
     let r = modal(ctx, "replace export", 420.0, |ui| {
-        ui.heading(format!("Replace {}?", name(&set.path)));
+        ui.heading(tf!("Replace {}?", name(&set.path)));
         let age = old.as_ref().and_then(|m| m.modified().ok()).and_then(|t| SystemTime::now().duration_since(t).ok());
         let size = size_name(old.map_or(0, |m| m.len()));
-        let old = age.map_or(size.clone(), |a| format!("{size}, from {}", ago(a.as_secs())));
+        let old = age.map_or(size.clone(), |a| tf!("{size}, from {}", ago(a.as_secs())));
         ui.label(
-            RichText::new(format!("There is already a file with this name in this folder: {old}. Replacing it can not be undone.")).weak(),
+            RichText::new(tf!("There is already a file with this name in this folder: {old}. Replacing it can not be undone.")).weak(),
         );
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             if let Some(free) = &free
-                && ui.add(main("Keep both")).on_hover_text(format!("Export as {}", name(free))).clicked()
+                && ui.add(main("Keep both")).on_hover_text(tf!("Export as {}", name(free))).clicked()
             {
                 go = Some((free.clone(), false));
             }
@@ -46,13 +46,15 @@ pub fn show(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
 }
 
 fn ago(secs: u64) -> String {
-    let (n, what) = match secs {
-        0..60 => return "just now".into(),
-        60..3600 => (secs / 60, "minute"),
-        3600..86400 => (secs / 3600, "hour"),
-        _ => (secs / 86400, "day"),
-    };
-    format!("{n} {what}{} ago", if n == 1 { "" } else { "s" })
+    match secs {
+        0..60 => t!("just now").into(),
+        60..120 => t!("1 minute ago").into(),
+        120..3600 => tf!("{} minutes ago", secs / 60),
+        3600..7200 => t!("1 hour ago").into(),
+        7200..86400 => tf!("{} hours ago", secs / 3600),
+        86400..172_800 => t!("1 day ago").into(),
+        _ => tf!("{} days ago", secs / 86400),
+    }
 }
 
 #[test]

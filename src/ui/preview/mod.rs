@@ -210,14 +210,14 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
     if screen.zoom != 1.0 || screen.pan != Vec2::ZERO {
         let text = format!("{:.0}%", k * ui.ctx().pixels_per_point() * 100.0);
         let spot = Rect::from_min_size(area.min + vec2(8.0, 8.0), vec2(56.0, theme::ROW));
-        if ui.put(spot, egui::Button::new(text)).on_hover_text("Fit the picture again").clicked() {
+        if ui.put(spot, egui::Button::new(text)).on_hover_text(t!("Fit the picture again")).clicked() {
             (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
         }
     }
     crate::ui::record::overlay(ed, &painter, area);
     if ed.capture {
         let on = screen.drag.as_ref().is_some_and(|d| d.recording());
-        let words = if on { "Recording" } else { "Drag, turn or scale a clip to record how it moves" };
+        let words = if on { t!("Recording") } else { t!("Drag, turn or scale a clip to record how it moves") };
         let text = painter.layout_no_wrap(words.into(), theme::BODY, theme::TEXT);
         let back = Rect::from_min_size(pos2(area.center().x - text.size().x / 2.0 - 15.0, area.min.y + 8.0), text.size() + vec2(30.0, 8.0));
         painter.rect_filled(back, theme::ROUND, theme::BACK.gamma_multiply(0.8));
@@ -240,10 +240,10 @@ fn empty(ed: &mut Editor, ui: &mut egui::Ui, area: Rect) {
     }
     // what was imported before waits in the bin
     let first = ed.p.media.is_empty();
-    let text = if first { "Drop videos, pictures or music here" } else { "Drag something from the left here" };
+    let text = if first { t!("Drop videos, pictures or music here") } else { t!("Drag something from the left here") };
     widgets::empty(ui, area.translate(vec2(0.0, -20.0)), icons::FILM_STRIP, text, "The first video sets the size and frame rate");
     let button = Rect::from_center_size(area.center() + vec2(0.0, 44.0), vec2(96.0, theme::BAR));
-    if ui.put(button, big("Import")).on_hover_text("Choose files on this computer").clicked() {
+    if ui.put(button, big("Import")).on_hover_text(t!("Choose files on this computer")).clicked() {
         ed.act(Action::Import);
     }
 }

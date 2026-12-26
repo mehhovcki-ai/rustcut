@@ -45,7 +45,7 @@ impl Scopes {
             || most.max_storage_textures_per_shader_stage < 1
             || most.max_compute_invocations_per_workgroup < 64
         {
-            return Err("This graphics card can not count".into());
+            return Err(t!("This graphics card can not count").into());
         }
         let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };

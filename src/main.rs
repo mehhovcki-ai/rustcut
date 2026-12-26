@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// first, the others use its macros
+#[macro_use]
+mod lang;
+
 mod audio;
 mod checkup;
 mod cli;

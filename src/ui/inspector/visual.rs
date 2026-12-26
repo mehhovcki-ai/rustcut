@@ -32,7 +32,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     group(ui, "Shape", false);
     let (shown, mixed) = look(&sel, |v| v.shown);
     let area = line(ui, theme::BAR);
-    let all = [("Bars", Shown::Bars), ("Line", Shown::Line), ("Wave", Shown::Wave), ("Circle", Shown::Circle), ("Dots", Shown::Dots)];
+    let all = [
+        (crate::lang::text_in("visualiser", "Bars"), Shown::Bars),
+        (t!("Line"), Shown::Line),
+        (t!("Wave"), Shown::Wave),
+        (t!("Circle"), Shown::Circle),
+        (t!("Dots"), Shown::Dots),
+    ];
     if let Some(i) = choice(ui, area.with_max_x(area.right().min(area.left() + 400.0)), &all.map(|(n, s)| (n, "", !mixed && s == shown))) {
         change(ed, &sel, |v| {
             // a wave needs many points, bars that thin would be a carpet
@@ -46,13 +52,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         let mut rest = line(ui, theme::BAR);
         let w = ((rest.width() - GAP) / 2.0).min(140.0);
         let (sides, both) = (look(&sel, |v| v.sides).0, look(&sel, |v| v.both).0);
-        let hint = "The deep tones in the middle, the same to both sides";
+        let hint = t!("The deep tones in the middle, the same to both sides");
         if toggle(ui, take(&mut rest, w), icons::FLIP_HORIZONTAL, "Mirrored", sides).on_hover_text(hint).clicked() {
             change(ed, &sel, |v| v.sides = !sides);
         }
         if shown != Shown::Dots
             && toggle(ui, take(&mut rest, w), icons::FLIP_VERTICAL, "Both ways", both)
-                .on_hover_text("Up and down from the middle")
+                .on_hover_text(t!("Up and down from the middle"))
                 .clicked()
         {
             change(ed, &sel, |v| v.both = !both);
@@ -97,9 +103,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     let count = Num { min: 4.0, max: Visual::MOST as f64, slide: (4.0, Visual::MOST as f64), log: true, step: 0.3, decimals: 0, unit: "" };
     let name = match shown {
-        Shown::Bars | Shown::Circle => "Bars",
-        Shown::Dots => "Columns",
-        _ => "Points",
+        Shown::Bars | Shown::Circle => crate::lang::text_in("visualiser", "Bars"),
+        Shown::Dots => t!("Columns"),
+        _ => crate::lang::text_in("visualiser", "Points"),
     };
     if let Some(v) = row::plain(ui, name, num(|v| v.count as f32, 1.0), &count, if shown == Shown::Wave { 220.0 } else { 48.0 }) {
         change(ed, &sel, |x| x.count = v.round() as u32);
@@ -121,22 +127,24 @@ fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let sounding = |t: &&Track| t.clips.iter().any(|c| p.media_of(c).is_some_and(|m| m.audio));
     let name = match hear {
         _ if mixed => "mixed".into(),
-        Hear::Mix => "Everything".into(),
-        Hear::Track(id) => p.tracks.iter().find(|t| t.id == id).map_or("A track that is gone".into(), |t| t.name.clone()),
-        Hear::Clip(id) => p.clip(id).and_then(|c| p.media_of(c)).map_or("A clip that is gone".into(), |m| m.name.clone()),
+        Hear::Mix => t!("Everything").into(),
+        Hear::Track(id) => {
+            p.tracks.iter().find(|t| t.id == id).map_or(t!("A track that is gone").into(), |t| crate::lang::given(&t.name).into())
+        }
+        Hear::Clip(id) => p.clip(id).and_then(|c| p.media_of(c)).map_or(t!("A clip that is gone").into(), |m| m.name.clone()),
     };
     let mut row = Row::new(ui, "Sound");
     let area = row.wide();
     let mut pick = None;
     row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
         dropdown("hears", area.width(), name).show_ui(ui, |ui| {
-            if ui.selectable_label(hear == Hear::Mix && !mixed, "Everything").clicked() {
+            if ui.selectable_label(hear == Hear::Mix && !mixed, t!("Everything")).clicked() {
                 pick = Some(None);
             }
             for (i, t) in p.tracks.iter().enumerate().filter(|(_, t)| sounding(t)) {
                 if ui
-                    .selectable_label(t.id != 0 && hear == Hear::Track(t.id), &t.name)
-                    .on_hover_text("Also when the track is muted")
+                    .selectable_label(t.id != 0 && hear == Hear::Track(t.id), &*crate::lang::given(&t.name))
+                    .on_hover_text(t!("Also when the track is muted"))
                     .clicked()
                 {
                     pick = Some(Some(i));

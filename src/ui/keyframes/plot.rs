@@ -398,7 +398,7 @@ impl View {
                 self.sel = sel;
                 let i = key.1.info();
                 let v = ed.p.clip(key.0).map_or(0.0, |c| c.get(key.1, (key.2 + to - start) as f64)) * i.show;
-                (s, Some(format!("{}   {v:.1}{}", name(to), i.unit)))
+                (s, Some(tf!("{}   {v:.1}{}", name(to), t!(i.unit))))
             }
             Grab::Edge(left, start) => {
                 let (to, s) = snap(start as f64 + by.x as f64 / ax.scale);
@@ -406,7 +406,7 @@ impl View {
                 ed.redo_drag(|p| sel = ops::stretch(p, &d.sel, left, to));
                 self.sel = sel;
                 let len = ops::span(&ed.p, &self.sel).map_or(0, |s| s.1 - s.0);
-                (s, Some(format!("{}   {len} frames long", name(to))))
+                (s, Some(tf!("{}   {len} frames long", name(to))))
             }
             Grab::Handle { key, out, t, v } => {
                 let lock = |on: bool, by: f32| if mods.shift && !on { 0.0 } else { by };
@@ -553,7 +553,7 @@ impl View {
         units.dedup();
         if units.is_empty() {
             let any = lines.iter().any(|l| l.slot().is_some_and(|v| self.hidden.contains(&v)));
-            let s = if any { "Every curve is hidden." } else { "Press the stopwatch of a value to give it keys and a curve." };
+            let s = if any { t!("Every curve is hidden.") } else { t!("Press the stopwatch of a value to give it keys and a curve.") };
             return empty(ui, body, "", s, "");
         }
 
@@ -587,7 +587,7 @@ impl View {
             }
             paint.hline(body.x_range(), y, Stroke::new(1.0, theme::LINE.gamma_multiply(if v == 0.0 { 0.9 } else { 0.4 })));
             let v = v + 0.0; // -0 looks odd
-            let v = if step < 1.0 { format!("{v:.2}") } else { format!("{v:.0}") };
+            let v = if step < 1.0 { tf!("{v:.2}") } else { format!("{v:.0}") };
             let s = format!("{v}{unit}{}", if self.speed { "/s" } else { "" });
             text(ui, body, pos2(body.left() + 4.0, y - 1.0), Align2::LEFT_BOTTOM, s, theme::DIM);
         }

@@ -20,14 +20,14 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
         Ok(p) => p,
         Err(e) => {
             let folder = set.path.parent().unwrap_or(&set.path).display();
-            *prog.end.lock().unwrap() = Some(Err(format!("could not write to {folder}: {}", plain(&e))));
+            *prog.end.lock().unwrap() = Some(Err(tf!("could not write to {folder}: {}", plain(&e))));
             return;
         }
     };
     let sound = part.with_extension("sound");
     let job = |set: &Settings| {
         let job = std::panic::AssertUnwindSafe(|| work(project, set, gpu.clone(), bank, prog, &part, &sound));
-        std::panic::catch_unwind(job).unwrap_or_else(|_| Err("rustcut hit a bug while exporting".into()))
+        std::panic::catch_unwind(job).unwrap_or_else(|_| Err(t!("rustcut hit a bug while exporting").into()))
     };
     let mut r = job(set);
     // Graphics cards say yes to a short test and give up on the real thing: too many exports at a time, a size
@@ -40,9 +40,9 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
         .filter(|_| r.is_err() && !said.is_empty() && !enc.starts_with("lib") && is_encoder(&said))
         .filter(|s| **s != enc);
     if let Some(slow) = slow.filter(|_| !prog.stop.load(Ordering::Relaxed)) {
-        let name = encoder_name(&enc);
+        let name = t!(encoder_name(&enc));
         *prog.note.lock().unwrap() =
-            Some(format!("The encoder of the {name} gave up, so the processor made this video. It is slower and looks the same."));
+            Some(tf!("The encoder of the {name} gave up, so the processor made this video. It is slower and looks the same."));
         prog.done.store(0, Ordering::Relaxed);
         r = job(&Settings { encoder: slow.to_string(), ..set.clone() });
     }
@@ -98,8 +98,8 @@ fn put(part: &Path, path: &Path, replace: bool) -> Result<PathBuf, String> {
     if !taken && r.is_ok() {
         return Ok(path.into());
     }
-    let why = r.err().map_or("there is a file with this name".into(), |e| plain(&e));
-    free_name(path).filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {why}", path.display()))
+    let why = r.err().map_or(t!("there is a file with this name").into(), |e| plain(&e));
+    free_name(path).filter(|p| std::fs::rename(part, p).is_ok()).ok_or(tf!("could not write {}: {why}", path.display()))
 }
 
 /// The same for a folder, which never takes the place of another one.
@@ -108,7 +108,7 @@ fn put_folder(part: &Path, path: &Path) -> Result<PathBuf, String> {
     // Windows does not rename a folder while somebody looks into its files, and virus scanners do that with new ones
     for _ in 0..50 {
         let free = if path.exists() { free_beside(path, true, |_| false) } else { Some(path.into()) };
-        let free = free.ok_or("there are too many folders with this name")?;
+        let free = free.ok_or(t!("there are too many folders with this name"))?;
         match std::fs::rename(part, &free) {
             Ok(()) => return Ok(free),
             Err(e) => why = plain(&e),
@@ -116,7 +116,7 @@ fn put_folder(part: &Path, path: &Path) -> Result<PathBuf, String> {
         std::thread::sleep(Duration::from_millis(100));
     }
     // the work of an hour, maybe
-    Err(format!("everything is written, but the folder could not get its name: {why}. It is {}", part.display()))
+    Err(tf!("everything is written, but the folder could not get its name: {why}. It is {}", part.display()))
 }
 
 /// chapters the way ffmpeg reads them
@@ -147,39 +147,39 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         to = from + 1;
     }
     if to <= from {
-        return Err("there is nothing to export".into());
+        return Err(t!("there is nothing to export").into());
     }
     let ms = |f| (p.fps.secs(f) * 1000.0).round() as i64;
     let texts = |name: &String| (name.clone(), captions::part(p.captions(name), ms(from), ms(to)));
     let wanted: &[String] = if set.format.video() { &set.captions } else { &[] };
     let texts: Vec<_> = wanted.iter().map(texts).filter(|t| !t.1.is_empty()).collect();
     if texts.len() < wanted.len() {
-        *prog.note.lock().unwrap() = Some("This part of the video has no captions, or not in every language.".into());
+        *prog.note.lock().unwrap() = Some(t!("This part of the video has no captions, or not in every language.").into());
     }
     p.hide_captions(wanted);
     let p = p;
     if let Some(m) = p.needs().into_iter().find(|m| !m.path.exists()) {
-        return Err(format!("{} is missing. File > Find missing files helps to find it again", m.name));
+        return Err(tf!("{} is missing. File > Find missing files helps to find it again", m.name));
     }
     if let Ok(target) = set.path.canonicalize()
         && let Some(m) = p.media.iter().filter(|m| !m.is_line()).find(|m| m.path.canonicalize().is_ok_and(|p| p == target))
     {
-        return Err(format!("this would replace {}, a file the project uses. Choose another name", m.name));
+        return Err(tf!("this would replace {}, a file the project uses. Choose another name", m.name));
     }
     let most = gpu.device.limits().max_texture_dimension_2d;
     if set.w.max(set.h) > most || set.w.min(set.h) < 16 {
-        return Err(format!("{} x {} is not possible, each side has to be between 16 and {most}", set.w, set.h));
+        return Err(tf!("{} x {} is not possible, each side has to be between 16 and {most}", set.w, set.h));
     }
     let profile = set.format.profile(&set.profile);
     if set.format == Format::Dnxhr && (set.w < 256 || set.h < 120) {
-        return Err("DNxHR has to be at least 256 x 120. ProRes takes smaller pictures".into());
+        return Err(t!("DNxHR has to be at least 256 x 120. ProRes takes smaller pictures").into());
     }
     if set.format.editing() && !set.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mov")) {
-        return Err("ProRes and DNxHR go into a file that ends with .mov".into());
+        return Err(t!("ProRes and DNxHR go into a file that ends with .mov").into());
     }
     prog.total.store(to - from, Ordering::Relaxed);
     let stopped = || prog.stop.load(Ordering::Relaxed);
-    let file_error = |e: std::io::Error| format!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
+    let file_error = |e: std::io::Error| tf!("could not write to {}: {}", part.parent().unwrap_or(part).display(), plain(&e));
 
     // Music that is longer than the video fades out. Pictures that move with it do not know, as in the player.
     let ended = p.ended();
@@ -234,7 +234,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if wants_sound && has_sound {
         c.args(["-f", "f32le", "-ar", &rate, "-ch_layout", speakers.code(), "-i"]).arg(sound);
     } else if !picture {
-        return Err("there is no sound to export".into());
+        return Err(t!("there is no sound to export").into());
     }
     let chapters = if set.chapters && set.format.video() { p.chapters(from, to) } else { vec![] };
     if !chapters.is_empty() {
@@ -271,7 +271,10 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
             let enc = if set.encoder.is_empty() {
-                working(set.format).first().ok_or("no encoder for this format works on this computer, choose another format")?.to_string()
+                working(set.format)
+                    .first()
+                    .ok_or(t!("no encoder for this format works on this computer, choose another format"))?
+                    .to_string()
             } else {
                 set.encoder.clone()
             };
@@ -317,11 +320,8 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         }
     }
     let out = if set.format == Format::Frames { frames::pattern(part, &set.path) } else { part.into() };
-    let mut child = c
-        .arg(input(&out))
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
+    let mut child =
+        c.arg(input(&out)).stderr(Stdio::piped()).spawn().map_err(|e| tf!("could not start ffmpeg, it should sit next to rustcut: {e}"))?;
     let mut err = child.stderr.take().unwrap();
     let errors = std::thread::spawn(move || {
         let mut s = vec![];
@@ -364,7 +364,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
                     break;
                 }
                 if !r.draw(&p, f, (w, h), true) {
-                    failed = Some(format!("a picture at frame {f} could not be decoded in time"));
+                    failed = Some(tf!("a picture at frame {f} could not be decoded in time"));
                     break;
                 }
                 if f % 60 == 0 {
@@ -419,16 +419,16 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     };
     let errors = errors.join().unwrap_or_default();
     if !status.success() {
-        *prog.said.lock().unwrap() = if errors.is_empty() { "no message".into() } else { errors.clone() };
+        *prog.said.lock().unwrap() = if errors.is_empty() { t!("no message").into() } else { errors.clone() };
         return Err(explain(&errors));
     }
     if set.format == Format::Frames {
         frames::check(part, to - from)?;
-        let fps = (set.fps.f64() * 1000.0).round() / 1000.0;
-        *prog.note.lock().unwrap() = Some(format!("Pictures know no speed: open them with {fps} per second. They have no sound."));
+        let fps = crate::lang::point((set.fps.f64() * 1000.0).round() / 1000.0);
+        *prog.note.lock().unwrap() = Some(tf!("Pictures know no speed: open them with {fps} per second. They have no sound."));
     }
     if p.globe && set.format.video() && globe::mark(part).is_err() {
-        let why = "The video is finished, but players will not know that it is a 360° video. Export it as mp4 for that";
+        let why = t!("The video is finished, but players will not know that it is a 360° video. Export it as mp4 for that");
         *prog.note.lock().unwrap() = Some(why.into());
     }
     Ok(())

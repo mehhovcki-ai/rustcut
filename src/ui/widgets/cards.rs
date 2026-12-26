@@ -1,4 +1,4 @@
-use super::{chip, elide, icons};
+use super::{chip, elide, fitting, icons};
 use crate::ui::theme;
 use eframe::egui::{self, Id, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -37,7 +37,14 @@ impl Card {
         let r = ui.interact(rect, ui.scope_id().with(name), Sense::click_and_drag());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         let pic = rect.with_max_y(rect.bottom() - CARD_NAME);
-        elide(ui.painter(), pos2(pic.left(), pic.bottom() + 10.0), rect.width(), name, theme::BODY, theme::TEXT);
+        elide(
+            ui.painter(),
+            pos2(pic.left(), pic.bottom() + 10.0),
+            rect.width(),
+            name,
+            fitting(ui.painter(), name, rect.width()),
+            theme::TEXT,
+        );
         ui.painter().rect_filled(pic, theme::ROUND, theme::BACK);
         Card { over: r.contains_pointer(), r, pic }
     }
@@ -51,7 +58,7 @@ impl Card {
             return add;
         }
         let corner = Rect::from_min_size(self.pic.max - vec2(26.0, 26.0), vec2(22.0, 22.0));
-        add | first(&chip(ui, ui.painter(), corner, self.r.id.with("add"), icons::PLUS).on_hover_text(hint))
+        add | first(&chip(ui, ui.painter(), corner, self.r.id.with("add"), icons::PLUS).on_hover_text(t!(hint)))
     }
     /// carry the thing along with the mouse
     pub fn drag<T: Send + Sync + 'static>(&self, ui: &Ui, what: T, name: &str, draw: impl FnOnce(&Painter, Rect)) {

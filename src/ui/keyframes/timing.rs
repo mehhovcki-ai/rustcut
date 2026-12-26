@@ -51,20 +51,20 @@ impl View {
     pub(super) fn timing(&mut self, ed: &mut Editor, ui: &mut Ui) {
         let Some(first) = self.clips.iter().find_map(|id| ed.p.clip(*id)) else { return };
         let now = number(first.timing);
-        let r = ui.add(Button::new(WAYS[now].0).min_size(vec2(0.0, theme::BAR)));
-        let r = r.on_hover_text("What the keys do when the clip gets longer or shorter");
+        let r = ui.add(Button::new(t!(WAYS[now].0)).min_size(vec2(0.0, theme::BAR)));
+        let r = r.on_hover_text(t!("What the keys do when the clip gets longer or shorter"));
         egui::Popup::menu(&r).show(|ui| {
             ui.set_width(330.0);
-            ui.weak("When the clip gets longer or shorter, its keys");
+            ui.weak(t!("When the clip gets longer or shorter, its keys"));
             ui.add_space(2.0);
             for (i, (_, name, hint)) in WAYS.iter().enumerate() {
                 let (rect, r) = ui.allocate_exact_size(vec2(330.0, 46.0), Sense::click());
-                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == now, *name));
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == now, t!(name)));
                 let color = under(ui.painter(), rect, &r, i == now, Color32::TRANSPARENT);
                 picture(ui.painter(), Rect::from_min_size(rect.min + vec2(8.0, 7.0), vec2(74.0, 32.0)), i, theme::KEY);
                 let x = rect.left() + 94.0;
-                elide(ui.painter(), pos2(x, rect.top() + 15.0), rect.right() - x - 4.0, name, theme::BODY, color);
-                elide(ui.painter(), pos2(x, rect.top() + 32.0), rect.right() - x - 4.0, hint, theme::SMALL, theme::DIM);
+                elide(ui.painter(), pos2(x, rect.top() + 15.0), rect.right() - x - 4.0, t!(name), theme::BODY, color);
+                elide(ui.painter(), pos2(x, rect.top() + 32.0), rect.right() - x - 4.0, t!(hint), theme::SMALL, theme::DIM);
                 if r.clicked() {
                     self.set_timing(ed, i);
                     ui.close();
@@ -121,8 +121,11 @@ impl View {
                     }
                 });
             }
-            let what =
-                if left { "Keys up to here keep their distance to the start" } else { "Keys from here on keep their distance to the end" };
+            let what = if left {
+                t!("Keys up to here keep their distance to the start")
+            } else {
+                t!("Keys from here on keep their distance to the end")
+            };
             r.on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal).on_hover_text(what);
         }
     }

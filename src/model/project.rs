@@ -1,5 +1,6 @@
 use crate::model::*;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -200,6 +201,17 @@ impl Project {
             Kind::Shape(s) => s.name(),
             Kind::Adjust => "Adjustment layer",
             Kind::Media(_) => self.media_of(c).map_or("?", |m| &m.name),
+        }
+    }
+
+    /// the same for people: what rustcut calls it by itself is in the language of the window
+    pub fn shown<'a>(&'a self, c: &'a Clip) -> Cow<'a, str> {
+        match &c.kind {
+            Kind::Media(_) if c.name.is_empty() => self.media_of(c).map_or("?".into(), Media::shown),
+            Kind::Text(t) if t.font == EMOJI && !c.name.is_empty() => emoji_shown(&c.name).into(),
+            Kind::Text(_) => self.called(c).into(),
+            _ if c.name.is_empty() => t!(self.called(c)).into(),
+            _ => self.called(c).into(),
         }
     }
 

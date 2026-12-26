@@ -2,7 +2,7 @@ use super::row::{self, GAP, group, line, number, take};
 use super::{Sel, picture};
 use crate::model::*;
 use crate::ui::preview::draw::Tool;
-use crate::ui::widgets::{elide, fold, icons, toggle};
+use crate::ui::widgets::{elide, fold, icons, toggle, toggle_room};
 use crate::ui::{Editor, theme};
 use eframe::egui::{Button, Ui};
 
@@ -17,7 +17,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(shape) = first.shape() else { return };
     let Some(kind) = shape.look.kind() else {
         ui.add_space(8.0);
-        ui.weak("This version does not know this shape. It stays in the project for one that does.");
+        ui.weak(t!("This version does not know this shape. It stays in the project for one that does."));
         return;
     };
     if shape.is_drawing() {
@@ -27,7 +27,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(outline) = shape.outline() else { return };
     if outline.open {
         ui.add_space(8.0);
-        ui.weak("Draw it in the player. Click for corners, press and pull for curves.");
+        ui.weak(t!("Draw it in the player. Click for corners, press and pull for curves."));
         return;
     }
     let value = |key: &str| shape.look.slot(key, 0).filter(|_| kind.values.iter().any(|v| v.key == key));
@@ -36,9 +36,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         for (key, s) in keys.iter().filter_map(|k| Some((k, value(k)?))) {
             // under its heading the short name is enough
             let name = match s.info().name {
-                "Line colour" | "Fill colour" => "Colour",
-                "Second colour" => "Second",
-                "Line width" => "Width",
+                "Line colour" | "Fill colour" => t!("Colour"),
+                "Second colour" => t!("Second"),
+                "Line width" => t!("Width"),
                 name => name,
             };
             // two of them are called the same
@@ -88,7 +88,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     {
         picture::pair(ed, ui, &sel, "Size", [("W ", w), ("H ", h)], true);
     }
-    for (key, name) in [("round", "Corners"), ("points", "Points"), ("depth", "Inner size")] {
+    for (key, name) in [("round", t!("Corners")), ("points", t!("Points")), ("depth", t!("Inner size"))] {
         if let Some(s) = own(key, 0) {
             row::show(ed, ui, &sel, name, s);
         }
@@ -105,14 +105,14 @@ fn drawing(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, shape: &Figure
     group(ui, "Drawing", false);
     let mut rest = line(ui, theme::BAR);
     let on = ed.draw.brushing();
-    if toggle(ui, take(&mut rest, 110.0), icons::PENCIL_SIMPLE, "Draw on it", on).clicked() {
+    if toggle(ui, take(&mut rest, toggle_room(ui, "Draw on it", 110.0)), icons::PENCIL_SIMPLE, "Draw on it", on).clicked() {
         ed.draw.tool = (!on).then_some(Tool::Brush);
         if !(first.start..first.end()).contains(&ed.head()) {
             ed.seek(first.start);
         }
     }
     let n = shape.strokes.len();
-    if ui.put(take(&mut rest, 120.0), Button::new("Remove last line")).clicked() && n > 0 {
+    if ui.put(take(&mut rest, toggle_room(ui, "Remove last line", 120.0)), Button::new(t!("Remove last line"))).clicked() && n > 0 {
         let wide = sel.p.w as f32 / sel.p.h as f32;
         let t = row::inside(first, ed.head()) as f64;
         ed.edit().clip_mut(first.id).into_iter().for_each(|c| c.undraw(t, n - 1, wide));
@@ -128,10 +128,10 @@ fn path(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, m: &Mask) {
     let all = line(ui, theme::ROW);
     let mut rest = all;
     let label = take(&mut rest, row::label(all.width()));
-    elide(ui.painter(), label.left_center(), label.width(), "Outline", theme::BODY, theme::DIM);
+    elide(ui.painter(), label.left_center(), label.width(), t!("Outline"), theme::BODY, theme::DIM);
     let on = ed.masking.pen;
-    let r = toggle(ui, take(&mut rest, 104.0), icons::PEN_NIB, "Edit points", on);
-    if r.on_hover_text("Move, bend, add and remove points in the player").clicked() {
+    let r = toggle(ui, take(&mut rest, toggle_room(ui, "Edit points", 104.0)), icons::PEN_NIB, "Edit points", on);
+    if r.on_hover_text(t!("Move, bend, add and remove points in the player")).clicked() {
         if ed.masking.on.is_none_or(|o| o.0 != first.id)
             && let Some(at) = first.outline_at()
         {
@@ -153,8 +153,8 @@ fn appear(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     let fps = sel.p.fps;
     let (now, mixed) = sel.same(|c| c.drawn_in());
     let mut rest = line(ui, theme::ROW);
-    let r = toggle(ui, take(&mut rest, 118.0), icons::SCRIBBLE, "Draws itself", now.is_some());
-    if r.on_hover_text("It is not there at the start of the clip and gets drawn").clicked() {
+    let r = toggle(ui, take(&mut rest, toggle_room(ui, "Draws itself", 118.0)), icons::SCRIBBLE, "Draws itself", now.is_some());
+    if r.on_hover_text(t!("It is not there at the start of the clip and gets drawn")).clicked() {
         let half = (fps.f64() / 2.0).round() as i64;
         sel.change(ed, |c| {
             // a drawing takes as long as its clip, a hand is not faster

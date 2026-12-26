@@ -1,5 +1,6 @@
 //! One field for everything: commands, all that can be added, the files and clips of the project, settings. Enter does it, the
 //! same way its key, its card or a click on it would.
+use crate::lang;
 use crate::model::*;
 use crate::ui::inspector::{Sel, sound};
 use crate::ui::layouts::{self, LAYOUTS, Layout};
@@ -123,34 +124,51 @@ impl What {
 /// one thing that can be found
 struct Entry {
     what: What,
+    /// in English when it belongs to rustcut, that is what it is remembered by
     name: String,
+    /// the name as one sees it
+    shown: String,
     /// at the right: its key, what kind it is, or where it lies
     hint: String,
-    /// the name in small letters
-    low: String,
+    /// the name in small letters, and what it is in English when that is another word
+    low: Vec<String>,
     /// what else it is found by, in small letters
     words: String,
 }
 
 impl Entry {
-    fn new(what: What, name: impl Into<String>, words: &str, hint: impl Into<String>) -> Entry {
-        let name = name.into();
-        Entry { low: name.to_lowercase(), words: words.to_lowercase(), hint: hint.into(), name, what }
+    /// something of rustcut, `words` are other words for it
+    fn new(what: What, name: &str, words: &[&str], hint: &str) -> Entry {
+        let words = words.iter().map(|w| lang::both(w)).collect::<Vec<_>>().join(" ");
+        let shown = t!(name).to_string();
+        let mut low = vec![lang::low(&shown), lang::low(name)];
+        low.dedup();
+        Entry { low, words, hint: t!(hint).into(), name: name.into(), shown, what }
+    }
+    /// something somebody gave a name to
+    fn own(what: What, name: String, words: &str, hint: String) -> Entry {
+        Entry { low: vec![lang::low(&name)], words: lang::low(words), hint, shown: name.clone(), name, what }
     }
 }
 
+/// and what else people call them, the others have a command
+const PANELS: [(Panel, &str); 7] = [
+    (Panel::Keyframes, "curves graph editor animation dope sheet"),
+    (Panel::Mixer, "audio faders volume tracks"),
+    (Panel::Library, "effects media browser project bin"),
+    (Panel::Source, "viewer monitor clip"),
+    (Panel::Player, "preview program monitor viewer"),
+    (Panel::Details, "inspector effect controls properties"),
+    (Panel::Timeline, "sequence tracks"),
+];
+
 fn panels() -> impl Iterator<Item = Entry> {
-    // the others have a command
-    let all = [
-        (Panel::Keyframes, "curves graph editor animation dope sheet"),
-        (Panel::Mixer, "audio faders volume tracks"),
-        (Panel::Library, "effects media browser project bin"),
-        (Panel::Source, "viewer monitor clip"),
-        (Panel::Player, "preview program monitor viewer"),
-        (Panel::Details, "inspector effect controls properties"),
-        (Panel::Timeline, "sequence tracks"),
-    ];
-    all.into_iter().map(|(p, words)| Entry::new(What::Panel(p), format!("{} panel", p.name()), &format!("{words} show open"), ""))
+    PANELS.into_iter().map(|(p, words)| {
+        let mut e = Entry::new(What::Panel(p), &(p.name().to_string() + " panel"), &[p.name(), words, "show open"], "");
+        e.shown = tf!("{} panel", t!(p.name()));
+        e.low.insert(0, lang::low(&e.shown));
+        e
+    })
 }
 
 /// what lies on the timeline, and its markers
@@ -160,8 +178,8 @@ fn timeline(p: &Project) -> Vec<Entry> {
     for t in &p.tracks {
         for c in &t.clips {
             let extra = c.words().or(p.media_of(c).map(|m| m.name.as_str())).unwrap_or("");
-            let hint = format!("{}, {}", t.name, widgets::clock(p.fps.secs(c.start)));
-            out.push(Entry::new(What::Clip(c.id, c.start), one_line(p.called(c)), &one_line(extra), hint));
+            let hint = format!("{}, {}", crate::lang::given(&t.name), widgets::clock(p.fps.secs(c.start)));
+            out.push(Entry::own(What::Clip(c.id, c.start), one_line(&p.shown(c)), &one_line(extra), hint));
         }
     }
     for (frame, mark, m) in p.marks() {
@@ -169,9 +187,9 @@ fn timeline(p: &Project) -> Vec<Entry> {
             Mark::Line(_) => None,
             Mark::Clip(id, _) => Some(id),
         };
-        let name = if m.name.is_empty() { "Marker" } else { &m.name };
+        let name = if m.name.is_empty() { t!("Marker") } else { &m.name };
         let name = if m.note.is_empty() { name.to_string() } else { format!("{name}: {}", one_line(&m.note)) };
-        out.push(Entry::new(What::Marker(frame, clip), name, "marker", widgets::clock(p.fps.secs(frame))));
+        out.push(Entry::own(What::Marker(frame, clip), name, &lang::both("marker"), widgets::clock(p.fps.secs(frame))));
     }
     out.sort_by_key(|e| match e.what {
         What::Clip(_, t) | What::Marker(t, _) => t,
@@ -192,56 +210,63 @@ const SETTINGS: [(&str, &str); 8] = [
     ("Shortcuts", "keyboard keys hotkeys keymap"),
 ];
 
+/// for the layouts with a small picture in a large one
+const SMALL: [&str; 2] = ["picture in picture pip facecam", "layout"];
+
 /// everything there is, `settings` as `settings::all` says it
 fn everything(ed: &mut Editor, settings: Vec<(Section, String, String)>) -> Vec<Entry> {
     let mut out: Vec<Entry> = panels().collect();
     for &a in Action::ALL.iter().filter(|a| **a != Action::Search) {
         let key = keys::bound(&ed.settings.keys, a);
-        out.push(Entry::new(What::Run(a), a.info().0, &format!("{} {}", a.words(), keys::typed_out(key)), keys::pretty(key)));
+        out.push(Entry::new(What::Run(a), a.info().0, &[a.words(), &keys::typed_out(key)], &keys::pretty(key)));
     }
     out.extend(timeline(&ed.p));
     for m in &ed.p.media {
-        let (kind, long) = (media::kind(m), if m.still { String::new() } else { format!(", {}", widgets::length(m.dur)) });
-        out.push(Entry::new(What::File(m.id), m.name.as_str(), kind, format!("{kind}{long}")));
+        let (kind, long) = (t!(media::kind(m)), if m.still { String::new() } else { format!(", {}", widgets::length(m.dur)) });
+        out.push(Entry::own(What::File(m.id), m.shown().into(), &lang::both(media::kind(m)), format!("{kind}{long}")));
     }
-    out.extend(EffectKind::all().map(|k| Entry::new(What::Effect(k), k.name, &format!("{} {} effect", k.group, k.search), k.group)));
+    out.extend(EffectKind::all().map(|k| Entry::new(What::Effect(k), k.name, &[k.group, k.search, "effect"], k.group)));
     for l in Look::ALL {
-        let words = format!("{} {} look filter", l.group, l.search);
-        out.push(Entry::new(What::Look(l.key.into(), l.effects()), l.name, &words, l.group));
+        out.push(Entry::new(What::Look(l.key.into(), l.effects()), l.name, &[l.group, l.search, "look filter"], l.group));
     }
     for item in saved::all::<Vec<VisualEffect>>(&ed.ctx).iter() {
         let (key, effects) = looks::mine(item);
-        out.push(Entry::new(What::Look(key, effects), item.name.as_str(), "yours saved look preset", "Yours"));
+        out.push(Entry::own(What::Look(key, effects), item.name.clone(), &lang::both("yours saved look preset"), t!("Yours").into()));
     }
     for (name, path) in luts::all(ed) {
-        out.push(Entry::new(What::Lut(name.clone(), path), name, "lut look cube grade", "LUT"));
+        out.push(Entry::own(What::Lut(name.clone(), path), name, &lang::both("lut look cube grade"), "LUT".into()));
     }
-    out.extend(TransKind::all().map(|k| Entry::new(What::Turn(k), k.look.name, &format!("{} transition", k.look.search), k.look.group)));
-    out.extend(
-        text::styles().iter().enumerate().map(|(i, s)| Entry::new(What::Text(i), s.0, &format!("{} text title style", s.1.text), "")),
-    );
-    out.extend(SHAPE_PRESETS.iter().map(|s| Entry::new(What::Shape(s), s.name, &format!("{} shape", s.search), "")));
+    out.extend(TransKind::all().map(|k| Entry::new(What::Turn(k), k.look.name, &[k.look.search, "transition"], k.look.group)));
+    out.extend(text::styles().iter().enumerate().map(|(i, s)| Entry::new(What::Text(i), s.0, &[&s.1.text, "text title style"], "")));
+    out.extend(SHAPE_PRESETS.iter().map(|s| Entry::new(What::Shape(s), s.name, &[s.search, "shape"], "")));
     for m in &MATERIAL_PRESETS {
-        out.push(Entry::new(What::Material(m), m.name, &format!("{} {} material background", m.kind().name, m.search), m.kind().name));
+        out.push(Entry::new(What::Material(m), m.name, &[m.kind().name, m.search, "material background"], m.kind().name));
     }
-    out.extend(SPACE_PRESETS.iter().map(|s| Entry::new(What::Scene(s), s.name, &format!("{} 3d space", s.search), "Scene")));
-    out.extend(SOLID_PRESETS.iter().map(|s| Entry::new(What::Solid(s), s.name, &format!("{} 3d thick title text", s.search), "Thick")));
+    out.extend(SPACE_PRESETS.iter().map(|s| Entry::new(What::Scene(s), s.name, &[s.search, "3d space"], "Scene")));
+    out.extend(SOLID_PRESETS.iter().map(|s| Entry::new(What::Solid(s), s.name, &[s.search, "3d thick title text"], "Thick")));
     for l in &LAYOUTS {
-        let small = if l.name.starts_with("Small") { "picture in picture pip facecam" } else { "split screen" };
-        out.push(Entry::new(What::Layout(l), l.name, &format!("{} {small} layout", l.hint), ""));
+        let small: &[&str] = if l.name.starts_with("Small") { &SMALL } else { &[t!("split screen"), "layout"] };
+        out.push(Entry::new(What::Layout(l), l.name, &[&[l.hint], small].concat(), ""));
     }
     let visuals = visuals::styles();
-    out.extend(visuals.iter().enumerate().map(|(i, v)| Entry::new(What::Visual(i), v.0, "visualiser visualizer music sound spectrum", "")));
-    out.extend(voices().map(|v| Entry::new(What::Voice(v), v, "voice changer sound", "")));
+    out.extend(
+        visuals.iter().enumerate().map(|(i, v)| Entry::new(What::Visual(i), v.0, &["visualiser visualizer music sound spectrum"], "")),
+    );
+    out.extend(voices().map(|v| Entry::new(What::Voice(v), v, &["voice changer sound"], "")));
     for (group, names) in GROUPS {
         let hint = |n: &str| Fx::by_name(n).map_or("", |f| f.hint());
-        out.extend(names.iter().map(|n| Entry::new(What::Sound(n), *n, &format!("{group} {} sound effect audio", hint(n)), group)));
+        out.extend(names.iter().map(|n| Entry::new(What::Sound(n), n, &[group, hint(n), "sound effect audio"], group)));
     }
     let all = crate::model::emoji().iter();
-    out.extend(all.map(|e| Entry::new(What::Emoji(e), emoji::called(e.name), &format!("{} {} emoji", e.words, e.sign), e.group)));
+    out.extend(all.map(|e| {
+        let mut found = Entry::new(What::Emoji(e), &capital(e.name), &[&e.found_by(), e.sign, "emoji"], e.group);
+        found.shown = e.shown();
+        found.low.insert(0, lang::low(&found.shown));
+        found
+    }));
     for (section, name, about) in settings {
         let words = SETTINGS.iter().find(|s| s.0 == name).map_or("", |s| s.1);
-        out.push(Entry::new(What::Setting(section, name.clone()), name, &format!("{words} {about}"), ""));
+        out.push(Entry::new(What::Setting(section, name.clone()), &name, &[words, &about], ""));
     }
     out
 }
@@ -258,21 +283,21 @@ fn fit(e: &Entry, whole: &str) -> Option<u32> {
         let mut say = |n: u32, yes: bool| best = best.or(yes.then_some(n));
         // what people call a command elsewhere is as good as its name
         say(2, command && split(&e.words).any(|t| t == w));
-        say(3, begins(&e.low));
+        say(3, e.low.iter().any(|l| begins(l)));
         say(4, split(&e.words).chain(e.words.split_whitespace()).any(|t| t == w));
         say(5, begins(&e.words));
         // a letter or two are in the middle of everything
-        say(6, w.chars().count() > 2 && e.low.contains(w));
+        say(6, w.chars().count() > 2 && e.low.iter().any(|l| l.contains(w)));
         // signs, like those of emoji and of keys
         say(6, !w.chars().all(char::is_alphanumeric) && e.words.contains(w));
         best
     };
     let all = whole.split_whitespace().try_fold(0, |worst, w| Some(worst.max(word(w)?)))?;
     let n = match e.what {
-        _ if e.low == whole => 1,
+        _ if e.low.iter().any(|l| l == whole) => 1,
         // the plain one of several: "blur" is the Gaussian one
         What::Effect(k) if k.key == whole => 1,
-        _ if e.low.starts_with(whole) => 2,
+        _ if e.low.iter().any(|l| l.starts_with(whole)) => 2,
         _ if whole.contains(' ') && e.words.contains(whole) => 3,
         _ => all,
     };
@@ -306,7 +331,7 @@ fn nearly(e: &Entry, whole: &str) -> Option<u32> {
         let most = [0, 1, 2][(w.len() / 4).min(2)];
         let long = |t: &&str| t.chars().count() + most >= w.len();
         let close = |text: &str| split(text).filter(long).map(|t| wrong(&w, t)).min().filter(|n| *n <= most);
-        let n = close(&e.low).map(|n| 2 * n).or(close(&e.words).map(|n| 2 * n + 1))?;
+        let n = e.low.iter().filter_map(|l| close(l)).min().map(|n| 2 * n).or(close(&e.words).map(|n| 2 * n + 1))?;
         Some(sum + n as u32)
     })
 }
@@ -325,7 +350,7 @@ const FEW: usize = 5;
 
 /// The lines for what was typed. `last` are the ones used last, `open` the groups that show everything.
 fn find(all: &[Entry], typed: &str, last: &[String], open: &BTreeSet<Group>) -> Vec<Line> {
-    let whole = typed.trim().to_lowercase();
+    let whole = lang::low(typed.trim());
     let mut out = vec![];
     // the later it was used the smaller, so the last one comes first
     let used = |e: &Entry| e.what.key(&e.name).and_then(|k| last.iter().position(|l| *l == k)).unwrap_or(last.len());
@@ -333,7 +358,7 @@ fn find(all: &[Entry], typed: &str, last: &[String], open: &BTreeSet<Group>) -> 
         let mut recent: Vec<(usize, usize)> = all.iter().enumerate().map(|(i, e)| (used(e), i)).filter(|r| r.0 < last.len()).collect();
         recent.sort();
         if !recent.is_empty() {
-            out.push(Line::Head("Used last"));
+            out.push(Line::Head(t!("Used last")));
             out.extend(recent.into_iter().map(|r| Line::Hit(r.1)));
         }
         out.push(Line::Head(Group::Commands.name()));
@@ -446,7 +471,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
             s.of = Some(ed.p.clone());
             s.again(&ed.settings.searched);
         }
-        let hint = "Search commands, effects, clips, emoji, settings";
+        let hint = t!("Search commands, effects, clips, emoji, settings");
         let r = ui.add(
             TextEdit::singleline(&mut s.typed)
                 .id(egui::Id::unique("search field"))
@@ -481,7 +506,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
             chosen = list(ed, &mut inner, &mut s, moved);
         }
         ui.add_space(6.0);
-        ui.weak("Up and Down to choose, Enter does it, Tab goes to the next group");
+        ui.weak(t!("Up and Down to choose, Enter does it, Tab goes to the next group"));
         if enter {
             chosen = Some(s.at);
         }
@@ -534,11 +559,11 @@ fn list(ed: &mut Editor, ui: &mut Ui, s: &mut Search, moved: bool) -> Option<usi
             }
             let name = match line {
                 Line::Head(name) => {
-                    ui.painter().text(rect.left_bottom() + vec2(8.0, -5.0), Align2::LEFT_BOTTOM, name, theme::SMALL, theme::DIM);
+                    ui.painter().text(rect.left_bottom() + vec2(8.0, -5.0), Align2::LEFT_BOTTOM, t!(name), theme::SMALL, theme::DIM);
                     continue;
                 }
-                Line::Hit(i) => s.all[i].name.clone(),
-                Line::More(_, n) => format!("{n} more"),
+                Line::Hit(i) => s.all[i].shown.clone(),
+                Line::More(_, n) => tf!("{n} more"),
             };
             let r = ui.interact(rect, ui.scope_id().with(n), Sense::click());
             r.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, n == s.at, &name));
@@ -563,7 +588,7 @@ fn list(ed: &mut Editor, ui: &mut Ui, s: &mut Search, moved: bool) -> Option<usi
             let start = rect.right() - 10.0 - hint.size().x;
             ui.painter().galley(pos2(start, rect.center().y - hint.size().y / 2.0), hint, theme::DIM);
             let at = rect.left_center() + vec2(64.0, 0.0);
-            widgets::elide(ui.painter(), at, start - 10.0 - at.x, &e.name, theme::BODY, if can { theme::TEXT } else { theme::DIM });
+            widgets::elide(ui.painter(), at, start - 10.0 - at.x, &e.shown, theme::BODY, if can { theme::TEXT } else { theme::DIM });
         }
     });
     hit
@@ -661,11 +686,11 @@ fn run(ed: &mut Editor, e: &Entry) {
             ed.act(*a);
             if !can && ed.toasts.len() == said {
                 let missing = match a {
-                    Action::Paste | Action::PasteSettings => "Copy something first",
-                    Action::LeaveTimeline => "This is the outermost timeline",
-                    _ => "Select a clip for it first",
+                    Action::Paste | Action::PasteSettings => t!("Copy something first"),
+                    Action::LeaveTimeline => t!("This is the outermost timeline"),
+                    _ => t!("Select a clip for it first"),
                 };
-                ed.say(format!("{}: {}", e.name, missing.to_lowercase()));
+                ed.say(format!("{}: {}", e.shown, t!(missing).to_lowercase()));
             }
         }
         What::Clip(id, at) => go(ed, *at, Some(*id)),

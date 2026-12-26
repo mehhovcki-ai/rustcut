@@ -50,7 +50,7 @@ pub fn follow(ed: &mut Editor) {
             Err(e) => {
                 ed.mixer.gave_up.push((whose, fx));
                 if asked {
-                    ed.complain(format!("Could not listen to it: {e}"));
+                    ed.complain(tf!("Could not listen to it: {e}"));
                 }
             }
         }

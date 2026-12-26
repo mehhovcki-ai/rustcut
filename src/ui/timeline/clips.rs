@@ -265,7 +265,7 @@ fn turn(ed: &Editor, l: &Lanes, paint: &Painter, track: &Track, i: usize, lane: 
     paint.vline(r.left(), r.y_range(), line);
     paint.vline(r.right(), r.y_range(), line);
     if r.width() > 50.0 {
-        let name = if track.kind == TrackKind::Audio { "Crossfade" } else { c.trans.as_ref().map_or("", |t| t.kind().look.name) };
+        let name = if track.kind == TrackKind::Audio { t!("Crossfade") } else { c.trans.as_ref().map_or("", |t| t!(t.kind().look.name)) };
         let at = r.left_bottom() + vec2(5.0, -3.0);
         paint.with_clip_rect(r.intersect(l.rect)).text(at, Align2::LEFT_BOTTOM, name, theme::SMALL, theme::TEXT);
     }
@@ -298,33 +298,35 @@ fn beats(ed: &Editor, l: &Lanes, paint: &Painter, c: &Clip, rect: Rect) {
 
 /// the name and everything that is unusual about the clip
 fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
-    let mut s = ed.p.called(c).to_string();
+    let mut s = ed.p.shown(c).to_string();
     // separated parts of one sound would all have the same name
     let sound = ed.p.media_of(c).filter(|m| m.sounds.len() > 1 && c.name.is_empty()).and_then(|m| m.sounds.get(c.sound as usize));
     if let Some(sound) = sound.filter(|_| !c.muted) {
-        s = format!("{}  {s}", sound.name);
+        s = format!("{}  {s}", crate::lang::given(&sound.name));
     }
     match c.side {
         Channel::Both => {}
-        Channel::Left => s.insert_str(0, "Left  "),
-        Channel::Right => s.insert_str(0, "Right  "),
+        Channel::Left => s.insert_str(0, t!("Left  ")),
+        Channel::Right => s.insert_str(0, t!("Right  ")),
     }
     if let Some(n) = c.take().filter(|_| c.takes.len() > 1) {
-        s += &format!("  take {} of {}", n + 1, c.takes.len());
+        s += &tf!("  take {} of {}", n + 1, c.takes.len());
     }
     if c.off {
-        s.insert_str(0, "Off: ");
+        s.insert_str(0, t!("Off: "));
     }
     if gone {
-        s.insert_str(0, "Missing: ");
+        s.insert_str(0, t!("Missing: "));
     }
     if c.bent() {
-        s += if c.remapped() { "  time keys" } else { "  curve" };
+        s += if c.remapped() { t!("  time keys") } else { t!("  curve") };
     // a clock that was corrected is nothing to tell
     } else if (c.speed - 1.0).abs() > 0.005 {
-        s += &format!("  {}x", (c.speed * 100.0).round() / 100.0);
+        s += &tf!("  {}x", crate::lang::point((c.speed * 100.0).round() / 100.0));
     }
-    for (on, mark) in [(c.reverse, "  reverse"), (c.freeze, "  freeze"), (c.muted, "  muted"), (c.group.is_some(), "  group")] {
+    for (on, mark) in
+        [(c.reverse, t!("  reverse")), (c.freeze, t!("  freeze")), (c.muted, t!("  muted")), (c.group.is_some(), t!("  group"))]
+    {
         if on {
             s += mark;
         }

@@ -26,7 +26,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let per = SR as f64 / 10.0;
     let now = (ed.p.fps.sample(ed.head()) as f64 / per) as usize;
     let get = |v: &[f32]| v.get(now.min(v.len().saturating_sub(1))).copied().unwrap_or(f32::NEG_INFINITY);
-    let show = |v: f32| if v > -100.0 { format!("{v:.1}") } else { "-inf".into() };
+    let show = |v: f32| if v > -100.0 { tf!("{v:.1}") } else { "-inf".into() };
     let target = ed.p.master.match_loudness.then_some(ed.p.master.target);
     ui.horizontal_wrapped(|ui| {
         let cell = |ui: &mut Ui, name: &str, v: String, unit: &str, bad: bool, hint: &str| {
@@ -40,22 +40,22 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
                     theme::TEXT
                 };
                 ui.label(RichText::new(v).font(theme::strong(theme::TITLE)).color(color)).on_hover_text(hint);
-                ui.label(RichText::new(format!("{name}, {unit}")).font(theme::SMALL).weak()).on_hover_text(hint);
+                ui.label(RichText::new(format!("{name}, {}", t!(unit))).font(theme::SMALL).weak()).on_hover_text(hint);
             });
         };
-        cell(ui, "Whole", show(c.total.lufs), "LUFS", false, "Integrated loudness, the number streaming services go by");
+        cell(ui, t!("Whole"), show(c.total.lufs), "LUFS", false, t!("Integrated loudness, the number streaming services go by"));
         cell(
             ui,
-            "Range",
-            format!("{:.1}", c.range),
+            t!("Range"),
+            tf!("{:.1}", c.range),
             "LU",
             false,
-            "Between the quiet and the loud parts. Under 8 is easy to follow on a phone",
+            t!("Between the quiet and the loud parts. Under 8 is easy to follow on a phone"),
         );
         let over = c.total.peak > -1.0;
-        cell(ui, "Peak", show(c.total.peak), "dBTP", over, "True peak, also between the samples. Services ask for at most -1");
-        cell(ui, "3 s", show(get(&c.short)), "LUFS", false, "Short term loudness at the playhead");
-        cell(ui, "0.4 s", show(get(&c.momentary)), "LUFS", false, "Momentary loudness at the playhead");
+        cell(ui, t!("Peak"), show(c.total.peak), "dBTP", over, t!("True peak, also between the samples. Services ask for at most -1"));
+        cell(ui, t!("3 s"), show(get(&c.short)), "LUFS", false, t!("Short term loudness at the playhead"));
+        cell(ui, t!("0.4 s"), show(get(&c.momentary)), "LUFS", false, t!("Momentary loudness at the playhead"));
     });
     let area = Rect::from_min_max(pos2(all.left() + 24.0, ui.cursor().top() + 2.0), all.max);
     if area.height() < 40.0 {
@@ -121,7 +121,7 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
     }
     // small names for the three lines
     let mut x = area.left() + 6.0;
-    for (name, color) in [("3 s", theme::GOOD), ("0.4 s", theme::DIM), ("whole so far", theme::TEXT)] {
+    for (name, color) in [(t!("3 s"), theme::GOOD), (t!("0.4 s"), theme::DIM), (t!("whole so far"), theme::TEXT)] {
         let g = paint.layout_no_wrap(name.into(), theme::SMALL, color);
         let w = g.size().x;
         paint.galley(pos2(x, area.top() + 6.0), g, color);
@@ -130,6 +130,6 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
     if let Some(p) = r.hover_pos() {
         let i = ((secs(p.x) * 10.0) as usize).min(n - 1);
         paint.vline(p.x, area.y_range(), Stroke::new(1.0, theme::DIM));
-        readout(ui.painter(), p, area, format!("{}  {:.1} LUFS, peak {:.1} dB", clock(secs(p.x)), c.short[i], c.peak[i]));
+        readout(ui.painter(), p, area, tf!("{}  {:.1} LUFS, peak {:.1} dB", clock(secs(p.x)), c.short[i], c.peak[i]));
     }
 }

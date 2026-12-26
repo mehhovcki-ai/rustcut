@@ -100,11 +100,11 @@ pub fn bin(ed: &mut Editor, ui: &mut Ui, sound: bool) {
         Some(Do::Remove(m)) if ed.p.uses(m) > 0 => view.remove = Some(m),
         Some(Do::Remove(m)) => {
             // a file is still on the disk, but a timeline is work that is nowhere else. Nothing is lost, so nobody is asked
-            let line = ed.p.media(m).filter(|m| m.is_line()).map(|m| m.name.clone());
+            let line = ed.p.media(m).filter(|m| m.is_line()).map(|m| m.shown().to_string());
             let guides = ed.p.all_tracks().flat_map(|t| &t.clips).any(|c| c.trans.as_ref().is_some_and(|t| t.picture == Some(m)));
             ed.edit().remove_media(m);
             if let Some(name) = line {
-                ed.say(format!("{name} is removed. Undo brings it back"));
+                ed.say(tf!("{name} is removed. Undo brings it back"));
             } else if guides {
                 ed.say("A transition has lost its picture. Undo brings it back");
             }
@@ -133,14 +133,14 @@ fn is_sound(m: &Media) -> bool {
 
 fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View, sound: bool, none: bool) {
     ui.horizontal(|ui| {
-        if ui.button("Import").on_hover_text("Add files to the project").clicked() {
+        if ui.button(t!("Import")).on_hover_text(t!("Add files to the project")).clicked() {
             ed.act(Action::Import);
         }
         if sound {
-            let record = "Record your voice";
+            let record = t!("Record your voice");
             let wide = ui.available_width() > 170.0;
             let r = if wide { ui.button(record) } else { widgets::icon_button(ui, icons::MICROPHONE, None, record) };
-            if r.on_hover_text("Record the microphone while the video plays").clicked() {
+            if r.on_hover_text(t!("Record the microphone while the video plays")).clicked() {
                 ed.show_panel = Some(Panel::Record);
             }
         }
@@ -160,17 +160,17 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View, sound: bool, none: bool)
     let line = vec2(ui.available_width() - 4.0, theme::ROW);
     ui.allocate_ui_with_layout(line, egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let name = |s: Sort| match s {
-            Sort::Added => "Added",
-            Sort::Name => "Name",
-            Sort::Kind => "Type",
-            Sort::Length => "Length",
+            Sort::Added => t!("Added"),
+            Sort::Name => t!("Name"),
+            Sort::Kind => t!("Type"),
+            Sort::Length => t!("Length"),
         };
         dropdown("sort", 80.0, name(view.sort)).show_ui(ui, |ui| {
             for s in [Sort::Added, Sort::Name, Sort::Kind, Sort::Length] {
                 ui.selectable_value(&mut view.sort, s, name(s));
             }
         });
-        ui.add(TextEdit::singleline(&mut view.filter).hint_text("Search files").desired_width(f32::INFINITY));
+        ui.add(TextEdit::singleline(&mut view.filter).hint_text(t!("Search files")).desired_width(f32::INFINITY));
     });
 }
 
@@ -178,13 +178,13 @@ fn tools(ed: &mut Editor, ui: &mut Ui, view: &mut View, sound: bool, none: bool)
 fn empty(ed: &mut Editor, ui: &mut Ui, sound: bool) {
     let area = ui.available_rect_before_wrap().shrink2(vec2(0.0, 6.0));
     let r = ui.allocate_rect(area, Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Import"));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t!("Import")));
     drop_frame(ui, area, r.hovered());
     if ed.importing > 0 {
         ui.put(Rect::from_center_size(area.center(), vec2(24.0, 24.0)), egui::Spinner::new());
     } else if sound {
         // no shop with songs that cost something later, and nobody should wonder where they are
-        let hint = "rustcut has no music of its own. Bring a song you are allowed to use";
+        let hint = t!("rustcut has no music of its own. Bring a song you are allowed to use");
         widgets::empty(ui, area, icons::MUSIC_NOTES, "Drop music or sounds here or click", hint);
     } else {
         widgets::empty(ui, area, icons::PLUS, "Drop files here or click", "Video, sound and pictures");
@@ -204,7 +204,7 @@ fn items(ed: &Editor, ui: &mut Ui, view: &View, sound: bool) -> Option<Do> {
         Sort::Length => files.sort_by(|a, b| length(a).total_cmp(&length(b))),
     }
     if files.is_empty() {
-        ui.label(RichText::new("No file with that name").weak());
+        ui.label(RichText::new(t!("No file with that name")).weak());
     }
     let missing = view.missing.lock().unwrap();
     let mut run = None;
@@ -224,7 +224,7 @@ fn items(ed: &Editor, ui: &mut Ui, view: &View, sound: bool) -> Option<Do> {
 fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Rect) -> Option<Do> {
     let id = egui::Id::unique(("media", m.id));
     let r = ui.interact(rect, id, Sense::click_and_drag());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &m.name));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, m.shown()));
     let over = r.contains_pointer();
     let paint = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if over && list {
@@ -250,9 +250,9 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     let mut run = None;
     let time = at.map_or(m.dur, |x| x as f64 * m.dur);
     let about = match () {
-        _ if missing => "Missing",
-        _ if m.is_line() && m.id == ed.p.open => "Open now",
-        _ => kind(m),
+        _ if missing => t!("Missing"),
+        _ if m.is_line() && m.id == ed.p.open => t!("Open now"),
+        _ => t!(kind(m)),
     };
     let color = if missing { theme::BAD } else { theme::DIM };
     let small = theme::SMALL;
@@ -278,9 +278,9 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
                 paint.text(pos2(right.min(rect.right() - 44.0), rect.center().y), Align2::RIGHT_CENTER, about, small, color).left() - 8.0;
         }
         let left = pic.right() + 7.0;
-        elide(&paint, pos2(left, rect.center().y), right - left, &m.name, theme::BODY, if missing { theme::BAD } else { theme::TEXT });
+        elide(&paint, pos2(left, rect.center().y), right - left, &m.shown(), theme::BODY, if missing { theme::BAD } else { theme::TEXT });
     } else {
-        elide(&paint, pos2(pic.left(), pic.bottom() + 10.0), rect.width(), &m.name, theme::BODY, theme::TEXT);
+        elide(&paint, pos2(pic.left(), pic.bottom() + 10.0), rect.width(), &m.shown(), theme::BODY, theme::TEXT);
         let y = pic.bottom() + 25.0;
         paint.text(pos2(pic.left(), y), Align2::LEFT_CENTER, about, small.clone(), color);
         if !m.still {
@@ -296,7 +296,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         if chip(ui, &paint, find, id.with("find"), "Find file").clicked() {
             run = Some(Do::Find(m.id));
         }
-    } else if over && chip(ui, &paint, button(22.0), id.with("add"), icons::PLUS).on_hover_text("Add at the playhead").clicked() {
+    } else if over && chip(ui, &paint, button(22.0), id.with("add"), icons::PLUS).on_hover_text(t!("Add at the playhead")).clicked() {
         run = Some(Do::Add(m.id));
     }
 
@@ -304,7 +304,7 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
     if r.dragged()
         && let Some(p) = ui.ctx().pointer_latest_pos()
     {
-        ghost(ui.ctx(), p, &m.name, |paint, r| picture(ed, paint, r, m, None));
+        ghost(ui.ctx(), p, &m.shown(), |paint, r| picture(ed, paint, r, m, None));
     }
     if r.clicked() && !r.double_clicked() {
         run = Some(Do::Light(m.id));
@@ -317,16 +317,16 @@ fn item(ed: &Editor, ui: &mut Ui, m: &Media, missing: bool, list: bool, rect: Re
         });
     }
     r.context_menu(|ui| {
-        let line = [("Open", Do::Open(m.id)), ("Rename", Do::Name(m.id)), ("Duplicate", Do::Copy(m.id))];
+        let line = [(t!("Open"), Do::Open(m.id)), (t!("Rename"), Do::Name(m.id)), (t!("Duplicate"), Do::Copy(m.id))];
         let own = if m.is_line() { &line[..] } else { &[] };
         for (name, what) in own.iter().copied().chain([
-            ("Add to timeline", Do::Add(m.id)),
-            ("Open in Source", Do::Source(m.id)),
-            ("Next use on the timeline", Do::Next(m.id)),
-            ("Replace everywhere", Do::Swap(m.id)),
-            ("Find file", Do::Find(m.id)),
-            ("Show details", Do::Details(m.id)),
-            ("Remove from project", Do::Remove(m.id)),
+            (t!("Add to timeline"), Do::Add(m.id)),
+            (t!("Open in Source"), Do::Source(m.id)),
+            (t!("Next use on the timeline"), Do::Next(m.id)),
+            (t!("Replace everywhere"), Do::Swap(m.id)),
+            (t!("Find file"), Do::Find(m.id)),
+            (t!("Show details"), Do::Details(m.id)),
+            (t!("Remove from project"), Do::Remove(m.id)),
         ]) {
             if m.is_line() && matches!(what, Do::Find(_)) {
                 continue;
@@ -427,14 +427,14 @@ fn confirm(ed: &mut Editor, view: &mut View) {
         return;
     };
     let n = ed.p.uses(m.id);
-    let clips = if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
+    let clips = if n == 1 { t!("1 clip").to_string() } else { tf!("{n} clips") };
     let r = modal(&ed.ctx.clone(), "remove media", 300.0, |ui| {
-        ui.heading(format!("Remove {}?", seen(&m.name)));
-        let place = if ed.p.open == 0 { "on the timeline" } else { "of this project" };
-        ui.weak(format!("{clips} {place} will be removed with it."));
+        ui.heading(tf!("Remove {}?", seen(&m.shown())));
+        let place = if ed.p.open == 0 { t!("on the timeline") } else { t!("of this project") };
+        ui.weak(tf!("{clips} {place} will be removed with it."));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add(main(&format!("Remove {} and {clips}", if m.is_line() { "timeline" } else { "file" }))).clicked() {
+            if ui.add(main(&tf!("Remove {} and {clips}", if m.is_line() { "timeline" } else { "file" }))).clicked() {
                 ed.edit().remove_media(m.id);
                 ui.close();
             }
@@ -453,32 +453,32 @@ fn details(ed: &Editor, view: &mut View) {
         view.details = None;
         return;
     };
-    let yes = |b: bool| if b { "Yes" } else { "No" }.to_string();
-    let mut lines = vec![("Type", kind(m).to_string())];
+    let yes = |b: bool| if b { t!("Yes") } else { t!("No") }.to_string();
+    let mut lines = vec![(t!("Type"), t!(kind(m)).to_string())];
     if !m.still {
-        lines.push(("Length", widgets::length(m.dur)));
+        lines.push((t!("Length"), widgets::length(m.dur)));
     }
     if m.video {
         if !m.is_line() {
-            lines.push(("Codec", m.vcodec.clone()));
+            lines.push((t!("Codec"), m.vcodec.clone()));
         }
-        lines.push(("Size", format!("{} x {}", m.w, m.h)));
+        lines.push((t!("Size"), tf!("{} x {}", m.w, m.h)));
         if !m.still {
-            lines.push(("Frame rate", format!("{} fps", (m.fps * 1000.0).round() / 1000.0)));
+            lines.push((t!("Frame rate"), tf!("{} fps", crate::lang::point((m.fps * 1000.0).round() / 1000.0))));
         }
         if !m.is_line() {
             lines.push(("HDR", yes(m.hdr)));
-            lines.push(("Transparent", yes(m.alpha)));
+            lines.push((t!("Transparent"), yes(m.alpha)));
         }
-        lines.push(("Sound", yes(m.audio)));
+        lines.push((t!("Sound"), yes(m.audio)));
     }
     let n = ed.p.uses(m.id);
-    lines.push(("Used", if n == 1 { "once".into() } else { format!("{n} times") }));
+    lines.push((t!("Used"), if n == 1 { "once".into() } else { tf!("{n} times") }));
     if !m.is_line() {
-        lines.push(("File", m.path.display().to_string()));
+        lines.push((t!("File"), m.path.display().to_string()));
     }
     let r = modal(&ed.ctx, "media details", 360.0, |ui| {
-        ui.add(egui::Label::new(RichText::new(seen(&m.name)).heading()).truncate());
+        ui.add(egui::Label::new(RichText::new(seen(&m.shown())).heading()).truncate());
         ui.add_space(4.0);
         egui::Grid::new("details").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
             for (name, value) in lines {

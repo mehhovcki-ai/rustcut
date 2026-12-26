@@ -23,9 +23,9 @@ pub fn lut(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffe
     let field = area.with_max_x(area.right() - 26.0 - GAP);
     let name = match (&e.lut, table) {
         (_, Some(t)) if !t.name.is_empty() => t.name.as_str(),
-        (_, Some(_)) => "Without a name",
-        (Some(_), None) => "Missing",
-        (None, _) => "Choose",
+        (_, Some(_)) => t!("Without a name"),
+        (Some(_), None) => t!("Missing"),
+        (None, _) => t!("Choose"),
     };
     let open = row.opener(field, name);
     let inside = field.shrink2(vec2(8.0, 0.0)).with_max_x(field.right() - 22.0);
@@ -36,7 +36,7 @@ pub fn lut(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffe
         ui.set_width(220.0);
         let all = luts::all(ed);
         if all.is_empty() {
-            ui.weak("No LUTs yet. Add some with the folder.");
+            ui.weak(t!("No LUTs yet. Add some with the folder."));
         }
         ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for (name, path) in all {
@@ -65,14 +65,14 @@ pub fn lut(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffe
     let (sel, first, id) = (Sel { p: sel.p.clone(), ids: sel.ids.clone() }, first.clone(), e.id);
     luts::button(ed, &row.ui, folder, Some(Box::new(move |ed, _, t| each(ed, &sel, &first, id, |c, i| put(c, i, &t)))));
     if e.lut.is_some() && table.is_none() {
-        ui.weak("The project file does not have the table of this LUT any more. Choose it again.");
+        ui.weak(t!("The project file does not have the table of this LUT any more. Choose it again."));
     }
 }
 
 /// Everything that only changes colours becomes a table that other programs can read too.
 pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
-    let hint = "The colour effects of this clip at the playhead as a .cube file, for other clips and other programs";
-    if !ui.button("Save the colours as a LUT").on_hover_text(hint).clicked() {
+    let hint = t!("The colour effects of this clip at the playhead as a .cube file, for other clips and other programs");
+    if !ui.button(t!("Save the colours as a LUT")).on_hover_text(hint).clicked() {
         return;
     }
     let t = row::inside(first, ed.head()) as f64;
@@ -85,7 +85,7 @@ pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
         return ed.complain("A LUT is the same everywhere in the picture. Take the masks off the colour effects first");
     }
     let left: Vec<&str> = rest.iter().map(|e| e.kind.name).collect();
-    let left = if left.is_empty() { String::new() } else { format!(", without {}, a LUT only knows colours", left.join(", ")) };
+    let left = if left.is_empty() { String::new() } else { tf!(", without {}, a LUT only knows colours", left.join(", ")) };
     let name: String = ed.p.called(first).chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { ' ' }).collect();
     let gpu = ed.renderer.gpu.clone();
     ed.spawn(move || {
@@ -97,13 +97,13 @@ pub fn export(ed: &mut Editor, ui: &mut Ui, first: &Clip) {
             // nobody was asked about the file with this name
             to.as_mut_os_string().push(".cube");
             if to.exists() {
-                return Msg::Said(Err(format!("not saved: there already is a file {}", to.display())));
+                return Msg::Said(Err(tf!("not saved: there already is a file {}", to.display())));
             }
         }
         let name = to.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let made = grade_to_lut(&gpu, &steps, &name, 33);
         let made = made.and_then(|c| replace_file(&to, c.text().as_bytes()).map_err(|e| plain(&e)));
-        Msg::Said(made.map(|()| format!("Saved {name}{left}")).map_err(|e| format!("not saved: {e}")))
+        Msg::Said(made.map(|()| tf!("Saved {}", name + &left)).map_err(|e| tf!("not saved: {e}")))
     });
 }
 
@@ -135,7 +135,7 @@ fn wheel(ed: &mut Editor, ui: &mut Ui, sel: &Sel, e: &VisualEffect, (name, hint)
     // the corner beside the wheel is free
     let key = Rect::from_min_size(pos2(all.right() - 18.0, head.bottom() + 2.0), Vec2::splat(18.0));
     let id = ui.scope_id().with(name);
-    let heading = ui.interact(title, id.with("name"), Sense::CLICK).on_hover_text(format!("{hint}. Double click to reset"));
+    let heading = ui.interact(title, id.with("name"), Sense::CLICK).on_hover_text(tf!("{hint}. Double click to reset"));
     elide(ui.painter(), title.left_center(), title.width(), &much.name(), theme::BODY, theme::DIM);
     if heading.double_clicked() {
         row::reset(ed, sel, &[tint, much]);
@@ -154,7 +154,7 @@ fn wheel(ed: &mut Editor, ui: &mut Ui, sel: &Sel, e: &VisualEffect, (name, hint)
     let centre = pos2(all.center().x, all.top() + theme::ROW + 4.0 + radius);
     let disc = Rect::from_center_size(centre, Vec2::splat(2.0 * radius));
     let r = ui.interact(disc, id, Sense::click_and_drag());
-    r.widget_info(|| WidgetInfo::labeled(Role::Slider, true, format!("{} colour", much.name())));
+    r.widget_info(|| WidgetInfo::labeled(Role::Slider, true, tf!("{} colour", much.name())));
     let parts = tint.parts();
     let at = |ed: &Editor, sel: &Sel| {
         let [x, y] = [0, 1].map(|i| row::now(ed, sel, parts[i]).0 as f32 / 100.0);
@@ -180,7 +180,7 @@ fn wheel(ed: &mut Editor, ui: &mut Ui, sel: &Sel, e: &VisualEffect, (name, hint)
         ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
     }
     let p = at(ed, &Sel { p: ed.p.clone(), ids: sel.ids.clone() });
-    let r = if r.dragged() { r } else { r.on_hover_text("Drag towards a colour, Shift is finer. Double click to reset") };
+    let r = if r.dragged() { r } else { r.on_hover_text(t!("Drag towards a colour, Shift is finer. Double click to reset")) };
 
     // red, green and blue of a push, brighter than the shader has them
     let colour = |p: Vec2, grey: f32| {
@@ -229,7 +229,9 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
     let mut bar = line(ui, theme::ROW);
     let key = bar.with_min_x(bar.right() - 18.0);
     bar.max.x = key.left() - GAP;
-    if let Some(i) = choice(ui, bar, &shown.iter().enumerate().map(|(i, v)| (v.name, "", i == open)).collect::<Vec<_>>()) {
+    if let Some(i) =
+        choice(ui, bar, &shown.iter().enumerate().map(|(i, v)| (crate::lang::text_in("Curves", v.name), "", i == open)).collect::<Vec<_>>())
+    {
         open = i;
         ui.data_mut(|d| d.insert_temp(id, open));
     }
@@ -242,7 +244,7 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
     let graph = all.shrink(8.0);
     let to = |p: [f32; 2]| pos2(graph.left() + p[0] * graph.width(), graph.bottom() - p[1] * graph.height());
     let r = ui.interact(all, id.with("graph"), Sense::click_and_drag());
-    r.widget_info(|| WidgetInfo::labeled(Role::Slider, true, format!("Curve, {}", shown[open].name)));
+    r.widget_info(|| WidgetInfo::labeled(Role::Slider, true, tf!("Curve, {}", shown[open].name)));
     let points = bends(&first.bends(slot, t as f64));
     let near = |at: Pos2| {
         let far = |i: &usize| to(points[*i]).distance(at);
@@ -260,7 +262,7 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
                 let x = place(at);
                 let i = first.clone().add_bend(slot, t as f64, x);
                 if i.is_none() && points.len() >= BENDS {
-                    ed.say(format!("A curve has at most {BENDS} points. A double click on one takes it away"));
+                    ed.say(tf!("A curve has at most {BENDS} points. A double click on one takes it away"));
                 }
                 i.map(|i| Held { slot, i, from: at, new: Some(x) })
             }
@@ -320,10 +322,10 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
     }
     r.context_menu(|ui| {
         let i: Option<usize> = ui.data(|d| d.get_temp(menu)).unwrap_or(None);
-        if ui.add_enabled(i.is_some(), Button::new("Remove this point")).clicked() {
+        if ui.add_enabled(i.is_some(), Button::new(t!("Remove this point"))).clicked() {
             i.into_iter().for_each(|i| drop(ed, i));
         }
-        if ui.button("Reset this curve").clicked() {
+        if ui.button(t!("Reset this curve")).clicked() {
             row::reset(ed, sel, &[slot]);
         }
     });
@@ -358,7 +360,7 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
     }
     if let Some((h, at)) = held.zip(r.interact_pointer_pos()) {
         if let Some([x, y]) = points.get(h.i) {
-            let text = format!("{:.0} % becomes {:.0} %", x * 100.0, y * 100.0);
+            let text = tf!("{:.0} % becomes {:.0} %", x * 100.0, y * 100.0);
             readout(ui.painter(), at, all.intersect(ui.clip_rect()), text);
         }
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -368,9 +370,9 @@ pub fn curves(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualE
         ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
     }
     if held.is_none() {
-        r.on_hover_text(
-            "Click for a new point and drag it, Shift is finer. Double click takes a point away. Dark is left, bright is right",
-        );
+        r.on_hover_text(t!(
+            "Click for a new point and drag it, Shift is finer. Double click takes a point away. Dark is left, bright is right"
+        ));
     }
     row::keys(ed, ui, key, bar.union(all), sel, &[slot]);
 }
@@ -386,10 +388,10 @@ fn light_of(all: &[[f32; 3]]) -> Option<[f32; 3]> {
 /// The pipette is in the row of the colour, this finds a colour by itself.
 pub fn balance(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect) {
     let Some(slot) = e.slot("grey", 0).filter(|_| matches!(first.kind, Kind::Media(_))) else { return };
-    ui.weak("Take the pipette and click on something that should be grey or white.");
+    ui.weak(t!("Take the pipette and click on something that should be grey or white."));
     let mut row = Row::new(ui, "Automatic");
-    let hint = "Finds the colour of the light in the picture at the playhead";
-    if row.ui.new_child(UiBuilder::new().max_rect(row.wide())).button("Find it").on_hover_text(hint).clicked() {
+    let hint = t!("Finds the colour of the light in the picture at the playhead");
+    if row.ui.new_child(UiBuilder::new().max_rect(row.wide())).button(t!("Find it")).on_hover_text(hint).clicked() {
         let t = row::inside(first, ed.head());
         let all = ed.renderer.source_picture(first.id).filter(|_| first.start + t == ed.head()).map(|f| spread(&f));
         let Some(all) = all else { return ed.say("Move the playhead onto the clip first") };

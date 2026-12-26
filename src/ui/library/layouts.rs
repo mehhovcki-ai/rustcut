@@ -1,6 +1,6 @@
 //! Ready-made places for several pictures.
 use crate::ui::layouts::{self, LAYOUTS, Layout};
-use crate::ui::widgets::{CARD_NAME, Card, grid, icons, toggle, under};
+use crate::ui::widgets::{CARD_NAME, Card, grid, icons, toggle, toggle_room, under};
 use crate::ui::{Editor, inspector::row, theme};
 use eframe::egui::{Rect, Sense, Ui, Vec2, vec2};
 
@@ -18,7 +18,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut pick = None;
     let high = if wide >= 1.0 { 9.0 / 16.0 } else { 1.0 };
     grid(ui, all.len(), 104.0, |w| (w * high).round() + CARD_NAME, &mut |ui, i, rect| {
-        let card = Card::new(ui, rect, all[i].name);
+        let card = Card::new(ui, rect, t!(all[i].name));
         ui.painter().rect_filled(card.pic, theme::ROUND, theme::BACK);
         let room = card.pic.shrink(6.0);
         let size = vec2(wide, 1.0);
@@ -50,12 +50,12 @@ fn looks(ed: &mut Editor, ui: &mut Ui) {
     }
     // where small pictures go
     let mut rest = row::line(ui, theme::BAR);
-    let label = row::label(rest.width());
+    let last = toggle_room(ui, "Border", 84.0);
+    let label = row::label(rest.width()).min(rest.width() - last - 4.0 * (32.0 + row::GAP) - row::GAP);
     row::take(&mut rest, label);
-    for (i, name) in ["Top left", "Top right", "Bottom left", "Bottom right"].into_iter().enumerate() {
+    for (i, name) in [t!("Top left"), t!("Top right"), t!("Bottom left"), t!("Bottom right")].into_iter().enumerate() {
         let rect = row::take(&mut rest, 32.0);
-        let r =
-            ui.interact(rect, ui.scope_id().with(name), Sense::click()).on_hover_text(format!("Small pictures: {}", name.to_lowercase()));
+        let r = ui.interact(rect, ui.scope_id().with(name), Sense::click()).on_hover_text(tf!("Small pictures: {}", name.to_lowercase()));
         let color = under(ui.painter(), rect, &r, new.corner == i, theme::RAISED);
         let area = Rect::from_center_size(rect.center(), vec2(18.0, 12.0));
         ui.painter().rect_stroke(area, 1.0, eframe::egui::Stroke::new(1.0, color), eframe::egui::StrokeKind::Middle);
@@ -65,7 +65,7 @@ fn looks(ed: &mut Editor, ui: &mut Ui) {
             new.corner = i;
         }
     }
-    if toggle(ui, row::take(&mut rest, 84.0), icons::SELECTION, "Border", new.border).clicked() {
+    if toggle(ui, row::take(&mut rest, last), icons::SELECTION, "Border", new.border).clicked() {
         new.border = !new.border;
     }
     if new != was {

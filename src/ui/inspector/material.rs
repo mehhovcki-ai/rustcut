@@ -18,7 +18,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     ui.add_space(8.0);
     choose(ed, ui, &sel);
     let Some(kind) = m.kind() else {
-        ui.weak("This version does not know this material. It stays in the project for one that does.");
+        ui.weak(t!("This version does not know this material. It stays in the project for one that does."));
         return;
     };
     group(ui, "Look", false);
@@ -39,7 +39,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         match s {
             Slot::Effect(_, v, _) if idle(v.key) => {}
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
-                let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
+                let both = [0, 1].map(|i| ([t!("X "), t!("Y ")][i as usize], Slot::Effect(id, v, i)));
                 picture::pair(ed, ui, &sel, v.name, both, true);
                 ed.points.push((first.id, s));
             }
@@ -60,9 +60,9 @@ fn fit(ed: &mut Editor, ui: &mut Ui, sel: &Sel, start: f64) {
         return;
     }
     ui.add_space(6.0);
-    let hint = "It ends with the last number then";
+    let hint = t!("It ends with the last number then");
     // an id of its own: the rows above have more parts while the mouse is on them, which would make it another button
-    let button = ui.push_id("fit", |ui| ui.button(format!("Make the clip {} long", clock(start)))).inner;
+    let button = ui.push_id("fit", |ui| ui.button(tf!("Make the clip {} long", clock(start)))).inner;
     if button.on_hover_text(hint).clicked() {
         for c in sel.clips().filter(|c| want > c.done) {
             let p = ed.edit();
@@ -80,7 +80,7 @@ fn choose(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let area = row.wide();
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area).id_salt("material"));
     let mut pick = None;
-    dropdown("materials", area.width() - 8.0, if mixed { "mixed" } else { &name }).height(420.0).show_ui(&mut ui, |ui| {
+    dropdown("materials", area.width() - 8.0, if mixed { t!("mixed") } else { t!(&name) }).height(420.0).show_ui(&mut ui, |ui| {
         let mut left = 3;
         for what in &MATERIAL_PRESETS {
             let r = ui.add(Button::selectable(!mixed && what.name == name, "").min_size(vec2(200.0, 32.0)));
@@ -90,7 +90,7 @@ fn choose(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                     ui.painter().image(t.id(), pic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
                 let at = pos2(pic.right() + 8.0, r.rect.center().y);
-                elide(ui.painter(), at, r.rect.right() - at.x, what.name, theme::BODY, theme::TEXT);
+                elide(ui.painter(), at, r.rect.right() - at.x, t!(what.name), theme::BODY, theme::TEXT);
             }
             if r.hovered() {
                 ed.try_on(&sel.ids, |c| what.put(c));

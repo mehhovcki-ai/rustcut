@@ -174,7 +174,7 @@ fn shape(ed: &mut Editor, s: &'static ShapePreset, d: &Drag, to: [f32; 2], even:
 }
 
 fn pen(ed: &mut Editor, head: i64) {
-    let mut c = ShapePreset::find("Line").expect("it is in the table").clip(ed.p.fps);
+    let mut c = ShapePreset::find(t!("Line")).expect("it is in the table").clip(ed.p.fps);
     c.draws_itself(None);
     if let Some(s) = c.shape_mut() {
         s.look.masks = vec![Mask { line: true, ..Mask::new(1, Form::Path, [1.0; 2]) }];
@@ -261,11 +261,11 @@ pub fn whole(ed: &mut Editor) {
 
 pub fn paint(ed: &mut Editor, r: &Response, v: View, area: Rect, painter: &Painter) {
     let hint = match ed.draw.tool {
-        Some(Tool::Shape(s)) if s.line => "Drag from where it begins to where it points, Shift for a straight one",
-        Some(Tool::Shape(_)) => "Drag to draw it, Shift keeps its shape. Escape to stop",
-        Some(Tool::Pen) => "Click for a corner, press and pull for a curve",
-        Some(Tool::Brush) if ed.draw.brush == Brush::Eraser => "Rub out what was drawn. Escape to stop",
-        Some(Tool::Brush) => "Draw on the picture. Escape to stop",
+        Some(Tool::Shape(s)) if s.line => t!("Drag from where it begins to where it points, Shift for a straight one"),
+        Some(Tool::Shape(_)) => t!("Drag to draw it, Shift keeps its shape. Escape to stop"),
+        Some(Tool::Pen) => t!("Click for a corner, press and pull for a curve"),
+        Some(Tool::Brush) if ed.draw.brush == Brush::Eraser => t!("Rub out what was drawn. Escape to stop"),
+        Some(Tool::Brush) => t!("Draw on the picture. Escape to stop"),
         None => return,
     };
     if ed.draw.drag.is_none() {

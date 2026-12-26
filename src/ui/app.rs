@@ -30,6 +30,8 @@ struct App {
 
 /// Open the window. Returns when it is closed.
 pub fn start(open: Option<PathBuf>) -> Result<(), String> {
+    // before anything can go wrong and has to be told
+    crate::lang::speak(&settings::Settings::load().language);
     // find out which driver works before the window depends on it
     let found = Gpu::headless()?;
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
@@ -56,7 +58,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
     let make = move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
         theme::apply(&cc.egui_ctx);
         trouble::watch(&cc.egui_ctx);
-        let state = cc.wgpu_render_state.clone().ok_or("no graphics")?;
+        let state = cc.wgpu_render_state.clone().ok_or(t!("no graphics"))?;
         let gpu = Gpu { device: state.device.clone(), queue: state.queue.clone(), backend: state.adapter.get_info().backend, name };
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
         ed.renderer.pool.keep = 512 << 20;
@@ -84,7 +86,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
             exe: std::env::current_exe(),
         }))
     };
-    eframe::run_native("rustcut", options, Box::new(make)).map_err(|e| format!("could not open the window: {e}"))
+    eframe::run_native("rustcut", options, Box::new(make)).map_err(|e| tf!("could not open the window: {e}"))
 }
 
 /// Where the mouse is in the window and which keys are down, for the time in which nobody says so: while files are dragged in from another program.
@@ -231,7 +233,7 @@ impl App {
         ed.renderer.pool.close_unused(std::time::Duration::from_secs(3));
 
         let file = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("untitled".into(), |s| s.to_string_lossy().into_owned());
-        let title = format!("{}{file} - rustcut", if ed.path.is_none() && ed.unsaved() { "* " } else { "" });
+        let title = tf!("{}{file} - rustcut", if ed.path.is_none() && ed.unsaved() { "* " } else { "" });
         // sent once, every command to the window makes it draw again
         if self.title != title {
             self.title = title.clone();
@@ -249,7 +251,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.spacing_mut().interact_size.y = theme::BAR;
-            ui.menu_button("File", |ui| {
+            ui.menu_button(t!("File"), |ui| {
                 ui.set_min_width(220.0);
                 for a in [
                     Action::New,
@@ -264,7 +266,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 ] {
                     item(ed, ui, a, true);
                 }
-                ui.menu_button("Recent projects", |ui| {
+                ui.menu_button(t!("Recent projects"), |ui| {
                     for p in ed.settings.recent.clone() {
                         if ui
                             .button(widgets::seen(&p.file_stem().unwrap_or_default().to_string_lossy()))
@@ -276,19 +278,19 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                         }
                     }
                 });
-                if ed.has_missing() && ui.button("Find missing files").clicked() {
+                if ed.has_missing() && ui.button(t!("Find missing files")).clicked() {
                     ed.find_missing();
                 }
                 ui.separator();
                 let key = if cfg!(target_os = "macos") { keys::pretty("Ctrl+Q") } else { String::new() };
-                if ui.add(egui::Button::new("Quit").shortcut_text(RichText::new(key).weak())).clicked() {
+                if ui.add(egui::Button::new(t!("Quit")).shortcut_text(RichText::new(key).weak())).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
             if ed.files.start.open {
                 return; // nothing to edit yet, and no panels
             }
-            ui.menu_button("Edit", |ui| {
+            ui.menu_button(t!("Edit"), |ui| {
                 widgets::long_menu(ui, |ui| {
                     ui.set_min_width(220.0);
                     let (undo, redo) = (ed.can_undo(), ed.can_redo());
@@ -301,19 +303,19 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                         item(ed, ui, a, ed.can(a));
                     }
                     ui.separator();
-                    ui.menu_button("Select", |ui| {
+                    ui.menu_button(t!("Select"), |ui| {
                         ui.set_min_width(290.0);
                         for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
                             item(ed, ui, a, true);
                         }
                     });
-                    ui.menu_button("Gaps and marked range", |ui| {
+                    ui.menu_button(t!("Gaps and marked range"), |ui| {
                         ui.set_min_width(290.0);
                         for a in [Lift, Extract, CloseGaps, CloseAllGaps] {
                             item(ed, ui, a, ed.can(a));
                         }
                     });
-                    ui.menu_button("Add", |ui| {
+                    ui.menu_button(t!("Add"), |ui| {
                         ui.set_min_width(230.0);
                         for a in [AddText, AddAdjustment, AddCamera] {
                             item(ed, ui, a, true);
@@ -324,7 +326,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                         item(ed, ui, a, ed.can(a));
                     }
                     ui.separator();
-                    ui.menu_button("Compound clip", |ui| {
+                    ui.menu_button(t!("Compound clip"), |ui| {
                         ui.set_min_width(330.0);
                         for a in [MakeCompound, OpenCompound, LeaveTimeline, TakeApart, MakeIndependent, NewTimeline] {
                             item(ed, ui, a, ed.can(a));
@@ -332,7 +334,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     });
                 })
             });
-            ui.menu_button("Tools", |ui| {
+            ui.menu_button(t!("Tools"), |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
                 for a in [ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
@@ -351,7 +353,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
             });
-            ui.menu_button("View", |ui| space.menu(ui));
+            ui.menu_button(t!("View"), |ui| space.menu(ui));
             ui.add_space(20.0);
             space.pages(ui);
         });
@@ -364,7 +366,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                 ui.spinner();
             }
             if let State::Ready(r) = &*ed.update.clone().lock().unwrap() {
-                let about = format!("rustcut {} is downloaded and goes in by itself when you close rustcut. Click to do it now", r.version);
+                let about = tf!("rustcut {} is downloaded and goes in by itself when you close rustcut. Click to do it now", r.version);
                 if ui.add(widgets::big("Restart to update")).on_hover_text(about).clicked() {
                     ed.restart = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -373,12 +375,12 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             if let State::Loading(o) = &*ed.update.clone().lock().unwrap() {
                 let (part, about) = updating::progress(&o.version, crate::update::progress(o));
                 updating::bar(ui, o, 80.0);
-                ui.weak(if part < 1.0 { format!("Updating {:.0}%", (part * 100.0).floor()) } else { "Checking".into() })
+                ui.weak(if part < 1.0 { tf!("Updating {:.0}%", (part * 100.0).floor()) } else { t!("Checking").into() })
                     .on_hover_text(about);
             }
             let mut accept = None;
             if let State::Found(o) = &*ed.update.clone().lock().unwrap()
-                && ui.add(widgets::big("Update")).on_hover_text(format!("rustcut {} is out", o.version)).clicked()
+                && ui.add(widgets::big("Update")).on_hover_text(tf!("rustcut {} is out", o.version)).clicked()
             {
                 accept = Some(o.clone());
             }
@@ -391,3 +393,6 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
         });
     });
 }
+
+#[cfg(test)]
+mod walk;

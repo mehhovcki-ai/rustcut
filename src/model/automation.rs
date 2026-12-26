@@ -74,9 +74,9 @@ impl Value {
     pub fn text(&self, v: f32) -> String {
         let v = if self.scale == Scale::Fader { to_db(v) } else { v * self.show };
         match () {
-            _ if self.scale == Scale::Fader && v <= FLOOR => "silent".into(),
-            _ if (self.max - self.min) * self.show >= 100.0 && self.scale != Scale::Fader => format!("{v:.0}{}", self.unit),
-            _ => format!("{v:.1}{}", self.unit),
+            _ if self.scale == Scale::Fader && v <= FLOOR => t!("silent").into(),
+            _ if (self.max - self.min) * self.show >= 100.0 && self.scale != Scale::Fader => format!("{v:.0}{}", t!(self.unit)),
+            _ => tf!("{v:.1}{}", t!(self.unit)),
         }
     }
 }
@@ -171,10 +171,10 @@ impl Track {
         })
     }
     pub fn lane_name(&self, p: &Project, l: Lane) -> String {
-        let name = self.lane_value(l).map_or("", |v| v.name);
+        let name = self.lane_value(l).map_or("", |v| t!(v.name));
         match l {
-            Lane::Send(to) => format!("{name} to {}", p.bus(to).map_or("", |b| &p.buses[b].name)),
-            Lane::Fx(i, _) => format!("{}: {name}", self.effects.get(i).map_or("", |e| e.fx.name())),
+            Lane::Send(to) => tf!("{name} to {}", p.bus(to).map_or("".into(), |b| crate::lang::given(&p.buses[b].name))),
+            Lane::Fx(i, _) => format!("{}: {name}", self.effects.get(i).map_or("", |e| t!(e.fx.name()))),
             _ => name.into(),
         }
     }

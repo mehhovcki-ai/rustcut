@@ -14,6 +14,9 @@ New ones go on top of their section. If you want to change one, bring a reason t
 
 ## Technology
 
+- **The English text is the key of a translation,** not a name like `menu.split`. So the code reads as before, nobody has to invent names, and a missing translation is plain English. The price is that a changed text loses its translation, and that a word with two meanings needs a context. The files are .po because translators have programs and websites for them, we read them with forty lines of our own.
+- **Names given by rustcut are saved in English** ("Video 2", "Compound 1") and shown translated. A project is the same file in every language, and opens in every language. Somebody who types "Video 2" by hand gets it translated too, that was the smaller evil.
+
 - **The Mac package is one folder that needs nothing else:** rustcut.app with our own ffmpeg inside, for Apple's chips only, because nobody here can try an Intel Mac. It is signed "ad hoc", a certificate costs 99 dollars a year. The price is that everyone has to allow it once by hand. Updates come without that question, because only browsers mark what they load.
 - **Shortcuts are saved with "Ctrl" on every system** and shown as Cmd on a Mac, so settings and presets are the same everywhere.
 - **egui, not another ui library.** Compared in December 2026: GPUI can not show an outside GPU texture on Windows, Slint marks that as unstable and has no docking, iced calls itself experimental, web views would need the picture to go through a browser. egui shows our texture directly. Generic looks come from styling, not from the library.

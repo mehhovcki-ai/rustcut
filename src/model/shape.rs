@@ -885,7 +885,6 @@ impl ShapePreset {
         c
     }
     pub fn found(&self, words: &str) -> bool {
-        let all = format!("{} shape {}", self.name, self.search).to_lowercase();
-        words.to_lowercase().split_whitespace().all(|w| all.contains(w))
+        crate::lang::fits(words, &[self.name, "shape", self.search])
     }
 }

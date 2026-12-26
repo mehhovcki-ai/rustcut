@@ -21,7 +21,7 @@ pub(super) fn check(folder: &Path, count: i64) -> Result<(), String> {
     };
     let all = std::fs::read_dir(folder).map_err(|e| crate::model::plain(&e))?;
     let good = all.flatten().filter(|e| whole(e.path()).unwrap_or(false)).count() as i64;
-    if good == count { Ok(()) } else { Err(format!("only {good} of {count} pictures could be written. Is the disk full?")) }
+    if good == count { Ok(()) } else { Err(tf!("only {good} of {count} pictures could be written. Is the disk full?")) }
 }
 
 /// The renderer has colours multiplied with their alpha, files have them as they are.

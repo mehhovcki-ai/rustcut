@@ -39,17 +39,17 @@ type Got = Result<f64, String>;
 /// The result, or what is wrong in words. `seed` makes random things different for every clip.
 pub fn formula(text: &str, names: Names, seed: u64) -> Got {
     if text.len() > LONGEST {
-        return Err(format!("too long, {LONGEST} letters are the most"));
+        return Err(tf!("too long, {LONGEST} letters are the most"));
     }
     let mut r = Reader { text, at: 0, deep: 0, names, seed };
     if r.rest().is_empty() {
-        return Err("write something like value + 10".into());
+        return Err(t!("write something like value + 10").into());
     }
     let v = r.compare()?;
     match r.rest().chars().next() {
-        Some(c) => Err(format!("did not expect \"{c}\" here")),
+        Some(c) => Err(tf!("did not expect \"{c}\" here")),
         None if v.is_finite() => Ok(v),
-        None => Err("the result is not a number, something is divided by 0".into()),
+        None => Err(t!("the result is not a number, something is divided by 0").into()),
     }
 }
 
@@ -73,7 +73,7 @@ impl<'a> Reader<'a> {
         yes
     }
     fn need(&mut self, what: &str) -> Result<(), String> {
-        if self.eat(what) { Ok(()) } else { Err(format!("a \"{what}\" is missing")) }
+        if self.eat(what) { Ok(()) } else { Err(tf!("a \"{what}\" is missing")) }
     }
     fn word(&mut self) -> &'a str {
         let rest = self.rest();
@@ -85,7 +85,7 @@ impl<'a> Reader<'a> {
     fn compare(&mut self) -> Got {
         self.deep += 1;
         if self.deep > DEEPEST {
-            return Err("too many brackets inside each other".into());
+            return Err(t!("too many brackets inside each other").into());
         }
         let mut a = self.sum()?;
         loop {
@@ -141,7 +141,7 @@ impl<'a> Reader<'a> {
         let a = if self.eat("^") {
             self.deep += 1;
             if self.deep > DEEPEST {
-                return Err("too many powers of each other".into());
+                return Err(t!("too many powers of each other").into());
             }
             let b = self.signed()?;
             self.deep -= 1;
@@ -159,19 +159,19 @@ impl<'a> Reader<'a> {
         }
         if self.eat("\"") {
             let rest = &self.text[self.at..];
-            let end = rest.find('"').ok_or("a quote is not closed")?;
+            let end = rest.find('"').ok_or(t!("a quote is not closed"))?;
             let clip = &rest[..end];
             self.at += end + 1;
             self.need(".")?;
             let name = self.name();
-            return (self.names)(Some(clip), &name).ok_or(format!("there is no {name} on a clip \"{clip}\""));
+            return (self.names)(Some(clip), &name).ok_or(tf!("there is no {name} on a clip \"{clip}\""));
         }
         match self.rest().chars().next() {
             Some(c) if c.is_ascii_digit() || c == '.' => {
                 let rest = self.rest();
                 let end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(rest.len());
                 self.at += end;
-                rest[..end].parse().map_err(|_| format!("{} is not a number", &rest[..end]))
+                rest[..end].parse().map_err(|_| tf!("{} is not a number", &rest[..end]))
             }
             Some(c) if c.is_alphabetic() => {
                 let name = self.name();
@@ -181,10 +181,10 @@ impl<'a> Reader<'a> {
                 if name == "pi" {
                     return Ok(PI);
                 }
-                (self.names)(None, &name).ok_or(format!("nobody knows \"{name}\""))
+                (self.names)(None, &name).ok_or(tf!("nobody knows \"{name}\""))
             }
-            Some(c) => Err(format!("did not expect \"{c}\" here")),
-            None => Err("something is missing at the end".into()),
+            Some(c) => Err(tf!("did not expect \"{c}\" here")),
+            None => Err(t!("something is missing at the end").into()),
         }
     }
     /// a word, or two with a dot between them such as blur.radius
@@ -230,8 +230,8 @@ impl<'a> Reader<'a> {
                 (noise(self.seed ^ 1, x) + 0.5 * noise(self.seed ^ 2, x * 2.0)) / 1.5 * far
             }
             (n, v) => match FUNCTIONS.iter().find(|f| f.0.split('(').next() == Some(n)) {
-                Some(f) => return Err(format!("{n} is used like {}, not with {} numbers", f.0, v.len())),
-                None => return Err(format!("there is no {n}( )")),
+                Some(f) => return Err(tf!("{n} is used like {}, not with {} numbers", f.0, v.len())),
+                None => return Err(tf!("there is no {n}( )")),
             },
         })
     }

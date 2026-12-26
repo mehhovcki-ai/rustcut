@@ -121,7 +121,7 @@ fn names_that_no_file_can_have() {
 fn named(folder: &Path, name: &str) -> Result<PathBuf, String> {
     let name = name.trim().trim_end_matches(".rustcut").trim_end_matches('.');
     if name.is_empty() {
-        return Err("Type a name first.".into());
+        return Err(t!("Type a name first.").into());
     }
     if let Some(e) = name_trouble(name) {
         return Err(e.into());
@@ -168,13 +168,13 @@ impl Editor {
             // the dialog did not ask about this name
             path.as_mut_os_string().push(".rustcut");
             if path.exists() && self.path.as_ref() != Some(&path) {
-                self.complain(format!("{} is already there. Choose another name", path.display()));
+                self.complain(tf!("{} is already there. Choose another name", path.display()));
                 return false;
             }
         }
         if self.path.as_ref() != Some(&path) {
             let Some(lock) = claim(&config_dir().join("autosave"), &path) else {
-                self.complain(format!("{} is open in another rustcut window", path.display()));
+                self.complain(tf!("{} is open in another rustcut window", path.display()));
                 return false;
             };
             // nothing may land in the old file after this
@@ -213,11 +213,11 @@ impl Editor {
         // on Windows a new capital letter is the same file
         let same = old.as_ref().is_some_and(|o| o.canonicalize().is_ok_and(|a| to.canonicalize().is_ok_and(|b| a == b)));
         if to.exists() && !same {
-            return self.complain(format!("There is already a project called {}", name.trim()));
+            return self.complain(tf!("There is already a project called {}", name.trim()));
         }
         let Some(old) = old else {
             if self.put_at(&to) {
-                self.say(format!("Saved in {}", folder.display()));
+                self.say(tf!("Saved in {}", folder.display()));
             }
             return;
         };
@@ -226,7 +226,7 @@ impl Editor {
             return self.complain("A project with this name is open in another rustcut window");
         };
         if let Err(e) = std::fs::rename(&old, &to) {
-            return self.complain(format!("Could not rename the project: {e}"));
+            return self.complain(tf!("Could not rename the project: {e}"));
         }
         self.files.claimed = Some(lock);
         self.settings.recent.retain(|p| *p != old);
@@ -321,7 +321,7 @@ impl Editor {
 
     fn ask_name(&mut self, then: Option<Then>, trouble: String) {
         let folder = self.projects();
-        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("My project".into(), |s| s.to_string_lossy().into_owned());
+        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or(t!("My project").into(), |s| s.to_string_lossy().into_owned());
         let mut names = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} {n}") });
         let name = names.find(|n| !folder.join(format!("{n}.rustcut")).exists()).unwrap();
         self.files.naming = Some(Naming { then, name, folder: folder.to_string_lossy().into_owned(), trouble });
@@ -345,7 +345,7 @@ impl Editor {
                 let same = self.path.as_ref() == Some(&path);
                 let lock = claim(&config_dir().join("autosave"), &path);
                 if lock.is_none() && !same {
-                    return self.complain(format!("{} is already open in another rustcut window", path.display()));
+                    return self.complain(tf!("{} is already open in another rustcut window", path.display()));
                 }
                 match Project::load(&path) {
                     Ok(p) => {
@@ -463,11 +463,11 @@ fn stop_export(ed: &mut Editor, ctx: &egui::Context) {
     let r = modal(ctx, "stop export", 400.0, |ui| {
         let more = ed.export.waiting();
         if more == 0 {
-            ui.heading("An export is still running");
-            ui.label("Closing rustcut stops it, and the unfinished video is thrown away.");
+            ui.heading(t!("An export is still running"));
+            ui.label(t!("Closing rustcut stops it, and the unfinished video is thrown away."));
         } else {
-            ui.heading(format!("{} exports are not done yet", more + 1));
-            ui.label("Closing rustcut stops the one that runs and forgets those that wait. What is finished stays.");
+            ui.heading(tf!("{} exports are not done yet", more + 1));
+            ui.label(t!("Closing rustcut stops the one that runs and forgets those that wait. What is finished stays."));
         }
         ui.add_space(8.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -475,7 +475,7 @@ fn stop_export(ed: &mut Editor, ctx: &egui::Context) {
                 ed.files.stopping = false;
                 ed.restart = false;
             }
-            if ui.add(big("Close when done")).on_hover_text("Go on, and close rustcut after the last one").clicked() {
+            if ui.add(big("Close when done")).on_hover_text(t!("Go on, and close rustcut after the last one")).clicked() {
                 ed.files.stopping = false;
                 ed.export.close_after();
             }
@@ -496,13 +496,13 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
     }
     let (mut save, mut discard, mut close) = (false, false, false);
     let r = modal(ctx, "name project", 420.0, |ui| {
-        ui.heading(if n.then.is_some() { "Save this project first?" } else { "Save project" });
+        ui.heading(if n.then.is_some() { t!("Save this project first?") } else { t!("Save project") });
         if n.then.is_some() && n.trouble.is_empty() {
-            ui.weak("It has no name yet, so it would be lost.");
+            ui.weak(t!("It has no name yet, so it would be lost."));
         }
         ui.add_space(6.0);
         egui::Grid::new("name").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-            ui.weak("Name");
+            ui.weak(t!("Name"));
             let id = ui.make_persistent_id("project name");
             if ui.memory(|m| m.focused().is_none()) {
                 ui.memory_mut(|m| m.request_focus(id));
@@ -510,10 +510,10 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
             let edit = ui.add(TextEdit::singleline(&mut n.name).id(id).desired_width(330.0));
             save |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.end_row();
-            ui.weak("Folder");
+            ui.weak(t!("Folder"));
             ui.horizontal(|ui| {
                 ui.add(TextEdit::singleline(&mut n.folder).desired_width(250.0));
-                if ui.button("Change").clicked() {
+                if ui.button(t!("Change")).clicked() {
                     let at = n.folder.clone();
                     ed.files.pick.start(&ed.ctx, move |d| d.set_directory(at).pick_folder());
                 }
@@ -527,7 +527,7 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             save |= ui.add(main("Save")).clicked();
             if n.then.is_some() {
-                discard = ui.add(big("Discard")).on_hover_text("Throw this project away").clicked();
+                discard = ui.add(big("Discard")).on_hover_text(t!("Throw this project away")).clicked();
             }
             close = ui.add(big("Cancel")).clicked();
         });
@@ -535,9 +535,9 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
     if save {
         let path = named(Path::new(n.folder.trim()), &n.name).and_then(|p| {
             if p.exists() && ed.path.as_ref() != Some(&p) {
-                return Err("There is already a project with this name in this folder.".into());
+                return Err(t!("There is already a project with this name in this folder.").into());
             }
-            std::fs::create_dir_all(n.folder.trim()).map_err(|e| format!("This folder can not be used: {e}"))?;
+            std::fs::create_dir_all(n.folder.trim()).map_err(|e| tf!("This folder can not be used: {e}"))?;
             Ok(p)
         });
         match path {
@@ -550,7 +550,7 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
                     }
                     return;
                 }
-                n.trouble = "Saving did not work, try another folder.".into();
+                n.trouble = t!("Saving did not work, try another folder.").into();
             }
         }
     } else if discard {
@@ -564,10 +564,10 @@ fn naming(ed: &mut Editor, ctx: &egui::Context) {
 
 fn ago(age: Duration) -> String {
     match age.as_secs() {
-        0..90 => "a moment ago".into(),
-        s @ 90..5400 => format!("{} minutes ago", (s + 30) / 60),
-        s @ 5400..129_600 => format!("{} hours ago", (s + 1800) / 3600),
-        s => format!("{} days ago", (s + 43200) / 86400),
+        0..90 => t!("a moment ago").into(),
+        s @ 90..5400 => tf!("{} minutes ago", (s + 30) / 60),
+        s @ 5400..129_600 => tf!("{} hours ago", (s + 1800) / 3600),
+        s => tf!("{} days ago", (s + 43200) / 86400),
     }
 }
 
@@ -580,18 +580,22 @@ pub fn clock(secs: f64) -> String {
 fn drafts(ed: &mut Editor, ctx: &egui::Context) {
     let (mut open, mut delete, mut later) = (None, None, false);
     let r = modal(ctx, "drafts", 460.0, |ui| {
-        ui.heading("Continue where you left off?");
-        ui.weak("rustcut did not close properly last time. This was kept:");
+        ui.heading(t!("Continue where you left off?"));
+        ui.weak(t!("rustcut did not close properly last time. This was kept:"));
         ui.add_space(6.0);
         egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
             for (i, l) in ed.files.lost.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let p = &l.work.project;
-                    let name =
-                        l.work.path.as_ref().and_then(|p| p.file_stem()).map_or("Project without a name".into(), |s| s.to_string_lossy());
+                    let name = l
+                        .work
+                        .path
+                        .as_ref()
+                        .and_then(|p| p.file_stem())
+                        .map_or(t!("Project without a name").into(), |s| s.to_string_lossy());
                     ui.vertical(|ui| {
                         ui.label(name);
-                        ui.weak(format!("{} long, {}", clock(p.main_secs()), ago(l.age)));
+                        ui.weak(tf!("{} long, {}", clock(p.main_secs()), ago(l.age)));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(if i == 0 { main("Continue") } else { big("Continue") }).clicked() {
@@ -607,7 +611,7 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
         });
         ui.separator();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            later = ui.add(big("Decide later")).on_hover_text("Ask again the next time rustcut starts").clicked();
+            later = ui.add(big("Decide later")).on_hover_text(t!("Ask again the next time rustcut starts")).clicked();
         });
     });
     later |= ctx.input(|i| i.key_pressed(egui::Key::Escape)) && r.is_top_modal;
@@ -638,7 +642,7 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
     let mut open = true;
     let mut find = None;
     window(ctx, "Some files are missing", "missing files", &mut open, 520.0, None, |ui| {
-        ui.weak("They were moved, renamed or deleted. Their clips stay black until they are found.");
+        ui.weak(t!("They were moved, renamed or deleted. Their clips stay black until they are found."));
         ui.add_space(6.0);
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
             for (id, old) in &ed.files.missing {
@@ -660,13 +664,13 @@ fn missing(ed: &mut Editor, ctx: &egui::Context) {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Or look for all of them in");
-            let edit = ui.add(TextEdit::singleline(&mut ed.files.folder).hint_text("a folder").desired_width(220.0));
+            ui.label(t!("Or look for all of them in"));
+            let edit = ui.add(TextEdit::singleline(&mut ed.files.folder).hint_text(t!("a folder")).desired_width(220.0));
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button("Browse").clicked() {
+            if ui.button(t!("Browse")).clicked() {
                 ed.files.pick.start(&ed.ctx, |d| d.pick_folder());
             }
-            if ui.button("Look").clicked() || enter {
+            if ui.button(crate::lang::text_in("for files", "Look")).clicked() || enter {
                 look_in(ed);
             }
         });
@@ -683,6 +687,6 @@ fn look_in(ed: &mut Editor) {
     match n {
         0 => ed.complain("None of them are in this folder"),
         1 => ed.say("Found one file"),
-        n => ed.say(format!("Found {n} files")),
+        n => ed.say(tf!("Found {n} files")),
     }
 }

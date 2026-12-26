@@ -46,9 +46,9 @@ fn run(c: &mut Command) {
 
 pub fn size_name(bytes: u64) -> String {
     match bytes as f64 {
-        b if b >= 1e9 => format!("{:.1} GB", b / 1e9),
-        b if b >= 1e7 => format!("{:.0} MB", b / 1e6),
-        b if b >= 1e5 => format!("{:.1} MB", b / 1e6),
-        b => format!("{:.0} KB", (b / 1e3).ceil()),
+        b if b >= 1e9 => tf!("{:.1} GB", b / 1e9),
+        b if b >= 1e7 => tf!("{:.0} MB", b / 1e6),
+        b if b >= 1e5 => tf!("{:.1} MB", b / 1e6),
+        b => tf!("{:.0} KB", (b / 1e3).ceil()),
     }
 }

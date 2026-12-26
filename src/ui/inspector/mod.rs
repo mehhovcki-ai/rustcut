@@ -67,10 +67,11 @@ impl Sel {
     }
 }
 
-type Tab = (&'static str, fn(&mut Editor, &mut egui::Ui, &Sel));
+/// its name is how others open it, `widgets::tabs` translates it
+type Tab<S = &'static str> = (S, fn(&mut Editor, &mut egui::Ui, &Sel));
 
 /// one line per tab, always in this order
-fn tabs(sel: &Sel) -> Vec<Tab> {
+fn tabs(sel: &Sel) -> Vec<Tab<&'static str>> {
     let mut tabs: Vec<Tab> = vec![];
     if let Some(texts) = sel.only(text::fits) {
         tabs.push((if texts.clips().all(text::is_emoji) { "Emoji" } else { "Text" }, text::show));
@@ -135,7 +136,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
         let id = egui::Id::unique("inspector tab");
         let mut name: &str = ui.data(|d| d.get_temp::<&'static str>(id)).unwrap_or("");
         if ed.focus_text {
-            name = "Text";
+            name = text::TAB;
         }
         if let Some(tab) = ed.open_tab.take() {
             name = tab;
@@ -173,7 +174,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui) {
             match body {
                 // a field that is being typed in must not carry over to the next selection
                 Some((name, show)) => drop(ui.push_id((name, sel.ids.first()), |ui| show(ed, ui, &sel))),
-                None => drop(ui.weak("This track is locked. Unlock it to change the clip.")),
+                None => drop(ui.weak(t!("This track is locked. Unlock it to change the clip."))),
             }
         }
         ui.add_space(12.0);
@@ -194,20 +195,20 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     let media = p.media_of(first);
     let strip = ed.strip(first).filter(|_| media.is_none_or(|m| m.video));
     let (fill, sign, kind) = match (&first.kind, media) {
-        (Kind::Text(_), _) if text::is_emoji(first) => (theme::TEXT_CLIP, icons::SMILEY, "Emoji"),
-        (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, "Text"),
-        (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, "Works on everything below"),
-        (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, "Visualiser"),
-        (Kind::Controller, _) => (theme::CONTROLLER, icons::ARROWS_OUT_CARDINAL, "Controller"),
-        (Kind::Camera(_), _) => (theme::CONTROLLER, icons::VIDEO_CAMERA, "Camera"),
-        (Kind::Light(_), _) => (theme::CONTROLLER, icons::LIGHTBULB, "Light"),
-        (Kind::Material(_), _) => (theme::MATERIAL_CLIP, icons::SWATCHES, "Material"),
-        (_, Some(m)) if m.is_line() => (theme::VIDEO_CLIP, icons::STACK, "Compound clip"),
-        (Kind::Shape(s), _) if s.is_drawing() => (theme::MATERIAL_CLIP, icons::SCRIBBLE, "Drawing"),
-        (Kind::Shape(_), _) => (theme::MATERIAL_CLIP, icons::SHAPES, "Shape"),
-        (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, "Sound"),
-        (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, "Picture"),
-        _ => (theme::VIDEO_CLIP, icons::FILM_STRIP, "Video"),
+        (Kind::Text(_), _) if text::is_emoji(first) => (theme::TEXT_CLIP, icons::SMILEY, t!("Emoji")),
+        (Kind::Text(_), _) => (theme::TEXT_CLIP, icons::TEXT_T, t!("Text")),
+        (Kind::Adjust, _) => (theme::ADJUST_CLIP, icons::CIRCLE_HALF, t!("Works on everything below")),
+        (Kind::Visual(_), _) => (theme::AUDIO_CLIP, icons::WAVEFORM, t!("Visualiser")),
+        (Kind::Controller, _) => (theme::CONTROLLER, icons::ARROWS_OUT_CARDINAL, t!("Controller")),
+        (Kind::Camera(_), _) => (theme::CONTROLLER, icons::VIDEO_CAMERA, t!("Camera")),
+        (Kind::Light(_), _) => (theme::CONTROLLER, icons::LIGHTBULB, t!("Light")),
+        (Kind::Material(_), _) => (theme::MATERIAL_CLIP, icons::SWATCHES, t!("Material")),
+        (_, Some(m)) if m.is_line() => (theme::VIDEO_CLIP, icons::STACK, t!("Compound clip")),
+        (Kind::Shape(s), _) if s.is_drawing() => (theme::MATERIAL_CLIP, icons::SCRIBBLE, t!("Drawing")),
+        (Kind::Shape(_), _) => (theme::MATERIAL_CLIP, icons::SHAPES, t!("Shape")),
+        (_, Some(m)) if !m.video => (theme::AUDIO_CLIP, icons::WAVEFORM, t!("Sound")),
+        (_, Some(m)) if m.still => (theme::VIDEO_CLIP, icons::IMAGE, t!("Picture")),
+        _ => (theme::VIDEO_CLIP, icons::FILM_STRIP, t!("Video")),
     };
     paint.rect_filled(pic, theme::ROUND, if strip.is_some() { theme::BACK } else { fill });
     match strip {
@@ -231,8 +232,11 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
     }
     rect.min.x += 6.0;
     let (name, about) = match clips[..] {
-        [c] => (p.called(c).to_string(), format!("{}{kind}, {}", if c.off { "Off. " } else { "" }, length(p.fps.secs(c.len)))),
-        _ => (format!("{} clips", clips.len()), "Changes go to all of them".into()),
+        [c] => (
+            p.shown(c).to_string(),
+            format!("{}{}, {}", if c.off { t!("Off. ") } else { "" }, crate::lang::text_in("tab", kind), length(p.fps.secs(c.len))),
+        ),
+        _ => (tf!("{} clips", clips.len()), t!("Changes go to all of them").into()),
     };
     let upper = rect.with_max_y(rect.top() + 21.0);
     if sel.ids.is_empty() {
@@ -241,7 +245,7 @@ fn title(ed: &mut Editor, ui: &mut egui::Ui, sel: &Sel) {
         rename(ed, ui, upper, sel, &name);
         // the colour stands before the kind of clip
         let dot = Rect::from_min_size(rect.left_top() + vec2(-3.0, 19.0), vec2(16.0, 16.0));
-        let r = ui.interact(dot, ui.scope_id().with("colour"), egui::Sense::click()).on_hover_text("Colour on the timeline");
+        let r = ui.interact(dot, ui.scope_id().with("colour"), egui::Sense::click()).on_hover_text(t!("Colour on the timeline"));
         let (color, mixed) = sel.same(|c| c.color);
         let line = egui::Stroke::new(1.0, if r.hovered() { theme::TEXT } else { theme::DIM });
         let fill = color.filter(|_| !mixed).map_or(egui::Color32::TRANSPARENT, theme::rgb);
@@ -285,7 +289,7 @@ fn rename(ed: &mut Editor, ui: &mut egui::Ui, rect: Rect, sel: &Sel, name: &str)
         ed.focus_name = r.clicked();
         return;
     };
-    let field = egui::TextEdit::singleline(&mut text).id(id.with("field")).hint_text("Name").char_limit(200);
+    let field = egui::TextEdit::singleline(&mut text).id(id.with("field")).hint_text(t!("Name")).char_limit(200);
     // a child, or the rows below would jump
     let area = rect.expand2(vec2(3.0, 0.0));
     let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
@@ -325,6 +329,6 @@ fn give_name(ed: &mut Editor, ui: &egui::Ui) {
     }
     Sel { p: p.clone(), ids }.change(ed, |c| {
         let plain = Clip { name: String::new(), ..c.clone() };
-        c.name = if text == p.called(&plain) { String::new() } else { text.into() };
+        c.name = if text == p.shown(&plain) { String::new() } else { text.into() };
     });
 }

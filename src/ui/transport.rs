@@ -48,9 +48,9 @@ fn button(ed: &mut Editor, ui: &mut Ui, a: Action, size: Vec2, on: bool) {
     };
     let (id, rect) = ui.allocate_space(size);
     let r = if a == Action::Play {
-        widgets::play_at(ui, rect, id, icon, a.info().0)
+        widgets::play_at(ui, rect, id, icon, a.name())
     } else {
-        widgets::icon_at(ui, rect, id, icon, None, a.info().0)
+        widgets::icon_at(ui, rect, id, icon, None, a.name())
     };
     if r.on_hover_text(widgets::tip(ed, a)).clicked() {
         ed.act(a);
@@ -76,38 +76,38 @@ fn looks(ed: &mut Editor, ui: &mut Ui, room: Room) {
     ui.spacing_mut().button_padding.x = 6.0;
     button(ed, ui, Action::Fullscreen, vec2(28.0, 28.0), ed.fullscreen);
     if room.looks {
-        ui.menu_button(small(shape(&ed.p)), |ui| shapes(ed, ui)).response.on_hover_text("Shape of the video");
-        let quality = ui.menu_button(small(format!("{}p", ed.settings.preview_height)), |ui| qualities(ed, ui));
-        quality.response.on_hover_text("Preview quality and proxies, lower plays smoother");
+        ui.menu_button(small(shape(&ed.p)), |ui| shapes(ed, ui)).response.on_hover_text(t!("Shape of the video"));
+        let quality = ui.menu_button(small(tf!("{}p", ed.settings.preview_height)), |ui| qualities(ed, ui));
+        quality.response.on_hover_text(t!("Preview quality and proxies, lower plays smoother"));
     }
     if room.view {
         let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let menu = egui::containers::menu::MenuButton::new(small("View")).config(stay);
-        menu.ui(ui, |ui| view(ed, ui, room)).0.on_hover_text("Guides, sound level, loop, snapshot");
+        let menu = egui::containers::menu::MenuButton::new(small(t!("View"))).config(stay);
+        menu.ui(ui, |ui| view(ed, ui, room)).0.on_hover_text(t!("Guides, sound level, loop, snapshot"));
     }
 }
 
 fn view(ed: &mut Editor, ui: &mut Ui, room: Room) {
     if !room.looks {
-        ui.menu_button(format!("Shape of the video   {}", shape(&ed.p)), |ui| shapes(ed, ui));
-        ui.menu_button(format!("Preview quality   {}p", ed.settings.preview_height), |ui| qualities(ed, ui));
+        ui.menu_button(tf!("Shape of the video   {}", shape(&ed.p)), |ui| shapes(ed, ui));
+        ui.menu_button(tf!("Preview quality   {}p", ed.settings.preview_height), |ui| qualities(ed, ui));
         ui.separator();
     }
     let o = &mut ed.overlay;
-    ui.checkbox(&mut o.thirds, "Grid of thirds");
-    ui.checkbox(&mut o.safe, "Safe areas").on_hover_text("Keep action inside the outer frame and titles inside the inner one");
-    ui.checkbox(&mut o.tall, "9:16 guide").on_hover_text("What a phone would show of this video");
+    ui.checkbox(&mut o.thirds, t!("Grid of thirds"));
+    ui.checkbox(&mut o.safe, t!("Safe areas")).on_hover_text(t!("Keep action inside the outer frame and titles inside the inner one"));
+    ui.checkbox(&mut o.tall, t!("9:16 guide")).on_hover_text(t!("What a phone would show of this video"));
     ui.separator();
-    ui.checkbox(&mut o.meter, "Sound level");
+    ui.checkbox(&mut o.meter, t!("Sound level"));
     let mut looping = ed.looping;
-    if ui.checkbox(&mut looping, format!("Loop   {}", keys::bound(&ed.settings.keys, Action::Loop))).changed() {
+    if ui.checkbox(&mut looping, tf!("Loop   {}", keys::bound(&ed.settings.keys, Action::Loop))).changed() {
         ed.act(Action::Loop);
     }
     ui.separator();
     let on = ed.p.duration() > 0;
     if ui
-        .add_enabled(on, egui::Button::new("Save this frame as a picture"))
-        .on_hover_text("PNG in full size, next to the project")
+        .add_enabled(on, egui::Button::new(t!("Save this frame as a picture")))
+        .on_hover_text(t!("PNG in full size, next to the project"))
         .clicked()
     {
         snapshot(ed);
@@ -140,15 +140,15 @@ fn bars(p: &Project) -> bool {
 fn shapes(ed: &mut Editor, ui: &mut Ui) {
     for (a, b) in SHAPES {
         let (w, h) = shaped(&ed.p, a, b);
-        if ui.selectable_label(!ed.p.globe && (w, h) == (ed.p.w, ed.p.h), format!("{a}:{b}   {w} x {h}")).clicked() {
+        if ui.selectable_label(!ed.p.globe && (w, h) == (ed.p.w, ed.p.h), tf!("{a}:{b}   {w} x {h}")).clicked() {
             if ed.p.globe || (w, h) != (ed.p.w, ed.p.h) {
                 shape_to(ed, false, (w, h));
             }
             ui.close();
         }
     }
-    let hint = "Everything around, players let people look where they like";
-    if ui.selectable_label(ed.p.globe, "360°   3840 x 1920").on_hover_text(hint).clicked() {
+    let hint = t!("Everything around, players let people look where they like");
+    if ui.selectable_label(ed.p.globe, t!("360°   3840 x 1920")).on_hover_text(hint).clicked() {
         if !ed.p.globe {
             shape_to(ed, true, (3840, 1920));
         }
@@ -157,8 +157,8 @@ fn shapes(ed: &mut Editor, ui: &mut Ui) {
 }
 
 fn qualities(ed: &mut Editor, ui: &mut Ui) {
-    ui.label(small("Preview only, the export stays sharp"));
-    for (q, name) in [(1080, "1080p, sharpest"), (720, "720p"), (540, "540p"), (360, "360p, smoothest")] {
+    ui.label(small(t!("Preview only, the export stays sharp")));
+    for (q, name) in [(1080, t!("1080p, sharpest")), (720, "720p"), (540, "540p"), (360, t!("360p, smoothest"))] {
         if ui.selectable_label(ed.settings.preview_height == q, name).clicked() {
             ed.settings.preview_height = q;
             if let Err(e) = ed.settings.save() {
@@ -168,11 +168,11 @@ fn qualities(ed: &mut Editor, ui: &mut Ui) {
         }
     }
     ui.separator();
-    ui.label(small("Proxies, small copies for quick scrubbing"));
+    ui.label(small(t!("Proxies, small copies for quick scrubbing")));
     for (when, name, tip) in [
-        (UseProxies::Auto, "Automatic", "Playback uses them where the video itself is too slow"),
-        (UseProxies::Always, "Always play them", "Softer picture, for slow computers and big files"),
-        (UseProxies::Never, "Off", "Makes none and saves the space, scrubbing gets slower"),
+        (UseProxies::Auto, t!("Automatic"), t!("Playback uses them where the video itself is too slow")),
+        (UseProxies::Always, t!("Always play them"), t!("Softer picture, for slow computers and big files")),
+        (UseProxies::Never, t!("Off"), t!("Makes none and saves the space, scrubbing gets slower")),
     ] {
         if ui.selectable_label(ed.settings.proxies == when, name).on_hover_text(tip).clicked() {
             ed.settings.proxies = when;
@@ -200,7 +200,7 @@ fn snapshot(ed: &mut Editor) {
         let prog = export::Progress::default();
         export::run(&p, &set, gpu, &Default::default(), &prog);
         let end = prog.end.lock().unwrap().take();
-        Msg::Said(end.unwrap_or(Err("the picture was not saved".into())).map(|p| format!("saved {}", p.display())))
+        Msg::Said(end.unwrap_or(Err(t!("the picture was not saved").into())).map(|p| format!("saved {}", p.display())))
     });
 }
 
@@ -220,7 +220,7 @@ fn shape(p: &Project) -> String {
     }
     let (w, h) = (p.w as f32, p.h as f32);
     let known = SHAPES.iter().find(|(a, b)| ((w * *b as f32) / (h * *a as f32) - 1.0).abs() < 0.01);
-    known.map_or(format!("{} x {}", p.w, p.h), |(a, b)| format!("{a}:{b}"))
+    known.map_or(tf!("{} x {}", p.w, p.h), |(a, b)| format!("{a}:{b}"))
 }
 
 fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
@@ -237,19 +237,19 @@ fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
         out.state.cursor.set_char_range(Some(all));
         out.state.store(ui.ctx(), id);
     }
-    let r = out.response.response.on_hover_text("Type a time and press Enter to go there. 1512 is 15 seconds and 12 frames.");
+    let r = out.response.response.on_hover_text(t!("Type a time and press Enter to go there. 1512 is 15 seconds and 12 frames."));
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         match parse(ed.p.fps, &text) {
             Some(f) => ed.seek(f.min(ed.p.length())),
-            None => ed.complain(format!("{text} is not a time")),
+            None => ed.complain(tf!("{text} is not a time")),
         }
     }
     ui.data_mut(|d| d.insert_temp(id, text));
     if total {
-        ui.label(RichText::new(format!("/ {}", timecode(ed.p.fps, ed.p.duration()))).weak()).on_hover_text("Length of the project");
+        ui.label(RichText::new(format!("/ {}", timecode(ed.p.fps, ed.p.duration()))).weak()).on_hover_text(t!("Length of the project"));
     }
     if ed.rate != 0.0 && ed.rate != 1.0 {
-        ui.label(RichText::new(format!("{}x", ed.rate)).font(theme::strong(theme::BODY.size)));
+        ui.label(RichText::new(tf!("{}x", crate::lang::point(ed.rate))).font(theme::strong(theme::BODY.size)));
     }
 }
 

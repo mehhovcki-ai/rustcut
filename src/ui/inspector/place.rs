@@ -5,7 +5,7 @@ use crate::model::*;
 use crate::render::{place, placed};
 use crate::ui::library::text_texture;
 use crate::ui::preview::handles::{self, Drag, View};
-use crate::ui::widgets::{choice, icon_at, icons, toggle, under};
+use crate::ui::widgets::{choice, icon_at, icons, toggle, toggle_room, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use std::sync::{Arc, Mutex};
@@ -136,12 +136,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 
     // the picture with the places beside it, or over them in a narrow panel
     let mut area = line(ui, if wide { 128.0 } else { 126.0 });
+    let three = 3.0 * (50.0 + 25.0 * (crate::lang::now().room - 1.0));
     let tiles = if wide {
-        let well = (area.width() - 3.0 * 50.0 - 2.0 * GAP).min(230.0);
+        let well = (area.width() - three - 2.0 * GAP).min(230.0);
         let left = take(&mut area, well);
         canvas_picture(ed, ui, left, first.start + t);
         area.min.x += GAP;
-        area.with_max_x(area.left() + 3.0 * 50.0)
+        area.with_max_x(area.left() + three)
     } else {
         canvas_picture(ed, ui, area, first.start + t);
         ui.add_space(4.0);
@@ -176,11 +177,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let side = if wide { 60.0 } else { 18.0 };
     let (xy, size) = if wide { (62.0, 84.0) } else { ((all.width() - side - 2.0 * GAP) / 2.0, 100.0) };
     let (x, y) = (take(&mut rest, xy), take(&mut rest, xy));
-    cell(ed, ui, x, sel, "X ", Param::X);
-    cell(ed, ui, y, sel, "Y ", Param::Y);
+    cell(ed, ui, x, sel, t!("X "), Param::X);
+    cell(ed, ui, y, sel, t!("Y "), Param::Y);
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::X, Param::Y]);
     let (all, mut rest) = if wide { (all, rest) } else { Some(line(ui, theme::ROW)).map(|r| (r, r)).unwrap() };
-    cell(ed, ui, take(&mut rest, size), sel, "Size ", Param::Scale);
+    cell(ed, ui, take(&mut rest, size), sel, t!("Size "), Param::Scale);
     let side = side.min(rest.width());
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::Scale]);
 }
@@ -193,7 +194,7 @@ fn canvas_picture(ed: &mut Editor, ui: &mut Ui, well: Rect, head: i64) {
     let k = ((well.size() - Vec2::splat(28.0)) / size).min_elem();
     let v = View { canvas: Rect::from_center_size(well.center(), size * k), k, head, pick: false };
     let r = ui.interact(well, ui.scope_id().with("canvas"), Sense::click_and_drag());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "Place and size of the clip"));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, t!("Place and size of the clip")));
     let drag = ui.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Option<Drag>>>>(r.id).clone());
     let drag = &mut *drag.lock().unwrap();
     handles::edit(ed, drag, &r, v, ui);
@@ -251,7 +252,7 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
 /// a small drawing of the canvas that shows what the click does
 fn spot_tile(ui: &Ui, rect: Rect, canvas: Vec2, spot: &Spot, on: bool) -> bool {
     let r = ui.interact(rect, ui.scope_id().with(spot.name), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, spot.name));
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, crate::lang::text_in("place", spot.name)));
     let color = under(ui.painter(), rect, &r, on, theme::RAISED);
     // the canvas drawn into the upper part of the tile
     let room = Rect::from_min_max(rect.min + vec2(8.0, 6.0), rect.max - vec2(8.0, 20.0));
@@ -265,8 +266,8 @@ fn spot_tile(ui: &Ui, rect: Rect, canvas: Vec2, spot: &Spot, on: bool) -> bool {
     let paint = ui.painter();
     paint.rect_filled(part, 0.0, color);
     paint.rect_stroke(screen, 0.0, Stroke::new(1.0, color), StrokeKind::Outside);
-    label(ui, rect, spot.name, color);
-    r.on_hover_text(spot.hint).clicked()
+    label(ui, rect, crate::lang::text_in("place", spot.name), color);
+    r.on_hover_text(t!(spot.hint)).clicked()
 }
 
 fn label(ui: &Ui, rect: Rect, text: &str, color: Color32) {
@@ -292,7 +293,17 @@ fn grid(ui: &Ui, rect: Rect, canvas: Vec2, c: &Clip, t: i64, natural: Vec2) -> O
         let lean = vec2((i % 3) as f32, (i / 3) as f32) / 2.0;
         let area = Rect::from_min_size(rect.min + lean * 2.0 * step, step);
         let r = ui.interact(area, ui.scope_id().with(("spot", i)), Sense::click());
-        let name = ["Top left", "Top", "Top right", "Left", "Middle", "Right", "Bottom left", "Bottom", "Bottom right"][i];
+        let name = [
+            t!("Top left"),
+            t!("Top"),
+            t!("Top right"),
+            t!("Left"),
+            t!("Middle"),
+            t!("Right"),
+            t!("Bottom left"),
+            t!("Bottom"),
+            t!("Bottom right"),
+        ][i];
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
         let on = (at - lean).length() < 0.02;
         let color = if on || r.hovered() { theme::TEXT } else { theme::DIM };
@@ -306,7 +317,7 @@ fn grid(ui: &Ui, rect: Rect, canvas: Vec2, c: &Clip, t: i64, natural: Vec2) -> O
         }
     }
     if word {
-        label(ui, rect, "Move to", theme::DIM);
+        label(ui, rect, t!("Move to"), theme::DIM);
     }
     hit
 }
@@ -330,7 +341,7 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let wide = all.width() >= 300.0;
     let id = ui.scope_id();
     let head = ed.head();
-    for (sign, name, by) in [(icons::ARROW_COUNTER_CLOCKWISE, "Turn left", -90.0), (icons::ARROW_CLOCKWISE, "Turn right", 90.0)] {
+    for (sign, name, by) in [(icons::ARROW_COUNTER_CLOCKWISE, t!("Turn left"), -90.0), (icons::ARROW_CLOCKWISE, t!("Turn right"), 90.0)] {
         if icon_at(ui, take(&mut rest, 26.0), id.with(name), sign, None, name).on_hover_text(name).clicked() {
             sel.change(ed, |c| {
                 let t = inside(c, head);
@@ -341,14 +352,17 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         }
     }
     let ((h, _), (v, _)) = (sel.same(|c| c.flip_h), sel.same(|c| c.flip_v));
-    if icon_at(ui, take(&mut rest, 26.0), id.with("mirror"), icons::FLIP_HORIZONTAL, Some(h), "Mirror").on_hover_text("Mirror").clicked() {
+    if icon_at(ui, take(&mut rest, 26.0), id.with("mirror"), icons::FLIP_HORIZONTAL, Some(h), "Mirror")
+        .on_hover_text(t!("Mirror"))
+        .clicked()
+    {
         sel.change(ed, |c| {
             if c.flip_h == h {
                 c.flip(false)
             }
         });
     }
-    let name = "Upside down";
+    let name = t!("Upside down");
     if icon_at(ui, take(&mut rest, 26.0), id.with("over"), icons::FLIP_VERTICAL, Some(v), name).on_hover_text(name).clicked() {
         sel.change(ed, |c| {
             if c.flip_v == v {
@@ -371,8 +385,8 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let moves = |c: &Clip| [Param::X, Param::Y].iter().any(|p| c.anim_at(*p).is_some_and(|a| a.keys.len() > 1));
     if along || sel.clips().any(moves) {
         let mut on = along;
-        let hint = "It looks where it is going, like a car or an arrow. The angle above counts on top";
-        if ui.checkbox(&mut on, "Turn along its path").on_hover_text(hint).changed() {
+        let hint = t!("It looks where it is going, like a car or an arrow. The angle above counts on top");
+        if ui.checkbox(&mut on, t!("Turn along its path")).on_hover_text(hint).changed() {
             sel.change(ed, |c| c.orient = on);
         }
     }
@@ -381,7 +395,7 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 /// a wheel with a mark on it that follows the mouse around, with Shift in steps of 15 degrees
 fn dial(ui: &Ui, rect: Rect, now: f32) -> Option<f32> {
     let r = ui.interact(rect, ui.scope_id().with("dial"), Sense::drag()).on_hover_and_drag_cursor(egui::CursorIcon::Grab);
-    r.widget_info(|| egui::WidgetInfo::slider(true, now as f64, "Rotation"));
+    r.widget_info(|| egui::WidgetInfo::slider(true, now as f64, t!("Rotation")));
     let (c, paint) = (rect.center(), ui.painter());
     let way = Vec2::angled((now - 90.0).to_radians());
     let color = if r.hovered() || r.dragged() { theme::TEXT } else { theme::DIM };
@@ -393,7 +407,7 @@ fn dial(ui: &Ui, rect: Rect, now: f32) -> Option<f32> {
     let exact = if r.drag_started() { now } else { ui.data(|d| d.get_temp(r.id)).unwrap_or(now) };
     let exact = exact + handles::angle(c.to_vec2(), from.to_vec2(), to.to_vec2());
     ui.data_mut(|d| d.insert_temp(r.id, exact));
-    r.on_hover_text("Drag around to turn, with Shift in steps");
+    r.on_hover_text(t!("Drag around to turn, with Shift in steps"));
     let v = if ui.input(|i| i.modifiers.shift) { (exact / 15.0).round() * 15.0 } else { exact };
     (v != now).then_some(v)
 }
@@ -413,7 +427,7 @@ pub fn crop(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ed.crop_shape = None;
     }
     let mut rest = line(ui, theme::ROW);
-    let r = toggle(ui, take(&mut rest, 72.0), icons::CROP, "Crop", ed.cropping);
+    let r = toggle(ui, take(&mut rest, toggle_room(ui, "Crop", 72.0)), icons::CROP, "Crop", ed.cropping);
     let one = sel.ids.len() == 1;
     let start = |ed: &mut Editor| {
         ed.cropping = one;
@@ -422,8 +436,12 @@ pub fn crop(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             ed.seek(c.start);
         }
     };
-    if r.on_hover_text(if one { "Pull the edges in the player" } else { "Pulling the edges works with one clip, the shapes with all" })
-        .clicked()
+    if r.on_hover_text(if one {
+        t!("Pull the edges in the player")
+    } else {
+        t!("Pulling the edges works with one clip, the shapes with all")
+    })
+    .clicked()
     {
         if ed.cropping { ed.cropping = false } else { start(ed) }
     }

@@ -33,12 +33,12 @@ pub fn ask(ed: &mut Editor, ctx: &egui::Context) {
     let tick = egui::Id::unique("never ask about updates");
     let mut never = ctx.data(|d| d.get_temp(tick).unwrap_or(false));
     let r = modal(ctx, "update", 440.0, |ui| {
-        let title = if offer.required.is_some() { "Important update" } else { "A new version is out" };
+        let title = if offer.required.is_some() { t!("Important update") } else { t!("A new version is out") };
         ui.heading(title);
-        ui.weak(format!("rustcut {}, you have {}", offer.version, env!("CARGO_PKG_VERSION")));
+        ui.weak(tf!("rustcut {}, you have {}", offer.version, env!("CARGO_PKG_VERSION")));
         if let Some(why) = &offer.required {
             ui.add_space(6.0);
-            ui.label(RichText::new(format!("This one closes a security hole: {why}. Please do not skip it.")).color(theme::KEY));
+            ui.label(RichText::new(tf!("This one closes a security hole: {why}. Please do not skip it.")).color(theme::KEY));
         }
         if !offer.notes.is_empty() {
             ui.add_space(6.0);
@@ -52,9 +52,9 @@ pub fn ask(ed: &mut Editor, ctx: &egui::Context) {
                 ui.close();
             }
         });
-        ui.weak("It downloads while you work. After a restart your project is open again.");
+        ui.weak(t!("It downloads while you work. After a restart your project is open again."));
         if offer.required.is_none() {
-            ui.checkbox(&mut never, "Do not ask at every start");
+            ui.checkbox(&mut never, t!("Do not ask at every start"));
         }
     });
     let yes = now || later;
@@ -87,8 +87,8 @@ fn restart(ed: &mut Editor, ctx: &egui::Context, version: &str) {
     };
     let mut now = time >= at;
     let r = modal(ctx, "restart", 360.0, |ui| {
-        ui.heading(format!("rustcut {version} is ready"));
-        ui.weak(format!("It restarts in {:.0} seconds and opens your project again.", (at - time).max(0.0).ceil()));
+        ui.heading(tf!("rustcut {version} is ready"));
+        ui.weak(tf!("It restarts in {:.0} seconds and opens your project again.", (at - time).max(0.0).ceil()));
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             now |= ui.add(main("Restart now")).clicked();
@@ -130,9 +130,9 @@ pub fn progress(version: &str, bytes: Option<(u64, u64)>) -> (f32, String) {
     let mb = |b: u64| b as f64 / 1e6;
     match bytes {
         // the signature is checked and the files are unpacked
-        Some((got, all)) if got >= all => (1.0, format!("Checking version {version}")),
-        Some((got, all)) => (got as f32 / all as f32, format!("Downloading version {version}, {:.1} of {:.1} MB", mb(got), mb(all))),
-        None => (0.0, format!("Downloading version {version}")),
+        Some((got, all)) if got >= all => (1.0, tf!("Checking version {version}")),
+        Some((got, all)) => (got as f32 / all as f32, tf!("Downloading version {version}, {:.1} of {:.1} MB", mb(got), mb(all))),
+        None => (0.0, tf!("Downloading version {version}")),
     }
 }
 

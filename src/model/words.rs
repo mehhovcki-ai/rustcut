@@ -22,28 +22,28 @@ enum Did {
 pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
     let (old, new) = (clips(a), clips(b));
     if a.fps != b.fps && !old.is_empty() {
-        let n = |f: Fps| (f.f64() * 100.0).round() / 100.0;
-        return format!("Frame rate from {} to {}", n(a.fps), n(b.fps));
+        let n = |f: Fps| crate::lang::point((f.f64() * 100.0).round() / 100.0);
+        return tf!("Frame rate from {} to {}", n(a.fps), n(b.fps));
     }
     if a.script != b.script {
-        return "Changed the text of the teleprompter".into();
+        return t!("Changed the text of the teleprompter").into();
     }
     if a.magnetic != b.magnetic {
-        return format!("Magnet {}", on(b.magnetic)); // the gaps it closes are its doing
+        return tf!("Magnet {}", on(b.magnetic)); // the gaps it closes are its doing
     }
     if let Some(words) = timelines(a, b, &old, &new) {
         return words;
     }
     let gone: Vec<&Media> = a.media.iter().filter(|m| b.media(m.id).is_none()).collect();
     if !gone.is_empty() {
-        return format!("Removed {} from the project", files(&gone));
+        return tf!("Removed {} from the project", files(&gone));
     }
     whole(a, b)
         .or_else(|| come_and_go(a, b, &old, &new))
         .or_else(|| changed(a, b, &old, &new, mine))
         .or_else(|| tracks(a, b))
         .or_else(|| rest(a, b))
-        .unwrap_or("Changed the project".into())
+        .unwrap_or(t!("Changed the project").into())
 }
 
 /// what happened to whole timelines and compound clips
@@ -57,21 +57,21 @@ fn timelines(a: &Project, b: &Project, old: &BTreeMap<Id, (usize, &Clip)>, new: 
     let shows = |c: &Clip, all: &[Media]| matches!(c.kind, Kind::Media(id) if all.iter().any(|m| m.id == id));
     let removed: Vec<&Clip> = old.iter().filter(|c| !new.contains_key(c.0)).map(|c| c.1.1).collect();
     if let Some((_, c)) = new.iter().filter(|c| !old.contains_key(c.0)).map(|c| c.1).find(|c| shows(c.1, &come)) {
-        return Some(format!("Made {} of {}", called(b, c), if removed.len() == 1 { "a clip".into() } else { some(a, &removed) }));
+        return Some(tf!("Made {} of {}", called(b, c), if removed.len() == 1 { t!("a clip").into() } else { some(a, &removed) }));
     }
     let apart: Vec<&Clip> = removed.into_iter().filter(|c| a.media_of(c).is_some_and(|m| m.is_line())).collect();
     if !apart.is_empty() && new.keys().any(|id| !old.contains_key(id)) {
-        return Some(format!("Took {} apart", some(a, &apart)));
+        return Some(tf!("Took {} apart", some(a, &apart)));
     }
     if let Some(m) = come.first() {
-        let own = new.values().find(|c| shows(c.1, &come)).map(|c| old.get(&c.1.id).map_or("a clip".into(), |o| called(a, o.1)));
-        return Some(own.map_or_else(|| format!("Added {}", short(&m.name)), |c| format!("Gave {c} a timeline of its own")));
+        let own = new.values().find(|c| shows(c.1, &come)).map(|c| old.get(&c.1.id).map_or(t!("a clip").into(), |o| called(a, o.1)));
+        return Some(own.map_or_else(|| tf!("Added {}", short(&m.shown())), |c| tf!("Gave {c} a timeline of its own")));
     }
     if !gone.is_empty() {
-        return Some(format!("Removed {} from the project", files(&gone.iter().collect::<Vec<_>>())));
+        return Some(tf!("Removed {} from the project", files(&gone.iter().collect::<Vec<_>>())));
     }
     let named = a.media.iter().filter(|m| m.is_line()).find_map(|m| Some((m, b.media(m.id).filter(|n| n.name != m.name)?)));
-    named.map(|(x, y)| format!("Renamed {} to {}", short(&x.name), short(&y.name)))
+    named.map(|(x, y)| tf!("Renamed {} to {}", short(&x.shown()), short(&y.shown())))
 }
 
 fn clips(p: &Project) -> BTreeMap<Id, (usize, &Clip)> {
@@ -79,7 +79,7 @@ fn clips(p: &Project) -> BTreeMap<Id, (usize, &Clip)> {
 }
 
 fn on(on: bool) -> &'static str {
-    if on { "on" } else { "off" }
+    t!(if on { "on" } else { "off" })
 }
 
 fn short(s: &str) -> String {
@@ -88,18 +88,18 @@ fn short(s: &str) -> String {
 }
 
 fn called(p: &Project, c: &Clip) -> String {
-    match (&c.kind, short(p.called(c))) {
-        (_, name) if name.is_empty() => "a text".into(),
+    match (&c.kind, short(&p.shown(c))) {
+        (_, name) if name.is_empty() => t!("a text").into(),
         (Kind::Text(_), name) if c.name.is_empty() => format!("“{name}”"),
         (_, name) => name,
     }
 }
 
 fn some(p: &Project, all: &[&Clip]) -> String {
-    if let [c] = all { called(p, c) } else { format!("{} clips", all.len()) }
+    if let [c] = all { called(p, c) } else { tf!("{} clips", all.len()) }
 }
 fn files(all: &[&Media]) -> String {
-    if let [m] = all { short(&m.name) } else { format!("{} files", all.len()) }
+    if let [m] = all { short(&m.shown()) } else { tf!("{} files", all.len()) }
 }
 
 /// Commands for many clips at once: do them again and look whether the same comes out.
@@ -113,12 +113,12 @@ fn whole(a: &Project, b: &Project) -> Option<String> {
         (p != *a && same(&p) == same(b)).then_some(words)
     };
     if a.tracks.len() == b.tracks.len() && a.tracks != b.tracks && a.tracks.iter().all(|t| b.tracks.contains(t)) {
-        return Some("Moved a track".into());
+        return Some(t!("Moved a track").into());
     }
     if let Some(r) = a.range.filter(|_| b.range.is_none()) {
-        let (len, out) = ((a.fps.secs(r.1 - r.0) * 10.0).round() / 10.0, a.clips_in(r));
-        return try_it(format!("Took out a range of {len} s"), &|p| _ = p.take_out(r, true))
-            .or_else(|| try_it(format!("Took out a range of {len} s, left a gap"), &|p| _ = p.take_out(r, false)))
+        let (len, out) = (crate::lang::point((a.fps.secs(r.1 - r.0) * 10.0).round() / 10.0), a.clips_in(r));
+        return try_it(tf!("Took out a range of {len} s"), &|p| _ = p.take_out(r, true))
+            .or_else(|| try_it(tf!("Took out a range of {len} s, left a gap"), &|p| _ = p.take_out(r, false)))
             .filter(|_| out);
     }
     // only when nothing but places has changed
@@ -126,9 +126,9 @@ fn whole(a: &Project, b: &Project) -> Option<String> {
     if count(a) != count(b) || a.tracks.iter().zip(&b.tracks).all(|(a, b)| a.clips == b.clips) {
         return None;
     }
-    try_it("Closed the gaps in all tracks".into(), &|p| _ = p.close_all_gaps()).or_else(|| {
-        let on =
-            (0..a.tracks.len()).find_map(|t| try_it(format!("Closed the gaps on {}", short(&a.tracks[t].name)), &|p| _ = p.close_gaps(t)));
+    try_it(t!("Closed the gaps in all tracks").into(), &|p| _ = p.close_all_gaps()).or_else(|| {
+        let on = (0..a.tracks.len())
+            .find_map(|t| try_it(tf!("Closed the gaps on {}", short(&crate::lang::given(&a.tracks[t].name))), &|p| _ = p.close_gaps(t)));
         on
     })
 }
@@ -138,14 +138,14 @@ fn come_and_go(a: &Project, b: &Project, old: &BTreeMap<Id, (usize, &Clip)>, new
     let come: Vec<&Clip> = new.iter().filter(|c| !old.contains_key(c.0)).map(|c| c.1.1).collect();
     let gone: Vec<&Clip> = old.iter().filter(|c| !new.contains_key(c.0)).map(|c| c.1.1).collect();
     if come.is_empty() {
-        return (!gone.is_empty()).then(|| format!("Deleted {}", some(a, &gone)));
+        return (!gone.is_empty()).then(|| tf!("Deleted {}", some(a, &gone)));
     }
     // the noise for a hole is a file of its own that was not there before
     let room = |c: &Clip| c.name == "Room" && matches!(c.kind, Kind::Media(m) if a.media(m).is_none());
     match come.iter().filter(|c| room(c)).count() {
         0 => {}
-        1 => return Some("Filled a hole with the quiet of the room".into()),
-        n => return Some(format!("Filled {n} holes with the quiet of the room")),
+        1 => return Some(t!("Filled a hole with the quiet of the room").into()),
+        n => return Some(tf!("Filled {n} holes with the quiet of the room")),
     }
     if gone.is_empty() {
         // the clip each new one was cut from, when that got as much shorter
@@ -156,19 +156,19 @@ fn come_and_go(a: &Project, b: &Project, old: &BTreeMap<Id, (usize, &Clip)>, new
             let len = |all: &mut dyn Iterator<Item = &&Clip>| all.map(|c| c.len).sum::<i64>();
             let left: Vec<&Clip> = hosts.iter().filter_map(|c| Some(new.get(&c.id)?.1)).collect();
             if len(&mut hosts.iter()) == len(&mut left.iter().chain(&come)) {
-                return Some(format!("Split {}", some(a, &hosts)));
+                return Some(tf!("Split {}", some(a, &hosts)));
             }
             if come.iter().any(|c| c.freeze) && !hosts.iter().any(|c| c.freeze) {
-                return Some(format!("Froze a frame of {}", some(a, &hosts)));
+                return Some(tf!("Froze a frame of {}", some(a, &hosts)));
             }
         }
         let muted: Vec<&Clip> = old.values().filter(|c| !c.1.muted && new[&c.1.id].1.muted).map(|c| c.1).collect();
         if !muted.is_empty() && come.iter().all(|c| muted.iter().any(|m| m.kind == c.kind && m.start == c.start)) {
-            return Some(format!("Separated the sound of {}", some(a, &muted)));
+            return Some(tf!("Separated the sound of {}", some(a, &muted)));
         }
-        return Some(format!("Added {}", some(b, &come)));
+        return Some(tf!("Added {}", some(b, &come)));
     }
-    Some(format!("Added {}, removed {}", some(b, &come), some(a, &gone)))
+    Some(tf!("Added {}, removed {}", some(b, &come), some(a, &gone)))
 }
 
 /// clips that were there and still are
@@ -195,23 +195,23 @@ fn changed(
         let ids: BTreeSet<Id> = did.iter().filter(|d| matches!(d.0, Did::Set(_))).flat_map(|d| d.1).map(|c| c.id).collect();
         let of: Vec<&Clip> = ids.iter().map(|id| new[id].1).collect();
         let what = match set[..] {
-            [one] => one.into(),
-            [one, two] => format!("{one} and {two}"),
-            _ => format!("{} settings", set.len()),
+            [one] => t!(one).into(),
+            [one, two] => tf!("{} and {}", t!(one), t!(two)),
+            _ => tf!("{} settings", set.len()),
         };
-        return Some(format!("Changed {what} of {}", some(b, &of)));
+        return Some(tf!("Changed {what} of {}", some(b, &of)));
     }
     let chosen: Vec<&Clip> = of.iter().copied().filter(|c| mine.contains(&c.id)).collect();
     let of = if chosen.is_empty() { of } else { &chosen };
     let (one, of) = (of.len() == 1, some(b, of));
     Some(match first {
         Did::Said(words) => words.replacen("{}", &of, 1),
-        Did::Replaced if one => format!("Replaced a file with {of}"),
-        Did::Replaced => format!("Replaced the file of {of}"),
-        Did::Renamed if one => format!("Renamed a clip to {of}"),
-        Did::Renamed => format!("Renamed {of}"),
-        Did::Trimmed => format!("Trimmed {of}"),
-        _ => format!("Moved {of}"),
+        Did::Replaced if one => tf!("Replaced a file with {of}"),
+        Did::Replaced => tf!("Replaced the file of {of}"),
+        Did::Renamed if one => tf!("Renamed a clip to {of}"),
+        Did::Renamed => tf!("Renamed {of}"),
+        Did::Trimmed => tf!("Trimmed {of}"),
+        _ => tf!("Moved {of}"),
     })
 }
 
@@ -219,7 +219,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     if a == b && same_track {
         return vec![];
     }
-    let say = |words: &str| vec![Did::Said(words.into())];
+    let say = |words: &str| vec![Did::Said(t!(words).into())];
     let time = |c: &Clip| c.params.get(&Param::Time).cloned();
     // the keys of a progress bar stretch with it, that is no other look
     let trimmed = a.len != b.len && a.material().zip(b.material()).is_some_and(|(x, y)| x.kind == y.kind);
@@ -265,7 +265,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     let mut out = vec![];
     let mut tell = |on: bool, words: String| {
         if on {
-            out.push(Did::Said(words))
+            out.push(Did::Said(t!(&words).into()))
         }
     };
     tell(a.off != b.off, if b.off { "Switched off {}" } else { "Switched on {}" }.into());
@@ -286,7 +286,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         match (&a.trans, &b.trans) {
             (Some(_), None) => "Removed the transition of {}".into(),
             (x, Some(y)) if x.as_ref().is_none_or(|x| x.look.kind != y.look.kind) => {
-                format!("Added {} to {{}}", y.look.kind().map_or("a transition", |k| k.name))
+                tf!("Added {} to {{}}", y.look.kind().map_or(t!("a transition"), |k| t!(k.name)))
             }
             _ => "Changed the transition of {}".into(),
         },
@@ -312,10 +312,10 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     );
     tell(a.space.is_some() != b.space.is_some(), if b.space.is_some() { "Let {} stand in 3D" } else { "Laid {} flat" }.into());
     tell(a.orient != b.orient, if b.orient { "Let {} turn along its path" } else { "Let {} keep its angle" }.into());
-    let picture = |c: &Clip| c.effects.iter().map(|e| (e.id, e.kind().map_or("an effect", |k| k.name))).collect();
-    let sound = |c: &Clip| c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect();
+    let picture = |c: &Clip| c.effects.iter().map(|e| (e.id, e.kind().map_or(t!("an effect"), |k| t!(k.name)))).collect();
+    let sound = |c: &Clip| c.sound_effects.iter().map(|e| (e.id, t!(e.fx.name()))).collect();
     let voice = a.worn_voice() != b.worn_voice();
-    tell(voice, b.worn_voice().map_or("Took the voice changer off {}".into(), |v| format!("Changed the voice of {{}}: {v}")));
+    tell(voice, b.worn_voice().map_or("Took the voice changer off {}".into(), |v| tf!("Changed the voice of {{}}: {}", t!(v))));
     let heard = a.sound_effects != b.sound_effects && !voice;
     for (differ, x, y) in [(a.effects != b.effects, picture(a), picture(b)), (heard, sound(a), sound(b))] {
         tell(differ, effects(x, y));
@@ -372,15 +372,15 @@ fn effects(a: Vec<(Id, &'static str)>, b: Vec<(Id, &'static str)>) -> String {
     let more: Vec<_> = b.iter().filter(|x| !a.contains(x)).collect();
     let less: Vec<_> = a.iter().filter(|x| !b.contains(x)).collect();
     match (&more[..], &less[..]) {
-        ([x], []) => format!("Added {} to {{}}", x.1),
-        ([], [x]) => format!("Removed {} from {{}}", x.1),
-        _ if a.len() == 1 && a == b => format!("Changed {} of {{}}", a[0].1),
-        _ => "Changed the effects of {}".into(),
+        ([x], []) => tf!("Added {} to {{}}", x.1),
+        ([], [x]) => tf!("Removed {} from {{}}", x.1),
+        _ if a.len() == 1 && a == b => tf!("Changed {} of {{}}", a[0].1),
+        _ => t!("Changed the effects of {}").into(),
     }
 }
 
 fn tracks(a: &Project, b: &Project) -> Option<String> {
-    let name = |t: &Track| short(&t.name);
+    let name = |t: &Track| short(&crate::lang::given(&t.name));
     if a.tracks == b.tracks {
         return None;
     }
@@ -389,58 +389,76 @@ fn tracks(a: &Project, b: &Project) -> Option<String> {
     if x.len() != y.len() {
         let (more, less) = if y.len() > x.len() { (&y, &x) } else { (&x, &y) };
         let one: Vec<_> = more.iter().filter(|n| !less.contains(n)).collect();
-        let what = if let [one] = one[..] { one.as_str() } else { "a track" };
-        return Some(format!("{} {what}", if y.len() > x.len() { "Added" } else { "Deleted" }));
+        let what = if let [one] = one[..] { one.as_str() } else { t!("a track") };
+        return Some(if y.len() > x.len() { tf!("Added {what}") } else { tf!("Deleted {what}") });
     }
     let differ: Vec<(&Track, &Track)> = a.tracks.iter().zip(&b.tracks).filter(|(a, b)| a != b).collect();
-    let [(a, b)] = differ[..] else { return Some(format!("Changed {} tracks", differ.len())) };
+    let [(a, b)] = differ[..] else { return Some(tf!("Changed {} tracks", differ.len())) };
     let n = name(b);
     Some(match () {
-        _ if a.name != b.name => format!("Renamed {} to {n}", name(a)),
-        _ if a.lock != b.lock => format!("{} {n}", if b.lock { "Locked" } else { "Unlocked" }),
-        _ if a.hide != b.hide => format!("{} {n}", if b.hide { "Hid" } else { "Showed" }),
-        _ if a.mute != b.mute => format!("{} {n}", if b.mute { "Muted" } else { "Unmuted" }),
-        _ if a.solo != b.solo => format!("Solo of {n} {}", on(b.solo)),
-        _ if a.height != b.height => format!("Changed the height of {n}"),
-        _ if a.volume != b.volume => format!("Changed the volume of {n}"),
-        _ if a.pan != b.pan => format!("Changed pan of {n}"),
+        _ if a.name != b.name => tf!("Renamed {} to {n}", name(a)),
+        _ if a.lock != b.lock => {
+            if b.lock {
+                tf!("Locked {n}")
+            } else {
+                tf!("Unlocked {n}")
+            }
+        }
+        _ if a.hide != b.hide => {
+            if b.hide {
+                tf!("Hid {n}")
+            } else {
+                tf!("Showed {n}")
+            }
+        }
+        _ if a.mute != b.mute => {
+            if b.mute {
+                tf!("Muted {n}")
+            } else {
+                tf!("Unmuted {n}")
+            }
+        }
+        _ if a.solo != b.solo => tf!("Solo of {n} {}", on(b.solo)),
+        _ if a.height != b.height => tf!("Changed the height of {n}"),
+        _ if a.volume != b.volume => tf!("Changed the volume of {n}"),
+        _ if a.pan != b.pan => tf!("Changed pan of {n}"),
         _ if a.effects != b.effects => {
-            let all = |t: &Track| t.effects.iter().map(|e| (e.id, e.fx.name())).collect();
+            let all = |t: &Track| t.effects.iter().map(|e| (e.id, t!(e.fx.name()))).collect();
             effects(all(a), all(b)).replacen("{}", &n, 1)
         }
-        _ => format!("Changed {n}"),
+        _ => tf!("Changed {n}"),
     })
 }
 
 fn rest(a: &Project, b: &Project) -> Option<String> {
     let new: Vec<&Media> = b.media.iter().filter(|m| a.media(m.id).is_none()).collect();
     if !new.is_empty() {
-        return Some(format!("Imported {}", files(&new)));
+        return Some(tf!("Imported {}", files(&new)));
     }
     if let Some((x, y)) = a.media.iter().zip(&b.media).filter(|m| !m.0.is_line()).find(|(x, y)| x != y) {
         return Some(match () {
-            _ if x.path != y.path => format!("Found {}", short(&y.name)),
-            _ if x.beats != y.beats => format!("Changed the beats of {}", short(&y.name)),
-            _ => format!("Changed the kept parts of {}", short(&y.name)),
+            _ if x.path != y.path => tf!("Found {}", short(&y.name)),
+            _ if x.beats != y.beats => tf!("Changed the beats of {}", short(&y.name)),
+            _ => tf!("Changed the kept parts of {}", short(&y.name)),
         });
     }
     Some(match () {
-        _ if a.markers != b.markers => match a.markers.len().cmp(&b.markers.len()) {
+        _ if a.markers != b.markers => t!(match a.markers.len().cmp(&b.markers.len()) {
             std::cmp::Ordering::Less => "Added a marker",
             std::cmp::Ordering::Greater => "Removed a marker",
             _ => "Changed a marker",
-        }
+        })
         .into(),
-        _ if a.globe != b.globe => if b.globe { "Made it a 360° video" } else { "Made it an ordinary video" }.into(),
-        _ if (a.w, a.h) != (b.w, b.h) => format!("Size of the video {} x {}", b.w, b.h),
-        _ if a.fps != b.fps => format!("Frame rate {}", (b.fps.f64() * 100.0).round() / 100.0),
-        _ if a.range != b.range => if b.range.is_some() { "Marked a range" } else { "Cleared the range" }.into(),
-        _ if a.linked != b.linked => format!("Clips follow the main track: {}", on(b.linked)),
+        _ if a.globe != b.globe => t!(if b.globe { "Made it a 360° video" } else { "Made it an ordinary video" }).into(),
+        _ if (a.w, a.h) != (b.w, b.h) => tf!("Size of the video {} x {}", b.w, b.h),
+        _ if a.fps != b.fps => tf!("Frame rate {}", crate::lang::point((b.fps.f64() * 100.0).round() / 100.0)),
+        _ if a.range != b.range => t!(if b.range.is_some() { "Marked a range" } else { "Cleared the range" }).into(),
+        _ if a.linked != b.linked => tf!("Clips follow the main track: {}", on(b.linked)),
         _ if a.sound_end != b.sound_end => {
-            if b.sound_end { "The video ends with the last sound" } else { "The video ends with the last picture" }.into()
+            t!(if b.sound_end { "The video ends with the last sound" } else { "The video ends with the last picture" }).into()
         }
-        _ if a.shutter != b.shutter => "Changed the motion blur".into(),
-        _ if (&a.master, &a.buses, a.speakers) != (&b.master, &b.buses, b.speakers) => "Changed the mix".into(),
+        _ if a.shutter != b.shutter => t!("Changed the motion blur").into(),
+        _ if (&a.master, &a.buses, a.speakers) != (&b.master, &b.buses, b.speakers) => t!("Changed the mix").into(),
         _ => return None,
     })
 }

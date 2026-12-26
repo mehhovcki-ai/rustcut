@@ -399,11 +399,11 @@ pub fn value_step(min: f32) -> f32 {
 
 /// "2s" on whole seconds, "15f" between them
 pub fn frame_name(t: i64, fps: i64) -> String {
-    let (sign, t) = (if t < 0 { "-" } else { "" }, t.abs());
-    if t % fps == 0 { format!("{sign}{}s", t / fps) } else { format!("{sign}{}f", t % fps) }
+    if t % fps == 0 { tf!("{}s", t / fps) } else { tf!("{}f", t % fps) }
 }
 
 /// "2s 15f"
 pub fn time_name(t: i64, fps: i64) -> String {
-    format!("{}{}s {}f", if t < 0 { "-" } else { "" }, t.abs() / fps, t.abs() % fps)
+    let secs = format!("{}{}", if t < 0 { "-" } else { "" }, t.abs() / fps);
+    tf!("{secs}s {}f", t.abs() % fps)
 }

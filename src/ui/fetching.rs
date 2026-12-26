@@ -9,9 +9,9 @@ use std::time::Duration;
 
 /// How far it is from 0 to 1, and in words. `since` is how many bytes were here some seconds ago.
 fn progress(got: u64, all: u64, since: Option<(f64, u64)>) -> (f32, String) {
-    let mut text = format!("{} of {}", size_name(got), size_name(all));
+    let mut text = tf!("{} of {}", size_name(got), size_name(all));
     if let Some((secs, before)) = since.filter(|s| s.0 > 2.0 && got > s.1) {
-        text += &format!(", {} left", clock((all - got) as f64 * secs / (got - before) as f64));
+        text += &tf!(", {} left", clock((all - got) as f64 * secs / (got - before) as f64));
     }
     (got as f32 / all.max(1) as f32, text)
 }
@@ -29,7 +29,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, item: &'static Item) -> bool {
             let (part, text) = progress(got, item.size, Some((now - began.0, began.1)));
             bar(ui, part, wide.x);
             ui.label(text);
-            if ui.add(big("Stop").min_size(wide)).on_hover_text("What is here stays, you can go on later").clicked() {
+            if ui.add(big("Stop").min_size(wide)).on_hover_text(t!("What is here stays, you can go on later")).clicked() {
                 item.stop();
             }
             ui.ctx().request_repaint_after(Duration::from_millis(200));
@@ -37,22 +37,22 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, item: &'static Item) -> bool {
         }
         State::Checking => {
             bar(ui, 1.0, wide.x);
-            ui.label("Checking it");
+            ui.label(t!("Checking it"));
             ui.ctx().request_repaint_after(Duration::from_millis(200));
             return false;
         }
         State::Absent => {
-            go = ui.add(main(&format!("Fetch {all}")).min_size(wide)).clicked();
+            go = ui.add(main(&tf!("Fetch {all}")).min_size(wide)).clicked();
         }
         State::Part(got) => {
-            go |= ui.add(main(&format!("Fetch the other {}", size_name(item.size - got))).min_size(wide)).clicked();
+            go |= ui.add(main(&tf!("Fetch the other {}", size_name(item.size - got))).min_size(wide)).clicked();
         }
         State::Failed(e) => {
             ui.label(RichText::new(e).color(theme::KEY));
             go |= ui.add(main("Try again").min_size(wide)).clicked();
         }
     }
-    ui.weak(format!("From {}, once. After that it works without the internet", item.host()));
+    ui.weak(tf!("From {}, once. After that it works without the internet", item.host()));
     if go {
         ui.data_mut(|d| d.remove::<(f64, u64)>(id));
         let ctx = ed.ctx.clone();
@@ -69,7 +69,7 @@ fn bar(ui: &mut Ui, part: f32, width: f32) {
 pub fn manage(ed: &mut Editor, ui: &mut Ui, item: &'static Item) {
     match item.state() {
         State::Loading(got) => {
-            if ui.button("Stop").clicked() {
+            if ui.button(t!("Stop")).clicked() {
                 item.stop();
             }
             let (part, text) = progress(got, item.size, None);
@@ -77,15 +77,15 @@ pub fn manage(ed: &mut Editor, ui: &mut Ui, item: &'static Item) {
             ui.label(text);
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
-        State::Checking => _ = ui.label("Checking it"),
+        State::Checking => _ = ui.label(t!("Checking it")),
         state => {
-            if ui.button("Delete").clicked()
+            if ui.button(t!("Delete")).clicked()
                 && let Err(e) = item.remove()
             {
                 ed.complain(e);
             }
             ui.label(match state {
-                State::Part(got) => format!("{} of {}", size_name(got), size_name(item.size)),
+                State::Part(got) => tf!("{} of {}", size_name(got), size_name(item.size)),
                 State::Failed(e) => e,
                 _ => size_name(item.size),
             });

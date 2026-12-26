@@ -10,7 +10,7 @@ pub struct Grab {
 
 impl Grab {
     pub fn read(self, gpu: &Gpu) -> Result<Vec<u8>, String> {
-        let lost = |_| "the graphics driver stopped responding".to_string();
+        let lost = |_| t!("the graphics driver stopped responding").to_string();
         gpu.device.poll(wgpu::PollType::Wait { submission_index: Some(self.at), timeout: None }).map_err(|e| lost(e.to_string()))?;
         if !self.rx.recv().unwrap_or(false) {
             return Err(lost(String::new()));

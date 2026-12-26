@@ -508,11 +508,8 @@ impl Look {
     }
     /// every word has to be somewhere in the name, the group or what else people call it
     pub fn found(words: &str, group: &str) -> impl Iterator<Item = &'static Look> {
-        let words = words.to_lowercase();
-        Look::ALL.iter().filter(move |l| {
-            let all = format!("{} {} {}", l.name, l.group, l.search).to_lowercase();
-            (group.is_empty() || l.group == group) && words.split_whitespace().all(|w| all.contains(w))
-        })
+        let fits = move |l: &&Look| (group.is_empty() || l.group == group) && crate::lang::fits(words, &[l.name, l.group, l.search]);
+        Look::ALL.iter().filter(fits)
     }
 }
 

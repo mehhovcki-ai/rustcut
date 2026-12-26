@@ -221,8 +221,8 @@ fn page_keys(ed: &mut Editor, ctx: &Context) {
 /// the panel
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     if ed.prompter.out {
-        ui.weak("The teleprompter is in its own window.");
-        if ui.button("Bring it back").clicked() {
+        ui.weak(t!("The teleprompter is in its own window."));
+        if ui.button(t!("Bring it back")).clicked() {
             ed.prompter.out = false;
         }
         return;
@@ -284,7 +284,10 @@ fn inside(ed: &mut Editor, ui: &mut Ui) {
 
 fn tools(ed: &mut Editor, ui: &mut Ui, writing: bool, wide: bool) {
     let rect = ui.allocate_exact_size(vec2(116.0, theme::BAR), Sense::hover()).0;
-    let items = [("Write", "Change the text", writing), ("Read", "Large letters that run", !writing)];
+    let items = [
+        (crate::lang::text_in("teleprompter", "Write"), t!("Change the text"), writing),
+        (t!("Read"), t!("Large letters that run"), !writing),
+    ];
     if let Some(i) = choice(ui, rect, &items) {
         ed.prompter.writing = i == 0;
         ed.prompter.running = false;
@@ -294,7 +297,7 @@ fn tools(ed: &mut Editor, ui: &mut Ui, writing: bool, wide: bool) {
         for (a, icon) in
             [(Action::PrompterBack, icons::CARET_LINE_LEFT), (Action::PrompterRun, sign), (Action::PrompterNext, icons::CARET_LINE_RIGHT)]
         {
-            if icon_button(ui, icon, None, a.info().0).on_hover_text(tip(ed, a)).clicked() {
+            if icon_button(ui, icon, None, a.name()).on_hover_text(tip(ed, a)).clicked() {
                 ed.act(a);
             }
         }
@@ -303,24 +306,25 @@ fn tools(ed: &mut Editor, ui: &mut Ui, writing: bool, wide: bool) {
     let left = (script.all() - if writing { 0.0 } else { ed.prompter.pos }).max(0.0);
     let secs = left * 60.0 / WORD / ed.settings.prompter.speed as f64;
     if ui.available_width() > 110.0 {
-        ui.weak(clock(secs.ceil())).on_hover_text("How long what is left takes at this speed");
+        ui.weak(clock(secs.ceil())).on_hover_text(t!("How long what is left takes at this speed"));
     }
     if wide && !writing {
         numbers(ed, ui, 90.0);
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let out = ed.prompter.out;
-        let (icon, name) = if out { (icons::CORNERS_IN, "Back into the panel") } else { (icons::CORNERS_OUT, "In a window of its own") };
-        let hint = if out { name } else { "In a window of its own, to put it right under the camera" };
+        let (icon, name) =
+            if out { (icons::CORNERS_IN, t!("Back into the panel")) } else { (icons::CORNERS_OUT, t!("In a window of its own")) };
+        let hint = if out { name } else { t!("In a window of its own, to put it right under the camera") };
         if icon_button(ui, icon, None, name).on_hover_text(hint).clicked() {
             ed.prompter.out = !out;
         }
         let s = &mut ed.settings.prompter;
-        let hint = "Mirrored, for a glass in front of the camera";
+        let hint = t!("Mirrored, for a glass in front of the camera");
         if icon_button(ui, icons::FLIP_HORIZONTAL, Some(s.mirror), "Mirrored").on_hover_text(hint).clicked() {
             s.mirror = !s.mirror;
         }
-        let hint = "Starts and stops with the recording, after the countdown";
+        let hint = t!("Starts and stops with the recording, after the countdown");
         if icon_button(ui, icons::RECORD, Some(s.with_recording), "Runs with the recording").on_hover_text(hint).clicked() {
             s.with_recording = !s.with_recording;
         }
@@ -330,9 +334,9 @@ fn tools(ed: &mut Editor, ui: &mut Ui, writing: bool, wide: bool) {
 fn numbers(ed: &mut Editor, ui: &mut Ui, w: f32) {
     ui.spacing_mut().slider_width = w;
     let s = &mut ed.settings.prompter;
-    let speed = Slider::new(&mut s.speed, 40.0..=320.0).max_decimals(0).suffix(" words/min");
-    slider(ui, speed).on_hover_text("People speak 120 to 160 words a minute");
-    slider(ui, Slider::new(&mut s.size, 20.0..=200.0).max_decimals(0).suffix(" pt")).on_hover_text("Size of the letters");
+    let speed = Slider::new(&mut s.speed, 40.0..=320.0).max_decimals(0).suffix(t!(" words/min"));
+    slider(ui, speed).on_hover_text(t!("People speak 120 to 160 words a minute"));
+    slider(ui, Slider::new(&mut s.size, 20.0..=200.0).max_decimals(0).suffix(t!(" pt"))).on_hover_text(t!("Size of the letters"));
 }
 
 fn write(ed: &mut Editor, ui: &mut Ui, area: Rect) {
@@ -340,7 +344,7 @@ fn write(ed: &mut Editor, ui: &mut Ui, area: Rect) {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let mut text = ed.p.script.clone();
             let field = TextEdit::multiline(&mut text)
-                .hint_text("Write or paste here what you want to say. Then press Read, and it runs in large letters while you record.")
+                .hint_text(t!("Write or paste here what you want to say. Then press Read, and it runs in large letters while you record."))
                 .desired_width(f32::INFINITY)
                 .desired_rows(((area.height() - 12.0) / 16.0) as usize);
             if ui.add(field).changed() {
@@ -429,7 +433,7 @@ fn read(ed: &mut Editor, ui: &mut Ui, area: Rect) {
         paint.text(
             pos2(area.center().x, area.bottom() - 12.0),
             egui::Align2::CENTER_BOTTOM,
-            "The end. Play begins again",
+            t!("The end. Play begins again"),
             theme::BODY,
             theme::DIM,
         );

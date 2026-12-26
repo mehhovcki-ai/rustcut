@@ -50,7 +50,8 @@ fn shown(s: &str, mac: bool) -> String {
     let sign = match k.logical_key {
         Key::Minus => "-",
         Key::Quote => "'",
-        Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight => k.logical_key.name(),
+        // the others stand on the keys like that
+        Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight | Key::Space => crate::lang::text_in("key", k.logical_key.name()),
         key => key.symbol_or_name(),
     };
     if !mac {

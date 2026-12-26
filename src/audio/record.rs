@@ -69,8 +69,8 @@ pub fn listen(id: &str, tape: &Tape, player: &Player) -> Result<Open, String> {
     }
     let host = cpal::default_host();
     let device = match id.parse::<cpal::DeviceId>() {
-        Ok(id) => host.device_by_id(&id).ok_or("This microphone is not plugged in. Choose another one.")?,
-        _ => host.default_input_device().ok_or("No microphone was found. Plug one in and look again.")?,
+        Ok(id) => host.device_by_id(&id).ok_or(t!("This microphone is not plugged in. Choose another one."))?,
+        _ => host.default_input_device().ok_or(t!("No microphone was found. Plug one in and look again."))?,
     };
     let config = device.default_input_config().map_err(|e| words(&e))?;
     let (channels, rate) = (config.channels() as usize, config.sample_rate());
@@ -117,7 +117,7 @@ pub fn listen(id: &str, tape: &Tape, player: &Player) -> Result<Open, String> {
         U8 => build::<u8>(&device, c, tape, player),
         U16 => build::<u16>(&device, c, tape, player),
         F64 => build::<f64>(&device, c, tape, player),
-        other => return Err(format!("This microphone sends {other} sound, rustcut can not read that.")),
+        other => return Err(tf!("This microphone sends {other} sound, rustcut can not read that.")),
     }
     .map_err(|e| words(&e))?;
     stream.play().map_err(|e| words(&e))?;
@@ -128,20 +128,21 @@ pub fn listen(id: &str, tape: &Tape, player: &Player) -> Result<Open, String> {
 /// what went wrong with a microphone, for people
 fn words(e: &cpal::Error) -> String {
     use cpal::ErrorKind::*;
-    let settings = "Open the Windows settings, Privacy & security, Microphone, and switch on \"Let desktop apps access your microphone\".";
+    let settings =
+        t!("Open the Windows settings, Privacy & security, Microphone, and switch on \"Let desktop apps access your microphone\".");
     match e.kind() {
-        PermissionDenied if cfg!(windows) => format!("Windows does not let rustcut use the microphone. {settings}"),
-        PermissionDenied if cfg!(target_os = "macos") => {
+        PermissionDenied if cfg!(windows) => tf!("Windows does not let rustcut use the microphone. {settings}"),
+        PermissionDenied if cfg!(target_os = "macos") => t!(
             "macOS does not let rustcut use the microphone. Open System Settings, Privacy & Security, Microphone, and switch rustcut on."
-                .into()
-        }
-        PermissionDenied => "The system does not let rustcut use the microphone.".into(),
-        DeviceNotAvailable | StreamInvalidated => "The microphone can not be reached. Is it plugged in and switched on?".into(),
-        DeviceBusy => "Another program uses this microphone alone. Close it and try again.".into(),
-        HostUnavailable => "The sound system of this computer does not answer.".into(),
+        )
+        .into(),
+        PermissionDenied => t!("The system does not let rustcut use the microphone.").into(),
+        DeviceNotAvailable | StreamInvalidated => t!("The microphone can not be reached. Is it plugged in and switched on?").into(),
+        DeviceBusy => t!("Another program uses this microphone alone. Close it and try again.").into(),
+        HostUnavailable => t!("The sound system of this computer does not answer.").into(),
         // a refused microphone comes without a kind of its own there, and its text is in the language of the system
-        _ if cfg!(windows) => format!("The microphone could not be opened ({e}). If rustcut may not use it: {settings}"),
-        _ => format!("The microphone could not be opened: {e}"),
+        _ if cfg!(windows) => tf!("The microphone could not be opened ({e}). If rustcut may not use it: {settings}"),
+        _ => tf!("The microphone could not be opened: {e}"),
     }
 }
 
@@ -306,17 +307,17 @@ impl Tape {
         let mut t = self.lock();
         // some systems just stop sending when it is unplugged
         if t.lost.is_none() && t.fed.is_some_and(|f| f.elapsed() > Duration::from_secs(2)) {
-            t.lost = Some("No sound comes from the microphone any more. Is it still plugged in?".into());
+            t.lost = Some(t!("No sound comes from the microphone any more. Is it still plugged in?").into());
         }
         Listening { peak: std::mem::take(&mut t.peak), dead: t.fed.is_some() && !t.alive, lost: t.lost.clone() }
     }
 
     /// Record into a new file in `dir`, called `name` and a number.
     pub fn record(&self, dir: &Path, name: &str) -> Result<Recording, String> {
-        let bad = |e: std::io::Error| format!("Could not record into {}: {}", dir.display(), plain(&e));
+        let bad = |e: std::io::Error| tf!("Could not record into {}: {}", dir.display(), plain(&e));
         std::fs::create_dir_all(dir).map_err(bad)?;
         let free = |n: &u32| !dir.join(format!("{name} {n}.wav")).exists() && !dir.join(format!("{name} {n}{UNFINISHED}")).exists();
-        let n = (1..100_000).find(free).ok_or("This folder is full of recordings.")?;
+        let n = (1..100_000).find(free).ok_or(t!("This folder is full of recordings."))?;
         let path = dir.join(format!("{name} {n}{UNFINISHED}"));
         let file = File::options().write(true).create_new(true).open(&path).map_err(bad)?;
         let mut t = self.lock();
@@ -331,7 +332,7 @@ impl Tape {
                 }
                 wav.finish()
             };
-            let _ = say.send(write().map_err(|e| format!("The recording stopped: {}", plain(&e))));
+            let _ = say.send(write().map_err(|e| tf!("The recording stopped: {}", plain(&e))));
         });
         (t.file, t.count, t.top, t.marks) = (Some(tx), 0, [0.0; 2], Marks::default());
         drop(t);
@@ -376,7 +377,7 @@ impl Tape {
         let t = self.lock();
         t.lost.clone().or_else(|| {
             let gone = t.fed.is_some_and(|f| f.elapsed() > Duration::from_secs(2));
-            gone.then(|| "No sound comes from the microphone any more. Is it still plugged in?".into())
+            gone.then(|| t!("No sound comes from the microphone any more. Is it still plugged in?").into())
         })
     }
 }
@@ -441,7 +442,7 @@ impl Wav {
             }
         }
         if self.bytes + out.len() as u64 > u32::MAX as u64 - 100 {
-            return Err(std::io::Error::other("the file has reached 4 GB, start a new one"));
+            return Err(std::io::Error::other(t!("the file has reached 4 GB, start a new one")));
         }
         self.file.write_all(&out)?;
         self.bytes += out.len() as u64;
@@ -489,8 +490,8 @@ pub fn measure_delay(tape: &Tape, player: &Player) -> Result<f64, String> {
     std::thread::sleep(Duration::from_millis(1900));
     let (heard, marks) = tape.lock().probe.take().unwrap_or_default();
     let rate = tape.lock().rate.max(1) as f64;
-    let out = player.also_at().ok_or("The whistle could not be played.")? as f64;
-    let (from, _) = marks.start().ok_or("Nothing came from the microphone.")?;
+    let out = player.also_at().ok_or(t!("The whistle could not be played."))? as f64;
+    let (from, _) = marks.start().ok_or(t!("Nothing came from the microphone."))?;
     // to the clock of the project
     let step = rate / SR as f64;
     let at = |i: usize| {
@@ -499,9 +500,9 @@ pub fn measure_delay(tape: &Tape, player: &Player) -> Result<f64, String> {
     };
     let heard: Vec<f32> = (0..).map_while(at).collect();
     let found =
-        find(&signal, &heard).ok_or("The microphone did not hear the whistle. Turn the speakers up, or hold the headphones to it.")?;
+        find(&signal, &heard).ok_or(t!("The microphone did not hear the whistle. Turn the speakers up, or hold the headphones to it."))?;
     let delay = (from + found as f64 - out) / SR as f64;
-    if (0.0..1.0).contains(&delay) { Ok(delay) } else { Err("The delay could not be measured, try again.".into()) }
+    if (0.0..1.0).contains(&delay) { Ok(delay) } else { Err(t!("The delay could not be measured, try again.").into()) }
 }
 
 /// where in a recording a signal starts

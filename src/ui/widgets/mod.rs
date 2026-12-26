@@ -6,8 +6,9 @@ pub mod icons;
 pub use cards::*;
 pub use controls::*;
 
+use crate::ui::theme;
 use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{Color32, FontId, Painter, Pos2, vec2};
+use eframe::egui::{Color32, FontId, Painter, Pos2, Response, vec2};
 use std::borrow::Cow;
 use unicode_bidi::{BidiInfo, Level};
 
@@ -35,8 +36,8 @@ pub fn math(s: &str) -> Option<f64> {
 pub fn side_name(v: f64) -> String {
     match v.round() as i64 {
         0 => "C".into(),
-        v if v < 0 => format!("L{}", -v),
-        v => format!("R{v}"),
+        v if v < 0 => tf!("L{}", -v),
+        v => tf!("R{v}"),
     }
 }
 pub fn side(s: &str) -> Option<f64> {
@@ -59,7 +60,7 @@ pub fn clock(secs: f64) -> String {
 /// How long something is. Short ones with a tenth, or a clip of 0.9 seconds would be 0:00 long.
 pub fn length(secs: f64) -> String {
     let tenths = (secs * 10.0).round() as i64;
-    if (1..100).contains(&tenths) { format!("0:{:02}.{}", tenths / 10, tenths % 10) } else { clock(secs) }
+    if (1..100).contains(&tenths) { format!("0:{:02}{}{}", tenths / 10, crate::lang::now().point, tenths % 10) } else { clock(secs) }
 }
 
 /// Hebrew, Arabic and what else is written from right to left
@@ -112,6 +113,22 @@ pub fn ordered(line: &str, right: bool) -> Cow<'_, str> {
         }
     }
     out.into()
+}
+
+/// A field for a name that rustcut may have given: it shows that in the language of the window and changes it only when somebody types.
+pub fn name_field(name: &mut String, field: impl FnOnce(&mut String) -> Response) -> Response {
+    let mut shown = crate::lang::given(name).into_owned();
+    let r = field(&mut shown);
+    if r.changed() {
+        *name = shown;
+    }
+    r
+}
+
+/// The letters for a name that has only so much room: a little smaller is better than dots at its end.
+pub fn fitting(paint: &Painter, name: &str, width: f32) -> FontId {
+    let wide = paint.layout_no_wrap(name.into(), theme::BODY, theme::TEXT).size().x;
+    if wide > width { theme::SMALL } else { theme::BODY }
 }
 
 /// one line of text that ends in dots when it does not fit

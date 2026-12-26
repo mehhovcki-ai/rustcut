@@ -8,14 +8,8 @@ use eframe::egui::{self, Color32, ColorImage, Painter, Rect, Sense, TextEdit, Te
 
 fn clip(fps: Fps, sign: &str, name: &str) -> Clip {
     let mut c = Clip::new(0, Kind::Text(Emoji::style(sign)), 0, (fps.f64() * 3.0).round() as i64);
-    c.name = called(name);
+    c.name = capital(name);
     c
-}
-
-/// its name with a large letter in front
-pub fn called(name: &str) -> String {
-    let mut letters = name.chars();
-    letters.next().map_or(String::new(), |f| f.to_uppercase().chain(letters).collect())
 }
 
 /// onto the video, in yellow
@@ -62,7 +56,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let row = ui.allocate_exact_size(vec2(ui.available_width() - 4.0, theme::ROW), Sense::hover()).0;
     let list = row.with_min_x(row.right() - 124.0);
-    ui.put(row.with_max_x(list.left() - 6.0), TextEdit::singleline(&mut view.word).hint_text("Search fire, heart, laugh"));
+    ui.put(row.with_max_x(list.left() - 6.0), TextEdit::singleline(&mut view.word).hint_text(t!("Search fire, heart, laugh")));
     let mut side = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("group"));
     let mut groups = vec![""];
     emoji().iter().for_each(|e| {
@@ -70,7 +64,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             groups.push(e.group)
         }
     });
-    let name = |g: &'static str| if g.is_empty() { "All" } else { g };
+    let name = |g: &'static str| t!(if g.is_empty() { t!("All") } else { g });
     dropdown("groups", list.width() - 8.0, name(view.group)).height(400.0).show_ui(&mut side, |ui| {
         for g in groups {
             ui.selectable_value(&mut view.group, g, name(g));
@@ -81,7 +75,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let row = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover()).0;
         for (i, (colour, name)) in TONES.into_iter().enumerate() {
             let at = Rect::from_min_size(row.min + vec2(i as f32 * 24.0, 0.0), vec2(22.0, 20.0));
-            let r = ui.interact(at, id.with(("tone", i)), Sense::click()).on_hover_text(format!("Skin: {name}"));
+            let r =
+                ui.interact(at, id.with(("tone", i)), Sense::click()).on_hover_text(tf!("Skin: {}", crate::lang::text_in("skin", name)));
             let line = if view.tone == i { egui::Stroke::new(2.0, theme::TEXT) } else { egui::Stroke::NONE };
             ui.painter().circle(at.center(), 6.0, theme::rgb(colour), line);
             if r.clicked() {
@@ -113,7 +108,7 @@ fn signs(ed: &mut Editor, ui: &mut Ui, found: &[&'static Emoji], tone: usize) {
             for (i, e) in found.iter().skip(row * columns).take(columns).enumerate() {
                 let rect = Rect::from_min_size(line.min + vec2(i as f32 * size, 0.0), vec2(size, size)).shrink(1.0);
                 let r = ui.interact(rect, ui.scope_id().with(e.sign), Sense::click_and_drag());
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, e.name));
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, e.shown()));
                 if r.hovered() || r.has_focus() {
                     ui.painter().rect_filled(rect, theme::ROUND, theme::HOVER);
                 }
@@ -129,14 +124,14 @@ fn signs(ed: &mut Editor, ui: &mut Ui, found: &[&'static Emoji], tone: usize) {
                 if r.dragged()
                     && let Some(at) = ui.ctx().pointer_latest_pos()
                 {
-                    ghost(ui.ctx(), at, e.name, draw);
+                    ghost(ui.ctx(), at, &e.shown(), draw);
                 }
                 let one = ed.settings.one_click;
                 if adds(ui, &r, one, rect) {
                     add = Some(clip(ed.p.fps, &sign, e.name));
                 }
-                let how = if one { "Click" } else { "Double click" };
-                r.on_hover_text(format!("{}\n{how} to add it, or drag it onto the video", e.name));
+                let how = if one { t!("Click") } else { t!("Double click") };
+                r.on_hover_text(tf!("{}\n{how} to add it, or drag it onto the video", e.shown()));
             }
         }
     });

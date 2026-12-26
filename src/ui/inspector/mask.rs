@@ -36,17 +36,18 @@ fn matte(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     // what lies there now says more than the name of a track
     let name = |t: usize| {
         let track = &p.tracks[t];
-        let clip = track.at(middle).map(|i| p.called(&track.clips[i]).lines().next().unwrap_or("").to_string());
-        clip.map_or(track.name.clone(), |c| format!("{}: {c}", track.name))
+        let clip = track.at(middle).map(|i| p.shown(&track.clips[i]).lines().next().unwrap_or("").to_string());
+        let track = crate::lang::given(&track.name);
+        clip.map_or(track.to_string(), |c| format!("{track}: {c}"))
     };
     let now = first.matte.and_then(|m| p.tracks.iter().position(|t| t.id == m.track && t.id != 0));
     let mut row = row::Row::new(ui, "Cut by");
     let area = row.wide();
     let mut new = None;
     let mut inside = row.ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("matte"));
-    let shown = now.map_or("Nothing".into(), name);
+    let shown = now.map_or(t!("Nothing").into(), name);
     crate::ui::widgets::dropdown("track", area.width() - 8.0, shown).show_ui(&mut inside, |ui| {
-        if ui.selectable_label(now.is_none(), "Nothing").clicked() {
+        if ui.selectable_label(now.is_none(), t!("Nothing")).clicked() {
             new = Some(None);
         }
         for &t in &others {
@@ -55,7 +56,7 @@ fn matte(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
             }
         }
     });
-    row.name.on_hover_text("This clip is only seen where another track shows something, like a video inside of letters");
+    row.name.on_hover_text(t!("This clip is only seen where another track shows something, like a video inside of letters"));
     match new {
         Some(None) => sel.change(ed, |c| c.matte = None),
         Some(Some(t)) => {
@@ -75,13 +76,15 @@ fn matte(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     let label = row::label(rest.width());
     take(&mut rest, label);
     let button = rest.with_min_x((rest.left() + 206.0).min(rest.right() - 26.0));
-    let items =
-        [("Shape", "Seen where the other one is not transparent", !m.luma), ("Brightness", "Seen where the other one is bright", m.luma)];
+    let items = [
+        (t!("Shape"), t!("Seen where the other one is not transparent"), !m.luma),
+        (t!("Brightness"), t!("Seen where the other one is bright"), m.luma),
+    ];
     if let Some(i) = choice(ui, rest.with_max_x(button.left() - GAP), &items) {
         sel.change(ed, |c| c.matte.iter_mut().for_each(|m| m.luma = i == 1));
     }
     let button = button.with_max_x(button.left() + 26.0);
-    let hint = "Turn inside out";
+    let hint = t!("Turn inside out");
     if icon_at(ui, button, ui.scope_id().with("matte inverted"), icons::CIRCLE_HALF, Some(m.invert), hint).on_hover_text(hint).clicked() {
         sel.change(ed, |c| c.matte.iter_mut().for_each(|x| x.invert = !m.invert));
     }
@@ -122,13 +125,14 @@ fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
         // one more row among those of the effect
         let wide = row::label(all.width());
         let label = take(&mut all, wide);
-        elide(ui.painter(), label.left_center(), label.width(), "Mask", theme::BODY, theme::DIM);
+        elide(ui.painter(), label.left_center(), label.width(), t!("Mask"), theme::BODY, theme::DIM);
     }
     let w = (all.width() / Form::ALL.len() as f32).min(58.0);
     for (i, (shape, name)) in Form::ALL.into_iter().enumerate() {
+        let name = t!(name);
         let rect = Rect::from_min_size(all.min + vec2(i as f32 * w, 0.0), vec2(w - GAP, all.height()));
         let r = ui.interact(rect, ui.scope_id().with(("shape", name)), Sense::click());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Mask: {name}")));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tf!("Mask: {name}")));
         let color = under(ui.painter(), rect, &r, false, theme::RAISED);
         let words = of == 0;
         let area = if words { rect.with_max_y(rect.bottom() - 18.0).shrink2(vec2(6.0, 6.0)) } else { rect.shrink(6.0) };
@@ -137,15 +141,15 @@ fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
             ui.painter().text(rect.center_bottom() - vec2(0.0, 3.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
         }
         let hint = match shape {
-            Form::Half => "Show only one side of a line",
-            Form::Path => "Draw any shape in the player",
-            _ => "Show only what is inside",
+            Form::Half => t!("Show only one side of a line"),
+            Form::Path => t!("Draw any shape in the player"),
+            _ => t!("Show only what is inside"),
         };
         // as with the animations: a click takes another shape, the plus puts one more on top
         let plus = (of == 0 && !first.masks_of(of).is_empty() && r.contains_pointer()).then(|| {
             let corner = Rect::from_min_size(rect.right_top() + vec2(-19.0, 1.0), vec2(18.0, 18.0));
             chip(ui, ui.painter(), corner, r.id.with("add"), icons::PLUS)
-                .on_hover_text("One more mask, together with the one that is there")
+                .on_hover_text(t!("One more mask, together with the one that is there"))
         });
         let more = plus.as_ref().is_some_and(|c| c.clicked());
         // the hint of the tile would cover that of the plus
@@ -212,7 +216,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mask,
     ui.add_space(2.0);
     let all = line(ui, theme::BAR);
     let r = ui.interact(all, id, Sense::click());
-    let name = m.shape.name();
+    let name = t!(m.shape.name());
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, name));
     let hot = r.hovered() || r.has_focus();
     ui.painter().rect_filled(all, theme::ROUND, if hot { theme::HOVER } else { theme::RAISED });
@@ -222,13 +226,13 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mask,
         rest.max.x = rect.left();
         icon_at(ui, rect, id.with(sign), sign, on, name).on_hover_text(name).clicked()
     };
-    if button(icons::X, None, "Remove") {
+    if button(icons::X, None, t!("Remove")) {
         each(ed, sel, first, at, |all, i| _ = all.remove(i));
     }
-    if button(if m.off { icons::EYE_SLASH } else { icons::EYE }, None, if m.off { "Switch on" } else { "Switch off" }) {
+    if button(if m.off { icons::EYE_SLASH } else { icons::EYE }, None, if m.off { t!("Switch on") } else { t!("Switch off") }) {
         each(ed, sel, first, at, |all, i| all[i].off = !m.off);
     }
-    if button(icons::CIRCLE_HALF, Some(m.invert), "Turn inside out") {
+    if button(icons::CIRCLE_HALF, Some(m.invert), t!("Turn inside out")) {
         each(ed, sel, first, at, |all, i| all[i].invert = !m.invert);
     }
     let color = if m.off { theme::DIM } else { theme::TEXT };
@@ -237,9 +241,9 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mask,
     sign(ui.painter(), Rect::from_center_size(all.left_center() + vec2(32.0, 0.0), vec2(16.0, 13.0)), m.shape, color);
     let words = match m.join {
         _ if i == 0 && m.join == Join::Add => name.to_string(),
-        Join::Add => format!("{name}, added"),
-        Join::TakeAway => format!("{name}, taken away"),
-        Join::Overlap => format!("{name}, overlap"),
+        Join::Add => tf!("{name}, added"),
+        Join::TakeAway => tf!("{name}, taken away"),
+        Join::Overlap => tf!("{name}, overlap"),
     };
     elide(ui.painter(), pos2(all.left() + 48.0, all.center().y), rest.right() - all.left() - 50.0, &words, theme::BODY, color);
     if r.clicked() {
@@ -247,20 +251,20 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mask,
         if open { ed.masking.close() } else { start(ed, first, at) }
     }
     r.context_menu(|ui| {
-        ui.menu_button("Change to", |ui| {
+        ui.menu_button(t!("Change to"), |ui| {
             for (shape, name) in Form::ALL.into_iter().filter(|f| f.0 != m.shape && f.0 != Form::Path && m.shape != Form::Path) {
-                if ui.button(name).clicked() {
+                if ui.button(t!(name)).clicked() {
                     each(ed, sel, first, at, |all, i| all[i].shape = shape);
                 }
             }
         });
-        if ui.button("Double").clicked() {
+        if ui.button(t!("Double")).clicked() {
             each(ed, sel, first, at, |all, i| {
                 let id = all.iter().map(|m| m.id).max().unwrap_or(0) + 1;
                 all.insert(i + 1, Mask { id, ..all[i].clone() });
             });
         }
-        if ui.add_enabled(i > 0, egui::Button::new("Move up")).clicked() {
+        if ui.add_enabled(i > 0, egui::Button::new(t!("Move up"))).clicked() {
             each(ed, sel, first, at, |all, i| all.swap(i, i.saturating_sub(1)));
         }
     });
@@ -283,8 +287,8 @@ fn follow(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, at: MaskAt, m: 
     let w = (rest.width().min(330.0) - 2.0 * GAP) / 3.0;
     let mut hit = None;
     for (name, hint, all) in [
-        ("To next key", "The next key gets the shape that is seen now", false),
-        ("To all later", "All keys after this one get the shape that is seen now", true),
+        (t!("To next key"), t!("The next key gets the shape that is seen now"), false),
+        (t!("To all later"), t!("All keys after this one get the shape that is seen now"), true),
     ] {
         let button = egui::Button::new(name).truncate();
         if ui.add_enabled_ui(later, |ui| ui.put(take(&mut rest, w), button)).inner.on_hover_text(hint).clicked() {
@@ -294,8 +298,8 @@ fn follow(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, at: MaskAt, m: 
     if let Some(all) = hit {
         each(ed, sel, first, at, |masks, i| masks[i].carry_on(t, all));
     }
-    let button = egui::Button::new("All keys").selected(ed.masking.every).truncate();
-    if ui.put(take(&mut rest, w), button).on_hover_text("Points that are pulled move by as much in every key").clicked() {
+    let button = egui::Button::new(t!("All keys")).selected(ed.masking.every).truncate();
+    if ui.put(take(&mut rest, w), button).on_hover_text(t!("Points that are pulled move by as much in every key")).clicked() {
         ed.masking.every = !ed.masking.every;
     }
 }
@@ -310,7 +314,7 @@ fn values(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mas
     }
     if m.open {
         ui.add_space(4.0);
-        ui.weak("Draw the shape in the player. Click for corners, press and pull for curves.");
+        ui.weak(t!("Draw the shape in the player. Click for corners, press and pull for curves."));
         return;
     }
     let slot = |key: &str, part: u8| m.slot(of, key, part);
@@ -318,19 +322,21 @@ fn values(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mas
         let all = line(ui, theme::ROW);
         let mut rest = all;
         let label = take(&mut rest, row::label(all.width()));
-        elide(ui.painter(), label.left_center(), label.width(), "Shape", theme::BODY, theme::DIM);
+        elide(ui.painter(), label.left_center(), label.width(), t!("Shape"), theme::BODY, theme::DIM);
         let word = rest.with_max_x(rest.right() - 60.0 - GAP);
-        elide(ui.painter(), word.left_center(), word.width(), &format!("{} points", m.path.len()), theme::BODY, theme::TEXT);
+        elide(ui.painter(), word.left_center(), word.width(), &tf!("{} points", m.path.len()), theme::BODY, theme::TEXT);
         keys(ed, ui, rest.with_min_x(rest.right() - 60.0), all, sel, &[shape]);
         follow(ed, ui, sel, first, (of, m.id), m);
     }
     for key in ["feather", "expand", "opacity", "round"] {
         if let Some(s) = slot(key, 0) {
-            let name = if key == "round" { "Corners" } else { s.info().name };
+            let name = if key == "round" { t!("Corners") } else { s.info().name };
             row::show(ed, ui, sel, name, s);
         }
     }
-    for (name, one, two) in [("Position", ("X ", "centre", 0), ("Y ", "centre", 1)), ("Size", ("W ", "width", 0), ("H ", "height", 0))] {
+    for (name, one, two) in
+        [(t!("Position"), (t!("X "), "centre", 0), (t!("Y "), "centre", 1)), (t!("Size"), (t!("W "), "width", 0), (t!("H "), "height", 0))]
+    {
         if let (Some(a), Some(b)) = (slot(one.1, one.2), slot(two.1, two.2)) {
             super::picture::pair(ed, ui, sel, name, [(one.0, a), (two.0, b)], true);
         }

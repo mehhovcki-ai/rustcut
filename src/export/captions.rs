@@ -41,16 +41,16 @@ pub fn is_captions(path: &Path) -> bool {
 pub fn read(path: &Path) -> Result<Found, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut bytes = vec![];
-    let file = std::fs::File::open(path).map_err(|e| format!("Could not open {name}: {e}"))?;
-    file.take(LARGEST + 1).read_to_end(&mut bytes).map_err(|e| format!("Could not read {name}: {e}"))?;
+    let file = std::fs::File::open(path).map_err(|e| tf!("Could not open {name}: {e}"))?;
+    file.take(LARGEST + 1).read_to_end(&mut bytes).map_err(|e| tf!("Could not read {name}: {e}"))?;
     if bytes.len() as u64 > LARGEST {
-        return Err(format!("{name} is too large for a file with captions"));
+        return Err(tf!("{name} is too large for a file with captions"));
     }
     let (text, guess) = letters(&bytes);
     let found = parse(&text);
     match found.skipped.first() {
-        Some((line, why)) if found.cues.is_empty() => Err(format!("No captions could be read from {name}. Line {line}: {why}")),
-        None if found.cues.is_empty() => Err(format!("There are no captions in {name}")),
+        Some((line, why)) if found.cues.is_empty() => Err(tf!("No captions could be read from {name}. Line {line}: {why}")),
+        None if found.cues.is_empty() => Err(tf!("There are no captions in {name}")),
         _ => Ok(Found { guess, ..found }),
     }
 }
@@ -114,11 +114,11 @@ fn parse(text: &str) -> Found {
 impl Found {
     fn add(&mut self, line: usize, start: Option<i64>, end: Option<i64>, text: String) {
         let why = match (start, end) {
-            (Some(a), Some(b)) if a >= b => "it ends before it begins",
-            (Some(_), Some(_)) if text.is_empty() => "there is no text",
-            (Some(_), Some(_)) if self.cues.len() == MOST => "there are too many",
+            (Some(a), Some(b)) if a >= b => t!("it ends before it begins"),
+            (Some(_), Some(_)) if text.is_empty() => t!("there is no text"),
+            (Some(_), Some(_)) if self.cues.len() == MOST => t!("there are too many"),
             (Some(start), Some(end)) => return self.cues.push(Cue { start, end, text }),
-            _ => "the time can not be read",
+            _ => t!("the time can not be read"),
         };
         self.skipped.push((line, why));
     }
@@ -189,7 +189,7 @@ fn events(lines: &[&str], out: &mut Found) {
             // {\p1} says that numbers for a drawing follow
             let drawn = text.split("\\p").skip(1).any(|s| s.starts_with(|c: char| ('1'..='9').contains(&c)));
             if drawn {
-                out.skipped.push((i + 1, "it is a drawing"));
+                out.skipped.push((i + 1, t!("it is a drawing")));
             } else {
                 out.add(i + 1, v.get(start).and_then(|s| time(s)), v.get(end).and_then(|s| time(s)), plain(text, true));
             }
@@ -380,11 +380,11 @@ mod tests {
             ],
         );
         let why: Vec<_> = parse(file).skipped;
-        let (no, time) = ("there is no text", "the time can not be read");
-        assert_eq!(why, [(6, no), (9, time), (13, "it ends before it begins"), (26, time)]);
+        let (no, time) = (t!("there is no text"), t!("the time can not be read"));
+        assert_eq!(why, [(6, no), (9, time), (13, t!("it ends before it begins")), (26, time)]);
         assert_eq!(
             parse("[Events]\nDialogue: bad\nDialogue: 0,0:00:01.00,0:00:02.00,D,,0,0,0,,{\\p1}m 0 0 l 9 9\n").skipped,
-            [(2, time), (3, "it is a drawing")]
+            [(2, time), (3, t!("it is a drawing"))]
         );
         for none in [
             "",

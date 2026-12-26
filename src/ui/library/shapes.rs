@@ -15,10 +15,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let mut word: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let wide = ui.available_width() - 4.0;
-    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search arrow, circle, bubble, star"));
+    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text(t!("Search arrow, circle, bubble, star")));
     ui.add_space(4.0);
     let all: Vec<&'static ShapePreset> = SHAPE_PRESETS.iter().filter(|p| p.found(&word)).collect();
-    let pen = word.to_lowercase().split_whitespace().all(|w| "pen path free form own points line curve shape".contains(w));
+    let pen = crate::lang::fits(&word, &["Pen", "path free form own points line curve shape"]);
     ui.data_mut(|d| d.insert_temp(id, word));
     if all.is_empty() && !pen {
         let area = ui.available_rect_before_wrap();
@@ -27,7 +27,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut add = None;
     grid(ui, all.len() + pen as usize, 88.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let Some(&what) = (if pen { i.checked_sub(1).map(|i| &all[i]) } else { all.get(i) }) else { return own(ed, ui, rect) };
-        let card = Card::new(ui, rect, what.name);
+        let card = Card::new(ui, rect, t!(what.name));
         let tex = picture(ed, ui, what, card.over);
         let draw = |paint: &Painter, r: Rect| {
             paint.rect_filled(r, theme::ROUND, theme::LINE);
@@ -40,7 +40,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let corner = Rect::from_min_size(card.pic.max - vec2(52.0, 26.0), vec2(22.0, 22.0));
         let pencil = card.over
             && chip(ui, ui.painter(), corner, card.r.id.with("draw"), icons::PENCIL_SIMPLE)
-                .on_hover_text("Draw it in the player, where and as large as you want it")
+                .on_hover_text(t!("Draw it in the player, where and as large as you want it"))
                 .clicked();
         if added {
             add = Some(what);
@@ -50,7 +50,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if on {
             ring(ui.painter(), card.pic, true);
         }
-        card.drag(ui, (TrackKind::Video, what.clip(ed.p.fps)), what.name, draw);
+        card.drag(ui, (TrackKind::Video, what.clip(ed.p.fps)), t!(what.name), draw);
     });
     if let Some(what) = add {
         put(ed, what.clip(ed.p.fps));
@@ -71,14 +71,14 @@ pub fn put(ed: &mut Editor, mut c: Clip) {
 
 /// the pen
 fn own(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
-    let card = Card::new(ui, rect, "Pen");
+    let card = Card::new(ui, rect, t!("Pen"));
     let on = matches!(ed.draw.tool, Some(Tool::Pen));
     ui.painter().rect_filled(card.pic, theme::ROUND, theme::LINE);
     icons::paint(ui.painter(), card.pic.center(), icons::PEN_NIB, 26.0, theme::TEXT, on);
     if on || card.over {
         ring(ui.painter(), card.pic, on);
     }
-    if card.r.on_hover_text("Any shape or line, point by point in the player").clicked() {
+    if card.r.on_hover_text(t!("Any shape or line, point by point in the player")).clicked() {
         ed.draw.tool = (!on).then_some(Tool::Pen);
     }
 }
@@ -120,14 +120,14 @@ pub fn picture(ed: &Editor, ui: &Ui, what: &'static ShapePreset, over: bool) -> 
 pub fn draw(ed: &mut Editor, ui: &mut Ui) {
     let on = ed.draw.brushing();
     let rect = ui.allocate_exact_size(vec2(ui.available_width() - 4.0, theme::BAR), Sense::hover()).0;
-    let word = if on { "Drawing, Escape to stop" } else { "Draw on the video" };
+    let word = if on { t!("Drawing, Escape to stop") } else { t!("Draw on the video") };
     if toggle(ui, rect, icons::PENCIL_SIMPLE, word, on).clicked() {
         ed.draw.tool = (!on).then_some(Tool::Brush);
     }
     ui.add_space(8.0);
     brushes(ed, ui);
     ui.add_space(8.0);
-    ui.weak("All lines go onto one clip as long as it is at the playhead. In the details it can draw itself.");
+    ui.weak(t!("All lines go onto one clip as long as it is at the playhead. In the details it can draw itself."));
 }
 
 const BRUSHES: [(Brush, &str, &str); 4] = [

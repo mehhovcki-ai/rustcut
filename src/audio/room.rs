@@ -141,14 +141,14 @@ fn end_of(p: &Project, c: &Clip, pcm: &Pcm, start: bool) -> Option<Vec<Frame>> {
 /// ponytail: of a sound with more than two channels it is made in stereo, quieter than the middle speaker alone. Do every
 /// pair for itself once somebody cuts speech in 5.1
 pub fn room(p: &Project, bank: &Bank, h: &Hole) -> Result<Vec<Frame>, String> {
-    let c = p.clip(h.like).ok_or("The clip is gone.")?;
-    let (t, _) = p.find(h.like).ok_or("The clip is gone.")?;
+    let c = p.clip(h.like).ok_or(t!("The clip is gone."))?;
+    let (t, _) = p.find(h.like).ok_or(t!("The clip is gone."))?;
     let sound = |c: &Clip| p.media_of(c).and_then(|m| bank.sound(p, m, c, true));
-    let pcm = sound(c).ok_or("Its sound can not be read.")?;
+    let pcm = sound(c).ok_or(t!("Its sound can not be read."))?;
     let near = c.moment((h.from - c.start).clamp(0, c.len) as f64, p.fps) * SR as f64;
     let pieces = quiet(pcm.samples(), near.max(0.0) as usize);
     if pieces.iter().map(Vec::len).sum::<usize>() < SR as usize / 5 {
-        return Err("There is no moment in this recording in which only the room is heard.".into());
+        return Err(t!("There is no moment in this recording in which only the room is heard.").into());
     }
     let edge = !h.joined as i64;
     let (from, to) = (p.fps.sample((h.from - edge).max(0)), p.fps.sample(h.to + edge));
@@ -204,9 +204,9 @@ pub fn room(p: &Project, bank: &Bank, h: &Hole) -> Result<Vec<Frame>, String> {
 
 /// Write it down as a sound file with a free name.
 pub fn write_sound(sound: &[Frame], dir: &Path, name: &str) -> Result<PathBuf, String> {
-    let bad = |e: std::io::Error| format!("Could not write into {}: {}", dir.display(), plain(&e));
+    let bad = |e: std::io::Error| tf!("Could not write into {}: {}", dir.display(), plain(&e));
     std::fs::create_dir_all(dir).map_err(bad)?;
-    let free = (1..100_000).map(|n| dir.join(format!("{name} {n}.wav"))).find(|p| !p.exists()).ok_or("This folder is full.")?;
+    let free = (1..100_000).map(|n| dir.join(format!("{name} {n}.wav"))).find(|p| !p.exists()).ok_or(t!("This folder is full."))?;
     let file = std::fs::File::options().write(true).create_new(true).open(&free).map_err(bad)?;
     let write = || -> std::io::Result<()> {
         let mut wav = record::Wav::new(file, SR as u32, false)?;

@@ -574,7 +574,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             });
             if let Some(c) = ids.first().and_then(|id| ed.p.clip(*id)) {
                 let secs = ed.p.fps.secs(c.len);
-                note = Some(if *stretch && !c.bent() { format!("{:.2}x, {secs:.2} s", c.speed) } else { format!("{secs:.2} s") });
+                note = Some(if *stretch && !c.bent() { tf!("{:.2}x, {secs:.2} s", c.speed) } else { tf!("{secs:.2} s") });
             }
         }
         Grip::Slip => {
@@ -621,7 +621,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             let Some(m) = base.mark(*at) else { return };
             let len = (m.len + snapped(&[m.t + m.len], &none)).max(0);
             ed.redo_drag(|p| p.mark_mut(*at).into_iter().for_each(|m| m.len = len));
-            note = Some(format!("{:.2} s", base.fps.secs(len)));
+            note = Some(tf!("{:.2} s", base.fps.secs(len)));
         }
         Grip::Range { start } => {
             let Some((a, b)) = base.range else { return };
@@ -658,7 +658,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
                 (k.t, k.v) = ((k.t + moved).clamp(low, high), to(k.v));
                 shown = k.v;
             });
-            note = Some(format!("{} {:.0}{}", info.name, shown * info.show, info.unit));
+            note = Some(format!("{} {:.0}{}", t!(info.name), shown * info.show, t!(info.unit)));
         }
         Grip::Speed { id, i, bend } => {
             let Some((t, n)) = base.find(*id) else { return };
@@ -676,7 +676,7 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             }
             set_bend(ed, *id, &bend);
             let secs = ed.p.clip(*id).map_or(0.0, |c| ed.p.fps.secs(c.len));
-            note = Some(format!("{}, {secs:.2} s", times(bend[i].1)));
+            note = Some(tf!("{}, {secs:.2} s", times(bend[i].1)));
         }
         Grip::Window { scroll, scale, side, strip } => {
             let d = (pos.x - drag.from.x) as f64 * overview::step(&base, *strip);
@@ -740,7 +740,7 @@ fn from_outside(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &
         ed.over_tracks = ed.dropped.is_empty();
         if ed.over_tracks {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            (v.dropping, v.snap, v.note) = (true, None, Some(format!("Show {name} here, effects stay")));
+            (v.dropping, v.snap, v.note) = (true, None, Some(tf!("Show {name} here, effects stay")));
         } else {
             v.dropping = false;
             ed.dropped.clear();
@@ -856,11 +856,11 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     if let Some((file, id)) = on {
         let mut said = Err(String::new());
         ed.redo_drag(|p| said = p.replace(&[id].into(), file, false));
-        let name = base.media(file).map_or("", |m| &m.name);
+        let name = base.media(file).map_or("".into(), |m| m.shown());
         v.note = Some(match said {
-            Ok(short) if short.is_empty() => format!("Show {name} here, effects stay"),
-            Ok(_) => format!("Show {name} here, effects stay, the clip gets shorter"),
-            Err(e) => format!("Not possible: {e}"),
+            Ok(short) if short.is_empty() => tf!("Show {name} here, effects stay"),
+            Ok(_) => tf!("Show {name} here, effects stay, the clip gets shorter"),
+            Err(e) => tf!("Not possible: {e}"),
         });
         v.dropping = true;
         if area.dnd_release_payload::<Id>().is_some() {

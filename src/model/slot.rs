@@ -46,9 +46,9 @@ impl Slot {
     pub fn name(self) -> String {
         match self {
             Slot::Effect(_, v, part) | Slot::Mask(_, v, part) if v.kind == ValueKind::Point => {
-                format!("{} {}", v.name, ["X", "Y"][part as usize & 1])
+                format!("{} {}", t!(v.name), ["X", "Y"][part as usize & 1])
             }
-            s => s.info().name.into(),
+            s => t!(s.info().name).into(),
         }
     }
     /// Has no numbers in between: such a value waits for the next key and then jumps.

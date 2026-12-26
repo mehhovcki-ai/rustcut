@@ -239,8 +239,7 @@ impl EffectKind {
     }
     /// every word has to be somewhere in the name, the group or what else people call it
     pub fn found(&self, words: &str) -> bool {
-        let all = format!("{} {} {}", self.name, self.group, self.search).to_lowercase();
-        words.to_lowercase().split_whitespace().all(|w| all.contains(w))
+        crate::lang::fits(words, &[self.name, self.group, self.search])
     }
     pub(super) fn curves(&self) -> impl Iterator<Item = &'static Value> + use<> {
         self.values.iter().filter(|v| v.kind == ValueKind::Curve)

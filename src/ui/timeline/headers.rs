@@ -51,25 +51,23 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
                 change = Some(Box::new(move |p| p.tracks[i].mute ^= true));
             }
         }
-        let head = head.on_hover_text(&t.name);
+        let head = head.on_hover_text(crate::lang::given(&t.name));
         if head.double_clicked() {
-            v.rename = Some((i, t.name.clone()));
+            v.rename = Some((i, crate::lang::given(&t.name).into()));
         }
         head.container_context_menu(|ui| {
-            if ui.button("Rename").clicked() {
-                v.rename = Some((i, t.name.clone()));
+            if ui.button(t!("Rename")).clicked() {
+                v.rename = Some((i, crate::lang::given(&t.name).into()));
             }
-            for (name, on) in [("Mute", t.mute), ("Hide", t.hide), ("Lock", t.lock)] {
-                let mut now = on;
-                if (name != "Hide" || t.kind == TrackKind::Video) && ui.checkbox(&mut now, name).clicked() {
-                    change = Some(Box::new(move |p| match name {
-                        "Mute" => p.tracks[i].mute = now,
-                        "Hide" => p.tracks[i].hide = now,
-                        _ => p.tracks[i].lock = now,
-                    }));
+            let of: [(&str, fn(&mut Track) -> &mut bool); 3] =
+                [(t!("Mute"), |t| &mut t.mute), (t!("Hide"), |t| &mut t.hide), (t!("Lock"), |t| &mut t.lock)];
+            for (n, (name, of)) in of.into_iter().enumerate() {
+                let mut now = [t.mute, t.hide, t.lock][n];
+                if (n != 1 || t.kind == TrackKind::Video) && ui.checkbox(&mut now, name).clicked() {
+                    change = Some(Box::new(move |p| *of(&mut p.tracks[i]) = now));
                 }
             }
-            ui.menu_button("Line under the track", |ui| {
+            ui.menu_button(t!("Line under the track"), |ui| {
                 ui.set_min_width(180.0);
                 crate::ui::mixer::lines(ed, ui, i);
             });
@@ -80,19 +78,19 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
             let at = same.iter().position(|x| *x == i);
             let (before, after) = (at.and_then(|x| Some(same[x.checked_sub(1)?])), at.and_then(|x| same.get(x + 1).copied()));
             let (up, down) = if t.kind == TrackKind::Video { (after, before) } else { (before, after) };
-            for (text, to) in [("Move up", up), ("Move down", down)] {
+            for (text, to) in [(t!("Move up"), up), (t!("Move down"), down)] {
                 if ui.add_enabled(to.is_some(), egui::Button::new(text)).clicked() {
                     change = to.map(|to| Box::new(move |p: &mut Project| p.tracks.swap(i, to)) as Change);
                 }
             }
             ui.separator();
-            for (text, kind) in [("Add video track", TrackKind::Video), ("Add sound track", TrackKind::Audio)] {
+            for (text, kind) in [(t!("Add video track"), TrackKind::Video), (t!("Add sound track"), TrackKind::Audio)] {
                 if ui.button(text).clicked() {
                     change = Some(Box::new(move |p| _ = p.add_track(kind)));
                 }
             }
             ui.separator();
-            if ui.add_enabled(!t.lock, egui::Button::new("Delete track")).clicked() {
+            if ui.add_enabled(!t.lock, egui::Button::new(t!("Delete track"))).clicked() {
                 change = Some(Box::new(move |p| drop(p.tracks.remove(i))));
             }
         });
@@ -114,6 +112,6 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, 
 }
 
 fn switch(ui: &mut egui::Ui, icon: [&str; 2], on: bool, tip: [&str; 2]) -> bool {
-    let (tip, (id, rect)) = (tip[on as usize], ui.allocate_space(vec2(24.0, theme::ROW)));
+    let (tip, (id, rect)) = (t!(tip[on as usize]), ui.allocate_space(vec2(24.0, theme::ROW)));
     icon_at(ui, rect, id, icon[on as usize], Some(on), tip).on_hover_text(tip).clicked()
 }

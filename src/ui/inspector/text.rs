@@ -9,6 +9,9 @@ use eframe::egui::{self, Color32, Popup, PopupCloseBehavior, Rect, Sense, TextEd
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+/// what others open it by
+pub const TAB: &str = "Text";
+
 pub fn fits(_: &Track, c: &Clip, _: Option<&Media>) -> bool {
     matches!(c.kind, Kind::Text(_))
 }
@@ -46,8 +49,8 @@ pub fn whole_list(ed: &Editor, ui: &mut Ui, sel: Sel) -> Sel {
     }
     let id = egui::Id::unique("captions look alike");
     let mut on = ui.data(|d| d.get_temp(id)).unwrap_or(true);
-    let text = format!("Same look for all {} captions", more.ids.len());
-    if ui.checkbox(&mut on, text).on_hover_text("What you change below changes the whole list, but not the words").changed() {
+    let text = tf!("Same look for all {} captions", more.ids.len());
+    if ui.checkbox(&mut on, text).on_hover_text(t!("What you change below changes the whole list, but not the words")).changed() {
         ui.data_mut(|d| d.insert_temp(id, on));
     }
     if on { more } else { sel }
@@ -82,7 +85,10 @@ fn around(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut row = Row::new(ui, "Box");
     let on = back.is_some();
     let switch = row.wide().with_max_x(row.control.left() + 72.0);
-    if toggle(&row.ui, switch, icons::TEXT_T, if on { "On" } else { "Off" }, on).on_hover_text("A box behind the words").clicked() {
+    if toggle(&row.ui, switch, icons::TEXT_T, if on { t!("On") } else { t!("Off") }, on)
+        .on_hover_text(t!("A box behind the words"))
+        .clicked()
+    {
         style(ed, sel, |s| s.back = if on { None } else { Some([0, 0, 0, 160]) });
     }
     if on {
@@ -133,7 +139,7 @@ fn sticker(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let edge = |s: &TextStyle| s.outline > 0.0 && s.outline_color == [255; 4];
     let on = look(sel, edge) == (true, false);
     let rect = take(&mut line(ui, theme::ROW), 118.0);
-    if toggle(ui, rect, icons::SMILEY, "White edge", on).on_hover_text("As if it was cut out of paper").clicked() {
+    if toggle(ui, rect, icons::SMILEY, "White edge", on).on_hover_text(t!("As if it was cut out of paper")).clicked() {
         reset(ed, sel, &[Param::Outline, Param::OutlineR, Param::Shadow]);
         if !on {
             style(ed, sel, |s| (s.outline, s.outline_color, s.shadow) = (14.0, [255; 4], 10.0));
@@ -158,7 +164,7 @@ fn style(ed: &mut Editor, sel: &Sel, mut f: impl FnMut(&mut TextStyle)) {
 fn words(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     // one word too much here and a whole film would say the same
     if sel.ids.len() > 1 && ed.p.tracks.iter().any(|t| t.captions && t.clips.iter().any(|c| sel.ids.contains(&c.id))) {
-        ui.weak("Their words are in the list of captions.");
+        ui.weak(t!("Their words are in the list of captions."));
         return;
     }
     let (text, mixed) = look(sel, |s| s.text.clone());
@@ -168,7 +174,7 @@ fn words(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         .id(id)
         .desired_width(f32::INFINITY)
         .desired_rows(3)
-        .hint_text(if mixed { "Different texts, typing replaces all" } else { "Text" })
+        .hint_text(if mixed { t!("Different texts, typing replaces all") } else { t!("Text") })
         .show(ui);
     if out.response.changed() {
         style(ed, sel, |s| s.text = new.clone());
@@ -187,8 +193,8 @@ fn ready(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (deep, mixed) = sel.same(|c| c.space.is_some());
     let row = line(ui, theme::ROW);
     let parts = [
-        ("Flat", "On the canvas, with outline, shadow and box", !deep && !mixed),
-        ("3D", "Thick letters of gold, glass or neon, turned to any side", deep && !mixed),
+        (t!("Flat"), t!("On the canvas, with outline, shadow and box"), !deep && !mixed),
+        ("3D", t!("Thick letters of gold, glass or neon, turned to any side"), deep && !mixed),
     ];
     if let Some(i) = choice(ui, row.with_max_x(row.left() + row.width().min(160.0)), &parts) {
         space::stand(ed, sel, i == 1);
@@ -210,14 +216,14 @@ fn tiles(ui: &mut Ui, names: &[&str], is: Option<usize>, draw: &mut dyn FnMut(&m
         }
         let rect = take(&mut rest, w);
         let r = ui.interact(rect, ui.scope_id().with(("style", name)), Sense::click());
-        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is == Some(i), *name));
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is == Some(i), t!(name)));
         ui.painter().rect_filled(rect, theme::ROUND, theme::LINE);
         draw(ui, i, rect);
         if is == Some(i) || r.hovered() || r.has_focus() {
             ring(ui.painter(), rect, is == Some(i));
         }
         over = over.or(r.hovered().then_some(i));
-        hit = hit.or(r.on_hover_text(*name).clicked().then_some(i));
+        hit = hit.or(r.on_hover_text(t!(name)).clicked().then_some(i));
     }
     (over, hit)
 }
@@ -249,7 +255,7 @@ fn solids(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let is = names.iter().position(|n| !mixed && now == Some(n));
     let mut left = 1;
     let (over, hit) = tiles(ui, &names, is, &mut |ui, i, rect| match i.checked_sub(1) {
-        None => _ = ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Abc", theme::strong(theme::TITLE), theme::TEXT),
+        None => _ = ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t!("Abc"), theme::strong(theme::TITLE), theme::TEXT),
         Some(i) => {
             if let Some(t) = library::space::solid_picture(ed, ui, &SOLID_PRESETS[i], &mut left) {
                 ui.painter().image(t.id(), rect, WHOLE, Color32::WHITE);
@@ -278,15 +284,18 @@ fn shape(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (ui, mut rest) = (&row.ui, row.all());
     let id = ui.scope_id();
     let ((bold, _), (italic, _)) = (look(sel, |s| s.bold), look(sel, |s| s.italic));
-    if icon_at(ui, take(&mut rest, 26.0), id.with("bold"), icons::TEXT_B, Some(bold), "Bold").on_hover_text("Bold").clicked() {
+    if icon_at(ui, take(&mut rest, 26.0), id.with("bold"), icons::TEXT_B, Some(bold), "Bold").on_hover_text(t!("Bold")).clicked() {
         style(ed, sel, |s| s.bold = !bold);
     }
-    if icon_at(ui, take(&mut rest, 26.0), id.with("italic"), icons::TEXT_ITALIC, Some(italic), "Italic").on_hover_text("Italic").clicked() {
+    if icon_at(ui, take(&mut rest, 26.0), id.with("italic"), icons::TEXT_ITALIC, Some(italic), "Italic")
+        .on_hover_text(t!("Italic"))
+        .clicked()
+    {
         style(ed, sel, |s| s.italic = !italic);
     }
     rest.min.x += 10.0;
     let (align, mixed) = look(sel, |s| s.align.clamp(-1, 1));
-    let all = [(icons::TEXT_ALIGN_LEFT, "Left"), (icons::TEXT_ALIGN_CENTER, "Middle"), (icons::TEXT_ALIGN_RIGHT, "Right")];
+    let all = [(icons::TEXT_ALIGN_LEFT, t!("Left")), (icons::TEXT_ALIGN_CENTER, t!("Middle")), (icons::TEXT_ALIGN_RIGHT, t!("Right"))];
     for (i, (sign, name)) in all.into_iter().enumerate() {
         let to = i as i8 - 1;
         let on = Some(to == align && !mixed);
@@ -308,7 +317,7 @@ fn swatches(ed: &mut Editor, ui: &mut Ui, sel: &Sel, slot: Slot) {
     for (i, c) in COLORS.iter().chain(&recent).enumerate() {
         let rect = take(&mut rest, size).shrink2(vec2(0.0, 1.0));
         let r = ui.interact(rect, ui.scope_id().with(("swatch", i)), Sense::click());
-        let name = format!("Colour {}, {}, {}", c[0], c[1], c[2]);
+        let name = tf!("Colour {}, {}, {}", c[0], c[1], c[2]);
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *c == now, &name));
         let [red, green, blue, a] = *c;
         ui.painter().rect_filled(rect, theme::ROUND, Color32::from_rgba_unmultiplied(red, green, blue, a));
@@ -326,7 +335,7 @@ fn swatches(ed: &mut Editor, ui: &mut Ui, sel: &Sel, slot: Slot) {
     // on black and on white
     let dark = now[0] as u32 * 3 + now[1] as u32 * 6 + now[2] as u32 > 1300;
     icons::paint(ui.painter(), own.center(), icons::PLUS, 14.0, if dark { theme::BACK } else { theme::TEXT }, false);
-    ui.interact(own, ui.scope_id().with("own"), Sense::HOVER).on_hover_text("Any other colour");
+    ui.interact(own, ui.scope_id().with("own"), Sense::HOVER).on_hover_text(t!("Any other colour"));
     // once the mouse is up, not every colour on the way
     if !mixed && !COLORS.contains(&now) && recent.first() != Some(&now) && !ui.input(|i| i.pointer.any_down()) && !recent.contains(&now) {
         recent.insert(0, now);
@@ -347,9 +356,9 @@ fn font(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut row = Row::new(ui, "Font");
     let area = row.wide();
     let shown = if mixed {
-        "mixed"
+        t!("mixed")
     } else if font.is_empty() {
-        DEFAULT
+        t!(DEFAULT)
     } else {
         &font
     };
@@ -369,7 +378,7 @@ fn font(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         // menus take the air out of everything in them
         ui.spacing_mut().button_padding = vec2(8.0, 4.0);
         let mut word: String = ui.data(|d| d.get_temp(find)).unwrap_or_default();
-        let r = ui.add(TextEdit::singleline(&mut word).hint_text("Search fonts").desired_width(f32::INFINITY));
+        let r = ui.add(TextEdit::singleline(&mut word).hint_text(t!("Search fonts")).desired_width(f32::INFINITY));
         if button.clicked() {
             r.request_focus();
         }
@@ -383,7 +392,7 @@ fn font(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         let low = word.to_lowercase();
         let hits: Vec<&String> = all.iter().filter(|f| f.to_lowercase().contains(&low)).collect();
         if hits.is_empty() {
-            ui.weak("No font with that name");
+            ui.weak(t!("No font with that name"));
         }
         egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show_rows(ui, theme::BAR, hits.len(), |ui, rows| {
             for f in &hits[rows] {
@@ -392,11 +401,11 @@ fn font(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, f.as_str()));
                 let rect = r.rect.shrink2(vec2(8.0, 0.0));
                 if f.is_empty() {
-                    ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, DEFAULT, theme::BODY, theme::TEXT);
+                    ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, t!(DEFAULT), theme::BODY, theme::TEXT);
                 } else {
                     sample(ed, ui, rect, f);
                 }
-                if r.on_hover_text(if f.is_empty() { DEFAULT } else { f.as_str() }).clicked() && (**f != font || mixed) {
+                if r.on_hover_text(if f.is_empty() { t!(DEFAULT) } else { f.as_str() }).clicked() && (**f != font || mixed) {
                     style(ed, sel, |s| s.font = f.to_string());
                     ui.close();
                 }

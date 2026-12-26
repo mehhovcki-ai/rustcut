@@ -59,6 +59,10 @@ impl State {
         self.gave_up.clear();
         self.close();
     }
+    #[cfg(test)]
+    pub fn open_effect(&mut self, strip: usize, i: usize) {
+        self.open = Some(Open::Effect(Whose::Strip(strip), i));
+    }
     /// close the window with the settings of an effect
     pub fn close(&mut self) {
         self.open = None;
@@ -172,7 +176,7 @@ fn strip(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
         ways::button(ed, ui, head.with_min_x(head.right() - 24.0).expand2(vec2(0.0, 1.0)), t);
         head.max.x -= 28.0;
     }
-    parts::title(ui, head, &tr.name, if p.hears(tr) { theme::TEXT } else { theme::DIM });
+    parts::title(ui, head, &crate::lang::given(&tr.name), if p.hears(tr) { theme::TEXT } else { theme::DIM });
     let mut side = rows.top(theme::ROW);
     if p.speakers.wide() {
         ways::room_button(ed, ui, side.with_min_x(side.right() - 24.0), t);
@@ -187,7 +191,7 @@ fn strip(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
     if parts::toggle(ui, keys.next().unwrap(), "M", tr.mute, theme::MUTED, "Mute").clicked() {
         ed.edit().strip_mut(t).unwrap().mute = !tr.mute;
     }
-    let hint = format!("Solo: hear only this one. {}+click: and none of the others", keys::CTRL);
+    let hint = tf!("Solo: hear only this one. {}+click: and none of the others", keys::CTRL);
     if parts::toggle(ui, keys.next().unwrap(), "S", tr.solo, theme::KEY, &hint).clicked() {
         let only = ui.input(|i| i.modifiers.command);
         let p = ed.edit();
@@ -202,7 +206,7 @@ fn strip(ed: &mut Editor, view: &mut View, ui: &mut Ui, t: usize) {
         ways::button(ed, ui, rows.top(theme::ROW), t);
         effects::list(ed, ui, rows.top((rest * 0.42).clamp(68.0, 230.0)), Whose::Strip(t));
     }
-    if let Some(v) = fader(ui, rows, view.needles.get_mut(t + 1), ed.strip_value(t, Lane::Volume), &tr.name) {
+    if let Some(v) = fader(ui, rows, view.needles.get_mut(t + 1), ed.strip_value(t, Lane::Volume), &crate::lang::given(&tr.name)) {
         ed.set_strip(t, Lane::Volume, v);
     }
 }
@@ -217,9 +221,9 @@ fn fader(ui: &mut Ui, mut rows: Rows, needle: Option<&mut Needle>, volume: f32, 
 fn whole(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
     let mut rows = Rows::new(ui);
     let head = rows.top(18.0);
-    parts::title(ui, head, "Master", theme::TEXT);
+    parts::title(ui, head, t!("Master"), theme::TEXT);
     let corner = head.with_min_x(head.right() - 22.0).expand2(vec2(0.0, 2.0));
-    let hint = "Move the mixer: beside the player for long faders, under the timeline for many tracks";
+    let hint = t!("Move the mixer: beside the player for long faders, under the timeline for many tracks");
     if icon_at(ui, corner, Id::unique("move mixer button"), icons::ARROWS_OUT_CARDINAL, None, hint).clicked() {
         ui.data_mut(|d| d.insert_temp(move_mixer(), true));
     }
@@ -229,7 +233,7 @@ fn whole(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
         let mut ui = ui.new_child(place(rect).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)).id_salt("more"));
         ui.spacing_mut().button_padding.x = 3.0;
         let menu = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let button = egui::Button::new("Loudness").min_size(rect.size());
+        let button = egui::Button::new(t!("Loudness")).min_size(rect.size());
         egui::containers::menu::MenuButton::from_button(button).config(menu).ui(&mut ui, |ui| {
             ui.set_width(170.0);
             master_settings(ed, view, ui)
@@ -240,7 +244,7 @@ fn whole(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
         ui.set_clip_rect(rect.expand(2.0));
         master_settings(ed, view, &mut ui);
     }
-    fader(ui, rows, view.needles.first_mut(), ed.p.master.volume, "Master").map(|v| ed.edit().master.volume = v);
+    fader(ui, rows, view.needles.first_mut(), ed.p.master.volume, t!("Master")).map(|v| ed.edit().master.volume = v);
 }
 
 fn master_settings(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
@@ -248,34 +252,34 @@ fn master_settings(ed: &mut Editor, view: &mut View, ui: &mut Ui) {
     let mut m = ed.p.master;
     let w = ui.available_width();
     let cut = view.needles.first().map_or(0.0, |n| n.limited);
-    let text = if m.limiter && cut > 0.05 { format!("Limiter -{cut:.1}") } else { "Limiter".into() };
+    let text = if m.limiter && cut > 0.05 { tf!("Limiter -{cut:.1}") } else { t!("Limiter").into() };
     let rect = ui.allocate_exact_size(vec2(w, theme::ROW), egui::Sense::hover()).0;
-    let hint = format!("Turns peaks down before they get over {} dB, so nothing is ever cut off", m.ceiling);
+    let hint = tf!("Turns peaks down before they get over {} dB, so nothing is ever cut off", m.ceiling);
     let limiter = parts::toggle(ui, rect, &text, m.limiter, theme::ON, &hint);
     if limiter.clicked() {
         m.limiter = !m.limiter;
     }
     limiter.context_menu(|ui| {
-        ui.label("Nothing gets over");
-        ui.add(egui::DragValue::new(&mut m.ceiling).range(-20.0..=0.0).speed(0.05).max_decimals(1).suffix(" dB"));
+        ui.label(t!("Nothing gets over"));
+        ui.add(egui::DragValue::new(&mut m.ceiling).range(-20.0..=0.0).speed(0.05).max_decimals(1).suffix(t!(" dB")));
     });
     ed.loud.show(ui, m.match_loudness.then_some(m.target));
     let rect = ui.allocate_exact_size(vec2(w, theme::ROW), egui::Sense::hover()).0;
-    let hint = "Match loudness on export: the finished file gets the loudness chosen below";
+    let hint = t!("Match loudness on export: the finished file gets the loudness chosen below");
     if parts::toggle(ui, rect, "Match", m.match_loudness, theme::ON, hint).clicked() {
         m.match_loudness = !m.match_loudness;
     }
     let name = |t: f32| match t {
-        -14.0 => "Online -14".into(),
-        -23.0 => "TV -23".into(),
-        t => format!("{t:.1} LUFS"),
+        -14.0 => t!("Online -14").into(),
+        -23.0 => t!("TV -23").into(),
+        t => tf!("{t:.1} LUFS"),
     };
     ui.spacing_mut().button_padding.x = 5.0;
     ui.add_enabled_ui(m.match_loudness, |ui| {
         dropdown("target", w, name(m.target)).show_ui(ui, |ui| {
-            ui.selectable_value(&mut m.target, -14.0, "Online -14").on_hover_text("YouTube, TikTok, Spotify");
-            ui.selectable_value(&mut m.target, -23.0, "TV -23").on_hover_text("EBU R128, European broadcast");
-            ui.add(egui::DragValue::new(&mut m.target).range(-40.0..=-5.0).speed(0.05).max_decimals(1).suffix(" LUFS"));
+            ui.selectable_value(&mut m.target, -14.0, t!("Online -14")).on_hover_text(t!("YouTube, TikTok, Spotify"));
+            ui.selectable_value(&mut m.target, -23.0, t!("TV -23")).on_hover_text(t!("EBU R128, European broadcast"));
+            ui.add(egui::DragValue::new(&mut m.target).range(-40.0..=-5.0).speed(0.05).max_decimals(1).suffix(t!(" LUFS")));
         });
     });
     if m != ed.p.master {
@@ -307,8 +311,8 @@ impl View {
 /// where the balance of a pan stands, for its tooltip
 fn pan_text(p: f32) -> String {
     let [l, r] = pan(p).map(to_db);
-    let one = |v: f32| if v < -90.0 { "off".into() } else { format!("{v:+.1} dB") };
-    format!("Left {}, right {}. Double click: back to the middle", one(l), one(r))
+    let one = |v: f32| if v < -90.0 { "off".into() } else { tf!("{v:+.1} dB") };
+    tf!("Left {}, right {}. Double click: back to the middle", one(l), one(r))
 }
 
 fn dim(c: Color32) -> Color32 {

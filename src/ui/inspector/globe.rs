@@ -2,7 +2,7 @@
 use super::Sel;
 use super::row::{self, changed, group, line, reset, take};
 use crate::model::*;
-use crate::ui::widgets::{icons, toggle};
+use crate::ui::widgets::{icons, toggle, toggle_room};
 use crate::ui::{Editor, theme};
 use eframe::egui::Ui;
 
@@ -20,8 +20,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         whole(ed, &sel);
     }
     let mut rest = line(ui, theme::ROW);
-    let hint = "The file has everything around the camera, and you choose what is seen of it";
-    if toggle(ui, take(&mut rest, 118.0), icons::ARROWS_OUT_CARDINAL, "Look around", on).on_hover_text(hint).clicked() {
+    let hint = t!("The file has everything around the camera, and you choose what is seen of it");
+    if toggle(ui, take(&mut rest, toggle_room(ui, "Look around", 118.0)), icons::ARROWS_OUT_CARDINAL, "Look around", on)
+        .on_hover_text(hint)
+        .clicked()
+    {
         sel.change(ed, |c| c.look_around(!on));
         whole(ed, &sel);
         if !on {
@@ -32,7 +35,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     if !on {
         if sel.clips().any(|c| sel.p.media_of(c).is_some_and(|m| !m.globe)) {
-            ui.weak("Twice as wide as high: this may be a 360° video.");
+            ui.weak(t!("Twice as wide as high: this may be a 360° video."));
         }
         return;
     }

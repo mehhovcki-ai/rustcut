@@ -1,3 +1,4 @@
+use crate::lang::text_in;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
@@ -100,19 +101,19 @@ impl Ease {
 
     pub fn name(self) -> String {
         match self {
-            Ease::Linear => "Linear".into(),
-            Ease::Hold => "Hold".into(),
-            Ease::InOut => "Smooth".into(),
+            Ease::Linear => t!("Linear").into(),
+            Ease::Hold => t!("Hold").into(),
+            Ease::InOut => t!("Smooth").into(),
             Ease::In => Ease::Curve(Curve::Cubic, Dir::In).name(),
             Ease::Out => Ease::Curve(Curve::Cubic, Dir::Out).name(),
             Ease::Curve(c, d) => {
-                let name = Curve::ALL.iter().find(|x| x.0 == c).map_or("", |x| x.1);
-                let dir = ["in", "out", "in-out"][d as usize];
+                let name = Curve::ALL.iter().find(|x| x.0 == c).map_or("", |x| text_in("ease", x.1));
+                let dir = [text_in("ease", "in"), text_in("ease", "out"), text_in("ease", "in-out")][d as usize];
                 format!("{name} {dir}")
             }
-            Ease::Bezier(..) => "Bezier".into(),
-            Ease::Steps(_) => "Steps".into(),
-            Ease::Spring { .. } => "Spring".into(),
+            Ease::Bezier(..) => t!("Bezier").into(),
+            Ease::Steps(_) => t!("Steps").into(),
+            Ease::Spring { .. } => t!("Spring").into(),
         }
     }
 

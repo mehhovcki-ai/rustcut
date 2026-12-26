@@ -90,7 +90,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, m: &mut Motion, ids: &BTreeSet<Id>) ->
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         let mut chip = |ui: &mut Ui, on: bool, name: &str, hint: &str| {
-            let hit = ui.add(egui::Button::selectable(on, name)).on_hover_text(hint).clicked();
+            let hit = ui.add(egui::Button::selectable(on, t!(name))).on_hover_text(t!(hint)).clicked();
             chosen |= hit;
             hit
         };
@@ -105,8 +105,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, m: &mut Motion, ids: &BTreeSet<Id>) ->
             }
         }
         for (name, _, count) in p.found_marks() {
-            let hint = format!("The {count} markers {name}, the most exact way");
-            if chip(ui, l.marks.as_ref() == Some(&name), &format!("Markers {name}"), &hint) {
+            let hint = tf!("The {count} markers {name}, the most exact way");
+            if chip(ui, l.marks.as_ref() == Some(&name), &tf!("Markers {name}"), &hint) {
                 (l.marks, l.auto) = (Some(name), false);
             }
         }
@@ -124,8 +124,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, m: &mut Motion, ids: &BTreeSet<Id>) ->
             ui.add_space(4.0);
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
             let all = [
-                ("Each hit", "Every hit starts the movement anew, a louder one is stronger", !l.level),
-                ("As loud as it is", "The movement is as strong as the sound is loud right now", l.level),
+                (t!("Each hit"), t!("Every hit starts the movement anew, a louder one is stronger"), !l.level),
+                (t!("As loud as it is"), t!("The movement is as strong as the sound is loud right now"), l.level),
             ];
             if let Some(i) = choice(ui, rect, &all) {
                 (l.level, chosen) = (i == 1, true);
@@ -153,7 +153,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, m: &mut Motion, ids: &BTreeSet<Id>) ->
 /// dragged.
 fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
     let (all, r) = ui.allocate_exact_size(vec2(ui.available_width(), 112.0), Sense::click_and_drag());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, "Part of the sound"));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, t!("Part of the sound")));
     let (rect, strip) = (all.with_max_y(all.top() + 72.0), all.with_min_y(all.top() + 76.0));
     let paint = ui.painter_at(all);
     for r in [rect, strip] {
@@ -168,7 +168,7 @@ fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
     let (Ok(heard), Ok(bands)) = (heard, bands) else {
         // the first look at a long song takes a moment
         ui.ctx().request_repaint_after(Duration::from_millis(150));
-        paint.text(rect.center(), egui::Align2::CENTER_CENTER, "Listening to it", theme::SMALL, theme::DIM);
+        paint.text(rect.center(), egui::Align2::CENTER_CENTER, t!("Listening to it"), theme::SMALL, theme::DIM);
         return;
     };
 
@@ -234,8 +234,8 @@ fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
         Grip::New(_) => CursorIcon::Crosshair,
     });
     let tip = match grip {
-        Grip::Line => "How far a hit has to stand out".into(),
-        _ => format!("{} to {}", tone(from), tone(to)),
+        Grip::Line => t!("How far a hit has to stand out").into(),
+        _ => tf!("{} to {}", tone(from), tone(to)),
     };
     crate::ui::widgets::readout(ui.painter(), mouse, all, tip);
     if !r.dragged() {
@@ -267,5 +267,5 @@ fn equaliser(ed: &mut Editor, ui: &mut Ui, l: &mut Listen) {
 }
 
 fn tone(hz: f32) -> String {
-    if hz < 1000.0 { format!("{hz:.0} Hz") } else { format!("{:.1} kHz", hz / 1000.0) }
+    if hz < 1000.0 { tf!("{hz:.0} Hz") } else { tf!("{:.1} kHz", hz / 1000.0) }
 }

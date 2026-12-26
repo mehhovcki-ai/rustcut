@@ -89,9 +89,9 @@ impl TryFrom<Packed> for Cube {
     fn try_from(p: Packed) -> Result<Cube, String> {
         // looked at before anything is made of it, it comes from strangers
         if !(2..=MOST).contains(&p.side) || p.data.len() != (p.side.pow(3) * 6).div_ceil(3) * 4 {
-            return Err("this colour table is damaged".into());
+            return Err(t!("this colour table is damaged").into());
         }
-        let bytes = from_base64(&p.data).ok_or("this colour table is damaged")?;
+        let bytes = from_base64(&p.data).ok_or(t!("this colour table is damaged"))?;
         let two = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
         Cube::new(p.name, p.side, p.ends, bytes.chunks_exact(6).map(|b| [two(b), two(&b[2..]), two(&b[4..])]).collect())
     }
@@ -108,11 +108,11 @@ impl Cube {
         let name: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
         let grows = (0..3).all(|i| ends[1][i] - ends[0][i] > 1e-4);
         if !(2..=MOST).contains(&side) || data.len() != side.pow(3) || !grows || !ends.iter().flatten().all(|v| v.abs() <= 1000.0) {
-            return Err("this colour table is damaged".into());
+            return Err(t!("this colour table is damaged").into());
         }
         // all bits of the exponent: endless, or no number
         if data.iter().flatten().any(|v| v & 0x7c00 == 0x7c00) {
-            return Err("there are colours in this LUT that are no numbers".into());
+            return Err(t!("there are colours in this LUT that are no numbers").into());
         }
         let mut c = Cube { id: 0, name, side, ends, data };
         // FNV-1a. It is written into projects, so it never changes
@@ -142,7 +142,7 @@ impl Cube {
         let file = std::fs::File::open(path).map_err(|e| plain(&e))?;
         file.take(BYTES + 1).read_to_end(&mut text).map_err(|e| plain(&e))?;
         if text.len() as u64 > BYTES {
-            return Err("the file is too large for a LUT".into());
+            return Err(t!("the file is too large for a LUT").into());
         }
         // old programs write names in letters of their own country
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -155,16 +155,16 @@ impl Cube {
         for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
             let words: Vec<&str> = line.split('#').next().unwrap_or("").split_whitespace().take(5).collect();
             let Some(first) = words.first() else { continue };
-            let odd = || format!("line {} of this LUT makes no sense", i + 1);
+            let odd = || tf!("line {} of this LUT makes no sense", i + 1);
             let number = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok()).filter(|v| v.is_finite()).ok_or_else(odd);
             match *first {
                 "LUT_3D_SIZE" => {
                     side = words.get(1).and_then(|w| w.parse().ok()).ok_or_else(odd)?;
                     if !(2..=MOST).contains(&side) {
-                        return Err(format!("a LUT can have 2 to {MOST} colours on each side, this one says {side}"));
+                        return Err(tf!("a LUT can have 2 to {MOST} colours on each side, this one says {side}"));
                     }
                 }
-                "LUT_1D_SIZE" => return Err("this LUT only has curves (1D), rustcut needs one with a 3D table".into()),
+                "LUT_1D_SIZE" => return Err(t!("this LUT only has curves (1D), rustcut needs one with a 3D table").into()),
                 "DOMAIN_MIN" => ends[0] = [number(1)?, number(2)?, number(3)?],
                 "DOMAIN_MAX" => ends[1] = [number(1)?, number(2)?, number(3)?],
                 "LUT_3D_INPUT_RANGE" => ends = [[number(1)?; 3], [number(2)?; 3]],
@@ -176,7 +176,7 @@ impl Cube {
                     && !["nan", "inf"].contains(&&*w.to_lowercase()) => {}
                 _ => {
                     if side == 0 {
-                        return Err("this is no LUT, it does not say how large its table is (LUT_3D_SIZE)".into());
+                        return Err(t!("this is no LUT, it does not say how large its table is (LUT_3D_SIZE)").into());
                     }
                     if data.len() == side.pow(3) || words.len() != 3 {
                         return Err(odd());
@@ -186,10 +186,10 @@ impl Cube {
             }
         }
         if side == 0 {
-            return Err("this is no LUT, it does not say how large its table is (LUT_3D_SIZE)".into());
+            return Err(t!("this is no LUT, it does not say how large its table is (LUT_3D_SIZE)").into());
         }
         if data.len() != side.pow(3) {
-            return Err(format!("this LUT is cut off: {} of {} colours are there", data.len(), side.pow(3)));
+            return Err(tf!("this LUT is cut off: {} of {} colours are there", data.len(), side.pow(3)));
         }
         // made for numbers from 16 to 235, ours go from 0 to 255
         let full = |v: f32| (v * 255.0 - 16.0) / 219.0;
@@ -197,7 +197,7 @@ impl Cube {
             ends = ends.map(|e| e.map(full));
         }
         if (0..3).any(|i| ends[1][i] - ends[0][i] <= 1e-4) {
-            return Err("this LUT ends before it begins (DOMAIN_MIN, DOMAIN_MAX)".into());
+            return Err(t!("this LUT ends before it begins (DOMAIN_MIN, DOMAIN_MAX)").into());
         }
         let data = data.iter().map(|c| c.map(|v| half(if video[1] { full(v) } else { v }))).collect();
         Cube::new(name.into(), side, ends, data)

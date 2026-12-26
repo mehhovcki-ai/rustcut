@@ -8,6 +8,8 @@ use eframe::egui::containers::menu::{MenuButton, MenuConfig};
 use eframe::egui::{self, Align2, Button, Color32, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 
 const ROW: f32 = theme::ROW;
+/// above all others
+const ENHANCE: &str = "Enhance voice";
 pub(super) const LOWERED: &str = "Lower under others";
 
 /// an effect that is dragged
@@ -18,7 +20,7 @@ struct Held(Whose, usize);
 pub fn button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
     let Some(tr) = ed.p.strip(t) else { return };
     let n = tr.effects.len() + !tr.duck.by.is_empty() as usize;
-    let text = RichText::new(if n == 0 { "Fx".into() } else { format!("Fx {n}") });
+    let text = RichText::new(if n == 0 { t!("Fx").into() } else { tf!("Fx {n}") });
     let mut ui = ui.new_child(super::place(rect).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)).id_salt("fx"));
     ui.spacing_mut().button_padding.x = 1.0;
     let config = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
@@ -26,7 +28,7 @@ pub fn button(ed: &mut Editor, ui: &mut Ui, rect: Rect, t: usize) {
         let rect = ui.allocate_exact_size(vec2(150.0, (n + 1) as f32 * (ROW + 2.0) + 4.0), Sense::hover()).0;
         list(ed, ui, rect, Whose::Strip(t));
     });
-    b.0.on_hover_text("Effects");
+    b.0.on_hover_text(t!("Effects"));
 }
 
 /// The list in the details of a clip, as high as it has to be. True when it was changed.
@@ -71,7 +73,7 @@ pub fn list(ed: &mut Editor, ui: &mut Ui, rect: Rect, whose: Whose) {
         let effects = whose.effects(&ed.p).cloned().unwrap_or_default();
         for (i, e) in effects.iter().enumerate() {
             let open = ed.mixer.open == Some(Open::Effect(whose, i));
-            let r = row(ui, i, e.fx.name(), !e.off, open);
+            let r = row(ui, i, t!(e.fx.name()), !e.off, open);
             r.main.dnd_set_drag_payload(Held(whose, i));
             if r.main.clicked() {
                 ed.mixer.open = (!open).then_some(Open::Effect(whose, i));
@@ -156,12 +158,12 @@ fn row(ui: &mut Ui, i: usize, name: &str, on: bool, open: bool) -> Row {
     paint.text(pos2(rect.left() + 18.0, rect.center().y), Align2::LEFT_CENTER, name, theme::SMALL, color);
 
     let left = rect.with_max_x(rect.left() + 17.0);
-    let power = ui.interact(left, id.with("power"), Sense::click()).on_hover_text(if on { "Switch off" } else { "Switch on" });
+    let power = ui.interact(left, id.with("power"), Sense::click()).on_hover_text(if on { t!("Switch off") } else { t!("Switch on") });
     super::parts::power(&paint, left.center(), on);
     let mut remove = false;
     if over {
         let right = rect.with_min_x(rect.right() - 17.0);
-        remove = icon_at(ui, right, id.with("remove"), icons::X, None, "Remove").on_hover_text("Remove").clicked();
+        remove = icon_at(ui, right, id.with("remove"), icons::X, None, "Remove").on_hover_text(t!("Remove")).clicked();
     }
     Row { main, power: power.clicked(), remove }
 }
@@ -169,20 +171,20 @@ fn row(ui: &mut Ui, i: usize, name: &str, on: bool, open: bool) -> Row {
 fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
     ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
     // inside the popup of a small strip this opens beside it
-    ui.menu_button(RichText::new("+ Effect").weak(), |ui| {
+    ui.menu_button(RichText::new(t!("+ Effect")).weak(), |ui| {
         ui.set_min_width(170.0);
         let mut new = None;
         let mut entry = |ui: &mut Ui, name: &str| {
             let Some(fx) = Fx::by_name(name) else { return };
-            if ui.button(name).on_hover_text(fx.hint()).clicked() {
+            if ui.button(t!(name)).on_hover_text(t!(fx.hint())).clicked() {
                 new = Some(fx);
                 ui.close();
             }
         };
-        entry(ui, "Enhance voice");
+        entry(ui, ENHANCE);
         ui.separator();
         for (group, names) in GROUPS {
-            ui.menu_button(group, |ui| {
+            ui.menu_button(t!(group), |ui| {
                 ui.set_min_width(150.0);
                 names.iter().for_each(|n| entry(ui, n));
             });
@@ -192,18 +194,18 @@ fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
             ed.mixer.open = Some(Open::Effect(whose, whose.effects(&ed.p).map_or(0, |l| l.len().saturating_sub(1))));
         }
         if let Whose::Strip(t) = whose
-            && ui.button(LOWERED).on_hover_text("Turns this down while others sound, for music under a voice").clicked()
+            && ui.button(t!(LOWERED)).on_hover_text(t!("Turns this down while others sound, for music under a voice")).clicked()
         {
             ed.mixer.open = Some(Open::Duck(t));
             ui.close();
         }
         ui.separator();
-        ui.weak("Ready-made, replaces the list");
+        ui.weak(t!("Ready-made, replaces the list"));
         for (group, names) in PRESETS {
-            ui.menu_button(group, |ui| {
+            ui.menu_button(t!(group), |ui| {
                 ui.set_min_width(150.0);
                 for name in names {
-                    if ui.button(*name).clicked() {
+                    if ui.button(t!(name)).clicked() {
                         change(ed, whose, |l| *l = preset(name));
                         if let (Whose::Strip(t), "Music under voice") = (whose, *name) {
                             under_all(ed, t);

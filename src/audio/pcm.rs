@@ -124,7 +124,7 @@ pub(super) fn mixed(bank: &Bank, q: &Project, path: &Path, how: Heard, channels:
         let heard = q.tracks.iter().filter(|t| q.hears(t)).flat_map(|t| &t.clips).filter(|c| q.sounds(c)).map(|c| c.end()).max();
         let end = q.fps.sample(q.length()).min(q.fps.sample(heard.unwrap_or(0)) + 60 * SR);
         if end > 24 * 3600 * SR {
-            return Err("this timeline is longer than a day".into());
+            return Err(t!("this timeline is longer than a day").into());
         }
         let mut gain = 1f32;
         loop {
@@ -222,6 +222,6 @@ fn convert(c: &mut std::process::Command, af: &str, count: usize, to: &Path) -> 
         .arg(to)
         .stderr(std::process::Stdio::piped())
         .output()
-        .map_err(|e| format!("could not start ffmpeg: {e}"))?;
+        .map_err(|e| tf!("could not start ffmpeg: {e}"))?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }

@@ -47,4 +47,29 @@ for e, name, group in all:
 open("assets/emoji.txt", "w", encoding="utf-8").write("\n".join(out) + "\n")
 print(len([o for o in out if o[0] != "#"]), "emoji")
 P
+# the same names and words in the languages of lang/, by the English name
+for po in lang/*.po; do
+    code=$(basename "$po" .po)
+    for part in annotations annotationsDerived; do
+        get "$code-$part.xml" "https://raw.githubusercontent.com/unicode-org/cldr/release-48/common/$part/$code.xml"
+    done
+    python3 -I - "$code" "$tmp/$code-annotations.xml" "$tmp/$code-annotationsDerived.xml" <<'P'
+import sys
+import xml.etree.ElementTree as X
+names, words = {}, {}
+for file in sys.argv[2:]:
+    for a in X.parse(file).iter("annotation"):
+        (names if a.get("type") == "tts" else words)[a.get("cp").replace("\ufe0f", "")] = a.text
+out = []
+for line in open("assets/emoji.txt", encoding="utf-8").read().splitlines():
+    sign, _, rest = line.partition("\t")
+    key = sign.replace("\ufe0f", "")
+    if rest and key in names:
+        name = names[key]
+        also = " ".join(dict.fromkeys(w for w in words.get(key, "").replace("|", " ").lower().split() if w not in name.lower().split()))
+        out.append("\t".join([rest.split("\t")[0].rstrip("*"), name, also]))
+open(f"lang/{sys.argv[1]}.emoji.txt", "w", encoding="utf-8").write("\n".join(out) + "\n")
+print(len(out), sys.argv[1])
+P
+done
 ls -l assets

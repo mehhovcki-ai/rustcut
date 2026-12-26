@@ -240,8 +240,7 @@ pub static SPACE_PRESETS: [SpacePreset; 15] = {
 
 impl SpacePreset {
     pub fn found(&self, words: &str) -> bool {
-        let all = format!("{} {} 3d space", self.name, self.search).to_lowercase();
-        words.to_lowercase().split_whitespace().all(|w| all.contains(w))
+        crate::lang::fits(words, &[self.name, self.search, "3d space"])
     }
     pub fn is_camera(&self) -> bool {
         matches!(self.thing, Thing::Camera(..))

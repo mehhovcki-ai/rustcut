@@ -436,8 +436,7 @@ impl MaterialPreset {
         c.kind = Kind::Material(m);
     }
     pub fn found(&self, words: &str) -> bool {
-        let all = format!("{} {} {}", self.name, self.kind().name, self.search).to_lowercase();
-        words.to_lowercase().split_whitespace().all(|w| all.contains(w))
+        crate::lang::fits(words, &[self.name, self.kind().name, self.search])
     }
 }
 

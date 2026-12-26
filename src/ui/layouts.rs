@@ -428,7 +428,7 @@ pub fn fields(ed: &mut Editor, r: &Response, v: View, ui: &Ui, painter: &Painter
         let small = rect.width() < 130.0;
         icons::paint(painter, rect.center() - vec2(0.0, if small { 0.0 } else { 12.0 }), icons::PLUS, 20.0, theme::TEXT, false);
         if !small {
-            painter.text(rect.center() + vec2(0.0, 10.0), Align2::CENTER_CENTER, "Drag a video here", theme::BODY, theme::TEXT);
+            painter.text(rect.center() + vec2(0.0, 10.0), Align2::CENTER_CENTER, t!("Drag a video here"), theme::BODY, theme::TEXT);
         }
     }
     if let Some(i) = over.filter(|_| file.is_some())
@@ -459,7 +459,7 @@ pub fn paint_partner(p: &Project, id: Id, head: i64, v: View, painter: &Painter)
     let Some(seat) = p.clip(id).and_then(|c| Seat::of(p, c, (head - c.start) as f64)) else { return };
     let rect = Rect::from_min_max(v.show(seat.area.min.to_vec2()), v.show(seat.area.max.to_vec2()));
     painter.rect(rect, 0.0, theme::BACK.gamma_multiply(0.5), Stroke::new(2.0, theme::TEXT), StrokeKind::Inside);
-    painter.text(rect.center(), Align2::CENTER_CENTER, "Swap", theme::strong(15.0), theme::TEXT);
+    painter.text(rect.center(), Align2::CENTER_CENTER, t!("Swap"), theme::strong(15.0), theme::TEXT);
 }
 
 impl Editor {

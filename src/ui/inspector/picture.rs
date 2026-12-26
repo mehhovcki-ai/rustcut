@@ -41,8 +41,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     ui.add_space(8.0);
     fold(ui, "Motion blur", "motion blur", |ui| ramp::blur(ed, ui, &sel));
     fold(ui, "Exact numbers", "Video", |ui| {
-        let [l, r, t, b] =
-            if ui.available_width() < 300.0 { ["← ", "→ ", "↑ ", "↓ "] } else { ["Left ", "Right ", "Top ", "Bottom "] };
+        let [l, r, t, b] = if ui.available_width() < 300.0 {
+            ["← ", "→ ", "↑ ", "↓ "]
+        } else {
+            [t!("Left "), t!("Right "), t!("Top "), t!("Bottom ")]
+        };
         pair(ed, ui, &sel, "Crop", [(l, Param::CropL), (r, Param::CropR)], false);
         pair(ed, ui, &sel, "", [(t, Param::CropT), (b, Param::CropB)], false);
         pair(ed, ui, &sel, "Turns around", [("X ", Param::AnchorX), ("Y ", Param::AnchorY)], true);
@@ -53,7 +56,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 fn blend(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (now, mixed) = sel.same(|c| c.blend);
     let mut row = Row::new(ui, "Blend");
-    let name = Blend::GROUPS.iter().flat_map(|g| g.iter()).find(|b| b.0 == now).map_or("", |b| b.1);
+    let name = Blend::GROUPS.iter().flat_map(|g| g.iter()).find(|b| b.0 == now).map_or("", |b| crate::lang::text_in("blend", b.1));
     let area = row.wide();
     let mut new = None;
     let mut ui = row.ui.new_child(UiBuilder::new().max_rect(area).id_salt("blend"));
@@ -83,9 +86,10 @@ pub(super) fn pair<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, sel: &Sel
     let all = line(ui, theme::ROW);
     let mut rest = all;
     let wide = all.width() >= 300.0;
-    let label = take(&mut rest, if wide { 84.0 } else { 44.0 });
+    let label = take(&mut rest, if wide { 84.0 * (0.4 + 0.6 * crate::lang::now().room) } else { 44.0 });
+    let name = t!(name);
     let short = name.split_whitespace().next().unwrap_or("");
-    let font = if wide { theme::BODY } else { theme::SMALL };
+    let font = if wide { crate::ui::widgets::fitting(ui.painter(), name, label.width()) } else { theme::SMALL };
     crate::ui::widgets::elide(ui.painter(), label.left_center(), label.width(), if wide { name } else { short }, font, theme::DIM);
     let key = 18.0;
     let w = ((rest.width() - 2.0 * key - 3.0 * GAP) / 2.0).min(96.0);

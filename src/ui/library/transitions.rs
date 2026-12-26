@@ -30,22 +30,22 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let all = cuts(&ed.p);
     ui.horizontal(|ui| {
         let field = (ui.available_width() - 118.0).max(60.0);
-        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search transitions"));
-        ui.weak("Length");
+        ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text(t!("Search transitions")));
+        ui.weak(t!("Length"));
         let mut secs = ed.settings.transition;
-        let r = ui.add_sized([56.0, theme::ROW], DragValue::new(&mut secs).range(0.04..=10.0).speed(0.01).max_decimals(2).suffix(" s"));
-        let r = r.on_hover_text("Of every new transition, however it is added");
+        let r = ui.add_sized([56.0, theme::ROW], DragValue::new(&mut secs).range(0.04..=10.0).speed(0.01).max_decimals(2).suffix(t!(" s")));
+        let r = r.on_hover_text(t!("Of every new transition, however it is added"));
         ed.settings.transition = secs;
         if r.drag_stopped() || r.lost_focus() {
             _ = ed.settings.save();
         }
     });
     ui.add_space(2.0);
-    let name = TransKind::find(picked).map_or("", |k| k.look.name);
+    let name = TransKind::find(picked).map_or("", |k| t!(k.look.name));
     let size = [ui.available_width() - 4.0, theme::BAR];
-    let r = ui.add_enabled_ui(!all.is_empty(), |ui| ui.add_sized(size, egui::Button::new(format!("{name} on all cuts")))).inner;
-    let r = r.on_disabled_hover_text(NO_CUT);
-    if r.on_hover_text("Click a transition below to choose another one").clicked() {
+    let r = ui.add_enabled_ui(!all.is_empty(), |ui| ui.add_sized(size, egui::Button::new(tf!("{name} on all cuts")))).inner;
+    let r = r.on_disabled_hover_text(t!(NO_CUT));
+    if r.on_hover_text(t!("Click a transition below to choose another one")).clicked() {
         put(ed, picked, &all.iter().map(|c| c.0).collect::<Vec<_>>());
     }
     ui.add_space(4.0);
@@ -61,7 +61,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut left = 3;
     grid(ui, kinds.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let kind = kinds[i];
-        let card = Card::new(ui, rect, kind.look.name);
+        let card = Card::new(ui, rect, t!(kind.look.name));
         over |= card.over;
         let mut tex = still(ed, ui, kind, &mut left);
         if card.over && tex.is_some() {
@@ -82,7 +82,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.plus(ui, ed.settings.one_click, "Put it before the selected clip, or on the cut closest to the playhead") {
             add = Some(kind);
         }
-        card.drag(ui, kind, kind.look.name, draw);
+        card.drag(ui, kind, t!(kind.look.name), draw);
     });
     if !over {
         ed.cut.moving = None;
@@ -126,11 +126,15 @@ fn cuts(p: &Project) -> Vec<(Id, i64)> {
 pub fn show_details(ed: &mut Editor) {
     let Some((t, i)) = ed.sel.first().and_then(|id| ed.p.find(*id)) else { return };
     let track = &ed.p.tracks[t];
-    ed.open_tab = Some(match track.clips[i].kind {
+    ed.open_tab = Some(tab_of(track, &track.clips[i]));
+}
+
+fn tab_of(track: &Track, c: &Clip) -> &'static str {
+    match c.kind {
         _ if track.kind == TrackKind::Audio => "Sound",
         Kind::Media(_) => "Video",
         _ => "Position",
-    });
+    }
 }
 
 fn put(ed: &mut Editor, key: &str, clips: &[Id]) {

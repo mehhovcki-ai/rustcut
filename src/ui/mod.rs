@@ -11,6 +11,8 @@ mod inspector;
 mod inspector_animation;
 mod keyframes;
 mod keys;
+#[cfg(test)]
+mod lang_tests;
 mod layouts;
 mod library;
 mod lines;

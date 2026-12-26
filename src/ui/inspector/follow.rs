@@ -20,18 +20,18 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         return;
     }
     let head = ed.head();
-    let name = |of: Id| p.lead(of, head as f64).map_or("?".into(), |c| p.called(c).to_string());
-    let shown = if mixed { "mixed".into() } else { now.map_or("Nothing".into(), name) };
+    let name = |of: Id| p.lead(of, head as f64).map_or("?".into(), |c| p.shown(c).to_string());
+    let shown = if mixed { "mixed".into() } else { now.map_or(t!("Nothing").into(), name) };
     let mut pick = None;
     let mut row = Row::new(ui, "Goes with");
     let area = row.wide();
     let mut list = row.ui.new_child(UiBuilder::new().max_rect(area).id_salt("follow"));
     dropdown("clips", area.width() - 8.0, shown).height(360.0).show_ui(&mut list, |ui| {
-        if ui.selectable_label(now.is_none() && !mixed, "Nothing").clicked() {
+        if ui.selectable_label(now.is_none() && !mixed, t!("Nothing")).clicked() {
             pick = Some(Pick::Nobody);
         }
-        let hint = "An invisible point on a track of its own. Move, turn or scale it, and everything that follows goes along";
-        if ui.selectable_label(false, "New controller").on_hover_text(hint).clicked() {
+        let hint = t!("An invisible point on a track of its own. Move, turn or scale it, and everything that follows goes along");
+        if ui.selectable_label(false, t!("New controller")).on_hover_text(hint).clicked() {
             pick = Some(Pick::New);
         }
         ui.separator();
@@ -56,8 +56,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     } else if now.is_some() && !mixed {
         let f = sel.clips().next().and_then(|c| c.follow).unwrap();
         let rect = line(ui, theme::ROW);
-        let parts =
-            [("Position", "Goes where it goes", f.place), ("Size", "Grows and shrinks with it", f.size), ("Turn", "Turns with it", f.turn)];
+        let parts = [
+            (t!("Position"), t!("Goes where it goes"), f.place),
+            (t!("Size"), t!("Grows and shrinks with it"), f.size),
+            (t!("Turn"), t!("Turns with it"), f.turn),
+        ];
         if let Some(i) = choice(ui, rect, &parts) {
             sel.change(ed, |c| {
                 if let Some(f) = &mut c.follow {

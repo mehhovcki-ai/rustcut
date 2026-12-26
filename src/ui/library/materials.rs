@@ -36,11 +36,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let mut word: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let wide = ui.available_width() - 4.0;
-    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search backgrounds, patterns, countdown"));
+    ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text(t!("Search backgrounds, patterns, countdown")));
     ui.add_space(4.0);
     let all: Vec<&'static MaterialPreset> = MATERIAL_PRESETS.iter().filter(|p| p.found(&word)).collect();
     // no picture of its own, but people look for it among the things to insert
-    let adjust = word.to_lowercase().split_whitespace().all(|w| "adjustment layer effect on everything below".contains(w));
+    let adjust = crate::lang::fits(&word, &["Adjustment layer", "effect on everything below"]);
     ui.data_mut(|d| d.insert_temp(id, word));
     if all.is_empty() && !adjust {
         let area = ui.available_rect_before_wrap();
@@ -51,7 +51,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let mut left = 3;
     grid(ui, all.len() + adjust as usize, 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let Some(&what) = all.get(i) else { return adjustment(ed, ui, rect) };
-        let card = Card::new(ui, rect, what.name);
+        let card = Card::new(ui, rect, t!(what.name));
         over |= card.over;
         let mut tex = still(ed, ui, what, &mut left);
         if card.over && tex.is_some() {
@@ -66,12 +66,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.plus(
             ui,
             ed.settings.one_click,
-            if what.top { "Add on top at the playhead" } else { "Add at the playhead, behind what is there" },
+            if what.top { t!("Add on top at the playhead") } else { t!("Add at the playhead, behind what is there") },
         ) {
             add = Some(what);
         }
         // the timeline gives it an id and a place
-        card.drag(ui, (TrackKind::Video, what.clip(ed.p.fps, ed.p.duration())), what.name, draw);
+        card.drag(ui, (TrackKind::Video, what.clip(ed.p.fps, ed.p.duration())), t!(what.name), draw);
     });
     if !over {
         ed.swatches.moving = None;
@@ -83,7 +83,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
 
 /// a clip whose effects work on everything below it
 fn adjustment(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
-    let card = Card::new(ui, rect, "Adjustment layer");
+    let card = Card::new(ui, rect, t!("Adjustment layer"));
     let draw = |paint: &Painter, r: Rect| {
         paint.rect_filled(r, theme::ROUND, theme::ADJUST_CLIP);
         icons::paint(paint, r.center(), icons::CIRCLE_HALF, 28.0, theme::TEXT, false);
@@ -93,7 +93,7 @@ fn adjustment(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
         ed.act(Action::AddAdjustment);
     }
     let clip = Clip::new(0, Kind::Adjust, 0, (ed.p.fps.f64() * 5.0).round() as i64);
-    card.drag(ui, (TrackKind::Video, clip), "Adjustment layer", draw);
+    card.drag(ui, (TrackKind::Video, clip), t!("Adjustment layer"), draw);
 }
 
 pub fn put(ed: &mut Editor, what: &MaterialPreset) {

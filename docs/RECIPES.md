@@ -29,6 +29,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | what an effect does to a small picture | `renderer.effect_picture` |
 | a new kind of card in the library | `Card::plus` for the click, a `put` that adds it without the panel, and a variant of `What` in ui/search.rs |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
+| a text on the screen, in every language | plain English and `tools/lang.py wrap`, see "A text on the screen" |
 | a large file a tool needs, a model for example | an entry in `fetch::ALL`, `fetching::show(ed, ui, &item)` draws its button, bar and errors, `item.path()` is where it is once it is whole and right. Never fetch anything without that button |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
@@ -70,6 +71,33 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
 | colours, sizes, icons | `ui/theme.rs`, never write a colour in a panel |
+
+## A text on the screen
+
+Write plain English, as before: `ui.label("Split")`, `format!("{n} clips")`. Then
+
+```
+tools/lang.py wrap     # puts t!( ) and tf!( ) around it: ui.label(t!("Split")), tf!("{n} clips")
+tools/lang.py add      # puts it into lang/*.po, without a translation
+```
+
+and write the translation into `lang/ru.po`. A text without one is shown in English and breaks nothing, but `tools/check.sh` says so. `tools/lang.py check` alone says it at once and needs no build.
+
+- The English text is the key. Change it and its translation is gone, `add` prints the old one.
+- `t!( )` takes any text of rustcut, also one out of a table: `t!(kind.name)`. Names in tables (effects, looks, commands) and everything a function returns as `&'static str` stay English until they are drawn, because we compare and save them. Our widgets (`row`, `group`, `choice`, `tabs`, `ed.say` and the others in `INSIDE` of tools/lang.py) translate what they get.
+- **What somebody typed is never translated:** names of clips, files and markers go without `t!`. What rustcut named by itself ("Video 2") is saved in English, `lang::given(name)` shows it, `p.shown(clip)` and `media.shown()` do so for clips and files.
+- **Nothing that is saved, compared or given to ffmpeg** may go through `t!` or `tf!`: numbers get a comma there. A comment `// stays English` above an item keeps `wrap` away from it.
+- One sentence is one text. Do not put it together from words, and never add an "s": `if n == 1 { t!("1 clip") } else { tf!("{n} clips") }`. Between two values of a pattern has to stand something.
+- The same word for two things: `lang::text_in("page", "Cut")`, in the file `msgctxt "page"`. Values of a list have the name of their setting as context.
+- Searching: `lang::fits(typed, &[name, words])` finds it in both languages.
+- `cargo test everything_is_translated` goes through the window in Russian and lists what is still English. `cargo test everything_in_russian -- --ignored --nocapture` also lists what does not fit, `STEP=40` with all hints, `WIDE=1100 HIGH=650` in another size.
+- `SPEAK=ru tools/shot.sh ...` takes pictures in Russian.
+
+**Correcting a translation** needs no programming: `lang/ru.po` is a list of `msgid "English"` and `msgstr "Russian"`, any text editor or [Poedit](https://poedit.net) opens it. The top of the file explains `{n}`. A line that starts with `#.` above a text says where it is seen, add one when it was not clear. Which words we use is in [lang/ru.md](lang/ru.md).
+
+**Another language** is one file and one line: copy `lang/ru.po` to `lang/de.po`, empty or translate what is behind `msgstr`, and add a line to `ALL` in src/lang.rs with its code, its name, how it counts (`two` like English, `slavic` like Russian) and what stands before the decimals. The settings and the language of the system know it then. `tools/emoji.sh` makes the names of the emoji.
+
+**Somebody worked on a branch without this and it was merged here:** run `git show next:tools/lang.py > /tmp/lang.py`, put it into the branch as tools/lang.py, `tools/lang.py wrap`, `cargo fmt`, commit, and merge then. Both sides have the same `t!( )` in the same places and git sees no conflict there.
 
 ## A new value on a clip
 

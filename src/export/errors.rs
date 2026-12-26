@@ -27,7 +27,7 @@ pub(super) fn is_encoder(ffmpeg: &str) -> bool {
 
 /// What ffmpeg said, in words for people. Its own text follows after an empty line.
 pub fn explain(ffmpeg: &str) -> String {
-    let plain = KNOWN.iter().find(|k| k.0.iter().any(|w| ffmpeg.contains(w))).map_or("ffmpeg could not write the file.", |k| k.1);
+    let plain = KNOWN.iter().find(|k| k.0.iter().any(|w| ffmpeg.contains(w))).map_or(t!("ffmpeg could not write the file."), |k| t!(k.1));
     // SVT-AV1 greets on the error channel
     let said: Vec<&str> = ffmpeg.lines().filter(|l| !l.contains("[info]")).collect();
     if said.is_empty() { plain.into() } else { format!("{plain}\n\n{}", said.join("\n")) }

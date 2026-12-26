@@ -1,7 +1,7 @@
 use super::drag::{Drag, Grip};
 use super::{Lanes, View, tag, timecode};
 use crate::model::*;
-use crate::ui::widgets::{ring, seen};
+use crate::ui::widgets::{name_field, ring, seen};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::{self, Align2, Color32, CursorIcon, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
 
@@ -50,8 +50,8 @@ pub(super) fn input(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, bar
 
 /// what a marker says while the mouse is on it
 pub(super) fn about(ui: &mut egui::Ui, m: &Marker, at: i64, fps: Fps) {
-    ui.label(if m.name.is_empty() { "Marker".into() } else { seen(&m.name) });
-    let until = if m.len > 0 { format!(" to {}", timecode(fps, at + m.len)) } else { String::new() };
+    ui.label(if m.name.is_empty() { t!("Marker").into() } else { seen(&crate::lang::given(&m.name)).into_owned() });
+    let until = if m.len > 0 { tf!(" to {}", timecode(fps, at + m.len)) } else { String::new() };
     ui.weak(timecode(fps, at) + &until);
     if !m.note.is_empty() {
         ui.label(seen(&m.note));
@@ -75,17 +75,18 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_width(220.0);
-            let name = ui.add(egui::TextEdit::singleline(&mut m.name).hint_text("Name").desired_width(f32::INFINITY));
+            let field = |n: &mut String| ui.add(egui::TextEdit::singleline(n).hint_text(t!("Name")).desired_width(f32::INFINITY));
+            let name = name_field(&mut m.name, field);
             if focus {
                 name.request_focus();
                 v.marker = Some((which, at, !name.has_focus()));
             }
             done = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.add(egui::TextEdit::multiline(&mut m.note).hint_text("Note").desired_rows(3).desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::multiline(&mut m.note).hint_text(t!("Note")).desired_rows(3).desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
-                ui.label("Lasts");
+                ui.label(t!("Lasts"));
                 let mut secs = fps.secs(m.len);
-                if ui.add(egui::DragValue::new(&mut secs).speed(0.05).range(0.0..=36000.0).max_decimals(2).suffix(" s")).changed() {
+                if ui.add(egui::DragValue::new(&mut secs).speed(0.05).range(0.0..=36000.0).max_decimals(2).suffix(t!(" s"))).changed() {
                     m.len = (secs * fps.f64()).round() as i64;
                 }
             });
@@ -100,7 +101,7 @@ pub(super) fn edit_marker(ed: &mut Editor, v: &mut View, bar: &Response) {
                         m.color = c;
                     }
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| delete = ui.button("Delete").clicked());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| delete = ui.button(t!("Delete")).clicked());
             });
         });
     if delete {

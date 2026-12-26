@@ -24,9 +24,9 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn plain(e: &std::io::Error) -> String {
     use std::io::ErrorKind::*;
     match e.kind() {
-        PermissionDenied | ReadOnlyFilesystem => "this folder can not be written to".into(),
-        StorageFull => "the disk is full".into(),
-        NotFound | NotADirectory => "the folder does not exist".into(),
+        PermissionDenied | ReadOnlyFilesystem => t!("this folder can not be written to").into(),
+        StorageFull => t!("the disk is full").into(),
+        NotFound | NotADirectory => t!("the folder does not exist").into(),
         _ => e.to_string(),
     }
 }
@@ -53,17 +53,17 @@ impl Project {
         if p.version < needs {
             text = serde_json::to_string(&Project { version: needs, ..p }).map_err(|e| e.to_string())?;
         }
-        replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {}", path.display(), plain(&e)))
+        replace_file(path, text.as_bytes()).map_err(|e| tf!("could not save {}: {}", path.display(), plain(&e)))
     }
 
     pub fn load(path: &Path) -> Result<Project, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("could not open {}: {e}", path.display()))?;
+        let text = std::fs::read_to_string(path).map_err(|e| tf!("could not open {}: {e}", path.display()))?;
         let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > VERSION as u64);
         let mut p: Project = serde_json::from_str(&text).map_err(|e| {
             if serde_json::from_str(&text).is_ok_and(|v| newer(&v)) {
                 return NEWER.into();
             }
-            format!("{} is not a rustcut project: {e}", path.display())
+            tf!("{} is not a rustcut project: {e}", path.display())
         })?;
         p.check().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
         // more is only written for older versions, see `save`
@@ -94,7 +94,7 @@ impl Project {
         // which of two timelines is the open one nobody can tell
         bad |= ids.len() < p.media.iter().filter(|m| m.is_line()).count();
         if bad {
-            return Err("is damaged".into());
+            return Err(t!("is damaged").into());
         }
         // A number that is there twice: the second one gets its own, what asks for it goes on with the first.
         for m in p.media.iter_mut().filter(|m| !m.is_line()) {
@@ -114,7 +114,7 @@ impl Project {
         });
         p.unpack();
         // above are the bits the renderer needs
-        if p.next_id < 1 << 46 { Ok(()) } else { Err("is damaged".into()) }
+        if p.next_id < 1 << 46 { Ok(()) } else { Err(t!("is damaged").into()) }
     }
 
     /// the timeline that is open, `files` are those of the media `ids` that are not timelines
@@ -133,7 +133,7 @@ impl Project {
         for t in &mut p.tracks {
             t.sort();
             if t.clips.iter().any(|c| !(0..FAR).contains(&c.start) || !(1..FAR).contains(&c.len)) {
-                return Err("is damaged".into());
+                return Err(t!("is damaged").into());
             }
             bad |= t.clips.windows(2).any(|w| w[0].end() > w[1].start);
             t.height = t.height.clamp(24.0, 400.0);
@@ -192,7 +192,7 @@ impl Project {
         }
         // they are counted up from 1, and the renderer uses the upper bits
         if bad || top.max(p.next_id) >= FAR as Id {
-            return Err("is damaged".into());
+            return Err(t!("is damaged").into());
         }
         p.keep_a_main();
         p.tidy_follow();

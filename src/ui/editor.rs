@@ -68,6 +68,8 @@ pub enum Msg {
 struct Step {
     p: Arc<Project>,
     words: String,
+    /// what was selected then, to find the words again in another language
+    mine: BTreeSet<Id>,
 }
 
 /// Everything the window works with. Panels read it and change it, they keep no project data of their own.
@@ -408,8 +410,9 @@ impl Editor {
             self.edit().settle_lines();
             // a clip that found no room went home, and the track it was offered is gone again
             if !nothing(self) {
-                let words = step_words(&base, &self.p, &self.selected());
-                self.undo.push_back(Step { p: base, words });
+                let mine = self.selected();
+                let words = step_words(&base, &self.p, &mine);
+                self.undo.push_back(Step { p: base, words, mine });
                 self.redo.clear();
             }
             while self.undo.len() > self.settings.undo_steps.max(1) {
@@ -422,24 +425,39 @@ impl Editor {
     }
 
     pub fn undo(&mut self) {
-        if let Some(Step { p, words }) = self.undo.pop_back() {
-            self.go_where_it_was(&p, "That change was");
-            self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words });
+        if let Some(Step { p, words, mine }) = self.undo.pop_back() {
+            self.go_where_it_was(&p, t!("That change was"));
+            self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words, mine });
             self.base = self.p.clone();
             self.after_swap();
         }
     }
     pub fn redo(&mut self) {
-        if let Some(Step { p, words }) = self.redo.pop() {
-            self.go_where_it_was(&p, "That change was");
-            self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words });
+        if let Some(Step { p, words, mine }) = self.redo.pop() {
+            self.go_where_it_was(&p, t!("That change was"));
+            self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words, mine });
             self.base = self.p.clone();
             self.after_swap();
         }
     }
+    /// in the language of the settings from now on
+    pub fn speak(&mut self) {
+        crate::lang::speak(&self.settings.language);
+        // the list of steps was written in the old one
+        let mut after = self.p.clone();
+        for s in self.undo.iter_mut().rev() {
+            s.words = step_words(&s.p, &after, &s.mine);
+            after = s.p.clone();
+        }
+        let mut before = self.p.clone();
+        for s in self.redo.iter_mut().rev() {
+            s.words = step_words(&before, &s.p, &s.mine);
+            before = s.p.clone();
+        }
+    }
     /// what each state came from, the oldest first, and which one is now
     pub fn steps(&self) -> (Vec<&str>, usize) {
-        let first = if self.forgotten { "Older steps are not kept" } else { "As it was opened" };
+        let first = if self.forgotten { t!("Older steps are not kept") } else { t!("As it was opened") };
         let words = self.undo.iter().chain(self.redo.iter().rev()).map(|s| &s.words[..]);
         (std::iter::once(first).chain(words).collect(), self.undo.len())
     }
@@ -699,7 +717,7 @@ impl Editor {
         let now = env!("CARGO_PKG_VERSION");
         if self.settings.last_version != now {
             if !self.settings.last_version.is_empty() {
-                self.say(format!("rustcut was updated to {now}"));
+                self.say(tf!("rustcut was updated to {now}"));
             }
             self.settings.last_version = now.into();
             let _ = self.settings.save();
@@ -749,10 +767,10 @@ impl Editor {
     // files and background work
 
     pub fn say(&mut self, text: impl Into<String>) {
-        self.toasts.push((text.into(), false, Instant::now()));
+        self.toasts.push((t!(&text.into()).into(), false, Instant::now()));
     }
     pub fn complain(&mut self, text: impl Into<String>) {
-        self.toasts.push((text.into(), true, Instant::now()));
+        self.toasts.push((t!(&text.into()).into(), true, Instant::now()));
     }
 
     /// run something in the background and hand its result to `receive`
@@ -803,7 +821,7 @@ impl Editor {
             for some in paths.chunks(4) {
                 let found: Vec<_> = std::thread::scope(|s| {
                     let jobs: Vec<_> = some.iter().map(|p| s.spawn(|| look(p))).collect();
-                    jobs.into_iter().map(|j| j.join().unwrap_or(Err("rustcut hit a bug with this file".into()))).collect()
+                    jobs.into_iter().map(|j| j.join().unwrap_or(Err(t!("rustcut hit a bug with this file").into()))).collect()
                 });
                 all.extend(found);
                 // the library fills up bit by bit, on the timeline they arrive together
@@ -836,8 +854,8 @@ impl Editor {
         match short {
             Ok(0) => {}
             Ok(1) => self.say("The new file is shorter, so the clip is too"),
-            Ok(n) => self.say(format!("The new file is shorter, so {n} clips are too")),
-            Err(e) => self.complain(format!("Not replaced: {e}")),
+            Ok(n) => self.say(tf!("The new file is shorter, so {n} clips are too")),
+            Err(e) => self.complain(tf!("Not replaced: {e}")),
         }
     }
 
@@ -944,7 +962,7 @@ impl Editor {
                     };
                     if m.sounds.len() > 1 {
                         let n = m.sounds.len();
-                        self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
+                        self.say(tf!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
                     if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.only_captions() {
@@ -985,7 +1003,7 @@ impl Editor {
                 }
                 let n = p.relink(&folder);
                 if n > 0 {
-                    self.say(format!("Found {n} more in the same folder"));
+                    self.say(tf!("Found {n} more in the same folder"));
                 }
             }
             Msg::Replaced(_, Err(e)) | Msg::Found(_, Err(e)) => self.complain(e),
@@ -1022,7 +1040,7 @@ impl Editor {
                 ask,
                 match ask {
                     Ask::Import => d.pick_files().unwrap_or_default(),
-                    Ask::Captions => d.add_filter("Captions", &crate::export::captions::ENDINGS).pick_files().unwrap_or_default(),
+                    Ask::Captions => d.add_filter(t!("Captions"), &crate::export::captions::ENDINGS).pick_files().unwrap_or_default(),
                     Ask::Open => one(project(d).pick_file()),
                     Ask::SaveAs => one(project(d).set_file_name(name).save_file()),
                     Ask::Relink(_) | Ask::Replace(_) => one(d.pick_file()),

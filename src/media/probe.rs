@@ -6,7 +6,7 @@ use std::path::Path;
 pub fn probe(path: &Path) -> Result<Media, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if !path.is_file() {
-        return Err(format!("{name}: file not found"));
+        return Err(tf!("{name}: file not found"));
     }
     let (j, said) = ask(path, &["-show_format", "-show_streams"])?;
     let num = number;
@@ -71,7 +71,7 @@ pub fn probe(path: &Path) -> Result<Media, String> {
             m.loops = !m.still;
         }
         if m.w == 0 || m.h == 0 {
-            return Err(format!("{}: the picture is damaged", m.name));
+            return Err(tf!("{}: the picture is damaged", m.name));
         }
     }
     if !m.still && m.dur <= 0.0 {
@@ -81,7 +81,7 @@ pub fn probe(path: &Path) -> Result<Media, String> {
         m.dur = all.iter().map(|p| p.0 + p.1 - from).fold(0.0, f64::max);
     }
     if !m.still && m.dur <= 0.0 {
-        return Err(format!("{}: could not read its length", m.name));
+        return Err(tf!("{}: could not read its length", m.name));
     }
     Ok(m)
 }
@@ -117,7 +117,7 @@ fn refused(path: &Path, format: &str, said: &str, streams: &[serde_json::Value])
     {
         "this recording was cut off before it was finished, so it can not be read"
     } else if let Some(v) = one.filter(|v| v["codec_name"].as_str().is_none_or(|c| c == "unknown")) {
-        return Some(format!("it was made with {}, which can not be read", v["codec_tag_string"].as_str().unwrap_or("something unknown")));
+        return Some(tf!("it was made with {}, which can not be read", v["codec_tag_string"].as_str().unwrap_or(t!("something unknown"))));
     } else if one.is_some_and(|v| v["codec_name"] == "webp") && one.filter(sized).is_none() {
         "moving WebP pictures need a newer ffmpeg"
     } else if one.is_none() {
@@ -125,5 +125,5 @@ fn refused(path: &Path, format: &str, said: &str, streams: &[serde_json::Value])
     } else {
         return None;
     };
-    Some(why.into())
+    Some(t!(why).into())
 }

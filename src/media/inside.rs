@@ -164,7 +164,7 @@ pub(super) fn ask(path: &Path, what: &[&str]) -> Result<(Value, String), String>
     let mut c = tool("ffprobe");
     c.args(["-v", "error", "-of", "json"]).args(what);
     open(&mut c, path);
-    let out = within(c, Duration::from_secs(60)).map_err(|e| format!("could not start ffprobe, it should sit next to rustcut: {e}"))?;
+    let out = within(c, Duration::from_secs(60)).map_err(|e| tf!("could not start ffprobe, it should sit next to rustcut: {e}"))?;
     Ok((serde_json::from_slice(&out.stdout).unwrap_or_default(), String::from_utf8_lossy(&out.stderr).into_owned()))
 }
 

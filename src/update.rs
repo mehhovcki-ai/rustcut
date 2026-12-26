@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 /// Where releases come from. It has to be readable without an account.
 const RELEASES: &str = "https://api.github.com/repos/rustcut/rustcut/releases?per_page=50";
 /// Only files signed with the other half of this key are installed, whoever gets hold of the download page.
+// stays English
 const KEY: &str = "RWTxXQkIoiBMjg4anwdhfPbGZGTEL0f6ySj3wtNTNWkjjlldiAunhvr7";
 const SYSTEM: &str = if cfg!(windows) {
     "windows"
@@ -139,7 +140,7 @@ const MOST: u64 = 500_000_000;
 fn begin(mut c: Command) -> Result<u32, String> {
     let mut all = LOADING.lock().unwrap();
     if LEAVING.load(Ordering::Relaxed) {
-        return Err("rustcut was closed".into());
+        return Err(t!("rustcut was closed").into());
     }
     let child = c.stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     let id = child.id();
@@ -195,12 +196,12 @@ pub fn proxy(p: &str) -> Result<String, String> {
         "socks" | "socks5" | "socks5h" => "socks5h",
         "socks4" | "socks4a" => "socks4a",
         "http" | "https" => "http",
-        _ => return Err("This has to begin with http:// or socks5://".into()),
+        _ => return Err(t!("This has to begin with http:// or socks5://").into()),
     };
     let rest = rest.trim_end_matches('/');
     let port = rest.rsplit_once(':').filter(|(host, _)| !host.is_empty()).and_then(|(_, port)| port.parse::<u16>().ok());
     if port.is_none_or(|p| p == 0) || rest.contains(|c: char| c.is_whitespace() || c.is_control() || c == '/') {
-        return Err("This has to look like socks5://127.0.0.1:1080".into());
+        return Err(t!("This has to look like socks5://127.0.0.1:1080").into());
     }
     Ok(format!("{kind}://{rest}"))
 }
@@ -319,9 +320,9 @@ fn newer(releases: &serde_json::Value, now: Version, channel: Channel) -> Option
 }
 
 fn find(releases: &str, now: &str, channel: Channel) -> Result<Option<Offer>, String> {
-    let list = fetch(releases, None, MOST, &GO_ON).map_err(|e| format!("Could not look for updates: {e}"))?;
-    let list = serde_json::from_slice(&list).map_err(|e| format!("Could not look for updates: {e}"))?;
-    Ok(newer(&list, version(now).ok_or("no version")?, channel))
+    let list = fetch(releases, None, MOST, &GO_ON).map_err(|e| tf!("Could not look for updates: {e}"))?;
+    let list = serde_json::from_slice(&list).map_err(|e| tf!("Could not look for updates: {e}"))?;
+    Ok(newer(&list, version(now).ok_or(t!("no version"))?, channel))
 }
 
 /// The download on its way. One that another rustcut left behind has another name, so it is in nobody's way.
@@ -350,11 +351,10 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     }
     let blocked = |e| match dir.to_string_lossy().contains("/AppTranslocation/") {
         // until it is moved by hand, a Mac runs a downloaded program from a place that can not be changed
-        true => format!("Version {version} can not be installed yet. Move rustcut into the Applications folder first, then start it there"),
-        false => format!(
-            "Version {version} can not be installed, {} can not be written to: {e}",
-            dir.to_string_lossy().trim_start_matches(r"\\?\")
-        ),
+        true => tf!("Version {version} can not be installed yet. Move rustcut into the Applications folder first, then start it there"),
+        false => {
+            tf!("Version {version} can not be installed, {} can not be written to: {e}", dir.to_string_lossy().trim_start_matches(r"\\?\"))
+        }
     };
     std::fs::create_dir_all(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
@@ -363,18 +363,18 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
         let sig = String::from_utf8_lossy(&fetch(&offer.signature, None, MOST, &GO_ON)?).into_owned();
         let bytes = std::fs::read(&packed).map_err(|e| e.to_string())?;
         let good = PublicKey::from_base64(key).and_then(|k| k.verify(&bytes, &Signature::decode(&sig)?, false));
-        good.map_err(|e| format!("its signature is wrong, it was not installed ({e})"))?;
+        good.map_err(|e| tf!("its signature is wrong, it was not installed ({e})"))?;
         let mut c = tool("tar");
         c.arg("-xf").arg(&packed).arg("-C").arg(&work);
         run(c)?;
         // the name inside is signed too, so an old release can not be handed out as a new one
-        std::fs::rename(work.join(&name), work.join("new")).map_err(|_| "it is another version than it says".to_string())?;
+        std::fs::rename(work.join(&name), work.join("new")).map_err(|_| t!("it is another version than it says").to_string())?;
         let _ = std::fs::remove_file(packed);
         Ok(())
     })();
     if let Err(e) = r {
         let _ = std::fs::remove_dir_all(&work);
-        return Err(format!("Version {version} could not be fetched: {e}"));
+        return Err(tf!("Version {version} could not be fetched: {e}"));
     }
     Ok(Ready { version: version.clone(), dir: dir.into() })
 }
@@ -438,14 +438,16 @@ pub fn look(update: &Update, channel: Channel, quiet: bool, done: impl FnOnce() 
 /// the user said yes
 pub fn accept(update: &Update, offer: Offer, done: impl FnOnce() + Send + 'static) {
     *update.lock().unwrap() = State::Loading(offer.clone());
-    let job =
-        move || match home().ok_or("the program's folder is unknown".into()).and_then(|d| load(&d, &offer, &setting("RUSTCUT_KEY", KEY))) {
-            Ok(r) => match std::env::current_exe().ok().as_deref().and_then(bundle).map(|app| rename_new(&r.dir, app)) {
-                Some(Err(e)) => State::Failed(format!("The update could not be prepared: {e}")),
-                _ => State::Ready(r),
-            },
-            Err(e) => State::Failed(e),
-        };
+    let job = move || match home()
+        .ok_or(t!("the program's folder is unknown").into())
+        .and_then(|d| load(&d, &offer, &setting("RUSTCUT_KEY", KEY)))
+    {
+        Ok(r) => match std::env::current_exe().ok().as_deref().and_then(bundle).map(|app| rename_new(&r.dir, app)) {
+            Some(Err(e)) => State::Failed(tf!("The update could not be prepared: {e}")),
+            _ => State::Ready(r),
+        },
+        Err(e) => State::Failed(e),
+    };
     work(update, job, done);
 }
 
@@ -475,7 +477,7 @@ pub fn install(r: &Ready) -> Result<(), String> {
             let _ = std::fs::rename(now, before);
         }
     }
-    r.map_err(|e| format!("The update could not be installed: {e}"))
+    r.map_err(|e| tf!("The update could not be installed: {e}"))
 }
 
 /// what the last update moved away, it was still running then

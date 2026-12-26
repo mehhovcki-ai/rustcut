@@ -152,9 +152,9 @@ fn tools(ed: &mut Editor, ui: &mut Ui, c: &Clip, own: (f64, f64)) {
     let mut back = false;
     ui.horizontal_wrapped(|ui| {
         for (tool, icon, name) in [
-            (Tool::Brush, icons::PAINT_BRUSH, "Brush: paint over what should go"),
-            (Tool::Box, icons::SELECTION, "Box: from here to there, between these tones"),
-            (Tool::Lasso, icons::LASSO, "Lasso: draw around it"),
+            (Tool::Brush, icons::PAINT_BRUSH, t!("Brush: paint over what should go")),
+            (Tool::Box, icons::SELECTION, t!("Box: from here to there, between these tones")),
+            (Tool::Lasso, icons::LASSO, t!("Lasso: draw around it")),
         ] {
             if icon_button(ui, icon, Some(s.tool == tool), name).on_hover_text(name).clicked() {
                 s.tool = tool;
@@ -168,9 +168,9 @@ fn tools(ed: &mut Editor, ui: &mut Ui, c: &Clip, own: (f64, f64)) {
             _ => i == 0,
         };
         let all = [
-            ("Fill", "Put what is heard around it in its place", is(0)),
-            ("Remove", "Take it out completely", is(1)),
-            ("Lower", "Only make it quieter", is(2)),
+            (t!("Fill"), t!("Put what is heard around it in its place"), is(0)),
+            (t!("Remove"), t!("Take it out completely"), is(1)),
+            (t!("Lower"), t!("Only make it quieter"), is(2)),
         ];
         if let Some(i) = choice(ui, area, &all) {
             s.cure = Some([Cure::Fill, Cure::Remove, Cure::Lower(s.db)][i]);
@@ -190,10 +190,10 @@ fn tools(ed: &mut Editor, ui: &mut Ui, c: &Clip, own: (f64, f64)) {
                 s.brush = v as f32;
             }
         }
-        whole = icon_button(ui, icons::CORNERS_OUT, None, "Show the whole clip").on_hover_text("Show the whole clip").clicked();
+        whole = icon_button(ui, icons::CORNERS_OUT, None, "Show the whole clip").on_hover_text(t!("Show the whole clip")).clicked();
         if count > 0 {
-            back = ui.button("Take all back").on_hover_text("Right click a single one to take only that back").clicked();
-            ui.weak(if count == 1 { "1 repair".into() } else { format!("{count} repairs") });
+            back = ui.button(t!("Take all back")).on_hover_text(t!("Right click a single one to take only that back")).clicked();
+            ui.weak(if count == 1 { t!("1 repair").into() } else { tf!("{count} repairs") });
         }
     });
     if whole {
@@ -352,12 +352,12 @@ fn paint_over(ed: &mut Editor, ui: &Ui, r: &egui::Response, map: Map, c: &Clip) 
     }
     r.context_menu(|ui| {
         let on: Option<usize> = ui.data(|d| d.get_temp(id)).flatten();
-        if ui.add_enabled(on.is_some(), egui::Button::new("Take this repair back")).clicked()
+        if ui.add_enabled(on.is_some(), egui::Button::new(t!("Take this repair back"))).clicked()
             && let Some(c) = ed.edit().clip_mut(c.id)
         {
             c.repairs.remove(on.unwrap_or(0).min(c.repairs.len() - 1));
         }
-        ui.weak(format!("Wheel: closer. {} and wheel: closer to a tone. Middle button: move", keys::ALT));
+        ui.weak(tf!("Wheel: closer. {} and wheel: closer to a tone. Middle button: move", keys::ALT));
     });
 }
 
@@ -378,7 +378,7 @@ fn outline(paint: &Painter, map: Map, area: &Area, line: Stroke) {
 }
 
 fn tone(hz: f64) -> String {
-    if hz < 1000.0 { format!("{hz:.0} Hz") } else { format!("{:.1} kHz", hz / 1000.0) }
+    if hz < 1000.0 { tf!("{hz:.0} Hz") } else { tf!("{:.1} kHz", hz / 1000.0) }
 }
 
 fn scales(ui: &Ui, map: Map) {
@@ -387,7 +387,7 @@ fn scales(ui: &Ui, map: Map) {
     for hz in [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
         let y = map.y(hz);
         if map.rect.y_range().contains(y) && last - y > 14.0 {
-            let name = if hz < 1000.0 { format!("{hz}") } else { format!("{}k", hz / 1000.0) };
+            let name = if hz < 1000.0 { format!("{hz}") } else { tf!("{}k", hz / 1000.0) };
             paint.text(pos2(map.rect.left() - 5.0, y), Align2::RIGHT_CENTER, name, theme::SMALL, theme::DIM);
             last = y;
         }

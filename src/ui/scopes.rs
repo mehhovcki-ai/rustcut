@@ -27,7 +27,7 @@ const EACH: usize = Scope::ALL.len();
 
 pub fn show(ed: &mut Editor, screen: &Screen, ui: &mut Ui) {
     let mut open = ed.settings.scope.min(EACH);
-    let names = || Scope::ALL.iter().map(|s| (s.1, s.2)).chain([("All", "All four at once")]).enumerate();
+    let names = || Scope::ALL.iter().map(|s| (t!(s.1), t!(s.2))).chain([(t!("All"), t!("All four at once"))]).enumerate();
     let bar = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover()).0;
     if bar.width() >= 330.0 {
         let items: Vec<_> = names().map(|(i, (name, hint))| (name, hint, i == open)).collect();
@@ -60,6 +60,7 @@ pub fn show(ed: &mut Editor, screen: &Screen, ui: &mut Ui) {
 
 fn chart(ed: &mut Editor, screen: &Screen, ui: &mut Ui, area: Rect, which: usize) {
     let (scope, name, hint) = Scope::ALL[which];
+    let (name, hint) = (t!(name), t!(hint));
     let (gpu, state) = (ed.renderer.gpu.clone(), &mut ed.scopes);
     let scopes = match state.made.get_or_insert_with(|| Scopes::new(&gpu)) {
         Ok(s) => s,

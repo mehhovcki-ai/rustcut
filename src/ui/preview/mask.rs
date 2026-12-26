@@ -875,10 +875,10 @@ pub fn paint(ed: &mut Editor, v: View, area: Rect, ui: &Ui, painter: &Painter) -
         painter.rect(frame, 0.0, theme::TEXT.gamma_multiply(0.08), Stroke::new(1.0, theme::DIM), StrokeKind::Inside);
     }
     let hint = match (m.shape, m.open) {
-        (Form::Path, true) if m.path.is_empty() => "Click for a corner, press and pull for a curve",
-        (Form::Path, true) if at.0 == SHAPE => "Enter or a double click ends the line, a click on the first point closes it",
-        (Form::Path, true) => "Click the first point or press Enter to close the shape",
-        (Form::Path, false) => "Click the line for a new point, double click a point to bend it",
+        (Form::Path, true) if m.path.is_empty() => t!("Click for a corner, press and pull for a curve"),
+        (Form::Path, true) if at.0 == SHAPE => t!("Enter or a double click ends the line, a click on the first point closes it"),
+        (Form::Path, true) => t!("Click the first point or press Enter to close the shape"),
+        (Form::Path, false) => t!("Click the line for a new point, double click a point to bend it"),
         _ => "",
     };
     if !playing {
@@ -890,7 +890,7 @@ pub fn paint(ed: &mut Editor, v: View, area: Rect, ui: &Ui, painter: &Painter) -
 /// what to do now, at the lower edge of the player
 pub(super) fn say(hint: &str, area: Rect, painter: &Painter) {
     if !hint.is_empty() {
-        let text = painter.layout_no_wrap(hint.into(), theme::BODY, theme::TEXT);
+        let text = painter.layout_no_wrap(t!(hint).into(), theme::BODY, theme::TEXT);
         let spot = Align2::CENTER_BOTTOM.anchor_size(area.center_bottom() - vec2(0.0, 8.0), text.size() + vec2(16.0, 8.0));
         painter.rect_filled(spot, theme::ROUND, theme::PANEL.gamma_multiply(0.9));
         painter.galley(spot.min + vec2(8.0, 4.0), text, theme::TEXT);

@@ -34,8 +34,8 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     let names = |c: &Clip| c.sound_effects.iter().map(|e| e.fx.name()).collect::<Vec<_>>();
     if sel.same(names).1 {
-        ui.weak("These clips have different effects, this is the list of the first one.");
-        if ui.button("Give all of them these").clicked() {
+        ui.weak(t!("These clips have different effects, this is the list of the first one."));
+        if ui.button(t!("Give all of them these")).clicked() {
             let list = sel.clips().next().map(|c| c.sound_effects.clone()).unwrap_or_default();
             sel.change(ed, |c| c.sound_effects = list.clone());
         }
@@ -74,8 +74,8 @@ fn lengths(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (left, right) = (rect.with_max_x(rect.left() + w), rect.with_min_x(rect.right() - w));
     strip::length(ed, ui, left, sel, true);
     strip::length(ed, ui, right, sel, false);
-    paint.text(left.right_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, "fade in", theme::SMALL, theme::DIM);
-    paint.text(right.left_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, "fade out", theme::SMALL, theme::DIM);
+    paint.text(left.right_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, t!("fade in"), theme::SMALL, theme::DIM);
+    paint.text(right.left_center() - vec2(6.0, 0.0), Align2::RIGHT_CENTER, t!("fade out"), theme::SMALL, theme::DIM);
 }
 
 /// The speaker mutes, then a slider and the number in decibels.
@@ -83,7 +83,7 @@ fn volume(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let all = line(ui, theme::ROW);
     let mut rest = all;
     let (muted, _) = sel.same(|c| c.muted);
-    let (sign, name) = if muted { (icons::SPEAKER_SLASH, "Unmute") } else { (icons::SPEAKER_HIGH, "Mute") };
+    let (sign, name) = if muted { (icons::SPEAKER_SLASH, t!("Unmute")) } else { (icons::SPEAKER_HIGH, t!("Mute")) };
     if icon_at(ui, take(&mut rest, 26.0), ui.scope_id().with("mute"), sign, Some(muted), name).on_hover_text(name).clicked() {
         sel.change(ed, |c| c.muted = !muted);
     }
@@ -104,7 +104,7 @@ fn volume(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         let db = if typed.is_none() && db.abs() < 0.8 { 0.0 } else { db };
         row::set(ed, sel, Param::Volume, if db <= QUIET { 0.0 } else { 10f64.powf(db / 20.0).min(most) as f32 });
     }
-    let hint = format!("{:.0}%. Can also be typed that way", v * 100.0);
+    let hint = tf!("{:.0}%. Can also be typed that way", v * 100.0);
     ui.interact(field, ui.scope_id().with("percent"), eframe::egui::Sense::HOVER).on_hover_text(hint);
     keys(ed, ui, take(&mut rest, side), all, sel, &[Param::Volume]);
 }
@@ -118,7 +118,7 @@ pub fn enhance(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut rect = row.all();
     let button = take(&mut rect, 126.0);
     let r = crate::ui::widgets::toggle(&row.ui, button, icons::MAGIC_WAND, "Enhance voice", on);
-    if r.on_hover_text("One click: less noise and hum, clearer, even and loud enough").clicked() {
+    if r.on_hover_text(t!("One click: less noise and hum, clearer, even and loud enough")).clicked() {
         sel.change(ed, |c| match c.sound_effects.iter_mut().find(|e| matches!(e.fx, Fx::Enhance(_))) {
             Some(e) => e.off = on,
             None => _ = c.add_sound_effect(Effect::new(Fx::Enhance(Enhance::default()))),
@@ -171,9 +171,9 @@ pub fn sign(voice: &str) -> &'static str {
 fn voices(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let (now, mixed) = sel.same(|c| c.worn_voice().map(String::from));
     let name = match &now {
-        _ if mixed => "Voice changer: mixed".into(),
-        Some(v) => format!("Voice changer: {v}"),
-        None => "Voice changer".to_string(),
+        _ if mixed => t!("Voice changer: mixed").into(),
+        Some(v) => tf!("Voice changer: {v}"),
+        None => t!("Voice changer").to_string(),
     };
     fold(ui, &name, "voices", |ui| voice_tiles(ed, ui, sel));
 }
@@ -190,12 +190,12 @@ pub fn voice_tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         let area = ui.allocate_exact_size(vec2(wide, 48.0), Sense::hover()).0;
         for (i, voice) in line.iter().enumerate() {
             let rect = Rect::from_min_size(area.min + vec2((w + GAP) * i as f32, 0.0), vec2(w, 46.0));
-            let name = voice.unwrap_or("None");
+            let name = voice.map_or(t!("None"), |v| t!(v));
             let on = !mixed && now.as_deref() == *voice;
             let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
             r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
             let color = crate::ui::widgets::under(ui.painter(), rect, &r, on, theme::RAISED);
-            icons::paint(ui.painter(), rect.center_top() + vec2(0.0, 16.0), sign(name), 18.0, color, false);
+            icons::paint(ui.painter(), rect.center_top() + vec2(0.0, 16.0), sign(voice.unwrap_or("")), 18.0, color, false);
             ui.painter().text(rect.center_bottom() - vec2(0.0, 6.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
             if r.clicked() {
                 pick = Some(*voice);
@@ -228,8 +228,8 @@ fn loudness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     let row = Row::new(ui, "Same level");
     let items = [
-        ("By loudness", "All of them sound equally loud, as the ear hears it", false),
-        ("By peak", "The loudest moment of each gets the same height", false),
+        (t!("By loudness"), t!("All of them sound equally loud, as the ear hears it"), false),
+        (t!("By peak"), t!("The loudest moment of each gets the same height"), false),
     ];
     if let Some(i) = crate::ui::widgets::choice(&row.ui, row.all(), &items) {
         let (p, bank, ids) = (ed.p.clone(), ed.bank.clone(), sel.ids.iter().copied().collect::<Vec<_>>());
@@ -246,9 +246,9 @@ fn source(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if mixed || sounds.get(now as usize).is_some_and(|s| s.channels > 1) {
         let (side, mixed) = sel.same(|c| c.side);
         let all = [
-            ("Both", "As it was recorded", Channel::Both),
-            ("Left", "Only the left channel, out of both speakers", Channel::Left),
-            ("Right", "Only the right channel, out of both speakers", Channel::Right),
+            (crate::lang::text_in("channels", "Both"), t!("As it was recorded"), Channel::Both),
+            (t!("Left"), t!("Only the left channel, out of both speakers"), Channel::Left),
+            (t!("Right"), t!("Only the right channel, out of both speakers"), Channel::Right),
         ];
         let row = Row::new(ui, "Listen to");
         if let Some(i) = crate::ui::widgets::choice(&row.ui, row.wide(), &all.map(|(name, hint, s)| (name, hint, !mixed && s == side))) {
@@ -289,8 +289,8 @@ fn route(ed: &mut Editor, ui: &mut Ui, sel: &Sel, channels: usize) {
     for (i, name) in names.iter().enumerate() {
         let mut row = Row::new(ui, name);
         let area = row.wide();
-        let text = |c: u8| if c == 0 { "Nothing".to_string() } else { format!("Channel {c}") };
-        let shown = if plain { "As in the file".into() } else { text(now[i]) };
+        let text = |c: u8| if c == 0 { t!("Nothing").to_string() } else { tf!("Channel {c}") };
+        let shown = if plain { t!("As in the file").into() } else { text(now[i]) };
         row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
             dropdown(("route", i), area.width(), shown).show_ui(ui, |ui| {
                 for c in 0..=channels as u8 {
@@ -308,7 +308,7 @@ fn route(ed: &mut Editor, ui: &mut Ui, sel: &Sel, channels: usize) {
             })
         });
     }
-    if !plain && ui.button("As in the file").clicked() {
+    if !plain && ui.button(t!("As in the file")).clicked() {
         new = Some(vec![]);
     }
     if let Some(new) = new {

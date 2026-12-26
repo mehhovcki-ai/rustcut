@@ -6,6 +6,7 @@
 use super::match_frame::EARLY;
 use super::*;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -83,6 +84,10 @@ impl Media {
     /// has a timeline inside instead of a file
     pub fn is_line(&self) -> bool {
         self.line.is_some()
+    }
+    /// its name for people: a timeline may have one that rustcut gave it, the name of a file is as it is
+    pub fn shown(&self) -> Cow<'_, str> {
+        if self.is_line() { crate::lang::given(&self.name) } else { self.name.as_str().into() }
     }
     fn of_line(id: Id, name: String, line: Timeline) -> Media {
         Media { id, name, path: Media::line_path(id, 0), alpha: true, line: Some(Line(Arc::new(line))), born: born(), ..Default::default() }
@@ -1006,7 +1011,7 @@ impl Project {
 
     /// Show another file in all clips of all timelines that show this one, see `replace`. Returns how many became shorter.
     pub fn replace_everywhere(&mut self, old: Id, new: Id) -> Result<usize, String> {
-        let mut out = Err("no clip shows this file".to_string());
+        let mut out = Err(t!("no clip shows this file").to_string());
         self.in_all_lines(|p| {
             let (ids, before) = (p.users(old), p.clone());
             if ids.is_empty() {
@@ -1028,7 +1033,7 @@ impl Project {
     pub(super) fn check_lines(&mut self, check: impl Fn(&mut Project) -> Result<(), String>) -> Result<(), String> {
         let lines: Vec<Id> = self.media.iter().filter(|m| m.is_line()).map(|m| m.id).collect();
         if lines.contains(&self.open) != (self.open != 0) || lines.is_empty() != (self.open == 0) {
-            return Err("is damaged".into());
+            return Err(t!("is damaged").into());
         }
         let open = self.open;
         for id in lines.into_iter().filter(|id| *id != open) {
@@ -1039,8 +1044,8 @@ impl Project {
             new.into_iter().for_each(|l| self.keep_line(id, l));
         }
         match self.depths() {
-            None => Err("is damaged: a timeline lies in itself".into()),
-            Some(d) if d.iter().any(|d| d.1 > NESTING) => Err("is damaged: its timelines lie too deep in each other".into()),
+            None => Err(t!("is damaged: a timeline lies in itself").into()),
+            Some(d) if d.iter().any(|d| d.1 > NESTING) => Err(t!("is damaged: its timelines lie too deep in each other").into()),
             Some(d) => {
                 // these numbers follow from the clips, and a wrong length would show nothing
                 for (id, _) in d {

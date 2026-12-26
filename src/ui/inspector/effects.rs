@@ -1,7 +1,7 @@
 use super::row::{self, GAP, line, take};
 use super::{Sel, grading, mask, picture};
 use crate::model::*;
-use crate::ui::widgets::{elide, empty, fold, icon_at, icons};
+use crate::ui::widgets::{elide, empty, fold, icon_at, icons, toggle_room};
 use crate::ui::{Editor, saved, theme};
 use eframe::egui::{self, Button, Popup, PopupCloseBehavior, Rect, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::BTreeSet;
@@ -73,7 +73,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
     ui.add_space(4.0);
     let all = line(ui, theme::BAR);
     let r = ui.interact(all, id, Sense::click_and_drag());
-    let name = e.kind().map_or(e.kind.as_str(), |k| k.name);
+    let name = e.kind().map_or(e.kind.as_str(), |k| t!(k.name));
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, name));
     let hot = r.hovered() || r.dragged() || r.has_focus();
     ui.painter().rect_filled(all, theme::ROUND, if hot { theme::HOVER } else { theme::RAISED });
@@ -83,10 +83,10 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         rest.max.x = rect.left();
         icon_at(ui, rect, id.with(name), sign, on, name).on_hover_text(name).clicked()
     };
-    if button(icons::X, None, "Remove") {
+    if button(icons::X, None, t!("Remove")) {
         each(ed, sel, first, e.id, |c, i| _ = c.effects.remove(i));
     }
-    if button(if e.off { icons::EYE_SLASH } else { icons::EYE }, None, if e.off { "Switch on" } else { "Switch off" }) {
+    if button(if e.off { icons::EYE_SLASH } else { icons::EYE }, None, if e.off { t!("Switch on") } else { t!("Switch off") }) {
         each(ed, sel, first, e.id, |c, i| c.effects[i].off = !e.off);
     }
     let color = if e.off { theme::DIM } else { theme::TEXT };
@@ -104,13 +104,13 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
     r.context_menu(|ui| {
-        if ui.button("Double").clicked() {
+        if ui.button(t!("Double")).clicked() {
             each(ed, sel, first, e.id, |c, i| {
                 let id = c.effects.iter().map(|e| e.id).max().unwrap_or(0) + 1;
                 c.effects.insert(i + 1, VisualEffect { id, ..c.effects[i].clone() });
             });
         }
-        if ui.button("Reset").clicked() {
+        if ui.button(t!("Reset")).clicked() {
             each(ed, sel, first, e.id, |c, i| c.effects[i].values.clear());
         }
     });
@@ -118,7 +118,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         return (all, drag);
     }
     if e.kind().is_none() {
-        ui.weak("This version does not know this effect. It stays in the project for one that does.");
+        ui.weak(t!("This version does not know this effect. It stays in the project for one that does."));
     }
     if e.kind().is_some_and(|k| k.knows_footage()) {
         footage(ed, ui, first);
@@ -136,7 +136,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         }
         let show = |ui: &mut Ui, ed: &mut Editor, s: Slot| match s {
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
-                let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
+                let both = [0, 1].map(|i| ([t!("X "), t!("Y ")][i as usize], Slot::Effect(id, v, i)));
                 picture::pair(ed, ui, sel, v.name, both, true);
                 if !e.off {
                     ed.points.push((first.id, s));
@@ -145,7 +145,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
             Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
             // exact numbers for the wheels, which are drawn above like the curves
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Tint => {
-                let both = [0, 1].map(|i| (["Blue ", "Red "][i as usize], Slot::Effect(id, v, i)));
+                let both = [0, 1].map(|i| ([t!("Blue "), t!("Red ")][i as usize], Slot::Effect(id, v, i)));
                 picture::pair(ed, ui, sel, v.name, both, true);
             }
             Slot::Effect(_, v, _) if v.kind == ValueKind::Curve || e.kind == "wheels" && v.key != MIX.key => {}
@@ -179,12 +179,14 @@ fn counts(effect: &str, value: &str, now: &dyn Fn(&'static Value) -> f64) -> boo
 fn footage(ed: &Editor, ui: &mut Ui, c: &Clip) {
     let film = ed.p.media_of(c).filter(|m| m.video && !m.still && !m.is_line() && !c.freeze);
     match film.map(|m| crate::media::camera_progress(&m.path)) {
-        None => _ = ui.weak(
-            "It needs a video that plays, a still picture neither shakes nor flickers. In a compound clip it goes on the videos inside.",
-        ),
-        Some(Some(Err(()))) => _ = ui.weak("This file could not be read to its end, so nothing is changed."),
+        None => {
+            _ = ui.weak(t!(
+                "It needs a video that plays, a still picture neither shakes nor flickers. In a compound clip it goes on the videos inside."
+            ))
+        }
+        Some(Some(Err(()))) => _ = ui.weak(t!("This file could not be read to its end, so nothing is changed.")),
         Some(Some(Ok(x))) => {
-            ui.weak(format!("Looking at the whole video, {:.0} %", x * 100.0));
+            ui.weak(tf!("Looking at the whole video, {:.0} %", x * 100.0));
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
         }
         Some(None) => {}
@@ -213,14 +215,14 @@ fn append(c: &mut Clip, stack: &[VisualEffect]) {
 fn bar(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     let mut rest = line(ui, theme::BAR);
     let id = ui.scope_id();
-    let add = ui.put(take(&mut rest, 104.0), Button::new("Add effect"));
+    let add = ui.put(take(&mut rest, toggle_room(ui, "Add effect", 104.0)), Button::new(t!("Add effect")));
     let mut pick = None;
     Popup::menu(&add).show(|ui| {
         let all: Vec<&'static EffectKind> = EffectKind::all().collect();
         for group in all.chunk_by(|a, b| a.group == b.group) {
-            ui.menu_button(group[0].group, |ui| {
+            ui.menu_button(t!(group[0].group), |ui| {
                 for k in group {
-                    let r = ui.button(k.name);
+                    let r = ui.button(t!(k.name));
                     if r.hovered() {
                         ed.try_on(&sel.ids, |c| _ = c.add_effect(k));
                     }
@@ -242,16 +244,16 @@ fn bar(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
         ui.add_enabled_ui(on, |ui| icon_at(ui, rect, id.with(name), sign, None, name).on_hover_text(name)).inner
     };
     let some = !first.effects.is_empty();
-    if button(ui, icons::COPY, some, "Copy all effects of this clip").clicked() {
+    if button(ui, icons::COPY, some, t!("Copy all effects of this clip")).clicked() {
         ui.data_mut(|d| d.insert_temp(clip, Arc::new(first.effects.clone())));
         ed.say("Copied, now select other clips and paste");
     }
-    if button(ui, icons::CLIPBOARD, copied.is_some(), "Paste the copied effects below these").clicked()
+    if button(ui, icons::CLIPBOARD, copied.is_some(), t!("Paste the copied effects below these")).clicked()
         && let Some(stack) = copied
     {
         sel.change(ed, |c| append(c, &stack));
     }
-    let saved = button(ui, icons::BOOKMARK_SIMPLE, true, "Saved effects");
+    let saved = button(ui, icons::BOOKMARK_SIMPLE, true, t!("Saved effects"));
     Popup::menu(&saved).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| presets(ed, ui, sel, first));
 }
 
@@ -278,7 +280,7 @@ fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
         }
     });
     if all.is_empty() {
-        ui.horizontal_wrapped(|ui| ui.weak("Save the effects of a clip here to use them again on others."));
+        ui.horizontal_wrapped(|ui| ui.weak(t!("Save the effects of a clip here to use them again on others.")));
     }
     ui.separator();
     saved::field(ui, Some(&first.effects).filter(|e| !e.is_empty()));

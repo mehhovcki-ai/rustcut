@@ -244,8 +244,7 @@ impl Clip {
 
 impl SolidPreset {
     pub fn found(&self, words: &str) -> bool {
-        let all = format!("{} {} 3d solid thick title text material", self.name, self.search).to_lowercase();
-        words.to_lowercase().split_whitespace().all(|w| all.contains(w))
+        crate::lang::fits(words, &[self.name, self.search, "3d solid thick title text material"])
     }
     pub fn put(&self, c: &mut Clip) {
         c.thicken(true);

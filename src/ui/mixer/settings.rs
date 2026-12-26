@@ -15,12 +15,12 @@ pub fn window(ed: &mut Editor, ctx: &Context) {
     let title = match ed.mixer.open {
         Some(Open::Effect(w, i)) => {
             let of = match w {
-                Whose::Strip(t) => there(t).map(|t| t.name.clone()),
-                Whose::Clip(id) => p.clip(id).map(|c| p.media_of(c).map_or("clip".into(), |m| m.name.clone())),
+                Whose::Strip(t) => there(t).map(|t| crate::lang::given(&t.name).into()),
+                Whose::Clip(id) => p.clip(id).map(|c| p.media_of(c).map_or(t!("clip").into(), |m| m.shown().into())),
             };
-            of.and_then(|of| Some(format!("{}: {of}", w.effects(&p)?.get(i)?.fx.name())))
+            of.and_then(|of: String| Some(format!("{}: {of}", t!(w.effects(&p)?.get(i)?.fx.name()))))
         }
-        Some(Open::Duck(t)) => there(t).map(|tr| format!("{LOWERED}: {}", tr.name)),
+        Some(Open::Duck(t)) => there(t).map(|tr| format!("{}: {}", t!(LOWERED), crate::lang::given(&tr.name))),
         None => None,
     };
     let (Some(title), Some(what)) = (title, ed.mixer.open) else {
@@ -75,26 +75,26 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
     let fresh = Fx::by_name(fx.name()).unwrap_or(fx);
     ui.horizontal(|ui| {
         let mut on = !off;
-        ui.checkbox(&mut on, "On");
+        ui.checkbox(&mut on, t!("On"));
         off = !on;
         let ready = fx.presets();
         if !ready.is_empty() {
-            let name = ready.iter().find(|(_, p)| *p == fx).map_or("Ready-made", |p| p.0);
+            let name = ready.iter().find(|(_, p)| *p == fx).map_or(t!("Ready-made"), |p| t!(p.0));
             dropdown("presets", 150.0, name).show_ui(ui, |ui| {
                 for (name, new) in ready {
-                    if ui.selectable_label(new == fx, name).clicked() {
+                    if ui.selectable_label(new == fx, t!(name)).clicked() {
                         fx = new;
                     }
                 }
             });
         }
-        if ui.button("Reset").clicked() {
+        if ui.button(t!("Reset")).clicked() {
             let learned = fx;
             fx = fresh;
             fx.learn_from(&learned);
         }
     });
-    ui.weak(fx.hint());
+    ui.weak(t!(fx.hint()));
     if let Some((names, now)) = fx.sorts() {
         let rect = ui.allocate_exact_size(vec2(360.0, theme::ROW), Sense::hover()).0;
         let items: Vec<_> = names.iter().enumerate().map(|(k, n)| (*n, "", k == now)).collect();
@@ -112,17 +112,21 @@ fn settings(ed: &mut Editor, ui: &mut Ui, whose: Whose, i: usize) {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 for (k, name) in Eq::NAMES.iter().enumerate() {
                     let color = if eq.bands[k].on || k == b { theme::TEXT } else { theme::DIM };
-                    if ui.selectable_label(k == b, RichText::new(*name).color(color)).clicked() {
+                    if ui.selectable_label(k == b, RichText::new(t!(name)).color(color)).clicked() {
                         ed.mixer.band = k;
                     }
                 }
             });
-            ui.checkbox(&mut eq.bands[b].on, "Use this band");
+            ui.checkbox(&mut eq.bands[b].on, t!("Use this band"));
             knobs(ed, ui, eq.band_knobs(b), Some(&keys));
         }
         Fx::Enhance(x) => {
             enhance(ed, ui, x, &keys);
-            if ui.button("Take it apart").on_hover_text("Puts the effects it is made of in its place, to change each of them").clicked() {
+            if ui
+                .button(t!("Take it apart"))
+                .on_hover_text(t!("Puts the effects it is made of in its place, to change each of them"))
+                .clicked()
+            {
                 let parts: Vec<Effect> = x.chain().into_iter().map(Effect::new).collect();
                 change(ed, whose, |l| drop(l.splice(i..=i, parts.clone())));
                 ed.mixer.open = None;
@@ -188,8 +192,8 @@ fn knobs(ed: &mut Editor, ui: &mut Ui, list: Vec<Knob>, keys: Option<&Keys>) {
         for k in list {
             let of = k.of;
             let name = ui
-                .add(egui::Label::new(RichText::new(of.name).weak()).sense(Sense::click()))
-                .on_hover_text("Double click: back to the start value");
+                .add(egui::Label::new(RichText::new(t!(of.name)).weak()).sense(Sense::click()))
+                .on_hover_text(t!("Double click: back to the start value"));
             if name.double_clicked() {
                 *k.v = of.default[0];
             }
@@ -200,10 +204,10 @@ fn knobs(ed: &mut Editor, ui: &mut Ui, list: Vec<Knob>, keys: Option<&Keys>) {
             let s = if of.unit == "%" {
                 s.custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| math(s).map(|v| v / 100.0))
             } else {
-                s.suffix(of.unit).custom_parser(math).max_decimals(if of.max > 1000.0 { 0 } else { 1 + (of.max <= 10.0) as usize })
+                s.suffix(t!(of.unit)).custom_parser(math).max_decimals(if of.max > 1000.0 { 0 } else { 1 + (of.max <= 10.0) as usize })
             };
             let r = slider(ui, s);
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, of.name));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, t!(of.name)));
             if let Some(keys) = keys {
                 key(ed, ui, keys, of);
             }
@@ -218,7 +222,7 @@ fn key(ed: &mut Editor, ui: &mut Ui, k: &Keys, of: &'static Value) {
     let on = line.is_some_and(|a| a.keys.iter().any(|x| x.t == k.t));
     let (id, rect) = ui.allocate_space(vec2(18.0, 18.0));
     let r = ui.interact(rect, id, Sense::click());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Key for {}", of.name)));
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, tf!("Key for {}", t!(of.name))));
     let color = if line.is_some() {
         theme::KEY
     } else if r.hovered() {
@@ -267,8 +271,8 @@ fn key(ed: &mut Editor, ui: &mut Ui, k: &Keys, of: &'static Value) {
     };
     let (mut none, mut show) = (false, false);
     r.context_menu(|ui| {
-        none = ui.add_enabled(line.is_some(), egui::Button::new("Remove all keys")).clicked();
-        if matches!(k.whose, Whose::Strip(_)) && ui.button("Show the line under the track").clicked() {
+        none = ui.add_enabled(line.is_some(), egui::Button::new(t!("Remove all keys"))).clicked();
+        if matches!(k.whose, Whose::Strip(_)) && ui.button(t!("Show the line under the track")).clicked() {
             show = true;
         }
     });
@@ -281,21 +285,21 @@ fn key(ed: &mut Editor, ui: &mut Ui, k: &Keys, of: &'static Value) {
         let n = k.e.fx.clone().knobs().iter().position(|x| x.key == of.key).unwrap_or(0);
         ed.edit().strip_mut(s).unwrap().shown = Some(Lane::Fx(k.i, n as u8));
     }
-    r.on_hover_text(if on { "Remove the key at the playhead" } else { "Add a key at the playhead: the value changes over time" });
+    r.on_hover_text(if on { t!("Remove the key at the playhead") } else { t!("Add a key at the playhead: the value changes over time") });
 }
 
 /// what an effect learned, and how to let it listen again
 fn listen(ed: &mut Editor, ui: &mut Ui, fx: &Fx, k: &Keys) {
     let busy = ed.mixer.learning.as_ref().is_some_and(|l| l.whose == k.whose && l.fx == k.i);
     let text = match fx {
-        _ if busy => "Listening to the sound".into(),
-        _ if fx.unlearned() => "There was nothing to listen to yet".into(),
-        Fx::Hum(h) if h.found && h.amount == 0.0 => "No hum was found".into(),
-        Fx::Hum(h) => format!("Hums at {:.2} Hz", h.freq),
-        Fx::Declip(d) if !d.cut.known() => "Nothing was cut off in this recording".into(),
-        Fx::Declip(d) => format!("The tops were cut off at {:.1} dB", to_db(d.cut.up.max(d.cut.down))),
-        Fx::Enhance(e) if e.gain != 0.0 => format!("The voice is at {:.1} LUFS", e.voice),
-        _ => "Knows the noise".to_string(),
+        _ if busy => t!("Listening to the sound").into(),
+        _ if fx.unlearned() => t!("There was nothing to listen to yet").into(),
+        Fx::Hum(h) if h.found && h.amount == 0.0 => t!("No hum was found").into(),
+        Fx::Hum(h) => tf!("Hums at {:.2} Hz", h.freq),
+        Fx::Declip(d) if !d.cut.known() => t!("Nothing was cut off in this recording").into(),
+        Fx::Declip(d) => tf!("The tops were cut off at {:.1} dB", to_db(d.cut.up.max(d.cut.down))),
+        Fx::Enhance(e) if e.gain != 0.0 => tf!("The voice is at {:.1} LUFS", e.voice),
+        _ => t!("Knows the noise").to_string(),
     };
     ui.horizontal(|ui| {
         if busy {
@@ -305,20 +309,20 @@ fn listen(ed: &mut Editor, ui: &mut Ui, fx: &Fx, k: &Keys) {
     });
     ui.horizontal(|ui| {
         let hint = if matches!(fx, Fx::Declip(_)) {
-            "Goes through the loudest places of the sound"
+            t!("Goes through the loudest places of the sound")
         } else {
-            "Finds the quietest moments of the whole sound"
+            t!("Finds the quietest moments of the whole sound")
         };
-        if ui.add_enabled(!busy, egui::Button::new("Listen again")).on_hover_text(hint).clicked() {
+        if ui.add_enabled(!busy, egui::Button::new(t!("Listen again"))).on_hover_text(hint).clicked() {
             learning::start(ed, k.whose, k.i, None, true);
         }
         if matches!(fx, Fx::Hum(_) | Fx::Declip(_)) {
             return;
         }
         let range = ed.p.range;
-        let b = ui.add_enabled(!busy && range.is_some(), egui::Button::new("Learn from the marked part"));
-        let b = b.on_hover_text("Takes the noise from the part between the marks, where nobody speaks");
-        if b.on_disabled_hover_text("Mark a part where only the noise is heard first, with I and O").clicked() {
+        let b = ui.add_enabled(!busy && range.is_some(), egui::Button::new(t!("Learn from the marked part")));
+        let b = b.on_hover_text(t!("Takes the noise from the part between the marks, where nobody speaks"));
+        if b.on_disabled_hover_text(t!("Mark a part where only the noise is heard first, with I and O")).clicked() {
             learning::start(ed, k.whose, k.i, range, true);
         }
     });
@@ -331,22 +335,22 @@ fn enhance(ed: &mut Editor, ui: &mut Ui, x: &mut Enhance, k: &Keys) {
     knobs(ed, ui, x.knobs().into_iter().filter(|k| k.key != "gain").collect(), Some(k));
     // measured for the old target
     x.gain = (x.gain + x.target - target).clamp(-30.0, 40.0);
-    let what = ["Too loud", "Hum", "Noise", "Muddy lows, clarity", "Sharp s", "Loudness"];
+    let what = [t!("Too loud"), t!("Hum"), t!("Noise"), t!("Muddy lows, clarity"), t!("Sharp s"), t!("Loudness")];
     let a = x.amount;
     if !x.profile.known() {
         return; // it does not know yet what there is to do
     }
     let now = [
         if x.cut.known() {
-            format!("tops cut at {:.1} dB are repaired", to_db(x.cut.up.max(x.cut.down)))
+            tf!("tops cut at {:.1} dB are repaired", to_db(x.cut.up.max(x.cut.down)))
         } else {
-            "no, nothing was cut off".into()
+            t!("no, nothing was cut off").into()
         },
-        if x.hum > 0.0 { format!("-{:.0} dB at {:.0} Hz", 40.0 * a, x.hum) } else { "none found".into() },
-        format!("-{:.0} dB", 18.0 * a),
-        format!("-{:.1} and +{:.1} dB", 3.0 * a, 2.5 * a),
-        format!("up to -{:.0} dB", 6.0 * a),
-        format!("{:+.1} dB", x.gain * a),
+        if x.hum > 0.0 { tf!("-{:.0} dB at {:.0} Hz", 40.0 * a, x.hum) } else { t!("none found").into() },
+        tf!("-{:.0} dB", 18.0 * a),
+        tf!("-{:.1} and +{:.1} dB", 3.0 * a, 2.5 * a),
+        tf!("up to -{:.0} dB", 6.0 * a),
+        tf!("{:+.1} dB", x.gain * a),
     ];
     Grid::new("parts").num_columns(2).spacing(vec2(16.0, 2.0)).show(ui, |ui| {
         for (what, now) in what.into_iter().zip(now) {
@@ -361,14 +365,14 @@ fn duck(ed: &mut Editor, ui: &mut Ui, t: usize) {
     let p = ed.p.clone();
     let Some(tr) = p.strip(t) else { return };
     let mut d = tr.duck.clone();
-    ui.label("Lower this track while these sound:");
+    ui.label(t!("Lower this track while these sound:"));
     for (o, other) in p.strips().enumerate() {
         // the clips of a voice can be in a compound clip, its track stays
         if o == t || (o < p.tracks.len() && !audible(&p, other) && !d.by.contains(&other.id)) {
             continue;
         }
         let mut on = other.id != 0 && d.by.contains(&other.id);
-        if ui.checkbox(&mut on, &other.name).changed() {
+        if ui.checkbox(&mut on, crate::lang::given(&other.name)).changed() {
             let id = ed.edit().track_id(o);
             d.by.retain(|k| *k != id);
             if on {

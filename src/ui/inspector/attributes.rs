@@ -189,13 +189,13 @@ pub fn menu(ed: &mut Editor, ui: &mut Ui, rect: &mut Rect, sel: &Sel) {
         rect.max.x = area.left();
         icon_at(ui, area, ui.scope_id().with(name), sign, None, name).on_hover_text(name)
     };
-    if button(icons::ERASER, "Reset everything, except words, cuts and transitions").clicked() {
+    if button(icons::ERASER, t!("Reset everything, except words, cuts and transitions")).clicked() {
         reset(ed.edit(), sel);
     }
-    if button(icons::CLIPBOARD, "Paste settings of the copied clip, all or some").clicked() {
+    if button(icons::CLIPBOARD, t!("Paste settings of the copied clip, all or some")).clicked() {
         ed.act(Action::PasteSettings);
     }
-    if button(icons::COPY, "Copy the clip with all its settings").clicked() {
+    if button(icons::COPY, t!("Copy the clip with all its settings")).clicked() {
         ed.copy();
         ed.say("Copied. Select other clips and paste the settings");
     }
@@ -253,21 +253,21 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
     let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(16.0);
     let r = egui::Modal::new(id).area(area).frame(frame).backdrop_color(Color32::TRANSPARENT).show(ctx, |ui| {
         ui.set_width(300.0);
-        ui.heading("Paste settings");
-        let name = w.copied.clips().next().map_or("", |c| w.copied.p.called(c));
-        let to = if w.to.ids.len() == 1 { "1 clip".into() } else { format!("{} clips", w.to.ids.len()) };
-        ui.add(egui::Label::new(RichText::new(format!("From {name} to {to}")).weak()).truncate());
+        ui.heading(t!("Paste settings"));
+        let name = w.copied.clips().next().map_or("".into(), |c| w.copied.p.shown(c));
+        let to = if w.to.ids.len() == 1 { t!("1 clip").into() } else { tf!("{} clips", w.to.ids.len()) };
+        ui.add(egui::Label::new(RichText::new(tf!("From {name} to {to}")).weak()).truncate());
         ui.add_space(8.0);
         for &(part, name, changed) in &w.parts {
             let mut on = w.on.contains(&part);
             ui.horizontal(|ui| {
-                if ui.checkbox(&mut on, name).changed() {
+                if ui.checkbox(&mut on, t!(name)).changed() {
                     if on { w.on.push(part) } else { w.on.retain(|x| *x != part) }
                 }
                 if !changed {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.weak("not changed"))
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.weak(t!("not changed")))
                         .response
-                        .on_hover_text("The copied clip has nothing special there. With a tick these are reset too");
+                        .on_hover_text(t!("The copied clip has nothing special there. With a tick these are reset too"));
                 }
             });
         }
@@ -276,7 +276,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
             go = ui.add_enabled(!w.on.is_empty(), main("Paste")).clicked();
             close = ui.add(big("Cancel")).clicked();
             let all = w.on.len() == w.parts.len();
-            if ui.button(if all { "None" } else { "All" }).clicked() {
+            if ui.button(if all { t!("None") } else { t!("All") }).clicked() {
                 w.on = if all { vec![] } else { w.parts.iter().map(|x| x.0).collect() };
             }
         });

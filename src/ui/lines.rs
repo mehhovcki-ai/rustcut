@@ -109,8 +109,8 @@ impl Editor {
             return;
         }
         self.see(to, None);
-        let name = self.p.media(to).map_or("", |m| &m.name).to_string();
-        self.say(format!("{what} in {name}, which is open now"));
+        let name = self.p.media(to).map_or(String::new(), |m| m.shown().into());
+        self.say(tf!("{what} in {name}, which is open now"));
     }
 
     /// The project seen from another timeline, with the place where somebody left that.
@@ -238,7 +238,7 @@ impl Editor {
 
     /// ask for a new name of a timeline
     pub fn name_line(&mut self, id: Id) {
-        self.lines.naming = self.p.media(id).map(|m| (id, m.name.clone(), false));
+        self.lines.naming = self.p.media(id).map(|m| (id, m.shown().into(), false));
     }
 }
 
@@ -278,18 +278,18 @@ pub fn line(ed: &mut Editor, ui: &mut Ui) {
             icons::paint(&paint, egui::pos2(x + 5.0, rect.center().y), icons::CARET_RIGHT, 10.0, theme::DIM, false);
             x += 16.0;
         }
-        let name = ed.p.media(*line).map_or("", |m| &m.name);
+        let name = ed.p.media(*line).map_or("".into(), |m| m.shown());
         let font = if here { theme::strong(theme::BODY.size) } else { theme::BODY };
         // all of them fit, however long and many they are
         let most = ((rect.right() - x) / (way.len() - i) as f32 - 22.0).max(20.0);
-        let text = widgets::elided(&paint, most, name, font, Color32::PLACEHOLDER);
+        let text = widgets::elided(&paint, most, &name, font, Color32::PLACEHOLDER);
         let area = egui::Rect::from_min_size(egui::pos2(x, rect.top()), vec2(text.size().x, rect.height()));
         let r = ui.interact(area.expand2(vec2(4.0, 0.0)), id.with(*line), Sense::click());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &*name));
         let color = if here || r.hovered() { theme::TEXT } else { theme::DIM };
         paint.galley(Align2::LEFT_CENTER.align_size_within_rect(text.size(), area).min, text, color);
         if here {
-            if r.on_hover_text("Double click to rename").double_clicked() {
+            if r.on_hover_text(t!("Double click to rename")).double_clicked() {
                 go = Some((*line, true));
             }
         } else if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -310,7 +310,7 @@ pub fn naming(ed: &mut Editor) {
     let ctx = ed.ctx.clone();
     let mut done = false;
     let r = modal(&ctx, "name timeline", 300.0, |ui| {
-        ui.heading("Name of the timeline");
+        ui.heading(t!("Name of the timeline"));
         ui.add_space(6.0);
         let field = egui::Id::unique("timeline name");
         let r = ui.add(TextEdit::singleline(&mut name).id(field).char_limit(200).desired_width(f32::INFINITY));

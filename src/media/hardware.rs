@@ -24,7 +24,7 @@ pub(super) fn give_up(codec: &str) {
     let mut l = LOST.lock().unwrap();
     if l.codecs.insert(codec.into()) {
         let name = codec.to_uppercase();
-        l.news = Some(format!(
+        l.news = Some(tf!(
             "Your graphics card could not read a {name} video, the processor does it now. Settings > Check this computer tells more"
         ));
     }

@@ -77,13 +77,13 @@ impl Loud {
 
     pub fn show(&self, ui: &mut Ui, target: Option<f32>) {
         let busy = self.job.is_some() || self.changed.is_some();
-        let (mut a, mut b) = (String::from("- LUFS"), String::from("Peak -"));
-        let mut hint = String::from("Loudness of the whole project (ITU-R BS.1770) and its true peak");
+        let (mut a, mut b) = (String::from(t!("- LUFS")), String::from(t!("Peak -")));
+        let mut hint = String::from(t!("Loudness of the whole project (ITU-R BS.1770) and its true peak"));
         match &self.last {
             Some(Ok(Course { total: l, .. })) if l.lufs.is_finite() => {
-                (a, b) = (format!("{:.1} LUFS", l.lufs), format!("Peak {:.1} dB", l.peak));
+                (a, b) = (tf!("{:.1} LUFS", l.lufs), tf!("Peak {:.1} dB", l.peak));
                 if let Some(t) = target {
-                    hint += &format!(". The export gets {:+.1} dB to reach {t}", t - l.lufs);
+                    hint += &tf!(". The export gets {:+.1} dB to reach {t}", t - l.lufs);
                 }
             }
             Some(Err(e)) => hint = e.clone(),
@@ -91,6 +91,6 @@ impl Loud {
         }
         let a = RichText::new(a);
         ui.label(if busy { a.weak() } else { a }).on_hover_text(&hint);
-        ui.label(RichText::new(if busy { "measuring".into() } else { b }).small().weak()).on_hover_text(hint);
+        ui.label(RichText::new(if busy { t!("measuring").into() } else { b }).small().weak()).on_hover_text(hint);
     }
 }

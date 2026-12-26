@@ -47,7 +47,7 @@ impl View {
                 }
                 What::More(n) => {
                     let r = ui.interact(row, ui.scope_id(), Sense::click());
-                    let name = if *n > 0 { format!("Show {n} more") } else { "Show only values with keys".into() };
+                    let name = if *n > 0 { tf!("Show {n} more") } else { t!("Show only values with keys").into() };
                     let c = if r.hovered() { theme::TEXT } else { theme::DIM };
                     text(&ui, row, row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, name, c);
                     if r.clicked() {
@@ -55,10 +55,10 @@ impl View {
                     }
                 }
                 What::Motion => {
-                    let tip = "This clip has a ready-made animation. Click to turn it into keyframes you can change here.";
+                    let tip = t!("This clip has a ready-made animation. Click to turn it into keyframes you can change here.");
                     let r = ui.interact(row, ui.scope_id(), Sense::click()).on_hover_text(tip);
                     let c = if r.hovered() { theme::TEXT } else { theme::DIM };
-                    text(&ui, row, row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, "Turn its animation into keyframes", c);
+                    text(&ui, row, row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, t!("Turn its animation into keyframes"), c);
                     if r.clicked() {
                         to_keys(ed, line.clip);
                     }
@@ -98,7 +98,7 @@ impl View {
         let cell = |x: f32, w: f32| Rect::from_min_size(pos2(x, row.top()), vec2(w, ROW));
 
         // the stopwatch
-        let tip = if keyed { "Stop animating, removes all keys" } else { "Animate this value, starts with a key at the playhead" };
+        let tip = if keyed { t!("Stop animating, removes all keys") } else { t!("Animate this value, starts with a key at the playhead") };
         let watch = icon(ui, cell(row.left() + 4.0, 20.0), "watch", !line.locked, tip, |paint, c| {
             let c = if keyed { theme::KEY } else { c };
             icons::paint(paint, pos2(row.left() + 14.0, mid), icons::TIMER, icons::SIZE, c, keyed);
@@ -123,7 +123,9 @@ impl View {
             let on = a.keys.iter().any(|k| k.t == t) && head - c.start == t;
             let to = [a.keys.iter().rev().find(|k| k.t + c.start < head), a.keys.iter().find(|k| k.t + c.start > head)];
             if keyed {
-                for (i, name, tip, sign) in [(0, "prev", "Previous key", icons::CARET_LEFT), (1, "next", "Next key", icons::CARET_RIGHT)] {
+                for (i, name, tip, sign) in
+                    [(0, "prev", t!("Previous key"), icons::CARET_LEFT), (1, "next", t!("Next key"), icons::CARET_RIGHT)]
+                {
                     let x = right + i as f32 * 32.0;
                     let go = icon(ui, cell(x, 16.0), name, to[i].is_some(), tip, |paint, c| {
                         icons::paint(paint, pos2(x + 8.0, mid), sign, 14.0, c, false);
@@ -132,7 +134,7 @@ impl View {
                         ed.seek(k.t + c.start);
                     }
                 }
-                let tip = if on { "Remove the key at the playhead" } else { "Add a key at the playhead" };
+                let tip = if on { t!("Remove the key at the playhead") } else { t!("Add a key at the playhead") };
                 let key = icon(ui, cell(right + 16.0, 16.0), "key", !line.locked, tip, |paint, c| {
                     icons::paint(paint, pos2(right + 24.0, mid), icons::DIAMOND, 14.0, if on { theme::KEY } else { c }, on);
                 });
@@ -165,16 +167,16 @@ impl View {
             ValueKind::Path | ValueKind::Tint | ValueKind::Curve => {}
             ValueKind::Switch => {
                 let on = now >= 0.5;
-                if ui.put(field, Button::new(if on { "On" } else { "Off" })).clicked() {
+                if ui.put(field, Button::new(if on { t!("On") } else { t!("Off") })).clicked() {
                     set(slot, !on as u8 as f32);
                 }
             }
             ValueKind::Choice(of) => {
                 let mut i = (now.round() as usize).min(of.len() - 1);
-                let r = ui.put(field, Button::new(of[i]).truncate());
+                let r = ui.put(field, Button::new(crate::lang::text_in(info.name, of[i])).truncate());
                 egui::Popup::menu(&r).show(|ui| {
                     for (n, name) in of.iter().enumerate() {
-                        ui.selectable_value(&mut i, n, *name);
+                        ui.selectable_value(&mut i, n, crate::lang::text_in(info.name, name));
                     }
                 });
                 if i != now.round() as usize {
@@ -193,7 +195,7 @@ impl View {
                     .max_decimals(if wide < 20.0 { 2 } else { 1 })
                     .speed(speed)
                     .custom_parser(math)
-                    .suffix(info.unit);
+                    .suffix(t!(info.unit));
                 ui.put(field, number);
                 if v != old {
                     set(slot, v / info.show);
@@ -204,7 +206,7 @@ impl View {
 
         if self.curves && keyed && !slot.kind().whole() {
             let shown = !self.hidden.contains(&slot);
-            let tip = if shown { "Hide this curve" } else { "Show this curve" };
+            let tip = if shown { t!("Hide this curve") } else { t!("Show this curve") };
             let dot = icon(ui, cell(left - 3.0, 14.0), "curve", true, tip, |paint, _| {
                 let r = Rect::from_center_size(pos2(left + 4.0, mid), vec2(8.0, 8.0));
                 if shown {
@@ -236,7 +238,7 @@ impl View {
         if r.secondary_clicked() {
             self.target = Some((line.clip, slot));
         }
-        let r = r.on_hover_text(if keyed { format!("{full}: click to select all its keys") } else { full.clone() });
+        let r = r.on_hover_text(if keyed { tf!("{full}: click to select all its keys") } else { full.clone() });
         r.context_menu(|ui| self.menu(ed, ui));
     }
 }

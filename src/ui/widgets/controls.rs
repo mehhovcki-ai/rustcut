@@ -1,4 +1,4 @@
-use super::icons;
+use super::{fitting, icons};
 use crate::ui::{Action, Editor, keys, theme};
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
@@ -23,7 +23,7 @@ pub fn under(paint: &Painter, rect: Rect, r: &Response, on: bool, rest: Color32)
 
 /// A flat button with an icon at a place of its own. `on` is None for buttons that do something at once.
 pub fn icon_at(ui: &Ui, rect: Rect, id: Id, icon: &str, on: Option<bool>, name: &str) -> Response {
-    let r = ui.interact(rect, id, Sense::click());
+    let (name, r) = (t!(name), ui.interact(rect, id, Sense::click()));
     r.widget_info(|| match on {
         Some(on) => WidgetInfo::selected(Role::Button, ui.is_enabled(), on, name),
         None => WidgetInfo::labeled(Role::Button, ui.is_enabled(), name),
@@ -37,7 +37,7 @@ pub fn icon_at(ui: &Ui, rect: Rect, id: Id, icon: &str, on: Option<bool>, name: 
 /// play or pause, the largest sign there is
 pub fn play_at(ui: &Ui, rect: Rect, id: Id, icon: &str, name: &str) -> Response {
     let r = ui.interact(rect, id, Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), name));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), t!(name)));
     under(ui.painter(), rect, &r, false, Color32::TRANSPARENT);
     icons::paint(ui.painter(), rect.center(), icon, 22.0, theme::TEXT, true);
     r
@@ -52,27 +52,34 @@ pub fn icon_button(ui: &mut Ui, icon: &str, on: Option<bool>, name: &str) -> Res
 /// a button that stays pressed, with a sign and a word
 pub fn toggle(ui: &Ui, rect: Rect, sign: &str, word: &str, on: bool) -> Response {
     let r = ui.interact(rect, ui.scope_id().with(word), Sense::click());
+    let word = t!(word);
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, word));
     under(ui.painter(), rect, &r, on, theme::RAISED);
-    let text = ui.painter().layout_no_wrap(word.into(), theme::BODY, theme::TEXT);
+    let text = ui.painter().layout_no_wrap(word.into(), fitting(ui.painter(), word, rect.width() - 28.0), theme::TEXT);
     let from = rect.center().x - (text.size().x + 22.0) / 2.0;
     icons::paint(ui.painter(), pos2(from + 8.0, rect.center().y), sign, icons::SIZE, theme::TEXT, on);
     ui.painter().galley(pos2(from + 22.0, rect.center().y - text.size().y / 2.0), text, theme::TEXT);
     r
 }
 
+/// How wide a `toggle` has to be for its word, `least` is enough for the English one.
+pub fn toggle_room(ui: &Ui, word: &str, least: f32) -> f32 {
+    (ui.painter().layout_no_wrap(t!(word).into(), theme::BODY, theme::TEXT).size().x + 36.0).max(least)
+}
+
 /// a button on top of a picture, with an icon or a word
 pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Response {
     let r = ui.interact(rect, id, Sense::click());
     let icon = icons::is(what);
+    let what = t!(what);
     r.widget_info(|| {
         WidgetInfo::labeled(
             Role::Button,
             true,
             match what {
-                icons::X => "Remove",
-                icons::PENCIL_SIMPLE => "Draw",
-                _ if icon => "Add",
+                icons::X => t!("Remove"),
+                icons::PENCIL_SIMPLE => t!("Draw"),
+                _ if icon => t!("Add"),
                 _ => what,
             },
         )
@@ -90,7 +97,8 @@ pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Respons
 /// Each is a word or an icon, what the mouse says about it, and whether it is on.
 pub fn choice(ui: &Ui, rect: Rect, items: &[(&str, &str, bool)]) -> Option<usize> {
     let even = rect.width() / items.len() as f32;
-    let long = |s: &str| if icons::is(s) { even } else { ui.painter().layout_no_wrap(s.into(), theme::BODY, theme::TEXT).size().x + 10.0 };
+    let long =
+        |s: &str| if icons::is(s) { even } else { ui.painter().layout_no_wrap(t!(s).into(), theme::BODY, theme::TEXT).size().x + 10.0 };
     let mut wide: Vec<f32> = items.iter().map(|i| long(i.0)).collect();
     // all alike as long as the words fit, else the long ones get more
     let sum: f32 = wide.iter().sum();
@@ -105,6 +113,7 @@ pub fn choice(ui: &Ui, rect: Rect, items: &[(&str, &str, bool)]) -> Option<usize
         let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(wide[i], rect.height()));
         left = cell.right();
         let r = ui.interact(cell, ui.scope_id().with(name), Sense::click());
+        let (name, hint) = (t!(name), t!(hint));
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
         // only what is on has a ground, or the one under the mouse would look chosen too
         if on || r.is_pointer_button_down_on() {
@@ -161,8 +170,8 @@ fn tabs_in_rows(ui: &mut Ui, tabs: &[(&str, Option<&str>)], words: &[f32], first
         for i in part {
             let rect = Rect::from_min_size(pos2(x, row.top()), vec2(words[i] + pad, row.height()));
             let r = ui.interact(rect, ui.scope_id().with(("tab", tabs[i].0)), Sense::click());
-            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, i == open, tabs[i].0));
-            tab(ui.painter(), rect, &r, tabs[i].0, None, i == open);
+            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, i == open, crate::lang::text_in("tab", tabs[i].0)));
+            tab(ui.painter(), rect, &r, crate::lang::text_in("tab", tabs[i].0), None, i == open);
             hit = hit.or(r.clicked().then_some(i));
             x = rect.right();
         }
@@ -175,10 +184,13 @@ fn tabs_in_rows(ui: &mut Ui, tabs: &[(&str, Option<&str>)], words: &[f32], first
 /// row they stand in two, and only a very narrow panel has signs without words.
 pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<usize> {
     let have = tabs.iter().all(|t| t.1.is_some());
-    let words: Vec<f32> = tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), theme::BODY, theme::TEXT).size().x).collect();
-    let small: f32 = tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), theme::SMALL, theme::TEXT).size().x + 4.0).sum();
-    if have
-        && small > ui.available_width()
+    let wide =
+        |ui: &Ui, word: &str, font| ui.painter().layout_no_wrap(crate::lang::text_in("tab", word).into(), font, theme::TEXT).size().x;
+    let words: Vec<f32> = tabs.iter().map(|t| wide(ui, t.0, theme::BODY)).collect();
+    // in one row they stand below their signs, in small letters
+    let font = if have { theme::SMALL } else { theme::BODY };
+    let least: f32 = tabs.iter().map(|t| wide(ui, t.0, font.clone()) + 4.0).sum();
+    if least > ui.available_width()
         && let Some(rows) = two_rows(&words, ui.available_width())
     {
         return tabs_in_rows(ui, tabs, &words, rows, open);
@@ -187,8 +199,7 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<u
     let font = if icons { theme::SMALL } else { theme::BODY };
     let area = ui.allocate_exact_size(vec2(ui.available_width(), if icons { 46.0 } else { theme::BAR }), Sense::hover()).0;
     ui.painter().hline(area.x_range(), area.bottom(), Stroke::new(1.0, theme::LINE));
-    let mut widths: Vec<f32> =
-        tabs.iter().map(|t| ui.painter().layout_no_wrap(t.0.to_string(), font.clone(), theme::TEXT).size().x).collect();
+    let mut widths: Vec<f32> = tabs.iter().map(|t| wide(ui, t.0, font.clone())).collect();
     let narrow = have && widths.iter().sum::<f32>() + 4.0 * tabs.len() as f32 > area.width();
     if narrow {
         widths.iter_mut().enumerate().filter(|(i, _)| *i != open).for_each(|(_, w)| *w = 20.0);
@@ -205,7 +216,7 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<u
     for (i, (name, icon)) in tabs.iter().enumerate() {
         let rect = Rect::from_min_size(pos2(x, area.top()), vec2(widths[i] + pad, area.height()));
         let r = ui.interact(rect, ui.scope_id().with(("tab", name)), Sense::click());
-        r.widget_info(|| WidgetInfo::selected(Role::Tab, true, i == open, *name));
+        r.widget_info(|| WidgetInfo::selected(Role::Tab, true, i == open, crate::lang::text_in("tab", name)));
         match icon {
             Some(icon) if narrow && (tight || i != open) => {
                 let on = i == open;
@@ -214,9 +225,9 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<u
                 if on {
                     ui.painter().hline(rect.shrink2(vec2(2.0, 0.0)).x_range(), rect.bottom() - 1.0, Stroke::new(2.0, theme::TEXT));
                 }
-                r.clone().on_hover_text(*name);
+                r.clone().on_hover_text(crate::lang::text_in("tab", name));
             }
-            _ => tab(ui.painter(), rect, &r, name, icon.filter(|_| icons), i == open),
+            _ => tab(ui.painter(), rect, &r, crate::lang::text_in("tab", name), icon.filter(|_| icons), i == open),
         }
         if r.clicked() {
             hit = Some(i);
@@ -228,7 +239,7 @@ pub fn tabs(ui: &mut Ui, tabs: &[(&str, Option<&str>)], open: usize) -> Option<u
 
 /// Rows that are not needed every day, folded away until someone wants them.
 pub fn fold(ui: &mut Ui, name: &str, id: &str, rows: impl FnOnce(&mut Ui)) {
-    let id = Id::unique(("fold", id));
+    let (name, id) = (t!(name), Id::unique(("fold", id)));
     let mut open = ui.data(|d| d.get_temp(id).unwrap_or(false));
     ui.add_space(4.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::BAR), Sense::hover());
@@ -275,7 +286,7 @@ pub fn slider(ui: &mut Ui, s: egui::Slider) -> Response {
 /// "Split (Ctrl+B)"
 pub fn tip(ed: &Editor, a: Action) -> String {
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));
-    if key.is_empty() { a.info().0.into() } else { format!("{} ({key})", a.info().0) }
+    if key.is_empty() { a.name().into() } else { format!("{} ({key})", a.name()) }
 }
 
 /// The lines of a long menu. On a low screen it scrolls, or nobody could reach the last ones.
@@ -292,7 +303,7 @@ pub fn long_menu(ui: &mut Ui, lines: impl FnOnce(&mut Ui)) {
 /// a line in a menu that does `a`, with its key
 pub fn item(ed: &mut Editor, ui: &mut Ui, a: Action, on: bool) {
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));
-    if ui.add_enabled(on, Button::new(a.info().0).shortcut_text(RichText::new(key).weak())).clicked() {
+    if ui.add_enabled(on, Button::new(a.name()).shortcut_text(RichText::new(key).weak())).clicked() {
         ed.act(a);
         ui.close();
     }
@@ -305,7 +316,7 @@ fn wide<'a>(text: RichText) -> Button<'a> {
 
 /// a button in a window
 pub fn big(text: &str) -> Button<'_> {
-    wide(RichText::new(text))
+    wide(RichText::new(t!(text)))
 }
 /// what most people want to press in a window
 pub fn main(text: &str) -> Button<'_> {
@@ -313,7 +324,7 @@ pub fn main(text: &str) -> Button<'_> {
 }
 /// the only filled one
 pub fn export(text: &str) -> Button<'_> {
-    let text = RichText::new(text).color(theme::BACK).font(theme::strong(theme::BODY.size));
+    let text = RichText::new(t!(text)).color(theme::BACK).font(theme::strong(theme::BODY.size));
     wide(text).fill(theme::accent())
 }
 
@@ -330,7 +341,7 @@ pub fn window(ctx: &Context, title: &str, id: &str, open: &mut bool, width: f32,
     w.show(ctx, |ui| {
         ui.set_width(width.min(ctx.content_rect().width() - 32.0));
         ui.horizontal(|ui| {
-            ui.heading(title);
+            ui.heading(t!(title));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(-8.0); // the cross stands over the right edge, not its button
                 *open = !icon_button(ui, icons::X, None, "Close").clicked();
@@ -355,7 +366,7 @@ pub fn modal(ctx: &Context, id: &str, width: f32, add: impl FnOnce(&mut Ui)) -> 
 /// Nothing here yet: what to do, in the middle of the place to do it.
 pub fn empty(ui: &Ui, area: Rect, icon: &str, text: &str, hint: &str) {
     let lay = |text: &str, font, color| {
-        let mut job = LayoutJob::simple(text.into(), font, color, (area.width() - 32.0).clamp(60.0, 300.0));
+        let mut job = LayoutJob::simple(t!(text).into(), font, color, (area.width() - 32.0).clamp(60.0, 300.0));
         job.halign = Align::Center;
         ui.painter().layout_job(job)
     };

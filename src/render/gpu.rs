@@ -33,7 +33,7 @@ impl Gpu {
                 Err(e) => why += &format!("\n{backends:?}: {e}"),
             }
         }
-        Err(format!("no usable graphics driver{why}"))
+        Err(tf!("no usable graphics driver{why}"))
     }
 
     /// best first, WGPU_BACKEND picks one by hand

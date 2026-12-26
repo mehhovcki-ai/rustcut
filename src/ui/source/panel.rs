@@ -1,6 +1,6 @@
 use super::bar;
 use crate::model::*;
-use crate::ui::widgets::{self, choice, drop_frame, icon_button, icons, play_at, seen, tip};
+use crate::ui::widgets::{self, choice, drop_frame, icon_button, icons, name_field, play_at, seen, tip};
 use crate::ui::{Action, Editor, keys, theme};
 use eframe::egui::{self, Align, Color32, CursorIcon, Layout, Popup, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use eframe::egui_wgpu;
@@ -34,7 +34,7 @@ pub fn show(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui) {
 fn empty(ed: &mut Editor, ui: &mut Ui, all: Rect) {
     let r = ui.interact(all, ui.scope_id().with("import"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     drop_frame(ui, all.shrink(12.0), r.hovered());
-    let hint = "Then mark the good part and put it on the timeline.";
+    let hint = t!("Then mark the good part and put it on the timeline.");
     widgets::empty(ui, all, icons::FILM_STRIP, "Drag a file here, or click to import one", hint);
     if r.clicked() {
         ed.viewer.expect = Some(ed.p.media.len());
@@ -99,15 +99,15 @@ fn file(ed: &mut Editor, state: &egui_wgpu::RenderState, ui: &mut Ui, r: Rect, p
         if !roomy {
             play_button(ed, ui);
         }
-        button(ed, ui, "Insert", Action::SourceInsert);
+        button(ed, ui, t!("Insert"), Action::SourceInsert);
         if !hidden.overwrite {
-            button(ed, ui, "Overwrite", Action::SourceOverwrite);
+            button(ed, ui, t!("Overwrite"), Action::SourceOverwrite);
         }
-        button(ed, ui, "Add at end", Action::SourceEnd);
+        button(ed, ui, t!("Add at end"), Action::SourceEnd);
     });
     row(ui, add, true, |ui| {
         if hidden.take {
-            let r = icon_button(ui, icons::DOTS_THREE, None, "More").on_hover_text("More");
+            let r = icon_button(ui, icons::DOTS_THREE, None, "More").on_hover_text(t!("More"));
             Popup::menu(&r).show(|ui| more(ed, ui, &m, &hidden));
             if !roomy && !hidden.marks {
                 mark(ed, ui, "Out", "The good part ends here", Action::RangeOut, true);
@@ -130,7 +130,7 @@ fn row(ui: &mut Ui, r: Rect, right: bool, add: impl FnOnce(&mut Ui)) {
 }
 
 fn button(ed: &mut Editor, ui: &mut Ui, name: &str, a: Action) {
-    if ui.button(name).on_hover_text(tip(ed, a)).clicked() {
+    if ui.button(t!(name)).on_hover_text(tip(ed, a)).clicked() {
         ed.act(a);
     }
 }
@@ -138,7 +138,7 @@ fn button(ed: &mut Editor, ui: &mut Ui, name: &str, a: Action) {
 fn icon(ed: &mut Editor, ui: &mut Ui, sign: &str, a: Action, hint: &str) {
     let r = icon_button(ui, sign, None, hint);
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));
-    if r.on_hover_text(format!("{hint} ({key})")).clicked() {
+    if r.on_hover_text(format!("{} ({key})", t!(hint))).clicked() {
         // the press gave the source the keyboard, so this acts on it
         ed.act(a);
     }
@@ -146,7 +146,7 @@ fn icon(ed: &mut Editor, ui: &mut Ui, sign: &str, a: Action, hint: &str) {
 
 fn mark(ed: &mut Editor, ui: &mut Ui, name: &str, hint: &str, a: Action, on: bool) {
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));
-    if ui.add_enabled(on, egui::Button::new(name)).on_hover_text(format!("{hint} ({key})")).clicked() {
+    if ui.add_enabled(on, egui::Button::new(t!(name))).on_hover_text(format!("{} ({key})", t!(hint))).clicked() {
         ed.act(a);
     }
 }
@@ -168,18 +168,18 @@ fn clock(frame: i64, fps: Fps) -> String {
 
 fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
     let info = match (m.video, m.still) {
-        (true, false) => format!("{} x {}, {} fps", m.w, m.h, (m.fps * 100.0).round() / 100.0),
-        (true, true) => format!("{} x {}, image", m.w, m.h),
+        (true, false) => tf!("{} x {}, {} fps", m.w, m.h, crate::lang::point((m.fps * 100.0).round() / 100.0)),
+        (true, true) => tf!("{} x {}, image", m.w, m.h),
         _ => "sound".into(),
     };
     let wide = ui.available_width() > 330.0;
     let room = ui.available_width() - if wide { 200.0 } else { 30.0 };
     ui.scope(|ui| {
         ui.set_max_width(room);
-        let b = egui::Button::new(format!("{}     ", seen(&m.name))).truncate().fill(Color32::TRANSPARENT);
+        let b = egui::Button::new(format!("{}     ", seen(&m.shown()))).truncate().fill(Color32::TRANSPARENT);
         let (r, _) = egui::containers::menu::MenuButton::from_button(b).ui(ui, |ui| files(ed, ui));
         icons::paint(ui.painter(), pos2(r.rect.right() - 12.0, r.rect.center().y), icons::CARET_DOWN, 12.0, theme::DIM, false);
-        r.on_hover_text(format!("{}\nClick for the other files", m.path.display()));
+        r.on_hover_text(tf!("{}\nClick for the other files", m.path.display()));
     });
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         if icon_button(ui, icons::CROSSHAIR_SIMPLE, None, "Find on the timeline").on_hover_text(tip(ed, Action::MatchBack)).clicked() {
@@ -194,7 +194,7 @@ fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
 fn files(ed: &mut Editor, ui: &mut Ui) {
     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
         for m in &ed.p.clone().media {
-            if ui.selectable_label(ed.source == Some(m.id), seen(&m.name)).clicked() {
+            if ui.selectable_label(ed.source == Some(m.id), seen(&m.shown())).clicked() {
                 ed.source = Some(m.id);
                 ui.close();
             }
@@ -210,7 +210,7 @@ fn controls(ed: &mut Editor, ui: &mut Ui, r: Rect, p: &Project) {
     let right = Rect::from_min_max(pos2(middle.right() + GAP, r.top()), r.max);
     let now = clock(ed.source_now(), p.fps);
     row(ui, left, false, |ui| {
-        ui.label(now).on_hover_text("Minutes, seconds, frames");
+        ui.label(now).on_hover_text(t!("Minutes, seconds, frames"));
         if w >= 380.0 {
             ui.weak(format!("/ {}", clock(p.duration(), p.fps)));
         }
@@ -218,11 +218,11 @@ fn controls(ed: &mut Editor, ui: &mut Ui, r: Rect, p: &Project) {
     row(ui, middle, false, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         if steps {
-            icon(ed, ui, icons::CARET_LINE_LEFT, Action::StepBack, "One frame back");
+            icon(ed, ui, icons::CARET_LINE_LEFT, Action::StepBack, t!("One frame back"));
         }
         play_button(ed, ui);
         if steps {
-            icon(ed, ui, icons::CARET_LINE_RIGHT, Action::StepForward, "One frame forward");
+            icon(ed, ui, icons::CARET_LINE_RIGHT, Action::StepForward, t!("One frame forward"));
         }
     });
     row(ui, right, true, |ui| {
@@ -235,7 +235,7 @@ fn controls(ed: &mut Editor, ui: &mut Ui, r: Rect, p: &Project) {
         mark(ed, ui, "In", "The good part starts here", Action::RangeIn, true);
         if let Some(part) = ed.source_part().filter(|_| marked && w >= 520.0) {
             let len = ((part.to - part.from) * p.fps.f64()).round() as i64;
-            ui.weak(clock(len, p.fps)).on_hover_text("Length of the marked part");
+            ui.weak(clock(len, p.fps)).on_hover_text(t!("Length of the marked part"));
         }
     });
 }
@@ -252,7 +252,7 @@ fn take(ed: &mut Editor, ui: &mut Ui, m: &Media) {
         *on = !*on;
         *other |= !*on; // switching off the last one switches to the other
     }
-    hit.response.on_hover_text("What of the file goes on the timeline");
+    hit.response.on_hover_text(t!("What of the file goes on the timeline"));
     ed.viewer.take = match (picture, sound) {
         (true, false) => Take::Picture,
         (false, true) => Take::Sound,
@@ -262,8 +262,8 @@ fn take(ed: &mut Editor, ui: &mut Ui, m: &Media) {
 
 fn keep(ed: &mut Editor, ui: &mut Ui) {
     let marked = ed.viewer.marks() != (None, None);
-    let r = ui.add_enabled(marked, egui::Button::new("Keep part"));
-    let r = r.on_hover_text("Remember the marked part under a name").on_disabled_hover_text("Mark a part with I and O first");
+    let r = ui.add_enabled(marked, egui::Button::new(t!("Keep part")));
+    let r = r.on_hover_text(t!("Remember the marked part under a name")).on_disabled_hover_text(t!("Mark a part with I and O first"));
     if r.clicked() {
         ed.source_keep();
     }
@@ -278,18 +278,18 @@ fn more(ed: &mut Editor, ui: &mut Ui, m: &Media, hidden: &Hidden) {
         }
     };
     if hidden.overwrite {
-        item(ui, "Overwrite", Action::SourceOverwrite);
+        item(ui, t!("Overwrite"), Action::SourceOverwrite);
     }
     if hidden.marks {
-        item(ui, "Part starts here", Action::RangeIn);
-        item(ui, "Part ends here", Action::RangeOut);
-        item(ui, "Use the whole file", Action::RangeClear);
+        item(ui, t!("Part starts here"), Action::RangeIn);
+        item(ui, t!("Part ends here"), Action::RangeOut);
+        item(ui, t!("Use the whole file"), Action::RangeClear);
     }
-    item(ui, Action::MatchBack.info().0, Action::MatchBack);
+    item(ui, Action::MatchBack.name(), Action::MatchBack);
     ui.horizontal(|ui| take(ed, ui, m));
     keep(ed, ui);
-    ui.menu_button("Kept parts", |ui| kept(ed, ui, m));
-    ui.menu_button("Other file", |ui| files(ed, ui));
+    ui.menu_button(t!("Kept parts"), |ui| kept(ed, ui, m));
+    ui.menu_button(t!("Other file"), |ui| files(ed, ui));
 }
 
 /// the parts kept of this file, a click marks one again
@@ -298,7 +298,7 @@ fn kept(ed: &mut Editor, ui: &mut Ui, m: &Media) {
         let now = ed.viewer.marks();
         for (i, part) in m.parts.iter().enumerate() {
             let on = now == (Some(part.from), Some(part.to));
-            let r = ui.add(egui::Button::new(part.name.as_str()).selected(on));
+            let r = ui.add(egui::Button::new(crate::lang::given(&part.name)).selected(on));
             if r.clicked() {
                 ed.viewer.mark(Some(part.from), Some(part.to), true);
                 let fps = ed.viewer.p.as_ref().map_or(ed.p.fps, |p| p.fps);
@@ -308,19 +308,19 @@ fn kept(ed: &mut Editor, ui: &mut Ui, m: &Media) {
             egui::Popup::context_menu(&r).close_behavior(stay).show(|ui| {
                 ui.spacing_mut().button_padding = vec2(8.0, 4.0);
                 let mut name = part.name.clone();
-                if ui.add(egui::TextEdit::singleline(&mut name).desired_width(140.0)).changed()
+                if name_field(&mut name, |n| ui.add(egui::TextEdit::singleline(n).desired_width(140.0))).changed()
                     && let Some(m) = ed.edit().media.iter_mut().find(|x| x.id == m.id)
                 {
                     m.parts[i].name = name;
                 }
-                if ui.button("Remove").clicked()
+                if ui.button(t!("Remove")).clicked()
                     && let Some(m) = ed.edit().media.iter_mut().find(|x| x.id == m.id)
                 {
                     m.parts.remove(i);
                     ui.close();
                 }
             });
-            r.on_hover_text("Click to mark this part again, right click to rename or remove it");
+            r.on_hover_text(t!("Click to mark this part again, right click to rename or remove it"));
         }
     });
 }

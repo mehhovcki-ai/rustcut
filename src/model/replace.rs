@@ -7,9 +7,9 @@ impl Project {
     /// shown from its beginning. Sound that belongs to a clip changes along when the new file has some, and stays
     /// when not. Returns the clips that became shorter because the file is.
     pub fn replace(&mut self, ids: &BTreeSet<Id>, media: Id, same_part: bool) -> Result<BTreeSet<Id>, String> {
-        let m = self.media(media).ok_or("this file is not in the project")?.clone();
+        let m = self.media(media).ok_or(t!("this file is not in the project"))?.clone();
         if let Some(why) = self.refuses(media) {
-            return Err(why.to_lowercase());
+            return Err(t!(why).to_lowercase());
         }
         // separated sound of the same file goes along with its picture
         let mut all = ids.clone();
@@ -17,17 +17,17 @@ impl Project {
             let sound = |o: &&Clip| o.group == c.group && o.kind == c.kind;
             all.extend(self.tracks.iter().filter(|t| t.kind == TrackKind::Audio).flat_map(|t| &t.clips).filter(sound).map(|c| c.id));
         }
-        let (fps, mut shorter, mut done, mut why) = (self.fps, BTreeSet::new(), 0, "this clip is locked");
+        let (fps, mut shorter, mut done, mut why) = (self.fps, BTreeSet::new(), 0, t!("this clip is locked"));
         for id in all {
             let Some((t, i)) = self.edit(id) else { continue };
             let picture = self.tracks[t].kind == TrackKind::Video;
             let c = &mut self.tracks[t].clips[i];
             if !matches!(c.kind, Kind::Media(_)) {
-                why = "a text has no file to replace";
+                why = t!("a text has no file to replace");
                 continue;
             }
             if if picture { !m.video } else { !m.audio } {
-                why = if picture { "a sound can not take the place of a picture" } else { "the new file has no sound" };
+                why = if picture { t!("a sound can not take the place of a picture") } else { t!("the new file has no sound") };
                 continue;
             }
             c.kind = Kind::Media(media);

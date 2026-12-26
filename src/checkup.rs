@@ -57,10 +57,10 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     let group = |name: &'static str| shared.lock().unwrap().groups.push((name, vec![]));
     let add = |l: Line| shared.lock().unwrap().groups.last_mut().unwrap().1.push(l);
 
-    begin("Looking at this computer");
-    let mut about = vec![format!("rustcut {} on {}", env!("CARGO_PKG_VERSION"), system()), format!("Draws with {}", gpu.name)];
+    begin(t!("Looking at this computer"));
+    let mut about = vec![tf!("rustcut {} on {}", env!("CARGO_PKG_VERSION"), system()), tf!("Draws with {}", gpu.name)];
     about.extend(cards());
-    about.push(format!("{} processor threads", std::thread::available_parallelism().map_or(0, |n| n.get())));
+    about.push(tf!("{} processor threads", std::thread::available_parallelism().map_or(0, |n| n.get())));
     about.push(ffmpeg_version());
     shared.lock().unwrap().about = about;
 
@@ -73,25 +73,25 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
         ("AV1", "av1", "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p"),
         ("AV1 with 10 bit", "av1", "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p10le"),
     ] {
-        if !begin(&format!("Reading {name}")) {
+        if !begin(&tf!("Reading {name}")) {
             break;
         }
         let file = dir.join(format!("{name}.mkv"));
         let mut c = ffmpeg();
         c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}")]).args(["-frames:v", &FRAMES.to_string()]);
         if let Err(said) = finish(c.args(args.split(' ')).arg(&file)) {
-            add(Line { what: name.into(), state: State::Bad, result: "The test video could not be made".into(), said });
+            add(Line { what: name.into(), state: State::Bad, result: t!("The test video could not be made").into(), said });
             continue;
         }
         let slow = decode(&file, codec, None);
         let want = look(&file, codec, None);
         add(match &slow {
-            Ok(fps) => Line { what: format!("{name}, processor"), state: State::Good, result: speed(*fps), said: String::new() },
-            Err(e) => Line { what: format!("{name}, processor"), state: State::Bad, result: "Does not work".into(), said: e.clone() },
+            Ok(fps) => Line { what: tf!("{name}, processor"), state: State::Good, result: speed(*fps), said: String::new() },
+            Err(e) => Line { what: tf!("{name}, processor"), state: State::Bad, result: t!("Does not work").into(), said: e.clone() },
         });
         let mut good = vec![];
         for kind in &kinds {
-            if !begin(&format!("Reading {name} with {}", accelerator_name(kind))) {
+            if !begin(&tf!("Reading {name} with {}", accelerator_name(kind))) {
                 break;
             }
             let r = decode(&file, codec, Some(kind)).and_then(|fps| Ok((fps, look(&file, codec, Some(kind))?)));
@@ -99,8 +99,8 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
             add(match (r, &want) {
                 // a wrong picture is worse than none
                 (Ok((_, got)), Ok(want)) if apart(&got, want) > 6.0 => {
-                    let said = format!("{:.1} away from what the processor makes of it", apart(&got, want));
-                    Line { what, state: State::Bad, result: "Shows wrong colours or pictures".into(), said }
+                    let said = tf!("{:.1} away from what the processor makes of it", apart(&got, want));
+                    Line { what, state: State::Bad, result: t!("Shows wrong colours or pictures").into(), said }
                 }
                 (Ok((fps, _)), _) => {
                     good.push(kind.as_str());
@@ -120,12 +120,12 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     let list = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     for (format, name) in [(Format::H264, "H.264"), (Format::Hevc, "HEVC"), (Format::Av1, "AV1")] {
         for enc in format.encoders() {
-            if !begin(&format!("Writing {name} with the {}", by(enc))) {
+            if !begin(&tf!("Writing {name} with the {}", by(enc))) {
                 break;
             }
             let what = format!("{name}, {}", by(enc));
             if !list.contains(enc) {
-                add(Line { what, state: State::NotHere, result: "Not in this ffmpeg".into(), said: String::new() });
+                add(Line { what, state: State::NotHere, result: t!("Not in this ffmpeg").into(), said: String::new() });
                 continue;
             }
             let took = |frames: i64| {
@@ -139,7 +139,7 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
             // take away, drivers are quicker then.
             add(match took(1).and_then(|first| Ok((first, took(1)?, took(FRAMES)?))) {
                 Ok((first, again, all)) => {
-                    let result = format!("{}, starts in {first:.1} s", speed((FRAMES - 1) as f64 / (all - again).max(0.1)));
+                    let result = tf!("{}, starts in {first:.1} s", speed((FRAMES - 1) as f64 / (all - again).max(0.1)));
                     Line { what, state: State::Good, result, said: String::new() }
                 }
                 Err(e) => failed(what, e),
@@ -149,10 +149,10 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
 
     group("Working with it");
     if let Some(p) = plain.as_deref().and_then(project) {
-        if begin("Playing a video") {
+        if begin(t!("Playing a video")) {
             add(play(gpu, &p));
         }
-        if begin("Exporting a video") {
+        if begin(t!("Exporting a video")) {
             add(write(gpu, &p, &dir.join("export.mp4")));
         }
     }
@@ -168,19 +168,20 @@ impl Report {
         if self.now.is_some() || self.groups.len() < 3 {
             return None;
         }
-        let card =
-            |g: usize| self.groups[g].1.iter().any(|l| l.state == State::Good && l.what.contains(',') && !l.what.ends_with("processor"));
+        let card = |g: usize| {
+            self.groups[g].1.iter().any(|l| l.state == State::Good && l.what.contains(',') && !l.what.ends_with(t!("processor")))
+        };
         let does = match (card(0), card(1)) {
-            (true, true) => "Your graphics card reads and writes videos.",
-            (true, false) => "Your graphics card reads videos, the processor writes them.",
-            (false, true) => "Your graphics card writes videos, the processor reads them.",
-            (false, false) => "The processor does all the work, the graphics card does not help with videos.",
+            (true, true) => t!("Your graphics card reads and writes videos."),
+            (true, false) => t!("Your graphics card reads videos, the processor writes them."),
+            (false, true) => t!("Your graphics card writes videos, the processor reads them."),
+            (false, false) => t!("The processor does all the work, the graphics card does not help with videos."),
         };
         let bad = all().filter(|l| l.state == State::Bad).count();
         Some(match bad {
-            0 => format!("{does} Nothing is broken."),
-            1 => format!("{does} One thing does not work as it should, rustcut goes around it."),
-            n => format!("{does} {n} things do not work as they should, rustcut goes around them."),
+            0 => tf!("{does} Nothing is broken."),
+            1 => tf!("{does} One thing does not work as it should, rustcut goes around it."),
+            n => tf!("{does} {n} things do not work as they should, rustcut goes around them."),
         })
     }
 
@@ -204,7 +205,10 @@ impl Report {
 
 /// its name inside a sentence
 fn by(encoder: &str) -> String {
-    encoder_name(encoder).replace("Processor", "processor")
+    match encoder_name(encoder) {
+        "Processor" => t!("processor").into(),
+        name => t!(name).into(),
+    }
 }
 
 /// run it to the end, or say what ffmpeg said
@@ -216,6 +220,7 @@ fn finish(c: &mut Command) -> Result<(), String> {
 
 fn failed(what: String, said: String) -> Line {
     // what drivers of other makers look like, or cards that were made before this kind of video
+    // stays English: it is what drivers say
     const NOT_HERE: [&str; 16] = [
         "Cannot load",
         "Could not dynamically load",
@@ -235,15 +240,15 @@ fn failed(what: String, said: String) -> Line {
         "hwaccel initialisation returned error",
     ];
     if said.is_empty() {
-        return Line { what, state: State::Bad, result: "Took too long".into(), said };
+        return Line { what, state: State::Bad, result: t!("Took too long").into(), said };
     }
     let here = !NOT_HERE.iter().any(|n| said.contains(n));
-    let (state, result) = if here { (State::Bad, "Does not work") } else { (State::NotHere, "Not in this computer") };
+    let (state, result) = if here { (State::Bad, t!("Does not work")) } else { (State::NotHere, t!("Not in this computer")) };
     Line { what, state, result: result.into(), said }
 }
 
 fn speed(fps: f64) -> String {
-    format!("Works, {:.1} times as fast as needed for 1080p60", fps / RATE as f64)
+    tf!("Works, {:.1} times as fast as needed for 1080p60", fps / RATE as f64)
 }
 
 fn accelerators() -> Vec<String> {
@@ -323,8 +328,8 @@ fn chosen(file: &Path, good: &[&str]) -> Line {
     let kind = said.split("Using auto hwaccel type ").nth(1).and_then(|s| s.split_whitespace().next()).map(String::from);
     // it asks the first one that answers, and goes on with the processor when that can not do it
     let kind = kind.filter(|k| good.contains(&k.as_str()));
-    let result = kind.map_or("The processor".into(), |k| format!("The graphics card, with {}", accelerator_name(&k)));
-    Line { what: "What rustcut uses".into(), state: State::Good, result, said: String::new() }
+    let result = kind.map_or(t!("The processor").into(), |k| tf!("The graphics card, with {}", accelerator_name(&k)));
+    Line { what: t!("What rustcut uses").into(), state: State::Good, result, said: String::new() }
 }
 
 fn project(file: &Path) -> Option<Project> {
@@ -365,26 +370,26 @@ fn play(gpu: &Gpu, p: &Project) -> Line {
         }
     }
     let part = good as f64 / p.duration() as f64;
-    let result = format!("{:.0}% of the pictures in time, the first one after {:.2} s", part * 100.0, first.as_secs_f64());
-    Line { what: "Playing 1080p60".into(), state: if part > 0.5 { State::Good } else { State::Bad }, result, said: String::new() }
+    let result = tf!("{:.0}% of the pictures in time, the first one after {:.2} s", part * 100.0, first.as_secs_f64());
+    Line { what: t!("Playing 1080p60").into(), state: if part > 0.5 { State::Good } else { State::Bad }, result, said: String::new() }
 }
 
 fn write(gpu: &Gpu, p: &Project, path: &PathBuf) -> Line {
     let set = Settings { replace: true, ..Settings::new(p, path.clone(), Format::H264) };
-    let (prog, start, what) = (Progress::default(), Instant::now(), "Exporting 1080p60".to_string());
+    let (prog, start, what) = (Progress::default(), Instant::now(), t!("Exporting 1080p60").to_string());
     export::run(p, &set, gpu.clone(), &Bank::default(), &prog);
     let took = start.elapsed().as_secs_f64();
-    let end = prog.end.lock().unwrap().take().unwrap_or(Err("it did not end".into()));
+    let end = prog.end.lock().unwrap().take().unwrap_or(Err(t!("it did not end").into()));
     match end.and_then(|f| probe(&f)) {
         Ok(m) if (m.dur - p.fps.secs(p.duration())).abs() < 0.1 => {
             let enc = by(&prog.encoder.lock().unwrap());
             let gave_up = prog.note.lock().unwrap().is_some();
-            let result = format!("Works, {} s in {took:.1} s with the {enc}", p.fps.secs(p.duration()));
+            let result = tf!("Works, {} s in {took:.1} s with the {enc}", p.fps.secs(p.duration()));
             let state = if gave_up { State::Bad } else { State::Good };
-            Line { what, state, result, said: if gave_up { "the first encoder gave up".into() } else { String::new() } }
+            Line { what, state, result, said: if gave_up { t!("the first encoder gave up").into() } else { String::new() } }
         }
-        Ok(m) => Line { what, state: State::Bad, result: "The video has the wrong length".into(), said: format!("{:.2} s", m.dur) },
-        Err(e) => Line { what, state: State::Bad, result: "Does not work".into(), said: tidy(&e) },
+        Ok(m) => Line { what, state: State::Bad, result: t!("The video has the wrong length").into(), said: format!("{:.2} s", m.dur) },
+        Err(e) => Line { what, state: State::Bad, result: t!("Does not work").into(), said: tidy(&e) },
     }
 }
 
@@ -423,7 +428,7 @@ fn system() -> String {
 fn ffmpeg_version() -> String {
     let out = crate::media::tool("ffmpeg").arg("-version").stdout(std::process::Stdio::piped()).output();
     let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    text.lines().next().map_or("no ffmpeg".into(), |l| l.split(" Copyright").next().unwrap_or(l).to_string())
+    text.lines().next().map_or(t!("no ffmpeg").into(), |l| l.split(" Copyright").next().unwrap_or(l).to_string())
 }
 
 /// What a program said, without names of people, files and folders, and without addresses in memory.
@@ -471,7 +476,7 @@ fn the_check_runs_to_the_end() {
     // a card that is busy with the other tests can give up, then the processor makes the video and it works all the same
     let good = |what: &str| r.groups.iter().flat_map(|g| &g.1).any(|l| l.what == what && l.result.starts_with("Works"));
     // the processor can always do it
-    for what in ["H.264, processor", "HEVC, processor", "AV1, processor", "Exporting 1080p60"] {
+    for what in ["H.264, processor", "HEVC, processor", "AV1, processor", t!("Exporting 1080p60")] {
         assert!(good(what), "{what}");
     }
     let me = std::env::temp_dir().to_string_lossy().into_owned();

@@ -9,6 +9,7 @@ use std::sync::Mutex;
 static SEEN: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
 const ISSUES: &str = "https://github.com/rustcut/rustcut/issues/new";
 
+// stays English
 /// From here on every panic is noted, on whatever thread. Without this one in the background ends in silence.
 pub fn watch(ctx: &egui::Context) {
     let (before, ctx) = (std::panic::take_hook(), ctx.clone());
@@ -30,12 +31,14 @@ fn note(what: String, place: String) {
     }
 }
 
+// stays English
 /// files of libraries come with folders of the computer that built this, the end says enough
 fn place(file: &str, line: u32) -> String {
     let parts: Vec<&str> = file.split(['/', '\\']).collect();
     format!("at {}:{line}", parts[parts.len().saturating_sub(4)..].join("/"))
 }
 
+// stays English
 /// for a report that everybody can read: no names, no folders
 fn report(errors: &[(String, String)], card: &str) -> String {
     let (version, os, arch) = (env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
@@ -43,6 +46,7 @@ fn report(errors: &[(String, String)], card: &str) -> String {
     format!("rustcut {version}, {os} {arch}\n{card}\n\n{}", errors.join("\n\n"))
 }
 
+// stays English
 /// a new issue with everything filled in, the user still has to send it
 fn issue(report: &str) -> String {
     let code = |s: &str| {
@@ -65,10 +69,10 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
     }
     let report = report(&seen, &ed.renderer.gpu.name);
     let r = modal(ctx, "trouble", 460.0, |ui| {
-        ui.heading("Ooops, we have just encountered a problem!");
+        ui.heading(t!("Ooops, we have just encountered a problem!"));
         ui.add_space(4.0);
-        ui.label("rustcut will try its best to continue working as intended, but some things may not work right.");
-        ui.label("It is best to undo your last change and restart rustcut.");
+        ui.label(t!("rustcut will try its best to continue working as intended, but some things may not work right."));
+        ui.label(t!("It is best to undo your last change and restart rustcut."));
         ui.add_space(6.0);
         egui::Frame::new().fill(theme::BACK).inner_margin(8.0).show(ui, |ui| {
             ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
@@ -84,7 +88,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
             }
             if ui
                 .add(big("Open issue"))
-                .on_hover_text("Opens the page in your browser. Nothing is sent before you press the button there")
+                .on_hover_text(t!("Opens the page in your browser. Nothing is sent before you press the button there"))
                 .clicked()
             {
                 export::open_page(&issue(&report));

@@ -44,7 +44,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     };
     let ids: BTreeSet<Id> = ed.sel.iter().copied().chain([id]).filter(seen).collect();
     let Some(first) = ids.get(&id).and_then(|id| p.clip(*id)) else {
-        ui.weak("Unlock the track, or select a clip with a picture, to animate it.");
+        ui.weak(t!("Unlock the track, or select a clip with a picture, to animate it."));
         return;
     };
 
@@ -54,10 +54,15 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         1 => format!("{name}  •"),
         n => format!("{name}  {n}"),
     };
-    let all = [(When::In, "In"), (When::Out, "Out"), (When::Loop, "Loop")].map(|(tab, name)| (tab, used(tab, name)));
+    let all = [
+        (When::In, crate::lang::text_in("animation", "In")),
+        (When::Out, crate::lang::text_in("animation", "Out")),
+        (When::Loop, crate::lang::text_in("animation", "Loop")),
+    ]
+    .map(|(tab, name)| (tab, used(tab, name)));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
     let mut tabs = all.each_ref().map(|(tab, name)| (name.as_str(), "", view.tab == *tab && !view.saved)).to_vec();
-    tabs.push(("Saved", "Your own animations, to use them on other clips", view.saved));
+    tabs.push((crate::lang::text_in("animation", "Saved"), t!("Your own animations, to use them on other clips"), view.saved));
     if let Some(i) = widgets::choice(ui, rect, &tabs) {
         view.saved = i == all.len();
         (view.tab, view.nth) = (all.get(i).map_or(view.tab, |t| t.0), 0);
@@ -96,7 +101,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     // the grid scrolls on its own, so the length below it stays in sight
     let tall = (ui.clip_rect().height() * 0.5).clamp(80.0, 330.0);
     egui::ScrollArea::vertical().id_salt(("animation grid", tab as u8)).max_height(tall).show(ui, |ui| {
-        let columns = ((ui.available_width() / 76.0) as usize).clamp(3, 12);
+        let columns = ((ui.available_width() / (76.0 * (0.6 + 0.4 * crate::lang::now().room))) as usize).clamp(3, 12);
         let gap = 6.0;
         // the scroll bar gets its own space
         let w = (ui.available_width() - 8.0 - gap * (columns - 1) as f32) / columns as f32;
@@ -151,10 +156,10 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 4.0);
             for (i, m) in list.iter().enumerate() {
-                if ui.add(egui::Button::selectable(i == nth, m.kind.info().name)).clicked() {
+                if ui.add(egui::Button::selectable(i == nth, crate::lang::text_in("animation", m.kind.info().name))).clicked() {
                     view.nth = i;
                 }
-                let name = format!("Remove {}", m.kind.info().name);
+                let name = tf!("Remove {}", crate::lang::text_in("animation", m.kind.info().name));
                 let (id, rect) = ui.allocate_space(vec2(20.0, theme::ROW));
                 if widgets::icon_at(ui, rect, id, icons::X, None, &name).on_hover_text(name).clicked() {
                     gone = Some(i);
@@ -182,12 +187,12 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         // the clip or the music says how long the others take
         if !(m.kind.whole() || m.beat > 0 && m.listen.is_none()) {
             ui.horizontal(|ui| {
-                ui.weak(if edges { "Length" } else { "One round" });
+                ui.weak(if edges { t!("Length") } else { t!("One round") });
                 ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
                 let mut secs = p.fps.secs(m.len);
                 let longest = if edges { p.fps.secs(first.len).clamp(0.2, 10.0) } else { 30.0 };
                 let top = longest.max(secs);
-                let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.1..=top).logarithmic(!edges).max_decimals(2).suffix(" s"));
+                let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.1..=top).logarithmic(!edges).max_decimals(2).suffix(t!(" s")));
                 if r.changed() {
                     m.len = ((secs * p.fps.f64()).round() as i64).max(1);
                 }
@@ -204,7 +209,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         widgets::fold(ui, "More", "animation", |ui| {
             egui::Grid::new("animation numbers").num_columns(2).spacing([10.0, 7.0]).show(ui, |ui| {
                 if info.strong {
-                    ui.weak("Strength");
+                    ui.weak(t!("Strength"));
                     ui.spacing_mut().slider_width = (ui.available_width() - 66.0).max(60.0);
                     let mut percent = m.strength * 100.0;
                     let r = widgets::slider(ui, egui::Slider::new(&mut percent, 0.0..=200.0).max_decimals(0).suffix(" %"));
@@ -216,9 +221,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                 }
                 if !info.sides.is_empty() {
                     ui.weak(match tab {
-                        When::In => "From",
-                        When::Out => "To",
-                        When::Loop => "Direction",
+                        When::In => t!("From"),
+                        When::Out => t!("To"),
+                        When::Loop => t!("Direction"),
                     });
                     ui.horizontal(|ui| {
                         for side in info.sides {
@@ -231,7 +236,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                     ui.end_row();
                 }
                 if info.eased {
-                    ui.weak("Easing");
+                    ui.weak(t!("Easing"));
                     play |= ease_button(ui, &mut m.ease);
                     ui.end_row();
                 }
@@ -239,8 +244,8 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             if edges {
                 let mut same = both;
                 if ui
-                    .checkbox(&mut same, "Same for in and out")
-                    .on_hover_text("The clip leaves the way it came, played backwards")
+                    .checkbox(&mut same, t!("Same for in and out"))
+                    .on_hover_text(t!("The clip leaves the way it came, played backwards"))
                     .changed()
                 {
                     view.both = same;
@@ -249,8 +254,8 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                     }
                 }
             }
-            let tip = "Writes it as keyframes on position, size, rotation and opacity, to change it in the Keyframes panel";
-            keys = ui.button("Turn into keyframes").on_hover_text(tip).clicked();
+            let tip = t!("Writes it as keyframes on position, size, rotation and opacity, to change it in the Keyframes panel");
+            keys = ui.button(t!("Turn into keyframes")).on_hover_text(tip).clicked();
         });
         // only what was touched, other selected clips keep the rest of their settings
         if m != before {
@@ -321,12 +326,12 @@ fn on_the_beat(ed: &mut Editor, ui: &mut egui::Ui, m: &mut Motion, ids: &BTreeSe
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
     let listens = m.listen.is_some();
     let beat = |n: u8, name, hint| (name, hint, n == m.beat && !listens);
-    let mut all = vec![beat(0, "Free", "At its own pace")];
+    let mut all = vec![beat(0, t!("Free"), t!("At its own pace"))];
     // letters have a round of their own
     if !m.kind.info().letters {
-        all.extend([beat(1, "Every beat", ""), beat(2, "2nd", "Every second beat"), beat(4, "4th", "Every fourth beat")]);
+        all.extend([beat(1, t!("Every beat"), ""), beat(2, "2nd", t!("Every second beat")), beat(4, "4th", t!("Every fourth beat"))]);
     }
-    all.push(("Sound", "By what is heard: a kick, a voice, the hats", listens));
+    all.push((t!("Sound"), t!("By what is heard: a kick, a voice, the hats"), listens));
     let hit = widgets::choice(ui, rect, &all);
     if let Some(i) = hit {
         if i + 1 == all.len() {
@@ -340,8 +345,8 @@ fn on_the_beat(ed: &mut Editor, ui: &mut egui::Ui, m: &mut Motion, ids: &BTreeSe
     }
     if m.beat > 0 && ed.p.beat_around(Hear::Mix, 1, ed.p.duration() as f64).is_none() {
         ui.horizontal(|ui| {
-            ui.weak("No beats are known yet");
-            if ui.button("Find them").clicked() {
+            ui.weak(t!("No beats are known yet"));
+            if ui.button(t!("Find them")).clicked() {
                 ed.act(crate::ui::Action::FindBeats);
             }
         });
@@ -358,15 +363,16 @@ fn one_by_one(ed: &mut Editor, ui: &mut egui::Ui, ids: &BTreeSet<Id>, when: &[Wh
     let mut secs = p.fps.secs(ids.iter().map(wait).max().unwrap_or(0)) / last as f64;
     let (mut changed, mut play) = (false, false);
     ui.horizontal(|ui| {
-        ui.weak("Apart").on_hover_text("How long each clip waits for the one before it");
+        ui.weak(t!("Apart")).on_hover_text(t!("How long each clip waits for the one before it"));
         ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
-        let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.0..=1.0).max_decimals(2).suffix(" s"));
+        let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.0..=1.0).max_decimals(2).suffix(t!(" s")));
         changed |= r.changed();
         play |= r.drag_stopped();
     });
     if secs > 0.0 {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
-        let hints = ["The one on the left begins", "The one on the right begins", "From the middle to both sides", "In no order"];
+        let hints =
+            [t!("The one on the left begins"), t!("The one on the right begins"), t!("From the middle to both sides"), t!("In no order")];
         let all: Vec<_> = Order::ALL.iter().zip(hints).map(|((o, name), hint)| (*name, hint, o == order)).collect();
         if let Some(i) = widgets::choice(ui, rect, &all) {
             *order = Order::ALL[i].0;
@@ -386,7 +392,7 @@ fn yours(ed: &mut Editor, ui: &mut egui::Ui, ids: &BTreeSet<Id>, first: &Clip) {
     let all = saved::all::<Project>(ui.ctx());
     ui.add_space(4.0);
     if all.is_empty() {
-        let text = "Animate a clip, with keyframes or ready-made ones, and save it here to use it on others.";
+        let text = t!("Animate a clip, with keyframes or ready-made ones, and save it here to use it on others.");
         ui.add(egui::Label::new(egui::RichText::new(text).weak()).wrap());
         ui.add_space(4.0);
     }
@@ -422,7 +428,7 @@ fn yours(ed: &mut Editor, ui: &mut egui::Ui, ids: &BTreeSet<Id>, first: &Clip) {
         }
     });
     ui.add_space(4.0);
-    ui.weak("Save the animation of this clip");
+    ui.weak(t!("Save the animation of this clip"));
     // made anew for every frame, but only while this tab is open
     saved::field(ui, ed.p.moves_of(first.id).as_ref());
 }
@@ -477,7 +483,7 @@ fn tile(
     if !ui.is_rect_visible(all) {
         return (r, false);
     }
-    let name = kind.map_or("None", |k| k.info().name);
+    let name = kind.map_or(t!("None"), |k| crate::lang::text_in("animation", k.info().name));
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
     let rect = Rect::from_min_size(all.min, vec2(w, w * 0.62));
     frame(ui, &r, rect, on);
@@ -511,7 +517,7 @@ fn tile(
     let plus = more
         && r.contains_pointer()
         && widgets::chip(ui, ui.painter(), corner, r.id.with("add"), icons::PLUS)
-            .on_hover_text(format!("Add {name} to what is there"))
+            .on_hover_text(tf!("Add {name} to what is there"))
             .clicked();
     (r, plus)
 }
@@ -612,7 +618,7 @@ fn square(painter: &egui::Painter, to: &dyn Fn([f32; 2]) -> Pos2, u: &Uniform, b
 
 fn arrow(ui: &mut egui::Ui, side: Side, on: bool) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
-    let name = ["Left", "Right", "Top", "Bottom"][side as usize];
+    let name = [t!("Left"), t!("Right"), t!("Top"), t!("Bottom")][side as usize];
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
     let icon = [icons::ARROW_LEFT, icons::ARROW_RIGHT, icons::ARROW_UP, icons::ARROW_DOWN][side as usize];
     let color = widgets::under(ui.painter(), rect, &r, on, theme::BACK);
@@ -632,7 +638,7 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
     let mut done = false;
     ui.vertical(|ui| {
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width().min(170.0), 28.0), Sense::click());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Easing: {}", ease.name())));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tf!("Easing: {}", ease.name())));
         frame(ui, &r, rect, false);
         curve(ui.painter(), Rect::from_min_size(rect.min, vec2(44.0, 28.0)), *ease, Stroke::new(1.5, theme::TEXT));
         ui.painter().text(rect.left_center() + vec2(50.0, 0.0), Align2::LEFT_CENTER, ease.name(), theme::BODY, theme::TEXT);
@@ -676,7 +682,7 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
                 }
             });
             ui.add_space(2.0);
-            ui.weak("Save this curve to use it again");
+            ui.weak(t!("Save this curve to use it again"));
             saved::field(ui, Some(&now));
         });
         let mut number = |ui: &mut egui::Ui, v: &mut f32, name: &str, low: f32, high: f32| {
@@ -686,10 +692,10 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
         match ease {
             Ease::Bezier(x1, y1, x2, y2) => {
                 ui.horizontal(|ui| {
-                    number(ui, x1, "First handle, time", 0.0, 1.0);
-                    number(ui, y1, "First handle, value", -3.0, 4.0);
-                    number(ui, x2, "Second handle, time", 0.0, 1.0);
-                    number(ui, y2, "Second handle, value", -3.0, 4.0);
+                    number(ui, x1, t!("First handle, time"), 0.0, 1.0);
+                    number(ui, y1, t!("First handle, value"), -3.0, 4.0);
+                    number(ui, x2, t!("Second handle, time"), 0.0, 1.0);
+                    number(ui, y2, t!("Second handle, value"), -3.0, 4.0);
                 });
             }
             Ease::Steps(n) => {
@@ -697,9 +703,9 @@ pub fn ease_button(ui: &mut egui::Ui, ease: &mut Ease) -> bool {
             }
             Ease::Spring { stiffness, damping, mass } => {
                 ui.horizontal(|ui| {
-                    number(ui, stiffness, "Stiffness", 1.0, 2000.0);
-                    number(ui, damping, "Damping", 0.0, 200.0);
-                    number(ui, mass, "Mass", 0.1, 20.0);
+                    number(ui, stiffness, t!("Stiffness"), 1.0, 2000.0);
+                    number(ui, damping, t!("Damping"), 0.0, 200.0);
+                    number(ui, mass, t!("Mass"), 0.1, 20.0);
                 });
             }
             _ => {}

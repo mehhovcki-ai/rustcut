@@ -28,18 +28,18 @@ fn lock(path: &Path) -> std::io::Result<File> {
 
 impl Slot {
     pub fn new(dir: &Path) -> Result<Slot, String> {
-        std::fs::create_dir_all(dir).map_err(|e| format!("could not write to {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| tf!("could not write to {}: {e}", dir.display()))?;
         let name = |n: u32| dir.join(format!("{}-{n}", std::process::id()));
         // the number of a dead process can come back, never touch what it left
         let free = (0..1000).map(name).find(|p| !p.with_extension("json").exists() && !p.with_extension("lock").exists());
-        let file = free.ok_or("too many drafts")?.with_extension("json");
-        let _lock = lock(&file.with_extension("lock")).map_err(|e| format!("could not write to {}: {e}", dir.display()))?;
+        let file = free.ok_or(t!("too many drafts"))?.with_extension("json");
+        let _lock = lock(&file.with_extension("lock")).map_err(|e| tf!("could not write to {}: {e}", dir.display()))?;
         Ok(Slot { file, _lock })
     }
     pub fn write(&self, w: &Work) -> Result<(), String> {
         let w = Work { project: Arc::new(w.project.packed()), ..w.clone() };
         let text = serde_json::to_vec(&w).map_err(|e| e.to_string())?;
-        replace_file(&self.file, &text).map_err(|e| format!("could not write {}: {e}", self.file.display()))
+        replace_file(&self.file, &text).map_err(|e| tf!("could not write {}: {e}", self.file.display()))
     }
     pub fn remove(self) {
         let _ = std::fs::remove_file(&self.file);

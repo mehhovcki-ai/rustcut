@@ -41,7 +41,7 @@ pub fn styles() -> Vec<(&'static str, Visual, f32)> {
 
 /// one of them, a clip of its own that moves with the sound
 pub fn card(ed: &mut Editor, ui: &mut Ui, rect: Rect, (name, look, y): &(&'static str, Visual, f32)) {
-    let card = Card::new(ui, rect, name);
+    let card = Card::new(ui, rect, crate::lang::text_in("visualiser", name));
     let mut t = 0.0;
     if card.over {
         // it moves like it will with music
@@ -53,7 +53,7 @@ pub fn card(ed: &mut Editor, ui: &mut Ui, rect: Rect, (name, look, y): &(&'stati
     if card.plus(ui, ed.settings.one_click, "Add at the playhead") {
         put(ed, look, *y);
     }
-    card.drag(ui, (TrackKind::Video, clip), name, |paint, r| draw(paint, r, look, 0.0));
+    card.drag(ui, (TrackKind::Video, clip), crate::lang::text_in("visualiser", name), |paint, r| draw(paint, r, look, 0.0));
 }
 
 fn clip(ed: &Editor, look: &Visual, y: f32) -> Clip {

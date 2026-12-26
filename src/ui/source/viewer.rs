@@ -239,7 +239,7 @@ impl Editor {
         };
         if all.len() > 1 {
             let n = all.iter().position(|u| *u == (at, id)).unwrap_or(0) + 1;
-            self.say(format!("Use {n} of {}", all.len()));
+            self.say(tf!("Use {n} of {}", all.len()));
         }
         self.play(0.0);
         (self.sel, self.lit, self.source_focus) = ([id].into(), Some(media), false);
