@@ -171,7 +171,7 @@ pub fn fonts() -> egui::FontDefinitions {
 }
 
 #[derive(Default)]
-struct Others(std::sync::Mutex<Option<Text>>);
+struct Others(crate::lock::Mutex<Option<Text>>);
 
 impl FontProvider for Others {
     fn font_for(&self, r: &FallbackRequest<'_>) -> Option<FontInsert> {
