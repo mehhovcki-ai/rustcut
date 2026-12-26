@@ -215,3 +215,43 @@ fn a_part_of_a_screen() {
     let odd = Screen { size: [1367, 769], ..Default::default() };
     assert_eq!(odd.seen(), [1366, 768]);
 }
+
+#[test]
+fn what_falls_out_is_said_at_once() {
+    let d = dir("fallsout");
+    let tape = Tape::fake(48000, true);
+    let (stop, state) = (AtomicBool::new(false), Mutex::<State>::default());
+    let said = |state: &Mutex<State>| state.lock().unwrap().trouble.clone();
+    let taken = std::thread::scope(|s| {
+        s.spawn(|| {
+            let begin = Instant::now();
+            while state.lock().unwrap().since.is_none() && begin.elapsed().as_secs() < 30 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(said(&state).is_empty());
+            tape.unplug();
+            while said(&state).is_empty() && begin.elapsed().as_secs() < 40 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(said(&state), [(Role::Voice, "gone".to_string())]);
+            stop.store(true, Relaxed);
+        });
+        let shoots = vec![(Role::Screen, slow(Lens::Clock))];
+        record(plan(d.clone(), Some(tape.clone())), shoots, &Player::new(Bank::default()), &state, &stop, &|| ())
+    });
+    assert!(taken.unwrap().unwrap().trouble.contains(&"gone".to_string()));
+    clear(&d);
+}
+
+#[test]
+fn a_shorter_copy_does_not_replace_a_recording() {
+    let d = dir("aslong");
+    let film = |name: &str, secs: &str| {
+        let f = d.join(name);
+        crate::media::tests::make(&["-f", "lavfi", "-i", &format!("color=red:s=64x36:r=30:d={secs}"), "-pix_fmt", "yuv420p"], &f);
+        f
+    };
+    let (long, same, short) = (film("a.mkv", "3"), film("b.mkv", "3"), film("c.mkv", "2"));
+    assert!(as_long(&same, &long) && !as_long(&short, &long) && !as_long(&d.join("none.mkv"), &long));
+    clear(&d);
+}

@@ -464,6 +464,9 @@ fn button(ed: &mut Editor, ui: &mut Ui, running: &Option<Now>) {
     if super::red_button(ui, text, hint) {
         if ed.filming() { ed.film_act(true) } else { ed.film_start() }
     }
+    for (_, e) in running.iter().flat_map(|s| &s.trouble) {
+        ui.add(egui::Label::new(RichText::new(tf!("{e} The rest goes on.")).color(theme::BAD)).wrap());
+    }
     let line = match running {
         _ if key.is_empty() => t!("Set a key for \"Record the screen\" in the settings, it stops the recording from every program.").into(),
         Some(s) if s.deaf => tf!("Another program uses {key}. Come back here to stop, or set another key in the settings."),
@@ -544,6 +547,16 @@ fn options(ed: &mut Editor, ui: &mut Ui, dir: &std::path::Path) {
     ui.add(egui::Label::new(RichText::new(tf!("Files go to {}", dir.display())).weak()).wrap());
 }
 
+/// what the sign says when a part of the recording stopped
+fn stopped(role: Role) -> &'static str {
+    match role {
+        Role::Screen => "Screen stopped",
+        Role::Webcam => "Webcam stopped",
+        Role::Voice => "Microphone stopped",
+        Role::Computer => "Sound stopped",
+    }
+}
+
 /// The sign that it records, over all other programs. A window that draws itself: this one is put away and does not.
 pub fn badge(ed: &Editor, ctx: &Context) {
     let Some(run) = ed.record.screen.session.as_ref().filter(|_| ed.settings.record.badge || ed.settings.record.away) else { return };
@@ -569,23 +582,26 @@ pub fn badge(ed: &Editor, ctx: &Context) {
         let s = session.state();
         let all = ui.max_rect();
         let paint = ui.painter().clone();
-        paint.rect_filled(all, 0.0, theme::BACK);
+        paint.rect_filled(all, 0.0, if s.trouble.is_empty() { theme::BACK } else { theme::MUTED });
         paint.rect_stroke(all, 0.0, Stroke::new(2.0, theme::BAD), StrokeKind::Inside);
         // by its empty part it can be moved
         if ui.interact(all, ui.scope_id().with("move"), Sense::drag()).drag_started() {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        paint.circle_filled(pos2(all.left() + 20.0, all.center().y), 7.0, theme::BAD);
         let button = Rect::from_min_max(pos2(all.right() - 82.0, all.top() + 8.0), all.max - vec2(8.0, 8.0));
-        let text = time(&s);
-        crate::ui::widgets::elide(
-            &paint,
-            pos2(all.left() + 34.0, all.center().y),
-            button.left() - all.left() - 40.0,
-            &text,
-            theme::strong(theme::TITLE),
-            theme::TEXT,
-        );
+        let line = |x: f32, y: f32, text: &str, font| {
+            crate::ui::widgets::elide(&paint, all.left_center() + vec2(x, y), button.left() - all.left() - x - 6.0, text, font, theme::TEXT)
+        };
+        match s.trouble.last() {
+            None => {
+                paint.circle_filled(pos2(all.left() + 20.0, all.center().y), 7.0, theme::BAD);
+                line(34.0, 0.0, &time(&s), theme::strong(theme::TITLE));
+            }
+            Some((role, _)) => {
+                line(10.0, -8.0, &time(&s), theme::strong(theme::BODY.size));
+                line(10.0, 9.0, t!(stopped(*role)), theme::SMALL);
+            }
+        }
         if !s.ending && crate::ui::widgets::chip(ui, &paint, button, ui.scope_id().with("stop"), "Stop").clicked() {
             session.stop();
         }

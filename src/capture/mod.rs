@@ -51,6 +51,8 @@ pub struct State {
     pub free: Option<u64>,
     /// somebody else listens to this key
     pub deaf: bool,
+    /// what stopped on the way while the rest goes on, and why
+    pub trouble: Vec<(Role, String)>,
 }
 
 /// one file of a finished recording
@@ -229,20 +231,21 @@ fn record(
     let mut looked: Option<Instant> = None;
     while !pressed() {
         std::thread::sleep(Duration::from_millis(20));
-        for (_, s) in &mut sounds {
-            // the others go on, half of it is better than nothing
-            if let Some(e) = s.trouble().filter(|e| !trouble.contains(e)) {
+        let mut lost = |role: Role, e: String| {
+            if !trouble.contains(&e) {
+                state.lock().unwrap().trouble.push((role, e.clone()));
+                news();
                 trouble.push(e);
             }
-        }
+        };
+        // the others go on, half of it is better than nothing
+        sounds.iter_mut().for_each(|(role, s)| s.trouble().into_iter().for_each(|e| lost(*role, e)));
         for (role, f) in films.iter().filter(|f| f.1.over()) {
             let e = match role {
                 Role::Webcam => tf!("The picture of the webcam has stopped: {}", f.said()),
                 _ => tf!("The picture of the screen has stopped: {}", f.said()),
             };
-            if !trouble.contains(&e) {
-                trouble.push(e);
-            }
+            lost(*role, e);
         }
         // a camera that falls out is no reason to lose the rest
         if !films.is_empty() && films.iter().all(|f| f.1.over()) {
@@ -289,6 +292,11 @@ fn record(
     Ok(Some(Taken { parts, secs: to - from, trouble }))
 }
 
+/// Has a copy all that is in the file it was made from?
+fn as_long(copy: &Path, from: &Path) -> bool {
+    probe(copy).is_ok_and(|c| probe(from).is_ok_and(|f| c.dur + 0.2 >= f.dur && c.audio == f.audio))
+}
+
 /// What a crash left of one recording: the files with the same number. They get their names, and a picture gets what the end
 /// of its file would have said. All of them begin at the same moment.
 pub fn rescue(files: &[PathBuf]) -> Result<Taken, String> {
@@ -301,7 +309,7 @@ pub fn rescue(files: &[PathBuf]) -> Result<Taken, String> {
             let mut c = ffmpeg();
             open(&mut c, path);
             let done = c.args(["-map", "0", "-c", "copy", "-f", "matroska"]).arg(input(&whole)).status().is_ok_and(|s| s.success());
-            let done = done && std::fs::rename(&whole, path).is_ok();
+            let done = done && as_long(&whole, path) && std::fs::rename(&whole, path).is_ok();
             if !done {
                 let _ = std::fs::remove_file(&whole);
             }
