@@ -1,6 +1,7 @@
 #!/bin/bash
 # Make the pictures of the mark from assets/icon/*.svg, needs chromium and python with pillow. Commit what it writes.
-# rustcut.svg is for 48 pixels and up, small.svg for less, bar.svg is the small one without its ground.
+# rustcut.svg is for 48 pixels and up, small.svg for less, bar.svg is the small one without its ground. ferris.png is the large one
+# without it, for the example that effects are shown on.
 set -e
 cd "$(dirname "$0")/../assets"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -15,6 +16,8 @@ draw() { # svg, pixels
 for s in 16 24 32; do draw small $s; done
 for s in 48 64 256; do draw rustcut $s; done
 draw bar 52
+sed -E 's/<rect[^>]*rx="104"[^>]*>//' icon/rustcut.svg > "$tmp/ferris.svg"
+draw "$tmp/ferris" 236
 # A Mac wants room around the icon, its own rounding, and big pictures
 sed 's/viewBox="0 0 512 512"/viewBox="-62 -62 636 636"/; s/rx="104"/rx="115"/' icon/rustcut.svg > "$tmp/mac.svg"
 sed 's/viewBox="0 0 512 512"/viewBox="-62 -62 636 636"/; s/rx="104"/rx="115"/' icon/small.svg > "$tmp/mac-small.svg"
@@ -31,6 +34,7 @@ all = [get("small" if s < 48 else "rustcut", s) for s in (16, 24, 32, 48, 64, 25
 all[-1].save("rustcut.ico", sizes=[i.size for i in all], append_images=all[:-1])
 all[-1].save("icon/rustcut.png", optimize=True)
 get("bar", 52).save("icon/bar.png", optimize=True)
+get("ferris", 236).save("icon/ferris.png", optimize=True)
 mac = [get("mac-small" if s < 48 else "mac", s) for s in (16, 32, 64, 128, 256, 512, 1024)]
 mac[-1].save("rustcut.icns", append_images=mac[:-1])
 P

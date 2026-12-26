@@ -1,7 +1,7 @@
 use crate::media::Frame;
 use crate::model::*;
 use crate::ui::editor::Msg;
-use crate::ui::library::effects::{RATE, landscape};
+use crate::ui::library::effects::{RATE, stand_in};
 use crate::ui::library::ready;
 use crate::ui::widgets::{CARD_NAME, Card, empty, grid, ring};
 use crate::ui::{Editor, theme};
@@ -55,7 +55,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let area = ui.available_rect_before_wrap();
         empty(ui, area, "", "No transition with that name", "Try another word");
     }
-    film(ed, &all);
+    film(ed);
     let (mut add, mut over) = (None, false);
     // a few each time, so opening the tab does not stop the window
     let mut left = 3;
@@ -133,8 +133,8 @@ fn put(ed: &mut Editor, key: &str, clips: &[Id]) {
     }
 }
 
-/// Get what is around the selected cut. Without one the last pieces stay, or they are of the first cut or files there are.
-fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
+/// Get what is around the selected cut. Without one it is our own example, as with the effects.
+fn film(ed: &mut Editor) {
     let p = ed.p.clone();
     let of = |id: Id| -> Option<Sides> {
         let (t, i) = p.find(id)?;
@@ -145,16 +145,7 @@ fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
         let (a, b) = (p.tracks[t].before(i)?, &p.tracks[t].clips[i]);
         Some([piece(a, a.moment(a.len as f64, p.fps) - 1.0)?, piece(b, b.moment(0.0, p.fps))?])
     };
-    let any = || {
-        let mut files = p.media.iter().filter(|m| m.video && !m.is_line());
-        let a = files.next()?;
-        let middle = |m: &Media| if m.still { 0 } else { (m.dur / 2.0) as i64 };
-        Some([(a.path.clone(), 0), files.next().map_or((a.path.clone(), middle(a)), |b| (b.path.clone(), middle(b)))])
-    };
-    let have = ed.cut.from.as_ref().is_some_and(|f| f.iter().all(|f| p.media.iter().any(|m| m.path == f.0)));
-    let chosen = ed.sel.iter().find_map(|id| of(*id));
-    let want = if have { chosen } else { chosen.or_else(|| cuts.iter().find_map(|c| of(c.0))).or_else(any) };
-    match want {
+    match ed.sel.iter().find_map(|id| of(*id)) {
         Some(sides) if ed.cut.from.as_ref() != Some(&sides) => {
             ed.cut.from = Some(sides.clone());
             ed.spawn(move || {
@@ -162,7 +153,7 @@ fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
                     let m = p.media.iter().find(|m| m.path == *path)?;
                     Some(crate::media::reel(m, *at as f64, RATE)).filter(|f| !f.is_empty())
                 };
-                let frames = sides.each_ref().map(|s| read(s).unwrap_or_else(|| vec![landscape(false)]));
+                let frames = sides.each_ref().map(|s| read(s).unwrap_or_else(|| stand_in(false)));
                 Msg::Do(Box::new(move |ed| {
                     // the mouse may have gone on to another cut
                     if ed.cut.from.as_ref() == Some(&sides) {
@@ -171,9 +162,9 @@ fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
                 }))
             });
         }
-        None if !have && (ed.cut.from.is_some() || ed.cut.frames[0].is_empty()) => {
+        None if ed.cut.from.is_some() || ed.cut.frames[0].is_empty() => {
             ed.cut.from = None;
-            ed.cut.show([vec![landscape(false)], vec![landscape(true)]]);
+            ed.cut.show([stand_in(false), stand_in(true)]);
         }
         _ => {}
     }

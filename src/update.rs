@@ -339,7 +339,10 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     let blocked = |e| match dir.to_string_lossy().contains("/AppTranslocation/") {
         // until it is moved by hand, a Mac runs a downloaded program from a place that can not be changed
         true => format!("Version {version} can not be installed yet. Move rustcut into the Applications folder first, then start it there"),
-        false => format!("Version {version} can not be installed, {} can not be written to: {e}", dir.to_string_lossy().trim_start_matches(r"\\?\")),
+        false => format!(
+            "Version {version} can not be installed, {} can not be written to: {e}",
+            dir.to_string_lossy().trim_start_matches(r"\\?\")
+        ),
     };
     std::fs::create_dir_all(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
@@ -708,7 +711,9 @@ mod tests {
         std::fs::write(work.join("a/new-1.zip"), "half").unwrap();
         // as a curl that outlived its rustcut does it
         #[cfg(windows)]
-        let held = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::File::options().read(true), 0).open(work.join("a/new-1.zip")).unwrap();
+        let held = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::File::options().read(true), 0)
+            .open(work.join("a/new-1.zip"))
+            .unwrap();
         #[cfg(unix)]
         let rights = |n| std::fs::set_permissions(work.join("a"), std::os::unix::fs::PermissionsExt::from_mode(n)).unwrap();
         #[cfg(unix)]
@@ -727,7 +732,11 @@ mod tests {
     fn a_download_ends_with_rustcut() {
         // something that would go on for a minute
         let mut c = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
-        if cfg!(windows) { c.args(["-n", "60", "127.0.0.1"]) } else { c.arg("60") };
+        if cfg!(windows) {
+            c.args(["-n", "60", "127.0.0.1"])
+        } else {
+            c.arg("60")
+        };
         let id = begin(c).unwrap();
         let start = std::time::Instant::now();
         let job = std::thread::spawn(move || wait(id));
