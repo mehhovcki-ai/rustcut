@@ -57,13 +57,15 @@ struct View {
     menu_key: Option<i64>,
     rename: Option<(usize, String)>,
     /// marker that is being edited, where, and whether its name still has to take the keyboard
-    marker: Option<(usize, Pos2, bool)>,
+    marker: Option<(Mark, Pos2, bool)>,
     /// clip and frame where the blade would cut
     cut: Option<(Id, i64)>,
     /// value that is being dragged, shown next to the mouse
     note: Option<String>,
     /// moving the mouse over clips shows their frames in the player
     skim: bool,
+    /// the clip that shows the file under the mouse instead of its own, as long as Alt is down
+    swap: Option<Id>,
     /// `ed.p` holds something from the library that was not let go yet
     dropping: bool,
     missing: Arc<Mutex<BTreeSet<PathBuf>>>,

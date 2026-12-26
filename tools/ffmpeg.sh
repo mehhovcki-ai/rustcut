@@ -108,7 +108,7 @@ b_ffmpeg() {
             afftdn arnndn silencedetect amix apad areverse channelmap pan asplit \
             buffer buffersink color format fps null nullsink nullsrc scale setpts settb setparams setsar setdar split select trim transpose rotate hflip vflip crop pad \
             zscale tonemap palettegen paletteuse geq testsrc testsrc2 mandelbrot gradients overlay alphaextract alphamerge lut3d minterpolate \
-            blackdetect freezedetect scdet yadif bwdif deshake thumbnail tile hwdownload hwupload scale_d3d11 premultiply unpremultiply signalstats) \
+            blackdetect freezedetect scdet yadif bwdif deshake thumbnail tile hwdownload hwupload scale_d3d11 premultiply unpremultiply signalstats xstack) \
         && make -j$jobs && make install
 }
 rm -f ffmpeg.done

@@ -19,6 +19,9 @@ New ones go on top of their section. If you want to change one, bring a reason t
 - **Our own small ffmpeg for Windows** (tools/ffmpeg.sh): 15 MB instead of 130 MB zipped. It opens everything ffmpeg can open by itself, and has only the encoders and filters we use.
 - **One renderer for preview and export.** What you see is what you get, by construction.
 - **Composite in Rec.709 as people see it,** not in linear light. That is what the consumer editors do, and what users expect from opacity and blends. Colour management (0.6) may add a linear mode.
+- **HDR becomes SDR with SDR white at 203 nits** (ITU-R BT.2408), and only what is brighter gets bent. The curve that comes with every ffmpeg recipe (hable at 100 nits) made normal scenes a fifth darker. It is one table for picture and thumbnail, computed in `media/hdr.rs`, because ffmpeg's own HLG makes colours too strong.
+- **Flipping a clip also swaps its crop,** so what was cropped away stays away.
+- **A replaced file keeps the clip's length,** or shortens the clip when the new file is shorter. "Everywhere" keeps the moment each clip starts at, a single clip shows the new file from its beginning.
 - **Effects work on the picture before it is placed.** Scaling a clip scales its blur with it, a zoom does not change the look, and a shadow turns with the clip. Crop and mask come before, blend mode last. That is the order of After Effects.
 - **A full video keeps its edges under a blur,** only transparent things spread. Dark blurred borders are the first complaint about every editor that does it the other way.
 - **Constant project frame rate, exact frames.** Decoders start at the key frame before a moment and hold the last picture shown at that time. That is exact for variable frame rates, plain seeking is not. (media/spec.rs)

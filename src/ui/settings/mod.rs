@@ -1,3 +1,4 @@
+mod check;
 mod presets;
 #[cfg(test)]
 mod tests;
@@ -54,6 +55,8 @@ pub struct Settings {
     pub proxies: UseProxies,
     pub cache_gb: u64,
     pub undo_steps: usize,
+    /// a track goes when its last clip does
+    pub drop_empty_tracks: bool,
     pub ui_scale: f32,
     pub accent: [u8; 3],
     /// security fixes are announced without it too
@@ -89,6 +92,7 @@ impl Default for Settings {
             proxies: UseProxies::Auto,
             cache_gb: 20,
             undo_steps: 200,
+            drop_empty_tracks: true,
             ui_scale: 1.0,
             accent: crate::ui::theme::ACCENTS[0].0,
             ask_update: true,

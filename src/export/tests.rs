@@ -1,7 +1,7 @@
 use super::*;
 use crate::audio::Bank;
 use crate::media::tests::{clear, counter, dir, make, proxies, proxy_file};
-use crate::media::{ffmpeg, probe};
+use crate::media::{ffmpeg, probe, tool};
 use crate::model::*;
 use crate::render::{Gpu, Renderer};
 use std::path::{Path, PathBuf};
@@ -24,10 +24,10 @@ pub fn put(p: &mut Project, track: usize, file: &Path, start: i64, len: i64, src
     p.tracks[track].clips.push(c);
     clip
 }
-fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
-    let mut s = Settings {
+fn settings(p: &Project) -> Settings {
+    Settings {
         replace: true,
-        path: out.into(),
+        path: PathBuf::new(),
         format: Format::H264,
         w: p.w,
         h: p.h,
@@ -38,7 +38,11 @@ fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<Pat
         sound_bitrate: 256,
         stereo: false,
         range: None,
-    };
+        chapters: false,
+    }
+}
+fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
+    let mut s = Settings { path: out.into(), ..settings(p) };
     change(&mut s);
     let prog = Progress::default();
     run(p, &s, Gpu::headless().unwrap(), &Bank::default(), &prog);
@@ -104,7 +108,7 @@ fn every_frame_and_sample_lands_right() {
     // a failed export leaves the old file and no leftovers
     let old = d.join("old.mp4");
     std::fs::write(&old, "precious").unwrap();
-    assert!(go(&p, &old, |s| s.encoder = "nonsense".into()).is_err());
+    assert!(go(&p, &old, |s| s.encoder = "libnonsense".into()).is_err());
     assert_eq!(std::fs::read(&old).unwrap(), b"precious");
     assert!(std::fs::read_dir(&d).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("part")));
     std::fs::remove_dir_all(d).unwrap();
@@ -242,6 +246,7 @@ fn trouble_is_named_and_cleaned_up() {
         quality: 50,
         bitrate: None,
         sound_bitrate: 256,
+        chapters: false,
         stereo: false,
         range: None,
     };
@@ -299,6 +304,7 @@ fn estimates_and_explanations() {
         quality,
         bitrate,
         sound_bitrate: 256,
+        chapters: false,
         stereo: false,
         range: None,
     };
@@ -322,6 +328,62 @@ fn other_files_are_only_replaced_when_allowed() {
     assert_eq!(go(&p, &out, |s| s.replace = true).unwrap(), out);
     assert!(std::fs::metadata(&out).unwrap().len() > 100);
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3, "nothing else is left");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn an_encoder_that_gives_up_is_replaced() {
+    let d = dir("giveup");
+    let f = d.join("a.png");
+    make(&["-f", "lavfi", "-i", "color=red:s=320x180", "-frames:v", "1"], &f);
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    put(&mut p, 0, &f, 0, 60, 0);
+    // the first of these that is not in this PC, somebody might have a card
+    let has = working(Format::H264);
+    let missing = ["h264_nvenc", "h264_amf", "h264_qsv"].into_iter().find(|e| !has.contains(e)).unwrap();
+    let mut set = Settings { encoder: missing.into(), path: d.join("o.mp4"), ..settings(&p) };
+    let prog = Progress::default();
+    let gpu = Gpu::headless().unwrap();
+    run(&p, &set, gpu.clone(), &Bank::default(), &prog);
+    prog.end.lock().unwrap().take().unwrap().unwrap();
+    assert_eq!((prog.encoder.lock().unwrap().as_str(), prog.done.load(std::sync::atomic::Ordering::Relaxed)), ("libx264", 60));
+    assert!(prog.note.lock().unwrap().as_ref().unwrap().contains("processor"));
+    assert_eq!(probe(&set.path).unwrap().dur, 2.0);
+    // what has nothing to do with the encoder is not tried twice
+    set.path = d.join("not here/o.mp4");
+    let prog = Progress::default();
+    run(&p, &set, gpu, &Bank::default(), &prog);
+    assert!(prog.end.lock().unwrap().take().unwrap().is_err() && prog.note.lock().unwrap().is_none());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn markers_are_chapters_of_the_file() {
+    let d = dir("chapters");
+    let f = d.join("a.png");
+    make(&["-f", "lavfi", "-i", "color=red:s=320x180", "-frames:v", "1"], &f);
+    let mut p = Project { w: 320, h: 180, ..Default::default() };
+    put(&mut p, 0, &f, 0, 150, 0);
+    for (t, name) in [(30, "Ферма; a=b #1"), (90, "back\\slash")] {
+        p.markers.push(Marker { t, name: name.into(), ..Default::default() });
+    }
+    let read = |path: &Path| {
+        let out = tool("ffprobe").args(["-v", "error", "-show_chapters", "-of", "json"]).arg(path).stdout(Stdio::piped()).output().unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let all = j["chapters"].as_array().unwrap().clone();
+        let secs = |v: &serde_json::Value| v.as_str().unwrap().parse::<f64>().unwrap();
+        all.iter()
+            .map(|c| (secs(&c["start_time"]), secs(&c["end_time"]), c["tags"]["title"].as_str().unwrap().to_string()))
+            .collect::<Vec<_>>()
+    };
+    let out = go(&p, &d.join("o.mp4"), |s| s.chapters = true).unwrap();
+    let name = |s: &str| s.to_string();
+    assert_eq!(read(&out), [(0.0, 1.0, name("Start")), (1.0, 3.0, name("Ферма; a=b #1")), (3.0, 5.0, name("back\\slash"))]);
+    // only a part of it, at another frame rate
+    let out = go(&p, &d.join("part.mp4"), |s| (s.chapters, s.range, s.fps) = (true, Some((60, 120)), Fps { num: 60, den: 1 })).unwrap();
+    assert_eq!(read(&out), [(0.0, 1.0, name("Start")), (1.0, 2.0, name("back\\slash"))]);
+    assert_eq!(read(&go(&p, &d.join("none.mp4"), |_| {}).unwrap()), []);
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 4, "nothing is left behind");
     std::fs::remove_dir_all(d).unwrap();
 }
 

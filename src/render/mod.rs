@@ -2,6 +2,8 @@ mod bake;
 mod between;
 mod blur;
 mod chain;
+#[cfg(test)]
+mod footage;
 mod gpu;
 mod grab;
 mod layout;

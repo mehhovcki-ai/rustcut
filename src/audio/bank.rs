@@ -1,7 +1,7 @@
 use crate::audio::*;
 use crate::model::*;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -108,8 +108,5 @@ impl Bank {
 
     pub fn error(&self, m: &Media, how: Heard) -> Option<String> {
         self.0.0.lock().unwrap().get(&(m.path.clone(), how))?.as_ref()?.as_ref().err().cloned()
-    }
-    pub fn forget(&self, path: &Path) {
-        self.0.0.lock().unwrap().retain(|k, _| k.0 != path);
     }
 }

@@ -94,6 +94,8 @@ impl Stack {
 pub struct Renderer {
     pub gpu: Gpu,
     pub pool: Pool,
+    /// playing goes around between these frames, so the other end has to be ready in time
+    pub round: Option<(i64, i64)>,
     text: Text,
     /// by clip and canvas size, the preview and `natural` ask for different ones
     texts: HashMap<(Id, u32, u32), (TextStyle, Arc<Frame>)>,
@@ -170,6 +172,7 @@ impl Renderer {
         let target = canvas(d, 16, 16, wgpu::TextureFormat::Rgba8Unorm);
         Renderer {
             pool: Pool::default(),
+            round: None,
             text: Text::default(),
             texts: HashMap::new(),
             letters: HashMap::new(),
@@ -271,6 +274,19 @@ impl Renderer {
                 let l = pick(p, n, m, size, k);
                 self.pool.rate = Some(l.rate);
                 self.pool.prepare(n.id, &l.spec, l.k);
+            }
+            // the last frame before it goes around, and the first one after
+            let jump = self.round.map(|(from, to)| if step < 0 { (frame - from, to - 1) } else { (to - 1 - frame, from) });
+            if let Some((_, to)) = jump.filter(|(away, _)| step != 0 && (0..p.fps.f64() as i64 * step.abs()).contains(away))
+                && let Some(i) = track.at(to)
+            {
+                let c = &track.clips[i];
+                let under = c.trans.filter(|t| to - c.start < t.len).and_then(|_| track.before(i));
+                for c in under.into_iter().chain([c]) {
+                    if let Some(m) = p.media_of(c).filter(|m| m.video) {
+                        self.pool.prepare_again(c.id, &spec(p, c, m, size), to - c.start);
+                    }
+                }
             }
             let Some(i) = track.at(frame) else { continue };
             let c = &track.clips[i];

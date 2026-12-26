@@ -188,7 +188,7 @@ impl Editor {
             if v.held && !self.ctx.input(|i| i.pointer.any_down()) {
                 self.source_seek(self.viewer.at);
             }
-            self.player.update(&p);
+            self.player.update(&p, None);
             let head = self.source_raw();
             if (self.viewer.rate > 0.0 && head >= p.duration()) || (self.viewer.rate < 0.0 && head <= 0) {
                 self.play(0.0);

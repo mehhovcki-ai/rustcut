@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// what a dropped clip does to those that are there already
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -48,6 +48,7 @@ impl Project {
             track.clips = stay;
             moving.extend(Vec::into_iter(out).map(|c: Clip| (t, c)));
         }
+        let home: BTreeMap<Id, usize> = moving.iter().map(|(t, c)| (c.id, *t)).collect();
         // they move as one block, or clips from two tracks could end up on top of each other
         let old = self.of_kind(kind);
         let row = |t: usize| old.iter().position(|&x| x == t).map(|r| r as i32);
@@ -80,8 +81,10 @@ impl Project {
             // the rest of the block goes as far as the main clip really went
             dt = self.clip(id).map_or(0, |c| c.start - was);
             if self.linked {
-                // what sits on a main clip is moved by follow_main, when all main clips are in place
-                let (stay, free) = moving.into_iter().partition(|(_, c)| hosts.iter().any(|h| (h.0..h.1).contains(&c.start)));
+                // What sits on a main clip is moved by follow_main, when all main clips are in place. On another track
+                // its place may be taken, so there it is put like the rest.
+                let stays = |(t, c): &(usize, Clip)| home[&c.id] == *t && hosts.iter().any(|h| (h.0..h.1).contains(&c.start));
+                let (stay, free) = moving.into_iter().partition(stays);
                 moving = free;
                 for (t, c) in Vec::into_iter(stay) {
                     self.tracks[t].clips.push(c);
@@ -191,6 +194,21 @@ impl Project {
         self.tracks[t].sort();
     }
 
+    /// Take away tracks that had clips in `before` and have none any more. Those stay that somebody added empty, locked or
+    /// gave settings of their own, and there is always a main track and one for sound.
+    pub fn drop_emptied(&mut self, before: &Project) {
+        let same = |a: &Track, b: &Track| (a.kind, &a.name) == (b.kind, &b.name);
+        for i in (0..self.tracks.len()).rev() {
+            let t = &self.tracks[i];
+            let plain = Track { height: t.height, shown: t.shown.clone(), ..Track::new(t.kind, t.name.clone()) };
+            let old = || before.tracks.iter().filter(|o| same(o, t));
+            let emptied = *t == plain && old().count() > 0 && old().all(|o| !o.clips.is_empty());
+            if emptied && self.of_kind(t.kind)[0] != i {
+                self.tracks.remove(i);
+            }
+        }
+    }
+
     /// Put a new clip on the `row`-th track of its kind, 0 is the main one, as letting go of the mouse there does.
     /// Returns where it begins, None when there was no room and it went to another track.
     pub fn drop_in(&mut self, kind: TrackKind, mut c: Clip, row: usize, at: i64, how: Landing) -> Option<i64> {
@@ -250,8 +268,11 @@ impl Project {
     /// closest snap target for any of `edges`: (how far to move, where the line goes)
     pub fn snap(&self, edges: &[i64], skip: &BTreeSet<Id>, playhead: Option<i64>, reach: i64) -> Option<(i64, i64)> {
         let clips = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| [c.start, c.end()]);
+        // of clips that are being moved the marks go along
+        let marks =
+            self.marks().into_iter().filter(|m| matches!(m.1, Mark::Clip(id, _) if !skip.contains(&id))).map(|m| m.0).collect::<Vec<_>>();
         let beats = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| self.beats(c)).map(|b| b.0);
-        let points = clips.chain(self.markers.iter().map(|m| m.t)).chain(beats).chain(playhead).chain([0]);
+        let points = clips.chain(self.markers.iter().flat_map(|m| [m.t, m.t + m.len])).chain(marks).chain(beats).chain(playhead).chain([0]);
         points.flat_map(|p| edges.iter().map(move |e| (p - e, p))).filter(|(d, _)| d.abs() <= reach).min_by_key(|(d, _)| d.abs())
     }
 

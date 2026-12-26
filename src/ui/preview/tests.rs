@@ -107,6 +107,23 @@ fn measure_playback() {
             t.elapsed().as_millis()
         };
 
+        // a second and a half again and again, with and without having the start ready
+        for round in [None, Some((60, 150))] {
+            r.pool = fresh();
+            r.pool.keep = 0; // as if the part was too long to remember
+            until(&mut r, 60);
+            r.round = round;
+            let (start, mut last, mut gap) = (Instant::now(), Instant::now(), Duration::ZERO);
+            while start.elapsed().as_secs_f64() < 6.0 {
+                if draw(&mut r, 60 + (start.elapsed().as_secs_f64() * fps) as i64 % 90, 1) {
+                    gap = gap.max(last.elapsed());
+                    last = Instant::now();
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            println!("around and around, ready {}: longest wait {} ms", round.is_some(), gap.as_millis());
+            r.round = None;
+        }
         for (name, from, rate, secs) in [
             ("1x", 0, 1.0, 5.0),
             ("1x over the cuts", 270, 1.0, 5.0),

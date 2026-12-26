@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::workspace::Panel;
-use crate::ui::{Ask, Editor};
+use crate::ui::{Ask, Editor, theme};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -49,6 +49,9 @@ pub enum Action {
     PrevCut,
     NextCut,
     Marker,
+    ClipMarker,
+    PrevMarker,
+    NextMarker,
     RangeIn,
     RangeOut,
     RangeClear,
@@ -131,6 +134,9 @@ impl Action {
             PrevCut,
             NextCut,
             Marker,
+            ClipMarker,
+            PrevMarker,
+            NextMarker,
             RangeIn,
             RangeOut,
             RangeClear,
@@ -213,6 +219,9 @@ impl Action {
             Action::PrevCut => ("Previous cut", "Up"),
             Action::NextCut => ("Next cut", "Down"),
             Action::Marker => ("Add marker", "M"),
+            Action::ClipMarker => ("Add marker to the clip", "Shift+M"),
+            Action::PrevMarker => ("Previous marker", "Shift+Up"),
+            Action::NextMarker => ("Next marker", "Shift+Down"),
             Action::RangeIn => ("Range starts here", "I"),
             Action::RangeOut => ("Range ends here", "O"),
             Action::RangeClear => ("Clear range", "Shift+X"),
@@ -364,7 +373,7 @@ impl Editor {
             Action::End => self.seek(self.p.duration()),
             Action::PrevCut | Action::NextCut => {
                 let clips = self.p.tracks.iter().flat_map(|t| &t.clips).flat_map(|c| [c.start, c.end()]);
-                let cuts: BTreeSet<i64> = clips.chain(self.p.markers.iter().map(|m| m.t)).chain([0]).collect();
+                let cuts: BTreeSet<i64> = clips.chain(self.p.marks().into_iter().map(|m| m.0)).chain([0]).collect();
                 let to = if a == Action::PrevCut { cuts.range(..head).next_back() } else { cuts.range(head + 1..).next() };
                 if let Some(&t) = to {
                     self.seek(t);
@@ -375,8 +384,26 @@ impl Editor {
                 if let Some(i) = p.markers.iter().position(|m| m.t == head) {
                     p.markers.remove(i);
                 } else {
-                    p.markers.push(Marker { t: head, name: String::new(), note: String::new(), color: [255, 214, 92] });
+                    p.markers.push(Marker { t: head, color: theme::MARKERS[0], ..Default::default() });
                     p.markers.sort_by_key(|m| m.t);
+                }
+            }
+            Action::ClipMarker => {
+                // of a picture with its separated sound one is enough
+                let ids = self.under_head(head);
+                let Some(c) = ids.first().and_then(|id| self.edit().clip_mut(*id)) else { return };
+                let t = head - c.start;
+                match c.marks.iter().position(|m| m.t == t) {
+                    Some(i) => _ = c.marks.remove(i),
+                    None => c.marks.push(Marker { t, color: theme::MARKERS[3], ..Default::default() }),
+                }
+            }
+            Action::PrevMarker | Action::NextMarker => {
+                let marks = self.p.marks();
+                let mut all = marks.iter().map(|m| m.0);
+                let to = if a == Action::PrevMarker { all.rfind(|t| *t < head) } else { all.find(|t| *t > head) };
+                if let Some(t) = to {
+                    self.seek(t);
                 }
             }
             Action::RangeIn => {
@@ -452,34 +479,35 @@ impl Editor {
             return;
         }
         self.keys.clipboard.clear();
-        self.clipboard = self
-            .p
-            .tracks
-            .iter()
-            .enumerate()
-            .flat_map(|(t, tr)| tr.clips.iter().filter(|c| sel.contains(&c.id)).map(move |c| (t, c.clone())))
-            .collect();
+        self.clipboard = Some((self.p.clone(), sel));
         // egui only reports a paste when the system clipboard holds something
         self.ctx.copy_text("rustcut clips".into());
     }
 
-    /// put the copied clips at `at`, on their old tracks when there is room
+    /// Put the copied clips at `at`, on their old tracks when there is room. They can come from another project.
     fn paste(&mut self, at: i64) {
-        let Some(first) = self.clipboard.iter().map(|(_, c)| c.start).min() else { return };
-        let clips = self.clipboard.clone();
-        let p = self.edit();
+        let Some((from, ids)) = self.clipboard.clone() else { return };
+        let mut from = (*from).clone();
+        if from.fps != self.p.fps {
+            from.set_fps(self.p.fps);
+        }
+        let clips = || from.tracks.iter().enumerate().flat_map(|(t, tr)| tr.clips.iter().map(move |c| (t, tr.kind, c)));
+        let clips: Vec<_> = clips().filter(|c| ids.contains(&c.2.id)).collect();
+        let Some(first) = clips.iter().map(|c| c.2.start).min() else { return };
         let mut new = BTreeSet::new();
         let mut groups = std::collections::BTreeMap::new();
-        for (t, mut c) in clips {
-            if matches!(c.kind, Kind::Media(m) if p.media(m).is_none()) {
-                continue;
+        for (t, kind, old) in clips {
+            let mut c = old.clone();
+            if let Kind::Media(_) = c.kind {
+                let Some(m) = from.media_of(old) else { continue };
+                c.kind = Kind::Media(self.adopt(m.clone()));
             }
+            let p = self.edit();
             c.id = p.id();
             c.start += at - first;
             c.group = c.group.map(|g| *groups.entry(g).or_insert_with(|| p.id()));
             new.insert(c.id);
-            let kind = p.tracks.get(t).map_or(TrackKind::Video, |t| t.kind);
-            if p.tracks.get(t).is_some_and(|t| !t.lock && t.free(c.start, c.end())) {
+            if p.tracks.get(t).is_some_and(|t| t.kind == kind && !t.lock && t.free(c.start, c.end())) {
                 p.tracks[t].clips.push(c);
                 p.tracks[t].sort();
             } else {

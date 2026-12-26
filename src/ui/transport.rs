@@ -179,6 +179,7 @@ fn snapshot(ed: &mut Editor) {
             quality: 100,
             bitrate: None,
             sound_bitrate: 256,
+            chapters: false,
             stereo: false,
             range: Some((frame, frame + 1)),
         };

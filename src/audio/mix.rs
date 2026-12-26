@@ -125,6 +125,7 @@ pub struct Mixer {
     used: usize,
     /// channels asked for
     channels: usize,
+    speakers: Speakers,
     strips: Vec<Strip>,
     plan: Plan,
     /// the last sample of the sum, to go on from without a step
@@ -145,6 +146,7 @@ impl Mixer {
             out: vec![],
             used: CHUNK,
             channels: 2,
+            speakers: Speakers::Stereo,
             strips: vec![],
             plan: Plan::default(),
             last: [[0.0; 2]; PAIRS],
@@ -165,8 +167,17 @@ impl Mixer {
     /// down.
     pub fn mix_to(&mut self, p: &Project, bank: &Bank, at: i64, way: i64, out: &mut [f32], channels: usize) -> bool {
         let mut ready = true;
-        if at != self.next || way != self.way || channels != self.channels {
-            *self = Mixer { at, way, channels, boost: self.boost, volume: Glide(p.master.volume), ..Mixer::new(self.meters.take()) };
+        // the last chunk is still in the shape the project had then
+        if at != self.next || way != self.way || channels != self.channels || p.speakers != self.speakers {
+            *self = Mixer {
+                at,
+                way,
+                channels,
+                speakers: p.speakers,
+                boost: self.boost,
+                volume: Glide(p.master.volume),
+                ..Mixer::new(self.meters.take())
+            };
             if let Some(m) = &self.meters {
                 m.clear();
             }

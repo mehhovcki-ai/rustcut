@@ -79,6 +79,9 @@ impl Project {
             top = top.max(t.id);
             for c in &mut t.clips {
                 top = top.max(c.id).max(c.group.unwrap_or(0));
+                if c.remapped() {
+                    c.settle_source(); // earlier builds wrote these after a slip
+                }
                 bad |= !(0..FAR).contains(&c.start) || !(1..FAR).contains(&c.len) || !ok(c.src_in, 0.0, 1e7) || !ok(c.speed, 0.1, 100.0);
                 c.ramp.iter_mut().for_each(|r| r.tidy());
                 c.shutter = c.shutter.map(|s| s.clamp(0.0, 360.0));
@@ -98,6 +101,7 @@ impl Project {
                 c.tidy_repairs();
                 c.tidy_takes(&ids);
                 bad |= !(-FAR..FAR).contains(&c.done);
+                c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
                 tidy_effects(&mut c.effects);
                 c.anims_mut().for_each(Anim::tidy);
             }
@@ -105,6 +109,7 @@ impl Project {
         if bad {
             return Err("is damaged".into());
         }
+        p.markers.retain(|m| (0..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
         p.range = p.range.filter(|&(a, b)| 0 <= a && a < b && b < FAR);
         p.next_id = p.next_id.max(top + 1);
         Ok(())

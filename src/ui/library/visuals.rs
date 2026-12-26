@@ -1,6 +1,6 @@
 use crate::model::*;
 use crate::ui::Editor;
-use crate::ui::widgets::{CARD_NAME, Card, grid};
+use crate::ui::widgets::Card;
 use eframe::egui::{Color32, Painter, Rect, Stroke, Ui, pos2, vec2};
 use std::f32::consts::TAU;
 
@@ -39,38 +39,40 @@ fn styles() -> Vec<(&'static str, Visual, f32)> {
     ]
 }
 
-/// pictures that move with the sound
-pub fn show(ed: &mut Editor, ui: &mut Ui) {
-    let styles = styles();
-    let mut add = None;
-    grid(ui, styles.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
-        let (name, look, y) = &styles[i];
-        let card = Card::new(ui, rect, name);
-        let mut t = 0.0;
-        if card.over {
-            // it moves like it will with music
-            t = ui.input(|i| i.time) as f32;
-            ui.ctx().request_repaint();
-        }
-        draw(&ui.painter().with_clip_rect(card.pic.intersect(ui.clip_rect())), card.pic, look, t);
-        // as long as what is there
-        let len = (ed.p.duration() - ed.head()).max((ed.p.fps.f64() * 10.0) as i64);
-        let mut clip = Clip::new(0, Kind::Visual(look.clone()), 0, len);
-        if *y != 0.0 {
-            clip.anim(Param::Y).v = *y;
-        }
-        if card.plus(ui, "Add at the playhead") {
-            add = Some(clip.clone());
-        }
-        card.drag(ui, (TrackKind::Video, clip), name, |paint, r| draw(paint, r, look, 0.0));
-    });
-    if let Some(mut c) = add {
+/// how the effects tab calls them
+pub const GROUP: &str = "Visualisers";
+
+/// those whose name fits, as in the search of the effects
+pub fn found(words: &str, group: &str) -> Vec<(&'static str, Visual, f32)> {
+    let words = words.to_lowercase();
+    let fits = |name: &str| words.split_whitespace().all(|w| format!("{name} {GROUP} music sound").to_lowercase().contains(w));
+    styles().into_iter().filter(|s| (group.is_empty() || group == GROUP) && fits(s.0)).collect()
+}
+
+/// one of them, a clip of its own that moves with the sound
+pub fn card(ed: &mut Editor, ui: &mut Ui, rect: Rect, (name, look, y): &(&'static str, Visual, f32)) {
+    let card = Card::new(ui, rect, name);
+    let mut t = 0.0;
+    if card.over {
+        // it moves like it will with music
+        t = ui.input(|i| i.time) as f32;
+        ui.ctx().request_repaint();
+    }
+    draw(&ui.painter().with_clip_rect(card.pic.intersect(ui.clip_rect())), card.pic, look, t);
+    // as long as what is there
+    let len = (ed.p.duration() - ed.head()).max((ed.p.fps.f64() * 10.0) as i64);
+    let mut clip = Clip::new(0, Kind::Visual(look.clone()), 0, len);
+    if *y != 0.0 {
+        clip.anim(Param::Y).v = *y;
+    }
+    if card.plus(ui, "Add at the playhead") {
+        let mut c = clip.clone();
         c.start = ed.head();
-        let p = ed.edit();
-        c.id = p.id();
+        c.id = ed.edit().id();
         ed.sel = [c.id].into();
         ed.edit().place_above(c);
     }
+    card.drag(ui, (TrackKind::Video, clip), name, |paint, r| draw(paint, r, look, 0.0));
 }
 
 /// a small one with an invented sound, the real ones are drawn on the graphics card

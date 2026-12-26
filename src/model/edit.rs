@@ -12,6 +12,15 @@ impl Project {
         if c.reverse { (high.max(0), low.max(0)) } else { (low.max(0), high.max(0)) }
     }
 
+    /// how many frames the rest of its file lasts, not a whole number
+    fn lasts(&self, c: &Clip) -> f64 {
+        let end = self.media_of(c).filter(|m| !m.still && !c.freeze && !c.remapped()).map(|m| c.run_to(m.dur));
+        end.map_or(FAR as f64, |s| s * self.fps.f64())
+    }
+    pub(super) fn longest(&self, c: &Clip) -> i64 {
+        self.lasts(c).ceil().max(1.0) as i64
+    }
+
     pub fn trim_start(&mut self, id: Id, to: i64, ripple: bool) {
         let Some((t, i)) = self.edit(id) else { return };
         let c = &self.tracks[t].clips[i];
@@ -72,9 +81,7 @@ impl Project {
         let d = self.fps.secs(frames.clamp(-room(from), room(dur - to))) * speed;
         let c = &mut self.tracks[t].clips[i];
         c.move_source(d);
-        if !c.remapped() {
-            c.src_in = c.src_in.max(0.0);
-        }
+        c.settle_source();
     }
 
     /// move a clip between two neighbours that give and take the time
@@ -142,10 +149,12 @@ impl Project {
     pub fn set_speed(&mut self, id: Id, speed: f64) {
         let Some((t, i)) = self.edit(id) else { return };
         let c = &mut self.tracks[t].clips[i];
-        let (low, high) = c.ramp.as_ref().map_or((1.0, 1.0), |r| r.range());
+        let (low, high) = c.ramp.as_ref().map_or((1.0, 1.0), |r| r.around());
         let speed = speed.clamp(SLOWEST / low, (FASTEST / high).max(SLOWEST / low));
         let len = (c.len as f64 * c.speed / speed).round() as i64;
         c.speed = speed;
+        // a clip that was a fraction of a frame long can not have become a whole one, so look at its file too
+        let len = len.min(self.longest(&self.tracks[t].clips[i]));
         self.resize(t, i, len);
     }
 
@@ -208,8 +217,9 @@ impl Project {
         let c = &clips[i];
         // text, pictures and frozen frames have no speed, only their keyframes move
         let timed = !c.freeze && !c.remapped() && self.media_of(c).is_some_and(|m| !m.still);
-        let (slow, fast) = c.ramp.as_ref().map_or((1.0, 1.0), |r| r.range());
-        let all = c.len as f64 * c.speed;
+        let (slow, fast) = c.ramp.as_ref().map_or((1.0, 1.0), |r| r.around());
+        // frames of the file that are there, a clip of one very fast frame claims more
+        let all = (c.len as f64).min(self.lasts(c)) * c.speed;
         let (low, high) = if timed { (all * fast / FASTEST, all * slow / SLOWEST) } else { (1.0, FAR as f64) };
         let mut len = if start { c.end() - to } else { to - c.start }.clamp((low.ceil() as i64).max(1), (high as i64).max(1));
         if !ripple {
@@ -224,7 +234,7 @@ impl Project {
         let c = &mut clips[i];
         let old = c.len;
         if timed {
-            c.speed *= old as f64 / len as f64;
+            c.speed = (all / len as f64).clamp(SLOWEST, FASTEST);
         }
         c.stretch(len);
         if ripple {
@@ -266,6 +276,7 @@ impl Project {
         let c = &mut self.tracks[t].clips[i];
         let group = *c.group.get_or_insert(new);
         let mut a = c.clone();
+        a.marks.clear();
         a.group = Some(group);
         a.muted = false;
         let mut parts = parts;
@@ -313,6 +324,7 @@ impl Project {
         c.seed = if c.seed == 0 { c.id } else { c.seed };
         (c.freeze, c.start, c.len, c.trans, c.fade_in, c.fade_out) = (true, at, len, None, 0, 0);
         (c.anim_in, c.anim_out) = (None, None);
+        c.marks.clear();
         if let Some(m) = &mut c.anim_loop {
             m.done += k;
             m.seed = if m.seed == 0 { c.id } else { m.seed };

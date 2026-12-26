@@ -473,3 +473,47 @@ fn a_repair_stays_in_its_half() {
     let (before, after) = (loud(&s, 48000), loud(&s, 144000));
     assert!(before > 0.1 && after < 0.01, "{before} then {after}");
 }
+
+/// somebody chooses other speakers while it plays, the player goes on with the same mixer
+#[test]
+fn speakers_change_while_it_plays() {
+    let mut s = Studio::new("respeak");
+    let tone = s.media(6.0, |i| 0.3 * (TAU * 440.0 * (i % 48000.0) / SR as f32).sin());
+    s.clip(0, tone, 0, 150, 0);
+    let bus = s.p.tracks.len();
+    assert!(bus > 0);
+    s.p.tracks[0].effects = vec![effect(Fx::Reverb(Default::default()))];
+    let mut m = Mixer::new(None);
+    let mut at = 0;
+    // what the project wants and what the sound card can do are chosen apart from each other
+    for (layout, channels) in [(0, 2), (3, 2), (3, 8), (2, 6), (3, 6), (2, 2), (1, 2), (0, 2), (3, 8), (0, 2)] {
+        s.p.speakers = Speakers::ALL[layout].0;
+        s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
+        for _ in 0..3 {
+            let mut out = vec![0f32; 1024 * channels];
+            m.mix_to(&s.p, &s.bank, at, 1, &mut out, channels);
+            at += 1024;
+            assert!(out.iter().any(|v| v.abs() > 0.01), "silence with {} on {channels}", Speakers::ALL[layout].1);
+        }
+    }
+}
+
+#[test]
+fn playing_goes_on_with_other_speakers() {
+    let mut s = Studio::new("replay");
+    let tone = s.media(6.0, |i| 0.3 * (TAU * 440.0 * (i % 48000.0) / SR as f32).sin());
+    s.clip(0, tone, 0, 150, 0);
+    s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
+    let player = Player::new(s.bank.clone());
+    player.play(std::sync::Arc::new(s.p.clone()), 0, 1);
+    for layout in [Speakers::Seven, Speakers::Five, Speakers::Stereo] {
+        s.p.speakers = layout;
+        player.update(&std::sync::Arc::new(s.p.clone()), None);
+        let (from, start) = (player.frame(), std::time::Instant::now());
+        // a sound card may be opened anew meanwhile
+        while player.frame() < from + 8 {
+            assert!(start.elapsed().as_secs() < 20, "nothing plays any more with {layout:?}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}

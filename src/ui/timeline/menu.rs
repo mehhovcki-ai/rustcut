@@ -2,13 +2,13 @@ use super::View;
 use super::drag::{level, remove_key};
 use crate::model::*;
 use crate::ui::widgets::item;
-use crate::ui::{Action, Ask, Editor};
+use crate::ui::{Action, Ask, Editor, Swap};
 use eframe::egui;
 
 /// right click on a clip, or on the empty timeline
 pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     ui.set_min_width(230.0);
-    let pasteable = !ed.clipboard.is_empty();
+    let pasteable = ed.clipboard.is_some();
     let found = v.menu.and_then(|id| ed.p.find(id));
     let Some((t, i)) = found else {
         item(ed, ui, Action::Paste, pasteable);
@@ -32,6 +32,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     }
 
     item(ed, ui, Action::Split, true);
+    item(ed, ui, Action::ClipMarker, true);
     item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
     let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
     item(ed, ui, Action::SpeedCurve, moves && c.ramp.is_none());
@@ -80,8 +81,18 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     if ui.add_enabled(media, egui::Button::new(if c.reverse { "Play forwards" } else { "Reverse" })).clicked() {
         each(ed, Clip::turn_around);
     }
-    if ui.add_enabled(media, egui::Button::new("Replace file")).clicked() {
-        ed.ask(Ask::Replace(c.id));
+    if ui
+        .add_enabled(media, egui::Button::new("Replace file"))
+        .on_hover_text("Effects and keyframes stay. Or hold Alt and drop a file on the clip")
+        .clicked()
+    {
+        ed.ask(Ask::Replace(Swap::Clip(c.id)));
+    }
+    if let Kind::Media(file) = c.kind
+        && ed.p.users(file).len() > 1
+        && ui.button("Replace file everywhere").on_hover_text("In every clip that shows it").clicked()
+    {
+        ed.ask(Ask::Replace(Swap::File(file)));
     }
     ui.menu_button("Transition", |ui| {
         // sound only knows one, a crossfade

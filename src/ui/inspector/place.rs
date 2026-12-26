@@ -305,7 +305,11 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let flipped = sel.clips().any(|c| c.flip_h || c.flip_v);
     if group(ui, "Turn and flip", flipped || changed(sel, &[Param::Rotation])) {
         sel.change(ed, |c| {
-            (c.flip_h, c.flip_v) = (false, false);
+            for (on, over) in [(c.flip_h, false), (c.flip_v, true)] {
+                if on {
+                    c.flip(over);
+                }
+            }
             c.params.remove(&Param::Rotation);
         });
     }
@@ -326,11 +330,19 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
     let ((h, _), (v, _)) = (sel.same(|c| c.flip_h), sel.same(|c| c.flip_v));
     if icon_at(ui, take(&mut rest, 26.0), id.with("mirror"), icons::FLIP_HORIZONTAL, Some(h), "Mirror").on_hover_text("Mirror").clicked() {
-        sel.change(ed, |c| c.flip_h = !h);
+        sel.change(ed, |c| {
+            if c.flip_h == h {
+                c.flip(false)
+            }
+        });
     }
     let name = "Upside down";
     if icon_at(ui, take(&mut rest, 26.0), id.with("over"), icons::FLIP_VERTICAL, Some(v), name).on_hover_text(name).clicked() {
-        sel.change(ed, |c| c.flip_v = !v);
+        sel.change(ed, |c| {
+            if c.flip_v == v {
+                c.flip(true)
+            }
+        });
     }
     rest.min.x += if wide { 12.0 } else { 0.0 };
     let now = now(ed, sel, Param::Rotation);

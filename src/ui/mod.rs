@@ -17,15 +17,18 @@ mod record;
 mod settings;
 mod source;
 mod spectrum;
+#[cfg(test)]
+mod tests;
 mod theme;
 mod thumbs;
 mod timeline;
 mod transport;
+mod trouble;
 mod updating;
 mod widgets;
 mod workspace;
 
 pub use actions::Action;
 pub use app::start;
-pub use editor::{Ask, Drop, Editor, Msg};
+pub use editor::{Ask, Drop, Editor, Msg, Swap};
 pub use settings::Settings;

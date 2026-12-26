@@ -1,7 +1,7 @@
 use super::{UseProxies, config_dir, presets};
 use crate::media::{HWACCEL, cache_dir, cache_size, clean_cache};
 use crate::ui::widgets::{dropdown, window};
-use crate::ui::{Action, Editor, Settings, export, keys, theme};
+use crate::ui::{Action, Editor, Settings, export, keys, theme, updating};
 use crate::update::{Channel, State};
 use eframe::egui::{self, Align, DragValue, Key, Layout, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +15,7 @@ enum Section {
     Playback,
     Storage,
     Shortcuts,
+    Check,
 }
 
 #[derive(Default)]
@@ -29,6 +30,7 @@ pub struct View {
     conflict: Option<(Action, String, Action)>,
     cache: Arc<AtomicU64>,
     busy: Arc<AtomicBool>,
+    check: super::check::Check,
 }
 
 /// The settings window, open while `ed.show_settings` is set.
@@ -52,6 +54,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         (Section::Playback, "Playback"),
                         (Section::Storage, "Storage"),
                         (Section::Shortcuts, "Shortcuts"),
+                        (Section::Check, "Check this PC"),
                     ] {
                         let on = v.section == s && v.search.is_empty();
                         let b = egui::Button::selectable(on, name).min_size(vec2(140.0, theme::BAR));
@@ -81,6 +84,7 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
                         Section::Playback => playback(ed, "", ui),
                         Section::Storage => storage(ed, &v, "", ui),
                         Section::Shortcuts => shortcuts(ed, &mut v, "", ui),
+                        Section::Check => v.check.show(ed, ui),
                     }
                 });
             });
@@ -162,6 +166,9 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
             ui.add(DragValue::new(&mut s.autosave_secs).range(1..=600).suffix(" s"));
         },
     );
+    row(ui, words, "Remove tracks that become empty", "When their last clip is moved away or deleted. Tracks you add yourself stay", |ui| {
+        ui.checkbox(&mut s.drop_empty_tracks, "");
+    });
     row(ui, words, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });
@@ -172,7 +179,7 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
         State::Newest => format!("Version {} is the newest", env!("CARGO_PKG_VERSION")),
         State::Ready(r) => format!("Version {} is ready and goes in when you close rustcut", r.version),
         State::Found(o) => format!("Version {} is out", o.version),
-        State::Loading(o) => format!("Downloading version {}", o.version),
+        State::Loading(o) => updating::progress(&o.version, crate::update::progress(o)).1,
         State::Failed(e) => e.clone(),
     };
     row(ui, words, "Ask about updates", "When there is a new version. Important security fixes are always announced", |ui| {
@@ -197,9 +204,8 @@ fn general(ed: &mut Editor, words: &str, ui: &mut Ui) {
                 ed.accept_update(o);
             }
         }
-        State::Looking | State::Loading(_) => {
-            ui.spinner();
-        }
+        State::Looking => _ = ui.spinner(),
+        State::Loading(o) => updating::bar(ui, &o, 150.0),
         State::Ready(_) => {}
         _ => {
             if ui.button("Look for updates").clicked() {

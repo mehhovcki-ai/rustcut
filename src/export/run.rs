@@ -17,9 +17,24 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     let ext = set.path.extension().map_or(set.format.ext().into(), |e| e.to_string_lossy().into_owned());
     let part = set.path.with_extension(format!("part.{ext}"));
     let sound = set.path.with_extension("part.sound");
-    let job = std::panic::AssertUnwindSafe(|| work(project, set, gpu, bank, prog, &part, &sound));
-    let r = std::panic::catch_unwind(job).unwrap_or_else(|_| Err("rustcut hit a bug while exporting".into()));
+    let job = |set: &Settings| {
+        let job = std::panic::AssertUnwindSafe(|| work(project, set, gpu.clone(), bank, prog, &part, &sound));
+        std::panic::catch_unwind(job).unwrap_or_else(|_| Err("rustcut hit a bug while exporting".into()))
+    };
+    let mut r = job(set);
+    // Graphics cards say yes to a short test and give up on the real thing: too many exports at a time, a size
+    // they do not take, a driver that crashes. The processor can always do it.
+    let (enc, said) = (prog.encoder.lock().unwrap().clone(), std::mem::take(&mut *prog.said.lock().unwrap()));
+    let slow = set.format.encoders().last().filter(|_| r.is_err() && !said.is_empty() && !enc.starts_with("lib") && is_encoder(&said));
+    if let Some(slow) = slow.filter(|_| !prog.stop.load(Ordering::Relaxed)) {
+        let name = encoder_name(&enc);
+        *prog.note.lock().unwrap() =
+            Some(format!("The encoder of the {name} gave up, so the processor made this video. It is slower and looks the same."));
+        prog.done.store(0, Ordering::Relaxed);
+        r = job(&Settings { encoder: slow.to_string(), ..set.clone() });
+    }
     let _ = std::fs::remove_file(&sound);
+    let _ = std::fs::remove_file(sound.with_extension("chapters"));
     let r = match r {
         Ok(()) => put(&part, &set.path, set.replace),
         Err(e) => {
@@ -46,6 +61,17 @@ fn put(part: &Path, path: &Path, replace: bool) -> Result<PathBuf, String> {
     }
     let why = r.err().map_or("there is a file with this name".into(), |e| plain(&e));
     free_name(path).filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {why}", path.display()))
+}
+
+/// chapters the way ffmpeg reads them
+fn chapter_file(all: &[(i64, String)], len: i64, fps: Fps) -> String {
+    let ms = |t: i64| (fps.secs(t) * 1000.0).round();
+    let ends = all.iter().skip(1).map(|c| c.0).chain([len]);
+    let one = |((t, name), end): (&(i64, String), i64)| {
+        let name: String = name.chars().flat_map(|c| "=;#\\\n".contains(c).then_some('\\').into_iter().chain([c])).collect();
+        format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={}\nEND={}\ntitle={name}\n", ms(*t), ms(end))
+    };
+    format!(";FFMETADATA1\n{}", all.iter().zip(ends).map(one).collect::<String>())
 }
 
 fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress, part: &Path, sound: &Path) -> Result<(), String> {
@@ -128,6 +154,13 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
         c.args(["-f", "f32le", "-ar", &rate, "-ch_layout", speakers.code(), "-i"]).arg(sound);
     } else if !picture {
         return Err("there is no sound to export".into());
+    }
+    let chapters = if set.chapters && set.format.video() { p.chapters(from, to) } else { vec![] };
+    if !chapters.is_empty() {
+        let file = sound.with_extension("chapters");
+        std::fs::write(&file, chapter_file(&chapters, to - from, p.fps)).map_err(file_error)?;
+        let n = if has_sound { "2" } else { "1" };
+        c.args(["-f", "ffmetadata", "-i"]).arg(input(&file)).args(["-map_chapters", n]);
     }
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
@@ -269,6 +302,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     };
     let errors = errors.join().unwrap_or_default();
     if !status.success() {
+        *prog.said.lock().unwrap() = if errors.is_empty() { "no message".into() } else { errors.clone() };
         return Err(explain(&errors));
     }
     Ok(())

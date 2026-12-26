@@ -179,6 +179,18 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         }
     }
 
+    for m in c.marks.iter().filter(|m| (0..c.len).contains(&m.t)) {
+        let (x, color) = (l.x(c.start + m.t), super::ruler::color(m.color));
+        if m.len > 0 {
+            let to = l.x(c.start + (m.t + m.len).min(c.len));
+            paint.rect_filled(Rect::from_x_y_ranges(x..=to, name.bottom() - 3.0..=name.bottom()), 0.0, color);
+        }
+        paint.vline(x, below.y_range(), Stroke::new(1.0, color.gamma_multiply(0.6)));
+        let at = |dx: f32, dy: f32| pos2(x + dx, name.top() + dy);
+        let flag = vec![at(-4.0, 2.0), at(4.0, 2.0), at(4.0, 8.0), at(0.0, 13.0), at(-4.0, 8.0)];
+        paint.add(Shape::convex_polygon(flag, color, Stroke::new(1.0, theme::BACK)));
+    }
+
     if selected {
         let line = c.anim_at(level(kind)).map(std::ptr::from_ref);
         for k in c.anims().filter(|a| Some(std::ptr::from_ref(*a)) != line).flat_map(|a| &a.keys).filter(|k| (0..=c.len).contains(&k.t)) {

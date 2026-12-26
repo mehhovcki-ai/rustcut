@@ -8,7 +8,7 @@ pub use system::*;
 use crate::export::{self, Format, Progress, encoder_name, estimate};
 use crate::model::{Fps, Project};
 use crate::render::Renderer;
-use crate::ui::files::{Pick, clock, videos};
+use crate::ui::files::{Pick, clock, name_trouble, videos};
 use crate::ui::widgets::{self, big, dropdown, fold, main, slider};
 use crate::ui::{Editor, theme};
 use choice::{BEST, GOOD, SMALL, Size, exact_fps, quality_words};
@@ -34,6 +34,7 @@ struct Done {
     result: Result<PathBuf, String>,
     took: Duration,
     bytes: u64,
+    note: Option<String>,
 }
 
 #[derive(Default)]
@@ -144,16 +145,20 @@ fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     }
     let Some(result) = r.prog.end.lock().unwrap().take() else { return };
     let took = r.start.elapsed();
+    let note = r.prog.note.lock().unwrap().take();
     st.run = None;
     st.exists = None;
     match &result {
         Err(e) if e == export::CANCELLED => return ed.say("Export cancelled, nothing was left behind"),
         Err(_) if !ed.show_export => ed.complain("The export did not work. Open Export to see why"),
-        Ok(p) if !ed.show_export => ed.say(format!("Exported {}", p.file_name().unwrap_or_default().to_string_lossy())),
+        Ok(p) if !ed.show_export => {
+            ed.say(format!("Exported {}", p.file_name().unwrap_or_default().to_string_lossy()));
+            note.iter().for_each(|n| ed.say(n));
+        }
         _ => {}
     }
     let bytes = result.as_ref().ok().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
-    st.done = Some(Done { result, took, bytes });
+    st.done = Some(Done { result, took, bytes, note });
 }
 
 fn encoders(st: &State, ctx: &egui::Context, format: Format) -> Option<Vec<&'static str>> {
@@ -228,8 +233,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         Some("The timeline is empty, there is nothing to export yet.")
     } else if st.name.trim().is_empty() {
         Some("Give the video a name.")
-    } else if st.name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
-        Some("A name can not contain / \\ : * ? \" < > |")
+    } else if let Some(e) = name_trouble(st.name.trim()) {
+        Some(e)
     } else if none {
         Some("This PC can not write this format. Choose another one under More.")
     } else if secs <= 0.0 {
@@ -498,6 +503,13 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         });
         ui.end_row();
     }
+    let marks = p.marks().len();
+    if c.format.video() && marks > 0 {
+        ui.weak("Chapters");
+        ui.checkbox(&mut c.chapters, format!("Make chapters of the {marks} markers"))
+            .on_hover_text("Players show them as places to jump to");
+        ui.end_row();
+    }
     if p.speakers.wide() && (c.format.video() || c.format.sound_only()) && c.format != Format::Mp3 {
         ui.weak("Speakers");
         let wide = p.speakers.names().len();
@@ -602,6 +614,9 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             ui.label(RichText::new("Your video is ready").font(theme::strong(theme::BIG)));
             ui.label(path.display().to_string());
             ui.weak(format!("{}, finished in {}", size_name(d.bytes), clock(d.took.as_secs_f64())));
+            if let Some(n) = &d.note {
+                ui.label(n);
+            }
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 if ui.add(main("Show in folder").min_size(vec2(160.0, theme::BAR))).clicked() {

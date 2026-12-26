@@ -92,6 +92,8 @@ pub struct Clip {
     pub done: i64,
     #[serde(default)]
     pub seed: Id,
+    #[serde(default)]
+    pub marks: Vec<Marker>,
 }
 
 impl Clip {
@@ -131,10 +133,20 @@ impl Clip {
             blend: Blend::Normal,
             done: 0,
             seed: 0,
+            marks: vec![],
         }
     }
     pub fn end(&self) -> i64 {
         self.start + self.len
+    }
+    /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too.
+    pub fn flip(&mut self, over: bool) {
+        let (flag, a, b) =
+            if over { (&mut self.flip_v, Param::CropT, Param::CropB) } else { (&mut self.flip_h, Param::CropL, Param::CropR) };
+        *flag = !*flag;
+        let (was_a, was_b) = (self.params.remove(&a), self.params.remove(&b));
+        self.params.extend(was_a.map(|v| (b, v)));
+        self.params.extend(was_b.map(|v| (a, v)));
     }
     /// which sample of its file is heard `t` frames after its start
     pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {
@@ -169,6 +181,7 @@ impl Clip {
             self.src_in = self.run(fps.secs(d)).max(0.0);
         }
         self.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
+        self.marks.iter_mut().for_each(|m| m.t -= d);
         self.done += d;
         if let Some(m) = &mut self.anim_loop {
             m.done += d;
@@ -181,6 +194,9 @@ impl Clip {
         for a in self.anims_mut() {
             a.keys.iter_mut().for_each(|k| k.t = (k.t as f64 * r).round() as i64);
             a.keys.dedup_by_key(|k| k.t);
+        }
+        for m in &mut self.marks {
+            (m.t, m.len) = ((m.t as f64 * r).round() as i64, (m.len as f64 * r).round() as i64);
         }
     }
     pub(super) fn set_tail(&mut self, len: i64, fps: Fps) {

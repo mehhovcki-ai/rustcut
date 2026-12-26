@@ -22,8 +22,15 @@ pub enum Ask {
     SaveAs,
     /// find a moved file again
     Relink(Id),
-    /// show another file in this clip and keep its effects
-    Replace(Id),
+    Replace(Swap),
+}
+
+/// where another file is shown from now on, with the effects that are there
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Swap {
+    Clip(Id),
+    /// every clip that shows this file
+    File(Id),
 }
 
 /// where imported files go on the timeline
@@ -36,7 +43,10 @@ pub struct Drop {
 
 pub enum Msg {
     Imported(Vec<Result<Media, String>>, Option<Drop>),
-    Replaced(Id, Result<Media, String>),
+    Replaced(Swap, Result<Media, String>),
+    AllImported,
+    /// a file that was lost is here
+    Found(Id, Result<Media, String>),
     Thumbs(PathBuf, Option<Thumbs>),
     /// a piece of footage for the effects in the library, and where it is from
     Reel(Option<(PathBuf, i64)>, Vec<crate::media::Frame>),
@@ -68,7 +78,8 @@ pub struct Editor {
     pub saved: Arc<Project>,
 
     pub sel: BTreeSet<Id>,
-    pub clipboard: Vec<(usize, Clip)>,
+    /// a project as it was, and which of its clips were copied
+    pub clipboard: Option<(Arc<Project>, BTreeSet<Id>)>,
     /// view, selection and clipboard of the keyframes panel
     pub keys: crate::ui::keyframes::View,
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
@@ -139,6 +150,10 @@ pub struct Editor {
     /// messages at the bottom, with the time they came up
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
+    /// held by the thread of an open file dialog
+    asking: Arc<()>,
+    /// thumbnails being made
+    strips_open: usize,
     pub update: Update,
     /// "Not now" was the answer for this version, the next start asks again
     pub declined: Option<String>,
@@ -147,6 +162,8 @@ pub struct Editor {
     busy: f64,
     /// they said yes, so they want to hear when it goes wrong
     pub updating: bool,
+    /// they also want the restart as soon as it is ready
+    pub restart_after: bool,
     /// start again after the program has ended
     pub restart: bool,
     /// results that came during a drag, which starts over from before it all the time
@@ -173,7 +190,7 @@ impl Editor {
             redo: vec![],
             path: None,
             sel: BTreeSet::new(),
-            clipboard: vec![],
+            clipboard: None,
             keys: Default::default(),
             rate: 0.0,
             held: false,
@@ -220,10 +237,13 @@ impl Editor {
             show_settings: false,
             toasts: vec![],
             importing: 0,
+            asking: Arc::default(),
+            strips_open: 0,
             update: Update::default(),
             declined: None,
             looked: Instant::now(),
             updating: false,
+            restart_after: false,
             busy: 0.0,
             restart: false,
             tx,
@@ -290,6 +310,9 @@ impl Editor {
             p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
             p.pack_main();
             p.follow_main(&base);
+            if self.settings.drop_empty_tracks {
+                self.edit().drop_emptied(&base);
+            }
             self.undo.push_back(self.base.clone());
             self.redo.clear();
             while self.undo.len() > self.settings.undo_steps.max(1) {
@@ -396,6 +419,7 @@ impl Editor {
     fn follow(&mut self) {
         // what the decoders should get ready for
         self.renderer.pool.step = if self.held { 0 } else { self.rate as i64 };
+        self.renderer.round = None;
         if self.rate == 0.0 {
             return;
         }
@@ -408,11 +432,13 @@ impl Editor {
         }
         // a microphone and faders are not recorded at the same time
         let p = if self.recording() { self.heard() } else { self.recorded() };
-        self.player.update(&p);
-        let head = self.head();
         let (from, to) = self.span();
-        let over = if self.rate > 0.0 { head >= to } else { head <= from };
-        if over && self.looping && to > from {
+        let round = Some((from, to)).filter(|_| self.looping && !self.recording() && to > from);
+        self.player.update(&p, round);
+        self.renderer.round = round;
+        let head = self.head();
+        let over = if self.rate > 0.0 { head >= to } else { head < from + round.is_none() as i64 };
+        if over && round.is_some() {
             self.seek(if self.rate > 0.0 { from } else { to - 1 });
         } else if over {
             let stop = if self.rate > 0.0 { to } else { from };
@@ -475,7 +501,13 @@ impl Editor {
     /// nothing is going on that a question would interrupt
     pub fn idle(&self) -> bool {
         let quiet = self.ctx.input(|i| !i.pointer.any_down() && i.time - self.busy > 3.0);
-        quiet && self.rate == 0.0 && self.viewer.rate == 0.0 && !self.fullscreen && !self.export.running() && !self.ctx.text_edit_focused()
+        quiet
+            && self.rate == 0.0
+            && self.viewer.rate == 0.0
+            && !self.fullscreen
+            && !self.export.running()
+            && !self.recording()
+            && !self.ctx.text_edit_focused()
     }
 
     // files and background work
@@ -496,22 +528,67 @@ impl Editor {
         });
     }
 
-    /// Files that go on the timeline come together, so they end up one after the other in their order.
+    /// Files come in one after the other in this order, a few are looked at together. Folders give what is in them.
     pub fn import(&mut self, paths: Vec<PathBuf>, at: Option<Drop>) {
         let (projects, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "rustcut"));
-        projects.iter().for_each(|p| self.open(p));
-        self.importing += paths.len();
-        let with_media = |p: PathBuf| (self.p.media.iter().find(|m| m.path == p).cloned(), p);
-        let paths: Vec<(Option<Media>, PathBuf)> = paths.into_iter().map(with_media).collect();
-        for some in paths.chunks(if at.is_some() { paths.len().max(1) } else { 1 }) {
-            let some = some.to_vec();
-            self.spawn(move || {
-                let look = |(known, path): (Option<Media>, PathBuf)| std::thread::spawn(move || known.map_or_else(|| probe(&path), Ok));
-                let jobs: Vec<_> = some.into_iter().map(look).collect();
-                let all = jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err("a file could not be read".into())));
-                Msg::Imported(all.collect(), at)
-            });
+        if let Some(p) = projects.first() {
+            self.open(p);
         }
+        if paths.is_empty() {
+            return;
+        }
+        self.importing += 1;
+        let known = self.p.media.clone();
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let look = |p: &PathBuf| known.iter().find(|m| m.path == *p).cloned().map_or_else(|| probe(p), Ok);
+            let mut all = vec![];
+            for some in unfold(paths).chunks(4) {
+                let found: Vec<_> = std::thread::scope(|s| {
+                    let jobs: Vec<_> = some.iter().map(|p| s.spawn(|| look(p))).collect();
+                    jobs.into_iter().map(|j| j.join().unwrap_or(Err("rustcut hit a bug with this file".into()))).collect()
+                });
+                all.extend(found);
+                // the library fills up bit by bit, on the timeline they arrive together
+                if at.is_none() {
+                    let _ = tx.send(Msg::Imported(std::mem::take(&mut all), None));
+                    ctx.request_repaint();
+                }
+            }
+            let _ = tx.send(Msg::Imported(all, at));
+            let _ = tx.send(Msg::AllImported);
+            ctx.request_repaint();
+        });
+    }
+
+    /// Look at a file and show it in place of the one that is there.
+    pub fn replace_with(&self, what: Swap, path: PathBuf) {
+        self.spawn(move || Msg::Replaced(what, probe(&path)));
+    }
+
+    /// Show another file in place of the one that is there.
+    fn swap(&mut self, what: Swap, media: Id) {
+        let (ids, everywhere) = match what {
+            Swap::Clip(id) => ([id].into(), false),
+            Swap::File(old) => (self.p.users(old), true),
+        };
+        match self.edit().replace(&ids, media, everywhere) {
+            Ok(short) if short.is_empty() => {}
+            Ok(short) if short.len() == 1 => self.say("The new file is shorter, so the clip is too"),
+            Ok(short) => self.say(format!("The new file is shorter, so {} clips are too", short.len())),
+            Err(e) => self.complain(format!("Not replaced: {e}")),
+        }
+    }
+
+    /// the number of a file in the project, it is added when it is new
+    pub(super) fn adopt(&mut self, mut m: Media) -> Id {
+        if let Some(old) = self.p.media.iter().find(|x| x.path == m.path) {
+            return old.id;
+        }
+        let p = self.edit();
+        m.id = p.id();
+        p.media.push(m);
+        p.next_id - 1
     }
 
     /// once per frame: background results, playback, undo
@@ -536,13 +613,12 @@ impl Editor {
             std::mem::take(&mut self.later).into_iter().for_each(|f| f(self));
         }
         while let Ok(m) = self.rx.try_recv() {
-            if let Msg::Imported(all, _) = &m {
-                self.importing = self.importing.saturating_sub(all.len());
-            }
             self.receive(m);
         }
         for m in self.p.clone().media.iter().filter(|m| m.video) {
-            if !self.strips.contains_key(&m.path) {
+            // each of these is a program that wants the whole computer
+            if self.strips_open < 4 && !self.strips.contains_key(&m.path) {
+                self.strips_open += 1;
                 self.strips.insert(m.path.clone(), None);
                 let m = m.clone();
                 self.spawn(move || Msg::Thumbs(m.path.clone(), thumbs(&m)));
@@ -555,6 +631,9 @@ impl Editor {
         self.proxies.slow_down(self.rate != 0.0 || self.viewer.rate != 0.0);
         self.renderer.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });
+        if let Some(n) = crate::media::hardware_news() {
+            self.say(n);
+        }
         self.record_tick();
         self.music_tick();
         self.follow();
@@ -574,6 +653,7 @@ impl Editor {
             Msg::Do(f) => f(self),
             Msg::Said(Ok(text)) => self.say(text),
             Msg::Said(Err(e)) => self.complain(e),
+            Msg::AllImported => self.importing = self.importing.saturating_sub(1),
             Msg::Reel(from, frames) => {
                 // the mouse may have gone on to another clip
                 if self.reel.from == from {
@@ -581,13 +661,16 @@ impl Editor {
                 }
             }
             Msg::Thumbs(path, t) => {
+                self.strips_open -= 1;
                 let strip = t.map(|t| Strip::new(&self.ctx, &t));
                 self.strips.insert(path, strip);
             }
-            Msg::Imported(all, mut at) => {
+            Msg::Imported(all, at) => {
+                // sounds line up below while pictures do on their track
+                let mut next = at.map_or([0; 2], |d| [d.frame; 2]);
                 let mut sel = BTreeSet::new();
                 for m in all {
-                    let mut m = match m {
+                    let m = match m {
                         Ok(m) => m,
                         Err(e) => {
                             self.complain(e);
@@ -598,69 +681,55 @@ impl Editor {
                         let n = m.sounds.len();
                         self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
-                    let known = self.p.media.iter().find(|x| x.path == m.path).map(|x| x.id);
                     let p = self.edit();
                     if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.duration() == 0 {
                         // a new project takes the shape of its first video
                         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
                         p.fps = Fps::nearest(m.fps);
                     }
-                    let id = known.unwrap_or_else(|| {
-                        m.id = p.id();
-                        p.media.push(m.clone());
-                        m.id
-                    });
-                    let Some(d) = &mut at else { continue };
-                    let Some((kind, c)) = p.clip_from(id, d.frame) else { continue };
+                    let at_kind = (!m.video) as usize;
+                    let id = self.adopt(m);
+                    let p = self.edit();
+                    let Some(d) = at else { continue };
+                    let frame = &mut next[at_kind];
+                    let Some((kind, c)) = p.clip_from(id, *frame) else { continue };
                     let new = c.id;
                     match d.row {
-                        Some((k, row)) => _ = p.drop_in(kind, c, if k == kind { row } else { 0 }, d.frame, Landing::Fit),
+                        Some((k, row)) => _ = p.drop_in(kind, c, if k == kind { row } else { 0 }, *frame, Landing::Fit),
                         None => p.place(kind, c),
                     }
-                    d.frame = p.clip(new).map_or(d.frame, |c| c.end());
+                    *frame = p.clip(new).map_or(*frame, |c| c.end());
                     sel.insert(new);
                 }
                 if !sel.is_empty() {
                     self.sel = sel;
                 }
             }
-            Msg::Replaced(clip, Ok(mut m)) => {
-                let known = self.p.media.iter().find(|x| x.path == m.path).map(|x| x.id);
+            Msg::Replaced(what, Ok(m)) => {
+                let id = self.adopt(m);
+                self.swap(what, id);
+            }
+            Msg::Found(id, Ok(new)) => {
+                let folder = new.path.parent().unwrap_or(Path::new("")).to_path_buf();
                 let p = self.edit();
-                let id = known.unwrap_or_else(|| {
-                    m.id = p.id();
-                    p.media.push(m.clone());
-                    m.id
-                });
-                let fps = p.fps;
-                if let Some(c) = p.clip_mut(clip) {
-                    c.kind = Kind::Media(id);
-                    c.move_source(-c.src_in);
-                    if c.sound as usize >= m.sounds.len() {
-                        c.sound = 0;
-                    }
-                    if !m.still {
-                        c.len = c.len.min((c.run_to(m.dur) * fps.f64()) as i64).max(1);
-                    }
+                if let Some(m) = p.media.iter_mut().find(|m| m.id == id) {
+                    *m = Media { id, parts: std::mem::take(&mut m.parts), ..new };
+                }
+                let n = p.relink(&folder);
+                if n > 0 {
+                    self.say(format!("found {n} more in the same folder"));
                 }
             }
-            Msg::Replaced(_, Err(e)) => self.complain(e),
+            Msg::Replaced(_, Err(e)) | Msg::Found(_, Err(e)) => self.complain(e),
             Msg::Picked(ask, paths) => {
                 let Some(path) = paths.first().cloned() else { return };
                 match ask {
                     Ask::Import => self.import(paths, None),
                     Ask::Open => self.open(&path),
                     Ask::SaveAs => self.save_to(&path),
-                    Ask::Relink(id) => {
-                        if let Some(m) = self.edit().media.iter_mut().find(|m| m.id == id) {
-                            m.path = path.clone();
-                        }
-                        let n = self.edit().relink(path.parent().unwrap_or(Path::new("")));
-                        if n > 0 {
-                            self.say(format!("found {n} more in the same folder"));
-                        }
-                    }
-                    Ask::Replace(id) => self.spawn(move || Msg::Replaced(id, probe(&path))),
+                    // it can be another version, so look at it again
+                    Ask::Relink(id) => self.spawn(move || Msg::Found(id, probe(&path))),
+                    Ask::Replace(what) => self.replace_with(what, path),
                 }
             }
         }
@@ -671,7 +740,13 @@ impl Editor {
         let name =
             self.path.as_ref().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or("untitled.rustcut".into());
         let folder = self.projects();
+        // one dialog at a time, a second one would hide behind the window
+        if Arc::strong_count(&self.asking) > 1 {
+            return;
+        }
+        let open = self.asking.clone();
         self.spawn(move || {
+            let _open = open;
             let d = rfd::FileDialog::new();
             let project = |d: rfd::FileDialog| d.add_filter("rustcut project", &["rustcut"]).set_directory(folder);
             let one = |p: Option<PathBuf>| p.into_iter().collect();
@@ -686,4 +761,43 @@ impl Editor {
             )
         });
     }
+}
+
+/// the files in these folders and the folders in them, by name, everything else as it is
+fn unfold(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    const KNOWN: &str = " mp4 m4v mov mkv webm avi gif ts mts m2ts flv wmv asf 3gp 3g2 mpg mpeg vob mxf ogv dv \
+        mp3 m4a aac flac ogg oga opus wma aif aiff wav mka ac3 caf wv \
+        jpg jpeg png apng webp bmp tif tiff tga avif heic heif hif ";
+    let known = |p: &Path| p.extension().is_some_and(|e| KNOWN.contains(&format!(" {} ", e.to_string_lossy().to_lowercase())));
+    fn walk(dir: &Path, deep: usize, out: &mut Vec<PathBuf>, known: &dyn Fn(&Path) -> bool) {
+        let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        all.sort();
+        for p in all {
+            // a link that leads back to where it is would never end
+            if p.is_dir() && deep < 8 && !p.is_symlink() {
+                walk(&p, deep + 1, out, known);
+            } else if p.is_file() && known(&p) && out.len() < 5000 {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = vec![];
+    for p in paths {
+        if p.is_dir() { walk(&p, 0, &mut out, &known) } else { out.push(p) }
+    }
+    out
+}
+
+#[test]
+fn folders_give_the_files_in_them() {
+    let d = crate::media::tests::dir("folder");
+    std::fs::create_dir_all(d.join("b/ü 日本")).unwrap();
+    for f in ["2.MP4", "1.jpg", "notes.txt", "Thumbs.db", "b/3.wav", "b/ü 日本/4.mkv"] {
+        std::fs::write(d.join(f), "x").unwrap();
+    }
+    let lone = d.join("notes.txt"); // chosen by hand it is looked at
+    let got = unfold(vec![lone.clone(), d.clone()]);
+    let want: Vec<_> = ["1.jpg", "2.MP4", "b/3.wav", "b/ü 日本/4.mkv"].iter().map(|f| d.join(f)).collect();
+    assert_eq!(got, [vec![lone], want].concat());
+    std::fs::remove_dir_all(d).unwrap();
 }

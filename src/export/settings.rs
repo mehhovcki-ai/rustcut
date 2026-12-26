@@ -25,6 +25,8 @@ pub struct Settings {
     pub stereo: bool,
     /// frames of the project, end not included
     pub range: Option<(i64, i64)>,
+    /// markers become chapters of the video
+    pub chapters: bool,
 }
 
 #[derive(Default)]
@@ -33,6 +35,10 @@ pub struct Progress {
     pub total: AtomicI64,
     pub stop: AtomicBool,
     pub encoder: Mutex<String>,
+    /// what ffmpeg said when it gave up
+    pub said: Mutex<String>,
+    /// something the user should know although it went well
+    pub note: Mutex<Option<String>>,
     /// what it is doing while no pictures are written
     pub stage: Mutex<&'static str>,
     /// the finished file, or what went wrong

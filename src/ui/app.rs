@@ -3,7 +3,7 @@ use crate::render::{Gpu, Renderer};
 use crate::ui::preview::Screen;
 use crate::ui::widgets::{self, item};
 use crate::ui::workspace::Workspace;
-use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, music, preview, settings, theme, updating};
+use crate::ui::{Action, Drop, Editor, export, files, keys, mark, mixer, music, preview, settings, theme, trouble, updating};
 use crate::update::State;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -16,6 +16,10 @@ struct App {
     screen: Screen,
     space: Workspace,
     title: String,
+    /// how many pictures in a row ended in a panic
+    broken: u32,
+    /// files from another program were over the window
+    outside: bool,
     /// looked up at the start, later the running file has moved away
     exe: std::io::Result<PathBuf>,
 }
@@ -43,6 +47,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
     };
     let make = move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
         theme::apply(&cc.egui_ctx);
+        trouble::watch(&cc.egui_ctx);
         let state = cc.wgpu_render_state.clone().ok_or("no graphics")?;
         let gpu = Gpu { device: state.device.clone(), queue: state.queue.clone(), backend: state.adapter.get_info().backend, name };
         let mut ed = Editor::new(cc.egui_ctx.clone(), Renderer::new(gpu));
@@ -58,24 +63,35 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
             // a project, or a video dropped on the program
             ed.import(vec![path], Some(Drop { row: None, frame: 0 }));
         }
-        Ok(Box::new(App { ed, screen: Screen::new(state), space: Workspace::load(), title: String::new(), exe: std::env::current_exe() }))
+        Ok(Box::new(App {
+            ed,
+            screen: Screen::new(state),
+            space: Workspace::load(),
+            title: String::new(),
+            broken: 0,
+            outside: false,
+            exe: std::env::current_exe(),
+        }))
     };
     eframe::run_native("rustcut", options, Box::new(make)).map_err(|e| format!("could not open the window: {e}"))
 }
 
-/// Where the mouse is in the window, for the time in which nobody says so: while files are dragged in from another program.
+/// Where the mouse is in the window and which keys are down, for the time in which nobody says so: while files are dragged in from another program.
 /// ponytail: only Windows tells it to whoever asks, elsewhere such files go to the library. winit 0.31 will report it everywhere
-fn mouse(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egui::Pos2> {
+fn mouse(ctx: &egui::Context, raw: &egui::RawInput) -> Option<(egui::Pos2, egui::Modifiers)> {
     #[cfg(windows)]
     {
         #[link(name = "user32")]
         unsafe extern "system" {
             fn GetCursorPos(at: *mut [i32; 2]) -> i32;
+            fn GetAsyncKeyState(key: i32) -> i16;
         }
         let mut at = [0; 2];
         let known = unsafe { GetCursorPos(&mut at) } != 0;
         let window = raw.viewports.get(&raw.viewport_id)?.inner_rect?.min;
-        known.then(|| egui::pos2(at[0] as f32, at[1] as f32) / ctx.pixels_per_point() - window.to_vec2())
+        let down = |key| unsafe { GetAsyncKeyState(key) } < 0;
+        let keys = egui::Modifiers { alt: down(0x12), shift: down(0x10), ..ctx.input(|i| i.modifiers) };
+        known.then(|| (egui::pos2(at[0] as f32, at[1] as f32) / ctx.pixels_per_point() - window.to_vec2(), keys))
     }
     #[cfg(not(windows))]
     {
@@ -87,9 +103,15 @@ fn mouse(ctx: &egui::Context, raw: &egui::RawInput) -> Option<egui::Pos2> {
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if raw.hovered_files.is_empty() && raw.dropped_files.is_empty() {
+            if std::mem::take(&mut self.outside) {
+                // nobody tells when a key is let go while the other program has the keyboard
+                raw.events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            }
             return;
         }
-        if let Some(at) = mouse(ctx, raw) {
+        if let Some((at, keys)) = mouse(ctx, raw) {
+            raw.events.push(egui::Event::ModifiersChanged(keys));
+            self.outside = true;
             raw.events.push(egui::Event::PointerMoved(at));
             ctx.request_repaint(); // no other event will come while it moves
         }
@@ -116,6 +138,18 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        // a bug in one panel should not take the window and the work with it
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.draw(ui)));
+        self.broken = if r.is_err() { self.broken + 1 } else { 0 };
+        if let Some(e) = r.err().filter(|_| self.broken > 20) {
+            std::panic::resume_unwind(e); // nothing works any more, the project is saved all the time
+        }
+        trouble::show(&mut self.ed, ui.ctx());
+    }
+}
+
+impl App {
+    fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ed = &mut self.ed;
         ed.tick();
@@ -253,6 +287,12 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     ed.restart = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+            }
+            if let State::Loading(o) = &*ed.update.clone().lock().unwrap() {
+                let (part, about) = updating::progress(&o.version, crate::update::progress(o));
+                updating::bar(ui, o, 80.0);
+                ui.weak(if part < 1.0 { format!("Updating {:.0}%", (part * 100.0).floor()) } else { "Checking".into() })
+                    .on_hover_text(about);
             }
             let mut accept = None;
             if let State::Found(o) = &*ed.update.clone().lock().unwrap()

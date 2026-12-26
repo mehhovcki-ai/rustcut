@@ -113,7 +113,7 @@ impl Proxy {
         let mut done = false;
         // graphics cards refuse some files halfway, then the processor starts over
         for hwaccel in [true, false] {
-            if done || self.stopped() || (hwaccel && !HWACCEL.load(Ordering::Relaxed)) {
+            if done || self.stopped() || (hwaccel && !hardware::usable(&self.spec.vcodec)) {
                 continue;
             }
             match self.pass(&part, hwaccel, max, playing) {

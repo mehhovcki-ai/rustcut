@@ -49,8 +49,9 @@ impl Stream {
         let (slot, stopped, s) = (child.clone(), stop.clone(), spec.clone());
         std::thread::spawn(move || {
             let bytes = s.frame_bytes();
-            let pass = |first: i64, count: Option<usize>, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
-                let Ok(mut c) = s.command(first, count).spawn() else { return };
+            // how many pictures came, and whether ffmpeg was happy at the end
+            let run = |first: i64, count: Option<usize>, hwaccel: bool, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
+                let Ok(mut c) = s.command(first, count, hwaccel).spawn() else { return (0, true) };
                 let mut pipe = BufReader::with_capacity(1 << 20, c.stdout.take().unwrap());
                 {
                     let mut slot = slot.lock().unwrap();
@@ -59,19 +60,40 @@ impl Stream {
                     }
                     *slot = Some(c);
                 }
-                loop {
+                let (mut got, mut wanted) = (0, true);
+                while wanted {
                     let mut data = Vec::with_capacity(bytes);
                     match pipe.by_ref().take(bytes as u64).read_to_end(&mut data) {
                         Ok(n) if n == bytes => {}
                         _ => break,
                     }
-                    if !out(Arc::new(Frame { w: s.w, h: s.h, rgba: s.alpha, data })) {
-                        break;
+                    got += 1;
+                    wanted = out(Arc::new(Frame { w: s.w, h: s.h, rgba: s.alpha, data }));
+                }
+                let Some(mut c) = slot.lock().unwrap().take() else { return (got, true) };
+                // it closed its output, so it is about to end
+                let closed = Instant::now();
+                while wanted && !stopped.load(Ordering::Relaxed) && closed.elapsed() < Duration::from_secs(2) {
+                    match c.try_wait() {
+                        Ok(Some(status)) => return (got, status.success()),
+                        Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+                        Err(_) => break,
                     }
                 }
-                if let Some(mut c) = slot.lock().unwrap().take() {
-                    let _ = c.kill();
-                    let _ = c.wait();
+                let _ = c.kill();
+                let _ = c.wait();
+                (got, true)
+            };
+            let pass = |first: i64, count: Option<usize>, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
+                let hwaccel = !s.alpha && !s.still && hardware::usable(&s.vcodec);
+                let (got, good) = run(first, count, hwaccel, out);
+                if good || !hwaccel || count.is_some_and(|n| got >= n) {
+                    return;
+                }
+                // the graphics card gave up, the processor goes on from there
+                let (more, good) = run(first + got as i64, count.map(|n| n - got), false, out);
+                if more > 0 || good {
+                    hardware::give_up(&s.vcodec);
                 }
             };
             match s.reverse {

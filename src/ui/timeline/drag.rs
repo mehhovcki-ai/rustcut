@@ -4,7 +4,7 @@ use crate::model::*;
 use crate::ui::inspector::effects::TAB;
 use crate::ui::inspector::ramp::times;
 use crate::ui::library::effects::Dragged;
-use crate::ui::{Action, Editor, theme};
+use crate::ui::{Action, Editor, Swap, theme};
 use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, Stroke, pos2};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -43,7 +43,9 @@ pub(super) enum Grip {
         id: Id,
         start: bool,
     },
-    Marker(usize),
+    Marker(Mark),
+    /// the end of a marker that has a length
+    MarkerEnd(Mark),
     Range {
         start: bool,
     },
@@ -141,6 +143,8 @@ enum Part {
     },
     Level,
     Key(i64),
+    /// a marker of the clip
+    Mark(usize),
     /// a point of the speed curve, or the line between two
     Speed(Option<usize>),
 }
@@ -151,6 +155,10 @@ fn hit(ed: &Editor, l: &Lanes, pos: Pos2) -> Option<(Id, Part)> {
     let track = &ed.p.tracks[row.t];
     let c = &track.clips[track.at(l.frame(pos.x).floor() as i64).filter(|_| !track.lock)?];
     let (a, b) = (l.x(c.start), l.x(c.end()));
+    let mark = c.marks.iter().position(|m| (0..c.len).contains(&m.t) && (l.x(c.start + m.t) - pos.x).abs() <= 5.0);
+    if let Some(i) = mark.filter(|_| pos.y < row.top + BAR) {
+        return Some((c.id, Part::Mark(i)));
+    }
     if pos.y < row.top + BAR
         && let Some([x, y]) = fade_handles(c, l)
         && let Some(start) = [(x, true), (y, false)].into_iter().find_map(|(x, s)| ((pos.x - x).abs() <= 5.0).then_some(s))
@@ -224,6 +232,7 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
     if let Some((id, part)) = under {
         let icon = match part {
             Part::Fade { .. } => CursorIcon::PointingHand,
+            Part::Mark(_) => CursorIcon::Grab,
             Part::Edge { start } if m.command && !m.shift && !m.alt && cut_at(&ed.p, id, start).is_some() => CursorIcon::ResizeColumn,
             Part::Edge { .. } if m.command && !m.alt => CursorIcon::ResizeEast,
             Part::Edge { .. } if !m.alt => CursorIcon::ResizeHorizontal,
@@ -235,6 +244,12 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
             _ => CursorIcon::Grab,
         };
         ui.set_cursor_icon(icon);
+    }
+    if let Some((id, Part::Mark(i))) = under
+        && (area.double_clicked() || area.secondary_clicked())
+    {
+        v.marker = area.hover_pos().map(|at| (Mark::Clip(id, i), at + egui::vec2(0.0, 8.0), true));
+        return;
     }
     if area.clicked() && ed.p.duration() == 0 {
         ed.act(Action::Import);
@@ -293,6 +308,7 @@ pub(super) fn begin(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, are
             }
             match part {
                 Part::Fade { start } => Grip::Fade { id, start },
+                Part::Mark(i) => Grip::Marker(Mark::Clip(id, i)),
                 Part::Edge { start } if !m.alt => match cut_at(&ed.p, id, start).filter(|_| m.command && !m.shift) {
                     Some((ids, at)) => Grip::Cut { ids, at },
                     None => edge(ed, id, start, m.command),
@@ -355,7 +371,7 @@ fn blade(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &Respons
     ui.set_cursor_icon(CursorIcon::Crosshair);
     let at = l.frame(pos.x).round() as i64;
     let near = |f: &i64| ed.snap && !ui.input(|i| i.modifiers.shift) && (l.x(*f) - pos.x).abs() <= REACH;
-    let to = ed.p.markers.iter().map(|m| m.t).chain([v.head]).filter(near).min_by_key(|f| (f - at).abs());
+    let to = ed.p.marks().into_iter().map(|m| m.0).chain([v.head]).filter(near).min_by_key(|f| (f - at).abs());
     v.snap = to;
     let at = to.unwrap_or(at);
     v.cut = Some((id, at));
@@ -412,7 +428,7 @@ pub(super) fn update(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui) {
         Grip::Fade { .. } => CursorIcon::PointingHand,
         Grip::Clips(_) | Grip::Marker(_) => CursorIcon::Grabbing,
         Grip::Edge { stretch: true, .. } => CursorIcon::ResizeEast,
-        Grip::Edge { .. } | Grip::Range { .. } => CursorIcon::ResizeHorizontal,
+        Grip::Edge { .. } | Grip::Range { .. } | Grip::MarkerEnd(_) => CursorIcon::ResizeHorizontal,
         Grip::Slip | Grip::Slide(_) => CursorIcon::AllScroll,
         Grip::Level { key: Some(_), .. } | Grip::Speed { .. } => CursorIcon::Move,
         Grip::Window { side: 0, .. } => CursorIcon::Grabbing,
@@ -551,11 +567,22 @@ fn step(ed: &mut Editor, v: &mut View, l: &Lanes, drag: &Drag, pos: Pos2, m: Mod
             }
         }),
         // a click with a shaky hand is no drag
-        Grip::Marker(_) | Grip::Range { .. } if (pos.x - drag.from.x).abs() < 3.0 => ed.p = base,
-        Grip::Marker(i) => {
-            let Some(at) = base.markers.get(*i).map(|m| m.t) else { return };
-            let to = (at + snapped(&[at], &none)).max(0);
-            ed.redo_drag(|p| p.markers[*i].t = to);
+        Grip::Marker(_) | Grip::MarkerEnd(_) | Grip::Range { .. } if (pos.x - drag.from.x).abs() < 3.0 => ed.p = base,
+        Grip::Marker(at) => {
+            let Some(m) = base.mark(*at) else { return };
+            // those of a clip count from its start and stay inside
+            let (zero, last) = match at {
+                Mark::Clip(id, _) => base.clip(*id).map_or((0, 0), |c| (c.start, c.len - 1)),
+                Mark::Line(_) => (0, i64::MAX),
+            };
+            let to = (m.t + snapped(&[zero + m.t], &none)).clamp(0, last);
+            ed.redo_drag(|p| p.mark_mut(*at).into_iter().for_each(|m| m.t = to));
+        }
+        Grip::MarkerEnd(at) => {
+            let Some(m) = base.mark(*at) else { return };
+            let len = (m.len + snapped(&[m.t + m.len], &none)).max(0);
+            ed.redo_drag(|p| p.mark_mut(*at).into_iter().for_each(|m| m.len = len));
+            note = Some(format!("{:.2} s", base.fps.secs(len)));
         }
         Grip::Range { start } => {
             let Some((a, b)) = base.range else { return };
@@ -651,6 +678,23 @@ fn from_outside(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &
         ed.over_tracks = false;
         return false;
     };
+    // Alt shows the file in this clip instead of the one that is there
+    if ed.dropped.is_empty() {
+        v.swap = clip_at(&ed.p, l, pos).filter(|_| ui.input(|i| i.modifiers.alt));
+    }
+    if let Some(id) = v.swap {
+        ed.sel = [id].into();
+        ed.over_tracks = ed.dropped.is_empty();
+        if ed.over_tracks {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            (v.dropping, v.snap, v.note) = (true, None, Some(format!("Show {name} here, effects stay")));
+        } else {
+            v.dropping = false;
+            ed.dropped.clear();
+            ed.replace_with(Swap::Clip(id), path);
+        }
+        return true;
+    }
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     let sound = ["mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma", "aiff", "aif"].contains(&ext.as_str());
     let kind = if sound { TrackKind::Audio } else { TrackKind::Video };
@@ -736,6 +780,30 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
     let base: Arc<Project> = ed.base.clone();
     let mut new = None;
     v.snap = None;
+    // Alt on a clip shows the file there instead of what it shows now
+    if !ui.input(|i| i.pointer.any_released()) {
+        // letting go of the key and the mouse at once still does what was shown
+        v.swap = clip_at(&base, l, pos).filter(|_| m.alt && !m.command);
+    }
+    let on = file.as_ref().and_then(|f| Some((**f, v.swap?)));
+    if let Some((file, id)) = on {
+        let mut said = Err(String::new());
+        ed.redo_drag(|p| said = p.replace(&[id].into(), file, false));
+        let name = base.media(file).map_or("", |m| &m.name);
+        v.note = Some(match said {
+            Ok(short) if short.is_empty() => format!("Show {name} here, effects stay"),
+            Ok(_) => format!("Show {name} here, effects stay, the clip gets shorter"),
+            Err(e) => format!("Not possible: {e}"),
+        });
+        v.dropping = true;
+        if area.dnd_release_payload::<Id>().is_some() {
+            v.dropping = false;
+            v.note = None;
+        }
+        // lights up the clip that is meant
+        ed.sel = [id].into();
+        return;
+    }
     ed.redo_drag(|p| {
         let at = l.frame(pos.x).round() as i64;
         let made = match (&file, &ready) {
@@ -774,6 +842,12 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         v.snap = None;
         ed.sel = new.into_iter().collect();
     }
+}
+
+fn clip_at(p: &Project, l: &Lanes, pos: Pos2) -> Option<Id> {
+    let row = l.rows(p).into_iter().find(|r| (r.top..r.bottom).contains(&pos.y))?;
+    let track = p.tracks.get(row.t)?;
+    Some(track.clips[track.at(l.frame(pos.x).floor() as i64)?].id)
 }
 
 /// the clip with a picture at `pos` that may be changed

@@ -17,6 +17,8 @@ src/
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache
     spec     which frames to decode, as an ffmpeg command
+    inside   what a decoder has to know about a file: its clock, its key frames, HLG, tiles
+    hdr      the table that turns HDR into Rec.709     hardware  giving up on a graphics card
     stream   one running decoder        pool  all of them, plus recent frames
     proxy    a small copy of a video where every frame can be read by itself, made in the background
     reader   the thread that decodes proxy pictures
@@ -39,6 +41,7 @@ src/
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
   cli.rs     rustcut render ...
+  checkup.rs tries every decoder and encoder, for Settings > Check this PC and `rustcut check`
   update.rs  finds, checks and installs new releases, made by tools/release.sh
 ```
 
@@ -57,6 +60,9 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
 - **The playhead is where the sound is.** `Player` counts samples at any speed, with or without a sound card, and `ed.head()` asks it. Pictures that come too late are left out, sound never waits. `pool.step` tells the decoders the direction and speed.
 - **Proxies are only for looking.** The pool shows them while the mouse scrubs, backwards, faster than normal, and where a file is too slow to play. The real picture follows 80 ms after the playhead rests. Exports make their own `Renderer`, whose pool has no proxies, and `get(wait: true)` never returns one.
+- **Files keep their own clock.** ffmpeg gets `-copyts`, and `inside(path)` says which of its times is our 0, for picture and sound. Without that, transport streams and files whose sound starts before the picture come out wrong.
+- **Going around in a loop** happens inside `Player`, sample by sample. `Renderer::round` has a second decoder ready at the other end.
+- **Graphics cards may fail.** `Stream` goes on with the processor and `hardware::give_up` remembers the codec, `export::run` starts over with the software encoder. Both say so once.
 - **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
 - **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::input()`, which allows local files and nothing else.
@@ -86,5 +92,7 @@ tools/remote.sh cargo test
 tools/remote.sh "tools/shot.sh name ~/rustcut/media/demo.rustcut"   # opens the window and takes a picture
 tools/remote.sh "cargo build --release --target x86_64-pc-windows-gnullvm"
 ```
+
+`RUSTCUT_SAMPLES=folder cargo test of_every_kind` keeps the files it makes. With the same folder the Windows tests try them with the small ffmpeg, which can not make them itself. `FUZZ_SECS=60 cargo test random_ -- --nocapture` makes random edits for a minute, `FUZZ_SEED=7` repeats a failure. `tools/idle.sh` measures the idle window.
 
 Tests need `ffmpeg` on the PATH and any Vulkan driver, a software one is enough.

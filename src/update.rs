@@ -37,6 +37,8 @@ pub struct Offer {
     pub required: Option<String>,
     file: String,
     signature: String,
+    /// bytes of the download, 0 when unknown
+    size: u64,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -149,13 +151,12 @@ fn newer(releases: &serde_json::Value, now: Version, channel: Channel) -> Option
     all.iter().find_map(|(_, r)| {
         let version = r["tag_name"].as_str()?.trim_start_matches('v').to_string();
         let name = format!("rustcut-{version}-{SYSTEM}.{PACKED}");
-        let url = |name: String| {
-            let a = r["assets"].as_array()?.iter().find(|a| a["name"] == name.as_str())?;
-            Some(a["browser_download_url"].as_str()?.to_string())
-        };
+        let asset = |name: &str| r["assets"].as_array()?.iter().find(|a| a["name"] == name);
+        let url = |name: &str| Some(asset(name)?["browser_download_url"].as_str()?.to_string());
         let notes = text(r).lines().filter(|l| !l.trim().starts_with("Required:")).collect::<Vec<_>>().join("\n");
         let notes = notes.trim().chars().take(1500).collect();
-        Some(Offer { version, notes, required: required.clone(), file: url(name.clone())?, signature: url(name + ".minisig")? })
+        let (file, signature) = (url(&name)?, url(&format!("{name}.minisig"))?);
+        Some(Offer { version, notes, required: required.clone(), file, signature, size: asset(&name)?["size"].as_u64().unwrap_or(0) })
     })
 }
 
@@ -163,6 +164,20 @@ fn find(releases: &str, now: &str, channel: Channel) -> Result<Option<Offer>, St
     let list = fetch(releases, None).map_err(|e| format!("Could not look for updates: {e}"))?;
     let list = serde_json::from_slice(&list).map_err(|e| format!("Could not look for updates: {e}"))?;
     Ok(newer(&list, version(now).ok_or("no version")?, channel))
+}
+
+/// the download on its way
+fn part(dir: &Path) -> PathBuf {
+    dir.join(FOLDER).join(format!("new.{PACKED}"))
+}
+
+/// Bytes that are there and bytes there will be, None when nobody can say. Looks at the file, curl reports to nobody.
+pub fn progress(o: &Offer) -> Option<(u64, u64)> {
+    here(&home()?, o)
+}
+fn here(dir: &Path, o: &Offer) -> Option<(u64, u64)> {
+    let got = std::fs::metadata(part(dir)).map_or(0, |m| m.len());
+    (o.size > 0).then_some((got.min(o.size), o.size))
 }
 
 /// Download and check a version into the program's folder.
@@ -173,7 +188,7 @@ fn load(dir: &Path, offer: &Offer, key: &str) -> Result<Ready, String> {
     let blocked = |e| format!("Version {version} can not be installed, {} can not be written to: {e}", dir.display());
     std::fs::create_dir(&work).map_err(blocked)?;
     let r = (|| -> Result<(), String> {
-        let packed = work.join(format!("new.{PACKED}"));
+        let packed = part(dir);
         fetch(&offer.file, Some(&packed))?;
         let sig = String::from_utf8_lossy(&fetch(&offer.signature, None)?).into_owned();
         let bytes = std::fs::read(&packed).map_err(|e| e.to_string())?;
@@ -305,7 +320,8 @@ mod tests {
             .map(|x| {
                 std::fs::copy(from.join(format!("{real}{x}")), d.join(format!("{real}{x}"))).unwrap();
                 let name = format!("rustcut-{}-{SYSTEM}.{PACKED}{x}", tag.trim_start_matches('v'));
-                serde_json::json!({ "name": name, "browser_download_url": url(&d.join(format!("{real}{x}"))) })
+                let size = std::fs::metadata(d.join(format!("{real}{x}"))).unwrap().len();
+                serde_json::json!({ "name": name, "size": size, "browser_download_url": url(&d.join(format!("{real}{x}"))) })
             })
             .into();
         change(&d.join(&real));
@@ -322,7 +338,13 @@ mod tests {
     fn fetches_checks_and_installs() {
         let (app, list, key) = setup("update", "v9.9.9", |_| {});
         assert_eq!(find(&list, "9.9.9", Channel::Release).unwrap(), None, "nothing to do for the same version");
-        let r = load(&app, &find(&list, "0.1.3", Channel::Release).unwrap().unwrap(), &key).unwrap();
+        let offer = find(&list, "0.1.3", Channel::Release).unwrap().unwrap();
+        // half of it is there
+        std::fs::create_dir(app.join(FOLDER)).unwrap();
+        assert_eq!(here(&app, &offer), Some((0, offer.size)));
+        std::fs::write(part(&app), vec![0; offer.size as usize / 2]).unwrap();
+        assert_eq!(here(&app, &offer), Some((offer.size / 2, offer.size)));
+        let r = load(&app, &offer, &key).unwrap();
         assert_eq!((r.version.as_str(), read(app.join(EXE)).as_str()), ("9.9.9", "old program"), "nothing changes before the end");
         // the program is running while it is replaced
         let running = std::fs::File::open(app.join(EXE)).unwrap();

@@ -1,6 +1,6 @@
 use super::row::{self, Num, Row, number};
 use crate::model::*;
-use crate::ui::widgets::{self, clock, dropdown, elide, fold, icons, under};
+use crate::ui::widgets::{self, big, clock, dropdown, elide, fold, icons, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Rect, Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2};
 
@@ -106,13 +106,14 @@ fn rate(ed: &mut Editor, ui: &mut Ui) {
 
 fn markers(ed: &mut Editor, ui: &mut Ui) {
     let p = ed.p.clone();
-    if p.markers.is_empty() {
-        ui.weak("Press M to add a marker at the playhead.");
+    let all = p.marks();
+    if all.is_empty() {
+        ui.weak("Press M to add a marker at the playhead, or Shift+M for one that moves with its clip.");
     }
     let mut remove = None;
-    for (i, m) in p.markers.iter().enumerate() {
+    for (t, which, m) in all.iter().map(|m| (m.0, m.1, m.2)) {
         // by time, so typing goes on in the right marker when another one is removed
-        ui.push_id(m.t, |ui| {
+        ui.push_id((t, matches!(which, Mark::Line(_))), |ui| {
             let mut now = m.clone();
             let mut row = Row::new(ui, "");
             let (left, mid) = (row.name.rect, row.all());
@@ -122,13 +123,13 @@ fn markers(ed: &mut Editor, ui: &mut Ui) {
                 now.color = [r, g, b];
             }
             let time = Rect::from_min_max(egui::pos2(swatch.right() + 6.0, left.top()), left.max);
-            let at = stamp(p.fps, m.t);
+            let at = stamp(p.fps, t);
             if row.icon(time, "Go to this marker", |paint, r, c| elide(paint, r.left_center(), r.width(), &at, theme::BODY, c)).clicked() {
-                ed.seek(m.t);
+                ed.seek(t);
             }
             let close = Rect::from_min_max(egui::pos2(mid.right() - 18.0, mid.top()), mid.max);
             if row.icon(close, "Remove the marker", row::sign(icons::X)).clicked() {
-                remove = Some(i);
+                remove = Some(which);
             }
             let field = Rect::from_min_max(mid.min, egui::pos2(close.left() - 4.0, mid.bottom()));
             row.ui.put(field, TextEdit::singleline(&mut now.name).hint_text("Name").margin(vec2(5.0, 2.0)));
@@ -136,13 +137,24 @@ fn markers(ed: &mut Editor, ui: &mut Ui) {
             let field = Rect::from_min_max(egui::pos2(mid.left(), row.control.top()), egui::pos2(field.right(), row.control.bottom()));
             row.ui.put(field, TextEdit::singleline(&mut now.note).hint_text("Note").margin(vec2(5.0, 2.0)).text_color(theme::DIM));
             ui.add_space(4.0);
-            if now != *m {
-                ed.edit().markers[i] = now;
+            if now != *m
+                && let Some(x) = ed.edit().mark_mut(which)
+            {
+                *x = now;
             }
         });
     }
-    if let Some(i) = remove {
-        ed.edit().markers.remove(i);
+    if let Some(which) = remove {
+        ed.edit().remove_mark(which);
+    }
+    let chapters = p.chapters(0, p.duration());
+    if !chapters.is_empty() {
+        let hint = "The times and names as a list. Under a video on YouTube it becomes chapters";
+        if ui.add(big("Copy for YouTube")).on_hover_text(hint).clicked() {
+            let (text, trouble) = youtube(&chapters, p.duration(), p.fps);
+            ui.ctx().copy_text(text);
+            ed.say(trouble.map_or("Copied, paste it into the description".into(), |t| format!("Copied. {t}")));
+        }
     }
 }
 

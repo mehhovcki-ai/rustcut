@@ -124,6 +124,7 @@ impl Project {
                     (m.len, m.done) = (f(m.len).max(1), f(m.done));
                 }
                 c.done = f(c.done);
+                c.marks.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
                 for a in c.anims_mut() {
                     a.keys.iter_mut().for_each(|k| k.t = f(k.t));
                     a.keys.dedup_by_key(|k| k.t);
@@ -134,9 +135,21 @@ impl Project {
             a.keys.iter_mut().for_each(|k| k.t = f(k.t));
             a.keys.dedup_by_key(|k| k.t);
         }
-        self.markers.iter_mut().for_each(|m| m.t = f(m.t));
-        self.range = self.range.map(|(a, b)| (f(a), f(b)));
+        // A length that was rounded up must not reach past the end of its file. A frame or two do not matter, the last
+        // picture stays for them, but one frame of a very fast clip becomes many.
         self.fps = fps;
+        for (t, i) in (0..self.tracks.len()).flat_map(|t| (0..self.tracks[t].clips.len()).map(move |i| (t, i))).collect::<Vec<_>>() {
+            let most = self.longest(&self.tracks[t].clips[i]);
+            let c = &mut self.tracks[t].clips[i];
+            if c.len > most && c.ramp.is_none() {
+                c.src_in = (c.src_in - fps.secs(c.len - most) * c.speed).max(0.0);
+            }
+            let most = self.longest(&self.tracks[t].clips[i]);
+            let c = &mut self.tracks[t].clips[i];
+            c.len = c.len.min(most.saturating_add(2));
+        }
+        self.markers.iter_mut().for_each(|m| (m.t, m.len) = (f(m.t), f(m.len)));
+        self.range = self.range.map(|(a, b)| (f(a), f(b)));
     }
 }
 

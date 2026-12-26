@@ -23,7 +23,9 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | what an effect does to a small picture | `renderer.effect_picture` |
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
-| start ffmpeg | `media::ffmpeg()`, a path as input: `media::input(path)` |
+| start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
+| markers, also those of clips | `Project::marks`, `mark_mut`, `remove_mark`, `chapters` |
+| another file in a clip | `Project::replace` |
 | how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
 | the sound a clip plays | `bank.sound(media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(media, Heard::plain())` |
 | where a clip is in its sound | `clip.sample_at(frames, fps)` |
@@ -45,7 +47,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 4. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
 5. Use it in the renderer or mixer, never only in the preview.
 6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
-7. A test in the folder where the logic is.
+7. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
 
 ## A new effect
 

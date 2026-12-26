@@ -10,6 +10,8 @@ mod edit;
 mod effect;
 mod effects;
 mod file;
+#[cfg(test)]
+pub mod fuzz;
 mod keyframe;
 mod marker;
 mod media;
@@ -19,6 +21,7 @@ mod project;
 mod put;
 mod remix;
 mod repair;
+mod replace;
 mod slot;
 mod sound;
 mod sound_effect;

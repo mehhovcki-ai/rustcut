@@ -3,7 +3,22 @@ use std::process::Command;
 
 /// Open a file or a folder with whatever the system uses for it.
 pub fn open_with_system(path: &Path) {
-    run(Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(path));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // without quotes a comma in the path ends it
+        run(Command::new("explorer").raw_arg(format!("\"{}\"", path.display())));
+    }
+    #[cfg(not(windows))]
+    run(Command::new("xdg-open").arg(path));
+}
+
+/// a web page in the browser
+pub fn open_page(url: &str) {
+    #[cfg(windows)]
+    run(Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]));
+    #[cfg(not(windows))]
+    run(Command::new("xdg-open").arg(url));
 }
 
 /// The folder of a file, with the file selected where the system can do that.

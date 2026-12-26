@@ -42,6 +42,9 @@ const REST: Duration = Duration::from_millis(80);
 /// a decoder numbers its frames in the order they are shown, backwards that is down from here
 const FAR: i64 = 1 << 40;
 
+/// set in the number of a clip for its second decoder
+const AGAIN: u64 = 1 << 63;
+
 /// Which decoder a frame comes from and its number there.
 struct Want {
     spec: Spec,
@@ -162,6 +165,7 @@ impl Pool {
     fn exact(&mut self, clip: u64, spec: &Spec, k: i64, wait: bool) -> (Option<(i64, Arc<Frame>)>, bool) {
         let w = self.want(spec, k);
         let recent = self.recent.get(&w.key(w.k)).cloned();
+        self.change_over(clip, &w, w.k);
         let old = self.streams.get(&clip);
         if !old.is_some_and(|s| s.serves(&w.spec, w.k)) {
             if let Some(f) = recent {
@@ -254,10 +258,25 @@ impl Pool {
     fn run_on(&mut self, clip: u64, w: &Want, k: i64, now: Option<i64>) {
         let second = w.spec.fps.f64() as i64;
         let Some(k) = (k..=k + second).find(|k| !self.recent.contains_key(&w.key(*k))) else { return };
+        self.change_over(clip, w, k);
         if !self.streams.get(&clip).is_some_and(|s| s.serves(&w.spec, k) || s.busy()) && !(w.spec.hold && k > 0) {
             let first = now.map_or(k, |now| k.max(now + self.lead(w)));
             let mut s = self.open(&w.spec, first, first);
             s.lead = first - k;
+            self.streams.insert(clip, s);
+        }
+    }
+
+    /// The same clip comes again from frame `k` on, but is still playing somewhere else. A second decoder waits there.
+    pub fn prepare_again(&mut self, clip: u64, spec: &Spec, k: i64) {
+        self.prepare(clip ^ AGAIN, spec, k);
+    }
+
+    /// the decoder that waits takes over when the first one is of no use for frame `k`
+    fn change_over(&mut self, clip: u64, w: &Want, k: i64) {
+        let good = |s: Option<&Stream>| s.is_some_and(|s| s.serves(&w.spec, k));
+        if clip & AGAIN == 0 && !good(self.streams.get(&clip)) && good(self.streams.get(&(clip ^ AGAIN))) {
+            let s = self.streams.remove(&(clip ^ AGAIN)).unwrap();
             self.streams.insert(clip, s);
         }
     }
@@ -282,6 +301,6 @@ impl Pool {
         }
     }
     pub fn keep_only(&mut self, clips: &HashSet<u64>) {
-        self.streams.retain(|id, _| clips.contains(id));
+        self.streams.retain(|id, _| clips.contains(&(id & !AGAIN)));
     }
 }

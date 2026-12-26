@@ -106,6 +106,35 @@ fn a_block_of_clips_keeps_its_shape() {
 }
 
 #[test]
+fn emptied_tracks_go() {
+    let (mut p, id) = setup();
+    let (audio, up) = (p.of_kind(TrackKind::Audio)[0], p.add_track(TrackKind::Video));
+    let c = Clip::new(p.id(), Kind::Media(100), 0, 30);
+    let top = c.id;
+    p.tracks[up].clips.push(c);
+    let spare = p.add_track(TrackKind::Video);
+    let names = |p: &Project| p.tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    let all = names(&p);
+    let after = |change: &dyn Fn(&mut Project)| {
+        let mut q = p.clone();
+        change(&mut q);
+        q.drop_emptied(&p);
+        names(&q)
+    };
+    let without = |i: usize| all.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, n)| n.clone()).collect::<Vec<_>>();
+    // the spare one was empty before, so somebody wants it
+    assert_eq!(after(&|q| q.tracks[up].clips.clear()), without(up));
+    assert_eq!(after(&|_| {}), all);
+    // a new one is empty on purpose
+    assert_eq!(after(&|q| _ = q.add_track(TrackKind::Audio)).len(), all.len() + 1);
+    assert_eq!(after(&|q| (q.tracks[up].lock, q.tracks[up].clips) = (true, vec![])), all);
+    assert_eq!(after(&|q| (q.tracks[up].volume, q.tracks[up].clips) = (0.5, vec![])), all);
+    // the main one and one for sound are always there
+    assert_eq!(after(&|q| q.tracks.iter_mut().for_each(|t| t.clips.clear())), without(up));
+    assert!(p.find(id[0]).unwrap().0 != up && p.find(top).unwrap().0 == up && audio != spare);
+}
+
+#[test]
 fn new_clips_land_where_they_are_dropped() {
     let (p, id) = setup();
     let at = |p: &Project, c: Id| p.find(c).map(|(t, i)| (t, p.tracks[t].clips[i].start)).unwrap();
@@ -657,6 +686,130 @@ fn text_values_are_slots() {
     assert_eq!(Slot::Clip(Param::X).parts().len(), 1);
 }
 
+fn with(files: &[(f64, bool, bool, bool)]) -> Project {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    for &(dur, video, still, audio) in files {
+        let id = p.id();
+        let sounds = if audio { vec![Sound { name: "1".into(), channels: 2 }] } else { vec![] };
+        p.media.push(Media { id, dur, w: 64, h: 36, fps: 30.0, video, still, audio, sounds, ..Default::default() });
+    }
+    p
+}
+
+#[test]
+fn replacing_a_file_keeps_everything_else() {
+    // long, longer, short, picture, sound, silent
+    let mut p = with(&[
+        (10.0, true, false, true),
+        (20.0, true, false, true),
+        (1.0, true, false, true),
+        (0.0, true, true, false),
+        (30.0, false, false, true),
+        (30.0, true, false, false),
+    ]);
+    let [long, longer, short, picture, sound, silent] = [0, 1, 2, 3, 4, 5].map(|i| p.media[i].id);
+    let mut c = Clip { src_in: 4.0, speed: 2.0, fade_out: 20, ..Clip::new(50, Kind::Media(long), 30, 60) };
+    c.anim(Param::X).key(10, 0.5);
+    c.trans = Some(Trans { kind: TransKind::Zoom, len: 40 });
+    c.anim_in = Some(Motion::new(MotionKind::Pop, p.fps));
+    c.add_effect(EffectKind::all().next().unwrap());
+    c.marks.push(Marker { t: 5, ..Default::default() });
+    p.tracks[0].clips = vec![Clip::new(49, Kind::Media(long), 0, 30), c.clone(), Clip::new(51, Kind::Media(long), 90, 30)];
+    p.next_id = 60;
+    let one = BTreeSet::from([50]);
+    let same = |p: &Project, now: Clip| {
+        let mut got = p.clip(50).unwrap().clone();
+        (got.kind, got.src_in, got.speed) = (c.kind.clone(), c.src_in, c.speed);
+        assert_eq!(got, now);
+    };
+    let mut a = p.clone();
+    assert!(a.replace(&one, longer, false).unwrap().is_empty());
+    same(&a, c.clone());
+    let got = a.clip(50).unwrap();
+    assert_eq!((&got.kind, got.src_in, got.speed), (&Kind::Media(longer), 0.0, 2.0));
+    assert_eq!(a.clip(49), p.clip(49), "others stay");
+    // everywhere, each clip goes on showing its part
+    a = p.clone();
+    let all = a.users(long);
+    assert_eq!(all.len(), 3);
+    a.replace(&all, longer, true).unwrap();
+    assert_eq!((a.users(long).len(), a.clip(50).unwrap().src_in), (0, 4.0));
+    // half a second at double speed is all there is
+    a = p.clone();
+    assert_eq!(a.replace(&one, short, true).unwrap(), one);
+    let got = a.clip(50).unwrap();
+    assert_eq!((got.start, got.len, got.src_in, got.fade_out, got.trans.unwrap().len), (30, 15, 0.0, 15, 15));
+    // a picture lasts as long as one likes
+    a = p.clone();
+    assert!(a.replace(&one, picture, true).unwrap().is_empty());
+    same(&a, c.clone());
+    assert_eq!(a.clip(50).unwrap().speed, 1.0);
+    // no picture, no text, not on a locked track
+    assert!(p.clone().replace(&one, sound, false).unwrap_err().contains("sound"));
+    a = p.clone();
+    a.tracks[0].lock = true;
+    assert!(a.replace(&one, longer, false).unwrap_err().contains("locked"));
+    a = p.clone();
+    a.clip_mut(50).unwrap().kind = Kind::Text(TextStyle::default());
+    assert!(a.replace(&one, longer, false).is_err());
+    // separated sound goes along when there is a new one, and stays when not
+    a = p.clone();
+    a.detach_audio(50);
+    let heard = |p: &Project| p.tracks[1].clips[0].kind.clone();
+    let mut b = a.clone();
+    b.replace(&one, longer, false).unwrap();
+    assert_eq!(heard(&b), Kind::Media(longer));
+    b = a.clone();
+    b.replace(&one, silent, false).unwrap();
+    assert_eq!((heard(&b), b.users(silent).len()), (Kind::Media(long), 1));
+}
+
+#[test]
+fn markers_move_with_their_clip() {
+    let mut p = with(&[(10.0, true, false, false)]);
+    let mark = |t, name: &str| Marker { t, name: name.into(), ..Default::default() };
+    p.tracks[0].clips = vec![Clip { marks: vec![mark(20, "a"), mark(60, "b")], ..Clip::new(5, Kind::Media(1), 100, 90) }];
+    p.markers = vec![mark(150, "line")];
+    p.next_id = 9;
+    let seen = |p: &Project| p.marks().iter().map(|m| (m.0, m.2.name.clone())).collect::<Vec<_>>();
+    let want = |all: &[(i64, &str)]| all.iter().map(|(t, n)| (*t, n.to_string())).collect::<Vec<_>>();
+    assert_eq!(seen(&p), want(&[(120, "a"), (150, "line"), (160, "b")]));
+    p.move_clips(&[5].into(), 100, TrackKind::Video, 0);
+    assert_eq!(seen(&p), want(&[(150, "line"), (220, "a"), (260, "b")]));
+    // cut off with the front, and back again when that is pulled out
+    p.trim_start(5, 230, false);
+    assert_eq!(seen(&p), want(&[(150, "line"), (260, "b")]));
+    p.trim_start(5, 200, false);
+    assert_eq!(seen(&p).len(), 3);
+    let new = p.split(5, 240).unwrap();
+    assert_eq!(seen(&p), want(&[(150, "line"), (220, "a"), (260, "b")]), "each shows on one half");
+    p.set_speed(new, 2.0);
+    assert_eq!(seen(&p)[2].0, 250);
+    p.set_fps(Fps { num: 60, den: 1 });
+    assert_eq!(seen(&p), want(&[(300, "line"), (440, "a"), (500, "b")]));
+    let at = p.marks()[1].1;
+    p.mark_mut(at).unwrap().len = 7;
+    p.remove_mark(p.marks()[2].1);
+    assert_eq!((p.marks().len(), p.mark(at).unwrap().len), (2, 7));
+}
+
+#[test]
+fn markers_become_chapters() {
+    let mut p = with(&[]);
+    let mark = |t, name: &str| Marker { t, name: name.into(), ..Default::default() };
+    p.markers = vec![mark(0, ""), mark(300, " Start of\nit all "), mark(900, "Ферма"), mark(901, ""), mark(110_000, "End")];
+    let all = p.chapters(0, 120_000);
+    assert_eq!(all, [(0, "Start".into()), (300, "Start of it all".into()), (900, "Ферма".into()), (110_000, "End".into())]);
+    let (text, trouble) = youtube(&all, 120_000, p.fps);
+    assert_eq!((text.as_str(), trouble), ("0:00:00 Start\n0:00:10 Start of it all\n0:00:30 Ферма\n1:01:07 End\n", None));
+    // a part in the middle starts again at 0
+    assert_eq!(p.chapters(900, 1000), [(0, "Ферма".into())]);
+    assert!(youtube(&p.chapters(900, 1000), 100, p.fps).1.is_some());
+    p.markers.iter_mut().for_each(|m| m.name.clear());
+    assert_eq!(p.chapters(0, 950).last().unwrap(), &(901, "Chapter 4".into()));
+    assert!(youtube(&p.chapters(0, 950), 950, p.fps).1.unwrap().contains("10 seconds"));
+}
+
 #[test]
 fn fader_scale_goes_both_ways() {
     for db in [-72.0, -45.0, -10.0, 0.0, 3.3, 12.0] {
@@ -1127,4 +1280,24 @@ fn changing_a_ramp() {
     let mut r = Ramp { points: vec![odd(5.0, 1e9), odd(1.0, -4.0), odd(5.0, 1.0), odd(f64::NAN, 1.0)], keep: false };
     r.tidy();
     assert_eq!(r.points.iter().map(|p| (p.at, p.v)).collect::<Vec<_>>(), [(1.0, SLOWEST), (5.0, FASTEST)]);
+}
+
+#[test]
+fn slipping_a_clip_with_time_keys_leaves_a_project_that_opens() {
+    let (mut p, id) = setup();
+    p.clip_mut(id[1]).unwrap().src_in = 2.0;
+    p.remap(id[1]);
+    // backwards from later in the file, so the base is after everything that is shown
+    p.clip_mut(id[1]).unwrap().params.get_mut(&Param::Time).unwrap().keys.iter_mut().for_each(|k| k.v += 1.0);
+    let shows = |p: &Project| p.clip(id[1]).unwrap().source_at(0.0, p.fps);
+    let was = shows(&p);
+    p.slip(id[1], -80);
+    assert!((was - shows(&p) - 80.0 / 30.0).abs() < 1e-5, "{was} {}", shows(&p));
+    assert!(p.clip(id[1]).unwrap().src_in >= 0.0 && p.check().is_ok());
+    // a file that was written before this was found
+    let c = p.clip_mut(id[1]).unwrap();
+    c.src_in = -0.5;
+    let was = shows(&p);
+    p.check().unwrap();
+    assert!((shows(&p) - was).abs() < 1e-5);
 }

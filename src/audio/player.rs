@@ -12,6 +12,10 @@ struct Play {
     /// next sample to mix
     next: i64,
     ring: VecDeque<Wide>,
+    /// which samples of the project are in the ring: where a part begins, and how many are left of it
+    parts: VecDeque<(i64, usize)>,
+    /// goes around between these two samples, the end not included
+    round: Option<(i64, i64)>,
     /// samples of the project per sample heard: 1, 2 for double speed, below zero for backwards
     speed: i64,
     /// when the sound card last took samples
@@ -33,6 +37,12 @@ impl Play {
     /// the next sample for the sound card, silence when the mixer is behind
     fn take(&mut self) -> Wide {
         let v = self.ring.pop_front().filter(|_| self.playing).unwrap_or_default();
+        if let Some(p) = self.parts.front_mut() {
+            *p = (p.0 + self.speed, p.1 - 1);
+            if p.1 == 0 {
+                self.parts.pop_front();
+            }
+        }
         if self.heard.is_multiple_of(SR as usize / 20) {
             self.level = [[0.0; 2], self.level[0]];
         }
@@ -50,8 +60,7 @@ impl Play {
     }
     /// the sample of the project that is taken now
     fn at(&self) -> f64 {
-        let left = self.ring.len() as f64;
-        (self.next as f64 - (left - self.since().min(left)) * self.speed as f64).floor()
+        self.place(self.since() as usize) as f64
     }
     fn start(&mut self, frame: i64, speed: i64) {
         // backwards from the end of the frame, so it is seen as long as the others
@@ -59,9 +68,41 @@ impl Play {
         self.next = if speed < 0 { fps.sample(frame + 1) - 2 } else { fps.sample(frame) };
         self.speed = speed;
         self.ring.clear();
+        self.parts.clear();
         self.turn += 1;
         self.playing = true;
         self.taken = Instant::now();
+    }
+}
+
+impl Play {
+    /// how many samples, `most` at a time, until it has to go around
+    fn room(&self, most: usize) -> usize {
+        let Some((from, to)) = self.round else { return most };
+        let left = if self.speed > 0 { to - self.next } else { self.next - from + 1 };
+        let step = self.speed.abs().max(1);
+        ((left + step - 1) / step).clamp(1, most as i64) as usize
+    }
+    /// samples from `next` on are mixed
+    fn put(&mut self, block: &[Wide]) {
+        self.ring.extend(block);
+        self.parts.push_back((self.next, block.len()));
+        self.next += block.len() as i64 * self.speed;
+        match self.round {
+            Some((from, to)) if self.speed > 0 && self.next >= to => self.next = from,
+            Some((from, to)) if self.speed < 0 && self.next < from => self.next = to - 1,
+            _ => {}
+        }
+    }
+    /// the sample that is heard `since` samples after the sound card took the last ones
+    fn place(&self, mut since: usize) -> i64 {
+        for &(at, n) in &self.parts {
+            if since < n {
+                return at + since as i64 * self.speed;
+            }
+            since -= n;
+        }
+        self.next
     }
 }
 
@@ -92,6 +133,8 @@ impl Player {
             project: Arc::default(),
             playing: false,
             next: 0,
+            parts: VecDeque::new(),
+            round: None,
             ring: VecDeque::with_capacity(SR as usize / 4),
             taken: Instant::now(),
             speed: 1,
@@ -137,17 +180,22 @@ impl Player {
                         (0..n).for_each(|_| _ = s.take());
                         s.taken += Duration::from_secs_f64(n as f64 / SR as f64);
                     }
-                    (s.playing && s.ring.len() < SR as usize / 8).then(|| (s.project.clone(), s.next, s.speed, s.turn, s.channels))
+                    (s.playing && s.ring.len() < SR as usize / 8)
+                        .then(|| (s.project.clone(), s.next, s.speed, s.turn, s.channels, s.room(1024)))
                 };
-                let Some((project, at, speed, turn, channels)) = job else {
+                let Some((project, at, speed, turn, channels, n)) = job else {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
-                mix_at(&mut mixer, &project, &bank, at, speed, channels, &mut wide, &mut block);
+                // A bug in here must not end this thread: without it nothing ever plays again, and the picture waits for the sound.
+                let mix = || mix_at(&mut mixer, &project, &bank, at, speed, channels, &mut wide, &mut block[..n]);
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(mix)).is_err() {
+                    mixer = Mixer::new(Some(me.1.clone()));
+                    block.fill(Wide::default());
+                }
                 let mut s = me.0.lock().unwrap();
                 if s.turn == turn {
-                    s.ring.extend(&block);
-                    s.next += block.len() as i64 * speed;
+                    s.put(&block[..n]);
                 }
             }
         });
@@ -191,12 +239,15 @@ impl Player {
         let mut s = self.0.lock().unwrap();
         s.playing = false;
         s.ring.clear();
+        s.parts.clear();
         s.turn += 1;
         s.level = [[0.0; 2]; 2];
     }
-    /// edits made while playing
-    pub fn update(&self, project: &Arc<Project>) {
+    /// Edits made while playing, and the frames between which it goes around, the end not included. Going around
+    /// is done here and not by a jump from outside, so there is no gap.
+    pub fn update(&self, project: &Arc<Project>, round: Option<(i64, i64)>) {
         let mut s = self.0.lock().unwrap();
+        s.round = round.map(|(a, b)| (project.fps.sample(a), project.fps.sample(b))).filter(|r| r.0 < r.1);
         if !Arc::ptr_eq(&s.project, project) {
             let old = std::mem::replace(&mut s.project, project.clone());
             drop(s);
@@ -239,4 +290,55 @@ impl Player {
         let l = self.0.lock().unwrap().level;
         [l[0][0].max(l[1][0]), l[0][1].max(l[1][1])]
     }
+}
+
+#[test]
+fn going_around_leaves_no_gap() {
+    let play = |speed, next, round| Play {
+        project: Arc::default(),
+        playing: true,
+        next,
+        ring: VecDeque::new(),
+        parts: VecDeque::new(),
+        round,
+        taken: Instant::now(),
+        speed,
+        turn: 0,
+        level: [[0.0; 2]; 2],
+        heard: 0,
+        channels: 2,
+        also: Also::default(),
+        late: 0.0,
+    };
+    // samples carry their own number, 3 are always ready before some are taken
+    for (speed, next, want) in [
+        (1, 95, vec![95, 96, 97, 98, 99, 50, 51]),
+        (2, 95, vec![95, 97, 99, 50, 52]),
+        (-1, 52, vec![52, 51, 50, 99, 98]),
+        // it begins before the part that is repeated
+        (1, 47, vec![47, 48, 49, 50, 51]),
+    ] {
+        let mut p = play(speed, next, Some((50, 100)));
+        let mut heard = vec![];
+        while heard.len() < 60 {
+            while p.ring.len() < 40 {
+                let n = p.room(16);
+                let block: Vec<_> = (0..n as i64).map(|i| Wide::from([(p.next + i * p.speed) as f32 / 1000.0; 8])).collect();
+                p.put(&block);
+            }
+            // what the clock says is what is heard, now and a moment later
+            let (now, soon) = (p.place(0), p.place(9));
+            assert_eq!(p.take()[0], now as f32 / 1000.0);
+            heard.push(now);
+            assert_eq!(p.place(8), soon);
+        }
+        assert_eq!(heard[..want.len()], want, "at speed {speed}");
+        if speed.abs() == 1 && next > 50 {
+            assert_eq!(heard[..10], heard[50..], "the same after one round");
+        }
+    }
+    // a round shorter than what is mixed ahead
+    let mut p = play(1, 10, Some((10, 13)));
+    (0..5).for_each(|_| p.put(&vec![Wide::default(); p.room(16)]));
+    assert_eq!((0..7).map(|i| p.place(i)).collect::<Vec<_>>(), [10, 11, 12, 10, 11, 12, 10]);
 }

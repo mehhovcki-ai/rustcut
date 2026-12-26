@@ -132,6 +132,13 @@ impl Ramp {
         self.points.iter().fold((f64::MAX, 0.0), |r, p| (r.0.min(p.v), r.1.max(p.v)))
     }
 
+    /// The same with normal speed in between: neither the curve times the speed of the clip nor that speed alone may
+    /// leave what a project file allows.
+    pub(super) fn around(&self) -> (f64, f64) {
+        let (low, high) = self.range();
+        (low.min(1.0), high.max(1.0))
+    }
+
     /// seconds from the first point to the source moment `at`
     fn time(&self, at: f64) -> f64 {
         let (first, last) = (self.points[0], self.points[self.points.len() - 1]);
@@ -279,6 +286,18 @@ impl Clip {
     pub fn move_source(&mut self, d: f64) {
         self.src_in += d;
         self.ramp.iter_mut().flat_map(|r| &mut r.points).for_each(|p| p.at += d);
+    }
+
+    /// Keyframes count from `src_in`, so a slip can push that before the start of the file while everything shown is
+    /// inside it. Project files do not allow that, so the keyframes take over what is missing.
+    pub(super) fn settle_source(&mut self) {
+        let low = self.src_in.min(0.0);
+        if self.remapped() && low < 0.0 && low > -1e7 {
+            self.params.get_mut(&Param::Time).into_iter().flat_map(|a| &mut a.keys).for_each(|k| k.v += low as f32);
+        }
+        if low > -1e7 {
+            self.src_in -= low;
+        }
     }
 
     /// first and last second of the source the clip uses
