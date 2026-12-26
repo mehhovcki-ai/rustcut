@@ -54,13 +54,10 @@ impl Bank {
 
     /// The sound a clip plays, with its repairs, at the speed of the file. With `wait` only a failed one is None.
     pub fn sound(&self, p: &Project, m: &Media, c: &Clip, wait: bool) -> Option<Arc<Pcm>> {
-        let got = self.start(p, m, Heard::by(c), &c.repairs);
-        if !wait || got.is_some() {
-            return got;
+        if wait {
+            return self.wait(p, m, Heard::by(c), &c.repairs, &AtomicBool::new(false)).ok();
         }
-        let key = (m.path.clone(), Heard::by(c));
-        let slots = self.0.1.wait_while(self.0.0.lock().unwrap(), |s| s.get(&key).is_some_and(|s| s.got.is_none())).unwrap();
-        slots.get(&key)?.got.as_ref()?.as_ref().ok().cloned()
+        self.start(p, m, Heard::by(c), &c.repairs)
     }
 
     /// The sound of a file as `how` says, `repairs` are those `how` was made with. `p` has the files of a timeline.
@@ -145,19 +142,20 @@ impl Bank {
     }
 
     fn wait(&self, p: &Project, m: &Media, how: Heard, repairs: &[Repair], stop: &AtomicBool) -> Result<Arc<Pcm>, String> {
-        self.start(p, m, how, repairs);
         let key = (m.path.clone(), how);
-        let mut slots = self.0.0.lock().unwrap();
-        loop {
-            if stop.load(Ordering::Relaxed) {
-                return Err("cancelled".into());
+        while !stop.load(Ordering::Relaxed) {
+            // Again every time: one that nobody holds yet can be forgotten before we see that it is there.
+            if let Some(pcm) = self.start(p, m, how, repairs) {
+                return Ok(pcm);
             }
-            match slots.get(&key).and_then(|s| s.got.as_ref()) {
-                Some(Ok(pcm)) => return Ok(pcm.clone()),
-                Some(Err(e)) => return Err(format!("sound of {}: {e}", m.name)),
-                None => slots = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap().0,
+            let slots = self.0.0.lock().unwrap();
+            match slots.get(&key).map(|s| &s.got) {
+                Some(Some(Err(e))) => return Err(format!("sound of {}: {e}", m.name)),
+                Some(None) => _ = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap(),
+                _ => {}
             }
         }
+        Err("cancelled".into())
     }
 
     pub fn error(&self, m: &Media, how: Heard) -> Option<String> {

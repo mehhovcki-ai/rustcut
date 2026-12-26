@@ -901,3 +901,31 @@ fn the_same_sound_decoded_twice_at_a_time() {
         assert!(got == want, "{} samples instead of {}, or others", got.len(), want.len());
     }
 }
+
+/// An export waits for its sounds, and somebody opens another project or changes a compound clip: what nobody holds yet is
+/// forgotten, maybe before the export has seen it.
+#[test]
+fn a_sound_that_was_forgotten_is_made_again_for_who_waits() {
+    let mut s = Studio::new("forgotten");
+    for t in 0..12 {
+        s.tone(t, 300.0 + t as f32, 0.1);
+    }
+    let stop = AtomicBool::new(false);
+    let begin = std::time::Instant::now();
+    let late = || begin.elapsed().as_secs() >= 40;
+    let got = std::thread::scope(|x| {
+        let all = x.spawn(|| s.bank.wait_all(&s.p, &stop));
+        for m in &s.p.media {
+            while s.bank.peek(m, Heard::plain()).is_none() && !all.is_finished() && !late() {
+                std::hint::spin_loop();
+            }
+            s.bank.keep_only(&Default::default());
+        }
+        while !all.is_finished() && !late() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        all.join().unwrap()
+    });
+    assert_eq!(got.map(|all| all.len()), Ok(12), "it waits for a sound that nobody makes any more");
+}
