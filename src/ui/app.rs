@@ -192,16 +192,16 @@ impl App {
         updating::ask(ed, &ctx);
         prompter::window(ed, &ctx);
 
-        for (i, (text, bad, _)) in ed.toasts.iter().enumerate() {
-            let id = egui::Id::unique(("toast", i));
-            egui::Area::new(id).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -14.0 - 34.0 * i as f32)).order(egui::Order::Tooltip).show(
-                &ctx,
-                |ui| {
-                    egui::Frame::popup(ui.style())
-                        .inner_margin(egui::Margin::symmetric(12, 7))
-                        .show(ui, |ui| ui.label(RichText::new(text).color(if *bad { theme::BAD } else { theme::TEXT })));
-                },
-            );
+        let mut up = 14.0;
+        for (text, bad, at) in &ed.toasts {
+            // each has its own, or a new one gets the width of the one that was there before
+            let area = egui::Area::new(egui::Id::unique(("toast", at, text))).order(egui::Order::Tooltip);
+            let r = area.anchor(Align2::CENTER_BOTTOM, vec2(0.0, -up)).show(&ctx, |ui| {
+                egui::Frame::popup(ui.style())
+                    .inner_margin(egui::Margin::symmetric(12, 7))
+                    .show(ui, |ui| ui.label(RichText::new(text).color(if *bad { theme::BAD } else { theme::TEXT })));
+            });
+            up += r.response.rect.height() + 4.0;
         }
         ed.settle();
         if ed.tried && ed.trial.is_none() {
