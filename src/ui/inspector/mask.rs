@@ -261,6 +261,35 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mask,
     ui.add_space(4.0);
 }
 
+/// For a shape that is drawn after something from picture to picture.
+fn follow(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, at: MaskAt, m: &Mask) {
+    let times = m.shape_keys();
+    if times.is_empty() {
+        return;
+    }
+    let t = row::inside(first, ed.head());
+    let later = times.iter().any(|k| *k > t);
+    let mut rest = line(ui, theme::ROW);
+    let w = (rest.width().min(330.0) - 2.0 * GAP) / 3.0;
+    let mut hit = None;
+    for (name, hint, all) in [
+        ("To next key", "The next key gets the shape that is seen now", false),
+        ("To all later", "All keys after this one get the shape that is seen now", true),
+    ] {
+        let button = egui::Button::new(name).truncate();
+        if ui.add_enabled_ui(later, |ui| ui.put(take(&mut rest, w), button)).inner.on_hover_text(hint).clicked() {
+            hit = Some(all);
+        }
+    }
+    if let Some(all) = hit {
+        each(ed, sel, first, at, |masks, i| masks[i].carry_on(t, all));
+    }
+    let button = egui::Button::new("All keys").selected(ed.masking.every).truncate();
+    if ui.put(take(&mut rest, w), button).on_hover_text("Points that are pulled move by as much in every key").clicked() {
+        ed.masking.every = !ed.masking.every;
+    }
+}
+
 fn values(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mask) {
     if first.masks_of(of).len() > 1 || m.join != Join::Add {
         let rect = line(ui, theme::ROW);
@@ -283,6 +312,7 @@ fn values(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mas
         let word = rest.with_max_x(rest.right() - 60.0 - GAP);
         elide(ui.painter(), word.left_center(), word.width(), &format!("{} points", m.path.len()), theme::BODY, theme::TEXT);
         keys(ed, ui, rest.with_min_x(rest.right() - 60.0), all, sel, &[shape]);
+        follow(ed, ui, sel, first, (of, m.id), m);
     }
     for key in ["feather", "expand", "opacity", "round"] {
         if let Some(s) = slot(key, 0) {

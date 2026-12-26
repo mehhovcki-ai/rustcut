@@ -155,9 +155,9 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 
 **Layers**
 - [x] All common blend modes
-- [ ] Adjustment layers
+- [x] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
-- [ ] Track mattes: use one layer's shape or brightness to cut another
+- [x] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video
 - [ ] Solid colour, gradient, noise and pattern generators
@@ -169,7 +169,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Masks and keying**
 - [x] Shape and pen masks with feather, expand, invert and combine
 - [x] Animated masks and frame-by-frame rotoscoping
-- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, blue leaves some colour in the edges. Not tried with real footage.*
+- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, thin fair hair before blue loses some of its colour. Not tried with real footage.*
 - [x] Removal by brightness or by any colour
 
 **Effects**

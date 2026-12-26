@@ -90,6 +90,7 @@ fn steps_of(uv: vec2f) -> vec4f {
 - **Something that draws outside the picture** needs `Room`. `Soft`: a full video keeps its edges and only transparent things spread (blur). `Open`: everything spreads (shadow).
 - **Something random** uses `random(cell, salt)` or `noise(p, salt)`, with `e.frame` in the salt when it moves. `e.time` is in seconds. Never `fract(sin(...))`, every graphics card has its own idea of it.
 - For DirectX: `textureSampleLevel` only (the helpers do), and loops with a fixed end of 64 at most.
+- `Value::...more()` folds a value away that few people need.
 - Mixing with the original, masks and the edge of a video are done for you after the last pass.
 
 3. `tools/remote.sh "SHEET=~/some-photo.jpg cargo test sheet_of -- --ignored"` draws it on a full picture, a small turned one and a text, `ONLY="posterise steps=3"` with other values. Look at `shots/effects-posterise.png` at full size: the default has to look good at once.

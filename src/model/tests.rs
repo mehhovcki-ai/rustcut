@@ -1736,6 +1736,31 @@ fn a_shape_moves_as_a_whole() {
 }
 
 #[test]
+fn shapes_are_carried_from_key_to_key() {
+    let (mut p, a, _) = masked();
+    let m = p.clip_mut(7).unwrap().mask_mut(a).unwrap();
+    m.path.iter_mut().flatten().for_each(|a| a.keys = [10, 20, 30].map(|t| Key { t, v: a.v, ease: Ease::Linear }).into());
+    let x = |m: &Mask, t: f64| m.point(0, t)[0];
+    let rest = x(m, 0.0);
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+    m.reshape(10, |all| all[0][0] += 0.2);
+    near(x(m, 20.0), rest);
+    // to the next one only, then to all that come later
+    let mut next = m.clone();
+    next.carry_on(10, false);
+    (near(x(&next, 20.0), rest + 0.2), near(x(&next, 30.0), rest)).0;
+    m.carry_on(10, true);
+    (near(x(m, 20.0), rest + 0.2), near(x(m, 30.0), rest + 0.2)).0;
+    // all keys by as much, from a frame that has none and gets none
+    m.reshape(30, |all| all[0][0] += 0.5);
+    m.reshape_keys(25, true, |all| all[0][0] -= 0.1);
+    assert_eq!(m.shape_keys(), [10, 20, 30]);
+    [(10, 0.1), (20, 0.1), (25, 0.35), (30, 0.6)].map(|(t, d)| near(x(m, t as f64), rest + d));
+    m.reshape_keys(25, false, |all| all[0][0] += 0.1);
+    assert_eq!(m.shape_keys(), [10, 20, 25, 30]);
+}
+
+#[test]
 fn masks_of_strangers_are_repaired() {
     let (mut p, ..) = masked();
     let c = p.clip_mut(7).unwrap();

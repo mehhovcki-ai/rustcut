@@ -392,6 +392,30 @@ impl Mask {
         }
     }
 
+    /// the frames its shape has keys at, in order
+    pub fn shape_keys(&self) -> Vec<i64> {
+        let all: std::collections::BTreeSet<i64> = self.path.iter().flatten().flat_map(|a| &a.keys).map(|k| k.t).collect();
+        all.into_iter().collect()
+    }
+
+    /// The shape at frame `t` is also the one at the next key, or at all of them that come later.
+    pub fn carry_on(&mut self, t: i64, all: bool) {
+        let now: Vec<[f32; 6]> = (0..self.path.len()).map(|i| self.point(i, t as f64)).collect();
+        for later in self.shape_keys().into_iter().filter(|k| *k > t).take(if all { usize::MAX } else { 1 }) {
+            self.reshape(later, |points| points.clone_from(&now));
+        }
+    }
+
+    /// Change the points at frame `t`, and with `all` by as much at every other key too.
+    pub fn reshape_keys(&mut self, t: i64, all: bool, change: impl Fn(&mut Vec<[f32; 6]>)) {
+        let others = if all { self.shape_keys() } else { vec![] };
+        // a frame between two keys needs none of its own when both of them change
+        if !all || others.is_empty() {
+            self.reshape(t, &change);
+        }
+        others.into_iter().for_each(|k| self.reshape(k, &change));
+    }
+
     /// A corner becomes a curve and a curve a corner. `size` is that of the box of the mask, so curves come out even.
     pub fn bend(points: &mut [[f32; 6]], i: usize, size: [f32; 2]) {
         let n = points.len();

@@ -7,6 +7,7 @@ src/
   model/     what a project is. No graphics, no files being decoded, no ui
     project  track  clip  media  marker  transition  text_style
     keyframe (Key, Anim)   ease (curves)   param (every number that can be keyframed)
+    mask     shapes that say what is seen, on a clip or an effect, and `Matte`: one track cuts another
     effect   what an effect is, effects/ the table of all of them    blend   blend modes
     slot     the address of any value that can have keyframes
     animation  ready-made in, out and loop animations: a Pose for every frame
@@ -76,12 +77,15 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 
 One entry in `model/effects/<group>.rs` and one shader in `render/effects/<key>.wgsl`, [RECIPES.md](RECIPES.md) has the steps. How a clip is drawn, in this order:
 
-1. The source picture or text, flipped and cropped. A mask on the clip (`Renderer::masks`) cuts it here.
+1. The source picture or text, flipped and cropped. The masks of the clip cut it here.
 2. Its effects, top to bottom. A clip with effects gets a texture of its own for this (`layout::sheet`), as sharp as it will be on the canvas, with room around it for the ones that spread.
 3. Position, scale, rotation, opacity and fades, then the ready-made animations, then the transition.
-4. The blend mode, against everything that was drawn below.
+4. Another track that cuts it (`Clip::matte`), on a canvas of its own.
+5. The blend mode, against everything that was drawn below. An adjustment layer (`Kind::Adjust`) does its work here: its effects get the canvas as it is so far.
 
 So a blur softens what was cropped, a shadow follows the mask, and scaling a clip scales its effects with it. Lengths are parts of the canvas height at 100 % scale. A clip without effects skips step 2 and is drawn straight onto the canvas.
+
+A mask is an outline that `model/mask.rs` works out for a moment, and `render/mask.rs` makes a picture of it, exactly as large as the texture it is for. Every number of every point of a path is an `Anim`, `Slot::Path` stands for all of them.
 
 `Chain::run` knows nothing of clips: any texture goes in, also the finished picture below an adjustment layer. Its textures come from a shelf and go back there. An effect this version does not know stays in the project and is skipped.
 
