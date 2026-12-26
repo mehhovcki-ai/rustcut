@@ -4,7 +4,7 @@ For everyone who works on rustcut for the first time, people and agents. Ten min
 
 ## What this is
 
-A free video editor for Windows and Linux. It exists because the big free editor put exports behind a subscription. It should be as easy as CapCut when you open it, and as deep as Premiere, After Effects, Resolve, Vegas and Final Cut when you dig. No paid tier, no watermark, no account, no upload, ever.
+A free video editor for Windows, Linux and the Mac. It exists because the big free editor put exports behind a subscription. It should be as easy as CapCut when you open it, and as deep as Premiere, After Effects, Resolve, Vegas and Final Cut when you dig. No paid tier, no watermark, no account, no upload, ever.
 
 The person who decides (the "owner" in these notes) edits gameplay and music videos, uses the program daily on a real Windows PC and sends what feels wrong. Real use beats every plan: a bug they hit goes before a feature.
 

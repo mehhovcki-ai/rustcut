@@ -14,6 +14,8 @@ New ones go on top of their section. If you want to change one, bring a reason t
 
 ## Technology
 
+- **The Mac package is one folder that needs nothing else:** rustcut.app with our own ffmpeg inside, for Apple's chips only, because nobody here can try an Intel Mac. It is signed "ad hoc", a certificate costs 99 dollars a year. The price is that everyone has to allow it once by hand. Updates come without that question, because only browsers mark what they load.
+- **Shortcuts are saved with "Ctrl" on every system** and shown as Cmd on a Mac, so settings and presets are the same everywhere.
 - **egui, not another ui library.** Compared in December 2026: GPUI can not show an outside GPU texture on Windows, Slint marks that as unstable and has no docking, iced calls itself experimental, web views would need the picture to go through a browser. egui shows our texture directly. Generic looks come from styling, not from the library.
 - **ffmpeg as a separate program,** not linked. Every format and all hardware encoders work, a crash in a decoder does not take the editor down, licences stay simple. The price is about 0.3 s to start one, which is why proxies exist.
 - **Our own small ffmpeg for Windows** (tools/ffmpeg.sh): 15 MB instead of 130 MB zipped. It opens everything ffmpeg can open by itself, and has only the encoders and filters we use.
