@@ -1,9 +1,10 @@
 use crate::audio::*;
+use crate::lock::{Condvar, Mutex};
 use crate::model::*;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// Which sound of a file, and what is done to it before anything plays it. The speed is not: the mixer does that.

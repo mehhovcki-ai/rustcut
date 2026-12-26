@@ -1,5 +1,6 @@
 //! Follows something through the pictures of a file, from one where somebody marked it, forwards and backwards. The tracker itself is
 //! in tracker.rs. Something that finds faces by itself would only have to make a `Marked`.
+use crate::lock::Mutex;
 use crate::media::tracker::{Grey, Tracker, Views};
 use crate::media::*;
 use crate::model::plane::{corners, onto};
@@ -8,7 +9,6 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::ops::Range;
 use std::process::Stdio;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 

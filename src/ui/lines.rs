@@ -1,5 +1,6 @@
 //! Compound clips and other timelines in the window: going into one and back, the line that says where one is, and small
 //! pictures of them. model/timeline.rs has what they are.
+use crate::lock::{Mutex, caught};
 use crate::media::Thumbs;
 use crate::model::*;
 use crate::render::Renderer;
@@ -8,7 +9,7 @@ use crate::ui::widgets::{self, big, icon_at, icons, modal};
 use crate::ui::{Action, Editor, Msg, theme};
 use eframe::egui::{self, Align2, Color32, CursorIcon, Sense, TextEdit, Ui, vec2};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// how somebody left a timeline
 #[derive(Clone, Default)]
@@ -223,11 +224,17 @@ impl Editor {
         self.lines.painting = true;
         let (painter, gpu, bank) = (self.lines.painter.clone(), self.renderer.gpu.clone(), self.bank.clone());
         self.spawn(move || {
-            let mut r = painter.lock().unwrap_or_else(|e| e.into_inner());
-            let r = r.get_or_insert_with(|| Renderer::new(gpu));
-            r.sound = bank;
-            let t = pictures(r, &q, dur);
-            r.pool.close_unused(std::time::Duration::ZERO);
+            // one that panicked is not put back, who knows what it holds
+            let own = painter.lock().unwrap().take();
+            let t = caught(|| {
+                let mut r = own.unwrap_or_else(|| Renderer::new(gpu));
+                r.sound = bank;
+                let t = pictures(&mut r, &q, dur);
+                r.pool.close_unused(std::time::Duration::ZERO);
+                *painter.lock().unwrap() = Some(r);
+                t
+            });
+            let t = t.flatten();
             Msg::Do(Box::new(move |ed| {
                 let strip = t.map(|t| Strip::new(&ed.ctx, &t));
                 ed.lines.strips.insert(id, (made_of, strip));

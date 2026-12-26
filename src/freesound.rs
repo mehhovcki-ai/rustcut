@@ -3,6 +3,7 @@
 //!
 //! Every answer comes from strangers. What is said about a sound becomes a `Found` with short names and known licences, or it is
 //! left out, files are called by the number of their sound, and no address but those of Freesound is ever asked.
+use crate::lock::{Condvar, Mutex};
 use crate::media::{cache_dir, probe};
 use crate::model::*;
 use crate::update;
@@ -11,7 +12,6 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex};
 
 const HOME: &str = "https://freesound.org";
 /// where everybody gets a key of their own

@@ -2,13 +2,14 @@
 //! short export. For the page in the settings and `rustcut check`. The report names no person, file or folder.
 use crate::audio::Bank;
 use crate::export::{self, Format, Progress, Settings, encoder_name};
+use crate::lock::Mutex;
 use crate::media::{card_reads, ffmpeg, lacks, open, probe, within};
 use crate::model::*;
 use crate::render::{Gpu, Renderer, loses_two_channels};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Debug)]

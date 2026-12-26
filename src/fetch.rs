@@ -3,13 +3,14 @@
 //! (ui/fetching.rs). After that the tool works without the internet.
 //!
 //! A new one is an entry in `ALL`. `state` says how far it is, `path` where it is once all of it is there and right.
+use crate::lock::Mutex;
 use crate::media::our_dir;
 use crate::update;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 #[derive(PartialEq, Debug)]
 pub struct Item {

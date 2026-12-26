@@ -1,10 +1,11 @@
 //! "rustcut" in the Discord profile of whoever switches that on. It talks to the Discord that runs on this computer, over the
 //! pipe it has for that, and to nobody else. How long the video is, that is all it says about it: no names and no pictures.
 //! It is English in every language of the window, because others read it.
+use crate::lock::Mutex;
 use crate::ui::clock;
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::thread::{self, Thread};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

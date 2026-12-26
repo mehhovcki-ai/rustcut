@@ -1,10 +1,11 @@
 //! One picture that is recorded: an ffmpeg that writes a file, and shows us small pictures of what it sees.
 use crate::capture::{Screen, Webcam, together, webcam_args, webcam_words};
+use crate::lock::Mutex;
 use crate::media::{input, no_start, tool, within};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// the small pictures, always this large with black around it, in RGB

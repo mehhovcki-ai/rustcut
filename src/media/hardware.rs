@@ -1,11 +1,11 @@
 //! Decoding on the graphics card, and doing without where it does not work.
 //! Some drivers hand over pictures without their colours and say nothing, so nobody uses the card before one picture was
 //! read both ways and compared. The processor reads until then.
+use crate::lock::Mutex;
 use crate::media::*;
 use crate::model::Media;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 

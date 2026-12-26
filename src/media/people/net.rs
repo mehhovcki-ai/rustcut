@@ -3,10 +3,11 @@
 //!
 //! Only the sums are here, no library is needed for them: folds with small kernels, and a few functions between. The weights
 //! come from the file its authors publish. Numbers lie as rows of places, all channels of a place side by side.
+use crate::lock::Mutex;
 use crate::model::unhalf;
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::{Arc, Barrier, Mutex, PoisonError};
+use std::sync::{Arc, Barrier};
 
 /// so many channels are worked out at once, two registers of most processors
 const LANE: usize = 16;

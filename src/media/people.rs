@@ -2,6 +2,7 @@
 //! What was found belongs to the file and stays in the cache. So a clip can be cut, moved, sped up or used again, and only
 //! pictures that nobody has looked at yet are looked at. The part at the playhead comes first and is shown as soon as it is there.
 use crate::fetch::PEOPLE;
+use crate::lock::{Condvar, Mutex};
 use crate::media::*;
 use crate::model::*;
 use net::Net;
@@ -11,7 +12,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 mod net;
@@ -285,7 +286,7 @@ pub fn people_finish(m: &Media, part: (f64, f64), on: impl Fn(usize) -> bool) {
         if f.failed.is_some() || !f.missing(part) || s.broken || s.leaving || !here() || !on(done) {
             break;
         }
-        s = NEWS.wait_timeout(s, Duration::from_millis(300)).unwrap_or_else(|e| e.into_inner()).0;
+        s = NEWS.wait_timeout(s, Duration::from_millis(300)).unwrap().0;
     }
     if let Some(i) = s.waiting.iter().position(|w| *w == wish) {
         s.waiting.remove(i);
@@ -339,7 +340,7 @@ pub fn people_leave() {
     let mut s = shop();
     s.leaving = true;
     while s.running {
-        let (next, late) = NEWS.wait_timeout(s, Duration::from_secs(3)).unwrap_or_else(|e| e.into_inner());
+        let (next, late) = NEWS.wait_timeout(s, Duration::from_secs(3)).unwrap();
         s = next;
         if late.timed_out() {
             return;

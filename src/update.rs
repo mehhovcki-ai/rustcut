@@ -1,10 +1,11 @@
+use crate::lock::Mutex;
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 /// Where releases come from. It has to be readable without an account.
 const RELEASES: &str = "https://api.github.com/repos/rustcut/rustcut/releases?per_page=50";
