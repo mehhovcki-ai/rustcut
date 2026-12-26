@@ -15,9 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: # Windows takes longest and a release waits for it, so two machines share the work
+        include: # Windows takes longest and a release waits for it, so three machines share the work
           - { os: windows-latest, part: files, which: "export:: media:: audio::" }
-          - { os: windows-latest, part: rest, which: "--skip export:: --skip media:: --skip audio::" }
+          - { os: windows-latest, part: pictures, which: "render::" }
+          - { os: windows-latest, part: rest, which: "--skip export:: --skip media:: --skip audio:: --skip render::" }
           - { os: macos-latest, part: all, which: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

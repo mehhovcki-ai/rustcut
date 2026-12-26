@@ -51,7 +51,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 5. Use it in the renderer or mixer, never only in the preview.
    Should it go along when settings are pasted? A `Part` in ui/inspector/attributes.rs has it, or gets a tick of its own.
 6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
-7. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
+7. A word for it in `what` (model/words.rs), or the history only says "Changed settings of ...".
+8. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
 
 ## A new effect
 

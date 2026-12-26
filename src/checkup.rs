@@ -42,6 +42,8 @@ pub type Shared = Arc<Mutex<Report>>;
 
 const RATE: i64 = 60;
 const FRAMES: i64 = 180;
+/// a driver that hangs would keep people waiting, a slow computer without a card needs more than a minute for some
+const LIMIT: Duration = Duration::from_secs(120);
 
 /// Runs to the end on the calling thread, `shared` can be read all the time.
 pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
@@ -208,7 +210,7 @@ fn by(encoder: &str) -> String {
 /// run it to the end, or say what ffmpeg said
 fn finish(c: &mut Command) -> Result<(), String> {
     let c = std::mem::replace(c, Command::new(""));
-    let out = within(c, Duration::from_secs(40)).map_err(|e| e.to_string())?;
+    let out = within(c, LIMIT).map_err(|e| e.to_string())?;
     if out.status.success() { Ok(()) } else { Err(tidy(&String::from_utf8_lossy(&out.stderr))) }
 }
 
@@ -303,7 +305,7 @@ fn look(file: &Path, codec: &str, kind: Option<&str>) -> Result<Vec<u8>, String>
     let mut c = reader(file, codec, kind);
     let filter = format!("{},select=eq(n\\,{}),scale=64:36:flags=area,format=rgb24", down(file, kind), FRAMES / 2);
     c.args(["-vf", &filter, "-frames:v", "1", "-f", "rawvideo", "pipe:1"]);
-    let out = within(c, Duration::from_secs(40)).map_err(|e| e.to_string())?;
+    let out = within(c, LIMIT).map_err(|e| e.to_string())?;
     if out.stdout.len() == 64 * 36 * 3 { Ok(out.stdout) } else { Err(tidy(&String::from_utf8_lossy(&out.stderr))) }
 }
 
@@ -317,7 +319,7 @@ fn chosen(file: &Path, good: &[&str]) -> Line {
     c.args(["-hide_banner", "-loglevel", "verbose", "-nostdin", "-hwaccel", "auto"]);
     open(&mut c, file);
     c.args(["-frames:v", "5", "-f", "null", "-"]);
-    let said = within(c, Duration::from_secs(40)).map(|o| String::from_utf8_lossy(&o.stderr).into_owned()).unwrap_or_default();
+    let said = within(c, LIMIT).map(|o| String::from_utf8_lossy(&o.stderr).into_owned()).unwrap_or_default();
     let kind = said.split("Using auto hwaccel type ").nth(1).and_then(|s| s.split_whitespace().next()).map(String::from);
     // it asks the first one that answers, and goes on with the processor when that can not do it
     let kind = kind.filter(|k| good.contains(&k.as_str()));

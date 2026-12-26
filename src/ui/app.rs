@@ -63,6 +63,8 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         if let Some(path) = open {
             // a project, or a video dropped on the program
             ed.import(vec![path], Some(Drop { row: None, frame: 0 }));
+        } else if ed.settings.start_page {
+            ed.start_page();
         }
         Ok(Box::new(App {
             ed,
@@ -159,6 +161,7 @@ impl App {
         }
         ed.dropped = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
 
+        let starting = ed.starting();
         if ed.fullscreen {
             egui::CentralPanel::no_frame().show(ui, |ui| preview::show(ed, &mut self.screen, ui));
         } else {
@@ -168,7 +171,7 @@ impl App {
             if let Some(p) = ed.show_panel.take() {
                 self.space.open(p);
             }
-            self.space.show(ed, &mut self.screen, ui);
+            if starting { files::start_page(ed, ui) } else { self.space.show(ed, &mut self.screen, ui) }
         }
         // the timeline took those that were let go over it
         let dropped = std::mem::take(&mut ed.dropped);
@@ -223,7 +226,16 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.spacing_mut().interact_size.y = theme::BAR;
             ui.menu_button("File", |ui| {
                 ui.set_min_width(220.0);
-                for a in [Action::New, Action::Open, Action::Save, Action::SaveAs, Action::Import, Action::Export, Action::Settings] {
+                for a in [
+                    Action::New,
+                    Action::Open,
+                    Action::Projects,
+                    Action::Save,
+                    Action::SaveAs,
+                    Action::Import,
+                    Action::Export,
+                    Action::Settings,
+                ] {
                     item(ed, ui, a, true);
                 }
                 ui.menu_button("Recent projects", |ui| {
@@ -242,11 +254,15 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
+            if ed.files.start.open {
+                return; // nothing to edit yet, and no panels
+            }
             ui.menu_button("Edit", |ui| {
                 ui.set_min_width(220.0);
                 let (undo, redo) = (ed.can_undo(), ed.can_redo());
                 item(ed, ui, Action::Undo, undo);
                 item(ed, ui, Action::Redo, redo);
+                item(ed, ui, Action::ShowHistory, true);
                 use Action::*;
                 for a in [Cut, Copy, Paste, PasteSettings, Duplicate, Delete, RippleDelete] {
                     item(ed, ui, a, true);
@@ -266,7 +282,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
                     item(ed, ui, a, true);
                 }
                 ui.separator();
-                for a in [Split, Freeze, OnOff, Rename, DetachAudio, Group, Ungroup, AddText, AddAdjustment] {
+                for a in [Split, Freeze, Capture, OnOff, Rename, DetachAudio, Group, Ungroup, AddText, AddAdjustment] {
                     item(ed, ui, a, true);
                 }
             });
@@ -290,8 +306,9 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             space.pages(ui);
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let page = ed.files.start.open;
             let text = ed.export.progress().map_or("Export".into(), |p| format!("Exporting {:.0}%", (p * 100.0).floor()));
-            if ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), widgets::export(&text)).clicked() {
+            if !page && ui.add_enabled(ed.p.duration() > 0 || ed.export.running(), widgets::export(&text)).clicked() {
                 ed.act(Action::Export);
             }
             if ed.importing > 0 {
@@ -319,7 +336,9 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             if let Some(o) = accept {
                 ed.accept_update(o);
             }
-            files::title(ed, ui);
+            if !page {
+                files::title(ed, ui);
+            }
         });
     });
 }

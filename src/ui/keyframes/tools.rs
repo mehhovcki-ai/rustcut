@@ -1,10 +1,11 @@
 use super::{View, keys_of, ops};
 use crate::model::*;
 use crate::ui::inspector_animation::ease_button;
-use crate::ui::widgets::{choice, under};
+use crate::ui::widgets::{choice, icon_button, icons, tip, under};
 use crate::ui::{Action, Editor, theme};
 use eframe::egui::containers::menu::{MenuConfig, SubMenuButton};
 use eframe::egui::{self, Align2, Button, Color32, DragValue, PopupCloseBehavior, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+use std::collections::BTreeSet;
 
 const COMMON: [(Ease, &str); 5] = [
     (Ease::Linear, "Linear: same speed all the way"),
@@ -93,6 +94,15 @@ impl View {
             if wide >= 520.0 {
                 self.timing(ed, ui);
             }
+            if wide >= 400.0 {
+                let tip = format!(
+                    "{}\nThen drag, turn or scale the clip in the player: the video plays and it follows your hand",
+                    tip(ed, Action::Capture)
+                );
+                if icon_button(ui, icons::RECORD, Some(ed.capture), "Record a movement").on_hover_text(tip).clicked() {
+                    ed.act(Action::Capture);
+                }
+            }
             if self.curves {
                 let b = Button::selectable(self.speed, "Speed").min_size(vec2(0.0, theme::BAR));
                 if ui.add(b).on_hover_text("Show how fast the values change").clicked() {
@@ -157,6 +167,19 @@ impl View {
         }
         if item(ui, self.sel.len() > 1, "Reverse in time") {
             self.sel = ops::reverse(ed.edit(), &self.sel);
+        }
+        let clips: BTreeSet<Id> = self.sel.iter().map(|k| k.0).collect();
+        if clips.len() > 1 {
+            SubMenuButton::new("One clip after the other").config(stays()).ui(ui, |ui| {
+                let (mut by, mut order) = self.after;
+                ui.add(DragValue::new(&mut by).range(0..=1000).speed(0.1).suffix(" frames apart"));
+                ui.weak("Who begins");
+                Order::ALL.iter().for_each(|(o, name)| _ = ui.radio_value(&mut order, *o, *name));
+                if (by, order) != self.after {
+                    self.after = (by, order);
+                    self.sel = ops::stagger(ed.edit(), &self.sel, by, order);
+                }
+            });
         }
         if let Some(Ease::Bezier(..) | Ease::Steps(_) | Ease::Spring { .. }) = self.ease(&ed.p) {
             SubMenuButton::new("Numbers of the ease").config(stays()).ui(ui, |ui| self.numbers(ed, ui));

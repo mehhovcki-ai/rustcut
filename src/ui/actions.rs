@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 pub enum Action {
     New,
     Open,
+    Projects,
     Save,
     SaveAs,
     Import,
@@ -39,6 +40,7 @@ pub enum Action {
     Freeze,
     SpeedCurve,
     TimeKeys,
+    Capture,
     DetachAudio,
     SeparateSounds,
     SeparateSides,
@@ -100,6 +102,7 @@ pub enum Action {
     FitMusic,
     ShowTones,
     ShowLoudness,
+    ShowHistory,
 }
 
 impl Action {
@@ -108,6 +111,7 @@ impl Action {
         &[
             New,
             Open,
+            Projects,
             Save,
             SaveAs,
             Import,
@@ -138,6 +142,7 @@ impl Action {
             Freeze,
             SpeedCurve,
             TimeKeys,
+            Capture,
             DetachAudio,
             SeparateSounds,
             SeparateSides,
@@ -199,6 +204,7 @@ impl Action {
             FitMusic,
             ShowTones,
             ShowLoudness,
+            ShowHistory,
         ]
     };
 
@@ -207,6 +213,7 @@ impl Action {
         match self {
             Action::New => ("New project", "Ctrl+N"),
             Action::Open => ("Open project", "Ctrl+O"),
+            Action::Projects => ("All projects", "Ctrl+Shift+O"),
             Action::Save => ("Save", "Ctrl+S"),
             Action::SaveAs => ("Save as", "Ctrl+Alt+S"),
             Action::Import => ("Import media", "Ctrl+I"),
@@ -237,6 +244,7 @@ impl Action {
             Action::Freeze => ("Freeze frame", "Shift+F"),
             Action::SpeedCurve => ("Speed curve on the clip", "Ctrl+Shift+V"),
             Action::TimeKeys => ("Keyframes for the time", "Ctrl+Alt+T"),
+            Action::Capture => ("Record a movement by hand", ""),
             Action::DetachAudio => ("Detach audio", "Ctrl+Shift+S"),
             Action::SeparateSounds => ("Separate sound tracks", "Ctrl+Shift+T"),
             Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
@@ -298,6 +306,7 @@ impl Action {
             Action::FitMusic => ("Fit the music to a length", ""),
             Action::ShowTones => ("Tones: look at the sound and repair it", ""),
             Action::ShowLoudness => ("Loudness over time", ""),
+            Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
         }
     }
 }
@@ -312,6 +321,7 @@ impl Editor {
         match a {
             Action::New => self.new_project(),
             Action::Open => self.ask(Ask::Open),
+            Action::Projects => self.all_projects(),
             Action::Save => self.save(),
             Action::SaveAs => self.ask(Ask::SaveAs),
             Action::Import => self.ask(Ask::Import),
@@ -340,6 +350,7 @@ impl Editor {
             }
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
+            Action::Deselect if self.files.start.open => self.leave_start(),
             Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {
                 self.sel.clear();
@@ -404,6 +415,7 @@ impl Editor {
                 self.show_keys |= a == Action::TimeKeys;
                 self.sel.extend(ids);
             }
+            Action::Capture => self.capture = !self.capture,
             Action::DetachAudio | Action::SeparateSounds | Action::SeparateSides => {
                 let ids: Vec<Id> = if self.sel.is_empty() { self.under_head(head) } else { self.selected().into_iter().collect() };
                 for id in ids {
@@ -545,6 +557,7 @@ impl Editor {
             }
             Action::ShowTones => self.show_panel = Some(Panel::Tones),
             Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),
+            Action::ShowHistory => self.show_panel = Some(Panel::History),
             Action::SyncSound
             | Action::FindBeats
             | Action::TapBeat

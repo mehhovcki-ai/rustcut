@@ -43,6 +43,8 @@ pub struct View {
     /// lowest and highest number on screen in the curves, stands still during a drag
     range: (f32, f32),
     drag: Option<plot::Drag>,
+    /// frames between clips and who goes first, for keys of several clips
+    after: (i64, Order),
     /// what the right click was on
     target: Option<(Id, Slot)>,
 }

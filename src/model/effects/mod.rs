@@ -2,6 +2,7 @@
 use crate::model::*;
 
 mod blur;
+mod colour;
 mod distort;
 mod glitch;
 mod key;
@@ -12,7 +13,7 @@ mod stylise;
 impl EffectKind {
     /// in the order lists show them, groups stay together
     pub fn all() -> impl Iterator<Item = &'static EffectKind> {
-        [blur::ALL, light::ALL, stylise::ALL, glitch::ALL, distort::ALL, shadow::ALL, key::ALL].into_iter().flatten()
+        [colour::ALL, blur::ALL, light::ALL, stylise::ALL, glitch::ALL, distort::ALL, shadow::ALL, key::ALL].into_iter().flatten()
     }
 }
 

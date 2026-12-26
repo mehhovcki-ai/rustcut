@@ -54,7 +54,8 @@ fn random_commands_can_be_undone() {
 
     // no dialogs, no files, no windows
     use Action::*;
-    let no = [New, Open, Save, SaveAs, Import, Export, Settings, Undo, Redo, SourceInsert, SourceOverwrite, SourceEnd, Fullscreen];
+    let no =
+        [New, Open, Projects, Save, SaveAs, Import, Export, Settings, Undo, Redo, SourceInsert, SourceOverwrite, SourceEnd, Fullscreen];
     let acts: Vec<Action> = Action::ALL.iter().copied().filter(|a| !no.contains(a)).collect();
 
     let ctx = eframe::egui::Context::default();
@@ -63,6 +64,7 @@ fn random_commands_can_be_undone() {
     let (mut mixer, mut block) = (Mixer::new(None), vec![[0f32; 2]; 700]);
     let begin = std::time::Instant::now();
     let more = |seed| number("FUZZ_SECS").map_or(seed <= 12, |s| begin.elapsed().as_secs() < s);
+    let mut words = std::collections::BTreeSet::new();
     let mut seed = number("FUZZ_SEED").unwrap_or(1);
     while more(seed) {
         let mut dice = Dice::new(seed);
@@ -93,8 +95,11 @@ fn random_commands_can_be_undone() {
             };
             ed.play(0.0);
             ed.settle();
-            if **states.last().unwrap() != *ed.p {
+            let last = states.last_mut().unwrap();
+            if (Project { next_id: ed.p.next_id, ..(**last).clone() }) != *ed.p {
                 states.push(ed.p.clone());
+            } else {
+                *last = ed.p.clone(); // no step for a number that was used up
             }
             if let Err(e) = sound(&ed.p) {
                 panic!("seed {seed}, edit {n}, {what}\n{e}");
@@ -113,6 +118,17 @@ fn random_commands_can_be_undone() {
                 break;
             }
         }
+        // every step has words, and leads to the state it says
+        let (names, now) = ed.steps();
+        assert!(
+            (names.len(), now) == (states.len(), states.len() - 1) && names.iter().all(|n| !n.is_empty() && !n.contains("{}")),
+            "{names:?}"
+        );
+        words.extend(names.iter().map(|n| n.to_string()));
+        for n in [0, now / 2, now] {
+            ed.go_to_step(n);
+            assert!(*ed.p == *states[n] && *ed.step(now).unwrap() == *states[now], "seed {seed}: step {n}");
+        }
         let last = ed.p.clone();
         for want in states.iter().rev().skip(1) {
             ed.undo();
@@ -125,7 +141,7 @@ fn random_commands_can_be_undone() {
         assert!(*ed.p == *last && !Arc::ptr_eq(&ed.p, &states[0]), "seed {seed}: redo gives another project");
         seed += 1;
     }
-    println!("{} projects", seed - 1);
+    println!("{} projects, steps: {words:#?}", seed - 1);
     drop(ed);
     clear(&d);
 }
