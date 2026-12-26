@@ -77,6 +77,12 @@ impl Screen {
         }
     }
 
+    /// nothing of the picture is on its way any more
+    #[cfg(debug_assertions)]
+    pub fn finished(&self) -> bool {
+        self.shown.is_some()
+    }
+
     /// draw frame `head` and return the texture that shows it
     pub fn draw(&mut self, ed: &mut Editor, head: i64) -> egui::TextureId {
         // of a 360° picture a quarter fills the player when one looks around in it
@@ -108,7 +114,7 @@ impl Screen {
         let mut drawn = !self.shown.as_ref().is_some_and(same);
         // A new effect has to be built by the driver first. Until then the last picture stays, and the window goes on
         if drawn && !ed.renderer.warm_for(&now.0, head, ed.renderer.footage.unwrap_or(size)) {
-            ed.ctx.request_repaint_after(std::time::Duration::from_millis(8));
+            ed.ctx.request_repaint_after(std::time::Duration::from_millis(30));
             (drawn, self.shown) = (false, None);
             if let Some(id) = self.id {
                 return id;

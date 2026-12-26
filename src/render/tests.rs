@@ -1458,6 +1458,43 @@ fn effects_through_time() {
     clear(&d);
 }
 
+/// While it plays only the band of each earlier picture is drawn in which it shows, and nobody can tell.
+#[test]
+fn time_slices_look_the_same_in_bands() {
+    let d = dir("bands");
+    let gpu = Gpu::headless().unwrap();
+    let film = d.join("film.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=3", "-c:v", "libx264", "-qp", "8", "-pix_fmt", "yuv420p"], &film);
+    let mut p = Project { w: 320, h: 180, magnetic: false, ..Default::default() };
+    let id = put(&mut p, 0, &film, 0, 60, 10);
+    let c = p.clip_mut(id).unwrap();
+    c.add_effect(EffectKind::find("slit_scan").unwrap());
+    let slot = c.effects[0].slot("kind", 0).unwrap();
+    // whole, and one that is smaller than its canvas, turned and cropped
+    for small in [false, true] {
+        for kind in 0..6 {
+            let c = p.clip_mut(id).unwrap();
+            c.anim_mut(slot).unwrap().v = kind as f32;
+            if small {
+                (c.anim(Param::Scale).v, c.anim(Param::Rotation).v, c.anim(Param::CropT).v, c.anim(Param::CropL).v) =
+                    (0.6, 20.0, 0.13, 0.21);
+            }
+            let shot = |quick: bool| {
+                let mut r = Renderer::new(gpu.clone());
+                r.quick = quick;
+                assert!(r.draw(&p, 40, (320, 180), true));
+                r.grab(false).read(&gpu).unwrap()
+            };
+            let (a, b) = (shot(false), shot(true));
+            let off = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).filter(|d| *d > 0).collect::<Vec<_>>();
+            let most = off.iter().max().copied().unwrap_or(0);
+            println!("kind {kind}, small {small}: {} of {} differ, by {most} at most", off.len(), a.len());
+            assert!(most <= 5 && off.len() < a.len() / 50, "kind {kind}, small {small}");
+        }
+    }
+    clear(&d);
+}
+
 /// An adjustment layer has no picture that could be pushed away: with any transition the one that goes fades out while the one
 /// that comes fades in, the same as two layers above each other with these opacities.
 #[test]

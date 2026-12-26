@@ -165,7 +165,7 @@ impl eframe::App for App {
         // a bug in one panel should not take the window and the work with it
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.draw(ui)));
         #[cfg(debug_assertions)]
-        pace(begin, self.screen.pictures - pictures, ui.ctx());
+        pace(begin, (self.screen.pictures - pictures) * (1 + self.screen.finished() as u64), ui.ctx());
         self.broken = if r.is_err() { self.broken + 1 } else { 0 };
         if let Some(e) = r.err().filter(|_| self.broken > 20) {
             std::panic::resume_unwind(e); // nothing works any more, the project is saved all the time
@@ -244,8 +244,8 @@ impl App {
     }
 }
 
-/// `RUSTCUT_PACE=file` in a debug build writes down each time the window is drawn: when, for how many ms, with a new picture,
-/// and who asked for it.
+/// `RUSTCUT_PACE=file` in a debug build writes down each time the window is drawn: when, for how many ms, with a new picture (2: with
+/// all that belongs into it), and who asked for it.
 #[cfg(debug_assertions)]
 fn pace(begin: std::time::Instant, pictures: u64, ctx: &egui::Context) {
     use std::io::Write;
