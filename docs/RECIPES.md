@@ -97,6 +97,15 @@ fn steps_of(uv: vec2f) -> vec4f {
 
 The test `effects` checks every entry: does something, the same twice, alike at 360 and 1080 lines, halves at half the mix, gone at 0.
 
+## A new material
+
+A material is an effect that is given no picture: a line in `MATERIALS` (model/material.rs, its key starts with "mat_"), a shader in `render/materials/` with `fn made(uv) -> vec4f`, and at least one entry in `MATERIAL_PRESETS`, which is what people see. `top` says whether a click puts it over the video or behind it.
+
+- The shader has everything of `effects/header.wgsl` except a picture, and `materials/common.wgsl`: `spot(uv)` is the place in canvas heights, `cover(distance)` a smooth edge, `ink(colour, how much)`, figures, noise, Oklab.
+- It moves by `e.time` only, so the same frame is always the same picture. Random things have a value `variation`, not the id of the clip: the card shows what one gets.
+- `cargo test material_sheet -- --ignored --nocapture` draws all of them in 16:9 and 9:16 into `shots/` and says how long each takes, `ONLY=stars` only one.
+- Backgrounds under the main track lie on tracks with `under`. `of_kind` leaves those out, so its first one is still the main track, `Project::under` has them.
+
 ## A new sound effect
 
 1. Its settings as a table with `settings!` in model/sound_effect.rs, a variant in `Fx`, a line in `every!` with name and hint, a place in `GROUPS`, a few `presets`. New settings of an effect that exists go to the end of its table.

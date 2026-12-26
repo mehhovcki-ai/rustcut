@@ -160,10 +160,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video
-- [ ] Solid colour, gradient, noise and pattern generators
+- [x] Solid colour, gradient, noise and pattern generators. *So far: 38 ready ones under Materials, also paper, film, lights, stars and colour bars.*
 - [ ] Stickers, emoji, GIFs and Lottie animations
 - [ ] Split screens, picture in picture and gameplay with webcam from ready-made layouts
-- [ ] Progress bar, timer and countdown
+- [ ] Progress bar, timer and countdown. *So far: all three are there, with one look each for the timer and the countdown. Their figures are our own, another font is not possible yet.*
 - [ ] Node view for complex compositing
 
 **Masks and keying**

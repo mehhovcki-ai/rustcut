@@ -16,6 +16,7 @@ src/
     words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
+    material  colours, patterns, clocks: pictures without a file, entries like those of effects, and the list of ready ones
     put      a marked part of a file onto the timeline, three-point editing
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache

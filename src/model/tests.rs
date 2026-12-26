@@ -940,6 +940,24 @@ fn a_progress_bar_is_as_long_as_the_rest_of_the_video() {
     near(done(&p, right, 50.0), 0.5);
 }
 
+#[test]
+fn steps_with_materials_have_words() {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    p.next_id = 9;
+    p.place_ground(material("Sunset", 1, 0));
+    p.place_above(material("Progress bar", 2, 0));
+    let words = |id: Id, change: &dyn Fn(&mut Project)| {
+        let mut q = p.clone();
+        change(&mut q);
+        step_words(&p, &q, &[id].into())
+    };
+    let to = |name: &str, q: &mut Project, id: Id| MATERIAL_PRESETS.iter().find(|m| m.name == name).unwrap().put(q.clip_mut(id).unwrap());
+    assert_eq!(words(1, &|q| to("Ocean", q, 1)), "Changed look of Ocean");
+    assert_eq!(words(1, &|q| to("White", q, 1)), "Changed the material to White");
+    assert_eq!(words(2, &|q| q.trim_end(2, 300, false)), "Trimmed Progress");
+    assert_eq!(words(8, &|q| q.place_on_top(material("Countdown", 8, 0))), "Added Countdown");
+}
+
 /// a text over 100 frames with a blur, and keys on it at 10 and 50
 fn blurred() -> (Project, Slot) {
     let mut p = Project { magnetic: false, ..Default::default() };
