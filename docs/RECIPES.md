@@ -53,6 +53,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | markers, also those of clips | `Project::marks`, `mark_mut`, `remove_mark`, `chapters` |
 | something in every timeline, not only the open one | `p.in_all_lines(\|p\| ...)`, only looking: `p.all_tracks()`, clips that use a file: `p.uses(media)` |
 | can this lie in the open timeline | `p.refuses(media)`, `clip_from` and `replace` ask it themselves |
+| is the file of a `Media` there | `ed.is_gone(m)`, looked up in the background. What failed with it is tried again by itself: `ed.try_again` |
 | does a `Media` have a file | not when `m.is_line()`: no path to open, to probe or to look for |
 | small pictures of a file or a timeline | `ed.strip_of(media)` |
 | another file in a clip | `Project::replace` |
@@ -71,6 +72,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
 | open a panel from a command | `ed.show_panel = Some(Panel::...)` |
 | export something | `export::Settings::new(p, path, format)` and what differs, then `export::run`. The end is in `Progress::end` |
+| tell something about a finished export | `prog.note(..)`, all of them are shown |
+| write a file that every window writes | `ui/shared.rs`: `Was::now` after reading, `was.save` |
 | write a file safely | `model::replace_file`, words for an error: `model::plain(&e)` |
 | a name of a clip, file or project on screen | `widgets::elide`, or `widgets::seen(name)` for a label: words from right to left come out in their order |
 | a letter in the window that our fonts do not have | nothing to do, `theme.rs` finds one (`Others`) |
@@ -132,7 +135,7 @@ and write the translation into `lang/ru.po`. A text without one is shown in Engl
 1. Can it have keyframes? Then it is a `Param` (model/param.rs) or an effect value, not a field. Splitting, trimming, speed, copying and the keyframes panel then work by themselves.
 2. Otherwise a field on `Clip` with `#[serde(default)]`, and its default in `Clip::new`.
 3. Something else can move a `Param` or an effect value too, a right click offers it by itself. Read it with `leads.live` or `Project::value`.
-4. Limits in `Project::check` (model/file.rs), project files come from strangers.
+4. Limits in `Project::check` (model/file.rs), project files come from strangers. A list gets a line in model/limits.rs.
 5. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
 6. Use it in the renderer or mixer, never only in the preview.
    Should it go along when settings are pasted? A `Part` in ui/inspector/attributes.rs has it, or gets a tick of its own.

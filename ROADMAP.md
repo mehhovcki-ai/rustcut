@@ -2,25 +2,6 @@
 
 rustcut is a free video editor for Windows, written in Rust. The goal is one editor that covers every kind of editing, from a ten second meme to a feature film. Exports have no watermark, no limit and no account.
 
-## Where we are
-
-Last updated on 25 December 2026. The first test versions run on Windows and Linux. You can import, cut, animate, mix and export a real video.
-
-**Being built right now**
-- Wave 1: an effects engine, speed ramps and slow motion, sound effects, sound tools, and the open ends of 0.1
-- Instant scrubbing: small quick copies of the footage made in the background, never used for exports
-
-**Known weak spots**
-- Jumping to a far away frame takes 0.3 to 0.5 seconds, the quick copies above are meant to fix that
-- Nobody has checked yet how the sound effects sound, only that their numbers are right
-
-**After that:** the rest of 0.1 on real graphics cards, then speed ramps (0.2), effects and masks (0.3) and automatic captions (0.4).
-
-**Decisions that stay**
-- One GPU renderer for both the preview and the export, using DirectX 12 on Windows
-- FFmpeg does the decoding and encoding, as a separate program next to the editor
-- Everything runs on your PC, including speech to text and the smart tools
-
 ## Where we are going
 
 Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production checklist.
