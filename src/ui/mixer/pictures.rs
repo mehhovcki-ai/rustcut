@@ -72,8 +72,8 @@ fn echoes(ui: &mut Ui, d: &Delay) {
     }
     if d.sides {
         paint.hline(rect.x_range(), mid, Stroke::new(1.0, theme::LINE));
-        paint.text(rect.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, "left", theme::SMALL, theme::DIM);
-        paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, "right", theme::SMALL, theme::DIM);
+        paint.text(rect.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, t!("left"), theme::SMALL, theme::DIM);
+        paint.text(rect.right_bottom() - vec2(4.0, 3.0), Align2::RIGHT_BOTTOM, t!("right"), theme::SMALL, theme::DIM);
     }
 }
 
@@ -176,7 +176,7 @@ fn spectrum(ed: &Editor, ui: &mut Ui, whose: Whose, noise: Option<&Noise>) {
         let line = spread(&n.profile).into_iter().enumerate().skip(2);
         let points = line.map(|(i, p)| pos2(x(i as f32 * hz), y(10.0 * p.max(1e-12).log10() + n.more)));
         paint.add(Shape::line(points.collect(), Stroke::new(2.0, theme::KEY)));
-        paint.text(rect.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, "noise", theme::SMALL, theme::KEY);
+        paint.text(rect.right_top() + vec2(-4.0, 3.0), Align2::RIGHT_TOP, t!("noise"), theme::SMALL, theme::KEY);
     }
 }
 

@@ -35,7 +35,7 @@ INSIDE = set("""say complain group fold sample row icon_button icon_at play_at t
     opener chip switch sign job mark plain show pair toggle_room both fits given text_in""".split())
 
 # In these even a short word in small letters is for people.
-SHOWN = set("""label weak strong small heading button small_button checkbox radio radio_value selectable_label selectable_value menu_button
+SHOWN = set("""label text weak strong small heading button small_button checkbox radio radio_value selectable_label selectable_value menu_button
     on_hover_text on_disabled_hover_text on_hover_text_at_pointer hint_text suffix prefix custom_formatter""".split())
 
 # Folders where every text is shown by whoever holds it. Elsewhere only messages are wrapped, names are translated where they are drawn.
@@ -44,7 +44,7 @@ MESSAGE = set("Err ok_or ok_or_else map_err format argument".split())
 
 # What is no text although it looks like one.
 NO_TEXT = re.compile(
-    r"""^-[a-z]|\\|=|^WEBVTT|^Arial$|:0$|^(core|iso) media|^(\{[^}]*\}|[\W\d_])*$|^(Ctrl|Alt|Shift|Super)\+|^(look|lut|saved|effect|open-)\s?\{|\.(rustcut|png|cube|lock|json|mp4|wav)$|^(https?|socks5):|^DOMAIN_|^\w+\([^)]*[,*)][^)]*\)$|^value \+ |^"\w+"$|^(Wipe|Push)[A-Z]|^\[Script|^ mp4 m4v|^TITLE "|^/select|^[A-Z0-9_]+$(?<!OK)(?<!TITLE)|^#|^\{[a-z]*\}_|^\\u|:\?\}"""
+    r"""^-[a-z]|^[a-z]+(_[a-z]+)+$|\\|=|^WEBVTT|^Arial$|:0$|^(core|iso) media|^(\{[^}]*\}|[\W\d_])*$|^(Ctrl|Alt|Shift|Super)\+|^(look|lut|saved|effect|open-)\s?\{|\.(rustcut|png|cube|lock|json|mp4|wav)$|^(https?|socks5):|^DOMAIN_|^\w+\([^)]*[,*)][^)]*\)$|^value \+ |^"\w+"$|^(Wipe|Push)[A-Z]|^\[Script|^ mp4 m4v|^TITLE "|^/select|^[A-Z0-9_]+$(?<!OK)(?<!TITLE)|^#|^\{[a-z]*\}_|^\\u|:\?\}"""
 )
 
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|\'(?:\\[^\n]*?|[^\'\\\n])\'', re.S)

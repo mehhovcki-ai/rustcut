@@ -692,6 +692,9 @@ msgstr "Плоскость"
 
 # ---------- media/hardware.rs ----------
 
+msgid "Your graphics card could not read a video, the processor does it now. Settings > Check this computer tells more"
+msgstr "Видеокарта не смогла прочитать видео, теперь это делает процессор. Подробнее в Настройки > Проверка компьютера"
+
 msgid "Your graphics card could not read a {name} video, the processor does it now. Settings > Check this computer tells more"
 msgstr "Видеокарта не смогла прочитать видео {name}, теперь это делает процессор. Подробнее в Настройки > Проверка компьютера"
 
@@ -8170,6 +8173,9 @@ msgstr "Второй рычаг, время"
 msgid "Second handle, value"
 msgstr "Второй рычаг, значение"
 
+msgid "steps"
+msgstr "ступени"
+
 msgid "Stiffness"
 msgstr "Жёсткость"
 
@@ -9407,8 +9413,17 @@ msgstr "Загорается выше 0 дБ"
 msgid "{:.1} s"
 msgstr "{:.1} с"
 
+msgid "left"
+msgstr "слева"
+
+msgid "right"
+msgstr "справа"
+
 msgid "Move the playhead onto the sound"
 msgstr "Наведите плейхед на звук"
+
+msgid "noise"
+msgstr "шум"
 
 msgid "{}. Wheel: sharpness. Double click: on or off"
 msgstr "{}. Колесо: добротность. Двойной щелчок: вкл/выкл"
