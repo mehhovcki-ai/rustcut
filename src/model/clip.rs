@@ -69,12 +69,13 @@ pub struct Clip {
     /// for every speaker the channel of the file it plays, counted from 1, 0 for none. Empty: as the file says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub route: Vec<u8>,
-    #[serde(default)]
-    pub anim_in: Option<Motion>,
-    #[serde(default)]
-    pub anim_out: Option<Motion>,
-    #[serde(default)]
-    pub anim_loop: Option<Motion>,
+    /// ready-made animations, all of a list play at once
+    #[serde(default, with = "one_or_many")]
+    pub anim_in: Vec<Motion>,
+    #[serde(default, with = "one_or_many")]
+    pub anim_out: Vec<Motion>,
+    #[serde(default, with = "one_or_many")]
+    pub anim_loop: Vec<Motion>,
     /// what was painted on the spectrogram
     #[serde(default)]
     pub repairs: Vec<Repair>,
@@ -124,9 +125,9 @@ impl Clip {
             gain: 0.0,
             sound_effects: vec![],
             route: vec![],
-            anim_in: None,
-            anim_out: None,
-            anim_loop: None,
+            anim_in: vec![],
+            anim_out: vec![],
+            anim_loop: vec![],
             repairs: vec![],
             takes: vec![],
             effects: vec![],
@@ -183,9 +184,7 @@ impl Clip {
         self.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= d);
         self.marks.iter_mut().for_each(|m| m.t -= d);
         self.done += d;
-        if let Some(m) = &mut self.anim_loop {
-            m.done += d;
-        }
+        self.anim_loop.iter_mut().for_each(|m| m.done += d);
     }
     /// new length with all keyframes at the same place in the picture
     pub(super) fn stretch(&mut self, len: i64) {

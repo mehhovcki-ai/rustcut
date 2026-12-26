@@ -107,7 +107,7 @@ impl View {
                 name.filter(|_| all || !with.is_empty()).into_iter().for_each(|name| add(What::Effect(name.into())));
                 with.iter().chain(without.iter().filter(|_| all)).for_each(|v| add(What::Value(*v)));
             }
-            if !locked && [c.anim_in, c.anim_out, c.anim_loop].iter().any(|m| m.is_some()) {
+            if !locked && When::ALL.iter().any(|w| !c.moves(*w).is_empty()) {
                 add(What::Motion);
             }
         }

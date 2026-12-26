@@ -5,30 +5,16 @@ use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Tab {
-    #[default]
-    In,
-    Out,
-    Loop,
-}
-
 /// what the section remembers between frames
 #[derive(Clone, Copy, Default)]
 struct View {
-    tab: Tab,
+    tab: When,
+    /// which of several animations the settings are for
+    nth: usize,
     /// changes to in or out go to both
     both: bool,
     /// playing an animation once: where to stop, where to leave the playhead
     once: Option<(i64, i64)>,
-}
-
-fn slot(c: &mut Clip, tab: Tab) -> &mut Option<Motion> {
-    match tab {
-        Tab::In => &mut c.anim_in,
-        Tab::Out => &mut c.anim_out,
-        Tab::Loop => &mut c.anim_loop,
-    }
 }
 
 /// Ready-made animations of the clip `id`, and of every other selected clip with a picture.
@@ -59,24 +45,31 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     };
 
     // a dot marks the tabs that hold something
-    let used = |tab, name| if slot(&mut first.clone(), tab).is_some() { format!("{name}  •") } else { String::from(name) };
-    let all = [(Tab::In, "In"), (Tab::Out, "Out"), (Tab::Loop, "Loop")].map(|(tab, name)| (tab, used(tab, name)));
+    let used = |tab, name| match first.moves(tab).len() {
+        0 => String::from(name),
+        1 => format!("{name}  •"),
+        n => format!("{name}  {n}"),
+    };
+    let all = [(When::In, "In"), (When::Out, "Out"), (When::Loop, "Loop")].map(|(tab, name)| (tab, used(tab, name)));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
     if let Some(i) = widgets::choice(ui, rect, &all.each_ref().map(|(tab, name)| (name.as_str(), "", view.tab == *tab))) {
-        view.tab = all[i].0;
+        (view.tab, view.nth) = (all[i].0, 0);
     }
     let tab = view.tab;
-    let edges = tab != Tab::Loop;
-    let now = *slot(&mut first.clone(), tab);
+    let edges = tab != When::Loop;
+    let list = first.moves(tab);
+    view.nth = view.nth.min(list.len().saturating_sub(1));
+    let nth = view.nth;
+    let now = list.get(nth).copied();
     let both = view.both && edges && first.anim_in == first.anim_out;
-    let change = |ed: &mut Editor, both: bool, f: &dyn Fn(&mut Option<Motion>)| {
+    let change = |ed: &mut Editor, both: bool, f: &dyn Fn(&mut Clip)| {
         let p = ed.edit();
         for id in &ids {
             let Some(c) = p.clip_mut(*id) else { continue };
-            f(slot(c, tab));
+            f(c);
             if both {
-                let m = *slot(c, tab);
-                (c.anim_in, c.anim_out) = (m, m);
+                let all = c.moves(tab).clone();
+                (c.anim_in, c.anim_out) = (all.clone(), all);
             }
         }
     };
@@ -86,6 +79,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     let (letters, whole): (Vec<_>, Vec<_>) = kinds.iter().copied().partition(|k| k.info().letters);
     let tiles = std::iter::once(None).chain(letters.into_iter().filter(|_| text).chain(whole).map(Some));
     let mut picked = None;
+    let mut added = None;
     ui.add_space(2.0);
     // the grid scrolls on its own, so the length below it stays in sight
     let tall = (ui.clip_rect().height() * 0.5).clamp(80.0, 330.0);
@@ -98,8 +92,12 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         for row in tiles.collect::<Vec<_>>().chunks(columns) {
             ui.horizontal(|ui| {
                 for kind in row {
-                    let on = now.map(|m| m.kind) == *kind;
-                    if tile(ui, w, *kind, tab, on, now.filter(|_| on), p.fps).clicked() {
+                    let mine = list.iter().find(|m| Some(m.kind) == *kind);
+                    let on = mine.is_some() || kind.is_none() && list.is_empty();
+                    let (r, plus) = tile(ui, w, *kind, tab, on, mine.copied(), !list.is_empty() && !on, p.fps);
+                    if plus {
+                        added = *kind;
+                    } else if r.clicked() {
                         picked = Some(*kind);
                     }
                 }
@@ -109,13 +107,56 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
 
     let mut play = false;
     let mut keys = false;
-    if let Some(kind) = picked {
-        let new = kind.filter(|k| now.map(|m| m.kind) != Some(*k)).map(|k| Motion::new(k, p.fps));
-        change(ed, both, &|m| *m = new);
-        play = new.is_some();
+    let mut gone = None;
+    if let Some(kind) = added {
+        change(ed, both, &|c| c.add_motion(tab, Motion::new(kind, p.fps)));
+        (view.nth, play) = (list.len(), true);
+    } else if let Some(kind) = picked {
+        match (kind, list.iter().position(|m| Some(m.kind) == kind)) {
+            (None, _) => change(ed, both, &|c| c.moves_mut(tab).clear()),
+            (_, Some(i)) if i == nth => gone = Some(i),
+            (_, Some(i)) => view.nth = i,
+            // in place of the one whose settings are shown, the others stay
+            (Some(kind), None) => {
+                let new = Motion::new(kind, p.fps);
+                change(ed, both, &|c| match c.moves_mut(tab).get_mut(nth) {
+                    Some(m) => *m = Motion { seed: m.seed, ..new },
+                    None => c.add_motion(tab, new),
+                });
+                play = true;
+            }
+        }
+    }
+    if list.len() > 1 {
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(2.0, 4.0);
+            for (i, m) in list.iter().enumerate() {
+                if ui.add(egui::Button::selectable(i == nth, m.kind.info().name)).clicked() {
+                    view.nth = i;
+                }
+                let name = format!("Remove {}", m.kind.info().name);
+                let (id, rect) = ui.allocate_space(vec2(20.0, theme::ROW));
+                if widgets::icon_at(ui, rect, id, icons::X, None, &name).on_hover_text(name).clicked() {
+                    gone = Some(i);
+                }
+                ui.add_space(6.0);
+            }
+        });
+    }
+    if let Some(i) = gone {
+        let kind = list[i].kind;
+        change(ed, both, &|c| {
+            // another selected clip may have it in another place, or not at all
+            let all = c.moves_mut(tab);
+            if let Some(i) = all.iter().position(|m| m.kind == kind) {
+                all.remove(i);
+            }
+        });
+        view.nth = 0;
     }
 
-    if let Some(mut m) = now.filter(|_| picked.is_none()) {
+    if let Some(mut m) = now.filter(|_| picked.is_none() && added.is_none() && gone.is_none()) {
         let info = m.kind.info();
         let before = m;
         ui.add_space(4.0);
@@ -146,9 +187,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                 }
                 if !info.sides.is_empty() {
                     ui.weak(match tab {
-                        Tab::In => "From",
-                        Tab::Out => "To",
-                        Tab::Loop => "Direction",
+                        When::In => "From",
+                        When::Out => "To",
+                        When::Loop => "Direction",
                     });
                     ui.horizontal(|ui| {
                         for side in info.sides {
@@ -184,8 +225,8 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         });
         // only what was touched, other selected clips keep the rest of their settings
         if m != before {
-            change(ed, both, &|x| {
-                if let Some(x) = x {
+            change(ed, both, &|c| {
+                if let Some(x) = c.moves_mut(tab).get_mut(nth) {
                     x.len = if m.len != before.len { m.len } else { x.len };
                     x.ease = if m.ease != before.ease { m.ease } else { x.ease };
                     x.side = if m.side != before.side { m.side } else { x.side };
@@ -196,19 +237,14 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     }
 
     if keys {
-        let slots: &[usize] = match tab {
-            _ if both => &[1, 2],
-            Tab::Loop => &[0],
-            Tab::In => &[1],
-            Tab::Out => &[2],
-        };
+        let slots = if both { vec![When::In, When::Out] } else { vec![tab] };
         let mut done = 0;
         for id in &ids {
-            for slot in slots {
+            for when in &slots {
                 let p = ed.p.clone();
                 let Some(c) = p.clip(*id) else { continue };
                 let natural = ed.renderer.natural(&p, c);
-                if let Some(new) = bake(&p, c, *slot, natural)
+                if let Some(new) = bake(&p, c, *when, nth, natural)
                     && let Some(c) = ed.edit().clip_mut(*id)
                 {
                     *c = new;
@@ -226,20 +262,20 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     if play && let Some(c) = ed.p.clip(id).cloned() {
         let tail = ed.p.find(id).map_or(0, |(t, i)| ed.p.tracks[t].tail(i));
         let end = c.end() + tail;
-        let len = |m: Option<Motion>| m.map_or(0, |m| m.len).min(end - c.start);
+        let len = c.moves(tab).iter().map(|m| m.len).max().unwrap_or(0).min(end - c.start);
         let (from, stop) = match tab {
-            Tab::In => (c.start, c.start + len(c.anim_in)),
-            Tab::Out => (end - len(c.anim_out), end),
-            Tab::Loop => {
+            When::In => (c.start, c.start + len),
+            When::Out => (end - len, end),
+            When::Loop => {
                 let from = if (c.start..c.end() - 1).contains(&ed.head()) { ed.head() } else { c.start };
-                (from, (from + len(c.anim_loop)).min(c.end()))
+                (from, (from + len).min(c.end()))
             }
         };
         ed.play(0.0);
         ed.seek(from);
         ed.play(1.0);
         // end on a frame where the clip is there
-        let rest = if tab == Tab::In { stop.min(c.end() - 1) } else { from };
+        let rest = if tab == When::In { stop.min(c.end() - 1) } else { from };
         view.once = Some((stop.min(ed.p.duration()), rest));
     }
     ui.data_mut(|d| d.insert_temp(key, view));
@@ -253,11 +289,22 @@ fn frame(ui: &egui::Ui, r: &egui::Response, rect: Rect, on: bool) {
     }
 }
 
-/// one kind with a small example of it, which moves while the mouse is on it
-fn tile(ui: &mut egui::Ui, w: f32, kind: Option<MotionKind>, tab: Tab, on: bool, now: Option<Motion>, fps: Fps) -> egui::Response {
+/// One kind with a small example of it, which moves while the mouse is on it. With `more` a small plus adds it to
+/// those that are there, which is the second thing it returns.
+#[allow(clippy::too_many_arguments)]
+fn tile(
+    ui: &mut egui::Ui,
+    w: f32,
+    kind: Option<MotionKind>,
+    tab: When,
+    on: bool,
+    now: Option<Motion>,
+    more: bool,
+    fps: Fps,
+) -> (egui::Response, bool) {
     let (all, r) = ui.allocate_exact_size(vec2(w, w * 0.62 + 19.0), Sense::click());
     if !ui.is_rect_visible(all) {
-        return r;
+        return (r, false);
     }
     let name = kind.map_or("None", |k| k.info().name);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
@@ -267,16 +314,16 @@ fn tile(ui: &mut egui::Ui, w: f32, kind: Option<MotionKind>, tab: Tab, on: bool,
     ui.painter().text(all.center_bottom() - vec2(0.0, 1.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
     let Some(kind) = kind else {
         icons::paint(ui.painter(), rect.center(), icons::PROHIBIT, 20.0, theme::DIM, false);
-        return r;
+        return (r, false);
     };
 
     let m = now.unwrap_or_else(|| Motion::new(kind, fps));
     // a clip as the renderer would get it: the animation, and a moment of rest next to it
     let pause = (fps.f64() * 0.6) as i64;
-    let mut c = Clip::new(kind as Id + 2, Kind::Text(TextStyle::default()), 0, if tab == Tab::Loop { m.len } else { m.len + pause });
-    *slot(&mut c, tab) = Some(m);
+    let mut c = Clip::new(kind as Id + 2, Kind::Text(TextStyle::default()), 0, if tab == When::Loop { m.len } else { m.len + pause });
+    c.moves_mut(tab).push(m);
     let time = r.id.with("since");
-    let t = if r.hovered() {
+    let t = if r.contains_pointer() {
         let now = ui.input(|i| i.time);
         let since = ui.data_mut(|d| *d.get_temp_mut_or(time, now));
         ui.ctx().request_repaint();
@@ -286,10 +333,16 @@ fn tile(ui: &mut egui::Ui, w: f32, kind: Option<MotionKind>, tab: Tab, on: bool,
         // a moment that shows what it is about
         let half = matches!(kind, MotionKind::Wipe | MotionKind::Curtain | MotionKind::Iris | MotionKind::SwitchOn | MotionKind::Pixels);
         let part = m.len as f64 * if half { 0.55 } else { 0.2 };
-        if tab == Tab::Out { c.len as f64 - part } else { part }
+        if tab == When::Out { c.len as f64 - part } else { part }
     };
-    example(&ui.painter().with_clip_rect(rect.shrink(1.5).intersect(ui.clip_rect())), rect, &c, t, fps, !r.hovered());
-    r
+    example(&ui.painter().with_clip_rect(rect.shrink(1.5).intersect(ui.clip_rect())), rect, &c, t, fps, !r.contains_pointer());
+    let corner = Rect::from_min_size(rect.max - vec2(22.0, 22.0), vec2(20.0, 20.0));
+    let plus = more
+        && r.contains_pointer()
+        && widgets::chip(ui, ui.painter(), corner, r.id.with("add"), icons::PLUS)
+            .on_hover_text(format!("Add {name} to what is there"))
+            .clicked();
+    (r, plus)
 }
 
 const A: &[[f32; 4]] = &[[0.24, 0.82, 0.5, 0.18], [0.5, 0.18, 0.76, 0.82], [0.34, 0.6, 0.66, 0.6]];
@@ -303,7 +356,7 @@ fn example(painter: &egui::Painter, rect: Rect, c: &Clip, t: f64, fps: Fps, stil
     let poses = c.poses(t, 0, fps);
     let to = |p: [f32; 2]| rect.min + vec2(p[0], p[1]);
     let faint = |a: f32| if still { a.max(0.45) } else { a };
-    if [c.anim_in, c.anim_out, c.anim_loop].into_iter().flatten().any(|m| m.kind.info().letters) {
+    if When::ALL.iter().any(|w| c.moves(*w).iter().any(|m| m.kind.info().letters)) {
         let size = canvas.1 * 0.36;
         let frame = (size * 3.6, size);
         let u = place(c, t, &poses, frame, canvas);

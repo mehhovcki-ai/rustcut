@@ -401,9 +401,9 @@ fn moving_text(kind: MotionKind, len: i64) -> Clip {
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 200);
     let m = Motion { len, ..Motion::new(kind, Fps { num: 30, den: 1 }) };
     if MotionKind::LOOP.contains(&kind) {
-        c.anim_loop = Some(m)
+        c.anim_loop = vec![m]
     } else {
-        (c.anim_in, c.anim_out) = (Some(m), Some(m))
+        (c.anim_in, c.anim_out) = (vec![m], vec![m])
     }
     c
 }
@@ -415,11 +415,11 @@ fn ready_made_animations() {
         let c = moving_text(kind, 40);
         for t in 0..200 {
             let (p, q) = (c.poses(t as f64, 0, fps), c.poses((199 - t) as f64, 0, fps));
-            assert_eq!(p[1], q[2], "{kind:?} leaves as it came");
+            assert_eq!(p[0], q[1], "{kind:?} leaves as it came");
             let busy = !(40..160).contains(&t);
-            assert!(busy || (p == [Pose::REST; 3] && !c.moves_letters(t as f64, 0)), "{kind:?} is over at {t}");
+            assert!(busy || (p == [Pose::REST; 2] && !c.moves_letters(t as f64, 0)), "{kind:?} is over at {t}");
         }
-        assert_ne!((c.poses(0.0, 0, fps)[1], c.letter(0.0, 0, fps, 3, 5)[1]), (Pose::REST, Pose::REST), "{kind:?} does something");
+        assert_ne!((c.poses(0.0, 0, fps)[0], c.letter(0.0, 0, fps, 3, 5)[0]), (Pose::REST, Pose::REST), "{kind:?} does something");
     }
     for kind in MotionKind::LOOP {
         let c = moving_text(kind, 40);
@@ -439,16 +439,17 @@ fn ready_made_animations() {
 fn animations_and_edits() {
     let (mut p, id) = setup();
     let fps = p.fps;
-    let m = |k, len| Some(Motion { len, ..Motion::new(k, fps) });
+    let m = |k, len| vec![Motion { len, ..Motion::new(k, fps) }];
     let c = p.clip_mut(id[1]).unwrap();
     (c.anim_in, c.anim_out, c.anim_loop) = (m(MotionKind::Glitch, 20), m(MotionKind::Drop, 20), m(MotionKind::Handheld, 50));
     let whole = c.clone();
     let right = p.split(id[1], 135).unwrap();
     let (a, b) = (p.clip(id[1]).unwrap(), p.clip(right).unwrap());
-    assert_eq!((a.anim_in, a.anim_out, b.anim_in, b.anim_out), (whole.anim_in, None, None, whole.anim_out));
+    assert_eq!((&a.anim_in, &b.anim_out), (&whole.anim_in, &whole.anim_out));
+    assert!(a.anim_out.is_empty() && b.anim_in.is_empty());
     for t in 0..90 {
         let now = if t < 45 { a.poses(t as f64, 0, fps) } else { b.poses((t - 45) as f64, 0, fps) };
-        assert_eq!(now[..2], whole.poses(t as f64, 0, fps)[..2], "the cut shows at {t}");
+        assert_eq!(now[0], whole.poses(t as f64, 0, fps)[0], "the cut shows at {t}");
     }
 
     // trimmed shorter than both together: they share what is left, trimmed back they are as before
@@ -463,21 +464,21 @@ fn animations_and_edits() {
     let (t, i) = p.find(right).unwrap();
     assert_eq!(p.tracks[t].tail(i), 15);
     let b = p.clip(right).unwrap();
-    assert_eq!(b.poses((b.len + 15 - 21) as f64, 15, fps)[2], Pose::REST);
-    assert!(b.poses((b.len + 14) as f64, 15, fps)[2].travel > 0.95);
+    assert_eq!(b.poses((b.len + 15 - 21) as f64, 15, fps)[1], Pose::REST);
+    assert!(b.poses((b.len + 14) as f64, 15, fps)[1].travel > 0.95);
 
     p.set_speed(right, 2.0);
-    assert_eq!(p.clip(right).unwrap().anim_out.unwrap().len, 20, "speed changes the video, not the animation");
+    assert_eq!(p.clip(right).unwrap().anim_out[0].len, 20, "speed changes the video, not the animation");
     p.set_fps(Fps { num: 60, den: 1 });
-    assert_eq!(p.clip(right).unwrap().anim_out.unwrap().len, 40);
+    assert_eq!(p.clip(right).unwrap().anim_out[0].len, 40);
 
     // files: broken numbers are pulled back, projects from before animations load
     let f = std::env::temp_dir().join(format!("rustcut-anim-{}.rustcut", std::process::id()));
     let c = p.clip_mut(id[1]).unwrap();
     c.anim_in =
-        Some(Motion { len: -5, strength: 1e30, ease: Ease::Spring { stiffness: -1.0, damping: 1e9, mass: 0.0 }, ..whole.anim_in.unwrap() });
+        vec![Motion { len: -5, strength: 1e30, ease: Ease::Spring { stiffness: -1.0, damping: 1e9, mass: 0.0 }, ..whole.anim_in[0] }];
     p.save(&f).unwrap();
-    let m = Project::load(&f).unwrap().clip(id[1]).unwrap().anim_in.unwrap();
+    let m = Project::load(&f).unwrap().clip(id[1]).unwrap().anim_in[0];
     assert_eq!((m.len, m.strength), (1, 2.0));
     assert!(m.ease.at(0.5).is_finite());
     let mut old: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
@@ -487,8 +488,42 @@ fn animations_and_edits() {
         }
     }
     std::fs::write(&f, old.to_string()).unwrap();
-    assert_eq!(Project::load(&f).unwrap().clip(right).unwrap().anim_out, None);
+    assert_eq!(Project::load(&f).unwrap().clip(right).unwrap().anim_out, []);
     std::fs::remove_file(f).unwrap();
+}
+
+#[test]
+fn several_animations_at_once() {
+    let fps = Fps { num: 30, den: 1 };
+    let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);
+    let m = |k, len| Motion { len, ..Motion::new(k, fps) };
+    for (when, kind, len) in [
+        (When::In, MotionKind::Rise, 20),
+        (When::In, MotionKind::Iris, 40),
+        (When::Out, MotionKind::Fade, 10),
+        (When::Loop, MotionKind::Wiggle, 30),
+        (When::Loop, MotionKind::Wiggle, 30),
+    ] {
+        c.add_motion(when, m(kind, len));
+    }
+    // loops first, then in, then out, each at its own pace
+    let at = |t: f64| c.poses(t, 0, fps);
+    assert_eq!(at(25.0).len(), 5);
+    assert_eq!(at(25.0)[2], Pose::REST);
+    assert!(at(25.0)[3].iris < 1.0 && at(40.0)[3] == Pose::REST);
+    assert!(at(89.0)[4] == Pose::REST && at(95.0)[4].alpha < 0.6);
+    // one alone does the same as before
+    let one = Clip { anim_in: vec![], anim_out: vec![], anim_loop: vec![c.anim_loop[0]], ..c.clone() };
+    assert_eq!(one.poses(11.0, 0, fps)[0], at(11.0)[0]);
+    assert_ne!(at(11.0)[0].shift, at(11.0)[1].shift, "two random ones shake together");
+
+    // one is saved as it was before there could be more, and what older versions wrote still opens
+    let text = serde_json::to_value(&c).unwrap();
+    assert!(text["anim_out"].is_object() && text["anim_in"].is_array());
+    let one = serde_json::to_value(&one).unwrap();
+    assert!(one["anim_in"].is_null());
+    assert_eq!(serde_json::from_value::<Clip>(text).unwrap(), c);
+    assert_eq!(serde_json::from_value::<Clip>(one).unwrap().anim_loop, [c.anim_loop[0]]);
 }
 
 #[test]
@@ -711,7 +746,7 @@ fn replacing_a_file_keeps_everything_else() {
     let mut c = Clip { src_in: 4.0, speed: 2.0, fade_out: 20, ..Clip::new(50, Kind::Media(long), 30, 60) };
     c.anim(Param::X).key(10, 0.5);
     c.trans = Some(Trans { kind: TransKind::Zoom, len: 40 });
-    c.anim_in = Some(Motion::new(MotionKind::Pop, p.fps));
+    c.anim_in = vec![Motion::new(MotionKind::Pop, p.fps)];
     c.add_effect(EffectKind::all().next().unwrap());
     c.marks.push(Marker { t: 5, ..Default::default() });
     p.tracks[0].clips = vec![Clip::new(49, Kind::Media(long), 0, 30), c.clone(), Clip::new(51, Kind::Media(long), 90, 30)];

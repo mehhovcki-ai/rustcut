@@ -321,7 +321,7 @@ fn flipped_is_the_mirror_image() {
                     };
                     let c = p.clip_mut(id).unwrap();
                     values.iter().for_each(|(k, v)| c.anim(*k).v = *v);
-                    let m = motion.map(|m| Motion::new(m, Fps { num: 30, den: 1 }));
+                    let m = motion.map(|m| Motion::new(m, Fps { num: 30, den: 1 })).into_iter().collect();
                     if motion == Some(MotionKind::Wave) {
                         c.anim_loop = m
                     } else {
