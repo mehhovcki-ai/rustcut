@@ -427,6 +427,11 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         ed.leave_or_ask();
     }
+    match ed.export.closes() {
+        Some(true) => ed.leave_for(Then::Quit),
+        Some(false) => ed.show_export = true,
+        None => {}
+    }
     if ed.files.stopping {
         stop_export(ed, ctx);
     } else if ed.files.naming.is_some() {
@@ -455,14 +460,24 @@ fn stop_export(ed: &mut Editor, ctx: &egui::Context) {
         ed.files.stopping = false;
         return ed.leave_for(Then::Quit);
     }
-    let r = modal(ctx, "stop export", 340.0, |ui| {
-        ui.heading("An export is still running");
-        ui.label("Closing rustcut stops it, and the unfinished video is thrown away.");
+    let r = modal(ctx, "stop export", 400.0, |ui| {
+        let more = ed.export.waiting();
+        if more == 0 {
+            ui.heading("An export is still running");
+            ui.label("Closing rustcut stops it, and the unfinished video is thrown away.");
+        } else {
+            ui.heading(format!("{} exports are not done yet", more + 1));
+            ui.label("Closing rustcut stops the one that runs and forgets those that wait. What is finished stays.");
+        }
         ui.add_space(8.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add(main("Keep exporting")).clicked() {
                 ed.files.stopping = false;
                 ed.restart = false;
+            }
+            if ui.add(big("Close when done")).on_hover_text("Go on, and close rustcut after the last one").clicked() {
+                ed.files.stopping = false;
+                ed.export.close_after();
             }
             if ui.add(big("Stop and close")).clicked() {
                 ed.export.stop();

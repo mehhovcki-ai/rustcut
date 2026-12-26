@@ -8,6 +8,8 @@ pub fn estimate(set: &Settings, frames: i64) -> u64 {
     let sound = set.sound_bitrate as f64 * 1000.0 / 8.0 * secs;
     let q = set.quality.min(100) as f64 / 100.0;
     let bits = match set.format {
+        // one of them, 32 bits a sample
+        Format::Wav if set.folder() => return (384_000.0 * secs) as u64,
         Format::Wav => return (192_000.0 * secs) as u64,
         Format::Flac => return (110_000.0 * secs) as u64,
         Format::Mp3 => return sound as u64,

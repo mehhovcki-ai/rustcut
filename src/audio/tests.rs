@@ -9,6 +9,7 @@ mod mixing;
 mod nested;
 mod room;
 mod scrub;
+mod stems;
 use crate::media::ffmpeg;
 use crate::media::tests::dir;
 use crate::model::*;

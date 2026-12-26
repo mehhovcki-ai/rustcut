@@ -4,7 +4,7 @@ use crate::ui::inspector::place::bounds;
 use crate::ui::library::ready;
 use crate::ui::widgets::{CARD_NAME, Card, choice, empty, grid};
 use crate::ui::{Editor, theme};
-use eframe::egui::{Color32, ColorImage, Painter, Rect, Sense, TextEdit, TextureHandle, Ui, pos2, vec2};
+use eframe::egui::{self, Color32, ColorImage, Painter, Rect, Sense, TextEdit, TextureHandle, Ui, pos2, vec2};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -42,6 +42,34 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let area = ui.available_rect_before_wrap();
         return empty(ui, area, "", "Nothing with that name", "Try another word, such as camera or light");
     }
+    match cards(ed, ui, &all, false) {
+        Some(What::Scene(what)) => put(ed, what),
+        Some(What::Solid(what)) => thicken(ed, what),
+        None => {}
+    }
+}
+
+/// Titles in 3D, for the tab where one looks for titles. Like the flat ones there each is a new one.
+pub fn titles(ed: &mut Editor, ui: &mut Ui) {
+    let room = SPACE_PRESETS.iter().filter(|p| p.name == "Title in a room").map(What::Scene);
+    let all: Vec<What> = room.chain(SOLID_PRESETS.iter().map(What::Solid)).collect();
+    let Some(what) = cards(ed, ui, &all, true) else { return };
+    ed.sel.clear();
+    let c = match what {
+        What::Scene(_) => Clip::title(&ed.p),
+        What::Solid(s) => s.title(&ed.p),
+    };
+    let head = ed.head();
+    let id = ed.edit().title_at(c, head);
+    if let What::Scene(s) = what {
+        ed.sel = [id].into();
+        put(ed, s);
+    }
+    (ed.sel, ed.focus_text) = ([id].into(), true);
+}
+
+/// The one to add. `new`: it always is a new title, and is added like all other new things.
+fn cards(ed: &mut Editor, ui: &mut Ui, all: &[What], new: bool) -> Option<What> {
     let mut add = None;
     let mut left = 1;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
@@ -54,15 +82,19 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             }
         };
         draw(ui.painter(), card.pic);
-        if card.plus(ui, what.hint()) || card.r.clicked() {
+        if card.plus(ui, if new { "Add at the playhead" } else { what.hint() }) || !new && card.r.clicked() {
             add = Some(what);
         }
+        if let What::Solid(s) = what {
+            card.drag(ui, (TrackKind::Video, s.title(&ed.p)), s.name, draw);
+        }
     });
-    match add {
-        Some(What::Scene(what)) => put(ed, what),
-        Some(What::Solid(what)) => thicken(ed, what),
-        None => {}
-    }
+    add
+}
+
+/// the picture of a look for something thick
+pub fn solid_picture(ed: &mut Editor, ui: &Ui, what: &'static SolidPreset, left: &mut u32) -> Option<TextureHandle> {
+    picture(ed, ui, What::Solid(what), false, left)
 }
 
 /// what is on a card
@@ -262,7 +294,7 @@ fn still(what: &SpacePreset) -> i64 {
 
 /// The picture of a preset. Under the mouse it moves, None while others are drawn.
 fn picture(ed: &mut Editor, ui: &Ui, what: What, over: bool, left: &mut u32) -> Option<TextureHandle> {
-    let id = ui.scope_id().with("pictures");
+    let id = egui::Id::unique("3D pictures");
     let mut all: HashMap<&'static str, TextureHandle> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let since = id.with(what.name());
     let make = |ed: &mut Editor, frame: i64| {

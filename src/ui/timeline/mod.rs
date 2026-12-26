@@ -189,11 +189,34 @@ fn inside(ed: &mut Editor, ui: &mut egui::Ui) {
     clips::paint(ed, &v, &l, ui);
     line::heads(ed, &l, ui, heads);
     line::show(ed, &mut v, &l, ui);
+    out_of_sight(ed, &mut v, &l, ui, heads);
     ruler::paint(ed, &v, &l, ui, above);
     overview::paint(ed, &v, &l, ui, whole);
     ruler::edit_marker(ed, &mut v, &bar);
     overlay(ed, &v, &l, ui, above);
     ui.data_mut(|d| d.insert_temp(id, v));
+}
+
+/// A 3D scene brings five tracks at once, and nothing else says that there are more than one sees. A button at the end of the
+/// heads counts those with something on them and goes there.
+fn out_of_sight(ed: &Editor, v: &mut View, l: &Lanes, ui: &mut egui::Ui, heads: Rect) {
+    let rows = l.rows(&ed.p);
+    let full = |r: &&Row| !ed.p.tracks[r.t].clips.is_empty();
+    let up = rows.iter().filter(full).filter(|r| (r.top + r.bottom) / 2.0 < l.rect.top()).count();
+    let down = rows.iter().filter(full).filter(|r| (r.top + r.bottom) / 2.0 > l.rect.bottom()).count();
+    let wide = heads.width() - 4.0;
+    let places = [
+        (up, icons::ARROW_UP, heads.top() - RULER + 1.0, "above", f32::MIN),
+        (down, icons::ARROW_DOWN, heads.bottom() - RULER + 1.0, "below", f32::MAX),
+    ];
+    for (n, sign, y, place, to) in places.into_iter().filter(|p| p.0 > 0) {
+        let rect = Rect::from_min_size(pos2(heads.left(), y), vec2(wide, RULER - 3.0));
+        let tip = format!("{n} more {} {place}", if n == 1 { "track" } else { "tracks" });
+        if ui.push_id(place, |ui| widgets::toggle(ui, rect, sign, &n.to_string(), false)).inner.on_hover_text(tip).clicked() {
+            v.y = to; // `navigate` knows where that ends
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 /// What does not fit into a narrow panel goes into the menu at the end, the least used first.

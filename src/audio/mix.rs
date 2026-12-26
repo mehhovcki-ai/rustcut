@@ -138,6 +138,21 @@ pub struct Mixer {
     meters: Option<Arc<Meters>>,
     /// by compound clip and what is listened to: the path of its sound, and its voices alone
     voices: HashMap<(Id, Vec<Id>), (PathBuf, Option<Arc<(Project, Media)>>)>,
+    /// None: everything, as it is heard
+    part: Option<Share>,
+    /// How far each strip was lowered under others, chunk by chunk. A mixer with `tells` writes it, the ones for a part read it:
+    /// they do not run what they are lowered under.
+    pub(super) ducks: VecDeque<Vec<(f32, f32)>>,
+    tells: bool,
+}
+
+/// What a stem is made of.
+#[derive(Clone)]
+pub(super) struct Share {
+    /// the strips that run, by number
+    pub runs: Vec<bool>,
+    /// only what this one gives to the main mix is heard
+    pub only: Option<usize>,
 }
 
 impl Mixer {
@@ -158,7 +173,17 @@ impl Mixer {
             boost: 1.0,
             meters,
             voices: HashMap::new(),
+            part: None,
+            ducks: VecDeque::new(),
+            tells: false,
         }
+    }
+
+    pub(super) fn telling() -> Mixer {
+        Mixer { tells: true, ..Mixer::new(None) }
+    }
+    pub(super) fn of(part: Share, boost: f32) -> Mixer {
+        Mixer { part: Some(part), boost, ..Mixer::new(None) }
     }
 
     /// Mix the project from sample `at` into `out`, going forwards (`way` 1) or backwards (-1), for two speakers.
@@ -181,6 +206,9 @@ impl Mixer {
                 speakers: p.speakers,
                 boost: self.boost,
                 volume: Glide(p.master.volume),
+                part: self.part.take(),
+                ducks: std::mem::take(&mut self.ducks),
+                tells: self.tells,
                 ..Mixer::new(self.meters.take())
             };
             if let Some(m) = &self.meters {
@@ -280,7 +308,9 @@ impl Mixer {
                 self.out.push(two);
             }
         }
-        let low = self.limiter.run(p.master.limiter || self.boost != 1.0, from_db(p.master.ceiling), &mut self.out);
+        // what it does depends on the sum, no part can have its share of that
+        let limits = self.part.is_none() && (p.master.limiter || self.boost != 1.0);
+        let low = self.limiter.run(limits, from_db(p.master.ceiling), &mut self.out);
         if let Some(m) = &self.meters {
             m.peak(at, 0, &tops(&self.out[..pairs])[..2 * pairs]);
             m.limited(at, -to_db(low));
@@ -308,8 +338,12 @@ impl Mixer {
         let tracks = p.tracks.len();
         self.strips.resize_with(tracks + p.buses.len(), Strip::default);
         // frames of the project at what comes out of a strip
+        let ducks = if self.part.is_some() { self.ducks.pop_front() } else { None };
+        let part = self.part.clone();
+        let runs = |i: usize| part.as_ref().is_none_or(|p| p.runs[i]);
+        let mut told = vec![];
         let frame = |lead: usize| (shown + lead as i64 * STEP * way) as f64 / SR as f64 * p.fps.f64();
-        for (i, (t, s)) in p.tracks.iter().zip(&mut self.strips).enumerate() {
+        for (i, (t, s)) in p.tracks.iter().zip(&mut self.strips).enumerate().filter(|(i, _)| runs(*i)) {
             let lead = self.plan.lead[i];
             let ahead = (lead + chain_late(&t.effects)) as i64 * STEP * way;
             let work = |whose, fx, work| {
@@ -328,22 +362,34 @@ impl Mixer {
             s.clips = clips;
         }
         let leads = self.plan.lead.clone();
-        let heard = |me: &mut Mixer, i: usize, ready: &mut bool| {
+        let mut lower = |me: &mut Mixer, i: usize, ready: &mut bool| {
+            if part.is_some() {
+                return ducks.as_ref().map_or((1.0, 1.0), |d| d[i]);
+            }
             let by = &p.strip(i).unwrap().duck.by;
             // all of them are asked, so what is not decoded yet begins to be
-            (0..if by.is_empty() { 0 } else { p.strips().count() }).fold(false, |any, k| {
+            let heard = (0..if by.is_empty() { 0 } else { p.strips().count() }).fold(false, |any, k| {
                 let t = p.strip(k).unwrap();
                 let own = t.id != 0 && by.contains(&t.id) && me.strips[k].peak > HEARD;
                 let inside = p.tracks.get(k).filter(|_| k != i).and_then(|t| me.inside(p, bank, t, frame(leads[k]), by, ready));
                 inside.unwrap_or(own) || any
-            })
+            });
+            let duck = me.strips[i].ducked(&p.strip(i).unwrap().duck, heard);
+            if me.tells {
+                told.resize(p.strips().count(), (1.0, 1.0));
+                told[i] = duck;
+            }
+            duck
         };
-        for i in 0..tracks {
-            let heard = heard(self, i, &mut ready);
-            self.pass(p, i, shown, heard, meters);
+        for i in (0..tracks).filter(|i| runs(*i)) {
+            let duck = lower(self, i, &mut ready);
+            self.pass(p, i, shown, duck, meters);
         }
         for k in 0..self.plan.order.len() {
             let b = self.plan.order[k];
+            if !runs(tracks + b) {
+                continue;
+            }
             let (t, s) = (&p.buses[b], &mut self.strips[tracks + b]);
             let (input, fed) = (std::mem::replace(&mut s.input, silence()), std::mem::take(&mut s.fed));
             let work = |fx, work| {
@@ -356,8 +402,11 @@ impl Mixer {
                 buf[..pairs].copy_from_slice(&input[..pairs]);
                 fed
             });
-            let heard = heard(self, tracks + b, &mut ready);
-            self.pass(p, tracks + b, shown, heard, meters);
+            let duck = lower(self, tracks + b, &mut ready);
+            self.pass(p, tracks + b, shown, duck, meters);
+        }
+        if self.tells {
+            self.ducks.push_back(told);
         }
         ready
     }
@@ -395,11 +444,10 @@ impl Mixer {
         out
     }
 
-    /// Duck a strip when what it is lowered under is `heard`, then hand its sound to where it goes.
-    fn pass(&mut self, p: &Project, i: usize, at: i64, heard: bool, meters: Option<&Meters>) {
+    /// Lower a strip by `duck`, then hand its sound to where it goes.
+    fn pass(&mut self, p: &Project, i: usize, at: i64, duck: (f32, f32), meters: Option<&Meters>) {
         let t = p.strip(i).unwrap();
         let s = &mut self.strips[i];
-        let duck = s.ducked(&t.duck, heard);
         if s.peak > 0.0 {
             let some = if duck == (1.0, 1.0) { 0 } else { s.pairs };
             for b in &mut s.buf[..some] {
@@ -414,7 +462,11 @@ impl Mixer {
         }
         let mut s = std::mem::take(&mut self.strips[i]);
         s.follow_ways(p, t);
+        let only = self.part.as_ref().and_then(|p| p.only);
         for w in &mut s.ways {
+            if p.bus(w.to).is_none() && only.is_some_and(|o| o != i) {
+                continue;
+            }
             let send = t.sends.iter().find(|x| x.to == w.to).filter(|_| w.to != t.out);
             let target = match send {
                 _ if !t.goes().any(|to| to == w.to) || !p.passes(t, w.to) => 0.0,
