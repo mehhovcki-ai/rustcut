@@ -204,6 +204,8 @@ fn only_what_is_used_is_looked_at_and_only_once() {
 
     let (all, file) = (size(&m), shop().films.as_mut().unwrap().remove(&m.path).unwrap().file.unwrap());
     file.set_len(all - 3).unwrap();
+    // closing is not enough, an ffmpeg that another test starts can hold a copy
+    file.unlock().unwrap();
     drop(file);
     assert_eq!((done(0, 25), done(26, 38), done(39, 59)), (0, 13, 19));
     assert!((number(&m, 40, part(40, 40)).unwrap() - 40.0).abs() < 1.0);
