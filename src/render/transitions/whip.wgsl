@@ -2,7 +2,7 @@
 // seam, and in the middle, where nothing can be made out, it becomes the new one.
 fn row(uv: vec2f, x: f32) -> vec4f {
     let at = tiled(uv - way_of(v.way) * round(v.far) * 2.0 * x);
-    return cross(old_at(at), new_at(at), smoothstep(0.4, 0.6, now()));
+    return cross_at(at, at, smoothstep(0.4, 0.6, now()));
 }
 fn whip(uv: vec2f) -> vec4f {
     let far = v.blur * 0.2 * middle();

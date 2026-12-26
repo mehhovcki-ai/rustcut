@@ -44,7 +44,17 @@ fn cross(a: vec4f, b: vec4f, k: f32) -> vec4f {
     return mix(a, b, clamp(k, 0.0, 1.0));
 }
 
-// The same, or with `stay` the new one laid over the old one, which stays whole to the end. One only sees a difference where the
+// The same from another place on each side. A long blur asks often, so it only looks at the side that shows.
+fn cross_at(a: vec2f, b: vec2f, k: f32) -> vec4f {
+    if k <= 0.0 {
+        return old_at(a);
+    }
+    if k >= 1.0 {
+        return new_at(b);
+    }
+    return mix(old_at(a), new_at(b), k);
+}
+// The same as `cross`, or with `stay` the new one laid over the old one, which stays whole to the end. One only sees a difference where the
 // new picture does not cover the canvas. That is how it was before 0.3, projects from then ask for it.
 fn cross_or_lay(a: vec4f, b: vec4f, k: f32, stay: u32) -> vec4f {
     if stay == 1u {

@@ -490,3 +490,63 @@ fn sound_and_picture_stay_together_in_ramps() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// What is seen while editing has to be what comes out: transitions on every side of a cut, some that need random numbers or a
+/// second pass, and an echo, which the export has to collect from frames that are long gone.
+#[test]
+fn transitions_come_out_as_the_preview_shows_them() {
+    let d = dir("turnout");
+    let make_one = |name: &str, what: &str| {
+        let f = d.join(name);
+        make(&["-f", "lavfi", "-i", what, "-c:v", "libx264", "-qp", "4", "-g", "30", "-pix_fmt", "yuv420p"], &f);
+        f
+    };
+    let a = make_one("a.mp4", "testsrc2=s=640x360:r=30:d=3");
+    let b = make_one("b.mp4", "smptehdbars=s=640x360:r=30:d=3");
+    let mut p = Project { w: 640, h: 360, ..Default::default() };
+    let kinds = [("to_blur", Sits::Middle), ("to_glitch", Sits::Before), ("to_burn", Sits::After), ("to_page", Sits::Middle)];
+    put(&mut p, 0, &a, 0, 30, 5);
+    for (i, (key, sits)) in kinds.into_iter().enumerate() {
+        // the last one begins with its file, so there the first picture stands still
+        let from = if i == 3 { 0 } else { 20 };
+        let id = put(&mut p, 0, if i % 2 == 0 { &b } else { &a }, 30 + 30 * i as i64, 30, from);
+        p.clip_mut(id).unwrap().trans = Some(Trans { sits, ..Trans::new(key, 14) });
+    }
+    let last = p.tracks[0].clips[4].id;
+    p.clip_mut(last).unwrap().add_effect(EffectKind::find("echo").unwrap());
+    let out = go(&p, &d.join("out.mp4"), |s| s.quality = 100).unwrap();
+    let film = decode(&out, &["-pix_fmt", "rgba", "-f", "rawvideo"]);
+    let size = 640 * 360 * 4;
+    assert_eq!(film.len() / size, 150);
+
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    r.pool.keep = 64 << 20;
+    // Without the codec in between nothing at all may differ. The way of an export: a new renderer, from the start, and it waits.
+    let mut like_export = Renderer::new(gpu.clone());
+    let exact: Vec<Vec<u8>> = (0..150)
+        .map(|f| {
+            assert!(like_export.draw(&p, f, (640, 360), true));
+            like_export.grab(false).read(&gpu).unwrap()
+        })
+        .collect();
+    // as when somebody clicks about in the timeline
+    let mut worst = (0.0, 0);
+    for f in [30, 24, 33, 55, 59, 60, 63, 90, 92, 97, 103, 113, 118, 120, 126, 140, 27, 116] {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !r.draw(&p, f, (640, 360), false) {
+            assert!(std::time::Instant::now() < end, "frame {f} never gets ready");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let seen = r.grab(false).read(&gpu).unwrap();
+        assert!(seen == exact[f as usize], "frame {f} is another one in the export");
+        let off = crate::render::tests::far(&film[f as usize * size..][..size], &seen, 640, 1);
+        // the frame next to it is what one would get when anything was off by one
+        let next = crate::render::tests::far(&film[(f as usize + 1) * size..][..size], &seen, 640, 1);
+        println!("frame {f}: {off:.2}, the next one {next:.2}");
+        worst = if off > worst.0 { (off, f) } else { worst };
+    }
+    // the file keeps a quarter of the colours, which shows most in the hard edges of a glitch
+    assert!(worst.0 < 5.0, "frame {} is {} off", worst.1, worst.0);
+    clear(&d);
+}

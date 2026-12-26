@@ -1,5 +1,5 @@
 use super::row::{self, GAP, Row, cell, changed, group, keys, line, take};
-use super::{Sel, place, ramp, strip, transition};
+use super::{Sel, mask, place, ramp, strip, transition};
 use crate::model::*;
 use crate::ui::widgets::{dropdown, fold};
 use crate::ui::{Editor, theme};
@@ -16,6 +16,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     place::show(ed, ui, &sel);
     place::turn(ed, ui, &sel);
     place::crop(ed, ui, &sel);
+    mask::show(ed, ui, &sel, 0);
 
     let fades = sel.clips().any(|c| c.fade_in > 0 || c.fade_out > 0);
     let blends = sel.clips().any(|c| c.blend != Blend::Normal);

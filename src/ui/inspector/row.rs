@@ -227,14 +227,15 @@ pub fn num(s: impl Into<Slot>) -> Num {
         Slot::Clip(Param::TextSize) => (10.0, 500.0),
         Slot::Clip(Param::Outline) => (0.0, 20.0),
         Slot::Clip(Param::Shadow) => (0.0, 40.0),
-        Slot::Effect(_, v, _) if v.kind == ValueKind::Angle => (-180.0, 180.0),
-        Slot::Effect(_, v, _) if v.kind == ValueKind::Point => (-50.0, 50.0),
+        Slot::Effect(_, v, _) | Slot::Mask(_, v, _) if v.kind == ValueKind::Angle => (-180.0, 180.0),
+        Slot::Effect(_, v, _) | Slot::Mask(_, v, _) if v.kind == ValueKind::Point => (-50.0, 50.0),
         _ => (min, max),
     };
     // what is usually small needs most of the slider for small numbers
-    let small = matches!(s, Slot::Effect(..)) && i.min >= 0.0 && i.default > 0.0 && i.default * 8.0 < i.max;
+    let own = matches!(s, Slot::Effect(..) | Slot::Mask(..));
+    let small = own && i.min >= 0.0 && i.default > 0.0 && i.default * 8.0 < i.max;
     let log = small || matches!(s, Slot::Clip(Param::Scale | Param::TextSize)) || matches!(s, Slot::Sound(_, v) if v.scale == Scale::Log);
-    let fine = matches!(s, Slot::Effect(..)) && max - min <= 100.0;
+    let fine = own && max - min <= 100.0;
     let (step, decimals) = if fine { (((max - min) / 400.0).max(0.01), 2) } else { (0.5, 1) };
     Num { min, max, slide, log, step, decimals, unit: if s == Slot::Clip(Param::Pan) { SIDES } else { i.unit } }
 }
@@ -328,6 +329,18 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
             let rect = row.control.with_max_x(row.control.left() + 48.0);
             if let Some(c) = row.color(rect, c) {
                 set_colour(ed, sel, s, c);
+            }
+            let first = sel.clips().next().filter(|c| matches!((s, &c.kind), (Slot::Effect(..), Kind::Media(_))));
+            if let Some(id) = first.map(|c| c.id) {
+                let at = Rect::from_min_size(rect.right_top() + vec2(GAP, 0.0), vec2(26.0, rect.height()));
+                let on = ed.pipette == Some((id, s));
+                let hint = "Take the colour from the picture";
+                if widgets::icon_at(&row.ui, at, row.ui.scope_id().with("pipette"), icons::EYEDROPPER, Some(on), hint)
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    ed.pipette = (!on).then_some((id, s));
+                }
             }
         }
         ValueKind::Switch => {
@@ -431,7 +444,16 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
             for s in mine(c) {
                 let v = c.get(s, t as f64);
                 let Some(a) = c.anim_mut(s) else { continue };
-                if on { unkey(a, t) } else { a.key(t, v) }
+                let first = a.keys.is_empty();
+                if on {
+                    unkey(a, t)
+                } else {
+                    a.key(t, v)
+                }
+                if let (Slot::Path(..), true, [k]) = (s, first, &mut a.keys[..]) {
+                    // an outline that follows something must not stop at every key
+                    k.ease = Ease::Linear;
+                }
             }
         });
     }

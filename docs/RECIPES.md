@@ -14,6 +14,9 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | frames, seconds, samples | `Fps::secs`, `sample`, `frame_of_sample`, `nearest` |
 | a value of a clip at a moment | `clip.get(Param::X, t)`, change it: `clip.anim(p).set(t, v)` which respects keyframes |
 | which moment of its file a clip shows, and back | `clip.source_at(k, fps)`, `clip.moment(t, fps)`, `clip.frame_at(secs, fps)`, the part it uses: `clip.part(fps)` |
+| the picture of its file a frame shows, and every use of one | `p.picture_at(clip, k)`, `p.uses_of(media, n)`, show it: `ed.source_open(media, Some(n))` |
+| what a clip is called | `p.called(clip)`, its own name or that of its file |
+| how long the video is, or the timeline | `p.duration()` leaves out what is switched off at the end, `p.end()` does not |
 | turn a clip around | `clip.turn_around()`, keyframes of the time are mirrored |
 | any value by its address, also one of an effect | `Slot`: `clip.get(slot, t)`, `clip.anim_at(slot)`, `clip.anim_mut(slot)`, all of an effect: `effect.slots()` |
 | the text of a clip at a moment | `clip.style(t)`, never `Kind::Text` alone, its size and colours can have keyframes |
@@ -46,6 +49,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 3. Limits in `Project::check` (model/file.rs), project files come from strangers.
 4. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
 5. Use it in the renderer or mixer, never only in the preview.
+   Should it go along when settings are pasted? A `Part` in ui/inspector/attributes.rs has it, or gets a tick of its own.
 6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
 7. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
 

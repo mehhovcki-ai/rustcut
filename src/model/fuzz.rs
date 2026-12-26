@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(46);
+    let what = d.below(50);
     let few = d.small();
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
     let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
@@ -152,11 +152,15 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         }
         39 => p.start_ramp(id),
         40 => p.remap(id),
+        41 => some.iter().for_each(|id| p.clip_mut(*id).into_iter().for_each(|c| c.off = !c.off)),
+        42 => _ = p.take_out((at.max(0), at.max(0) + 1 + d.below(300) as i64), d.yes()),
+        43 => _ = p.close_gaps(d.below(p.tracks.len())),
+        44 => _ = p.close_all_gaps(),
         36 => p.choose_take(id, d.below(4)),
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(7) {
+                match d.below(9) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
                     2 => {
@@ -164,7 +168,22 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                         let t = Trans::new(kind.look.key, 1 + d.below(60) as i64);
                         c.trans = Some(Trans { sits: Sits::ALL[d.below(3)].0, ..t });
                     }
-                    6 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
+                    6 => _ = c.add_mask(0, Form::ALL[d.below(6)].0, [1.6, 1.0]),
+                    7 => {
+                        // draw on a mask, or give it keys
+                        let at = (0, 1 + d.below(3) as Id);
+                        let (t, v) = (d.below(300) as i64, d.below(100) as f32 / 100.0 - 0.5);
+                        let n = c.mask(at).map_or(0, |m| m.path.len());
+                        if let Some(m) = c.mask_mut(at) {
+                            match (m.shape == Form::Path, d.yes()) {
+                                (true, true) => m.path.push([v, -v, 0.0, v, 0.0, 0.0].map(|v| Anim { v, ..Default::default() })),
+                                (true, false) if n > 2 && m.open => m.close([1.6, 1.0]),
+                                (true, false) if n > 0 => m.split_at(d.below(n), 0.3),
+                                _ => m.anims_mut().for_each(|a| a.key(t, v)),
+                            }
+                        }
+                    }
+                    8 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
                     4 => {
                         let when = [When::In, When::Out, When::Loop][d.below(3)];

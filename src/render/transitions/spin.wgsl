@@ -5,7 +5,7 @@ fn turned(uv: vec2f, x: f32) -> vec4f {
     let whole = -radians(v.angle);
     let gone = tiled(unsquare(rotated(p, whole * x) + c));
     let into = tiled(unsquare(rotated(p, whole * (x - 1.0)) + c));
-    return cross(old_at(gone), new_at(into), smoothstep(0.4, 0.6, now()));
+    return cross_at(gone, into, smoothstep(0.4, 0.6, now()));
 }
 fn spin(uv: vec2f) -> vec4f {
     let far = v.blur * 0.22 * middle();

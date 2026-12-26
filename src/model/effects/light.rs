@@ -1,4 +1,4 @@
-use super::{by, full};
+use super::{by, full, half};
 use crate::model::*;
 
 const GROUP: &str = "Light";
@@ -15,7 +15,7 @@ pub static ALL: &[EffectKind] = &[
             Value::share("above", "Threshold", 0.7),
             Value::colour("tint", "Tint", [1.0; 4]),
         ],
-        passes: &[Pass { run: "bright", size: PassSize::Half }, by("across", "radius"), by("down", "radius"), full("add")],
+        passes: &[half("bright"), by("across", "radius"), by("down", "radius"), full("add")],
         room: Room::Soft(&[("radius", 1.0)]),
         shader: include_str!("../../render/effects/glow.wgsl"),
     },
@@ -31,7 +31,7 @@ pub static ALL: &[EffectKind] = &[
             Value::share("warm", "Warmth", 0.3),
             Value::share("haze", "Haze", 0.3),
         ],
-        passes: &[Pass { run: "bright", size: PassSize::Half }, by("gather", "radius"), by("fill", "radius"), full("add")],
+        passes: &[half("bright"), by("gather", "radius"), by("fill", "radius"), full("add")],
         room: Room::Soft(&[("radius", 0.5)]),
         shader: include_str!("../../render/effects/bloom.wgsl"),
     },
@@ -48,12 +48,7 @@ pub static ALL: &[EffectKind] = &[
             Value::colour("tint", "Tint", [1.0, 0.9, 0.75, 1.0]),
             Value::point("centre", "Comes from").at(0.0, -0.35),
         ],
-        passes: &[
-            Pass { run: "bright", size: PassSize::Half },
-            Pass { run: "first", size: PassSize::Half },
-            Pass { run: "second", size: PassSize::Half },
-            full("add"),
-        ],
+        passes: &[half("bright"), half("first"), half("second"), full("add")],
         room: Room::No,
         shader: include_str!("../../render/effects/rays.wgsl"),
     },

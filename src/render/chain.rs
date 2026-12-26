@@ -7,7 +7,8 @@ use wgpu::util::DeviceExt;
 
 pub(super) const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// mask textures by clip and effect, see `Renderer::masks`
+/// Finished masks by clip and effect, effect 0 is the picture itself. Each is as large as the texture that goes in, its red
+/// says how much is seen.
 pub type Masks = HashMap<(Id, Id), wgpu::TextureView>;
 
 /// What effects have to know about the picture they work on.
@@ -188,7 +189,7 @@ impl Chain {
                 ValueKind::Number | ValueKind::Angle => "f32",
                 ValueKind::Point => "vec2f",
                 ValueKind::Colour => "vec4f",
-                ValueKind::Switch | ValueKind::Choice(_) => "u32",
+                ValueKind::Switch | ValueKind::Choice(_) | ValueKind::Path => "u32",
             };
             text += &format!("    @align(16) {}: {ty},\n", v.key);
         }
@@ -279,13 +280,21 @@ impl Chain {
         (e, scene): (&EffectNow, Scene),
         masks: &Masks,
     ) -> Option<wgpu::Texture> {
-        let (one, done) = (self.pipe(gpu, e.kind, 0)?, self.pipe(gpu, e.kind, 1)?);
+        let last = e.kind.passes.len() - 1;
+        let (one, done) = (self.pipe(gpu, e.kind, last - 1)?, self.pipe(gpu, e.kind, last)?);
+        let moves = if last > 1 { Some(self.pipe(gpu, e.kind, 0)?) } else { None };
         let size = (now.width(), now.height());
         let mut sum = now.clone();
         for (i, t) in older.iter().enumerate() {
             let turn = [(older.len() - i) as f32, older.len() as f32, 0.0];
             let picture = t.create_view(&Default::default());
-            let next = self.pass(gpu, enc, &one, [&sum, now], &picture, (e, Scene { turn, ..scene }, false), size);
+            let scene = Scene { turn, ..scene };
+            let blocks = moves.as_ref().map(|pipe| {
+                let s = (e.get("size") * scene.unit).round().max(2.0) as u32;
+                self.pass(gpu, enc, pipe, [&sum, now], &picture, (e, scene, false), (size.0.div_ceil(s), size.1.div_ceil(s)))
+            });
+            let next = self.pass(gpu, enc, &one, [&sum, blocks.as_ref().unwrap_or(now)], &picture, (e, scene, false), size);
+            blocks.into_iter().for_each(|t| self.shelf.give(t));
             let old = std::mem::replace(&mut sum, next);
             if old != *now {
                 self.shelf.give(old);
@@ -361,7 +370,7 @@ impl Chain {
         mask: &wgpu::TextureView,
     ) -> wgpu::Texture {
         let Some(pipe) = self.pipe(gpu, &OWN, CUT) else { return input };
-        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0 };
+        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![] };
         let size = (input.width(), input.height());
         let out = self.pass(gpu, enc, &pipe, [&input, &input], mask, (&none, scene, false), size);
         self.shelf.give(input);

@@ -5,7 +5,7 @@ fn at_scale(uv: vec2f, move_by: f32) -> vec4f {
     let x = clamp(now(), -0.2, 1.2) + move_by;
     let gone = tiled((uv - c) * exp(-grow * x) + c);
     let into = tiled((uv - c) * exp(-grow * (x - 1.0)) + c);
-    return cross(old_at(gone), new_at(into), smoothstep(0.42, 0.58, now()));
+    return cross_at(gone, into, smoothstep(0.42, 0.58, now()));
 }
 fn reach() -> f32 {
     return v.blur * 0.35 * middle() * middle();

@@ -4,7 +4,8 @@ use crate::model::*;
 const GROUP: &str = "Time";
 
 /// These also get earlier pictures of the clip, straight from its file and before any other effect. `EffectNow::earlier` says
-/// which, the pass `older` runs once for each.
+/// which, the pass `older` runs once for each. One before
+/// it, `moves`, makes a pixel for every block of `size`.
 pub static ALL: &[EffectKind] = &[
     EffectKind {
         key: "echo",
@@ -40,12 +41,12 @@ pub static ALL: &[EffectKind] = &[
         group: GROUP,
         search: "glitch melt smear broken video compression blocks",
         values: &[
-            Value::number("back", "Remembers", 0.1, 2.0, 0.8).unit(" s"),
+            Value::number("back", "Remembers", 0.1, 2.0, 0.6).unit(" s"),
             Value::share("drag", "Drags along", 0.8),
             Value::share("heal", "Heals", 0.25),
             Value::length("size", "Blocks", 0.2, 0.03),
         ],
-        passes: &[full("older"), full("done")],
+        passes: &[full("moves"), full("older"), full("done")],
         room: Room::No,
         shader: include_str!("../../render/effects/datamosh.wgsl"),
     },

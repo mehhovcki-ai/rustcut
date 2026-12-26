@@ -88,6 +88,9 @@ pub struct Clip {
     /// what happens to the picture before it is placed, in this order
     #[serde(default)]
     pub effects: Vec<VisualEffect>,
+    /// which part of the picture is seen, before any effect
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<Mask>,
     #[serde(default)]
     pub blend: Blend,
     /// Frames cut off the front so far and what random things come from, 0 takes the id of the clip.
@@ -98,6 +101,14 @@ pub struct Clip {
     pub seed: Id,
     #[serde(default)]
     pub marks: Vec<Marker>,
+    /// what the user calls it, empty: as its file
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// switched off: it keeps its place, and nobody sees or hears it
+    #[serde(default)]
+    pub off: bool,
 }
 
 impl Clip {
@@ -135,16 +146,21 @@ impl Clip {
             repairs: vec![],
             takes: vec![],
             effects: vec![],
+            masks: vec![],
             blend: Blend::Normal,
             done: 0,
             seed: 0,
             marks: vec![],
+            name: String::new(),
+            color: None,
+            off: false,
         }
     }
     pub fn end(&self) -> i64 {
         self.start + self.len
     }
-    /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too.
+    /// Mirror what is seen, or turn it over. What was cropped away stays away, so the crop changes sides too
+    /// and the masks go along.
     pub fn flip(&mut self, over: bool) {
         let (flag, a, b) =
             if over { (&mut self.flip_v, Param::CropT, Param::CropB) } else { (&mut self.flip_h, Param::CropL, Param::CropR) };
@@ -152,6 +168,7 @@ impl Clip {
         let (was_a, was_b) = (self.params.remove(&a), self.params.remove(&b));
         self.params.extend(was_a.map(|v| (b, v)));
         self.params.extend(was_b.map(|v| (a, v)));
+        self.masks.iter_mut().chain(self.effects.iter_mut().flat_map(|e| &mut e.masks)).for_each(|m| m.flip(over));
     }
     /// which sample of its file is heard `t` frames after its start
     pub fn sample_at(&self, t: f64, fps: Fps) -> i64 {

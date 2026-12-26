@@ -1,4 +1,4 @@
-use super::{by, full};
+use super::{by, full, half};
 use crate::model::*;
 
 const GROUP: &str = "Stylise";
@@ -103,7 +103,8 @@ pub static ALL: &[EffectKind] = &[
             Value::share("lines", "Lines", 0.7),
             Value::share("vivid", "Colours", 0.3),
         ],
-        passes: &[full("first"), full("second"), full("ink")],
+        // half the pixels each way are enough to find the flat areas, the second pass makes their edges sharp again
+        passes: &[half("first"), full("second"), full("ink")],
         room: Room::No,
         shader: include_str!("../../render/effects/cartoon.wgsl"),
     },

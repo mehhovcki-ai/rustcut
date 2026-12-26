@@ -22,7 +22,7 @@ struct Env {
 @group(1) @binding(0) var src: texture_2d<f32>;   // what the pass before made
 @group(1) @binding(1) var orig: texture_2d<f32>;  // what the effect was given
 @group(1) @binding(2) var smp: sampler;
-@group(1) @binding(3) var mask: texture_2d<f32>;
+@group(1) @binding(3) var mask: texture_2d<f32>;  // where the effect is seen, as large as orig
 
 @vertex fn full_v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0.0, 1.0);
@@ -140,7 +140,7 @@ fn dither(uv: vec2f) -> f32 {
 }
 
 fn masked(uv: vec2f) -> f32 {
-    return textureSampleLevel(mask, smp, (uv - e.all.xy) / (e.all.zw - e.all.xy), 0.0).r;
+    return textureSampleLevel(mask, smp, uv, 0.0).r;
 }
 fn finish(c: vec4f, uv: vec2f) -> vec4f {
     if e.last == 0u {

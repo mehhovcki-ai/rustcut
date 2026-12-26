@@ -1,9 +1,9 @@
 use super::View;
 use super::drag::{level, remove_key};
 use crate::model::*;
-use crate::ui::widgets::item;
-use crate::ui::{Action, Ask, Editor, Swap};
-use eframe::egui;
+use crate::ui::widgets::{icons, item, ring};
+use crate::ui::{Action, Ask, Editor, Swap, theme};
+use eframe::egui::{self, Sense, vec2};
 
 /// right click on a clip, or on the empty timeline
 pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
@@ -11,10 +11,27 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     let pasteable = ed.clipboard.is_some();
     let found = v.menu.and_then(|id| ed.p.find(id));
     let Some((t, i)) = found else {
+        // the gap under the mouse, and all of its track
+        let here = v.menu_at.filter(|&(t, _)| ed.p.tracks.get(t).is_some_and(|t| !t.lock));
+        let gaps = here.map_or(vec![], |(t, _)| ed.p.gaps(t));
+        if let Some((t, at)) = here {
+            let gap = gaps.iter().copied().find(|g| (g.0..g.1).contains(&at));
+            if ui.add_enabled(gap.is_some(), egui::Button::new("Close this gap")).clicked()
+                && let Some(gap) = gap
+            {
+                ed.edit().close_gap(t, gap);
+            }
+            if ui.add_enabled(!gaps.is_empty(), egui::Button::new(Action::CloseGaps.info().0)).clicked() {
+                ed.edit().close_gaps(t);
+            }
+        }
+        item(ed, ui, Action::CloseAllGaps, true);
+        ui.separator();
+        range(ed, ui);
         item(ed, ui, Action::Paste, pasteable);
         item(ed, ui, Action::AddText, true);
         item(ed, ui, Action::Marker, true);
-        item(ed, ui, Action::SelectAll, true);
+        ui.menu_button("Select", |ui| select(ed, ui));
         ui.separator();
         switches(ed, v, ui);
         return;
@@ -31,31 +48,106 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
         ui.separator();
     }
 
+    // what nearly everyone needs stands here, the rest is one step further by what it is about
     item(ed, ui, Action::Split, true);
-    item(ed, ui, Action::ClipMarker, true);
-    item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
-    let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
-    item(ed, ui, Action::SpeedCurve, moves && c.ramp.is_none());
-    item(ed, ui, Action::TimeKeys, moves && !c.remapped());
-    ui.separator();
     for a in [Action::Cut, Action::Copy] {
         item(ed, ui, a, true);
     }
     item(ed, ui, Action::Paste, pasteable);
+    item(ed, ui, Action::PasteSettings, pasteable);
     for a in [Action::Duplicate, Action::Delete, Action::RippleDelete] {
         item(ed, ui, a, true);
     }
     ui.separator();
+    item(ed, ui, Action::OnOff, true);
+    item(ed, ui, Action::Rename, true);
+    ui.menu_button("Colour", |ui| {
+        if let Some(new) = colors(ui, Some(c.color)) {
+            each(ed, |x| x.color = new);
+            ui.close();
+        }
+    });
+    item(ed, ui, Action::ClipMarker, true);
+    ui.menu_button("Select", |ui| select(ed, ui));
+    item(ed, ui, Action::Group, ed.sel.len() > 1);
+    item(ed, ui, Action::Ungroup, c.group.is_some());
+    ui.separator();
+    item(ed, ui, Action::Freeze, media && kind == TrackKind::Video);
+    let moves = ed.p.media_of(&c).is_some_and(|m| !m.still) && !c.freeze;
+    ui.menu_button("Speed", |ui| {
+        ui.set_min_width(230.0);
+        if ui.add_enabled(media, egui::Button::new(if c.reverse { "Play forwards" } else { "Reverse" })).clicked() {
+            each(ed, Clip::turn_around);
+        }
+        item(ed, ui, Action::SpeedCurve, moves && c.ramp.is_none());
+        item(ed, ui, Action::TimeKeys, moves && !c.remapped());
+    });
+    ui.menu_button("Transition", |ui| {
+        // sound only knows one, a crossfade
+        let sound = kind != TrackKind::Video;
+        let now = c.trans.as_ref().map(|t| t.kind().look.key);
+        for k in TransKind::all().take(if sound { 1 } else { usize::MAX }).map(|k| &k.look) {
+            if ui.selectable_label(now == Some(k.key), if sound { "Crossfade" } else { k.name }).clicked() {
+                let usual = ed.usual_turn();
+                each(ed, |x| x.turn_into(k.key, usual));
+            }
+        }
+    });
+    ui.menu_button("Sound", |ui| sounds(ed, ui, &c, kind));
+    ui.separator();
+    item(ed, ui, Action::MatchFrame, media);
+    if ui
+        .add_enabled(media, egui::Button::new("Replace file"))
+        .on_hover_text("Effects and keyframes stay. Or hold Alt and drop a file on the clip")
+        .clicked()
+    {
+        ed.ask(Ask::Replace(Swap::Clip(c.id)));
+    }
+    if let Kind::Media(file) = c.kind
+        && ed.p.users(file).len() > 1
+        && ui.button("Replace file everywhere").on_hover_text("In every clip that shows it").clicked()
+    {
+        ed.ask(Ask::Replace(Swap::File(file)));
+    }
+    ui.separator();
+    switches(ed, v, ui);
+}
+
+fn select(ed: &mut Editor, ui: &mut egui::Ui) {
+    ui.set_min_width(290.0);
+    use Action::*;
+    for a in [SelectAll, SelectAfter, SelectBefore, SelectAfterHere, SelectBeforeHere] {
+        item(ed, ui, a, true);
+    }
+}
+
+/// what can be done with a marked range, nothing when there is none
+fn range(ed: &mut Editor, ui: &mut egui::Ui) {
+    if ed.p.range.is_some() {
+        for a in [Action::Lift, Action::Extract, Action::RangeClear] {
+            item(ed, ui, a, true);
+        }
+        ui.separator();
+    }
+}
+
+fn sounds(ed: &mut Editor, ui: &mut egui::Ui, c: &Clip, kind: TrackKind) {
+    ui.set_min_width(230.0);
+    let media = matches!(c.kind, Kind::Media(_));
+    let sound = ed.p.media_of(c).is_some_and(|m| m.audio) && !c.freeze;
+    if ui.add_enabled(media, egui::Button::new(if c.muted { "Unmute" } else { "Mute" })).clicked() {
+        each(ed, |x| x.muted = !c.muted);
+    }
     item(ed, ui, Action::DetachAudio, media && kind == TrackKind::Video && !c.muted);
-    let m = ed.p.media_of(&c).filter(|m| m.audio && !c.muted && !c.freeze && c.side == Channel::Both);
+    let m = ed.p.media_of(c).filter(|m| m.audio && !c.muted && !c.freeze && c.side == Channel::Both);
     let (sounds, wide) = m.map_or((0, false), |m| (m.sounds.len(), m.sounds.get(c.sound as usize).is_none_or(|s| s.channels > 1)));
     item(ed, ui, Action::SeparateSounds, sounds > 1);
     item(ed, ui, Action::SeparateSides, wide && sounds > 0);
-    let sound = ed.p.media_of(&c).is_some_and(|m| m.audio) && !c.freeze;
+    ui.separator();
     ui.menu_button("Beats", |ui| {
         ui.set_min_width(230.0);
         use Action::*;
-        let known = ed.p.media_of(&c).is_some_and(|m| !m.beats.at.is_empty());
+        let known = ed.p.media_of(c).is_some_and(|m| !m.beats.at.is_empty());
         item(ed, ui, FindBeats, sound);
         item(ed, ui, TapBeat, sound);
         for a in [BeatsHalf, BeatsDouble, BeatsShift, BeatsClear] {
@@ -72,44 +164,28 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     item(ed, ui, Action::SyncSound, sound && ed.sel.len() > 1);
     item(ed, ui, Action::FitMusic, sound && kind == TrackKind::Audio);
     item(ed, ui, Action::ShowTones, sound);
-    item(ed, ui, Action::Group, ed.sel.len() > 1);
-    item(ed, ui, Action::Ungroup, c.group.is_some());
-    ui.separator();
-    if ui.add_enabled(media, egui::Button::new(if c.muted { "Unmute" } else { "Mute" })).clicked() {
-        each(ed, |x| x.muted = !c.muted);
-    }
-    if ui.add_enabled(media, egui::Button::new(if c.reverse { "Play forwards" } else { "Reverse" })).clicked() {
-        each(ed, Clip::turn_around);
-    }
-    if ui
-        .add_enabled(media, egui::Button::new("Replace file"))
-        .on_hover_text("Effects and keyframes stay. Or hold Alt and drop a file on the clip")
-        .clicked()
-    {
-        ed.ask(Ask::Replace(Swap::Clip(c.id)));
-    }
-    if let Kind::Media(file) = c.kind
-        && ed.p.users(file).len() > 1
-        && ui.button("Replace file everywhere").on_hover_text("In every clip that shows it").clicked()
-    {
-        ed.ask(Ask::Replace(Swap::File(file)));
-    }
-    ui.menu_button("Transition", |ui| {
-        // sound only knows one, a crossfade
-        let sound = kind != TrackKind::Video;
-        let now = c.trans.as_ref().map(|t| t.kind().look.key);
-        for k in TransKind::all().take(if sound { 1 } else { usize::MAX }).map(|k| &k.look) {
-            if ui.selectable_label(now == Some(k.key), if sound { "Crossfade" } else { k.name }).clicked() {
-                let usual = ed.usual_turn();
-                each(ed, |x| x.turn_into(k.key, usual));
+}
+
+/// Colours for a clip, the first takes it away. `now` is the one that is chosen, None when several clips differ.
+pub fn colors(ui: &mut egui::Ui, now: Option<Option<[u8; 3]>>) -> Option<Option<[u8; 3]>> {
+    let mut hit = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for c in [None].into_iter().chain(theme::MARKERS.map(Some)) {
+            let (r, dot) = ui.allocate_exact_size(vec2(theme::ROW, theme::ROW), Sense::CLICK);
+            match c {
+                Some(c) => _ = ui.painter().rect_filled(r.shrink(4.0), theme::ROUND, theme::rgb(c)),
+                None => icons::paint(ui.painter(), r.center(), icons::PROHIBIT, icons::SIZE, theme::DIM, false),
+            }
+            if now == Some(c) || dot.hovered() {
+                ring(ui.painter(), r, now == Some(c));
+            }
+            if dot.on_hover_text(if c.is_some() { "This colour" } else { "No colour of its own" }).clicked() {
+                hit = Some(c);
             }
         }
     });
-    if ui.add_enabled(c.trans.is_some(), egui::Button::new("Remove transition")).clicked() {
-        each(ed, |x| x.trans = None);
-    }
-    ui.separator();
-    switches(ed, v, ui);
+    hit
 }
 
 fn switches(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {

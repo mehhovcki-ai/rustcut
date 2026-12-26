@@ -105,6 +105,7 @@ impl Project {
                 bad |= !(-FAR..FAR).contains(&c.done);
                 c.marks.retain(|m| (-FAR..FAR).contains(&m.t) && (0..FAR).contains(&m.len));
                 tidy_effects(&mut c.effects);
+                tidy_masks(&mut c.masks);
                 c.anims_mut().for_each(Anim::tidy);
             }
         }

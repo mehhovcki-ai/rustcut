@@ -9,6 +9,11 @@ pub enum Slot {
     Effect(Id, &'static Value, u8),
     /// id of the effect on its sound, and which value
     Sound(Id, &'static Value),
+    /// a value of a mask, like one of an effect
+    Mask(MaskAt, &'static Value, u8),
+    /// The shape of a mask with a path: how many points it has, and which of their numbers, six for each point. Only used
+    /// with all its `parts`.
+    Path(MaskAt, u16, u16),
 }
 
 impl From<Param> for Slot {
@@ -22,7 +27,8 @@ impl Slot {
         match self {
             Slot::Clip(p) => p.info(),
             Slot::Sound(_, v) => ParamInfo { name: v.name, min: v.min, max: v.max, default: v.default[0], unit: v.unit, show: v.show },
-            Slot::Effect(_, v, part) => {
+            Slot::Path(..) => ParamInfo { name: "Shape", min: -100.0, max: 100.0, default: 0.0, unit: "", show: 1.0 },
+            Slot::Effect(_, v, part) | Slot::Mask(_, v, part) => {
                 ParamInfo { name: v.name, min: v.min, max: v.max, default: v.default[part as usize], unit: v.unit, show: v.show }
             }
         }
@@ -32,13 +38,16 @@ impl Slot {
         match self {
             Slot::Clip(p) if Param::COLOURS.iter().any(|c| c.contains(&p)) => ValueKind::Colour,
             Slot::Clip(_) => ValueKind::Number,
-            Slot::Effect(_, v, _) | Slot::Sound(_, v) => v.kind,
+            Slot::Effect(_, v, _) | Slot::Sound(_, v) | Slot::Mask(_, v, _) => v.kind,
+            Slot::Path(..) => ValueKind::Path,
         }
     }
     /// "Centre X" for a part of a point
     pub fn name(self) -> String {
         match self {
-            Slot::Effect(_, v, part) if v.kind == ValueKind::Point => format!("{} {}", v.name, ["X", "Y"][part as usize & 1]),
+            Slot::Effect(_, v, part) | Slot::Mask(_, v, part) if v.kind == ValueKind::Point => {
+                format!("{} {}", v.name, ["X", "Y"][part as usize & 1])
+            }
             s => s.info().name.into(),
         }
     }
@@ -51,6 +60,7 @@ impl Slot {
     pub fn parts(self) -> Vec<Slot> {
         match self {
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Colour => (0..4).map(|i| Slot::Effect(id, v, i)).collect(),
+            Slot::Path(at, n, _) => (0..n * 6).map(|i| Slot::Path(at, n, i)).collect(),
             Slot::Clip(p) => match Param::COLOURS.iter().find(|c| c[0] == p) {
                 Some(c) => c.map(Slot::Clip).into(),
                 None => vec![self],
@@ -89,6 +99,8 @@ impl Clip {
             Slot::Clip(p) => self.params.get(&p),
             Slot::Effect(id, v, part) => self.effect(id)?.values.get(v.key)?.get(part as usize),
             Slot::Sound(id, v) => self.sound_effect(id)?.lines.get(v.key),
+            Slot::Mask(at, v, part) => self.mask(at)?.values.get(v.key)?.get(part as usize),
+            Slot::Path(at, _, i) => self.mask(at)?.path.get(i as usize / 6).map(|p| &p[i as usize % 6]),
         }
     }
     /// The same to change it, made when it is not there. None when the clip does not have this effect.
@@ -98,6 +110,8 @@ impl Clip {
             Slot::Effect(TRANS, v, part) => self.trans.as_mut()?.look.anim(v, part),
             Slot::Effect(id, v, part) => self.effects.iter_mut().find(|e| e.id == id)?.anim(v, part),
             Slot::Sound(id, v) => self.sound_effects.iter_mut().find(|e| e.id == id)?.line(v.key),
+            Slot::Mask(at, v, part) => self.mask_mut(at)?.anim(v, part),
+            Slot::Path(at, _, i) => self.mask_mut(at)?.path.get_mut(i as usize / 6).map(|p| &mut p[i as usize % 6]),
         }
     }
     pub fn anim(&mut self, p: Param) -> &mut Anim {
@@ -115,11 +129,21 @@ impl Clip {
     /// every number, whether it has keys or not
     pub fn anims(&self) -> impl Iterator<Item = &Anim> {
         let sound = self.sound_effects.iter().flat_map(|e| e.lines.values());
-        self.params.values().chain(self.effects.iter().flat_map(|e| e.values.values().flatten())).chain(sound)
+        let masks = self.masks.iter().flat_map(|m| m.anims());
+        let effects = self.effects.iter().flat_map(|e| e.values.values().flatten().chain(e.masks.iter().flat_map(|m| m.anims())));
+        self.params.values().chain(effects).chain(masks).chain(sound)
     }
     pub fn anims_mut(&mut self) -> impl Iterator<Item = &mut Anim> {
         let sound = self.sound_effects.iter_mut().flat_map(|e| e.lines.values_mut());
-        self.params.values_mut().chain(self.effects.iter_mut().flat_map(|e| e.values.values_mut().flatten())).chain(sound)
+        let masks = self.masks.iter_mut().flat_map(|m| m.anims_mut());
+        let effects = self.effects.iter_mut();
+        let effects = effects.flat_map(|e| e.values.values_mut().flatten().chain(e.masks.iter_mut().flat_map(|m| m.anims_mut())));
+        self.params.values_mut().chain(effects).chain(masks).chain(sound)
+    }
+    /// everything of its masks and effects that can have keys, for lists
+    pub fn picture_slots(&self) -> Vec<Slot> {
+        let own = self.masks.iter().flat_map(|m| m.slots(0));
+        own.chain(self.effects.iter().flat_map(|e| e.slots().into_iter().chain(e.masks.iter().flat_map(|m| m.slots(e.id))))).collect()
     }
     pub fn sound_effect(&self, id: Id) -> Option<&Effect> {
         self.sound_effects.iter().find(|e| e.id == id)
@@ -142,6 +166,12 @@ impl Clip {
                 let all = |c: &Clip| -> Vec<(Id, &str)> { c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect() };
                 Some(Slot::Sound(nth(&all(from), &all(self), id)?, v))
             }
+            Slot::Mask(at, v, part) => Some(Slot::Mask(self.twin_mask(from, at)?, v, part)),
+            // a path with another number of points is another shape
+            Slot::Path(at, n, i) => {
+                let at = self.twin_mask(from, at)?;
+                (self.mask(at)?.path.len() == n as usize).then_some(Slot::Path(at, n, i))
+            }
         }
     }
     /// the effect that is here what `id` is on `from`: the second glow for its second glow
@@ -154,6 +184,15 @@ impl Clip {
             return (kind(self) == kind(from)).then_some(id);
         }
         if self.id == from.id { Some(id) } else { nth(&all(from), &all(self), id) }
+    }
+    /// the same for a mask: the second circle for the second circle
+    pub fn twin_mask(&self, from: &Clip, (effect, id): MaskAt) -> Option<MaskAt> {
+        if self.id == from.id {
+            return Some((effect, id));
+        }
+        let of = if effect == 0 { 0 } else { self.twin(from, effect)? };
+        let all = |c: &Clip, of: Id| -> Vec<(Id, &str)> { c.masks_of(of).iter().map(|m| (m.id, m.shape.name())).collect() };
+        Some((of, nth(&all(from, effect), &all(self, of), id)?))
     }
     /// back to how it is on a new clip
     pub fn reset(&mut self, s: Slot) {
@@ -171,6 +210,9 @@ impl Clip {
                 Slot::Effect(TRANS, v, _) => {
                     self.trans.iter_mut().for_each(|t| _ = t.look.values.remove(v.key));
                 }
+                Slot::Mask(at, v, _) => _ = self.mask_mut(at).map(|m| m.values.remove(v.key)),
+                // there is no shape to go back to, only its keys can go
+                Slot::Path(..) => _ = self.anim_mut(s).map(|a| a.keys.clear()),
                 Slot::Effect(id, v, _) => {
                     self.effects.iter_mut().filter(|e| e.id == id).for_each(|e| _ = e.values.remove(v.key));
                 }

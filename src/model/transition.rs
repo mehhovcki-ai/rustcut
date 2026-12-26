@@ -75,7 +75,7 @@ impl TransKind {
 
 impl Trans {
     pub fn new(key: &str, len: i64) -> Trans {
-        let look = VisualEffect { id: TRANS, kind: key.into(), off: false, values: Default::default() };
+        let look = VisualEffect { id: TRANS, kind: key.into(), off: false, values: Default::default(), masks: vec![] };
         Trans { len: len.max(1), sits: Sits::Middle, ease: None, picture: None, look }
     }
     /// what is heard when two sounds overlap, and the plainest thing to see
@@ -136,17 +136,22 @@ impl Clip {
 }
 
 impl Track {
+    /// the clip `i` can take over from: one that is switched off is not there
+    pub fn touching(&self, i: usize) -> Option<&Clip> {
+        self.before(i).filter(|b| !b.off)
+    }
     /// Frames the transition into clip `i` takes before and after the cut. It gets what there is room for: a clip that
     /// is short, or has one at its other end too, makes it shorter.
     pub fn around(&self, i: usize) -> (i64, i64) {
-        let Some(before) = self.before(i) else { return (0, self.after(i)) };
+        let Some(before) = self.touching(i) else { return (0, self.after(i)) };
         (self.wish(i).0.min(before.len - self.after(i - 1)), self.after(i))
     }
     /// as many frames as it should take before and after the cut. Without a clip before there is only one side.
     fn wish(&self, i: usize) -> (i64, i64) {
         match &self.clips[i].trans {
             None => (0, 0),
-            Some(t) if self.before(i).is_none() => (0, t.len),
+            Some(_) if self.clips[i].off => (0, 0),
+            Some(t) if self.touching(i).is_none() => (0, t.len),
             Some(t) => match t.sits {
                 Sits::After => (0, t.len),
                 Sits::Middle => (t.len / 2, t.len - t.len / 2),
@@ -163,17 +168,20 @@ impl Track {
     }
     /// frames clip `i` keeps playing after its end, under the transition of the next one
     pub fn tail(&self, i: usize) -> i64 {
-        if i + 1 < self.clips.len() && self.before(i + 1).is_some() { self.around(i + 1).1 } else { 0 }
+        if i + 1 < self.clips.len() && self.touching(i + 1).is_some() { self.around(i + 1).1 } else { 0 }
     }
     pub fn showing(&self, frame: i64) -> Option<Showing> {
         let i = self.at(frame)?;
         // the next one can be on its way already
-        let next = i + 1 < self.clips.len() && self.before(i + 1).is_some() && frame >= self.clips[i].end() - self.lead(i + 1);
+        let next = i + 1 < self.clips.len() && self.touching(i + 1).is_some() && frame >= self.clips[i].end() - self.lead(i + 1);
         let clip = if next { i + 1 } else { i };
+        if self.clips[clip].off {
+            return None;
+        }
         let (before, after) = self.around(clip);
         let gone = frame - self.clips[clip].start + before;
         let turn = (gone < before + after).then(|| ((gone as f32 + 0.5) / (before + after) as f32, gone));
-        let leaving = turn.and_then(|_| self.before(clip)).map(|_| clip - 1);
+        let leaving = turn.and_then(|_| self.touching(clip)).map(|_| clip - 1);
         Some(Showing { clip, turn, leaving })
     }
 }
@@ -183,7 +191,7 @@ impl Project {
     /// comes and of the one that goes.
     pub fn missing(&self, track: &Track, i: usize) -> (i64, i64) {
         let (before, after) = track.around(i);
-        let goes = track.before(i).map_or(0, |b| after - self.room(b).1);
+        let goes = track.touching(i).map_or(0, |b| after - self.room(b).1);
         ((before - self.room(&track.clips[i]).0).max(0), goes.max(0))
     }
 }

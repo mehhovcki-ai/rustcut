@@ -21,10 +21,10 @@ pub struct View {
 }
 
 impl View {
-    fn show(&self, p: Vec2) -> Pos2 {
+    pub(super) fn show(&self, p: Vec2) -> Pos2 {
         self.canvas.min + p * self.k
     }
-    fn find(&self, p: Pos2) -> Vec2 {
+    pub(super) fn find(&self, p: Pos2) -> Vec2 {
         (p - self.canvas.min) / self.k
     }
 }
@@ -56,7 +56,7 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
     let head = v.head;
     let mut out = vec![];
     for t in p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !(t.hide && v.pick)) {
-        let Some(c) = t.at(head).map(|i| &t.clips[i]) else { continue };
+        let Some(c) = t.at(head).map(|i| &t.clips[i]).filter(|c| !(c.off && v.pick)) else { continue };
         if p.media_of(c).is_none_or(|m| m.video) && (!v.pick || c.get(Param::Opacity, (head - c.start) as f64) > 0.01) {
             let natural = r.natural(p, c);
             let quad = outline(p, c, head, natural).map(|[x, y]| vec2(x * p.w as f32, y * p.h as f32));
@@ -299,7 +299,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
 }
 
 /// the double arrow closest to a direction
-fn arrow(d: Vec2) -> CursorIcon {
+pub(super) fn arrow(d: Vec2) -> CursorIcon {
     let i = (d.angle().to_degrees() / 45.0).round() as i32;
     [CursorIcon::ResizeHorizontal, CursorIcon::ResizeNwSe, CursorIcon::ResizeVertical, CursorIcon::ResizeNeSw][i.rem_euclid(4) as usize]
 }

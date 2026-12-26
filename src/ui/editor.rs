@@ -80,6 +80,8 @@ pub struct Editor {
     pub sel: BTreeSet<Id>,
     /// a project as it was, and which of its clips were copied
     pub clipboard: Option<(Arc<Project>, BTreeSet<Id>)>,
+    /// the window that pastes only some settings of it
+    pub pasting: Option<crate::ui::inspector::attributes::Paste>,
     /// view, selection and clipboard of the keyframes panel
     pub keys: crate::ui::keyframes::View,
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
@@ -124,8 +126,14 @@ pub struct Editor {
     pub skim: Option<i64>,
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
+    /// the name in the details wants the keyboard
+    pub focus_name: bool,
     /// The edges of the selected clip crop it in the player, without holding Alt. Width by height when it has to keep a shape.
     pub cropping: bool,
+    /// the mask whose outline can be pulled in the player
+    pub masking: crate::ui::preview::mask::State,
+    /// a colour is being taken from the picture of this clip, and where it goes
+    pub pipette: Option<(Id, Slot)>,
     /// somebody wants to see the keyframes panel
     pub show_keys: bool,
     pub crop_shape: Option<f32>,
@@ -192,6 +200,7 @@ impl Editor {
             path: None,
             sel: BTreeSet::new(),
             clipboard: None,
+            pasting: None,
             keys: Default::default(),
             rate: 0.0,
             held: false,
@@ -223,7 +232,10 @@ impl Editor {
             blade: false,
             skim: None,
             focus_text: false,
+            focus_name: false,
             cropping: false,
+            masking: Default::default(),
+            pipette: None,
             show_keys: false,
             crop_shape: None,
             source: None,
@@ -306,7 +318,7 @@ impl Editor {
         }
         if *self.p != *self.base {
             // the first clip shows from start to end, however long it is
-            self.zoom_fit |= self.base.duration() == 0;
+            self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
             let p = self.edit();
             p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
@@ -359,7 +371,7 @@ impl Editor {
         self.undo.clear();
         self.redo.clear();
         self.sel.clear();
-        (self.source, self.lit) = (None, None);
+        (self.source, self.lit, self.pasting) = (None, None, None);
         self.viewer.expect = None;
         self.path = path;
         self.seek(0);
@@ -688,7 +700,7 @@ impl Editor {
                         self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
-                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.duration() == 0 {
+                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.end() == 0 {
                         // a new project takes the shape of its first video
                         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
                         p.fps = Fps::nearest(m.fps);

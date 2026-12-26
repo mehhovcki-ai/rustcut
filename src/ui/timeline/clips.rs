@@ -60,19 +60,26 @@ pub(super) fn paint(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui) {
 fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: TrackKind, rect: Rect, gone: bool) {
     let fill = match c.kind {
         _ if gone => theme::MUTED,
+        _ if c.color.is_some() => theme::clip(c.color.unwrap()),
         Kind::Text(_) => theme::TEXT_CLIP,
         Kind::Visual(_) => theme::AUDIO_CLIP,
         Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
         Kind::Media(_) => theme::VIDEO_CLIP,
     };
     let selected = ed.sel.contains(&c.id);
+    let mut dim = paint.clone();
+    if c.off {
+        dim.set_opacity(paint.opacity() * 0.35);
+    }
+    // the name of a selected one stays bright, or it could not be read on the accent
+    let (bright, paint) = (if selected { paint } else { &dim }, &dim);
     let round = if rect.width() > 8.0 { theme::ROUND } else { 0.0 };
     // the name stands on a strip of its own, the picture under it stays free
     let name = rect.with_max_y((rect.top() + BAR).min(rect.bottom()));
     let below = rect.with_min_y(name.bottom());
     paint.rect_filled(rect, round, theme::body(fill));
     let top = CornerRadius { sw: 0, se: 0, ..CornerRadius::from(round) };
-    paint.rect_filled(name, top, if selected { theme::accent() } else { fill });
+    bright.rect_filled(name, top, if selected { theme::accent() } else { fill });
     let seen = rect.intersect(l.rect);
     let media = ed.p.media_of(c).filter(|_| !gone);
 
@@ -144,6 +151,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
     }
 
     if seen.width() > 24.0 {
+        let paint = bright;
         let ink = if selected { theme::BACK } else { theme::TEXT };
         let handles = fade_handles(c, l);
         let shown = handles.filter(|_| selected || v.hover == Some(c.id));
@@ -152,6 +160,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         if room && shown.is_none() {
             let icon = match (&c.kind, kind) {
                 _ if gone => icons::PROHIBIT,
+                _ if c.off => icons::EYE_SLASH,
                 (Kind::Text(_), _) => icons::TEXT_T,
                 (_, TrackKind::Audio) | (Kind::Visual(_), _) => icons::WAVEFORM,
                 _ if media.is_some_and(|m| m.still) => icons::IMAGE,
@@ -165,7 +174,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         if let Some([x, _]) = shown.filter(|x| x[0] > left - 6.0) {
             if x - 8.0 - left > 90.0 { right = right.min(x - 8.0) } else { left = x + 9.0 }
         }
-        if right - left > 40.0 && (c.blend != Blend::Normal || !c.effects.is_empty()) {
+        if right - left > 40.0 && (c.blend != Blend::Normal || !c.effects.is_empty() || !c.masks.is_empty()) {
             icons::paint(paint, pos2(right - 5.0, name.center().y), icons::SPARKLE, 12.0, ink, true);
             right -= 16.0;
         }
@@ -195,7 +204,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             let d = [vec2(0.0, -4.0), vec2(4.0, 0.0), vec2(0.0, 4.0), vec2(-4.0, 0.0)].map(|d| at + d);
             paint.add(Shape::convex_polygon(d.to_vec(), theme::KEY, Stroke::new(1.0, theme::BACK)));
         }
-        paint.rect_stroke(rect, round, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
+        bright.rect_stroke(rect, round, Stroke::new(2.0, theme::accent()), StrokeKind::Inside);
     } else if v.target == Some(c.id) || ed.lit.is_some_and(|m| c.kind == Kind::Media(m)) {
         paint.rect_stroke(rect, round, Stroke::new(2.0, theme::TEXT), StrokeKind::Inside);
     } else if rect.width() > 3.0 {
@@ -261,13 +270,9 @@ fn beats(ed: &Editor, l: &Lanes, paint: &Painter, c: &Clip, rect: Rect) {
 
 /// the name and everything that is unusual about the clip
 fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
-    let mut s = match &c.kind {
-        Kind::Text(t) => t.text.lines().next().unwrap_or("").to_string(),
-        Kind::Visual(v) => v.name().into(),
-        Kind::Media(_) => ed.p.media_of(c).map_or("?".into(), |m| m.name.clone()),
-    };
+    let mut s = ed.p.called(c).to_string();
     // separated parts of one sound would all have the same name
-    let sound = ed.p.media_of(c).filter(|m| m.sounds.len() > 1).and_then(|m| m.sounds.get(c.sound as usize));
+    let sound = ed.p.media_of(c).filter(|m| m.sounds.len() > 1 && c.name.is_empty()).and_then(|m| m.sounds.get(c.sound as usize));
     if let Some(sound) = sound.filter(|_| !c.muted) {
         s = format!("{}  {s}", sound.name);
     }
@@ -278,6 +283,9 @@ fn label(ed: &Editor, c: &Clip, gone: bool) -> String {
     }
     if let Some(n) = c.take().filter(|_| c.takes.len() > 1) {
         s += &format!("  take {} of {}", n + 1, c.takes.len());
+    }
+    if c.off {
+        s.insert_str(0, "Off: ");
     }
     if gone {
         s.insert_str(0, "Missing: ");

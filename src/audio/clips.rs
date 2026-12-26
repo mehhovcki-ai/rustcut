@@ -29,10 +29,10 @@ struct Piece<'a> {
 impl<'a> Piece<'a> {
     fn new(p: &Project, track: &'a Track, i: usize) -> Piece<'a> {
         let c = &track.clips[i];
-        let after = track.clips.get(i + 1).filter(|n| n.start == c.end());
+        let after = track.clips.get(i + 1).filter(|n| n.start == c.end() && !n.off);
         let some = |t: (i64, i64)| Some(t).filter(|t| t.0 + t.1 > 0);
         let next = after.and_then(|_| some(track.around(i + 1)));
-        let before = track.before(i);
+        let before = track.touching(i);
         let lead = before.and_then(|_| some(track.around(i)));
         // without footage there is no sound either, it begins and ends where the file does
         let missing = p.missing(track, i);
@@ -216,8 +216,13 @@ pub struct ClipChains {
 fn joined(a: &Clip, b: &Clip, fps: Fps) -> bool {
     let same = a.end() == b.start && a.kind == b.kind && a.speed == b.speed && a.reverse == b.reverse && a.tape == b.tape;
     let same = same && a.ramp == b.ramp && a.remapped() == b.remapped();
-    let sound =
-        a.sound == b.sound && a.side == b.side && a.route == b.route && a.muted == b.muted && a.repairs == b.repairs && b.trans.is_none();
+    let sound = a.sound == b.sound
+        && a.side == b.side
+        && a.route == b.route
+        && a.muted == b.muted
+        && a.off == b.off
+        && a.repairs == b.repairs
+        && b.trans.is_none();
     let goes_on = (a.moment(a.len as f64, fps) - b.moment(0.0, fps)).abs() < 0.001;
     let kinds = |c: &Clip| c.sound_effects.iter().map(|e| std::mem::discriminant(&e.fx)).collect::<Vec<_>>();
     same && sound && goes_on && kinds(a) == kinds(b)
