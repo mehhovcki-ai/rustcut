@@ -2899,6 +2899,24 @@ fn a_value_follows_markers() {
 }
 
 #[test]
+fn a_number_that_is_none_does_not_lock_the_project() {
+    let d = crate::media::tests::dir("nan");
+    let file = d.join("p.rustcut");
+    let (mut p, ids) = setup();
+    let id = ids[0];
+    p.clip_mut(id).unwrap().params.insert(Param::X, Anim { v: f32::NAN, ..Default::default() });
+    p.media[0].fps = f64::INFINITY;
+    p.markers.push(Marker { t: 5, name: "Привет\nnull".into(), ..Default::default() });
+    p.save(&file).unwrap();
+    let q = Project::load(&file).unwrap();
+    assert_eq!((q.clip(id).unwrap().params[&Param::X].v, q.media[0].fps, q.markers.len()), (0.0, 0.0, 1));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("},", "},\n")).unwrap();
+    assert!(Project::load(&file).is_ok());
+    crate::media::tests::clear(&d);
+}
+
+#[test]
 fn colours_of_a_file_are_ones_we_know() {
     let mut p = Project::default();
     for (said, is) in [("bt709", "bt709"), ("bt601", "bt601"), ("bt2020", "bt2020"), ("", ""), ("ycgco", "bt709")] {

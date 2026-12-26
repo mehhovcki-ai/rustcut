@@ -6906,6 +6906,24 @@ msgstr "Решить позже"
 msgid "Ask again the next time rustcut starts"
 msgstr "Спросить снова при следующем запуске rustcut"
 
+msgid "This project was changed by somebody else"
+msgstr "Этот проект изменил кто-то другой"
+
+msgid "Another computer or program has saved {} since you opened it. Yours is not in that file yet."
+msgstr "Пока проект {} был открыт у вас, его сохранил другой компьютер или программа. Ваших изменений в этом файле ещё нет."
+
+msgid "Saves yours under a new name"
+msgstr "Сохранить ваш вариант под новым именем"
+
+msgid "Replace it with mine"
+msgstr "Заменить моим"
+
+msgid "The other one goes to the older versions of this project"
+msgstr "Чужой вариант останется среди прежних версий этого проекта"
+
+msgid "rustcut hit a bug while saving"
+msgstr "При сохранении в rustcut произошла ошибка"
+
 msgid "Some files are on another computer"
 msgstr "Часть файлов на другом компьютере"
 

@@ -1,4 +1,4 @@
-use crate::model::{Project, replace_file};
+use crate::model::{Project, fnv, replace_file};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -82,18 +82,27 @@ pub fn lost(dir: &Path) -> Vec<Lost> {
     out
 }
 
-fn hash(path: &Path) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let dir = path.parent().and_then(|d| d.canonicalize().ok()).unwrap_or_default();
-    let mut h = std::hash::DefaultHasher::new();
-    dir.join(path.file_name().unwrap_or_default()).hash(&mut h);
-    h.finish()
+/// The file a path leads to, also when it is not there yet.
+fn real(path: &Path) -> PathBuf {
+    let dir = || path.parent().and_then(|d| d.canonicalize().ok()).unwrap_or_default().join(path.file_name().unwrap_or_default());
+    path.canonicalize().unwrap_or_else(|_| dir())
 }
 
-/// Projects save themselves, so two windows must not have the same one open. None when another one does.
-pub fn claim(dir: &Path, project: &Path) -> Option<File> {
+/// Two numbers of a project file: ours, and the one that versions before 0.3.0 gave it.
+fn hashes(path: &Path) -> [u64; 2] {
+    use std::hash::{Hash, Hasher};
+    let mut old = std::hash::DefaultHasher::new();
+    let dir = path.parent().and_then(|d| d.canonicalize().ok()).unwrap_or_default();
+    dir.join(path.file_name().unwrap_or_default()).hash(&mut old);
+    [fnv(real(path).as_os_str().as_encoded_bytes()), old.finish()]
+}
+
+/// Projects save themselves, so two windows must not have the same one open. None when another one does, also one of an
+/// older version.
+pub fn claim(dir: &Path, project: &Path) -> Option<[File; 2]> {
     let _ = std::fs::create_dir_all(dir);
-    lock(&dir.join(format!("open-{:016x}.lock", hash(project)))).ok()
+    let [a, b] = hashes(project).map(|h| lock(&dir.join(format!("open-{h:016x}.lock"))).ok());
+    Some([a?, b?])
 }
 
 /// Keep a copy of a project file, and the last ten of them. A folder per project name, and the place of
@@ -101,19 +110,27 @@ pub fn claim(dir: &Path, project: &Path) -> Option<File> {
 pub fn backup(dir: &Path, project: &Path) {
     const KEEP: usize = 10;
     let Ok(now) = std::fs::read(project) else { return };
-    let name = project.file_stem().unwrap_or_default().to_string_lossy();
-    let dir = dir.join(&*name);
+    let whole = project.file_stem().unwrap_or_default().to_string_lossy();
+    // with our numbers behind it a long one would be too long for a file
+    let cut = (0..=whole.len().min(120)).rev().find(|i| whole.is_char_boundary(*i)).unwrap_or(0);
+    let name = whole[..cut].trim_end();
+    let dir = dir.join(name);
     let _ = std::fs::create_dir_all(&dir);
-    let mine = format!("{name} {:08x} ", hash(project) as u32);
-    let mut old: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    old.retain(|p| p.extension().is_some_and(|x| x == "rustcut") && p.file_name().unwrap_or_default().to_string_lossy().starts_with(&mine));
-    old.sort(); // the time in the name always has 13 digits
-    if old.last().and_then(|p| std::fs::read(p).ok()).is_some_and(|b| b == now) {
+    let mine = hashes(project).map(|h| format!("{name} {:08x} ", h as u32));
+    let time = |p: &Path| p.file_stem()?.to_str()?.rsplit(' ').next()?.parse::<u128>().ok();
+    let ours = |p: &Path| p.file_name().is_some_and(|n| mine.iter().any(|m| n.to_string_lossy().starts_with(m)));
+    let all = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path());
+    let mut old: Vec<(u128, PathBuf)> =
+        all.filter(|p| p.extension().is_some_and(|x| x == "rustcut") && ours(p)).filter_map(|p| Some((time(&p)?, p))).collect();
+    old.sort();
+    if old.last().and_then(|p| std::fs::read(&p.1).ok()).is_some_and(|b| b == now) {
         return;
     }
     let ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
-    if replace_file(&dir.join(format!("{mine}{ms}.rustcut")), &now).is_ok() {
-        for p in old.iter().rev().skip(KEEP - 1) {
+    // a clock that was wrong and is right again must not make the new one the oldest
+    let ms = old.last().map_or(ms, |l| ms.max(l.0 + 1));
+    if replace_file(&dir.join(format!("{}{ms:013}.rustcut", mine[0])), &now).is_ok() {
+        for (_, p) in old.iter().rev().skip(KEEP - 1) {
             let _ = std::fs::remove_file(p);
         }
     }

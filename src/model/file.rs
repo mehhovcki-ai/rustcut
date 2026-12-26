@@ -1,21 +1,48 @@
 use super::*;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-/// Write a file so that a crash or a full disk leaves the old one or the new one, never half of it.
+/// Write a file so that a crash, a full disk or a power cut leaves the old one or the new one, never half of it.
 pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    static N: AtomicUsize = AtomicUsize::new(0);
+    // the file and not the link that leads to it
+    let path = &path.canonicalize().unwrap_or(path.into());
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let tmp = dir.join(format!(".rustcut-{}-{}.tmp", std::process::id(), N.fetch_add(1, Relaxed)));
     let write = || {
         let mut f = std::fs::File::create(&tmp)?;
+        #[cfg(unix)]
+        if let Ok(old) = path.metadata() {
+            f.set_permissions(old.permissions())?;
+        }
         f.write_all(bytes)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        drop(f);
+        rename(&tmp, path)?;
+        // the new name is only safe from a power cut once the folder is written too
+        #[cfg(unix)]
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+        Ok(())
     };
     let r = write();
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+
+/// Virus scanners and programs like OneDrive hold a file for a moment, on Windows nobody can replace it then.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut r = std::fs::rename(from, to);
+    for _ in 0..20 {
+        // no access, somebody has it open, somebody has locked it
+        if !cfg!(windows) || !r.as_ref().is_err_and(|e| matches!(e.raw_os_error(), Some(5 | 32 | 33))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        r = std::fs::rename(from, to);
     }
     r
 }
@@ -29,6 +56,29 @@ pub fn plain(e: &std::io::Error) -> String {
         NotFound | NotADirectory => t!("the folder does not exist").into(),
         _ => e.to_string(),
     }
+}
+
+/// Reads a project. JSON has no word for a number that is none, it says null then: such a one becomes 0.
+fn numbers(text: &str) -> serde_json::Result<Project> {
+    let mut e = match serde_json::from_str(text) {
+        Ok(p) => return Ok(p),
+        Err(e) => e,
+    };
+    let mut text = text.to_string();
+    for _ in 0..1000 {
+        // the error stands right behind the word
+        let line: usize = text.split_inclusive('\n').take(e.line().saturating_sub(1)).map(str::len).sum();
+        let at = (line + e.column()).saturating_sub(4);
+        if text.get(at..at + 4) != Some("null") {
+            break;
+        }
+        text.replace_range(at..at + 4, "0   ");
+        match serde_json::from_str(&text) {
+            Ok(p) => return Ok(p),
+            Err(next) => e = next,
+        }
+    }
+    Err(e)
 }
 
 const NEWER: &str = "this project was made with a newer rustcut";
@@ -69,7 +119,7 @@ impl Project {
         away::computer(path).iter().for_each(|c| away::allow(c));
         let text = std::fs::read_to_string(path).map_err(|e| tf!("could not open {}: {e}", path.display()))?;
         let newer = |v: &serde_json::Value| v["version"].as_u64().is_some_and(|v| v > VERSION as u64);
-        let mut p: Project = serde_json::from_str(&text).map_err(|e| {
+        let mut p: Project = numbers(&text).map_err(|e| {
             if serde_json::from_str(&text).is_ok_and(|v| newer(&v)) {
                 return NEWER.into();
             }

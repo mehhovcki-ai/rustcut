@@ -14,6 +14,15 @@ const MOST: usize = 65;
 /// a table of that size with long numbers
 const BYTES: u64 = 24 << 20;
 
+/// FNV-1a. What it gives stands in projects and in names of files, so it never changes.
+pub fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().copied().fold(FNV, more)
+}
+const FNV: u64 = 0xcbf2_9ce4_8422_2325;
+fn more(h: u64, b: u8) -> u64 {
+    (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+}
+
 /// The finished colours of a grid of colours.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(try_from = "Packed", into = "Packed")]
@@ -115,10 +124,9 @@ impl Cube {
             return Err(t!("there are colours in this LUT that are no numbers").into());
         }
         let mut c = Cube { id: 0, name, side, ends, data };
-        // FNV-1a. It is written into projects, so it never changes
         let ends = c.ends.iter().flatten().flat_map(|v| v.to_le_bytes());
         let all = c.name.bytes().chain(ends).chain(c.data.iter().flatten().flat_map(|v| v.to_le_bytes()));
-        c.id = all.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        c.id = all.fold(FNV, more);
         Ok(c)
     }
 
