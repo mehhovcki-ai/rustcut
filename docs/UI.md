@@ -20,7 +20,7 @@ What we avoid, from complaints about Kdenlive and Shotcut: rows of tiny icons, a
 
 ## Pages and panels
 
-The top bar has pages, like Resolve: **Cut** (the CapCut-like start), **Assemble** (source viewer, long footage), **Animate** (keyframes and curves), **Sound** (mixer). Colour and Effects follow with their features. A page is only a layout of panels, the project and the playhead stay the same. A page that only adds a panel starts from how Cut looks, so player and library stay where they are. People can rename, copy, move and remove pages (right click) and add their own (+).
+The top bar has pages, like Resolve: **Cut** (the CapCut-like start), **Assemble** (source viewer, long footage), **Animate** (keyframes and curves), **Sound** (mixer), **Colour** (scopes). Effects follows with its features. A page is only a layout of panels, the project and the playhead stay the same. A page that only adds a panel starts from how Cut looks, so player and library stay where they are. People can rename, copy, move and remove pages (right click) and add their own (+).
 
 Every panel can be shown, hidden, resized, stacked as tabs and dragged elsewhere (View, Arrange panels), on every page, and the layout is remembered. `src/ui/workspace.rs` holds this. A panel must therefore work in any size from about 240 x 160 up, wide or tall, and never assume where it is.
 

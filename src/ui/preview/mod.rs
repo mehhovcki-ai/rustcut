@@ -36,6 +36,8 @@ pub struct Screen {
     /// what the texture shows, once nothing of it is on its way any more: project, frame, size, speed and whether it was quick
     shown: Option<(Arc<Project>, i64, (u32, u32), i64, bool)>,
     size: (u32, u32),
+    /// how many pictures there were, for those who look at them too
+    pub pictures: u64,
     /// 1 fits the space there is
     zoom: f32,
     pan: Vec2,
@@ -59,6 +61,7 @@ impl Screen {
             id: None,
             shown: None,
             size: (0, 0),
+            pictures: 0,
             zoom: 1.0,
             pan: Vec2::ZERO,
             drag: None,
@@ -92,6 +95,11 @@ impl Screen {
             ed.renderer.quick = quick;
             let ready = ed.renderer.draw(&now.0, head, size, false);
             self.shown = ready.then_some(now);
+            self.pictures += 1;
+            // their panel may be drawn before the player
+            if ed.scopes.open(ed.ctx.cumulative_pass_nr()) {
+                ed.ctx.request_repaint();
+            }
             if !ready {
                 ed.ctx.request_repaint_after(std::time::Duration::from_millis(8)); // a decoder is still busy
             }

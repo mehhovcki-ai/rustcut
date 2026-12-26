@@ -50,6 +50,8 @@ pub struct Settings {
     /// a crash costs at most this much work
     pub autosave_secs: u64,
     pub hwaccel: bool,
+    /// the scope that was looked at last
+    pub scope: usize,
     /// lines of the preview picture, lower is faster
     pub preview_height: u32,
     pub proxies: UseProxies,
@@ -97,6 +99,7 @@ impl Default for Settings {
             keys: BTreeMap::new(),
             autosave_secs: 5,
             hwaccel: true,
+            scope: 0,
             preview_height: 720,
             proxies: UseProxies::Auto,
             scrub_sound: true,

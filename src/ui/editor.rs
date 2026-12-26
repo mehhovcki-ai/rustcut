@@ -130,6 +130,7 @@ pub struct Editor {
     pub captions: crate::ui::captions::State,
     pub spectrum: crate::ui::spectrum::State,
     pub luts: crate::ui::library::luts::State,
+    pub scopes: crate::ui::scopes::State,
     /// a command wants this panel on screen
     pub show_panel: Option<crate::ui::workspace::Panel>,
     /// loudness of the whole project, measured again after every change while somebody looks at it
@@ -258,6 +259,7 @@ impl Editor {
             captions: Default::default(),
             spectrum: Default::default(),
             luts: Default::default(),
+            scopes: Default::default(),
             show_panel: None,
             later: vec![],
             loud: Default::default(),
