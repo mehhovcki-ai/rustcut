@@ -2,11 +2,14 @@
 use super::*;
 
 /// a frame counts one millisecond early, as in the renderer: files round their times
-const EARLY: f64 = 0.001;
+pub(super) const EARLY: f64 = 0.001;
 
 impl Media {
     /// The rate its pictures are counted in when it is looked at by itself. Sound counts in frames of the project.
     pub fn own_rate(&self, project: Fps) -> Fps {
+        if let Some(l) = &self.line {
+            return l.0.fps;
+        }
         if self.video && !self.still { Fps::nearest(self.fps) } else { project }
     }
 }

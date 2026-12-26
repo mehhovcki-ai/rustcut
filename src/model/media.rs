@@ -28,6 +28,9 @@ pub struct Media {
     /// where its music beats
     #[serde(default)]
     pub beats: Beats,
+    /// a compound clip has a timeline inside instead of a file, and `path` only is its name for those who keep things by path
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<Line>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]

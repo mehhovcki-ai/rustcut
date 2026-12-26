@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(50);
+    let what = d.below(56);
     let few = d.small();
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
     let free = p.of_kind(TrackKind::Video).into_iter().chain(p.of_kind(TrackKind::Audio)).find(|&t| !p.tracks[t].lock);
@@ -164,6 +164,15 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         42 => _ = p.take_out((at.max(0), at.max(0) + 1 + d.below(300) as i64), d.yes()),
         43 => _ = p.close_gaps(d.below(p.tracks.len())),
         44 => _ = p.close_all_gaps(),
+        50 => _ = p.make_compound(&p.with_groups(&some)),
+        51 => _ = p.take_apart(&some),
+        52 | 53 => _ = p.open_line(if d.yes() { m } else { p.main_line() }),
+        54 => _ = p.make_independent(&some),
+        55 => match d.below(3) {
+            0 => _ = p.new_line(),
+            1 if p.media(m).is_some_and(|m| m.is_line()) => p.remove_media(m),
+            _ => _ = p.copy_line(m),
+        },
         36 => p.choose_take(id, d.below(4)),
         37 => p.drop_take(id, d.below(4)),
         _ => {
@@ -213,6 +222,23 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
 
 /// what has to be true of every project
 pub fn sound(p: &Project) -> Result<(), String> {
+    one_sound(p)?;
+    if p.open != 0 && !p.media(p.open).is_some_and(|m| m.is_line()) {
+        return Err("the open timeline has no item".into());
+    }
+    for m in p.media.iter().filter(|m| m.is_line() && m.id != p.open) {
+        one_sound(&p.inside(m).unwrap()).map_err(|e| format!("in {}: {e}", m.name))?;
+    }
+    let text = serde_json::to_string(p).unwrap();
+    let mut back: Project = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if back != *p {
+        return Err("comes back different from its file".into());
+    }
+    back.check().map_err(|e| format!("can not be opened again: it {e}"))
+}
+
+/// the same for one timeline
+fn one_sound(p: &Project) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for (t, track) in p.tracks.iter().enumerate() {
         for (i, c) in track.clips.iter().enumerate() {
@@ -226,7 +252,8 @@ pub fn sound(p: &Project) -> Result<(), String> {
             if i > 0 && track.clips[i - 1].end() > c.start {
                 return Err(format!("{here} is over the one before, which ends at {}", track.clips[i - 1].end()));
             }
-            let Some(m) = p.media_of(c) else { continue };
+            // a timeline can lose its picture or get shorter while clips show it
+            let Some(m) = p.media_of(c).filter(|m| !m.is_line()) else { continue };
             if (track.kind == TrackKind::Video && !m.video) || (track.kind == TrackKind::Audio && !m.audio) {
                 return Err(format!("{here}: a file of the wrong kind"));
             }
@@ -257,12 +284,6 @@ pub fn sound(p: &Project) -> Result<(), String> {
     if main.is_some_and(|t| t.clips.first().is_some_and(|c| c.start != 0) || t.clips.windows(2).any(|w| w[0].end() != w[1].start)) {
         return Err("a gap in the magnetic track".into());
     }
-    let text = serde_json::to_string(p).unwrap();
-    let mut back: Project = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    if back != *p {
-        return Err("comes back different from its file".into());
-    }
-    back.check().map_err(|e| format!("can not be opened again: it {e}"))?;
     Ok(())
 }
 
@@ -279,8 +300,11 @@ fn random_edits_leave_a_sound_project() {
             let before = p.clone();
             let what = step(&mut p, &mut d);
             // what the editor does after every change
-            p.pack_main();
-            p.follow_main(&before);
+            if p.open == before.open || before.open == 0 {
+                p.pack_main();
+                p.follow_main(&before);
+            }
+            p.settle_lines();
             if let Err(e) = sound(&p) {
                 panic!("seed {seed}, edit {n}, {what}\n{e}");
             }

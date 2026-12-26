@@ -1,0 +1,359 @@
+use super::*;
+use std::collections::BTreeSet;
+use std::time::Instant;
+
+fn set(ids: &[Id]) -> BTreeSet<Id> {
+    ids.iter().copied().collect()
+}
+fn places(p: &Project) -> Vec<(i64, i64)> {
+    p.tracks[0].clips.iter().map(|c| (c.start, c.len)).collect()
+}
+
+/// three clips on the main track, a text over the second, and music under the last two
+fn film() -> (Project, [Id; 5]) {
+    let mut p = Project::default();
+    for (id, video) in [(100, true), (101, false)] {
+        let sounds = vec![Sound { name: String::new(), channels: 2 }];
+        p.media.push(Media { id, dur: 10.0, video, audio: true, w: 1920, h: 1080, fps: 30.0, sounds, ..Default::default() });
+    }
+    p.next_id = 102;
+    p.add_track(TrackKind::Video);
+    let mut put = |t: usize, kind: Kind, start: i64, len: i64| {
+        let id = p.id();
+        p.tracks[t].clips.push(Clip { src_in: 1.0, ..Clip::new(id, kind, start, len) });
+        id
+    };
+    let main = [0, 60, 120].map(|at| put(0, Kind::Media(100), at, 60));
+    let text = put(2, Kind::Text(TextStyle::default()), 70, 30);
+    let music = put(1, Kind::Media(101), 60, 120);
+    (p, [main[0], main[1], main[2], text, music])
+}
+/// what the editor does after a change
+fn settle(p: &mut Project, before: &Project) {
+    p.pack_main();
+    p.follow_main(before);
+    p.settle_lines();
+}
+fn line(p: &Project, clip: Id) -> Id {
+    p.media_of(p.clip(clip).unwrap()).unwrap().id
+}
+fn compound(p: &mut Project, ids: &[Id]) -> Id {
+    let before = p.clone();
+    let id = p.make_compound(&set(ids)).unwrap().0;
+    settle(p, &before);
+    id
+}
+
+#[test]
+fn a_compound_clip_and_what_was_there_before() {
+    let (film, [a, b, c, text, music]) = film();
+    let mut p = film.clone();
+    p.clip_mut(b).unwrap().trans = Some(Trans::new("to_wipe", 10));
+    p.tracks[2].volume = 0.5;
+    p.tracks[1].auto.volume.keys = vec![Key { t: 60, v: 1.0, ease: Ease::Linear }, Key { t: 90, v: 0.5, ease: Ease::Linear }];
+    let before = p.clone();
+    let id = compound(&mut p, &[b, c, text, music]);
+    assert_eq!(places(&p), [(0, 60), (60, 120)]);
+    assert!(p.tracks[1].clips.is_empty() && p.tracks[2].clips.is_empty());
+    let new = p.clip(id).unwrap();
+    assert!(new.trans.as_ref().is_some_and(|t| t.kind().look.key == "to_wipe"), "the way in from the clip before is still there");
+    let m = p.media_of(new).unwrap().clone();
+    assert_eq!((m.dur, m.video, m.audio, m.w, m.fps, &m.name[..]), (4.0, true, true, 1920, 30.0, "Compound 1"));
+    let q = p.inside(&m).unwrap();
+    assert_eq!(places(&q), [(0, 60), (60, 60)]);
+    assert_eq!((q.tracks[2].clips[0].start, q.tracks[1].clips[0].start, q.magnetic), (10, 0, true));
+    assert_eq!((q.tracks[2].volume, q.tracks[1].auto.volume.keys[1].t), (0.5, 30), "faders and their lines go along");
+    assert_eq!(step_words(&before, &p, &set(&[])), "Made Compound 1 of 4 clips");
+    let was = p.clone();
+    let back = p.take_apart(&set(&[id]));
+    settle(&mut p, &was);
+    assert_eq!(back, set(&[b, c, text, music]));
+    assert_eq!(p.tracks.iter().map(|t| &t.clips).collect::<Vec<_>>(), before.tracks.iter().map(|t| &t.clips).collect::<Vec<_>>());
+    assert_eq!((p.media.len(), p.open), (2, 0), "nothing is left of it");
+    assert_eq!(step_words(&was, &p, &set(&[])), "Took Compound 1 apart");
+
+    // when the empty tracks are gone they come back with their settings
+    let mut p = before.clone();
+    let id = compound(&mut p, &[b, c, text, music]);
+    p.tracks.truncate(1);
+    p.take_apart(&set(&[id]));
+    let mut all: Vec<_> = p.tracks.iter().map(|t| (t.kind as usize, t.volume, t.clips.len())).collect();
+    all.sort_by_key(|t| t.0);
+    assert_eq!(all, [(0, 1.0, 3), (0, 0.5, 1), (1, 1.0, 1)]);
+
+    // a clip in the middle that is not selected can not be in the way
+    let mut p = film.clone();
+    assert!(p.make_compound(&set(&[a, c])).is_err() && p == film);
+    assert!(p.make_compound(&set(&[])).is_err() && p == film);
+}
+
+#[test]
+fn what_reaches_past_the_main_clips_stays_outside() {
+    let (mut p, [_, b, _, text, _]) = film();
+    p.clip_mut(text).unwrap().start = 50;
+    p.clip_mut(text).unwrap().len = 100;
+    let (id, left) = p.make_compound(&set(&[b, text])).unwrap();
+    assert!(left);
+    assert_eq!(places(&p), [(0, 60), (60, 60), (120, 60)], "nothing else has moved");
+    let outside: Vec<_> = p.tracks[2].clips.iter().map(|c| (c.start, c.len)).collect();
+    assert_eq!(outside, [(50, 10), (120, 30)]);
+    let q = p.inside(p.media_of(p.clip(id).unwrap()).unwrap()).unwrap();
+    assert_eq!((q.tracks[1].clips[0].start, q.tracks[1].clips[0].len), (0, 60));
+    // without a magnet it gets a place where there is room for all of it
+    let (mut p, [_, b, _, text, _]) = film();
+    p.magnetic = false;
+    p.clip_mut(text).unwrap().len = 100;
+    let (id, left) = p.make_compound(&set(&[b, text])).unwrap();
+    assert!(!left);
+    assert_eq!((p.find(id).unwrap().0, p.clip(id).unwrap().start, p.clip(id).unwrap().len), (2, 60, 110));
+}
+
+#[test]
+fn edits_inside_are_seen_outside() {
+    let (mut p, [a, b, c, text, music]) = film();
+    let id = compound(&mut p, &[b, text]);
+    let intro = line(&p, id);
+    let main = p.open;
+    // the same one again at the end, only its first half, and once more backwards at twice the speed
+    let add = |p: &mut Project, change: &dyn Fn(&mut Clip)| {
+        let (_, mut c) = p.clip_from(intro, 0).unwrap();
+        change(&mut c);
+        let (id, t) = (c.id, p.add_track(TrackKind::Video));
+        p.tracks[t].clips.push(c);
+        id
+    };
+    let half = add(&mut p, &|c| c.len = 30);
+    let fast = add(&mut p, &|c| (c.speed, c.len, c.reverse) = (2.0, 30, true));
+
+    assert!(p.open_line(intro) && !p.open_line(intro) && !p.open_line(100));
+    assert_eq!((places(&p), p.media(main).unwrap().dur), (vec![(0, 60)], 6.0));
+    assert!(p.clip(a).is_none() && p.clip(b).is_some());
+    let before = p.clone();
+    p.trim_end(b, 90, true);
+    settle(&mut p, &before);
+    assert_eq!(p.media(intro).unwrap().dur, 3.0);
+    p.open_line(main);
+    assert_eq!(places(&p), [(0, 60), (60, 90), (150, 60)], "the clip after it made room");
+    assert_eq!((p.clip(half).unwrap().len, p.clip(fast).unwrap().len, p.clip(music).unwrap().start), (30, 45, 60));
+    assert_eq!(p.frame_inside(p.clip(fast).unwrap(), p.media(intro).unwrap(), 0), Some(88));
+
+    // shorter than what one of them shows
+    p.open_line(intro);
+    let before = p.clone();
+    p.trim_end(b, 20, true);
+    p.trim_end(text, 20, true);
+    settle(&mut p, &before);
+    p.open_line(main);
+    assert_eq!(places(&p), [(0, 60), (60, 20), (80, 60)]);
+    assert_eq!((p.clip(half).unwrap().len, p.clip(fast).unwrap().len, p.clip(c).unwrap().start), (20, 10, 80));
+}
+
+#[test]
+fn lengths_go_up_through_all_timelines() {
+    let (mut p, [_, b, c, text, _]) = film();
+    let inner = compound(&mut p, &[b, text]);
+    let outer = compound(&mut p, &[inner, c]);
+    let (inner, outer_line, main) = (
+        line(
+            &{
+                let mut q = p.clone();
+                q.open_line(line(&p, outer));
+                q
+            },
+            inner,
+        ),
+        line(&p, outer),
+        p.open,
+    );
+    assert_eq!(p.way_in(), [main]);
+    p.open_line(inner);
+    assert_eq!(p.way_in(), [main, outer_line, inner]);
+    let before = p.clone();
+    p.trim_end(b, 100, true);
+    settle(&mut p, &before);
+    assert!((p.media(outer_line).unwrap().dur - 160.0 / 30.0).abs() < 1e-9);
+    p.open_line(main);
+    assert_eq!(places(&p), [(0, 60), (60, 160)]);
+}
+
+#[test]
+fn no_timeline_lies_in_itself() {
+    let (mut p, [_, b, c, _, _]) = film();
+    let inner = compound(&mut p, &[b]);
+    let outer = compound(&mut p, &[inner, c]);
+    let (outer, main) = (line(&p, outer), p.open);
+    p.open_line(outer);
+    let inner = line(&p, inner);
+    for (open, put, fine) in [
+        (outer, main, false),
+        (outer, outer, false),
+        (outer, inner, true),
+        (inner, outer, false),
+        (inner, main, false),
+        (main, inner, true),
+    ] {
+        p.open_line(open);
+        assert_eq!((p.clip_from(put, 0).is_some(), p.refuses(put).is_none()), (fine, fine), "{put} into {open}");
+        let id = p.tracks[0].clips[0].id;
+        assert_eq!(p.clone().replace(&set(&[id]), put, false).is_ok(), fine);
+    }
+    let empty = p.new_line();
+    assert!(p.refuses(empty).is_some());
+
+    // a file somebody has tampered with
+    let d = crate::media::tests::dir("circle");
+    let f = d.join("a.rustcut");
+    p.open_line(inner);
+    let id = p.id();
+    p.tracks[0].clips.push(Clip::new(id, Kind::Media(outer), 9000, 10));
+    p.save(&f).unwrap();
+    let why = Project::load(&f).unwrap_err();
+    assert!(why.contains("lies in itself"), "{why}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn not_too_deep() {
+    let (mut p, [_, b, _, _, _]) = film();
+    let mut id = b;
+    for n in 2..=NESTING {
+        id = compound(&mut p, &[id]);
+        assert_eq!(p.media.iter().filter(|m| m.is_line()).count(), n);
+    }
+    let before = p.clone();
+    assert!(p.make_compound(&set(&[id])).is_err() && p == before);
+    p.check().unwrap();
+    assert_eq!(p, before, "a project in order is not changed by the look at it");
+    // one more in the deepest is one too many for the main timeline
+    let way: Vec<Id> = p.media.iter().filter(|m| m.is_line()).map(|m| m.id).collect();
+    p.open_line(way[1]);
+    assert!(p.make_compound(&set(&[b])).is_err());
+    let other = p.new_line();
+    p.open_line(other);
+    let (_, c) = p.clip_from(100, 0).unwrap();
+    p.tracks[0].clips.push(c);
+    p.settle_lines();
+    p.open_line(way[1]);
+    assert_eq!(p.refuses(other), Some("Timelines can lie ten deep in each other, not more"));
+    assert!(p.refuses(100).is_none());
+}
+
+#[test]
+fn a_nest_from_a_stranger_costs_nothing() {
+    // ten levels, each used ten times by the next: ten billion clips if anybody counted them one by one
+    let (mut p, [_, b, _, _, _]) = film();
+    p.magnetic = false;
+    let mut id = b;
+    for _ in 2..=NESTING {
+        id = compound(&mut p, &[id]);
+        let (_, one) = p.clip_from(line(&p, id), 0).unwrap();
+        for _ in 0..9 {
+            let c = Clip { id: p.id(), ..one.clone() };
+            p.place(TrackKind::Video, c);
+        }
+        let all: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.kind == one.kind).map(|c| c.id).collect();
+        id = all[0];
+        // all ten lie in the next one
+        if p.media.iter().filter(|m| m.is_line()).count() < NESTING {
+            id = compound(&mut p, &all);
+        }
+        if p.media.iter().filter(|m| m.is_line()).count() >= NESTING {
+            break;
+        }
+    }
+    let t = Instant::now();
+    let text = serde_json::to_string(&p).unwrap();
+    let mut q: Project = serde_json::from_str(&text).unwrap();
+    q.check().unwrap();
+    assert_eq!(q, p);
+    q.settle_lines();
+    assert!(text.len() < 1 << 20 && t.elapsed().as_secs() < 5, "{} bytes, {:?}", text.len(), t.elapsed());
+}
+
+#[test]
+fn copies_go_their_own_way() {
+    let (mut p, [_, b, _, text, _]) = film();
+    let id = compound(&mut p, &[b, text]);
+    let (first, main) = (line(&p, id), p.open);
+    assert!(!p.make_independent(&set(&[id])), "nobody else uses it");
+    let (_, c) = p.clip_from(first, 0).unwrap();
+    let again = c.id;
+    p.place(TrackKind::Video, c);
+    assert_eq!(p.uses(first), 2);
+    let before = p.clone();
+    assert!(p.make_independent(&set(&[again])));
+    assert_eq!(step_words(&before, &p, &set(&[])), "Gave Compound 1 a timeline of its own");
+    let second = line(&p, again);
+    assert_eq!((p.uses(first), &p.media(second).unwrap().name[..]), (1, "Compound 2"));
+    p.open_line(second);
+    let ids: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+    assert!(!ids.contains(&b) && !ids.contains(&text) && ids.len() == 2);
+    assert_eq!(p.tracks[0].clips[0].seed, b, "what is random about it stays");
+    p.delete(&ids.into_iter().collect(), false);
+    p.settle_lines();
+    p.open_line(first);
+    assert!(p.clip(b).is_some());
+    // taken out of the project it leaves no clip behind that shows nothing
+    p.open_line(main);
+    let before = p.clone();
+    p.remove_media(second);
+    assert_eq!((p.clip(again).is_none(), p.clip(id).is_some()), (true, true));
+    assert_eq!(step_words(&before, &p, &set(&[])), "Removed Compound 2 from the project");
+    p.remove_media(main);
+    assert!(p.media(main).is_some(), "the open one stays");
+    p.remove_media(first);
+    assert_eq!((p.open, p.media.len()), (0, 2));
+}
+
+#[test]
+fn apart_with_only_a_part_of_it() {
+    let (mut p, [a, b, c, text, music]) = film();
+    let id = compound(&mut p, &[b, c, text, music]);
+    // without its first 20 and its last 70 frames
+    p.trim_start(id, 80, true);
+    p.clip_mut(id).unwrap().start = 60;
+    p.trim_end(id, 90, true);
+    p.pack_main();
+    assert_eq!(places(&p), [(0, 60), (60, 30)]);
+    let used = line(&p, id);
+    let back = p.take_apart(&set(&[id]));
+    p.pack_main();
+    assert_eq!(places(&p), [(0, 60), (60, 30)]);
+    assert!(p.clip(a).is_some() && !back.contains(&b), "the timeline keeps its own clips");
+    assert!((p.tracks[0].clips[1].src_in - (1.0 + 20.0 / 30.0)).abs() < 1e-9);
+    let find = |kind: &dyn Fn(&Clip) -> bool| p.tracks.iter().flat_map(|t| &t.clips).find(|c| kind(c)).map(|c| (c.start, c.len));
+    assert_eq!(find(&|c| c.kind == Kind::Media(101)), Some((60, 30)));
+    assert_eq!(find(&|c| matches!(c.kind, Kind::Text(_))), Some((60, 20)));
+    assert!(p.media(used).is_some(), "it has more than what came back");
+    p.check().unwrap();
+}
+
+#[test]
+fn projects_from_before_and_for_others() {
+    let d = crate::media::tests::dir("lines");
+    let f = d.join("a.rustcut");
+    let (mut p, [_, b, _, _, _]) = film();
+    // nobody who has only one timeline finds anything new in the file
+    p.save(&f).unwrap();
+    let text = std::fs::read_to_string(&f).unwrap();
+    assert!(text.contains("\"version\":1") && !text.contains("\"line\"") && !text.contains("\"open\""));
+    assert_eq!(Project::load(&f).unwrap(), p);
+    let id = compound(&mut p, &[b]);
+    p.open_line(line(&p, id));
+    p.save(&f).unwrap();
+    assert!(std::fs::read_to_string(&f).unwrap().contains("\"version\":2"), "older versions refuse it instead of losing half");
+    assert_eq!(Project::load(&f).unwrap(), p);
+    for (what, change) in [
+        ("no such timeline", (|p: &mut Project| p.open = 7) as fn(&mut Project)),
+        ("a file is open", |p| p.open = 100),
+        ("timelines, but none is open", |p| p.open = 0),
+        ("a speed of 0 in a closed one", |p| p.in_all_lines(|p| p.tracks[0].clips.iter_mut().skip(1).for_each(|c| c.speed = 0.0))),
+        ("two with one number", |p| p.media.push(p.media.last().unwrap().clone())),
+    ] {
+        let mut q = p.clone();
+        change(&mut q);
+        q.save(&f).unwrap();
+        assert!(Project::load(&f).is_err(), "{what}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
