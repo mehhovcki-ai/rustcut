@@ -27,12 +27,14 @@ Editors that are easy keep moving the export behind a subscription. Editors that
 - **Animation:** keyframes with curves for nearly everything, and ready-made animations with one click.
 - **Speed:** ramps you bend right on the clip, smooth slow motion, reverse, freeze. The pitch of the sound stays, or falls like on a tape.
 - **Effects:** stack them, reorder them, try them on by pointing at them. Blend modes and transitions.
+- **Masks and green screen:** shapes or your own drawing, as many on a clip as you like, animated and with soft edges.
+- **3D:** turn clips in space and add a camera, lights and shadows, or start from a ready scene.
 - **Sound:** a mixer with groups and effects, noise and hum removal, recording, cutting to the beat, loudness for YouTube and TV.
 - **Text** with styles, outlines and letter by letter animation.
 - **Export** to H.264, HEVC, AV1, GIF, MP3, WAV and FLAC, on the graphics card or the processor.
 - **Make it yours:** move every panel, build your own pages, change every shortcut or take those of Premiere, Resolve, Final Cut, After Effects, Vegas or CapCut.
 
-The newest things here can be a little ahead of the download. Masks, green screen, automatic captions, colour grading and much more are planned, the [roadmap](ROADMAP.md) says honestly what works and what does not.
+The newest things here can be a little ahead of the download. Automatic captions, colour wheels and curves, LUTs and much more are planned, the [roadmap](ROADMAP.md) says honestly what works and what does not.
 
 ## Install
 

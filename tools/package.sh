@@ -4,9 +4,15 @@
 set -eo pipefail
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ffmpeg=~/rustcut/ffmpeg-small # made by tools/ffmpeg.sh
-(cargo build --profile dist --target x86_64-pc-windows-gnullvm --target-dir target/win 2>&1 | grep -E '^error|Finished' -A9) &
-(cargo build --profile dist 2>&1 | grep -E '^error|Finished' -A9) &
-wait
+(cargo build --locked --profile dist --target x86_64-pc-windows-gnullvm --target-dir target/win 2>&1 | grep -E '^error|Finished' -A9) &
+windows=$!
+(cargo build --locked --profile dist 2>&1 | grep -E '^error|Finished' -A9) &
+linux=$!
+# a bare wait is content when a build failed, and then the program of the last version would be packed
+failed=0
+wait $windows || failed=1
+wait $linux || failed=1
+[ $failed = 0 ] || { echo "a build failed, nothing was packed"; exit 1; }
 rm -rf dist; mkdir -p dist/rustcut-$version-windows dist/rustcut-$version-linux
 w=dist/rustcut-$version-windows l=dist/rustcut-$version-linux
 cp target/win/x86_64-pc-windows-gnullvm/dist/rustcut.exe "$ffmpeg"/bin/*.exe "$ffmpeg"/bin/*.dll $w/
