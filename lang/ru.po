@@ -9991,6 +9991,9 @@ msgstr "Его часы ошибаются на {} мс в час"
 msgid "Not moved, its sound could not be found in the other one for certain"
 msgstr "Не сдвинут, его звук не удалось уверенно найти в другом"
 
+msgid "Not moved, its sound fits in several places"
+msgstr "Не сдвинуто: звук подходит к нескольким местам"
+
 msgid "Only hear the separate recording, not the camera"
 msgstr "Слышать только отдельную запись, без камеры"
 

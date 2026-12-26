@@ -1,5 +1,6 @@
 use super::*;
 mod alike;
+mod cameras;
 mod curves;
 mod declip;
 mod effects;
