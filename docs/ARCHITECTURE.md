@@ -96,7 +96,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 
 ## Rules that keep it working
 
-- **One renderer.** `Renderer::draw` makes both the preview and the export. A look that exists only in the preview is a bug.
+- **One renderer.** `Renderer::draw` makes both the preview and the export. A look that exists only in the preview is a bug. `src/ui/agree.rs` asks every place that shows or plays a film which moment that is, and compares.
 - **Time is in project frames** (`i64`) on the timeline and in seconds only inside a source file. Keyframes count from the start of their clip.
 - **Frame `k` of a clip** shows the source at `clip.source_at(k, fps)`, sound and drawings ask `clip.moment(t, fps)` for places between frames, `frame_at` is the way back. Nobody else computes `src_in + k * speed`: a clip can have a speed curve (`Ramp`, it sits on the source, so cuts do not change it) or be played by keyframes (`Param::Time`, seconds from `src_in`).
 - **`layout::pick` says which decoder and which of its pictures** that is. At a steady speed `Spec` makes ffmpeg put out exactly the frames of the clip. With a curve, or when pictures between the frames are wanted, the decoder puts out every frame of the source and the right one is picked.
@@ -115,7 +115,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Files keep their own clock.** ffmpeg gets `-copyts`, and `inside(path)` says which of its times is our 0, for picture and sound. Without that, transport streams and files whose sound starts before the picture come out wrong.
 - **Going around in a loop** happens inside `Player`, sample by sample. `Renderer::round` has a second decoder ready at the other end.
 - **A recording of the screen has one clock,** that of the system. Every file of it begins at the same second (`zero`): pictures get the time they arrive, a sound begins with the silence before it and says at the end how many samples a second its card really had (`Clock` in audio/record.rs). It runs on a thread of its own and never waits for the window, which may be put away.
-- **Graphics cards may fail, or lie.** `hardware::usable` lets nobody read on the card before one picture of this kind of video was read both ways and was the same: the processor reads until then, exports and proxies wait for the answer. `Stream` goes on with the processor and `hardware::give_up` remembers the codec, `export::run` starts over with the software encoder. Both say so once.
+- **Graphics cards may fail, or lie.** `hardware::usable` lets nobody read on the card before 24 pictures in a row of this kind of video were read both ways, were the same and none was its neighbour: the processor reads until then, exports and proxies wait for the answer. `Stream` goes on with the processor and `hardware::give_up` remembers the codec, `export::run` starts over with the software encoder. Both say so once.
 - **Commands** are an `Action`, so they can get a key, a menu entry and a button. Buttons call `ed.act(...)`.
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
 - **Only the window speaks another language.** Projects, settings, the command line, keys of effects and what goes to ffmpeg are English everywhere, a test compares them byte by byte. So names are translated where they are drawn, not where they are defined.
