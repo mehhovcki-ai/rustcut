@@ -105,7 +105,7 @@ fn refused(path: &Path, format: &str, said: &str, streams: &[serde_json::Value])
         "this file is empty"
     } else if format == "svg_pipe" || ["svg", "svgz"].contains(&ext.as_str()) {
         "SVG drawings can not be opened. Save it as PNG first, as large as you need it"
-    } else if ["tty", "hls", "concat", "dash", "imf"].contains(&format) {
+    } else if format == "tty" || said.contains("not on whitelist") {
         "this is a text file, not a video, sound or picture"
     } else if &head[4..8] == b"ftyp"
         && [b"heic", b"heix", b"mif1", b"avif", b"miaf"].contains(&head[8..].try_into().unwrap())

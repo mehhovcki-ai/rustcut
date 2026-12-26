@@ -1,6 +1,6 @@
 use crate::audio::repair::repair;
 use crate::audio::{Bands, Bank, Heard, Mixer, bands};
-use crate::media::{cache_dir, ffmpeg, input, inside, no_start};
+use crate::media::{cache_dir, ffmpeg, inside, no_start, open};
 use crate::model::*;
 use memmap2::{Mmap, MmapMut};
 use std::path::{Path, PathBuf};
@@ -98,7 +98,10 @@ pub fn decode(path: &Path, how: Heard, channels: u8, repairs: &[Repair]) -> Resu
             af += ",pan=stereo|c0=c0|c1=c0";
         }
         let sound = format!("0:a:{}", how.sound);
-        convert(ffmpeg().args(["-copyts", "-i"]).arg(input(path)).args(["-map", &sound]), &af, count, part).map(|_| 1.0)
+        let mut c = ffmpeg();
+        c.arg("-copyts");
+        open(&mut c, path);
+        convert(c.args(["-map", &sound]), &af, count, part).map(|_| 1.0)
     })
 }
 

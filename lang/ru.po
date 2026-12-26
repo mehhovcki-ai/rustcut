@@ -533,6 +533,9 @@ msgstr "экспортировать нечего"
 msgid "This part of the video has no captions, or not in every language."
 msgstr "В этой части видео нет субтитров или они есть не на всех языках."
 
+msgid "{} is on the computer {computer}. Open the project in the window of rustcut and allow it to connect there"
+msgstr "{} находится на компьютере {computer}. Откройте проект в окне rustcut и разрешите подключиться к нему"
+
 msgid "{} is missing. File > Find missing files helps to find it again"
 msgstr "{}: файла нет. Его поможет найти Файл > Найти пропавшие файлы"
 
@@ -6887,6 +6890,21 @@ msgstr "Решить позже"
 
 msgid "Ask again the next time rustcut starts"
 msgstr "Спросить снова при следующем запуске rustcut"
+
+msgid "Some files are on another computer"
+msgstr "Часть файлов на другом компьютере"
+
+msgid "One file is on the computer {name}"
+msgstr "Один файл находится на компьютере {name}"
+
+msgid "{n} files are on the computer {name}"
+msgstr "{n} {n|файл находится|файла находятся|файлов находятся} на компьютере {name}"
+
+msgid "Do you know it? rustcut only connects to it when you say so, and remembers that."
+msgstr "Вы его знаете? rustcut подключится к нему только с вашего согласия и запомнит его."
+
+msgid "Connect"
+msgstr "Подключиться"
 
 msgid "Some files are missing"
 msgstr "Некоторые файлы пропали"
