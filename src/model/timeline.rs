@@ -549,6 +549,9 @@ impl Project {
         let voices: Vec<Id> = self.tracks.iter().filter(|t| mine(t, &ids)).map(|t| t.id).filter(|id| *id != 0).collect();
         // what all of its sound is lowered under stays outside
         let low = self.lowered(&ids);
+        // The clip would go through the fader and the effects of its track, and so would sounds that came from others.
+        // Then these go in with it, and the clip gets a track without any. The main track has to do.
+        let apart = !magnetic && self.strip_for_others(home, &ids);
         for (n, track) in self.tracks.iter_mut().enumerate() {
             let (inner, stay) = std::mem::take(&mut track.clips).into_iter().partition(|c| ids.contains(&c.id));
             track.clips = stay;
@@ -567,7 +570,7 @@ impl Project {
             let mut new = Track { solo: false, ..track.clone() };
             new.clips = inner;
             new.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= from);
-            if n == home {
+            if n == home && !apart {
                 // the compound clip goes through the fader and the effects of this track itself
                 let mut bare = Track::new(track.kind, track.name.clone());
                 // except for what it is lowered under in there
@@ -611,10 +614,11 @@ impl Project {
         });
         self.let_go(|c| c.follow.is_none() && c.leaders().any(|l| families.contains(&l) && l != clip));
         let new = Clip { trans: lead, follow, ..Clip::new(clip, Kind::Media(id), from, to - from) };
-        let at = if self.tracks[home].free(from, to) {
+        let at = if !apart && self.tracks[home].free(from, to) {
             home
         } else {
-            let above = self.of_kind(kind).into_iter().find(|&t| t > home && !self.tracks[t].lock && self.tracks[t].free(from, to));
+            let good = |t: &Track| !t.lock && t.free(from, to) && !(apart && t.treats());
+            let above = self.of_kind(kind).into_iter().find(|&t| t > home && good(&self.tracks[t]));
             above.unwrap_or_else(|| self.track_above(kind, home))
         };
         let silent = !self.tracks[at].clips.iter().any(|c| self.sounds(c));
@@ -628,6 +632,12 @@ impl Project {
             return Err("Timelines can lie ten deep in each other, not more");
         }
         Ok((clip, left_out))
+    }
+
+    /// Does this track change its sound, and are there sounds of other tracks among these clips?
+    pub(super) fn strip_for_others(&self, home: usize, ids: &BTreeSet<Id>) -> bool {
+        let sounds = |t: &Track| self.hears(t) && t.clips.iter().any(|c| ids.contains(&c.id) && self.sounds(c));
+        self.tracks[home].treats() && self.tracks.iter().enumerate().any(|(n, t)| n != home && sounds(t))
     }
 
     /// what every sound among these clips is lowered under, when that is the same for all and stays outside

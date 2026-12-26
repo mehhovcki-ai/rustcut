@@ -201,6 +201,10 @@ impl Project {
             }
         }
         let mut out = vec![];
+        // no track came along for it, so it lies on one that was there
+        if after.tracks.len() == self.tracks.len() && self.strip_for_others(home, &inner) {
+            out.push("All of its sound goes through the volume and the effects of this track now, also what lay on others");
+        }
         if deaf {
             out.push("Something in it moves with a sound that stayed outside. It does not hear that any more, put both in together");
         }

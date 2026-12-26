@@ -296,3 +296,47 @@ fn music_in_a_compound_clip_is_still_lowered() {
     assert!(said.len() == 1 && said[0].contains("lowered under a voice"), "{said:?}");
     levels(&s, [0.0; 3]);
 }
+
+#[test]
+fn the_fader_of_one_track_is_not_for_the_others() {
+    let both = |s: &Studio| {
+        // from the start, or an echo would not know what came before
+        let out = s.mix(0, 2 * SR as usize, 1000);
+        [0, 1].map(|side| {
+            let part: Vec<[i16; 2]> = out[SR as usize..].iter().map(|v| [(v[side] * 32768.0) as i16; 2]).collect();
+            [300.0, 2000.0].map(|f| tone(&part, f))
+        })
+    };
+    let made = |change: &dyn Fn(&mut Track)| {
+        let mut s = Studio::new("soundinfader");
+        s.tone(0, 300.0, 0.3);
+        s.tone(1, 2000.0, 0.2);
+        change(&mut s.p.tracks[0]);
+        s
+    };
+    let changes: [&dyn Fn(&mut Track); 4] =
+        [&|t| t.volume = 0.25, &|t| t.pan = -1.0, &|t| t.effects = vec![effect(Fx::Reverb(Default::default()))], &|t| {
+            t.auto.volume.keys = vec![Key { t: 0, v: 0.2, ease: Ease::Linear }, Key { t: 100, v: 0.9, ease: Ease::Linear }]
+        }];
+    for (n, change) in changes.into_iter().enumerate() {
+        let mut s = made(change);
+        let want = both(&s);
+        let film = s.p.clone();
+        let id = s.compound(&[0, 1]);
+        let is = both(&s);
+        assert!(is.iter().flatten().zip(want.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-3), "{n}: {is:?} instead of {want:?}");
+        assert!(s.p.find(id).unwrap().0 != 0 && film.changed_by_compound(&s.p, id).is_empty());
+        // alone it stays on its track
+        let mut s = made(change);
+        let want = both(&s);
+        let id = s.compound(&[0]);
+        assert!(s.p.find(id).unwrap().0 == 0 && both(&s).iter().flatten().zip(want.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-3));
+    }
+    // on the main track there is no other place, so it is said
+    let mut s = made(&|t| t.volume = 0.25);
+    (s.p.tracks[0].kind, s.p.magnetic, s.p.media[0].video) = (TrackKind::Video, true, true);
+    let film = s.p.clone();
+    let id = s.compound(&[0, 1]);
+    let said = film.changed_by_compound(&s.p, id);
+    assert!(said.len() == 1 && said[0].contains("goes through the volume"), "{said:?}");
+}
