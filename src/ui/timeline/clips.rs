@@ -261,7 +261,7 @@ fn turn(ed: &Editor, l: &Lanes, paint: &Painter, track: &Track, i: usize, lane: 
 
 /// does this clip show where its music beats
 fn sound_marks(m: Option<&Media>, c: &Clip) -> bool {
-    m.is_some_and(|m| !m.beats.at.is_empty()) && !c.muted
+    m.is_some_and(|m| m.is_line() || !m.beats.at.is_empty()) && !c.muted
 }
 
 /// Fine marks under the name, longer ones where a bar starts. Far out only the bars, or nothing.

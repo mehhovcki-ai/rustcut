@@ -191,6 +191,15 @@ impl Project {
         Some(p)
     }
 
+    /// the other way round: this one as the item `m`, with all that is said about it counted anew
+    pub(super) fn as_line(&self, m: &Media) -> Media {
+        let (mut p, mut t) = (self.clone(), self.blank());
+        p.count_open();
+        let about = p.media(m.id).cloned().unwrap_or_default();
+        p.swap(&mut t);
+        Media { line: Some(Line(Arc::new(t))), ..about }
+    }
+
     /// Which picture of its timeline frame `k` of a compound clip shows. Beyond the end the last one stays.
     pub fn frame_inside(&self, c: &Clip, m: &Media, k: i64) -> Option<i64> {
         let fps = m.line.as_ref()?.0.fps;
@@ -486,8 +495,8 @@ impl Project {
                 break;
             }
         }
-        let mine = |t: &Track| t.clips.iter().any(|c| ids.contains(&c.id));
-        let rows: Vec<usize> = (0..self.tracks.len()).filter(|&t| mine(&self.tracks[t])).collect();
+        let mine = |t: &Track, ids: &BTreeSet<Id>| t.clips.iter().any(|c| ids.contains(&c.id));
+        let rows: Vec<usize> = (0..self.tracks.len()).filter(|&t| mine(&self.tracks[t], &ids)).collect();
         let video = rows.iter().copied().filter(|&t| self.tracks[t].kind == TrackKind::Video);
         let (under, over): (Vec<_>, Vec<_>) = video.partition(|&t| self.tracks[t].under);
         let Some(&home) = over.first().or(under.first()).or(rows.first()) else { return Err("Select the clips first") };
@@ -537,6 +546,12 @@ impl Project {
         let mut t = Timeline { shutter: self.shutter, linked: self.linked, tracks: vec![], ..self.blank() };
         t.master.limiter = false;
         let mut lead = None;
+        let voices: Vec<Id> = self.tracks.iter().filter(|t| mine(t, &ids)).map(|t| t.id).filter(|id| *id != 0).collect();
+        // what all of its sound is lowered under stays outside
+        let low = self.lowered(&ids);
+        // The clip would go through the fader and the effects of its track, and so would sounds that came from others.
+        // Then these go in with it, and the clip gets a track without any. The main track has to do.
+        let apart = !magnetic && self.strip_for_others(home, &ids);
         for (n, track) in self.tracks.iter_mut().enumerate() {
             let (inner, stay) = std::mem::take(&mut track.clips).into_iter().partition(|c| ids.contains(&c.id));
             track.clips = stay;
@@ -555,9 +570,11 @@ impl Project {
             let mut new = Track { solo: false, ..track.clone() };
             new.clips = inner;
             new.anims_mut().flat_map(|a| &mut a.keys).for_each(|k| k.t -= from);
-            if n == home {
+            if n == home && !apart {
                 // the compound clip goes through the fader and the effects of this track itself
-                let bare = Track::new(track.kind, track.name.clone());
+                let mut bare = Track::new(track.kind, track.name.clone());
+                // except for what it is lowered under in there
+                bare.duck = Some(track.duck.clone()).filter(|d| d.by.iter().any(|b| voices.contains(b))).unwrap_or_default();
                 new = Track { id: new.id, under: new.under, height: new.height, clips: new.clips, ..bare };
             }
             t.tracks.push(new);
@@ -587,21 +604,63 @@ impl Project {
         let line = self.media(id).and_then(|m| m.line.clone()).unwrap();
         self.with_line(line, |p| p.let_go(|_| true)).into_iter().for_each(|l| self.keep_line(id, l));
         self.count_line(id);
-        self.let_go(|c| c.follow.is_none() && c.leaders().any(|l| families.contains(&l)));
+        // who listened to one of these listens to all of them now
+        let gone: Vec<Id> = self.tracks.iter().filter(|t| t.clips.is_empty()).map(|t| t.id).filter(|id| voices.contains(id)).collect();
+        let here: BTreeSet<Id> = self.tracks.iter().flat_map(|t| &t.clips).map(|c| c.family()).collect();
+        self.listeners(|hear| match hear {
+            Hear::Clip(id) if families.contains(id) && !here.contains(id) => *hear = Hear::Clip(clip),
+            Hear::Track(id) if gone.contains(id) => *hear = Hear::Clip(clip),
+            _ => {}
+        });
+        self.let_go(|c| c.follow.is_none() && c.leaders().any(|l| families.contains(&l) && l != clip));
         let new = Clip { trans: lead, follow, ..Clip::new(clip, Kind::Media(id), from, to - from) };
-        if self.tracks[home].free(from, to) {
-            self.tracks[home].clips.push(new);
-            self.tracks[home].sort();
+        let at = if !apart && self.tracks[home].free(from, to) {
+            home
         } else {
-            let above = self.of_kind(kind).into_iter().find(|&t| t > home && !self.tracks[t].lock && self.tracks[t].free(from, to));
-            let at = above.unwrap_or_else(|| self.track_above(kind, home));
-            self.tracks[at].clips.push(new);
-            self.tracks[at].sort();
+            let good = |t: &Track| !t.lock && t.free(from, to) && !(apart && t.treats());
+            let above = self.of_kind(kind).into_iter().find(|&t| t > home && good(&self.tracks[t]));
+            above.unwrap_or_else(|| self.track_above(kind, home))
+        };
+        let silent = !self.tracks[at].clips.iter().any(|c| self.sounds(c));
+        let track = &mut self.tracks[at];
+        if let Some(d) = low.filter(|d| silent && track.duck.by.is_empty() && !d.by.contains(&track.id)) {
+            track.duck = d;
         }
+        track.clips.push(new);
+        track.sort();
         if self.depths().is_none_or(|d| d.iter().any(|d| d.1 > NESTING)) {
             return Err("Timelines can lie ten deep in each other, not more");
         }
         Ok((clip, left_out))
+    }
+
+    /// Does this track change its sound, and are there sounds of other tracks among these clips?
+    pub(super) fn strip_for_others(&self, home: usize, ids: &BTreeSet<Id>) -> bool {
+        let sounds = |t: &Track| self.hears(t) && t.clips.iter().any(|c| ids.contains(&c.id) && self.sounds(c));
+        self.tracks[home].treats() && self.tracks.iter().enumerate().any(|(n, t)| n != home && sounds(t))
+    }
+
+    /// what every sound among these clips is lowered under, when that is the same for all and stays outside
+    fn lowered(&self, ids: &BTreeSet<Id>) -> Option<Duck> {
+        let tracks = self.tracks.iter().filter(|t| self.hears(t));
+        let all = tracks.flat_map(|t| t.clips.iter().filter(|c| ids.contains(&c.id) && self.sounds(c)).map(move |c| (t, c)));
+        let mut ducks = all.map(|(t, c)| Some(&t.duck).filter(|_| self.under_voice(t, (c.start, c.end()), ids)));
+        let first = ducks.next()??;
+        ducks.all(|d| d == Some(first)).then(|| first.clone())
+    }
+
+    /// everything that says what it listens to
+    fn listeners(&mut self, mut change: impl FnMut(&mut Hear)) {
+        for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+            for d in &mut c.drives {
+                if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by {
+                    change(hear);
+                }
+            }
+            if let Kind::Visual(v) = &mut c.kind {
+                change(&mut v.hear);
+            }
+        }
     }
 
     fn families(&self, ids: &BTreeSet<Id>) -> BTreeSet<Id> {
@@ -676,12 +735,30 @@ impl Project {
         if let Some(line) = &mut m.line {
             self.name_the_open_one();
             let mut t = (*line.0).clone();
+            // Tracks here could have the same numbers by chance. `known` has files too, no two things share one.
+            let ids: Vec<Id> = t.tracks.iter().map(|t| t.id).filter(|id| *id != 0).collect();
+            ids.into_iter().for_each(|id| _ = known.entry(id).or_insert_with(|| self.id()));
             for t in &mut t.tracks {
+                t.id = known.get(&t.id).copied().unwrap_or(t.id);
                 t.clips = t.clips.iter().filter_map(|c| self.bring(from, c, known)).collect();
             }
             *line = Line(Arc::new(t));
             // new numbers can be the old ones by chance, then nothing changes
-            self.with_line(line.clone(), |p| p.fresh_ids()).into_iter().for_each(|new| *line = new);
+            let new = self.with_line(line.clone(), |p| {
+                p.fresh_ids();
+                let buses: Vec<Id> = p.buses.iter().map(|b| b.id).collect();
+                let now = |id: &Id| known.get(id).copied();
+                for t in &mut p.tracks {
+                    t.duck.by = t.duck.by.iter().filter_map(|b| now(b).or(Some(*b).filter(|b| buses.contains(b)))).collect();
+                    t.clips.iter_mut().filter_map(|c| c.matte.as_mut()).for_each(|m| m.track = now(&m.track).unwrap_or(m.track));
+                }
+                p.listeners(|h| {
+                    if let Hear::Track(id) = h {
+                        *id = now(id).unwrap_or(*id);
+                    }
+                });
+            });
+            new.into_iter().for_each(|new| *line = new);
         }
         self.media.push(m);
         self.count_line(new);
@@ -834,6 +911,16 @@ impl Project {
         for at in landed {
             self.tracks[at].duck.by.iter_mut().for_each(|b| *b = ids.get(b).copied().unwrap_or(*b));
         }
+        // who was lowered under a voice in it goes on to be
+        for by in self.tracks.iter_mut().chain(&mut self.buses).map(|t| &mut t.duck.by) {
+            let new: Vec<Id> = by.iter().filter_map(|b| ids.get(b)).filter(|n| !by.contains(n)).copied().collect();
+            by.extend(new);
+        }
+        self.listeners(|h| {
+            if *h == Hear::Clip(was.id) {
+                *h = Hear::Mix;
+            }
+        });
         out
     }
 

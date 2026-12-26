@@ -195,7 +195,7 @@ impl App {
         let mut up = 14.0;
         for (text, bad, at) in &ed.toasts {
             // each has its own, or a new one gets the width of the one that was there before
-            let area = egui::Area::new(egui::Id::unique(("toast", at, text))).order(egui::Order::Tooltip);
+            let area = egui::Area::new(egui::Id::unique(("toast", at, text))).order(egui::Order::Tooltip).interactable(false);
             let r = area.anchor(Align2::CENTER_BOTTOM, vec2(0.0, -up)).show(&ctx, |ui| {
                 egui::Frame::popup(ui.style())
                     .inner_margin(egui::Margin::symmetric(12, 7))

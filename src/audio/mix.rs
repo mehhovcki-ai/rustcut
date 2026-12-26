@@ -1,7 +1,8 @@
 use crate::audio::Spot; // the model has another one
 use crate::audio::*;
 use crate::model::*;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The mix is made in pieces of this size, whatever size is asked for. Gains and effects then never
@@ -135,6 +136,8 @@ pub struct Mixer {
     /// brings an export to its loudness, with it the limiter is always on
     pub boost: f32,
     meters: Option<Arc<Meters>>,
+    /// by compound clip and what is listened to: the path of its sound, and its voices alone
+    voices: HashMap<(Id, Vec<Id>), (PathBuf, Option<Arc<(Project, Media)>>)>,
 }
 
 impl Mixer {
@@ -154,6 +157,7 @@ impl Mixer {
             limiter: Limiter::default(),
             boost: 1.0,
             meters,
+            voices: HashMap::new(),
         }
     }
 
@@ -322,8 +326,20 @@ impl Mixer {
             });
             s.clips = clips;
         }
+        let leads = self.plan.lead.clone();
+        let heard = |me: &mut Mixer, i: usize, ready: &mut bool| {
+            let by = &p.strip(i).unwrap().duck.by;
+            // all of them are asked, so what is not decoded yet begins to be
+            (0..if by.is_empty() { 0 } else { p.strips().count() }).fold(false, |any, k| {
+                let t = p.strip(k).unwrap();
+                let own = t.id != 0 && by.contains(&t.id) && me.strips[k].peak > HEARD;
+                let inside = p.tracks.get(k).filter(|_| k != i).and_then(|t| me.inside(p, bank, t, frame(leads[k]), by, ready));
+                inside.unwrap_or(own) || any
+            })
+        };
         for i in 0..tracks {
-            self.pass(p, i, shown, meters);
+            let heard = heard(self, i, &mut ready);
+            self.pass(p, i, shown, heard, meters);
         }
         for k in 0..self.plan.order.len() {
             let b = self.plan.order[k];
@@ -339,16 +355,48 @@ impl Mixer {
                 buf[..pairs].copy_from_slice(&input[..pairs]);
                 fed
             });
-            self.pass(p, tracks + b, shown, meters);
+            let heard = heard(self, tracks + b, &mut ready);
+            self.pass(p, tracks + b, shown, heard, meters);
         }
         ready
     }
 
-    /// Duck a strip, then hand its sound to where it goes.
-    fn pass(&mut self, p: &Project, i: usize, at: i64, meters: Option<&Meters>) {
+    /// Do the voices sound that are in the compound clip this track plays? None when it plays none, or there are none in it.
+    /// ponytail: effects of the track itself do not count, a gate for example. Mix them on a strip of their own if anybody misses it
+    fn inside(&mut self, p: &Project, bank: &Bank, t: &Track, frame: f64, by: &[Id], ready: &mut bool) -> Option<bool> {
+        let s = t.showing(frame.floor() as i64)?;
+        let mut out = None;
+        for c in s.leaving.into_iter().chain([s.clip]).map(|i| &t.clips[i]) {
+            let Some(m) = p.media_of(c).filter(|m| m.is_line()) else { continue };
+            let known = self.voices.entry((m.id, by.to_vec())).or_default();
+            if known.0 != m.path {
+                *known = (m.path.clone(), p.voices(m, by).map(Arc::new));
+            }
+            let Some(v) = &known.1 else { continue };
+            out = out.or(Some(false));
+            if !p.hears(t) || !p.sounds(c) {
+                continue;
+            }
+            let pcm = bank.start(&v.0, &v.1, Heard::plain(), &[]);
+            *ready &= pcm.is_some() || bank.error(&v.1, Heard::plain()).is_some();
+            let Some(pcm) = pcm.or_else(|| bank.before(&v.1, Heard::plain())) else { continue };
+            let at = frame - c.start as f64;
+            let gain = c.get(Param::Volume, at) * c.fade(at.clamp(0.0, c.len as f64)) * from_db(c.gain) * t.value(Lane::Volume, frame);
+            // at another speed more or less of it, and backwards what lies before
+            let ends = [at, at + p.fps.f64() * CHUNK as f64 / SR as f64].map(|t| c.sample_at(t, p.fps).max(0) as usize);
+            let (from, to) = (ends[0].min(ends[1]), ends[0].max(ends[1]) + 1);
+            let all = pcm.samples();
+            let top = all[from.min(all.len())..to.min(all.len())].iter().flatten().map(|v| v.unsigned_abs()).max().unwrap_or(0);
+            if top as f32 / 32768.0 * pcm.gain * gain > HEARD {
+                out = Some(true);
+            }
+        }
+        out
+    }
+
+    /// Duck a strip when what it is lowered under is `heard`, then hand its sound to where it goes.
+    fn pass(&mut self, p: &Project, i: usize, at: i64, heard: bool, meters: Option<&Meters>) {
         let t = p.strip(i).unwrap();
-        let heard =
-            !t.duck.by.is_empty() && p.strips().zip(&self.strips).any(|(k, s)| k.id != 0 && s.peak > HEARD && t.duck.by.contains(&k.id));
         let s = &mut self.strips[i];
         let duck = s.ducked(&t.duck, heard);
         if s.peak > 0.0 {

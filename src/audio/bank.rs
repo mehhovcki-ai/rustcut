@@ -115,26 +115,41 @@ impl Bank {
     /// Block until every sound the project uses is there. As long as somebody holds them they stay.
     pub fn wait_all(&self, p: &Project, stop: &AtomicBool) -> Result<Vec<Arc<Pcm>>, String> {
         let mut all = vec![];
+        let mut lines = vec![];
         for t in p.tracks.iter().filter(|t| p.hears(t)) {
             for c in t.clips.iter().filter(|c| p.sounds(c)) {
                 let Some(m) = p.media_of(c).filter(|m| m.audio) else { continue };
-                let how = Heard::mixed(p, m, c);
-                self.start(p, m, how, &c.repairs);
-                let key = (m.path.clone(), how);
-                let mut slots = self.0.0.lock().unwrap();
-                loop {
-                    if stop.load(Ordering::Relaxed) {
-                        return Err("cancelled".into());
-                    }
-                    match slots.get(&key).and_then(|s| s.got.as_ref()) {
-                        Some(Ok(pcm)) => break all.push(pcm.clone()),
-                        Some(Err(e)) => return Err(format!("sound of {}: {e}", m.name)),
-                        None => slots = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap().0,
-                    }
+                all.push(self.wait(p, m, Heard::mixed(p, m, c), &c.repairs, stop)?);
+                if m.is_line() && !lines.iter().any(|l: &&Media| l.id == m.id) {
+                    lines.push(m);
                 }
             }
         }
+        // who is lowered listens to the voices in compound clips alone
+        let mut by: Vec<&Vec<Id>> = p.strips().map(|t| &t.duck.by).filter(|by| !by.is_empty()).collect();
+        by.dedup();
+        for (m, by) in lines.iter().flat_map(|m| by.iter().map(move |by| (m, by))) {
+            if let Some((q, m)) = p.voices(m, by) {
+                all.push(self.wait(&q, &m, Heard::plain(), &[], stop)?);
+            }
+        }
         Ok(all)
+    }
+
+    fn wait(&self, p: &Project, m: &Media, how: Heard, repairs: &[Repair], stop: &AtomicBool) -> Result<Arc<Pcm>, String> {
+        self.start(p, m, how, repairs);
+        let key = (m.path.clone(), how);
+        let mut slots = self.0.0.lock().unwrap();
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return Err("cancelled".into());
+            }
+            match slots.get(&key).and_then(|s| s.got.as_ref()) {
+                Some(Ok(pcm)) => return Ok(pcm.clone()),
+                Some(Err(e)) => return Err(format!("sound of {}: {e}", m.name)),
+                None => slots = self.0.1.wait_timeout(slots, Duration::from_millis(200)).unwrap().0,
+            }
+        }
     }
 
     pub fn error(&self, m: &Media, how: Heard) -> Option<String> {
