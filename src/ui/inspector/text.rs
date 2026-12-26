@@ -131,13 +131,26 @@ fn letters(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     ready(ed, ui, sel);
 
     let new = TextStyle::default();
-    let letters = |s: &TextStyle| (s.font.clone(), s.bold, s.italic, s.align);
+    let letters = |s: &TextStyle| (s.font.clone(), s.bold, s.italic, s.align, s.wide);
     if group(ui, "Letters", look(sel, letters) != (letters(&new), false) || changed(sel, &[Param::TextSize])) {
-        style(ed, sel, |s| (s.font, s.bold, s.italic, s.align) = letters(&new));
+        style(ed, sel, |s| (s.font, s.bold, s.italic, s.align, s.wide) = letters(&new));
         reset(ed, sel, &[Param::TextSize]);
     }
     font(ed, ui, sel);
     row::show(ed, ui, sel, "Size", Param::TextSize);
+    let (wide, mixed) = look(sel, |s| s.wide);
+    let all = row::Num {
+        min: LINES_FROM as f64 * 100.0,
+        max: LINES_TO as f64 * 100.0,
+        slide: (5.0, 100.0),
+        log: false,
+        step: 0.5,
+        decimals: 1,
+        unit: "%",
+    };
+    if let Some(v) = row::plain(ui, "Line length", (wide.map_or(90.0, |w| w as f64 * 100.0), mixed), &all, 90.0) {
+        style(ed, sel, |s| s.wide = Some(v as f32 / 100.0));
+    }
     shape(ed, ui, sel);
 
     let colour = front(ed, sel).unwrap_or(Slot::Clip(Param::TextR));

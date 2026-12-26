@@ -48,7 +48,8 @@ pub struct Project {
     pub luts: Vec<Arc<Cube>>,
 }
 
-/// The newest version a file can have: something in it is stretched in one direction, an older rustcut does not know that value.
+/// The newest version a file can have: something in it is stretched in one direction, or the lines of a
+/// text have a length of their own. An older rustcut does not know either.
 pub const VERSION: u32 = 7;
 /// Things in its videos were followed, it knows when each word of its captions is said, or it has a sound whose author has to be
 /// named. An older rustcut would forget all three.

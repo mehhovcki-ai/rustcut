@@ -13,6 +13,7 @@ struct Walk {
     size: egui::Vec2,
     time: f64,
     mouse: Pos2,
+    cursor: egui::CursorIcon,
     /// what stood in the last picture, where, and what part of the window that is in
     now: Vec<(String, Rect, Rect)>,
     place: String,
@@ -81,6 +82,7 @@ impl Walk {
             size,
             time: 0.0,
             mouse: Pos2::ZERO,
+            cursor: Default::default(),
             now: vec![],
             place: String::new(),
             english: BTreeMap::new(),
@@ -105,6 +107,7 @@ impl Walk {
         let app = &mut self.app;
         let mut out = self.ctx.run_ui(input, |ui| app.draw(ui));
         out.textures_delta.clear();
+        self.cursor = out.platform_output.cursor_icon;
         self.now.clear();
         for s in &out.shapes {
             self.read(&s.shape, s.clip_rect);
@@ -554,4 +557,59 @@ fn an_effect_dropped_beside_the_clips_becomes_one() {
     w.app.ed.seek(600);
     crate::ui::library::effects::put(&mut w.app.ed, kind);
     assert_eq!((on(&w), layers(&w).len(), start(&w)), (0, 1, Some((true, 450, 150))));
+}
+
+/// Nobody who never edited a video would find a key for it: the side of a photo is pulled, and twice on the dot is the way back.
+#[test]
+fn a_photo_is_stretched_at_its_side() {
+    let mut p = Project::default();
+    p.media.push(Media { id: 9, path: "a.png".into(), dur: 5.0, still: true, video: true, w: 640, h: 360, ..Default::default() });
+    let mut c = Clip::new(1, Kind::Media(9), 0, 600);
+    c.anim(Param::Scale).v = 0.5;
+    p.tracks[0].clips.push(c);
+    p.next_id = 20;
+    let mut w = Walk::new(p, vec2(1600.0, 900.0));
+    w.app.ed.sel = [1].into();
+    w.look("selected");
+    // the canvas fills the player, its middle is that of the photo
+    let (mid, half) = (pos2(807.5, 281.0), vec2(202.75, 114.0));
+    let button = |pos, pressed| vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }];
+    let pull = |w: &mut Walk, from: Pos2, to: Pos2| {
+        w.go(from);
+        w.frame(button(from, true));
+        w.go(from.lerp(to, 0.5));
+        w.go(to);
+        w.frame(button(to, false));
+        w.look("pulled");
+    };
+    let is = |w: &Walk| {
+        let c = w.app.ed.p.clip(1).unwrap();
+        [Param::Scale, Param::Width, Param::Height, Param::X].map(|p| (c.get(p, 0.0) * 100.0).round() / 100.0)
+    };
+    let right = mid + vec2(half.x, 0.0);
+    pull(&mut w, right, right + vec2(half.x * 0.5, 30.0));
+    assert_eq!(is(&w), [0.5, 1.5, 1.0, 0.0]);
+    assert!(w.find("Ш ").is_some(), "the panel shows it");
+    let below = mid + vec2(0.0, half.y);
+    pull(&mut w, below, below - vec2(0.0, half.y * 0.5));
+    assert_eq!(is(&w), [0.5, 1.5, 0.5, 0.0]);
+    // its edge beside the dot moves it
+    let edge = mid + vec2(half.x * 1.5 - 3.0, 25.0);
+    pull(&mut w, edge, edge + vec2(-81.1, 0.0));
+    assert_eq!(is(&w), [0.5, 1.5, 0.5, -0.1]);
+    w.app.ed.undo();
+    let right = mid + vec2(half.x * 1.5, 0.0);
+    (0..2).for_each(|_| w.click_at(right, PointerButton::Primary));
+    w.look("clicked twice");
+    assert_eq!((is(&w), w.app.ed.sel.len()), ([0.5, 1.0, 1.0, 0.0], 1));
+    w.app.ed.undo();
+    assert_eq!(is(&w), [0.5, 1.5, 0.5, 0.0]);
+    // the mouse says which way it goes, also on one that is turned: its right side is below then
+    w.go(right);
+    assert_eq!(w.cursor, egui::CursorIcon::ResizeHorizontal);
+    let c = w.app.ed.edit().clip_mut(1).unwrap();
+    (c.anim(Param::Rotation).v, c.anim(Param::Width).v) = (90.0, 1.0);
+    w.go(mid + vec2(0.0, half.x));
+    w.go(mid + vec2(0.0, half.x));
+    assert_eq!(w.cursor, egui::CursorIcon::ResizeVertical);
 }

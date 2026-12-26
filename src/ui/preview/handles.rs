@@ -1,8 +1,9 @@
 use super::space::{Deep, Hold};
 use crate::model::*;
-use crate::render::{Leads, Renderer, Uniform, carry, carry_in_space, eye, outline, own, place, placed};
+use crate::render::{Leads, Renderer, Uniform, carry, carry_in_space, eye, outline, own, place, placed, room_around};
 use crate::ui::inspector::effects::point;
-use crate::ui::inspector::place::apart;
+use crate::ui::inspector::place::{lock, unstretch};
+use crate::ui::inspector::text::is_emoji;
 use crate::ui::{Editor, layouts, theme};
 use eframe::egui::epaint::Vertex;
 use eframe::egui::{
@@ -185,7 +186,13 @@ impl Handles {
         let (a, b) = self.edge(side);
         a.lerp(b, 0.5)
     }
-    fn at(&self, p: Pos2, crop: bool, stretch: bool, inside: bool) -> Option<Grab> {
+    /// The sides with a dot in their middle, not when it would lie on the others. A text has none above and below, there it only
+    /// gets longer lines.
+    fn dots(&self, text: bool) -> impl Iterator<Item = usize> {
+        let long = [0, 1].map(|side| (self.edge(side).1 - self.edge(side).0).length());
+        (0..4).filter(move |side| long[side % 2] >= 40.0 && long[1 - side % 2] >= 24.0 && !(text && side % 2 == 1))
+    }
+    fn at(&self, p: Pos2, crop: bool, dots: Option<bool>, inside: bool) -> Option<Grab> {
         // leave room to move a small clip
         let short = (self.corners[1] - self.corners[0]).length().min((self.corners[3] - self.corners[0]).length());
         let reach = if inside { (short / 4.0).min(10.0) } else { 10.0 };
@@ -204,7 +211,8 @@ impl Handles {
         if self.corners.iter().any(|c| c.distance(p) < reach) {
             return Some(Grab::Scale);
         }
-        (0..4).filter(|_| stretch).find(|side| self.middle(*side).distance(p) < reach).map(Grab::Stretch)
+        // smaller than the corners, a clip is also moved by its edge
+        dots.and_then(|text| self.dots(text).find(|side| self.middle(*side).distance(p) < reach.min(8.0))).map(Grab::Stretch)
     }
 }
 
@@ -304,7 +312,6 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     let seen = seen(&mut ed.renderer, &p, v);
     let mine = ed.selected();
     let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick && !s.adjust || mine.contains(&s.id)) && s.has(v.find(at), v));
-    let ctrl = ui.input(|i| i.modifiers.command);
     let grab = |ed: &Editor, at: Pos2, alt: bool| {
         let s = sole(ed, &seen).filter(|_| ed.rate == 0.0)?;
         if v.pick
@@ -318,17 +325,12 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         }
         let own =
             Some(Handles::new(s, v, r.rect)).filter(|_| (!s.line || alt || !v.pick) && p.clip(s.id).is_some_and(|c| c.light().is_none()));
-        let h = own
-            .and_then(|h| {
-                let stretch = ctrl || p.clip(s.id).is_some_and(|c| apart(ui, c));
-                h.at(at, alt, stretch, s.has(v.find(at), v))
-            })
-            .or_else(|| {
-                let c = p.clip(s.id).filter(|_| !alt)?;
-                let canvas = vec2(p.w as f32, p.h as f32);
-                let near = |t: &i64| v.show(goes(&p, c, *t as f64, s.natural, canvas, &s.leads)).distance(at) < 7.0;
-                stops(c).into_iter().find(near).map(Grab::Key)
-            });
+        let h = own.and_then(|h| h.at(at, alt, p.clip(s.id).and_then(dotted), s.has(v.find(at), v))).or_else(|| {
+            let c = p.clip(s.id).filter(|_| !alt)?;
+            let canvas = vec2(p.w as f32, p.h as f32);
+            let near = |t: &i64| v.show(goes(&p, c, *t as f64, s.natural, canvas, &s.leads)).distance(at) < 7.0;
+            stops(c).into_iter().find(near).map(Grab::Key)
+        });
         Some((h?, s.id))
     };
     let (keys, press) = ui.input(|i| (i.modifiers, i.pointer.press_origin()));
@@ -349,6 +351,10 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         let seen = (capture && under).then(Vec::new);
         if seen.is_none() && ed.rate != 0.0 {
             ed.play(0.0);
+        }
+        if let (Grab::Stretch(_), Some(false)) = (grab, p.clip(id).and_then(dotted)) {
+            // the panel shows what is happening
+            ui.data_mut(|d| d.insert_temp(lock(id), true));
         }
         let from = v.find(at);
         let head = if v.pick { ed.head() } else { v.head };
@@ -385,6 +391,21 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         pull(ed, d, v, v.find(at), keys.shift, free);
         let alone = v.pick && d.grab == Grab::Move && !free && mine.len() == 1;
         d.swap = alone.then(|| layouts::partner(&ed.base, d.id, d.head, v.find(at))).flatten();
+    }
+
+    let dot = r.interact_pointer_pos().filter(|_| r.clicked_by(PointerButton::Primary) && !keys.shift && !keys.command);
+    if let Some((Grab::Stretch(_), id)) = dot.and_then(|at| grab(ed, at, keys.alt)) {
+        // twice on a dot is the way back, and once is no click on what lies there
+        match p.clip(id).and_then(dotted) {
+            _ if !r.double_clicked() => {}
+            Some(true) => {
+                if let Some(Clip { kind: Kind::Text(s), .. }) = ed.edit().clip_mut(id) {
+                    s.wide = None;
+                }
+            }
+            _ => unstretch(ed, ui, &[id].into()),
+        }
+        return false;
     }
 
     let mut beside = false;
@@ -426,6 +447,24 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         });
     }
     beside
+}
+
+/// None for what has no dots at its sides, true for a text, whose lines get longer there
+fn dotted(c: &Clip) -> Option<bool> {
+    let text = matches!(c.kind, Kind::Text(_)) && !is_emoji(c);
+    (c.kind != Kind::Controller).then_some(text)
+}
+
+/// How long the lines of a text get when its picture, `natural` large, becomes `k` times as wide.
+pub(super) fn lines_of(s: &TextStyle, natural: Vec2, canvas: Vec2, k: f32) -> f32 {
+    // as large as `Renderer::natural` has it
+    let around = room_around(s, 540.0).0 as f32 * canvas.y / 540.0;
+    let mut wide = natural.x * k - 2.0 * around;
+    if k >= 1.0 && s.wide.is_none() {
+        // Letters need a little more room than one sees. Wider must never break a line that was whole
+        wide = wide.max(natural.x - 2.0 * around + s.size * canvas.y / 1080.0 * 0.15);
+    }
+    (wide / canvas.x).clamp(LINES_FROM, LINES_TO)
 }
 
 /// the double arrow closest to a direction
@@ -554,6 +593,15 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
         let [wide, high] = c.ratio(t);
         let crop = SIDES.map(|p| new.iter().find(|n| n.0 == p).map_or(c.get(p, t), |n| n.1));
         new = SIDES.into_iter().zip(shaped(crop, side, shape * natural.y * high / (natural.x * wide))).collect();
+    }
+    if let (Grab::Stretch(_), Some(true), Some(s), Some((p, v))) = (d.grab, dotted(c), c.style(t), new.first()) {
+        let wide = lines_of(&s, natural, canvas, v / c.get(*p, t).max(1e-4));
+        ed.redo_drag(|p| {
+            if let Some(Clip { kind: Kind::Text(s), .. }) = p.clip_mut(d.id) {
+                s.wide = Some(wide);
+            }
+        });
+        return;
     }
     let was = c.clone();
     let now = ed.head();
@@ -736,13 +784,8 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         painter.line_segment([h.top, h.turn], line);
         painter.circle(h.turn, 5.0, theme::TEXT, edge);
     }
-    // not at every Ctrl+Z
-    let ctrl = ui.input(|i| i.modifiers.command) && ui.rect_contains_pointer(area);
-    let stretch = ctrl || p.clip(s.id).is_some_and(|c| apart(ui, c));
-    if drag.as_ref().map_or(stretch, |d| matches!(d.grab, Grab::Stretch(_))) {
-        (0..4).for_each(|side| h.bar(side, painter));
-    }
-    for c in h.corners {
+    let dots = p.clip(s.id).and_then(dotted).into_iter().flat_map(|text| h.dots(text)).map(|side| h.middle(side));
+    for c in h.corners.into_iter().chain(dots) {
         painter.rect(Rect::from_center_size(c, Vec2::splat(if v.pick { 9.0 } else { 7.0 })), 1.0, theme::TEXT, edge, StrokeKind::Middle);
     }
 }

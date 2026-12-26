@@ -117,7 +117,7 @@ impl Text {
         let k = h as f32 / 1080.0;
         let size = (s.size * k).max(1.0);
         let mut b = Buffer::new(&mut self.fonts, Metrics::new(size, size * 1.2));
-        b.set_size(Some(w as f32 * 0.9), None);
+        b.set_size(Some(w as f32 * s.wide.unwrap_or(0.9)), None);
         let family = if s.font.is_empty() { Family::SansSerif } else { Family::Name(&s.font) };
         let attrs = Attrs::new().family(family).weight(if s.bold { Weight::BOLD } else { Weight::NORMAL }).style(if s.italic {
             Style::Italic
@@ -200,11 +200,13 @@ impl Text {
             return Letters { frame: Frame { w: 2, h: 2, rgba: true, data: vec![0; 16] }, boxes: vec![], size };
         }
 
+        if let Some(wide) = s.wide {
+            // all of the box, so its sides are where they were pulled to
+            (x0, x1) = (x0.min(0), x1.max((w as f32 * wide).round() as i32));
+        }
         let outline = s.outline * k;
         let shadow = s.shadow * k;
-        // room for the word that is said, also while none is
-        let more = if s.say.is_some() { (size * 0.4).ceil() as i32 } else { 0 };
-        let pad = (outline + shadow * 2.0 + if s.back.is_some() { size * 0.3 } else { 0.0 }).ceil() as i32 + 2 + more;
+        let (pad, more) = room_around(s, h as f32);
         // Odd on an even canvas its middle would lie between two pixels, and all of it would be drawn softer. One more on the far
         // side is empty.
         let long = |ink: i32, canvas: u32| ((ink + pad * 2) + ((ink ^ canvas as i32) & 1)).min(8192) as usize;
@@ -293,6 +295,17 @@ impl Text {
         }
         Letters { frame: Frame { w: w as u32, h: h as u32, rgba: true, data }, boxes, size }
     }
+}
+
+/// How many pixels the picture of a text goes on around its letters on a canvas this high, and how many of them are outside of its
+/// background.
+pub fn room_around(s: &TextStyle, h: f32) -> (i32, i32) {
+    let k = h / 1080.0;
+    let size = (s.size * k).max(1.0);
+    // room for the word that is said, also while none is
+    let more = if s.say.is_some() { (size * 0.4).ceil() as i32 } else { 0 };
+    let back = if s.back.is_some() { size * 0.3 } else { 0.0 };
+    ((s.outline * k + s.shadow * k * 2.0 + back).ceil() as i32 + 2 + more, more)
 }
 
 /// give every pixel the letter closest to it, two passes are close enough to the true distance
