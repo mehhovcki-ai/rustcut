@@ -5333,6 +5333,9 @@ msgstr "Скрыть лицо или номер машины"
 msgid "Remove the background"
 msgstr "Убрать фон"
 
+msgid "Put behind the people in the video"
+msgstr "Поставить за людьми в видео"
+
 msgid "Swap the places of two clips"
 msgstr "Поменять два клипа местами"
 
@@ -5621,6 +5624,9 @@ msgstr "цензура пиксели размыть приватность от
 msgid "auto cutout cut out person matte without green screen"
 msgstr "удалить фон вырезать человека хромакей без зелёного экрана"
 
+msgid "title text between person and background depth in front"
+msgstr "титр текст между человеком и фоном за спиной глубина"
+
 msgid "tracking planar corner pin screen replace phone sign wall"
 msgstr "трекинг плоскость углы экран заменить телефон вывеска стена"
 
@@ -5716,6 +5722,9 @@ msgstr "Выберите клип для кадрирования или нав�
 
 msgid "Select a video or a photo first, or move the playhead over one. In a compound clip it goes on the videos inside"
 msgstr "Сначала выберите видео или фото или поставьте на него плейхед. В составном клипе эффект нужно добавить к видео внутри"
+
+msgid "Select a title or a picture that lies above a video"
+msgstr "Выберите титр или картинку, которая лежит над видео"
 
 msgid "Not pasted: {}"
 msgstr "Не вставлено: {}"

@@ -62,6 +62,7 @@ pub enum Action {
     TrackSurface,
     TrackBlur,
     CutOut,
+    BehindPeople,
     SwapPlaces,
     AddText,
     AddAdjustment,
@@ -194,6 +195,7 @@ impl Action {
             TrackSurface,
             TrackBlur,
             CutOut,
+            BehindPeople,
             SwapPlaces,
             AddText,
             AddAdjustment,
@@ -330,6 +332,7 @@ impl Action {
             Action::TrackSurface => ("Follow a surface with four corners", ""),
             Action::TrackBlur => ("Hide a face or a number plate", ""),
             Action::CutOut => ("Remove the background", ""),
+            Action::BehindPeople => ("Put behind the people in the video", ""),
             Action::SwapPlaces => ("Swap the places of two clips", ""),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
@@ -438,6 +441,7 @@ impl Action {
             Action::Track => "tracking motion track tracker face person car attach",
             Action::TrackBlur => "censor pixelate privacy tracking moving",
             Action::CutOut => "auto cutout cut out person matte without green screen",
+            Action::BehindPeople => "title text between person and background depth in front",
             Action::TrackSurface => "tracking planar corner pin screen replace phone sign wall",
             Action::AddText => "title type caption",
             Action::AddAdjustment => "effect on all everything below timeline clip of its own track",
@@ -659,6 +663,16 @@ impl Editor {
                 self.go_see(&ids);
                 (self.sel, self.open_tab, self.show_panel) = (ids, Some(crate::ui::inspector::effects::TAB), Some(Panel::Details));
             }
+            Action::BehindPeople => {
+                let ids = self.selected();
+                let p = self.edit();
+                let new: BTreeSet<Id> = ids.iter().flat_map(|id| p.put_behind_people(*id)).collect();
+                if new.is_empty() {
+                    return self.say("Select a title or a picture that lies above a video");
+                }
+                self.go_see(&ids);
+                (self.sel, self.open_tab, self.show_panel) = (new, Some(crate::ui::inspector::effects::TAB), Some(Panel::Details));
+            }
             Action::SwapPlaces => self.swap_places(),
             Action::OnOff => {
                 let ids: BTreeSet<Id> = if self.sel.is_empty() { self.under_head(head).into_iter().collect() } else { self.selected() };
@@ -833,6 +847,7 @@ impl Editor {
             | Action::Delete
             | Action::RippleDelete
             | Action::Stand3D
+            | Action::BehindPeople
             | Action::MakeCompound => !self.sel.is_empty(),
             Action::Paste => self.clipboard.is_some() || !self.keys.clipboard.is_empty(),
             Action::PasteSettings => self.clipboard.is_some() && !self.sel.is_empty(),
