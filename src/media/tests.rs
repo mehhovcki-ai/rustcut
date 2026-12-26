@@ -10,6 +10,31 @@ pub fn dir(name: &str) -> PathBuf {
     std::fs::create_dir_all(&d).unwrap();
     d
 }
+/// Our own small ffmpeg reads everything, but writes only what rustcut needs. None when it worked, else why this one
+/// can not make the file. Any other trouble is a mistake in the test.
+pub fn cannot_make(args: &[&str], out: &Path) -> Option<String> {
+    const LACKS: [&str; 11] = [
+        "is not known",
+        "not compiled with",
+        "Encoder not found",
+        "Unrecognized option", // of an encoder
+        "Unknown encoder",
+        "Unable to choose an output format",
+        "Unable to find a suitable output format",
+        "not a suitable output format",
+        "is not supported",
+        "does not support",
+        "No such filter",
+    ];
+    let r = ffmpeg().args(args).arg(out).stderr(Stdio::piped()).output().unwrap();
+    if r.status.success() {
+        return None;
+    }
+    let _ = std::fs::remove_file(out);
+    let said = String::from_utf8_lossy(&r.stderr).into_owned();
+    assert!(LACKS.iter().any(|l| said.contains(l)), "{said}");
+    Some(said.lines().next().unwrap_or("").into())
+}
 pub fn make(args: &[&str], out: &Path) {
     let r = ffmpeg().args(args).arg(out).stderr(Stdio::piped()).output().unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
@@ -233,16 +258,20 @@ fn proxies_show_the_same_frames() {
     make(&["-display_rotation", "-90", "-i", plain.path.to_str().unwrap(), "-c", "copy"], &turned);
     let turned = Media { id: 1, ..probe(&turned).unwrap() };
     assert_eq!((turned.w, turned.h), (180, 320));
-    let files = [
-        // an upright phone video, and a camera file whose clock starts anywhere and that has no list of key frames
+    let mut files = vec![
+        // an upright phone video
         (turned, 30, 1),
-        (counted(&d, "camera.ts", "30", &["-g", "12"]), 30, 1),
         (counted(&d, "ntsc.mp4", "30000/1001", &[]), 30000, 1001),
         (counted(&d, "30.mp4", "30", &[]), 30, 1),
         (counted(&d, "60.mp4", "60", &[]), 60, 1),
         // its rate on average is not the one of its frames
         (counted(&d, "vfr.mkv", "30", &vfr), 30, 1),
     ];
+    // a camera file whose clock starts anywhere and that has no list of key frames
+    let camera = d.join("camera.ts");
+    if cannot_make(&["-i", plain.path.to_str().unwrap(), "-c:v", "libx264", "-qp", "4", "-g", "12"], &camera).is_none() {
+        files.push((Media { id: 1, ..probe(&camera).unwrap() }, 30, 1));
+    }
     for (m, num, den) in &files {
         let small = proxies(std::slice::from_ref(m));
         // without another matrix the greys come out of the real decoder as they went in
@@ -291,6 +320,33 @@ fn proxies_show_the_same_frames() {
     let no = [Media { still: true, ..m.clone() }, Media { alpha: true, ..m.clone() }, Media { video: false, ..m.clone() }];
     let none = Proxies::default();
     assert!(!none.keep(&no, u64::MAX) && none.0.list.lock().unwrap().is_empty());
+    clear(&d);
+}
+
+#[test]
+fn converted_colours_are_exact() {
+    let d = dir("matrix");
+    let grey = counted(&d, "grey.mp4", "30", &[]);
+    let red = d.join("red.mp4");
+    make(&["-f", "lavfi", "-i", "color=red:s=320x180:r=30:d=1,format=yuv420p", "-c:v", "libx264", "-qp", "4"], &red);
+    let red = Media { id: 2, ..probe(&red).unwrap() };
+    // brightness and both colours in the middle
+    let look = |m: &Media, matrix: &str, k: i64| {
+        let s = Spec { matrix: matrix.into(), ..spec(m, Fps { num: 30, den: 1 }) };
+        let f = Pool::default().get(1, &s, k, true).0.unwrap();
+        let (w, h) = (f.w as usize, f.h as usize);
+        let uv = w * h + h / 4 * w + w / 4 * 2;
+        [f.data[h / 2 * w + w / 2], f.data[uv], f.data[uv + 1]].map(i32::from)
+    };
+    let near = |a: [i32; 3], b: [i32; 3], off: i32| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= off);
+    for matrix in ["bt709", "bt601", "bt2020"] {
+        for k in [0, 7, 50, 99] {
+            let got = look(&grey, matrix, k);
+            assert!(near(got, [16 + 2 * k as i32, 128, 128], 1), "{matrix} frame {k}: {got:?}");
+        }
+    }
+    let got = look(&red, "bt601", 5);
+    assert!(near(got, [63, 102, 240], 2), "{got:?}");
     clear(&d);
 }
 
@@ -558,5 +614,6 @@ fn going_around_has_the_first_picture_ready() {
         assert_eq!(number(&f.unwrap()), k);
     }
     assert_eq!(pool.streams.len(), 1);
+    drop(pool);
     clear(&d);
 }

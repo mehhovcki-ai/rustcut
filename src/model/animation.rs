@@ -234,6 +234,11 @@ impl Motion {
         Motion { kind, len, ease: i.ease, strength: 1.0, side: i.sides.first().copied().unwrap_or(Side::Left), done: 0, seed: 0 }
     }
 
+    /// rounds a loop has done at frame `t` of its clip
+    fn round(&self, t: f64) -> f64 {
+        (t + self.done as f64) / self.len.max(1) as f64
+    }
+
     pub(super) fn tidy(&mut self) {
         self.len = self.len.clamp(1, FAR);
         self.done = self.done.clamp(-FAR, FAR);
@@ -629,59 +634,130 @@ impl Motion {
     }
 }
 
-impl Clip {
-    /// in, out and loop, for the few places that treat them alike
-    pub fn motions(&mut self) -> impl Iterator<Item = &mut Motion> {
-        [&mut self.anim_in, &mut self.anim_out, &mut self.anim_loop].into_iter().flatten()
+/// which part of a clip a ready-made animation is for
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum When {
+    #[default]
+    In,
+    Out,
+    Loop,
+}
+
+impl When {
+    /// in the order they are applied
+    pub const ALL: [When; 3] = [When::Loop, When::In, When::Out];
+}
+
+/// more at once than anybody can follow, a file with thousands would only be there to hang the program
+const MOST: usize = 16;
+
+/// Lists of animations in project files. There used to be one or none, and that is still how those are written,
+/// so older versions open them.
+pub(super) mod one_or_many {
+    use super::Motion;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        One(Option<Motion>),
+        Many(Vec<Motion>),
     }
 
-    /// How far in and out are at frame `t`, from 0, gone, to 1. When the clip is too short for both they share it.
-    /// `tail`: frames the clip goes on under the transition of the next one.
-    fn progress(&self, t: f64, tail: i64) -> [f32; 2] {
+    pub fn serialize<S: Serializer>(all: &Vec<Motion>, s: S) -> Result<S::Ok, S::Error> {
+        if all.len() < 2 { all.first().serialize(s) } else { all.serialize(s) }
+    }
+    pub fn deserialize<'a, D: Deserializer<'a>>(d: D) -> Result<Vec<Motion>, D::Error> {
+        Ok(match Saved::deserialize(d)? {
+            Saved::One(m) => m.into_iter().collect(),
+            Saved::Many(all) => all,
+        })
+    }
+}
+
+impl Clip {
+    /// every ready-made animation, for the few places that treat them alike
+    pub fn motions(&mut self) -> impl Iterator<Item = &mut Motion> {
+        self.anim_in.iter_mut().chain(&mut self.anim_out).chain(&mut self.anim_loop)
+    }
+    pub fn moves(&self, w: When) -> &Vec<Motion> {
+        match w {
+            When::In => &self.anim_in,
+            When::Out => &self.anim_out,
+            When::Loop => &self.anim_loop,
+        }
+    }
+    pub fn moves_mut(&mut self, w: When) -> &mut Vec<Motion> {
+        match w {
+            When::In => &mut self.anim_in,
+            When::Out => &mut self.anim_out,
+            When::Loop => &mut self.anim_loop,
+        }
+    }
+    /// One more on top of those that are there.
+    pub fn add_motion(&mut self, w: When, m: Motion) {
+        let n = self.moves(w).len();
+        if n < MOST {
+            // two random ones must not shake the same way
+            let seed = if n == 0 { 0 } else { (if self.seed == 0 { self.id } else { self.seed }) ^ (n as Id) << 40 };
+            self.moves_mut(w).push(Motion { seed, ..m });
+        }
+    }
+    pub(super) fn tidy_motions(&mut self) {
+        When::ALL.iter().for_each(|w| self.moves_mut(*w).truncate(MOST));
+        self.motions().for_each(|m| m.tidy());
+    }
+
+    /// How far an in or out animation is at frame `t`, from 0, gone, to 1. When the clip is too short for both ends they
+    /// share it. `tail`: frames the clip goes on under the transition of the next one.
+    fn progress(&self, m: &Motion, out: bool, t: f64, tail: i64) -> f32 {
         let all = (self.len + tail) as f64;
-        let [a, b] = [self.anim_in, self.anim_out].map(|m| m.map_or(0.0, |m| m.len as f64));
-        let fit = (all / (a + b).max(1.0)).min(1.0);
+        let long = |l: &[Motion]| l.iter().map(|m| m.len).max().unwrap_or(0) as f64;
+        let fit = (all / (long(&self.anim_in) + long(&self.anim_out)).max(1.0)).min(1.0);
         // the middle of the frame, so in and out are exact mirrors
         let t = t + 0.5;
-        [t / (a * fit).max(1e-6), (all - t) / (b * fit).max(1e-6)].map(|x| x.clamp(0.0, 1.0) as f32)
+        (if out { all - t } else { t } / (m.len as f64 * fit).max(1e-6)).clamp(0.0, 1.0) as f32
     }
 
-    fn seed(&self, m: &Motion, salt: u64) -> u64 {
-        (if m.seed == 0 { self.id } else { m.seed }) << 2 | salt
+    fn seed(&self, m: &Motion, w: When) -> u64 {
+        (if m.seed == 0 { self.id } else { m.seed }) << 2 | (w != When::Loop) as u64
     }
 
-    /// What the ready-made animations do at frame `t`: loop, in, out, to apply in this order.
-    pub fn poses(&self, t: f64, tail: i64, fps: Fps) -> [Pose; 3] {
-        let x = self.progress(t, tail);
-        let edge = |m: Option<Motion>, x: f32, salt| m.map_or(Pose::REST, |m| m.enter(x, fps.secs(m.len) as f32, self.seed(&m, salt)));
-        [
-            self.anim_loop.map_or(Pose::REST, |m| {
-                let u = (t + m.done as f64) / m.len.max(1) as f64;
-                m.cycle(u, fps.secs(m.len) as f32, self.seed(&m, 0))
-            }),
-            edge(self.anim_in, x[0], 1),
-            edge(self.anim_out, x[1], 1),
-        ]
+    /// what one ready-made animation does at frame `t`
+    pub fn pose(&self, w: When, i: usize, t: f64, tail: i64, fps: Fps) -> Pose {
+        let m = &self.moves(w)[i];
+        let (secs, seed) = (fps.secs(m.len) as f32, self.seed(m, w));
+        match w {
+            When::Loop => m.cycle(m.round(t), secs, seed),
+            _ => m.enter(self.progress(m, w == When::Out, t, tail), secs, seed),
+        }
+    }
+
+    /// what all of them do, to apply in this order
+    pub fn poses(&self, t: f64, tail: i64, fps: Fps) -> Vec<Pose> {
+        self.numbered().map(|(w, i)| self.pose(w, i, t, tail, fps)).collect()
+    }
+
+    fn numbered(&self) -> impl Iterator<Item = (When, usize)> {
+        When::ALL.into_iter().flat_map(|w| (0..self.moves(w).len()).map(move |i| (w, i)))
     }
 
     /// Letters move on their own at frame `t`. Otherwise the text can be drawn in one piece.
     pub fn moves_letters(&self, t: f64, tail: i64) -> bool {
-        let x = self.progress(t, tail);
-        let on = |m: Option<Motion>, x: f32| x < 1.0 && m.is_some_and(|m| m.kind.info().letters);
-        matches!(self.kind, Kind::Text(_)) && (on(self.anim_loop, 0.0) || on(self.anim_in, x[0]) || on(self.anim_out, x[1]))
+        let on = |w: When, m: &Motion| m.kind.info().letters && (w == When::Loop || self.progress(m, w == When::Out, t, tail) < 1.0);
+        matches!(self.kind, Kind::Text(_)) && When::ALL.iter().any(|w| self.moves(*w).iter().any(|m| on(*w, m)))
     }
 
-    /// the same as `poses` for letter `i` of `n`
-    pub fn letter(&self, t: f64, tail: i64, fps: Fps, i: usize, n: usize) -> [Pose; 3] {
-        let x = self.progress(t, tail);
-        let edge = |m: Option<Motion>, x: f32, salt| m.map_or(Pose::REST, |m| m.enter_letter(x, i, n, self.seed(&m, salt)));
-        [
-            self.anim_loop.map_or(Pose::REST, |m| {
-                let u = (t + m.done as f64) / m.len.max(1) as f64;
-                m.cycle_letter(u, i, fps.secs(m.len) as f32, self.seed(&m, 0))
-            }),
-            edge(self.anim_in, x[0], 1),
-            edge(self.anim_out, x[1], 1),
-        ]
+    /// the same as `poses` for letter `k` of `n`
+    pub fn letter(&self, t: f64, tail: i64, fps: Fps, k: usize, n: usize) -> Vec<Pose> {
+        let one = |(w, i)| {
+            let m: &Motion = &self.moves(w)[i];
+            let seed = self.seed(m, w);
+            match w {
+                When::Loop => m.cycle_letter(m.round(t), k, fps.secs(m.len) as f32, seed),
+                _ => m.enter_letter(self.progress(m, w == When::Out, t, tail), k, n, seed),
+            }
+        };
+        self.numbered().map(one).collect()
     }
 }

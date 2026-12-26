@@ -42,6 +42,8 @@ fn random_commands_can_be_undone() {
                 "1",
                 "-pix_fmt",
                 "yuv420p",
+                "-c:a",
+                "aac",
             ],
         ),
         make("d.png", &["-f", "lavfi", "-i", &video("1"), "-frames:v", "1"]),

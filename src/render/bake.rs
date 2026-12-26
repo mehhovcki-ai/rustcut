@@ -8,27 +8,24 @@ fn plain(p: &Pose) -> bool {
 }
 
 /// The clip with one of its animations written as keys instead, so it can be changed in the graph.
-/// `slot`: 0 loop, 1 in, 2 out. None when keys can not do what the animation does.
-pub fn bake(p: &Project, c: &Clip, slot: usize, natural: (f32, f32)) -> Option<Clip> {
+/// It is number `i` of those for `when`. None when keys can not do what the animation does.
+pub fn bake(p: &Project, c: &Clip, when: When, i: usize, natural: (f32, f32)) -> Option<Clip> {
     let canvas = (p.w as f32, p.h as f32);
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let end = c.len + tail;
-    let m = [c.anim_loop, c.anim_in, c.anim_out][slot]?;
-    let mut only = Clip { anim_loop: None, anim_in: None, anim_out: None, ..c.clone() };
+    let m = *c.moves(when).get(i)?;
+    // what the keys are written over
+    let only = Clip { anim_loop: vec![], anim_in: vec![], anim_out: vec![], ..c.clone() };
     let mut out = c.clone();
-    match slot {
-        0 => (only.anim_loop, out.anim_loop) = (Some(m), None),
-        1 => (only.anim_in, out.anim_in) = (Some(m), None),
-        _ => (only.anim_out, out.anim_out) = (Some(m), None),
-    }
+    out.moves_mut(when).remove(i);
     // in and out count from the middle of a frame, keys sit on its start
-    let half = if slot == 0 { 0.0 } else { 0.5 };
-    let pose = |t: i64| only.poses(t as f64 - half, tail, p.fps)[slot];
+    let half = if when == When::Loop { 0.0 } else { 0.5 };
+    let pose = |t: i64| c.pose(when, i, t as f64 - half, tail, p.fps);
     let len = m.len.min(end);
-    let (from, to) = match slot {
-        0 => (-m.done.rem_euclid(m.len), m.len - m.done.rem_euclid(m.len)),
-        1 => (0, len),
-        _ => (end - len, end),
+    let (from, to) = match when {
+        When::Loop => (-m.done.rem_euclid(m.len), m.len - m.done.rem_euclid(m.len)),
+        When::In => (0, len),
+        When::Out => (end - len, end),
     };
     if m.kind.info().letters || !(from..=to).all(|t| plain(&pose(t))) {
         return None;
@@ -71,7 +68,7 @@ pub fn bake(p: &Project, c: &Clip, slot: usize, natural: (f32, f32)) -> Option<C
         }
         let a = out.anim(param);
         a.keys = keys;
-        a.after = if slot == 0 && !own { After::Loop } else { After::Hold };
+        a.after = if when == When::Loop && !own { After::Loop } else { After::Hold };
     }
     Some(out)
 }

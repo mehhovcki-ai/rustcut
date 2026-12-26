@@ -1,0 +1,90 @@
+//! Everything that moves a clip, taken off it to be used on others. It is kept in a small project of its own with a
+//! single clip in it: limits, other frame rates and files of older versions are then no news.
+use crate::model::*;
+
+/// numbers that are somewhere else on every clip: they move as far, or grow by as much, from where they are
+const FROM_HERE: [Param; 4] = [Param::X, Param::Y, Param::Rotation, Param::Scale];
+
+fn keyed(a: &Anim) -> bool {
+    !a.keys.is_empty()
+}
+
+impl Clip {
+    /// has something `moves` would take
+    pub fn animated(&self) -> bool {
+        When::ALL.iter().any(|w| !self.moves(*w).is_empty())
+            || self.params.iter().any(|(p, a)| Param::PICTURE.contains(p) && keyed(a))
+            || self.effects.iter().any(|e| e.values.values().flatten().any(keyed))
+    }
+
+    /// a frame between the way in and the way out
+    fn calm(&self) -> f64 {
+        let Timing::Ends { intro, outro } = self.ends() else { return 0.0 };
+        (intro + self.len - outro) as f64 / 2.0
+    }
+
+    /// Take over the animations and keys of `from`. What belongs to its start and end comes to the ones of this clip.
+    fn take_moves(&mut self, from: &Clip) {
+        let mut from = from.clone();
+        let (calm, timing) = (from.calm(), from.timing);
+        let rest = FROM_HERE.map(|p| from.get(p, calm));
+        if timing == Timing::Picture {
+            from.timing = from.ends();
+        }
+        let old = std::mem::replace(&mut from.len, self.len);
+        from.fit_keys(old);
+        self.timing = if timing == Timing::Picture { timing } else { from.timing };
+
+        let calm = self.calm();
+        let here = FROM_HERE.map(|p| self.get(p, calm));
+        for (p, a) in from.params.iter().filter(|(p, a)| Param::PICTURE.contains(p) && keyed(a)) {
+            let mut a = a.clone();
+            if let Some(i) = FROM_HERE.iter().position(|x| x == p) {
+                let (rest, here) = (rest[i], here[i]);
+                a.keys.iter_mut().for_each(|k| k.v = if *p == Param::Scale { k.v / rest.max(1e-3) * here } else { k.v - rest + here });
+            }
+            self.params.insert(*p, a);
+        }
+        // letters only move in text
+        let text = matches!(self.kind, Kind::Text(_));
+        for w in When::ALL.into_iter().filter(|w| !from.moves(*w).is_empty()) {
+            self.moves_mut(w).clear();
+            from.moves(w).iter().filter(|m| text || !m.kind.info().letters).for_each(|m| self.add_motion(w, *m));
+        }
+        for e in from.effects {
+            let id = self.effects.iter().map(|e| e.id).max().unwrap_or(0) + 1;
+            self.effects.push(VisualEffect { id, ..e });
+        }
+    }
+}
+
+impl Project {
+    /// The animation of a clip by itself. None when it has none.
+    pub fn moves_of(&self, id: Id) -> Option<Project> {
+        let c = self.clip(id).filter(|c| c.animated())?;
+        let mut new = Clip { timing: c.timing, ..Clip::new(1, Kind::Text(TextStyle::default()), 0, c.len) };
+        (new.anim_in, new.anim_out, new.anim_loop) = (c.anim_in.clone(), c.anim_out.clone(), c.anim_loop.clone());
+        // a place without keys tells how far the keys next to it go, so it comes along too
+        new.params = c.params.iter().filter(|(p, _)| Param::PICTURE.contains(p)).map(|(p, a)| (*p, a.clone())).collect();
+        new.effects = c.effects.iter().filter(|e| e.values.values().flatten().any(keyed)).cloned().collect();
+        let mut p = Project { w: self.w, h: self.h, fps: self.fps, next_id: 2, ..Default::default() };
+        p.tracks[0].clips.push(new);
+        Some(p)
+    }
+
+    /// the clip that carries a saved animation
+    pub fn moving_clip(&self) -> Option<&Clip> {
+        self.tracks.iter().flat_map(|t| &t.clips).find(|c| c.animated())
+    }
+
+    /// Give clip `id` the animation out of `from`.
+    pub fn put_moves(&mut self, id: Id, from: &Project) {
+        let mut from = from.clone();
+        if from.fps != self.fps {
+            from.set_fps(self.fps);
+        }
+        if let (Some(c), Some(from)) = (self.clip_mut(id), from.moving_clip()) {
+            c.take_moves(from);
+        }
+    }
+}

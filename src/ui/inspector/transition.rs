@@ -1,5 +1,5 @@
-use super::Sel;
 use super::row::{self, Num, Row, group};
+use super::{Sel, picture};
 use crate::model::*;
 use crate::ui::widgets::{choice, dropdown, icons};
 use crate::ui::{Editor, inspector_animation, theme};
@@ -64,7 +64,16 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if !sound {
         if !mixed {
             for s in slots {
-                row::show(ed, ui, &sel, &s.name(), s);
+                match s {
+                    Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
+                        let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
+                        picture::pair(ed, ui, &sel, v.name, both, false);
+                    }
+                    _ => row::show(ed, ui, &sel, &s.name(), s),
+                }
+            }
+            if kind.picture {
+                guide(ed, ui, &sel, first.picture);
             }
         }
         let mut row = Row::new(ui, "Easing");
@@ -75,6 +84,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         if ease != first.ease.unwrap_or(kind.ease) {
             change(ed, &sel, |t| t.ease = Some(ease));
         }
+        ui.add_space(6.0);
     }
 
     // what one would wonder about otherwise
@@ -93,6 +103,31 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     if let Some((comes, goes)) = sel.clips().map(missing).find(|m| m.0 + m.1 > 0).filter(|_| !sound) {
         let which = if goes >= comes { "The clip before ends with its file" } else { "This clip starts with its file" };
         ui.weak(format!("{which}, so its picture stands still for {:.2} s. Trim it, or move the transition.", fps.secs(goes.max(comes))));
+    }
+}
+
+/// The picture or video whose brightness a luma wipe goes by, out of the files of the project.
+fn guide(ed: &mut Editor, ui: &mut Ui, sel: &Sel, now: Option<Id>) {
+    const NONE: &str = "The pattern";
+    let mut row = Row::new(ui, "Goes by");
+    let area = row.wide();
+    let name = now.and_then(|id| sel.p.media(id)).map_or(NONE, |m| m.name.as_str());
+    let mut pick = None;
+    row.ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+        let r = dropdown("guide", area.width(), name).show_ui(ui, |ui| {
+            if ui.selectable_label(now.is_none(), NONE).clicked() {
+                pick = Some(None);
+            }
+            for m in sel.p.media.iter().filter(|m| m.video) {
+                if ui.selectable_label(now == Some(m.id), &m.name).clicked() {
+                    pick = Some(Some(m.id));
+                }
+            }
+        });
+        r.response.on_hover_text("A picture or video of the project: where it is dark the new clip comes first. A video plays once");
+    });
+    if let Some(id) = pick {
+        change(ed, sel, |t| t.picture = id);
     }
 }
 

@@ -156,7 +156,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         37 => p.drop_take(id, d.below(4)),
         _ => {
             if let Some(c) = p.clip_mut(id) {
-                match d.below(6) {
+                match d.below(7) {
                     0 => c.turn_around(),
                     1 => c.flip(d.yes()),
                     2 => {
@@ -164,8 +164,13 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                         let t = Trans::new(kind.look.key, 1 + d.below(60) as i64);
                         c.trans = Some(Trans { sits: Sits::ALL[d.below(3)].0, ..t });
                     }
+                    6 => c.timing = if d.yes() { c.ends() } else { Timing::Stretch },
                     3 => (c.fade_in, c.fade_out) = (d.below(99) as i64, d.below(99) as i64),
-                    4 => c.anim_loop = Some(Motion::new(MotionKind::LOOP[d.below(MotionKind::LOOP.len())], Fps { num: 30, den: 1 })),
+                    4 => {
+                        let when = [When::In, When::Out, When::Loop][d.below(3)];
+                        let all: &[MotionKind] = if when == When::Loop { &MotionKind::LOOP } else { &MotionKind::IN };
+                        c.add_motion(when, Motion::new(all[d.below(all.len())], Fps { num: 30, den: 1 }));
+                    }
                     _ => {
                         let all = [Param::X, Param::Scale, Param::Rotation, Param::CropL, Param::Opacity, Param::Volume];
                         let (k, v) = (d.pick(&all).unwrap(), d.below(400) as f32 / 100.0 - 1.0);

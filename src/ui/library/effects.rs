@@ -25,7 +25,7 @@ pub struct Reel {
 }
 
 /// pictures per second in there
-pub const RATE: f64 = 12.0;
+pub const RATE: f64 = crate::render::CARD_RATE.num as f64;
 
 impl Reel {
     pub fn put(&mut self, frames: Vec<Frame>) {
@@ -153,12 +153,12 @@ fn film(ed: &mut Editor) {
 
 /// how it looks when it is added, with `mix` of it
 fn picture(ed: &mut Editor, kind: &EffectKind, frame: usize, time: f64, mix: f32) -> Option<ColorImage> {
-    let pic = ed.reel.frames.get(frame % ed.reel.frames.len().max(1))?.clone();
+    let at = frame.checked_rem(ed.reel.frames.len())?;
     let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 1);
     c.add_effect(kind);
     let mut now = c.effects_at(0.0);
     now.iter_mut().for_each(|e| e.mix = mix);
-    let f = ed.renderer.effect_picture(&pic, &now, time as f32);
+    let f = ed.renderer.effect_picture(&ed.reel.frames, at, &now, time as f32);
     Some(ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data))
 }
 
@@ -169,7 +169,7 @@ fn still(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind, left: &mut u32) ->
             return None;
         }
         *left -= 1;
-        let image = picture(ed, kind, 0, 0.0, 1.0)?;
+        let image = picture(ed, kind, if kind.looks_back() { 20 } else { 0 }, 0.0, 1.0)?;
         ed.reel.cards.insert(kind.key, ui.ctx().load_texture("effect", image, Default::default()));
     }
     ed.reel.cards.get(kind.key).cloned()

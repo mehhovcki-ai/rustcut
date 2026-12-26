@@ -172,6 +172,11 @@ pub struct Renderer {
     visuals: Visuals,
 }
 
+/// pictures per second of the footage on the cards of the library
+pub const CARD_RATE: Fps = Fps { num: 12, den: 1 };
+/// stands for the clip in the numbers of their earlier pictures
+const CARD_OLDER: Id = (1 << 40) - 1;
+
 impl Renderer {
     pub fn new(gpu: Gpu) -> Renderer {
         let d = &gpu.device;
@@ -613,7 +618,9 @@ impl Renderer {
     }
 
     /// What effects make of a small picture, for the cards of the library.
-    pub fn effect_picture(&mut self, pic: &Arc<Frame>, effects: &[EffectNow], time: f32) -> Frame {
+    /// It is number `at` of `film`, a piece with `CARD_RATE` pictures a second.
+    pub fn effect_picture(&mut self, film: &[Arc<Frame>], at: usize, effects: &[EffectNow], time: f32) -> Frame {
+        let pic = &film[at];
         const CARD: Id = Id::MAX;
         let size = (pic.w as f32, pic.h as f32);
         let clip = Clip::new(CARD, Kind::Text(TextStyle::default()), 0, 1);
@@ -623,6 +630,7 @@ impl Renderer {
         let mut ground = u;
         ground.fill = [0.45, 0.45, 0.45, 1.0];
         let (behind, effects): (Vec<_>, Vec<_>) = effects.iter().cloned().partition(|e| e.kind.key == BACKDROP);
+        let (back, effects): (Vec<_>, Vec<_>) = effects.into_iter().partition(|e| e.kind.looks_back());
         let open = effects.iter().any(|e| matches!(e.kind.room, Room::Open(_)));
         let k = if open { 0.7 } else { 1.0 };
         u.shift(k, [size.0 * (1.0 - k) / 2.0, size.1 * (1.0 - k) / 2.0]);
@@ -633,7 +641,18 @@ impl Renderer {
         let mut layers = vec![layer(ground, From::Clip), layer(u, From::Clip)];
         let mut stacks = vec![];
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
-        if let Some(stack) = Stack::new(&u, look(), (k, size), effects, limit, |u| vec![u]) {
+        let time = back.into_iter().map(|e| {
+            let ids = e.earlier(CARD_RATE).into_iter().map(|b| (at.saturating_sub(b as usize), OLDER | (b as u64) << SLOT | CARD_OLDER));
+            let ids = ids.map(|(i, id)| {
+                self.upload(id, film[i].clone());
+                id
+            });
+            let ids = ids.collect();
+            (e, ids)
+        });
+        let time: Vec<(EffectNow, Vec<Id>)> = time.collect();
+        if let Some(mut stack) = Stack::new(&u, look(), (k, size), effects, limit, |u| vec![u]) {
+            stack.time = time;
             layers[1] = layer(stack.sheet.place(&u), From::Stack(0));
             stacks.push(stack);
         }

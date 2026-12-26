@@ -365,10 +365,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel, name: &str, s: impl Into<Sl
     if row.name.on_hover_text("Double click to reset").double_clicked() {
         reset(ed, sel, &[s]);
     }
-    // a transition moves by itself
-    if !matches!(s, Slot::Effect(TRANS, ..)) {
-        keys(ed, ui, rect, all, sel, &[s]);
-    }
+    keys(ed, ui, rect, all, sel, &[s]);
 }
 
 /// Jump to the key before, add or remove one here, jump to the next, shape of the way out of this one. Only the key
@@ -378,6 +375,10 @@ pub fn keys<S: Into<Slot> + Copy>(ed: &mut Editor, ui: &mut Ui, rect: Rect, line
     let head = ed.head();
     let Some(first) = sel.clips().next() else { return };
     let slots: Vec<Slot> = slots.iter().flat_map(|s| (*s).into().parts()).collect();
+    // a transition moves by itself
+    if slots.iter().any(|s| matches!(s, Slot::Effect(TRANS, ..))) {
+        return;
+    }
     let mine = |c: &Clip| -> Vec<Slot> { slots.iter().filter_map(|s| c.like(first, *s)).collect() };
     let anims = |c: &Clip| -> Vec<Anim> { mine(c).into_iter().filter_map(|s| c.anim_at(s)).cloned().collect() };
     let mut frames: Vec<i64> = vec![];

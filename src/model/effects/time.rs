@@ -54,6 +54,13 @@ pub static ALL: &[EffectKind] = &[
 /// more would not fit into the memory of a small graphics card
 const MOST: i64 = 32;
 
+impl EffectKind {
+    /// shows earlier pictures too, see `EffectNow::earlier`
+    pub fn looks_back(&self) -> bool {
+        self.group == GROUP
+    }
+}
+
 impl EffectNow {
     /// Which earlier pictures of the clip it needs, in frames before now, the oldest first. Empty for almost every effect.
     pub fn earlier(&self, fps: Fps) -> Vec<i64> {

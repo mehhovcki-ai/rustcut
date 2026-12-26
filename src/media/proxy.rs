@@ -140,7 +140,7 @@ impl Proxy {
         let mut c = ffmpeg();
         c.args(["-threads", &threads]);
         // JPEG knows only full range BT.601
-        let mut c = self.spec.filtered(c, 0, hwaccel, ":out_color_matrix=bt601:out_range=pc,format=yuvj420p");
+        let mut c = self.spec.filtered(c, 0, hwaccel, Some("bt601"), ":out_range=pc,format=yuvj420p");
         c.args(["-c:v", "mjpeg", "-q:v", "6", "-threads", &threads, "-f", "image2pipe", "pipe:1"]);
         let mut child = gentle(c).stdout(Stdio::piped()).spawn()?;
         let mut pipe = BufReader::with_capacity(1 << 20, child.stdout.take().unwrap());

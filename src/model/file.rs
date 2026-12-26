@@ -96,7 +96,8 @@ impl Project {
                 if let Kind::Visual(v) = &mut c.kind {
                     v.tidy();
                 }
-                c.motions().for_each(|m| m.tidy());
+                c.tidy_motions();
+                c.timing = c.timing.fit(c.len);
                 c.trans.iter_mut().for_each(|t| t.tidy());
                 c.limit_sound();
                 c.tidy_repairs();

@@ -11,6 +11,8 @@ pub fn fits(t: &Track, c: &Clip, m: Option<&Media>) -> bool {
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
+    // first, or nobody sees it after dropping one on a cut
+    transition::show(ed, ui, &sel);
     place::show(ed, ui, &sel);
     place::turn(ed, ui, &sel);
     place::crop(ed, ui, &sel);
@@ -26,7 +28,6 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     row::show(ed, ui, &sel, "Opacity", Param::Opacity);
     blend(ed, ui, &sel);
     strip::picture(ed, ui, &sel);
-    transition::show(ed, ui, &sel);
 
     ui.add_space(8.0);
     fold(ui, "Motion blur", "motion blur", |ui| ramp::blur(ed, ui, &sel));

@@ -56,10 +56,20 @@ pub fn clock(secs: f64) -> String {
 
 /// one line of text that ends in dots when it does not fit
 pub fn elide(paint: &Painter, left_center: Pos2, width: f32, text: &str, font: FontId, color: Color32) {
+    let galley = elided(paint, width, text, font, color);
+    paint.galley(left_center - vec2(0.0, galley.size().y / 2.0), galley, color);
+}
+
+/// the same around its middle
+pub fn elide_center(paint: &Painter, center: Pos2, width: f32, text: &str, font: FontId, color: Color32) {
+    let galley = elided(paint, width, text, font, color);
+    paint.galley(center - galley.size() / 2.0, galley, color);
+}
+
+fn elided(paint: &Painter, width: f32, text: &str, font: FontId, color: Color32) -> std::sync::Arc<eframe::egui::Galley> {
     let mut job = LayoutJob::simple_singleline(text.into(), font, color);
     job.wrap = TextWrapping::truncate_at_width(width.max(1.0));
-    let galley = paint.layout_job(job);
-    paint.galley(left_center - vec2(0.0, galley.size().y / 2.0), galley, color);
+    paint.layout_job(job)
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 /// what went wrong and was not shown yet, with the place in the code
 static SEEN: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
-const ISSUES: &str = "https://github.com/mehhovcki-ai/rustcut/issues/new";
+const ISSUES: &str = "https://github.com/rustcut/rustcut/issues/new";
 
 /// From here on every panic is noted, on whatever thread. Without this one in the background ends in silence.
 pub fn watch(ctx: &egui::Context) {

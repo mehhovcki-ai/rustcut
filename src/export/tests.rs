@@ -354,7 +354,7 @@ fn an_encoder_that_gives_up_is_replaced() {
     let prog = Progress::default();
     run(&p, &set, gpu, &Bank::default(), &prog);
     assert!(prog.end.lock().unwrap().take().unwrap().is_err() && prog.note.lock().unwrap().is_none());
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
@@ -384,7 +384,7 @@ fn markers_are_chapters_of_the_file() {
     assert_eq!(read(&out), [(0.0, 1.0, name("Start")), (1.0, 2.0, name("back\\slash"))]);
     assert_eq!(read(&go(&p, &d.join("none.mp4"), |_| {}).unwrap()), []);
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 4, "nothing is left behind");
-    std::fs::remove_dir_all(d).unwrap();
+    clear(&d);
 }
 
 #[test]
