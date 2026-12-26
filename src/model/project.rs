@@ -137,7 +137,7 @@ impl Project {
                     tr.len = f(tr.len).max(1);
                 }
                 for m in c.motions() {
-                    (m.len, m.done) = (f(m.len).max(1), f(m.done));
+                    (m.len, m.done, m.wait) = (f(m.len).max(1), f(m.done), f(m.wait));
                 }
                 c.done = f(c.done);
                 if let Timing::Ends { intro, outro } = c.timing {

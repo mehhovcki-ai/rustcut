@@ -30,7 +30,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 42 | 3 | 47 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 17 | 6 | 28 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 6 | 4 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 86 of 305 done, 50 started.
+**Until production:** 88 of 305 done, 49 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -116,7 +116,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Linear, hold, eased and free Bezier interpolation, set per keyframe
 - [x] Graph editor for value and for speed
 - [x] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
-- [ ] Record keyframes by moving things while the video plays
+- [x] Record keyframes by moving things while the video plays
 - [ ] Motion paths drawn and edited in the preview, with rotation that follows the path. *So far: drawn and editable, without the rotation.*
 
 **Tweens**
@@ -124,7 +124,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Spring motion with stiffness, damping and mass
 - [x] Stepped motion for a low frame rate look
 - [x] Save your own curves and reuse them
-- [ ] Stagger: offset one animation across many clips, letters or layers. *So far: letters of a text.*
+- [x] Stagger: offset one animation across many clips, letters or layers
 
 **Keyframe behaviour**
 - [x] Loop, ping-pong, repeat a set number of times, play in reverse

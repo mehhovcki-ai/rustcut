@@ -225,23 +225,27 @@ pub struct Motion {
     /// what random motion comes from, 0 takes the id of the clip
     #[serde(default)]
     pub seed: Id,
+    /// frames it begins later than it could, for an out animation frames it is over earlier
+    #[serde(default)]
+    pub wait: i64,
 }
 
 impl Motion {
     pub fn new(kind: MotionKind, fps: Fps) -> Motion {
         let i = kind.info();
         let len = ((i.secs * fps.f64()).round() as i64).max(1);
-        Motion { kind, len, ease: i.ease, strength: 1.0, side: i.sides.first().copied().unwrap_or(Side::Left), done: 0, seed: 0 }
+        Motion { kind, len, ease: i.ease, strength: 1.0, side: i.sides.first().copied().unwrap_or(Side::Left), done: 0, seed: 0, wait: 0 }
     }
 
     /// rounds a loop has done at frame `t` of its clip
     fn round(&self, t: f64) -> f64 {
-        (t + self.done as f64) / self.len.max(1) as f64
+        (t + (self.done - self.wait) as f64) / self.len.max(1) as f64
     }
 
     pub(super) fn tidy(&mut self) {
         self.len = self.len.clamp(1, FAR);
         self.done = self.done.clamp(-FAR, FAR);
+        self.wait = self.wait.clamp(0, FAR);
         self.strength = self.strength.clamp(0.0, 2.0);
         self.ease.tidy();
     }
@@ -712,11 +716,12 @@ impl Clip {
     /// share it. `tail`: frames the clip goes on under the transition of the next one.
     fn progress(&self, m: &Motion, out: bool, t: f64, tail: i64) -> f32 {
         let all = (self.len + tail) as f64;
-        let long = |l: &[Motion]| l.iter().map(|m| m.len).max().unwrap_or(0) as f64;
+        let long = |l: &[Motion]| l.iter().map(|m| m.len + m.wait).max().unwrap_or(0) as f64;
         let fit = (all / (long(&self.anim_in) + long(&self.anim_out)).max(1.0)).min(1.0);
         // the middle of the frame, so in and out are exact mirrors
         let t = t + 0.5;
-        (if out { all - t } else { t } / (m.len as f64 * fit).max(1e-6)).clamp(0.0, 1.0) as f32
+        let t = if out { all - t } else { t } - m.wait as f64 * fit;
+        (t / (m.len as f64 * fit).max(1e-6)).clamp(0.0, 1.0) as f32
     }
 
     fn seed(&self, m: &Motion, w: When) -> u64 {

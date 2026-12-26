@@ -600,6 +600,94 @@ fn an_animation_goes_to_another_clip() {
 }
 
 #[test]
+fn a_recorded_movement_becomes_few_smooth_keys() {
+    let mut dice = fuzz::Dice::new(5);
+    // two rounds of a circle in four seconds, by a hand that trembles, in a window that leaves out frames
+    let circle = |t: f32| [0.3 * (t / 60.0 * 6.2832).cos(), 0.3 * (t / 60.0 * 6.2832).sin()];
+    let seen: Vec<Moment<2>> = (0..=120)
+        .filter(|t| t % 7 != 3)
+        .map(|t| (10 + t, circle(t as f32).map(|v| v + (dice.below(100) as f32 / 100.0 - 0.5) * 0.004)))
+        .collect();
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 200);
+    c.anim(Param::X).keys = [0, 50, 180].map(|t| Key { t, v: 0.3, ease: Ease::Linear }).into();
+    c.record([Param::X, Param::Y], &seen, Fps { num: 30, den: 1 });
+    let keys = |p| c.params[&p].keys.iter().map(|k| k.t).collect::<Vec<_>>();
+    let (x, y) = (keys(Param::X), keys(Param::Y));
+    assert_eq!((x[0], *x.last().unwrap()), (0, 180), "what was before and after stays");
+    assert_eq!(x[1..x.len() - 1], y, "a point of the path is one point");
+    assert!((9..=26).contains(&y.len()), "{} keys", y.len());
+    let at = |t: f64| [c.get(Param::X, t), c.get(Param::Y, t)];
+    let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let worst = (0..=120).map(|t| far(at(t as f64 + 10.0), circle(t as f32))).fold(0.0, f32::max);
+    assert!(worst < 0.012, "{worst} away from the circle");
+    // the same speed on both sides of every key
+    for t in &y[1..y.len() - 1] {
+        let (t, h) = (*t as f64, 0.05);
+        let jump = far(at(t + h).map(|v| v / h as f32), at(t).map(|v| v / h as f32));
+        let before = far(at(t).map(|v| v / h as f32), at(t - h).map(|v| v / h as f32));
+        assert!((jump - before).abs() < 0.2 * before, "a corner at {t}: {before} then {jump}");
+    }
+
+    // both ends are exact, and one that never moves gets no keys
+    let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 200);
+    let line: Vec<Moment<2>> = (0..=90).map(|t| (t, [t as f32 / 90.0, 0.0])).collect();
+    c.record([Param::X, Param::Y], &line, Fps { num: 30, den: 1 });
+    assert!(!c.params.contains_key(&Param::Y));
+    assert_eq!((c.params[&Param::X].keys.len(), c.get(Param::X, 0.0), c.get(Param::X, 90.0)), (2, 0.0, 1.0));
+    c.record([Param::Rotation], &[(5, [30.0])], Fps { num: 30, den: 1 });
+    assert_eq!(c.params[&Param::Rotation].keys.len(), 1);
+}
+
+#[test]
+fn one_clip_after_the_other() {
+    let mut p = Project::default();
+    let fps = p.fps;
+    let ids: Vec<Id> = [0.2, -0.4, 0.4, 0.0, -0.2]
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let mut c = Clip::new(i as Id + 1, Kind::Text(TextStyle::default()), 0, 100);
+            c.anim(Param::X).v = *x;
+            c.add_motion(When::In, Motion { len: 10, ..Motion::new(MotionKind::Slide, fps) });
+            c.add_motion(When::Out, Motion { len: 10, ..Motion::new(MotionKind::Slide, fps) });
+            c.add_motion(When::Loop, Motion { len: 20, ..Motion::new(MotionKind::Pulse, fps) });
+            let t = if i == 0 { 0 } else { p.add_track(TrackKind::Video) };
+            p.tracks[t].clips.push(c);
+            i as Id + 1
+        })
+        .collect();
+    let all = set(&ids);
+    let line = |p: &Project, o| ids.iter().map(|id| p.in_line(&all, o)[id]).collect::<Vec<_>>();
+    assert_eq!(line(&p, Order::Left), [3, 0, 4, 2, 1]);
+    assert_eq!(line(&p, Order::Right), [1, 4, 0, 2, 3]);
+    assert_eq!(line(&p, Order::Middle), [1, 2, 2, 0, 1]);
+    let mut any = line(&p, Order::Random);
+    assert_ne!(any, line(&p, Order::Left));
+    any.sort();
+    assert_eq!(any, [0, 1, 2, 3, 4]);
+
+    for w in When::ALL {
+        p.stagger(&all, w, 0, 6, Order::Left);
+    }
+    // the second from the left: gone for 6 frames, there after 16
+    let c = p.clip(5).unwrap();
+    let travel = |t: i64| c.poses(t as f64, 0, fps)[1].travel;
+    assert!(travel(0) == 1.0 && travel(5) == 1.0 && travel(6) < 1.0 && travel(15) > 0.0 && travel(16) == 0.0);
+    // who came first leaves first, the last one goes with the end of the clip
+    let gone = |id| (50..100).find(|t| p.clip(id).unwrap().poses(*t as f64, 0, fps)[2].travel > 0.99).unwrap_or(100);
+    assert!(gone(2) < gone(5) && gone(5) < gone(3), "{} {} {}", gone(2), gone(5), gone(3));
+    assert_eq!((p.clip(2).unwrap().anim_out[0].wait, p.clip(3).unwrap().anim_out[0].wait), (24, 0));
+    // a loop runs behind
+    let pulse = |id, t: i64| p.clip(id).unwrap().poses(t as f64, 0, fps)[0].scale;
+    assert_eq!(pulse(5, 26), pulse(2, 20));
+    // again with nothing in between: all at once, as before
+    for w in When::ALL {
+        p.stagger(&all, w, 0, 0, Order::Middle);
+    }
+    assert!(ids.iter().all(|id| p.clip_mut(*id).unwrap().motions().all(|m| m.wait == 0)));
+}
+
+#[test]
 fn several_animations_at_once() {
     let fps = Fps { num: 30, den: 1 };
     let mut c = Clip::new(7, Kind::Text(TextStyle::default()), 0, 100);

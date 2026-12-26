@@ -23,9 +23,12 @@ pub fn bake(p: &Project, c: &Clip, when: When, i: usize, natural: (f32, f32)) ->
     let pose = |t: i64| c.pose(when, i, t as f64 - half, tail, p.fps);
     let len = m.len.min(end);
     let (from, to) = match when {
-        When::Loop => (-m.done.rem_euclid(m.len), m.len - m.done.rem_euclid(m.len)),
-        When::In => (0, len),
-        When::Out => (end - len, end),
+        When::Loop => {
+            let done = (m.done - m.wait).rem_euclid(m.len);
+            (-done, m.len - done)
+        }
+        When::In => (m.wait.min(end - len), (m.wait + len).min(end)),
+        When::Out => ((end - len - m.wait).max(0), (end - m.wait).max(len)),
     };
     if m.kind.info().letters || !(from..=to).all(|t| plain(&pose(t))) {
         return None;

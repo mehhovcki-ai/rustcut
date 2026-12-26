@@ -39,6 +39,7 @@ pub enum Action {
     Freeze,
     SpeedCurve,
     TimeKeys,
+    Capture,
     DetachAudio,
     SeparateSounds,
     SeparateSides,
@@ -137,6 +138,7 @@ impl Action {
             Freeze,
             SpeedCurve,
             TimeKeys,
+            Capture,
             DetachAudio,
             SeparateSounds,
             SeparateSides,
@@ -235,6 +237,7 @@ impl Action {
             Action::Freeze => ("Freeze frame", "Shift+F"),
             Action::SpeedCurve => ("Speed curve on the clip", "Ctrl+Shift+V"),
             Action::TimeKeys => ("Keyframes for the time", "Ctrl+Alt+T"),
+            Action::Capture => ("Record a movement by hand", ""),
             Action::DetachAudio => ("Detach audio", "Ctrl+Shift+S"),
             Action::SeparateSounds => ("Separate sound tracks", "Ctrl+Shift+T"),
             Action::SeparateSides => ("Separate left and right", "Ctrl+Shift+L"),
@@ -401,6 +404,7 @@ impl Editor {
                 self.show_keys |= a == Action::TimeKeys;
                 self.sel.extend(ids);
             }
+            Action::Capture => self.capture = !self.capture,
             Action::DetachAudio | Action::SeparateSounds | Action::SeparateSides => {
                 let ids: Vec<Id> = if self.sel.is_empty() { self.under_head(head) } else { self.selected().into_iter().collect() };
                 for id in ids {
