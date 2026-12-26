@@ -579,27 +579,23 @@ fn isolate_is_rnnoise() {
     assert!(all.next().is_none());
     std::fs::write(d.join("voice.rnnn"), text).unwrap();
     std::fs::write(d.join("in.f32"), bytemuck::cast_slice(&mixed)).unwrap();
-    let raw = ["-f", "f32le", "-ar", "48000", "-ac", "2"];
-    let o = ffmpeg()
-        .current_dir(&d)
-        .args(raw)
-        .args(["-i", "in.f32", "-af", "arnndn=m=voice.rnnn"])
-        .args(raw)
-        .arg("-")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let theirs: Vec<Frame> =
-        o.stdout.chunks_exact(8).map(|b| [0, 4].map(|i| f32::from_le_bytes(b[i..i + 4].try_into().unwrap()))).collect();
     let ours = run(Fx::Isolate(Isolate { amount: 200.0 }), &mixed);
-    let (best, at) = (0..=960)
-        .step_by(480)
-        .map(|k| (snr(&theirs[k + 4800..200000], &ours[4800..200000]), k))
-        .fold((-99.0, 0), |a, b| if b.0 > a.0 { b } else { a });
-    println!("as ffmpeg does it: {best:.1} dB, {at} samples later there");
-    assert!(best > 30.0);
+    let raw = ["-f", "f32le", "-ar", "48000", "-ac", "2"];
+    let alike = || {
+        let mut c = ffmpeg();
+        c.current_dir(&d).args(raw).args(["-i", "in.f32", "-af", "arnndn=m=voice.rnnn"]).args(raw).arg("-");
+        let o = c.stdout(Stdio::piped()).stderr(Stdio::piped()).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let theirs: Vec<Frame> =
+            o.stdout.chunks_exact(8).map(|b| [0, 4].map(|i| f32::from_le_bytes(b[i..i + 4].try_into().unwrap()))).collect();
+        let near = (0..=960).step_by(480).map(|k| (snr(&theirs[k + 4800..200000], &ours[4800..200000]), k));
+        let (best, at) = near.fold((-99.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+        println!("as ffmpeg does it: {best:.1} dB, {at} samples later there");
+        best
+    };
+    // arnndn of ffmpeg 6.1 gives another result in one of 100 runs, with the same file and one thread
+    assert!((0..3).any(|_| alike() > 30.0));
+    crate::media::tests::clear(&d);
 }
 
 /// Where playing begins must not be heard, though the network remembers. And it does nothing when it is asked for nothing.
