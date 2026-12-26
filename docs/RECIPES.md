@@ -163,6 +163,10 @@ One entry in `SHAPE_PRESETS` (model/shape.rs): a form, its size, what differs fr
 
 One entry in `SPACE_PRESETS` (model/space.rs). A camera move is a list of values with where they begin and end. `cargo test space_cards -- --ignored` draws every card large into `shots/`, at three moments, `ONLY=floor` some of them. A new value of a camera or a light goes into `STAGES`, sliders, keys and saving come by themselves, render/space.rs (`eye`) or renderer/deep.rs (`lamps`) reads it.
 
+## A new look for something thick
+
+One entry in `SOLID_PRESETS` (model/solid.rs), only what differs from the defaults in `SOLID`. `cargo test sheet_of_solids -- --ignored` draws each from three sides into `shots/`, `ONLY=gold` one, `ROOM=1` on a light background. A new material is a word at the end of `STUFFS` and a branch in `seen` (render/solid.wgsl).
+
 ## A new sound effect
 
 1. Its settings as a table with `settings!` in model/sound_effect.rs, a variant in `Fx`, a line in `every!` with name and hint, a place in `GROUPS`, a few `presets`. New settings of an effect that exists go to the end of its table.

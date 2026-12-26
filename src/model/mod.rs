@@ -42,6 +42,7 @@ mod shape;
 #[cfg(test)]
 mod shape_tests;
 mod slot;
+mod solid;
 mod sound;
 mod sound_effect;
 mod space;
@@ -90,6 +91,7 @@ pub use repair::*;
 pub use room::*;
 pub use shape::*;
 pub use slot::*;
+pub use solid::*;
 pub use sound::*;
 pub use sound_effect::*;
 pub use space::*;

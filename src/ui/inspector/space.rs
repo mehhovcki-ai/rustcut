@@ -39,6 +39,7 @@ pub fn layer(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     row::show(ed, ui, &sel, "Turn", Param::TurnY);
     row::show(ed, ui, &sel, "Lean", Param::TurnX);
     row::show(ed, ui, &sel, "Depth", Param::Z);
+    thickness(ed, ui, &sel);
     if ed.p.lights_at(ed.head()).next().is_none() || sel.clips().all(|c| c.unseen()) {
         return;
     }
@@ -66,6 +67,62 @@ pub fn layer(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let mut throws = sel.same(|c| c.space.is_some_and(|s| s.throws)).0;
     if ui.checkbox(&mut throws, "Throws a shadow").changed() {
         change(ed, &|s| s.throws = throws);
+    }
+}
+
+/// how thick it is and what it is made of
+fn thickness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let Some(sel) = sel.only(|_, c, _| c.space.is_some() && !c.unseen()) else { return };
+    let (on, _) = sel.same(|c| c.is_solid());
+    let slots = sel.clips().next().and_then(|c| c.body.as_ref()).filter(|_| on).map_or(vec![], |b| b.slots());
+    if group(ui, "Thickness", on && changed(&sel, &slots)) {
+        reset(ed, &sel, &slots);
+    }
+    let mut rest = line(ui, theme::ROW);
+    let hint = "A thing and not a sheet: letters, shapes, logos and photos get sides, an edge and a material";
+    if toggle(ui, take(&mut rest, 72.0), icons::CUBE, "Thick", on).on_hover_text(hint).clicked() {
+        sel.change(ed, |c| c.thicken(!on));
+    }
+    if !on {
+        return;
+    }
+    let row = Row::new(ui, "Look");
+    let area = row.wide();
+    let (name, mixed) = sel.same(|c| c.solid_name());
+    let mut list = ui.new_child(UiBuilder::new().max_rect(area).id_salt("solids"));
+    let mut pick = None;
+    let shown = if mixed { "mixed" } else { name.unwrap_or("Your own") };
+    dropdown("solid looks", area.width() - 8.0, shown).height(420.0).show_ui(&mut list, |ui| {
+        for what in &SOLID_PRESETS {
+            let r = ui.selectable_label(!mixed && name == Some(what.name), what.name);
+            if r.hovered() {
+                ed.try_on(&sel.ids, |c| what.put(c));
+            }
+            if r.clicked() {
+                pick = Some(what);
+            }
+        }
+    });
+    if let Some(what) = pick {
+        sel.change(ed, |c| what.put(c));
+        return;
+    }
+    let value = |key: &str| SOLID.values.iter().find(|v| v.key == key).map(|v| Slot::Effect(BODY, v, 0)).expect("it is in the table");
+    let get = |ed: &Editor, key: &str| now(ed, &sel, value(key)).0;
+    for key in ["thick", "edge", "cut", "stuff", "polish", "front", "front_colour", "side", "side_colour", "glow"] {
+        // only what does something at the moment
+        let idle = match key {
+            "cut" => get(ed, "edge") <= 0.0,
+            "polish" => [0.0, 4.0].contains(&get(ed, "stuff")),
+            "front_colour" => get(ed, "front") < 1.0,
+            "side_colour" => get(ed, "side") < 1.0,
+            _ => false,
+        };
+        if !idle {
+            let s = value(key);
+            let name = if key.ends_with("_colour") { "Colour" } else { s.info().name };
+            ui.push_id(key, |ui| row::show(ed, ui, &sel, name, s));
+        }
     }
 }
 

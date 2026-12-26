@@ -60,7 +60,7 @@ impl Clip {
     }
 
     /// Give the keys their places after the clip was `old` frames long. Those of the time are how it plays, they stay.
-    pub(super) fn fit_keys(&mut self, old: i64) {
+    pub fn fit_keys(&mut self, old: i64) {
         let (new, timing) = (self.len, self.timing);
         let time = self.params.remove(&Param::Time);
         for a in self.anims_mut() {

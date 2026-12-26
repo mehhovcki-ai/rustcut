@@ -498,6 +498,214 @@ fn following_in_space() {
     corners(&mut s, &q, label, 80).iter().flatten().for_each(|x| assert!(x.is_finite()));
 }
 
+fn solid(s: &mut Stage, c: Clip, values: &[(&str, f32)], change: &[(Param, f32)]) -> Id {
+    let mut c = Clip { ..c };
+    c.thicken(true);
+    for (key, v) in values {
+        let slot = c.effect(BODY).unwrap().slot(key, 0).unwrap();
+        c.anim_mut(slot).unwrap().v = *v;
+    }
+    s.deep(c, change)
+}
+fn block(rgb: [f32; 3], size: f32) -> Clip {
+    let mut c = MATERIAL_PRESETS.iter().find(|m| m.kind == "mat_solid").unwrap().clip(Fps { num: 30, den: 1 }, 0);
+    let slots = c.picture_slots();
+    slots[0].parts().into_iter().zip([rgb[0], rgb[1], rgb[2], 1.0]).for_each(|(s, v)| c.anim_mut(s).unwrap().v = v);
+    c.anim(Param::Scale).v = size;
+    c
+}
+
+#[test]
+fn a_thick_layer_is_as_thick_as_it_says() {
+    let mut s = Stage::new();
+    // 128 x 72 px and 36 px thick, seen exactly from the side where a sheet is nothing
+    let id = solid(&mut s, block(RED, 0.2), &[("thick", 0.1 / 0.2), ("edge", 0.0)], &[(Param::TurnY, 90.0)]);
+    let wide = |px: &[u8]| (0..640).filter(|x| at(px, *x, 180)[0] > 50).count();
+    let high = |px: &[u8]| (0..360).filter(|y| at(px, 320, *y)[0] > 50).count();
+    let px = s.shot(0);
+    s.save(&px, "thick-side");
+    // the side that is seen is 64 px closer than the middle: 1 / (1 - 64 / 889)
+    let by = 1.0 / (1.0 - 64.0 / (640.0 * 50.0 / 36.0));
+    assert!((wide(&px) as f64 - 36.0 * by).abs() < 1.6, "{} px wide", wide(&px));
+    assert!((high(&px) as f64 - 72.0 * by).abs() < 1.6, "{} px high", high(&px));
+    // from the front it is what it was, a little closer by half of its thickness
+    let c = s.p.clip_mut(id).unwrap();
+    c.anim(Param::TurnY).v = 0.0;
+    let px = s.shot(0);
+    s.save(&px, "thick-front");
+    self::near(at(&px, 320, 180), [255, 0, 0], 1, "the front keeps its colour");
+    let by = 1.0 / (1.0 - 18.0 / (640.0 * 50.0 / 36.0));
+    assert!((wide(&px) as f64 - 128.0 * by).abs() < 1.6, "{} px wide", wide(&px));
+    // half as dense, it is one thing: no side shines through the front
+    s.p.clip_mut(id).unwrap().anim(Param::Opacity).v = 0.5;
+    self::near(at(&s.shot(0), 320, 180), [128, 0, 0], 2, "half as dense");
+    // without the switch it is a sheet again
+    let c = s.p.clip_mut(id).unwrap();
+    c.thicken(false);
+    c.anim(Param::TurnY).v = 90.0;
+    assert_eq!(wide(&s.shot(0)), 0);
+}
+
+#[test]
+fn a_thick_layer_throws_the_shadow_of_a_thick_thing() {
+    let mut s = Stage::new();
+    s.colour(WHITE, 1.0, &[]);
+    // 64 x 36 px and 36 px thick, its middle 72 px in front of the wall. The sun comes from the left at 45 degrees
+    let id = solid(&mut s, block(RED, 0.1), &[("thick", 1.0), ("edge", 0.0)], &[(Param::Z, -0.2), (Param::X, 0.1)]);
+    let sun = [(Param::X, -360.0 / 640.0), (Param::Y, 0.0), (Param::Z, -1.0)];
+    s.stage("light_sun", &sun, &[("fill", 0.0), ("soft", 0.0), ("dark", 1.0)]);
+    let dark = |px: &[u8]| (0..640).rev().find(|x| at(px, *x, 180)[1] < 90).unwrap();
+    let px = s.shot(0);
+    s.save(&px, "thick-shadow");
+    // the far end is thrown by the corner in front on the right: 320 + 64 + 32 + 72 + 18
+    assert!((504..=507).contains(&dark(&px)), "{}", dark(&px));
+    let high = (0..360).filter(|y| at(&px, 490, *y)[1] < 90).count();
+    assert!((35..=37).contains(&high), "{high}");
+    // a sheet there throws less
+    s.p.clip_mut(id).unwrap().thicken(false);
+    let flat = dark(&s.shot(0));
+    assert!((486..=489).contains(&flat), "{flat}");
+}
+
+#[test]
+fn something_goes_through_a_thick_layer_without_a_seam() {
+    let mut s = Stage::new();
+    let gold = [("thick", 0.8), ("edge", 0.05), ("stuff", 2.0), ("front", 1.0)];
+    solid(&mut s, block(RED, 0.3), &gold, &[(Param::TurnY, 35.0), (Param::TurnX, 10.0)]);
+    let whole = s.shot(0);
+    s.save(&whole, "thick-whole");
+    // one that nobody sees cuts it all the same, and the halves are as dense as the whole
+    let sheet = s.colour(BLUE, 0.6, &[(Param::Opacity, 0.0)]);
+    let px = s.shot(0);
+    s.save(&px, "thick-cut");
+    let off = whole.iter().zip(&px).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+    assert!(off < 200, "{off} values of the seam are seen");
+    // one that is seen hides the half behind it and not the one in front
+    s.p.clip_mut(sheet).unwrap().anim(Param::Opacity).v = 1.0;
+    let px = s.shot(0);
+    s.save(&px, "thick-through");
+    let blue = |x: usize, y: usize| at(&px, x, y) == [0, 0, 255];
+    assert!(blue(150, 180) && blue(480, 180), "the sheet on both sides");
+    let gold = (0..640).filter(|x| !blue(*x, 180) && at(&px, *x, 180) != [0; 3]).count();
+    let all = (0..640).filter(|x| at(&whole, *x, 180) != [0; 3]).count();
+    assert!(gold > all / 3 && gold < all - 20, "{gold} of {all} px of it are in front");
+}
+
+#[test]
+fn light_and_shadow_around_a_thick_layer_are_no_thing() {
+    // seen from the side, where only what is solid has a width: a glow and a shadow must not make it fatter
+    let high = |effect: Option<&str>| {
+        let mut s = Stage::new();
+        let mut c = block(RED, 0.3);
+        if let Some(e) = effect {
+            let id = c.add_effect(EffectKind::find(e).unwrap());
+            c.effect(id).unwrap().slot("width", 0).into_iter().for_each(|s| c.anim_mut(s).unwrap().v = 0.04);
+        }
+        solid(&mut s, c, &[("thick", 0.5), ("edge", 0.0), ("front", 1.0)], &[(Param::TurnY, 90.0)]);
+        let px = s.shot(0);
+        s.save(&px, &format!("around-{}", effect.unwrap_or("plain")));
+        (0..360).filter(|y| at(&px, 320, *y)[0] > 100).count()
+    };
+    let plain = high(None);
+    for e in ["glow", "shadow", "blur", "bloom", "long_shadow"] {
+        assert!(high(Some(e)).abs_diff(plain) <= 1, "{e}: {} instead of {plain}", high(Some(e)));
+    }
+    // an outline is one
+    assert!(high(Some("outline")) > plain + 2);
+}
+
+#[test]
+fn a_thick_layer_goes_along_with_everything_else() {
+    let mut s = Stage::new();
+    let fps = s.p.fps;
+    s.colour([0.2, 0.3, 0.4], 1.0, &[(Param::Z, 1.0), (Param::Scale, 2.0)]);
+    let mut words = text("Ag", 260.0);
+    words.anim(Param::TurnY).keys = line((0, -60.0), (100, 200.0));
+    words.add_motion(When::In, Motion::new(MotionKind::Wipe, fps));
+    words.add_effect(EffectKind::find("glow").unwrap());
+    let look = SOLID_PRESETS.iter().find(|p| p.name == "Gold").unwrap();
+    look.put(&mut words);
+    let a = s.deep(words, &[(Param::X, -0.2), (Param::Z, -0.2)]);
+    let mut glass = text("%", 300.0);
+    SOLID_PRESETS.iter().find(|p| p.name == "Glass").unwrap().put(&mut glass);
+    s.deep(glass, &[(Param::X, 0.2), (Param::TurnY, 30.0)]);
+    // one goes and another one comes, both thick
+    let t = s.p.tracks.iter().position(|t| t.clips.iter().any(|c| c.id == a)).unwrap();
+    s.p.tracks[t].clips[0].len = 70;
+    let mut next = Clip { id: s.p.id(), start: 70, len: 80, trans: Some(Trans::new("to_wipe", 20)), ..s.p.tracks[t].clips[0].clone() };
+    next.kind = text("B", 300.0).kind;
+    SOLID_PRESETS.iter().find(|p| p.name == "Neon blue").unwrap().put(&mut next);
+    s.p.tracks[t].clips.push(next);
+    s.stage("light_sun", &[], &[("fill", 0.3)]);
+    let cam = s.stage("camera", &[(Param::TurnX, 8.0)], &[("blur", 0.3)]);
+    s.p.clip_mut(cam).unwrap().anim(Param::TurnY).keys = line((0, -20.0), (110, 20.0));
+    s.p.shutter = 120.0;
+
+    let frames = [2, 40, 70, 120];
+    let want: Vec<_> = frames.iter().map(|f| s.shot(*f)).collect();
+    frames.iter().zip(&want).for_each(|(f, px)| s.save(px, &format!("thick-all-{f:03}")));
+    let d = dir("space_thick");
+    let file = d.join("p.rustcut");
+    s.p.save(&file).unwrap();
+    let back = Project::load(&file).unwrap();
+    assert_eq!(back, s.p);
+    // the same out of a file, by another renderer, in any order, and after a rough one was drawn
+    let mut other = Stage { gpu: s.gpu.clone(), r: Renderer::new(s.gpu.clone()), p: back };
+    for i in [3, 1, 0, 2] {
+        other.r.quick = true;
+        other.shot(frames[i]);
+        other.r.quick = false;
+        assert!(other.shot(frames[i]) == want[i], "frame {} by another renderer", frames[i]);
+    }
+    let all = s.p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+    let mut inside = s.p.clone();
+    inside.make_compound(&all).unwrap();
+    for (f, want) in frames.iter().zip(&want) {
+        same(want, &s.shot_of(&inside, *f), &format!("frame {f} of the compound clip"));
+    }
+    // and what an export writes is what the player shows at rest
+    let out = d.join("one.png");
+    crate::export::tests::go(&s.p, &out, |x| (x.format, x.range) = (crate::export::Format::Png, Some((40, 41)))).unwrap();
+    let px = crate::export::tests::decode(&out, &["-f", "rawvideo", "-pix_fmt", "rgb24"]);
+    let shown: Vec<u8> = want[1].chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    assert_eq!(px.len(), shown.len());
+    assert!(px == shown, "the export differs from the preview");
+    clear(&d);
+}
+
+/// Not a test: all looks on a title into `shots/`, from the front and from the side. `ONLY=gold` for some
+#[test]
+#[ignore]
+fn sheet_of_solids() {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let dark = std::env::var_os("ROOM").is_none();
+    for what in SOLID_PRESETS.iter().filter(|w| w.found(&only)) {
+        let mut all = vec![];
+        for (turn, lean) in [(0.0, 0.0), (-35.0, 10.0), (70.0, 15.0)] {
+            let mut s = Stage::new();
+            (s.p.w, s.p.h) = (1920, 1080);
+            let mut ground = MATERIAL_PRESETS[if dark { 6 } else { 9 }].clip(s.p.fps, 0);
+            ground.len = 150;
+            s.add(ground);
+            let mut c = what.title(&s.p);
+            if let Kind::Text(t) = &mut c.kind {
+                (t.text, t.size) = ("Rag3&".into(), 430.0);
+            }
+            c.params.clear();
+            let c = Clip { ..c };
+            s.deep(c, &[(Param::TurnY, turn), (Param::TurnX, lean)]);
+            let p = s.p.clone();
+            assert!(s.r.draw(&p, 0, (1280, 720), true));
+            all.extend(s.r.grab(false).read(&s.gpu).unwrap());
+        }
+        let raw = std::env::temp_dir().join("rustcut-a515-solid");
+        std::fs::write(&raw, all).unwrap();
+        let out = format!("shots/solid-{}.png", what.name.to_lowercase().replace(' ', "-"));
+        make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "1280x2160", "-i", raw.to_str().unwrap()], Path::new(&out));
+        std::fs::remove_file(raw).unwrap();
+    }
+}
+
 /// Not a test: how long a frame takes. `cargo test cost_of_space -- --ignored --nocapture`, with `RAW=folder` it keeps the
 /// pictures there and says the next time how far off the new ones are. `QUICK=1` as while playing.
 #[test]
@@ -556,4 +764,29 @@ fn cost_of_space() {
     time("out of focus", &mut s);
     s.p.clip_mut(sun).unwrap().off = false;
     time("all of it", &mut s);
+    // a title that fills most of the picture
+    s.p.tracks.clear();
+    let gold = SOLID_PRESETS.iter().find(|w| w.name == "Gold").unwrap();
+    let mut c = gold.title(&s.p);
+    c.stand(true);
+    let id = s.add(c);
+    let keys = std::mem::take(&mut s.p.clip_mut(id).unwrap().anim(Param::TurnY).keys);
+    time("a gold title that stands still", &mut s);
+    s.p.clip_mut(id).unwrap().anim(Param::TurnY).keys = keys;
+    time("a gold title that turns", &mut s);
+    s.p.shutter = 180.0;
+    time("with motion blur", &mut s);
+    s.p.shutter = 0.0;
+    let ids = [id].into();
+    let room = SPACE_PRESETS.iter().find(|w| w.name == "Title in a room").unwrap();
+    s.p.put_in_space(room, &ids, 0, 0.1);
+    time("in a room", &mut s);
+    s.p.clip_mut(id).unwrap().thicken(false);
+    time("a flat title in a room", &mut s);
+    let all: Vec<Id> = s.p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.light().is_some()).map(|c| c.id).collect();
+    all.into_iter().for_each(|id| s.p.clip_mut(id).unwrap().off = true);
+    time("and without light", &mut s);
+    let floor = s.p.tracks.iter().flat_map(|t| &t.clips).find(|c| c.is_floor()).unwrap().id;
+    s.p.clip_mut(floor).unwrap().masks.clear();
+    time("and the floor without its soft edge", &mut s);
 }
