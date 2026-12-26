@@ -309,7 +309,7 @@ pub struct Renderer {
     /// texts that move letter by letter right now, with the boxes of the letters and the font size
     letters: HashMap<Id, (TextStyle, u32, u32, Arc<Frame>, Vec<[f32; 4]>, f32)>,
     /// shapes with the pixels asked for in a canvas height, and how many they got
-    shapes: HashMap<Id, (ShapeNow, f32, Arc<Frame>, f32)>,
+    shapes: HashMap<Id, (ShapeNow, f32, Arc<Frame>, f32, Option<shape::Finished>)>,
     pictures: HashMap<Id, Picture>,
     pairs: HashMap<Id, Pair>,
     /// made on the side once a clip wants pictures between its frames, drivers take their time with shaders
@@ -487,11 +487,14 @@ impl Renderer {
     }
 
     fn shape(&mut self, id: Id, now: ShapeNow, unit: f32) -> (Arc<Frame>, f32) {
-        let old = self.shapes.remove(&id).filter(|s| (&s.0, s.1) == (&now, unit));
-        let made = old.unwrap_or_else(|| {
-            let (f, real) = shape::draw(&now, unit);
-            (now, unit, f.into(), real)
-        });
+        let made = match self.shapes.remove(&id) {
+            Some(old) if (&old.0, old.1) == (&now, unit) => old,
+            old => {
+                let mut kept = old.and_then(|o| o.4);
+                let (f, real) = shape::draw(&now, unit, &mut kept);
+                (now, unit, f, real, kept)
+            }
+        };
         let out = (made.2.clone(), made.3);
         self.shapes.insert(id, made);
         out

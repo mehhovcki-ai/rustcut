@@ -1,27 +1,62 @@
 //! Shapes and drawings to pixels, on the processor: they are redrawn only when they change, and look the same everywhere.
 use crate::media::Frame;
 use crate::model::*;
+use std::sync::Arc;
 use zeno::{Cap, Command, Join, Mask, PathBuilder, Stroke};
 
 /// More pixels than this are only seen on a shape far larger than the canvas.
 const MOST: f32 = 16e6;
 
+/// The lines of a drawing that are finished and the picture of them. While it draws itself the next frame starts from here,
+/// or thousands of lines would be painted anew each time.
+pub struct Finished {
+    lines: Vec<Arc<Ink>>,
+    middle: [f32; 2],
+    unit: f32,
+    pub frame: Arc<Frame>,
+}
+
 /// The picture of a shape, already multiplied with its alpha, when a canvas height has `unit` pixels. Its middle is that of
-/// the shape. Also how many pixels a canvas height really got.
-pub fn draw(now: &ShapeNow, unit: f32) -> (Frame, f32) {
+/// the shape. Also how many pixels a canvas height really got. `kept` is what the last call left there for the next one.
+pub fn draw(now: &ShapeNow, unit: f32, kept: &mut Option<Finished>) -> (Arc<Frame>, f32) {
     let [w, h] = now.size().map(|x| x * unit);
     let k = (MOST / (w * h)).sqrt().min(8000.0 / w.max(h)).min(1.0);
     let unit = unit * k;
     // an even number, so the middle of the canvas is between two pixels of it, and a border the edge can fade out in
     let [w, h] = now.size().map(|x| (x * unit / 2.0).ceil() as usize * 2 + 4);
-    let mut sheet = Sheet { w, h, data: vec![0; w * h * 4] };
-    match &now.what {
-        Lines::Form(f) => form(&mut sheet, f, unit, now.from, now.to),
-        Lines::Ink(_, middle) => {
-            now.inked().iter().for_each(|s| stroke(&mut sheet, s, unit, *middle));
+    let framed = |data| Arc::new(Frame { w: w as u32, h: h as u32, rgba: true, data });
+    let (all, middle) = match &now.what {
+        Lines::Form(f) => {
+            let mut sheet = Sheet { w, h, data: vec![0; w * h * 4] };
+            form(&mut sheet, f, unit, now.from, now.to);
+            return (framed(sheet.data), unit);
         }
+        Lines::Ink(all, middle) => (all, *middle),
+    };
+    let seen = now.inked();
+    // all but the one that is being drawn are the very lines of the drawing
+    let done = seen.iter().zip(all).take_while(|(a, b)| Arc::ptr_eq(a, b)).count();
+    let old = kept.take().filter(|k| {
+        let same = (k.unit, k.middle, k.frame.w, k.frame.h) == (unit, middle, w as u32, h as u32) && k.lines.len() <= done;
+        same && k.lines.iter().zip(&seen).all(|(a, b)| Arc::ptr_eq(a, b))
+    });
+    let have = old.as_ref().map_or(0, |k| k.lines.len());
+    let frame = match old {
+        Some(k) if have == done => k.frame,
+        old => {
+            let data = old.map_or_else(|| vec![0; w * h * 4], |k| Arc::try_unwrap(k.frame).map_or_else(|f| f.data.clone(), |f| f.data));
+            let mut sheet = Sheet { w, h, data };
+            seen[have..done].iter().for_each(|s| stroke(&mut sheet, s, unit, middle));
+            framed(sheet.data)
+        }
+    };
+    *kept = Some(Finished { lines: seen[..done].to_vec(), middle, unit, frame: frame.clone() });
+    if done == seen.len() {
+        return (frame, unit);
     }
-    (Frame { w: w as u32, h: h as u32, rgba: true, data: sheet.data }, unit)
+    let mut sheet = Sheet { w, h, data: frame.data.clone() };
+    seen[done..].iter().for_each(|s| stroke(&mut sheet, s, unit, middle));
+    (framed(sheet.data), unit)
 }
 
 /// A small picture of a shape in the middle of nothing, for cards and the timeline, multiplied with its alpha too. On a
@@ -32,7 +67,7 @@ pub fn shape_picture(c: &Clip, t: f64, (w, h): (u32, u32), card: bool) -> Frame 
         let [x, y] = now.size();
         let full = (w as f32 / x).min(h as f32 / y);
         let unit = if card { (full * 0.82).min(1.7 * h as f32) } else { full };
-        let (f, _) = draw(&now, unit);
+        let (f, _) = draw(&now, unit, &mut None);
         let (left, top) = ((w as i32 - f.w as i32) / 2, (h as i32 - f.h as i32) / 2);
         for y in 0..f.h as i32 {
             for x in 0..f.w as i32 {

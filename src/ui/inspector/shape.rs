@@ -127,7 +127,7 @@ fn drawing(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, shape: &Figure
 fn path(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, m: &Mask) {
     let all = line(ui, theme::ROW);
     let mut rest = all;
-    let label = take(&mut rest, if all.width() < 300.0 { 62.0 } else { 72.0 });
+    let label = take(&mut rest, row::label(all.width()));
     elide(ui.painter(), label.left_center(), label.width(), "Outline", theme::BODY, theme::DIM);
     let on = ed.masking.pen;
     let r = toggle(ui, take(&mut rest, 104.0), icons::PEN_NIB, "Edit points", on);

@@ -27,9 +27,9 @@ pub static ALL: &[EffectKind] = &[
     },
     EffectKind {
         key: "luma_key",
-        name: "Remove by brightness",
+        name: "Black screen",
         group: GROUP,
-        search: "luma key black white background overlay smoke fire dark bright",
+        search: "remove by brightness luma key black white background overlay smoke fire dark bright",
         values: &[
             Value::choice("which", "Remove", &["Dark", "Bright"]),
             Value::share("level", "Up to", 0.2),

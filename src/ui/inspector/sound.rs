@@ -110,7 +110,7 @@ fn volume(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 }
 
 /// One switch and one slider for speech, the effect behind it is in the list too.
-fn enhance(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+pub fn enhance(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let amount = |c: &Clip| c.sound_effects.iter().find_map(|e| if let Fx::Enhance(x) = e.fx { Some((x.amount, e.off)) } else { None });
     let (now, mixed) = sel.same(amount);
     let on = now.is_some_and(|(_, off)| !off) && !mixed;
@@ -175,38 +175,41 @@ fn voices(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         Some(v) => format!("Voice changer: {v}"),
         None => "Voice changer".to_string(),
     };
-    fold(ui, &name, "voices", |ui| {
-        const GAP: f32 = 4.0;
-        let all: Vec<Option<&str>> = std::iter::once(None).chain(crate::model::voices().map(Some)).collect();
-        let wide = ui.available_width();
-        let columns = ((wide + GAP) / (74.0 + GAP)).floor().max(1.0) as usize;
-        let w = ((wide + GAP) / columns as f32 - GAP).floor();
-        let mut pick = None;
-        for line in all.chunks(columns) {
-            let area = ui.allocate_exact_size(vec2(wide, 48.0), Sense::hover()).0;
-            for (i, voice) in line.iter().enumerate() {
-                let rect = Rect::from_min_size(area.min + vec2((w + GAP) * i as f32, 0.0), vec2(w, 46.0));
-                let name = voice.unwrap_or("None");
-                let on = !mixed && now.as_deref() == *voice;
-                let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-                r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
-                let color = crate::ui::widgets::under(ui.painter(), rect, &r, on, theme::RAISED);
-                icons::paint(ui.painter(), rect.center_top() + vec2(0.0, 16.0), sign(name), 18.0, color, false);
-                ui.painter().text(rect.center_bottom() - vec2(0.0, 6.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
-                if r.clicked() {
-                    pick = Some(*voice);
-                }
+    fold(ui, &name, "voices", |ui| voice_tiles(ed, ui, sel));
+}
+
+pub fn voice_tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    let (now, mixed) = sel.same(|c| c.worn_voice().map(String::from));
+    const GAP: f32 = 4.0;
+    let all: Vec<Option<&str>> = std::iter::once(None).chain(crate::model::voices().map(Some)).collect();
+    let wide = ui.available_width();
+    let columns = ((wide + GAP) / (74.0 + GAP)).floor().max(1.0) as usize;
+    let w = ((wide + GAP) / columns as f32 - GAP).floor();
+    let mut pick = None;
+    for line in all.chunks(columns) {
+        let area = ui.allocate_exact_size(vec2(wide, 48.0), Sense::hover()).0;
+        for (i, voice) in line.iter().enumerate() {
+            let rect = Rect::from_min_size(area.min + vec2((w + GAP) * i as f32, 0.0), vec2(w, 46.0));
+            let name = voice.unwrap_or("None");
+            let on = !mixed && now.as_deref() == *voice;
+            let r = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+            r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, name));
+            let color = crate::ui::widgets::under(ui.painter(), rect, &r, on, theme::RAISED);
+            icons::paint(ui.painter(), rect.center_top() + vec2(0.0, 16.0), sign(name), 18.0, color, false);
+            ui.painter().text(rect.center_bottom() - vec2(0.0, 6.0), Align2::CENTER_BOTTOM, name, theme::SMALL, color);
+            if r.clicked() {
+                pick = Some(*voice);
             }
         }
-        ui.add_space(4.0);
-        if let Some(v) = pick {
-            sel.change(ed, |c| c.put_voice(v));
-            ed.mixer.close(); // the window of an effect that may be gone
-            if let Some(id) = sel.ids.first() {
-                ed.listen_to(*id);
-            }
+    }
+    ui.add_space(4.0);
+    if let Some(v) = pick {
+        sel.change(ed, |c| c.put_voice(v));
+        ed.mixer.close(); // the window of an effect that may be gone
+        if let Some(id) = sel.ids.first() {
+            ed.listen_to(*id);
         }
-    });
+    }
 }
 
 /// clip gain, and several clips brought to the same loudness

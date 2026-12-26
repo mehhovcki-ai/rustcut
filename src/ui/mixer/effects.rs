@@ -5,7 +5,7 @@ use crate::model::*;
 use crate::ui::widgets::{icon_at, icons, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::containers::menu::{MenuButton, MenuConfig};
-use eframe::egui::{self, Align2, Button, Color32, PopupCloseBehavior, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Button, Color32, PopupCloseBehavior, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 
 const ROW: f32 = theme::ROW;
 pub(super) const LOWERED: &str = "Lower under others";
@@ -206,10 +206,7 @@ fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
                     if ui.button(*name).clicked() {
                         change(ed, whose, |l| *l = preset(name));
                         if let (Whose::Strip(t), "Music under voice") = (whose, *name) {
-                            let others = others(ed, t);
-                            let p = ed.edit();
-                            let by: Vec<Id> = others.into_iter().map(|o| p.track_id(o)).collect();
-                            p.strip_mut(t).unwrap().duck.by = by;
+                            under_all(ed, t);
                         }
                         ed.mixer.open = None;
                         ui.close();
@@ -221,6 +218,25 @@ fn add(ed: &mut Editor, ui: &mut Ui, whose: Whose) {
 }
 
 /// tracks that can lower this one: not the ones that are lowered themselves
+fn under_all(ed: &mut Editor, t: usize) {
+    let others = others(ed, t);
+    let p = ed.edit();
+    let by: Vec<Id> = others.into_iter().map(|o| p.track_id(o)).collect();
+    p.strip_mut(t).unwrap().duck.by = by;
+}
+
+/// The track of the selected or the closest music goes down while the others sound, and its settings open at `at`.
+pub fn lower_music(ed: &mut Editor, at: Pos2) {
+    let song = ed.songs().first().and_then(|c| ed.p.find(c.id)).map(|(t, _)| t);
+    let Some(t) = song.filter(|&t| ed.p.tracks[t].kind == TrackKind::Audio) else {
+        return ed.say("Put the music on a sound track first, and select it");
+    };
+    if ed.p.tracks[t].duck.by.is_empty() {
+        under_all(ed, t);
+    }
+    (ed.mixer.open, ed.mixer.at) = (Some(Open::Duck(t)), at);
+}
+
 fn others(ed: &Editor, t: usize) -> Vec<usize> {
     let p = &ed.p;
     let fits = |&o: &usize| o != t && !p.tracks[o].clips.is_empty() && audible(p, &p.tracks[o]) && p.tracks[o].duck.by.is_empty();

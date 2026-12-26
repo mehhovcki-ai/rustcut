@@ -36,7 +36,7 @@ pub enum Sits {
 }
 
 impl Sits {
-    pub const ALL: [(Sits, &'static str); 3] = [(Sits::Before, "Before"), (Sits::Middle, "Middle"), (Sits::After, "After")];
+    pub const ALL: [(Sits, &'static str); 3] = [(Sits::Before, "Before cut"), (Sits::Middle, "On cut"), (Sits::After, "After cut")];
 }
 
 pub struct TransKind {

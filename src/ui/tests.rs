@@ -352,3 +352,36 @@ fn clips_go_to_another_project() {
         |under| ed.p.tracks.iter().filter(|t| t.under == under).flat_map(|t| &t.clips).map(|c| c.kind == ground.kind).collect::<Vec<_>>();
     assert_eq!((of(true), of(false)), (vec![true; 2], vec![false; 2]));
 }
+
+/// What was put on a clip from the library is seen: the transition plays, and the playhead goes to a clip that is elsewhere.
+#[test]
+fn a_plus_shows_what_it_did() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let mut p = Project::default();
+    let fps = p.fps.f64() as i64;
+    for id in 1..=3 {
+        let c = Clip::new(id, Kind::Text(TextStyle { text: "a".into(), ..Default::default() }), (id as i64 - 1) * 10 * fps, 10 * fps);
+        p.tracks[0].clips.push(c);
+    }
+    p.next_id = 4;
+    p.tracks[0].clips[1].trans = Some(Trans::new("to_dissolve", fps / 2));
+    ed.replace_project(p, None);
+    ed.show_turn(2);
+    assert!(ed.rate == 1.0);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while ed.rate != 0.0 && std::time::Instant::now() < end {
+        ed.tick();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // it stopped by itself and rests before the cut, where the old picture still is alone
+    let before = 10 * fps - ed.head();
+    assert!(ed.rate == 0.0 && before > fps / 4 && before < fps, "{before} frames before the cut");
+    // an effect on the last clip, then on one the playhead is on already
+    ed.go_see(&[3].into());
+    assert_eq!(ed.head(), 21 * fps);
+    ed.seek(25 * fps);
+    ed.go_see(&[3, 1].into());
+    assert_eq!(ed.head(), 25 * fps);
+    ed.go_see(&[1].into());
+    assert_eq!(ed.head(), 9 * fps - 1);
+}

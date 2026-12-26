@@ -147,6 +147,7 @@ fn wear(ed: &mut Editor, ids: BTreeSet<Id>, look: &[VisualEffect]) {
             change(c, look);
         }
     }
+    ed.go_see(&ids);
     ed.sel = ids;
 }
 

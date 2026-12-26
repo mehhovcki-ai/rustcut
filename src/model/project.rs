@@ -98,6 +98,28 @@ impl Project {
         self.tracks.iter().flat_map(|t| t.clips.iter().rev().filter(|c| !c.off).take(4)).map(end).max().unwrap_or(0)
     }
 
+    /// Where the last picture ends, and the last sound on a track for sound. Music that is longer leaves black behind the video.
+    pub fn ends(&self) -> (i64, i64) {
+        let seen = |c: &&Clip| !c.off && !c.unseen() && c.kind != Kind::Adjust;
+        let video = self.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide).flat_map(|t| t.clips.iter().filter(seen));
+        let sound = self.tracks.iter().filter(|t| t.kind == TrackKind::Audio && self.hears(t));
+        let sound = sound.flat_map(|t| t.clips.iter().filter(|c| self.sounds(c)));
+        (video.map(|c| c.end()).max().unwrap_or(0), sound.map(|c| c.end()).max().unwrap_or(0))
+    }
+    /// The music ends with the picture and fades out in its last second.
+    pub fn end_sound(&mut self, at: i64) {
+        let second = self.fps.f64().round() as i64;
+        let sound = |t: &&Track| t.kind == TrackKind::Audio && !t.lock;
+        let late: Vec<Clip> = self.tracks.iter().filter(sound).flat_map(|t| &t.clips).filter(|c| c.end() > at).cloned().collect();
+        self.delete(&late.iter().filter(|c| c.start >= at).map(|c| c.id).collect(), false);
+        for id in late.iter().filter(|c| c.start < at).map(|c| c.id) {
+            self.trim_end(id, at, false);
+            if let Some(c) = self.clip_mut(id).filter(|c| c.fade_out == 0) {
+                c.fade_out = second.min(c.len / 2);
+            }
+        }
+    }
+
     /// where the timeline ends, with everything that lies on it
     pub fn end(&self) -> i64 {
         self.tracks.iter().filter_map(|t| t.clips.last()).map(|c| c.end()).max().unwrap_or(0).max(self.duration())

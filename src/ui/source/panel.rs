@@ -1,6 +1,6 @@
 use super::bar;
 use crate::model::*;
-use crate::ui::widgets::{self, choice, drop_frame, icon_button, icons, play_at, tip};
+use crate::ui::widgets::{self, choice, drop_frame, icon_button, icons, play_at, seen, tip};
 use crate::ui::{Action, Editor, keys, theme};
 use eframe::egui::{self, Align, Color32, CursorIcon, Layout, Popup, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use eframe::egui_wgpu;
@@ -176,7 +176,7 @@ fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
     let room = ui.available_width() - if wide { 200.0 } else { 30.0 };
     ui.scope(|ui| {
         ui.set_max_width(room);
-        let b = egui::Button::new(format!("{}     ", m.name)).truncate().fill(Color32::TRANSPARENT);
+        let b = egui::Button::new(format!("{}     ", seen(&m.name))).truncate().fill(Color32::TRANSPARENT);
         let (r, _) = egui::containers::menu::MenuButton::from_button(b).ui(ui, |ui| files(ed, ui));
         icons::paint(ui.painter(), pos2(r.rect.right() - 12.0, r.rect.center().y), icons::CARET_DOWN, 12.0, theme::DIM, false);
         r.on_hover_text(format!("{}\nClick for the other files", m.path.display()));
@@ -194,7 +194,7 @@ fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
 fn files(ed: &mut Editor, ui: &mut Ui) {
     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
         for m in &ed.p.clone().media {
-            if ui.selectable_label(ed.source == Some(m.id), &m.name).clicked() {
+            if ui.selectable_label(ed.source == Some(m.id), seen(&m.name)).clicked() {
                 ed.source = Some(m.id);
                 ui.close();
             }

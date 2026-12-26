@@ -92,6 +92,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
                 put(ed, kind.look.key, &[clip]);
                 ed.sel = [clip].into();
                 show_details(ed, ui);
+                ed.show_turn(clip);
             }
             None => ed.say(NO_CUT),
         }

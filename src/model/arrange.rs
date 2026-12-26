@@ -76,6 +76,12 @@ impl Project {
                         *t = to(r);
                     }
                 }
+                // all tracks below the main one count as one row, so clips from two of them can meet: then they stay on theirs
+                let mut spots: Vec<_> = moving.iter().map(|(t, c)| (*t, c.start, c.end())).collect();
+                spots.sort();
+                if spots.windows(2).any(|w| w[0].0 == w[1].0 && w[0].2 > w[1].1) {
+                    moving.iter_mut().for_each(|(t, c)| *t = home[&c.id]);
+                }
             }
         }
 

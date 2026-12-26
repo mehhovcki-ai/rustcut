@@ -72,7 +72,7 @@ fn matte(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     }
     let Some(m) = first.matte.filter(|_| now.is_some()) else { return };
     let mut rest = line(ui, theme::ROW);
-    let label = if rest.width() < 300.0 { 62.0 } else { 72.0 };
+    let label = row::label(rest.width());
     take(&mut rest, label);
     let button = rest.with_min_x((rest.left() + 206.0).min(rest.right() - 26.0));
     let items =
@@ -120,8 +120,8 @@ fn tiles(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id) {
     let mut all = line(ui, if of == 0 { 46.0 } else { theme::ROW });
     if of != 0 {
         // one more row among those of the effect
-        let wide = all.width() >= 300.0;
-        let label = take(&mut all, if wide { 72.0 } else { 62.0 });
+        let wide = row::label(all.width());
+        let label = take(&mut all, wide);
         elide(ui.painter(), label.left_center(), label.width(), "Only in", theme::BODY, theme::DIM);
     }
     let w = (all.width() / Form::ALL.len() as f32).min(58.0);
@@ -307,7 +307,7 @@ fn values(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, of: Id, m: &Mas
     if let Some(shape) = m.shape_slot(of) {
         let all = line(ui, theme::ROW);
         let mut rest = all;
-        let label = take(&mut rest, if all.width() < 300.0 { 62.0 } else { 72.0 });
+        let label = take(&mut rest, row::label(all.width()));
         elide(ui.painter(), label.left_center(), label.width(), "Shape", theme::BODY, theme::DIM);
         let word = rest.with_max_x(rest.right() - 60.0 - GAP);
         elide(ui.painter(), word.left_center(), word.width(), &format!("{} points", m.path.len()), theme::BODY, theme::TEXT);

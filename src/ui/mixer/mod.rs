@@ -8,7 +8,7 @@ mod pictures;
 mod settings;
 mod ways;
 
-pub use effects::for_clip;
+pub use effects::{for_clip, lower_music};
 pub use settings::window;
 pub use ways::lines;
 

@@ -1,3 +1,4 @@
+use crate::ui::widgets::seen;
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Key, TextEdit, Ui, vec2};
 
@@ -32,7 +33,7 @@ pub fn title(ed: &mut Editor, ui: &mut Ui) {
     let r = ui.interact(rect, ui.scope_id().with("project name"), egui::Sense::click());
     let mut job = egui::text::LayoutJob::default();
     let format = |font_id, color| egui::TextFormat { font_id, color, ..Default::default() };
-    job.append(name.as_deref().unwrap_or("Untitled"), 0.0, format(theme::strong(theme::BODY.size), theme::TEXT));
+    job.append(&seen(name.as_deref().unwrap_or("Untitled")), 0.0, format(theme::strong(theme::BODY.size), theme::TEXT));
     job.append(state, 10.0, format(theme::BODY, color));
     job.wrap = egui::text::TextWrapping::truncate_at_width(width);
     let text = ui.painter().layout_job(job);

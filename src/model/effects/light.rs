@@ -80,7 +80,7 @@ pub static ALL: &[EffectKind] = &[
             Value::number("speed", "Speed", 0.0, 4.0, 1.0),
             Value::choice("side", "Side", &["Left", "Right", "Both"]),
             Value::colour("colour", "Colour", [1.0, 0.38, 0.1, 1.0]),
-            Value::colour("second", "Second colour", [0.9, 0.12, 0.35, 1.0]),
+            Value::colour("second", "Colour 2", [0.9, 0.12, 0.35, 1.0]),
         ],
         passes: &[full("leaks")],
         room: Room::No,
