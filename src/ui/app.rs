@@ -72,6 +72,7 @@ pub fn start(open: Option<PathBuf>) -> Result<(), String> {
         std::thread::spawn(move || crate::media::clean_cache(max));
         crate::update::clean();
         ed.updated();
+        ed.look_for_ffmpeg();
         if let Some(path) = open {
             // a project, or a video dropped on the program
             ed.import(vec![path], Some(Drop { row: None, frame: 0 }));
@@ -226,6 +227,7 @@ impl App {
         updating::ask(ed, &ctx);
         prompter::window(ed, &ctx);
         speech::show(ed, &ctx);
+        trouble::no_ffmpeg(ed, &ctx);
 
         let mut up = 14.0;
         for (text, bad, at) in &ed.toasts {
