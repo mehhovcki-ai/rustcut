@@ -8,7 +8,8 @@ impl Project {
     /// `c` at frame `t` of itself. Its numbers are only right for this moment. What the mixer works out, volume and pan,
     /// is left as it is.
     pub fn live<'a>(&self, c: &'a Clip, t: f64, ears: Ears) -> Cow<'a, Clip> {
-        if c.drives.is_empty() && !c.orient {
+        let beats = c.anim_loop.iter().any(|m| m.beat > 0);
+        if c.drives.is_empty() && !c.orient && !beats {
             return Cow::Borrowed(c);
         }
         let q = Asked::new(ears);
@@ -17,6 +18,19 @@ impl Project {
             let v = self.ask(c, s, t, &q);
             if let Some(a) = now.anim_mut(s) {
                 *a = Anim { v, ..Default::default() };
+            }
+        }
+        for m in now.anim_loop.iter_mut().filter(|m| m.beat > 0) {
+            // while no beats are known it runs by itself
+            let Some((since, next)) = self.beat_around(Hear::Mix, m.beat as u32, c.start as f64 + t) else { continue };
+            // after the last one it ends its round
+            let round = if next.is_finite() { since + next } else { m.len as f64 };
+            if since < round && round.is_finite() {
+                (m.len, m.done) = (round.round().max(1.0) as i64, (since - t).round() as i64 + m.wait);
+            } else {
+                // nothing to follow: it rests, as at the end of a round
+                const LONG: i64 = 1 << 20;
+                (m.len, m.done) = (LONG, LONG - 1 - t.round() as i64 + m.wait);
             }
         }
         // the way it really goes, also when a formula moves it

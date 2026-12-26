@@ -236,7 +236,8 @@ impl Clip {
         }
         self.marks.iter_mut().for_each(|m| m.t -= d);
         self.done += d;
-        self.anim_loop.iter_mut().for_each(|m| m.done += d);
+        self.anim_loop.iter_mut().filter(|m| !m.kind.whole()).for_each(|m| m.done += d);
+        self.whole_motions().for_each(|m| m.len = (m.len - d).max(1));
     }
     /// another speed: new length with all keyframes at the same place in the picture, unless `timing` says otherwise
     pub(super) fn stretch(&mut self, len: i64) {
@@ -252,6 +253,8 @@ impl Clip {
         } else {
             self.anims_mut().for_each(scaled);
         }
+        self.whole_motions()
+            .for_each(|m| (m.len, m.done) = (((m.len as f64 * r).round() as i64).max(1), (m.done as f64 * r).round() as i64));
         for m in &mut self.marks {
             (m.t, m.len) = ((m.t as f64 * r).round() as i64, (m.len as f64 * r).round() as i64);
         }
@@ -261,6 +264,7 @@ impl Clip {
             self.src_in = self.run(fps.secs(self.len - len)).max(0.0);
         }
         let old = std::mem::replace(&mut self.len, len);
+        self.whole_motions().for_each(|m| m.len = (m.len + len - old).max(1));
         if self.timing != Timing::Picture {
             self.fit_keys(old);
         }

@@ -11,7 +11,10 @@ src/
     effect   what an effect is, effects/ the table of all of them    blend   blend modes
     looks    ready-made looks: effects with values, a table like the one of the effects
     slot     the address of any value that can have keyframes
-    animation  ready-made in, out and loop animations: a Pose for every frame
+    animation  ready-made in, out and loop animations: a Pose for every frame     stagger  the same on several clips in turn
+    timing   what keys do when their clip gets shorter     gesture  keys out of a movement made by hand
+    moves    everything that animates a clip, taken off it to be saved and put on others
+    live     a clip as it is at one moment: `follow` who goes with whom, `drives` values that something moves, `formula`
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
@@ -30,7 +33,7 @@ src/
     reader   the thread that decodes proxy pictures
   render/    wgpu. Turns a project and a frame number into a picture
     layout   where a clip sits on the canvas     text  letters to pixels
-    bake     a ready-made animation written as keyframes
+    bake     a ready-made animation written as keyframes     follow  where a clip is that goes with another
     renderer draws layers, transitions (transitions/, one shader each)    grab  reads the picture back
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
@@ -63,6 +66,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Any speed is played from the one decoded sound.** `Clip::pitch` says how: `clips.rs` bends it like a tape or puts it together anew with `Stretch`, for all channels at once and over cuts, so a new speed is heard at once and nothing is decoded twice.
 - **A layer that moves under an open shutter** is drawn up to 64 times next to the picture, added up and laid on it like any other layer. One that stands still is drawn once, exactly as without blur.
 - **Sound is mixed in chunks of 256 samples** counted from where playing began, so the size of a block changes nothing. An effect that has to look ahead says so in `stage::late`, and `Plan` lets everything before it run earlier.
+- **Whoever draws a clip starts from the live one.** `Project::live(clip, t, ears)` writes into a copy what does not come from its own keys: music, beats, links, formulas, turning along the path. In render and ui ask `leads.live`, `renderer.leads(p, clip)` also knows the sizes of the clips it follows. A plain `clip.get` is its own number, for the fields that change it. Nothing may depend on what was drawn before.
 - **Changing the project** in the ui happens through `ed.edit()`. Undo is automatic: `ed.settle()` makes one step of everything that changed once the mouse is up and no text field is active. Never push undo steps by hand.
 - **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
 - **The playhead is where the sound is.** `Player` counts samples at any speed, with or without a sound card, and `ed.head()` asks it. Pictures that come too late are left out, sound never waits. `pool.step` tells the decoders the direction and speed.

@@ -30,7 +30,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 7 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
@@ -112,12 +112,12 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.2: animation
 
 **Keyframes**
-- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included. *So far: clips, texts, effects and sound effects, not visualisers.*
+- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included. *So far: clips, texts, effects, masks, materials and sound effects, not visualisers.*
 - [x] Linear, hold, eased and free Bezier interpolation, set per keyframe
 - [x] Graph editor for value and for speed
 - [x] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
 - [x] Record keyframes by moving things while the video plays
-- [ ] Motion paths drawn and edited in the preview, with rotation that follows the path. *So far: drawn and editable, without the rotation.*
+- [x] Motion paths drawn and edited in the preview, with rotation that follows the path
 
 **Tweens**
 - [x] Full easing set: sine, quad, cubic, quart, quint, expo, circ, back, elastic and bounce, each as in, out and in-out
@@ -128,8 +128,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 
 **Keyframe behaviour**
 - [x] Loop, ping-pong, repeat a set number of times, play in reverse
-- [ ] Hold, reset or continue after the last keyframe. *So far: hold and continue.*
-- [ ] Add to the current value or replace it
+- [x] Hold, reset or continue after the last keyframe
+- [x] Add to the current value or replace it
 - [x] Stretch with the clip or keep the original timing
 - [x] Pin the intro and outro so trimming the middle leaves them alone
 
@@ -137,13 +137,13 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] In, out, in and out, and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
 - [x] Combine several animations on one clip
 - [x] Save an animation as a preset and share it as a file
-- [ ] Camera shake, handheld, pan and zoom, and beat pulse. *So far: handheld, shake, drift, pulse, without the beat.*
+- [x] Camera shake, handheld, pan and zoom, and beat pulse
 
 **Linked animation**
-- [ ] Parent layers to other layers or to an invisible controller
-- [ ] Link one property to another
-- [ ] Expressions: small formulas that drive a property
-- [ ] Drive any property from the sound, by volume or by frequency band. *So far: the levels are there, visualisers use them.*
+- [x] Parent layers to other layers or to an invisible controller
+- [x] Link one property to another
+- [x] Expressions: small formulas that drive a property
+- [ ] Drive any property from the sound, by volume or by frequency band. *So far: every number of the picture, of effects, masks and materials. Not colours, visualisers and sliders of sound effects, and volume and pan follow the beat but not how loud something is.*
 
 **Speed**
 - [x] Speed ramps with a curve editor and ready-made curves

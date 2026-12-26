@@ -171,7 +171,8 @@ impl<'a> Asked<'a> {
 }
 
 impl Project {
-    /// Frames since the last beat and until the next, for sounds that `hear` means.
+    /// Frames since the last beat and until the next, for sounds that `hear` means. Endless before the first and after
+    /// the last one, None when no beats are known.
     /// ponytail: looks at all beats of every song that fits, keep them by project if there are ever dozens of songs
     pub fn beat_around(&self, hear: Hear, every: u32, t: f64) -> Option<(f64, f64)> {
         let (mut last, mut next) = (None, None);
@@ -195,7 +196,8 @@ impl Project {
                 }
             }
         }
-        last.map(|l| (t - l as f64, next.map_or(f64::INFINITY, |n| n as f64 - t)))
+        (last.is_some() || next.is_some())
+            .then(|| (last.map_or(f64::INFINITY, |l| t - l as f64), next.map_or(f64::INFINITY, |n| n as f64 - t)))
     }
 
     /// A value of a clip at frame `t` of the clip with everything that moves it, as it is stored.

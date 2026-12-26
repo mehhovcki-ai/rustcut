@@ -143,7 +143,7 @@ fn animations() {
         }
         let a = shot(&mut r, &p, 6, small);
         if round {
-            assert!(shot(&mut r, &p, 26, small) == a, "{kind:?} has the same picture every round");
+            assert!(kind.whole() || shot(&mut r, &p, 26, small) == a, "{kind:?} has the same picture every round");
         } else {
             for f in [20, 69] {
                 assert!(shot(&mut r, &p, f, small) == rest, "{kind:?} leaves the clip alone at frame {f}");
@@ -368,7 +368,7 @@ fn animations_as_keys() {
             }
         }
     }
-    assert_eq!(baked, 11 * 2 + 9);
+    assert_eq!(baked, 11 * 2 + 14);
     // the simple ones stay simple
     let p = Project::default();
     let mut c = Clip::new(5, Kind::Text(TextStyle::default()), 0, 90);
