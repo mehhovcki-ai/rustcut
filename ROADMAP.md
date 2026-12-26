@@ -36,19 +36,11 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.5 | Mix, clean up and record sound | 19 | 4 | 23 |
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
-<<<<<<< HEAD
 | 0.8 | Background removal, tracking and other smart tools | 2 | 3 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 3 | 10 | 44 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
 **Until production:** 135 of 309 done, 71 started.
-=======
-| 0.8 | Background removal, tracking and other smart tools | 2 | 3 | 18 |
-| 0.9 | Settings, languages, keybinds, themes, plugins, templates | 3 | 10 | 44 |
-| 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
-
-**Until production:** 135 of 309 done, 71 started.
->>>>>>> worktree-agent-a795fcd068d2922bc
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
