@@ -126,13 +126,19 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
                 add(Line { what, state: State::NotHere, result: "Not in this ffmpeg".into(), said: String::new() });
                 continue;
             }
-            let mut c = ffmpeg();
-            c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}"), "-frames:v", &FRAMES.to_string()]);
-            c.args(["-pix_fmt", export::pixels(enc), "-c:v", enc]).args(export::rate_args(enc, 70, None)).args(["-f", "null", "-"]);
-            let start = Instant::now();
-            add(match finish(&mut c) {
-                Ok(()) => {
-                    Line { what, state: State::Good, result: speed(FRAMES as f64 / start.elapsed().as_secs_f64()), said: String::new() }
+            let took = |frames: i64| {
+                let mut c = ffmpeg();
+                c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}"), "-frames:v", &frames.to_string()]);
+                c.args(["-pix_fmt", export::pixels(enc), "-c:v", enc]).args(export::rate_args(enc, 70, None)).args(["-f", "null", "-"]);
+                let start = Instant::now();
+                finish(&mut c).map(|_| start.elapsed().as_secs_f64())
+            };
+            // a card can need seconds to get going, which says nothing about its speed. The second start is the one to
+            // take away, drivers are quicker then.
+            add(match took(1).and_then(|first| Ok((first, took(1)?, took(FRAMES)?))) {
+                Ok((first, again, all)) => {
+                    let result = format!("{}, starts in {first:.1} s", speed((FRAMES - 1) as f64 / (all - again).max(0.1)));
+                    Line { what, state: State::Good, result, said: String::new() }
                 }
                 Err(e) => failed(what, e),
             });
