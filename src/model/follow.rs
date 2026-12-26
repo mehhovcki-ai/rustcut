@@ -26,6 +26,17 @@ impl Clip {
     }
 }
 
+impl Clip {
+    /// the families it follows or gets a value from
+    pub fn leaders(&self) -> impl Iterator<Item = Id> {
+        let of = |d: &Drive| match d.by {
+            Source::Value(of, _) | Source::Sound { hear: Hear::Clip(of), .. } | Source::Beat { hear: Hear::Clip(of), .. } => Some(of),
+            _ => None,
+        };
+        self.follow.map(|f| f.to).into_iter().chain(self.drives.iter().filter_map(of))
+    }
+}
+
 impl Project {
     pub fn family(&self, of: Id) -> impl Iterator<Item = &Clip> {
         self.tracks.iter().flat_map(|t| &t.clips).filter(move |c| c.family() == of)

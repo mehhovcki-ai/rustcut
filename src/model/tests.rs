@@ -215,7 +215,7 @@ fn files() {
     p.tracks[0].clips[0].speed = 0.0;
     p.save(&f).unwrap();
     assert!(Project::load(&f).unwrap_err().contains("damaged"));
-    std::fs::write(&f, r#"{"version": 2, "shape": "round"}"#).unwrap();
+    std::fs::write(&f, r#"{"version": 3, "shape": "round"}"#).unwrap();
     assert!(Project::load(&f).unwrap_err().contains("newer"));
     // a save that fails keeps the old file and leaves nothing behind
     let taken = dir.join("folder.rustcut");

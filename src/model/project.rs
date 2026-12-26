@@ -31,6 +31,17 @@ pub struct Project {
     /// what somebody wants to say, for the teleprompter
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub script: String,
+    /// Which of the timelines in `media` the tracks and everything about them belong to right now, see timeline.rs.
+    /// 0 in a project with only one.
+    #[serde(default, skip_serializing_if = "none")]
+    pub open: Id,
+}
+
+/// projects with several timelines have this version, all others are still 1 and open in every rustcut
+pub const VERSION: u32 = 2;
+
+fn none(id: &Id) -> bool {
+    *id == 0
 }
 
 impl Default for Project {
@@ -52,6 +63,7 @@ impl Default for Project {
             buses: vec![],
             speakers: Speakers::default(),
             script: String::new(),
+            open: 0,
         };
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Audio);
