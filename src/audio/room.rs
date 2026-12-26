@@ -141,7 +141,7 @@ fn end_of(p: &Project, c: &Clip, pcm: &Pcm, start: bool) -> Option<Vec<Frame>> {
 pub fn room(p: &Project, bank: &Bank, h: &Hole) -> Result<Vec<Frame>, String> {
     let c = p.clip(h.like).ok_or("The clip is gone.")?;
     let (t, _) = p.find(h.like).ok_or("The clip is gone.")?;
-    let sound = |c: &Clip| p.media_of(c).and_then(|m| bank.sound(m, c, true));
+    let sound = |c: &Clip| p.media_of(c).and_then(|m| bank.sound(p, m, c, true));
     let pcm = sound(c).ok_or("Its sound can not be read.")?;
     let near = c.moment((h.from - c.start).clamp(0, c.len) as f64, p.fps) * SR as f64;
     let pieces = quiet(pcm.samples(), near.max(0.0) as usize);

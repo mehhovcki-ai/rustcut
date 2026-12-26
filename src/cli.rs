@@ -64,7 +64,9 @@ pub fn run(args: &[String]) -> i32 {
 
 fn render(args: &[&str]) -> Result<(), String> {
     let [project, out, rest @ ..] = args else { return Err(format!("render needs a project and an output file\n\n{HELP}")) };
-    let p = Project::load(Path::new(project))?;
+    let mut p = Project::load(Path::new(project))?;
+    // it may have been saved with another timeline open
+    p.open_line(p.main_line());
     let path = PathBuf::from(out);
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     let format = match ext.as_str() {

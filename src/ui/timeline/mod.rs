@@ -364,7 +364,7 @@ fn find_missing(ed: &Editor, v: &mut View) {
     v.checked = Some(Instant::now());
     let (p, ctx, missing) = (ed.p.clone(), ed.ctx.clone(), v.missing.clone());
     std::thread::spawn(move || {
-        let gone = p.media.iter().filter(|m| !m.path.exists()).map(|m| m.path.clone()).collect();
+        let gone = p.media.iter().filter(|m| !m.is_line() && !m.path.exists()).map(|m| m.path.clone()).collect();
         let mut old = missing.lock().unwrap();
         if *old != gone {
             *old = gone;

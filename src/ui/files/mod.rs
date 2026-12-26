@@ -369,7 +369,7 @@ impl Editor {
     }
 
     fn look_for_missing(&mut self) {
-        self.files.missing = self.p.media.iter().filter(|m| !m.path.exists()).map(|m| (m.id, m.path.clone())).collect();
+        self.files.missing = self.p.media.iter().filter(|m| !m.is_line() && !m.path.exists()).map(|m| (m.id, m.path.clone())).collect();
         self.files.show_missing = !self.files.missing.is_empty();
     }
 

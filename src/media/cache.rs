@@ -38,6 +38,7 @@ pub(super) fn clean(dir: &Path, max: u64) {
         let writing = path.extension().is_some_and(|x| x == "part") && when.elapsed().unwrap_or_default() < Duration::from_secs(600);
         let free = || std::fs::File::open(&path).is_ok_and(|f| f.try_lock().is_ok());
         if !writing && free() && std::fs::remove_file(&path).is_ok() {
+            let _ = std::fs::remove_file(path.with_extension("gain"));
             total -= len;
         }
     }

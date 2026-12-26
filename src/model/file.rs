@@ -68,7 +68,6 @@ impl Project {
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let files: BTreeSet<Id> = p.media.iter().filter(|m| !m.is_line()).map(|m| m.id).collect();
         bad |= files.len() < ids.len() && ids.len() < p.media.len();
-        p.media.iter_mut().filter(|m| m.is_line()).for_each(|m| m.path = Media::line_path(m.id));
         if bad {
             return Err("is damaged".into());
         }

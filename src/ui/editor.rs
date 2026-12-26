@@ -506,7 +506,7 @@ impl Editor {
         let Some(c) = self.p.clip(id).cloned() else { return };
         let second = self.p.fps.f64();
         let from = if back >= c.start && back as f64 + 1.5 * second < c.end() as f64 { back } else { c.start };
-        let pcm = self.p.media_of(&c).and_then(|m| self.bank.sound(m, &c, false));
+        let pcm = self.p.media_of(&c).and_then(|m| self.bank.sound(&self.p, m, &c, false));
         let loud = pcm.and_then(|pcm| {
             let top = *pcm.peaks.iter().max()?;
             let at = |f: i64| pcm.peaks.get((c.moment((f - c.start) as f64, self.p.fps) * 100.0) as usize).copied().unwrap_or(0);
@@ -756,7 +756,7 @@ impl Editor {
         while let Ok(m) = self.rx.try_recv() {
             self.receive(m);
         }
-        for m in self.p.clone().media.iter().filter(|m| m.video) {
+        for m in self.p.clone().media.iter().filter(|m| m.video && !m.is_line()) {
             // each of these is a program that wants the whole computer
             if self.strips_open < 4 && !self.strips.contains_key(&m.path) {
                 self.strips_open += 1;
@@ -824,7 +824,7 @@ impl Editor {
                         self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
-                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still) && p.end() == 0 {
+                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.end() == 0 {
                         // a new project takes the shape of its first video
                         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
                         p.fps = Fps::nearest(m.fps);

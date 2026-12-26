@@ -134,14 +134,14 @@ fn film(ed: &mut Editor, cuts: &[(Id, i64)]) {
     let of = |id: Id| -> Option<Sides> {
         let (t, i) = p.find(id)?;
         let piece = |c: &Clip, at: f64| {
-            let m = p.media_of(c).filter(|m| m.video)?;
+            let m = p.media_of(c).filter(|m| m.video && !m.is_line())?;
             Some((m.path.clone(), if m.still { 0 } else { at.min(m.dur - 1.0).max(0.0) as i64 }))
         };
         let (a, b) = (p.tracks[t].before(i)?, &p.tracks[t].clips[i]);
         Some([piece(a, a.moment(a.len as f64, p.fps) - 1.0)?, piece(b, b.moment(0.0, p.fps))?])
     };
     let any = || {
-        let mut files = p.media.iter().filter(|m| m.video);
+        let mut files = p.media.iter().filter(|m| m.video && !m.is_line());
         let a = files.next()?;
         let middle = |m: &Media| if m.still { 0 } else { (m.dur / 2.0) as i64 };
         Some([(a.path.clone(), 0), files.next().map_or((a.path.clone(), middle(a)), |b| (b.path.clone(), middle(b)))])
