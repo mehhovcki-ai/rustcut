@@ -39,7 +39,7 @@ open; shot crash-second-window
 check "a second window does not offer the same draft" $(ls $drafts/*.json | wc -l) 1
 kill -9 $pid; wait $pid 2>/dev/null || true
 xdotool windowfocus $(xdotool search --all --onlyvisible --pid $first --name rustcut | tail -1)
-sleep 0.5; xdotool mousemove 980 445 click 1; sleep 2
+sleep 0.5; xdotool mousemove 290 232 click 1; sleep 2
 shot crash-restored
 check "the draft lives on in the new window" "$(cat $drafts/*.json | grep -o '"Text":' | wc -l)" 1
 kill -9 $first; wait $first 2>/dev/null || true
