@@ -35,17 +35,18 @@ const NEWER: &str = "this project was made with a newer rustcut";
 
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let mut text = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        let p = self.packed();
+        let mut text = serde_json::to_string(&p).map_err(|e| e.to_string())?;
         // Older versions can not read these. With the number they say "made with a newer rustcut" and not "no project".
         // A text with one of the words in it costs nothing.
         const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
         let needs = match () {
-            _ if self.spacious() => VERSION,
+            _ if self.spacious() => SPACE,
             _ if NEW.iter().any(|w| text.contains(w)) => LINES,
             _ => 1,
         };
-        if self.version < needs {
-            text = serde_json::to_string(&Project { version: needs, ..self.clone() }).map_err(|e| e.to_string())?;
+        if p.version < needs {
+            text = serde_json::to_string(&Project { version: needs, ..p }).map_err(|e| e.to_string())?;
         }
         replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {}", path.display(), plain(&e)))
     }
@@ -106,6 +107,7 @@ impl Project {
                 (c.id, p.next_id) = (p.next_id, p.next_id + 1);
             }
         });
+        p.unpack();
         // above are the bits the renderer needs
         if p.next_id < 1 << 46 { Ok(()) } else { Err("is damaged".into()) }
     }

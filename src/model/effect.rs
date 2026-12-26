@@ -3,6 +3,7 @@
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// An effect on a clip. Its kind may be unknown, from a newer version or a plugin that is missing: then it does nothing,
 /// but stays in the project.
@@ -24,6 +25,9 @@ pub struct VisualEffect {
     /// where the effect is seen
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<Mask>,
+    /// the table of a LUT
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lut: Option<Lut>,
 }
 
 /// one entry of the tables
@@ -220,6 +224,9 @@ impl EffectKind {
     }
 }
 
+/// What is in this group only looks at one pixel at a time, so all of it fits into a LUT. Untouched it leaves the picture
+/// exactly as it is, see `EffectNow::idle`.
+pub const COLOUR: &str = "Colour";
 /// This one is not drawn on its clip but as a layer of its own below it, that covers the canvas.
 pub const BACKDROP: &str = "backdrop";
 
@@ -234,9 +241,22 @@ pub struct EffectNow {
     pub masks: Vec<MaskNow>,
     /// What is known about the footage at this moment, for the few that need it. See render/steady.rs
     pub turn: [f32; 4],
+    pub lut: Option<Arc<Cube>>,
 }
 
 impl EffectNow {
+    /// one that was never touched
+    pub fn plain(kind: &'static EffectKind) -> EffectNow {
+        let values = kind.values.iter().map(|v| v.default).collect();
+        EffectNow { id: 0, kind, values, mix: 1.0, masks: vec![], turn: [1.0; 4], lut: None }
+    }
+    /// It leaves the picture as it is, so it is not drawn at all: there and back again through a shader is not the same to the bit.
+    fn idle(&self) -> bool {
+        match self.kind.key {
+            LUT => self.lut.is_none(),
+            _ => self.kind.group == COLOUR && self.kind.values.iter().zip(&self.values).all(|(v, now)| v.default == *now),
+        }
+    }
     pub fn get(&self, key: &str) -> f32 {
         self.kind.values.iter().position(|v| v.key == key).map_or(0.0, |i| self.values[i][0])
     }
@@ -255,7 +275,7 @@ impl EffectNow {
 
 impl VisualEffect {
     pub fn new(id: Id, kind: &EffectKind) -> VisualEffect {
-        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), look: String::new(), masks: vec![] }
+        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), look: String::new(), masks: vec![], lut: None }
     }
     pub fn kind(&self) -> Option<&'static EffectKind> {
         if self.id == TRANS { TransKind::find(&self.kind).map(|k| &k.look) } else { EffectKind::find(&self.kind) }
@@ -281,11 +301,10 @@ impl VisualEffect {
         let part = |v, i: usize| if i < Value::parts(v) as usize { get(Slot::Effect(self.id, v, i as u8)) } else { 0.0 };
         EffectNow {
             id: self.id,
-            kind,
             values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
             mix,
-            masks: vec![],
-            turn: [1.0; 4],
+            lut: self.lut.as_ref().and_then(|l| l.table.clone()),
+            ..EffectNow::plain(kind)
         }
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {
@@ -336,7 +355,10 @@ impl Clip {
             let Some(kind) = e.kind() else { continue };
             let mix = self.get(Slot::Effect(e.id, &MIX, 0), t);
             if mix > 0.0 {
-                out.push(EffectNow { masks: masks_now(&e.masks, t), ..e.now(kind, mix, |s| self.get(s, t)) });
+                let now = e.now(kind, mix, |s| self.get(s, t));
+                if !now.idle() {
+                    out.push(EffectNow { masks: masks_now(&e.masks, t), ..now });
+                }
             }
         }
         out

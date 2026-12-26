@@ -588,11 +588,7 @@ fn effects() {
             let mut p = p.clone();
             let c = p.clip_mut(id).unwrap();
             c.add_effect(kind);
-            if kind.key == "colour" {
-                // the only one that does nothing until something is set
-                let slot = c.effects[0].slot("temperature", 0).unwrap();
-                c.anim_mut(slot).unwrap().v = 0.8;
-            }
+            grade_tests::touch(&mut c.effects[0]);
             let a = shot(&mut r, &p, 9, small);
             let moved = far(&a, &rest, 640, 1);
             // a white text has nothing to sharpen or to bend, and lies in the sharp part of a tilt-shift

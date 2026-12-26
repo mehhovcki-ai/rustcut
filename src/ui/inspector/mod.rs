@@ -10,6 +10,7 @@ pub mod attributes;
 pub mod drive;
 pub mod effects;
 mod follow;
+mod grading;
 mod mask;
 mod material;
 mod picture;

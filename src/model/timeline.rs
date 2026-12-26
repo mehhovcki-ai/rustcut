@@ -185,6 +185,7 @@ impl Project {
             buses: vec![],
             markers: vec![],
             script: String::new(),
+            luts: vec![],
             ..*self
         };
         p.swap(&mut t);

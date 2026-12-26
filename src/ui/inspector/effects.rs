@@ -1,5 +1,5 @@
 use super::row::{self, GAP, line, take};
-use super::{Sel, mask, picture};
+use super::{Sel, grading, mask, picture};
 use crate::model::*;
 use crate::ui::widgets::{elide, empty, fold, icon_at, icons};
 use crate::ui::{Editor, saved, theme};
@@ -25,6 +25,8 @@ pub fn targets(ed: &Editor) -> BTreeSet<Id> {
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(picture::fits) else { return };
     let Some(first) = sel.clips().next().cloned() else { return };
+    // or the first move of a slider would wait for the shader
+    ed.renderer.warm(first.effects.iter().filter_map(|e| e.kind()));
     ui.add_space(8.0);
     bar(ed, ui, &sel, &first);
     if first.effects.is_empty() {
@@ -122,6 +124,9 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         footage(ed, ui, first);
     }
     ui.push_id(id, |ui| {
+        if e.kind == LUT {
+            grading::lut(ed, ui, sel, first, e);
+        }
         let show = |ui: &mut Ui, ed: &mut Editor, s: Slot| match s {
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
                 let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
@@ -131,6 +136,7 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
                 }
             }
             Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
+            Slot::Effect(_, v, _) if v.key == MIX.key && e.kind == LUT => row::show(ed, ui, sel, "Strength", s),
             _ => row::show(ed, ui, sel, &s.name(), s),
         };
         let (rare, usual): (Vec<Slot>, Vec<Slot>) = e.slots().into_iter().partition(|s| matches!(s, Slot::Effect(_, v, _) if v.more));
@@ -161,7 +167,7 @@ fn footage(ed: &Editor, ui: &mut Ui, c: &Clip) {
 }
 
 /// Change the effect `id` of `first`, and the same one on the other selected clips. `f` gets its place in the stack.
-fn each(ed: &mut Editor, sel: &Sel, first: &Clip, id: Id, f: impl Fn(&mut Clip, usize)) {
+pub(super) fn each(ed: &mut Editor, sel: &Sel, first: &Clip, id: Id, f: impl Fn(&mut Clip, usize)) {
     sel.change(ed, |c| {
         let Some(id) = c.twin(first, id) else { return };
         if let Some(i) = c.effects.iter().position(|e| e.id == id) {
@@ -251,6 +257,10 @@ fn presets(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip) {
     }
     ui.separator();
     saved::field(ui, Some(&first.effects).filter(|e| !e.is_empty()));
+    if !first.effects.is_empty() {
+        ui.separator();
+        grading::export(ed, ui, first);
+    }
 }
 
 /// where a point of an effect is drawn in the player

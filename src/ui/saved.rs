@@ -16,6 +16,9 @@ pub trait Saved: Serialize + DeserializeOwned + Clone + Send + Sync + 'static {
     const WHAT: &'static str;
     /// these files get handed around, so they are checked like a project
     fn check(&mut self) -> Result<(), String>;
+    fn text(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(self)
+    }
 }
 
 impl Saved for Vec<VisualEffect> {
@@ -24,6 +27,16 @@ impl Saved for Vec<VisualEffect> {
     fn check(&mut self) -> Result<(), String> {
         tidy_effects(self);
         Ok(())
+    }
+    /// here the table of a LUT is part of its effect, there is no project that has it
+    fn text(&self) -> serde_json::Result<Vec<u8>> {
+        let mut all = serde_json::to_value(self)?;
+        for (i, e) in self.iter().enumerate() {
+            if let Some(table) = e.lut.as_ref().and_then(|l| l.table.as_ref()) {
+                all[i]["lut"] = serde_json::to_value(table)?;
+            }
+        }
+        serde_json::to_vec(&all)
     }
 }
 
@@ -44,6 +57,9 @@ impl Saved for Project {
         Project::check(self)?;
         self.moving_clip().map(|_| ()).ok_or("nothing moves in it".into())
     }
+    fn text(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&self.packed())
+    }
 }
 
 pub struct Item<T> {
@@ -63,7 +79,7 @@ fn file(dir: &Path, name: &str) -> PathBuf {
 }
 
 fn write<T: Saved>(path: &Path, what: &T) -> Result<(), String> {
-    let text = serde_json::to_vec(what).map_err(|e| e.to_string())?;
+    let text = what.text().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(path.parent().unwrap_or(path)).and_then(|_| replace_file(path, &text)).map_err(|e| plain(&e))
 }
 

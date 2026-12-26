@@ -9,6 +9,7 @@ src/
     keyframe (Key, Anim)   ease (curves)   param (every number that can be keyframed)
     mask     shapes that say what is seen, on a clip or an effect, and `Matte`: one track cuts another
     effect   what an effect is, effects/ the table of all of them    blend   blend modes
+    lut      tables of colours from .cube files, an effect refers to one and a project file has each once
     looks    ready-made looks: effects with values, a table like the one of the effects
     slot     the address of any value that can have keyframes
     animation  ready-made in, out and loop animations: a Pose for every frame     stagger  the same on several clips in turn
@@ -46,7 +47,7 @@ src/
     shape    shapes and drawings to pixels, on the processor
     space    where layers stand and how a camera sees them, their order and where they cut each other. Only math
     renderer/deep  light, shadows, focus and cuts: what a layer in space needs besides a place
-    chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
+    chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all      chain/lut  tables on the card, and a grade as a table
   audio/     pcm (decoded sound), bank (all of them), player, scrub (heard while the playhead is moved), meter (levels for the ui), loudness (LUFS)
     mix      Mixer: tracks, groups and sends into the sound of player and export
     clips    the clips of a track: speed, fades, gain, effects of their own
@@ -92,6 +93,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Nothing slow on the ui thread.** Use `ed.spawn(...)` and a `Msg`. `egui` draws every frame from the state, panels keep only view state such as a scroll position.
 - **Project files are input from strangers.** `Project::load` checks ranges. Files reach ffmpeg only through `media::input()`, which allows local files and nothing else.
 - **Saving is automatic.** `ui/files/saver.rs` is the only thread that writes projects: into their file once they have one, into `autosave/` before that. A lock file per draft and per open project tells windows apart, the system frees it after a crash. `tools/crash.sh` proves it with kill -9.
+- **Whoever writes a project into a file writes `p.packed()`.** Effects only know the number of their LUT, `packed` puts the tables beside them.
 - **New fields in saved structs** need `#[serde(default)]`, so older projects still open.
 - **Finished files replace old ones by rename.** A failed save or export leaves the old file alone.
 

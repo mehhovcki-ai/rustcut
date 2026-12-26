@@ -34,13 +34,13 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 11 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 18 | 3 | 21 |
-| 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
+| 0.6 | Full colour grading and HDR | 1 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 10 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 118 of 305 done, 57 started.
+**Until production:** 119 of 305 done, 57 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -280,7 +280,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Adjust only a chosen colour, brightness range or masked area
 - [ ] Skin tone tools
 - [ ] Grading steps you can stack, switch off, mix and reorder
-- [ ] LUTs: import, preview, strength and export
+- [x] LUTs: import, preview, strength and export
 - [ ] Film looks with grain, halation and bloom. *So far: 28 ready-made looks on your own footage, with grain and glow, no halation.*
 - [ ] Saved looks, still gallery and split screen comparison. *So far: saved looks.*
 - [ ] Grade a clip, a group, a track or the whole timeline

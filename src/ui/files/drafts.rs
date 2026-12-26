@@ -37,7 +37,8 @@ impl Slot {
         Ok(Slot { file, _lock })
     }
     pub fn write(&self, w: &Work) -> Result<(), String> {
-        let text = serde_json::to_vec(w).map_err(|e| e.to_string())?;
+        let w = Work { project: Arc::new(w.project.packed()), ..w.clone() };
+        let text = serde_json::to_vec(&w).map_err(|e| e.to_string())?;
         replace_file(&self.file, &text).map_err(|e| format!("could not write {}: {e}", self.file.display()))
     }
     pub fn remove(self) {

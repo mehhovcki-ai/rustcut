@@ -2,6 +2,7 @@ use crate::audio::{Bank, Player};
 use crate::media::{Proxies, Thumbs, probe, thumbs};
 use crate::model::*;
 use crate::render::Renderer;
+use crate::ui::library::{looks, luts};
 use crate::ui::preview::Overlay;
 use crate::ui::settings::{Settings, UseProxies};
 use crate::ui::source::Viewer;
@@ -125,6 +126,7 @@ pub struct Editor {
     pub lines: crate::ui::lines::State,
     pub prompter: crate::ui::prompter::State,
     pub spectrum: crate::ui::spectrum::State,
+    pub luts: crate::ui::library::luts::State,
     /// a command wants this panel on screen
     pub show_panel: Option<crate::ui::workspace::Panel>,
     /// loudness of the whole project, measured again after every change while somebody looks at it
@@ -251,6 +253,7 @@ impl Editor {
             lines: Default::default(),
             prompter: Default::default(),
             spectrum: Default::default(),
+            luts: Default::default(),
             show_panel: None,
             later: vec![],
             loud: Default::default(),
@@ -740,6 +743,11 @@ impl Editor {
         if let Some(p) = projects.first() {
             self.open(p);
         }
+        let (files, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| luts::is_lut(p));
+        if !files.is_empty() {
+            let on = luts::on(looks::clips(self));
+            luts::add(self, files, on);
+        }
         if paths.is_empty() {
             return;
         }
@@ -750,7 +758,11 @@ impl Editor {
             let send = |m| _ = tx.send(Msg::Here(now, Box::new(m)));
             let look = |p: &PathBuf| known.iter().find(|m| m.path == *p).cloned().map_or_else(|| probe(p), Ok);
             let mut all = vec![];
-            for some in unfold(paths).chunks(4) {
+            let (files, paths): (Vec<_>, Vec<_>) = unfold(paths).into_iter().partition(|p| luts::is_lut(p));
+            if !files.is_empty() {
+                send(Msg::Do(Box::new(|ed| luts::add(ed, files, None))));
+            }
+            for some in paths.chunks(4) {
                 let found: Vec<_> = std::thread::scope(|s| {
                     let jobs: Vec<_> = some.iter().map(|p| s.spawn(|| look(p))).collect();
                     jobs.into_iter().map(|j| j.join().unwrap_or(Err("rustcut hit a bug with this file".into()))).collect()
@@ -978,7 +990,7 @@ impl Editor {
 fn unfold(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     const KNOWN: &str = " mp4 m4v mov mkv webm avi gif ts mts m2ts flv wmv asf 3gp 3g2 mpg mpeg vob mxf ogv dv \
         mp3 m4a aac flac ogg oga opus wma aif aiff wav mka ac3 caf wv \
-        jpg jpeg png apng webp bmp tif tiff tga avif heic heif hif ";
+        jpg jpeg png apng webp bmp tif tiff tga avif heic heif hif cube ";
     let known = |p: &Path| p.extension().is_some_and(|e| KNOWN.contains(&format!(" {} ", e.to_string_lossy().to_lowercase())));
     fn walk(dir: &Path, deep: usize, out: &mut Vec<PathBuf>, known: &dyn Fn(&Path) -> bool) {
         let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();

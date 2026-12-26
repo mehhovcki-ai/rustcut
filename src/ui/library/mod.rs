@@ -7,7 +7,8 @@ pub mod effects;
 mod elements;
 mod emoji;
 mod layouts;
-mod looks;
+pub mod looks;
+pub mod luts;
 pub mod materials;
 pub mod media;
 pub mod shapes;
@@ -65,6 +66,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
     ui.add_space(6.0);
     ui.push_id(open, |ui| TABS[open].2(ed, ui));
+    // let go over the library they only go in there, anywhere else one is also put on a clip
+    if ui.rect_contains_pointer(all) && ed.dropped.iter().any(|f| luts::is_lut(f)) {
+        let new = ed.dropped.extract_if(.., |f| luts::is_lut(f)).collect();
+        luts::add(ed, new, None);
+    }
     if !ed.over_tracks && ui.input(|i| !i.raw.hovered_files.is_empty()) {
         ring(ui.painter(), all, true);
     }

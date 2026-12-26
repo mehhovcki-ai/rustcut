@@ -1,12 +1,14 @@
 //! Ready-made looks and the sets of effects people saved, on the user's own footage. One click puts one on.
 use super::effects::{film, moving, still};
+use super::luts;
 use crate::model::*;
 use crate::ui::inspector::effects::targets;
 use crate::ui::inspector::row::{self, Num};
-use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid, ring};
+use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid, icons, ring};
 use crate::ui::{Editor, saved, theme};
-use eframe::egui::{Color32, Painter, Rect, TextEdit, Ui, pos2};
+use eframe::egui::{Color32, Painter, Rect, Sense, TextEdit, Ui, pos2, vec2};
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 /// the group of what people saved themselves
 const YOURS: &str = "Yours";
@@ -19,10 +21,12 @@ struct Choice {
     effects: Vec<VisualEffect>,
     /// where it is in the list of saved ones
     saved: Option<usize>,
+    /// of a LUT, its table is read when its card is seen
+    file: Option<PathBuf>,
 }
 
 /// Clips a look goes to. Without a selection it is the footage at the playhead, not the title above it.
-fn clips(ed: &Editor) -> BTreeSet<Id> {
+pub fn clips(ed: &Editor) -> BTreeSet<Id> {
     let head = ed.head();
     let footage = |t: &Track| Some(&t.clips[t.at(head)?]).filter(|c| matches!(c.kind, Kind::Media(_))).map(|c| c.id);
     let video = ed.p.tracks.iter().rev().filter(|t| t.kind == TrackKind::Video && !t.lock && !t.hide);
@@ -43,9 +47,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let id = ui.scope_id().with("find");
     let (mut word, mut group): (String, &'static str) = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let mine = saved::all::<Vec<VisualEffect>>(ui.ctx());
+    let ids = clips(ed);
     ui.horizontal(|ui| {
-        let list = 124.0;
-        let field = (ui.available_width() - list - 14.0).max(60.0);
+        let folder = 26.0;
+        let list = (ui.available_width() * 0.42).min(124.0);
+        let field = (ui.available_width() - list - folder - 22.0).max(60.0);
         ui.add_sized([field, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search looks"));
         dropdown("groups", list, if group.is_empty() { "All" } else { group }).show_ui(ui, |ui| {
             ui.selectable_value(&mut group, "", "All");
@@ -53,29 +59,42 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
                 ui.selectable_value(&mut group, l[0].group, l[0].group);
             }
             ui.selectable_value(&mut group, YOURS, YOURS);
+            ui.selectable_value(&mut group, luts::GROUP, luts::GROUP);
         });
+        let rect = ui.allocate_exact_size(vec2(folder, theme::ROW), Sense::hover()).0;
+        luts::button(ed, ui, rect, luts::on(ids.clone()));
     });
-    let ids = clips(ed);
     strength(ed, ui, &ids);
     ui.add_space(4.0);
 
     let mut all = vec![];
     if word.trim().is_empty() {
-        all.push(Choice { key: String::new(), name: "None".into(), effects: vec![], saved: None });
+        all.push(Choice { key: String::new(), name: "None".into(), effects: vec![], saved: None, file: None });
     }
     for (i, item) in mine.iter().enumerate().filter(|_| group.is_empty() || group == YOURS) {
         if has_words(&format!("{} {YOURS}", item.name), &word) {
             let key = format!("saved {}", item.name);
             let effects = item.what.iter().map(|e| VisualEffect { look: key.clone(), ..e.clone() }).collect();
-            all.push(Choice { key, name: item.name.clone(), effects, saved: Some(i) });
+            all.push(Choice { key, name: item.name.clone(), effects, saved: Some(i), file: None });
         }
     }
+    let files = if group.is_empty() || group == luts::GROUP { luts::all(ed) } else { vec![] };
+    let some = !files.is_empty();
+    for (name, path) in files.into_iter().filter(|f| has_words(&format!("{} {}", f.0, luts::GROUP), &word)) {
+        all.push(Choice { key: format!("lut {name}"), name, effects: vec![], saved: None, file: Some(path) });
+    }
     let ready = Look::found(&word, group);
-    all.extend(ready.map(|l| Choice { key: l.key.into(), name: l.name.into(), effects: l.effects(), saved: None }));
+    all.extend(ready.map(|l| Choice { key: l.key.into(), name: l.name.into(), effects: l.effects(), saved: None, file: None }));
     ui.data_mut(|d| d.insert_temp(id, (word, group)));
-    if all.is_empty() || (group == YOURS && mine.is_empty()) {
+    if all.is_empty() || (group == YOURS && mine.is_empty()) || (group == luts::GROUP && !some) {
         let area = ui.available_rect_before_wrap();
         match group {
+            luts::GROUP if !some => {
+                empty(ui, area, icons::FOLDER_OPEN, "No LUTs yet", "Drop .cube files on the window, or click here to choose some");
+                if ui.interact(area, id.with("choose"), Sense::click()).clicked() {
+                    luts::choose(ed, luts::on(ids));
+                }
+            }
             YOURS => empty(ui, area, "", "No looks of your own yet", "Save the effects of a clip with the bookmark in its Effects tab"),
             _ => empty(ui, area, "", "No look with that name", "Try another word, or choose All"),
         }
@@ -88,13 +107,18 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     // a few each time, so opening the tab does not stop the window
     let mut left = 3;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
+        let look = &mut all[i];
+        let table = look.file.as_ref().and_then(|f| luts::table(ed, f));
+        look.effects.extend(table.map(|t| luts::effect(&look.name, t)));
         let look = &all[i];
         // the three dots of a saved one stand at the right of its name
         let dots = Rect::from_min_max(pos2(rect.right() - 22.0, rect.bottom() - CARD_NAME), rect.max);
         let id = ("look", &look.key);
         let card = ui.push_id(id, |ui| Card::new(ui, rect, &look.name)).inner;
         let name = format!("look {}", look.key);
-        let mut tex = still(ed, ui, &name, &look.effects, &mut left);
+        // not read yet
+        let blank = look.file.is_some() && look.effects.is_empty();
+        let mut tex = if blank { None } else { still(ed, ui, &name, &look.effects, &mut left) };
         if card.over && tex.is_some() {
             over = Some(i);
             tex = moving(ed, ui, &name, &look.effects);
@@ -106,7 +130,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         };
         draw(ui.painter(), card.pic);
         // there is only ever one, so the whole card is the button
-        if card.plus(ui, "Put it on the selected clip") || card.r.clicked() {
+        if (card.plus(ui, "Put it on the selected clip") || card.r.clicked()) && !blank {
             put = Some(i);
         }
         if on.as_ref() == Some(&look.key) {
@@ -114,6 +138,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         }
         if let Some(item) = look.saved.map(|i| &mine[i]) {
             saved::menu(ui, dots, &card.r, item);
+        }
+        if let Some(path) = &look.file {
+            luts::menu(ed, ui, dots, &card.r, (&look.name, path));
         }
         if !look.effects.is_empty() {
             card.drag(ui, look.effects.clone(), &look.name, draw);
@@ -138,7 +165,7 @@ fn change(c: &mut Clip, look: &[VisualEffect]) {
     }
 }
 
-fn wear(ed: &mut Editor, ids: BTreeSet<Id>, look: &[VisualEffect]) {
+pub fn wear(ed: &mut Editor, ids: BTreeSet<Id>, look: &[VisualEffect]) {
     if ids.is_empty() {
         ed.say("A look goes on a clip. Select one, or move the playhead over it.");
         return;

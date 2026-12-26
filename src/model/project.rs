@@ -1,5 +1,6 @@
 use crate::model::*;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Project {
@@ -35,11 +36,16 @@ pub struct Project {
     /// 0 in a project with only one.
     #[serde(default, skip_serializing_if = "none")]
     pub open: Id,
+    /// Only in files: the tables of its LUTs. In memory the effects have them, see `packed`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "super::lut::whole")]
+    pub luts: Vec<Arc<Cube>>,
 }
 
-/// The newest version a file can have: something in it stands in space. Those with several timelines, or with other things an
-/// older rustcut can not read, are `LINES`, all others are 1 and open in every one.
-pub const VERSION: u32 = 3;
+/// The newest version a file can have: it has a LUT, an older rustcut would forget the table.
+pub const VERSION: u32 = 4;
+/// Something in it stands in space. Those with several timelines, or with other things an older rustcut can not read, are
+/// `LINES`, all others are 1 and open in every one.
+pub const SPACE: u32 = 3;
 pub const LINES: u32 = 2;
 
 fn none(id: &Id) -> bool {
@@ -66,6 +72,7 @@ impl Default for Project {
             speakers: Speakers::default(),
             script: String::new(),
             open: 0,
+            luts: vec![],
         };
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Audio);

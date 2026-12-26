@@ -4,6 +4,7 @@ use crate::model::*;
 use crate::ui::inspector::effects::TAB;
 use crate::ui::inspector::ramp::times;
 use crate::ui::library::effects::Dragged;
+use crate::ui::library::luts;
 use crate::ui::{Action, Editor, Swap, theme};
 use eframe::egui::{self, CursorIcon, Modifiers, PointerButton, Pos2, Rect, Response, Stroke, pos2};
 use std::collections::BTreeSet;
@@ -709,6 +710,17 @@ fn from_outside(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::Ui, area: &
             v.dropping = false;
             ed.dropped.clear();
             ed.replace_with(Swap::Clip(id), path);
+        }
+        return true;
+    }
+    if luts::is_lut(&path) {
+        let on = clip_under(&ed.p, l, pos);
+        (ed.over_tracks, v.dropping, v.snap, v.target) = (ed.dropped.is_empty(), ed.dropped.is_empty(), None, on);
+        if !ed.dropped.is_empty() {
+            // the others go the usual way
+            let files = ed.dropped.extract_if(.., |f| luts::is_lut(f)).collect();
+            v.target = None;
+            luts::add(ed, files, luts::on(on.into_iter().collect()));
         }
         return true;
     }
