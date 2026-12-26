@@ -1,5 +1,6 @@
 use super::*;
 mod curves;
+mod declip;
 mod effects;
 mod examples;
 mod mixing;

@@ -85,6 +85,11 @@ impl Effect {
             limit(&mut e.hum, 0.0, 70.0);
             limit(&mut e.voice, -80.0, 0.0);
         }
+        if let Fx::Declip(Declip { cut, .. }) | Fx::Enhance(Enhance { cut, .. }) = &mut self.fx {
+            limit(&mut cut.up, 0.0, 200.0);
+            limit(&mut cut.down, 0.0, 200.0);
+            limit(&mut cut.soft, 0.0, 1.0);
+        }
     }
 }
 
@@ -113,6 +118,7 @@ pub enum Fx {
     Echo(Echo),
     Wind(Wind),
     Enhance(Enhance),
+    Declip(Declip),
 }
 
 /// One number of an effect and what it is.
@@ -483,6 +489,35 @@ settings!(Noise {
     more = 0.0, "Sensitivity", -12.0, 12.0, " dB";
 } and { profile: Profile = Profile::default() });
 
+/// The level at which the tops of a recording were cut off, 0 where they were not.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cut {
+    pub up: f32,
+    pub down: f32,
+    /// How far the plateaus go up and down, as a share. MP3 and AAC leave them rough.
+    pub soft: f32,
+}
+
+impl Cut {
+    pub fn known(&self) -> bool {
+        self.up > 0.0 || self.down > 0.0
+    }
+}
+
+settings!(
+    /// draws the tops again that were cut off
+    Declip {
+        amount = 1.0, "Amount", 0.0, 1.0, "%";
+        /// new tops are higher than the old ones, without the limiter they need room
+        level = 0.0, "Level", -24.0, 0.0, " dB";
+    } and {
+        cut: Cut = Cut::default(),
+        /// it was looked for
+        found: bool = false,
+    }
+);
+
 settings!(Hum {
     freq = 50.0, "Hum", 40.0, 70.0, " Hz";
     tones = 12.0, "Overtones", 0.0, 24.0, "";
@@ -518,15 +553,17 @@ settings!(
         /// 0 for none
         hum: f32 = 0.0,
         /// LUFS of the voice as it was recorded
-        voice: f32 = -20.0
+        voice: f32 = -20.0,
+        /// where it was cut off because it was too loud
+        cut: Cut = Cut::default(),
     }
 );
 
 impl Enhance {
     /// the effects it is made of
-    pub fn chain(&self) -> [Fx; 5] {
+    pub fn chain(&self) -> Vec<Fx> {
         let a = self.amount;
-        [
+        let mut all = vec![
             Fx::Hum(Hum {
                 freq: self.hum.max(40.0),
                 amount: if self.hum > 0.0 { 40.0 * a } else { 0.0 },
@@ -543,7 +580,12 @@ impl Enhance {
                 release: 140.0,
                 makeup: self.gain * a,
             }),
-        ]
+        ];
+        // it takes time, so only where there is something to repair
+        if self.cut.known() {
+            all.insert(0, Fx::Declip(Declip { amount: (a * 2.0).min(1.0), cut: self.cut, found: true, ..Default::default() }));
+        }
+        all
     }
 }
 
@@ -556,7 +598,7 @@ pub const GROUPS: [(&str, &[&str]); 6] = [
     ("Space", &["Reverb", "Delay", "Stereo width"]),
     ("Movement", &["Chorus", "Flanger", "Phaser", "Tremolo"]),
     ("Voice", &["Enhance voice", "Voice changer"]),
-    ("Clean up", &["Remove noise", "Remove hum", "Remove clicks", "Mouth noise", "Less echo", "Wind and rumble"]),
+    ("Clean up", &["Remove noise", "Remove hum", "Remove clicks", "Mouth noise", "Less echo", "Wind and rumble", "Repair distortion"]),
 ];
 
 macro_rules! every {
@@ -599,6 +641,7 @@ every! {
     Echo, "Less echo", "Makes a voice in an empty room sound closer";
     Wind, "Wind and rumble", "Takes away wind in the microphone, steps and rumble";
     Enhance, "Enhance voice", "One click: less noise, clearer, even and loud enough";
+    Declip, "Repair distortion", "For recordings that were too loud: draws the tops of the wave again that were cut off";
 }
 
 impl Fx {
@@ -630,6 +673,7 @@ impl Fx {
             Fx::Echo(x) => x.knobs(),
             Fx::Wind(x) => x.knobs(),
             Fx::Enhance(x) => x.knobs(),
+            Fx::Declip(x) => x.knobs(),
         }
     }
     /// what sorts of this effect there are, and which it is
@@ -667,6 +711,7 @@ impl Fx {
             Fx::Noise(n) => !n.profile.known(),
             Fx::Hum(h) => !h.found,
             Fx::Enhance(e) => !e.profile.known(),
+            Fx::Declip(d) => !d.found,
             _ => false,
         }
     }
@@ -678,7 +723,25 @@ impl Fx {
         match (self, new) {
             (Fx::Noise(a), Fx::Noise(b)) => a.profile = b.profile,
             (Fx::Hum(a), Fx::Hum(b)) => (a.freq, a.amount, a.found) = (b.freq, b.amount, b.found),
-            (Fx::Enhance(a), Fx::Enhance(b)) => (a.profile, a.hum, a.voice, a.gain) = (b.profile, b.hum, b.voice, b.gain),
+            (Fx::Enhance(a), Fx::Enhance(b)) => (a.profile, a.hum, a.voice, a.gain, a.cut) = (b.profile, b.hum, b.voice, b.gain, b.cut),
+            (Fx::Declip(a), Fx::Declip(b)) => (a.cut, a.found) = (b.cut, b.found),
+            _ => {}
+        }
+    }
+
+    /// what was learned from a sound that is so many dB louder now
+    pub(super) fn louder(&mut self, db: f32) {
+        let shift =
+            |p: &mut Profile| p.0.iter_mut().flatten().filter(|v| **v > Profile::NONE).for_each(|v| *v = (*v + db).clamp(-199.0, 0.0));
+        let scale = |c: &mut Cut| (c.up, c.down) = (c.up * from_db(db), c.down * from_db(db));
+        match self {
+            Fx::Noise(n) => shift(&mut n.profile),
+            Fx::Declip(d) => scale(&mut d.cut),
+            Fx::Enhance(e) => {
+                shift(&mut e.profile);
+                scale(&mut e.cut);
+                e.voice += db;
+            }
             _ => {}
         }
     }
@@ -788,8 +851,8 @@ impl Fx {
             Fx::Mouth(_) => vec![("Soft", mouth(0.3)), ("Normal", mouth(0.5)), ("Strong", mouth(0.8))],
             Fx::Echo(_) => vec![("Living room", echo(0.5, 0.4)), ("Empty room", echo(0.6, 0.8)), ("Big hall", echo(0.8, 1.8))],
             Fx::Wind(_) => vec![("Rumble only", wind(0.35, 70.0)), ("Wind", wind(0.7, 90.0)), ("Storm", wind(1.0, 130.0))],
-            // these three listen instead
-            Fx::Noise(_) | Fx::Hum(_) | Fx::Enhance(_) => vec![],
+            // these listen instead
+            Fx::Noise(_) | Fx::Hum(_) | Fx::Enhance(_) | Fx::Declip(_) => vec![],
         }
     }
 }

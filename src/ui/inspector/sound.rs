@@ -145,7 +145,7 @@ fn loudness(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let n = Num { min: -GAIN as f64, max: GAIN as f64, slide: (-24.0, 24.0), log: false, step: 0.1, decimals: 1, unit: " dB" };
     let (now, mixed) = sel.same(|c| c.gain);
     if let Some(v) = row::plain(ui, "Gain", (now as f64, mixed), &n, 0.0) {
-        sel.change(ed, |c| c.gain = v as f32);
+        sel.change(ed, |c| c.set_gain(v as f32));
     }
     if sel.ids.len() < 2 {
         return;

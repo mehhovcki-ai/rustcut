@@ -739,7 +739,7 @@ impl Editor {
             Msg::Gains(Ok(all)) => {
                 let p = self.edit();
                 for (id, gain) in all {
-                    p.clip_mut(id).into_iter().for_each(|c| c.gain = gain);
+                    p.clip_mut(id).into_iter().for_each(|c| c.set_gain(gain));
                 }
             }
             Msg::Gains(Err(e)) => self.complain(e),

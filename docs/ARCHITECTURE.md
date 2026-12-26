@@ -40,7 +40,7 @@ src/
     stretch  another speed at the same pitch
     stage    one effect with its memory, and chains of them, late ones included
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
-    spectral noise, echo, voice      clean  hum, clicks, wind    learn  effects that listen first
+    spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    learn  effects that listen first
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
