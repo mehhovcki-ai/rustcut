@@ -50,6 +50,9 @@ When you change something, the panel calls `ed.edit()` and changes the `Project`
 | base | the project as it was before the change that is going on, drags start from it |
 | key, keyframe, keypoint | the same thing |
 | motion | a ready-made in, out or loop animation, not keyframes |
+| controller | a clip nobody sees, others follow it |
+| family | the pieces of one clip that was cut, whoever follows it follows all of them |
+| drive | what moves a value besides its keys: a sound, the beat, another value, a formula |
 | strip | the thumbnails of one file in one texture |
 | spec | the exact order for a decoder |
 | proxy | a small quick copy of a file, only for looking, never for exports |

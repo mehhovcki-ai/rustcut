@@ -1,13 +1,14 @@
 use super::visual::{Visuals, heights};
 use crate::audio::Bank;
-use crate::media::{Frame, Pool, Spec};
+use crate::media::{Frame, GUIDE, OLDER, Pool, SLOT, Spec};
 use crate::model::*;
 use crate::render::between::{Passes, Tween};
 use crate::render::blur::{Blur, samples};
 use crate::render::mask::MaskPainter;
+use crate::render::steady::Steady;
 use crate::render::*;
 use eframe::wgpu;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
@@ -18,6 +19,7 @@ struct Picture {
 }
 
 /// something to draw on the canvas
+#[derive(Clone, Copy)]
 struct Layer {
     clip: Id,
     u: Uniform,
@@ -25,14 +27,55 @@ struct Layer {
     from: From,
 }
 
-/// the picture of a layer: straight from its clip, out of one of the stacks, or all that a blurred clip was during the frame
+/// The picture of a layer: straight from its clip, out of one of the stacks, all that a blurred clip was during the
+/// frame, or the whole of a transition.
 #[derive(Clone, Copy)]
 enum From {
     Clip,
     Stack(usize),
     Blur(usize),
+    Turn(usize),
     /// what effects make of all that is drawn so far
     Below(usize),
+    /// a clip cut out by another track
+    Matte(usize),
+}
+
+impl From {
+    /// It is made when everything below it is drawn, as it needs that or other layers.
+    fn is_late(self) -> bool {
+        matches!(self, From::Turn(_) | From::Below(_) | From::Matte(_))
+    }
+}
+
+/// The layers of a clip and those of the track that cuts it.
+struct Matted {
+    layers: [Vec<Layer>; 2],
+    how: Matte,
+    /// where the uniforms of both begin
+    at: [usize; 2],
+}
+
+/// everything `compose` needs to draw a layer, made before it
+struct Ready<'a> {
+    uniforms: &'a wgpu::BindGroup,
+    stacks: &'a [Made],
+    blurred: &'a [Made],
+    adjusts: &'a [Adjust],
+    matted: &'a [Matted],
+    turns: &'a [Turn],
+    size: (u32, u32),
+}
+
+/// a transition: all that is seen of the clip that goes and of the one that comes, and what turns one into the other
+#[derive(Clone)]
+struct Turn {
+    /// the third is the picture some kinds go by
+    sides: [Vec<Layer>; 3],
+    /// where the uniforms of each begin
+    at: [usize; 3],
+    look: EffectNow,
+    scene: Scene,
 }
 
 /// an adjustment layer
@@ -52,6 +95,9 @@ struct Moving {
     samples: Vec<Vec<Uniform>>,
 }
 
+/// a texture from the shelf, ready to be drawn
+type Made = (wgpu::Texture, wgpu::BindGroup);
+
 /// The last two pictures of a clip that shows what is between them, by decoder, pace of playing and number. While it
 /// plays they can be proxies, which must not stay when it stops.
 type Pair = (Spec, i64, [(i64, Arc<Frame>); 2]);
@@ -60,6 +106,8 @@ type Pair = (Spec, i64, [(i64, Arc<Frame>); 2]);
 struct Stack {
     clip: Id,
     sheet: Sheet,
+    /// effects that need earlier pictures, with the textures of those. They come before all others.
+    time: Vec<(EffectNow, Vec<Id>)>,
     masks: Vec<MaskNow>,
     effects: Vec<EffectNow>,
     scene: Scene,
@@ -81,6 +129,7 @@ impl Adjust {
             frame: look.frame,
             seed: look.seed as u32,
             clip: look.clip,
+            turn: [1.0; 4],
         };
         let px = |v: f32| (v.round() as u32).clamp(1, limit);
         Adjust { clip: look.clip, masks, effects, scene, size: (px(wide), px(high)) }
@@ -122,8 +171,93 @@ impl Stack {
             frame: look.frame,
             seed: look.seed as u32,
             clip: look.clip,
+            turn: [1.0; 4],
         };
-        Some(Stack { clip: look.clip, sheet, masks, effects, scene })
+        Some(Stack { clip: look.clip, sheet, time: vec![], masks, effects, scene })
+    }
+}
+
+/// The blurred background of a clip: the `shown` part of its picture, so large that it covers the canvas, and how that is
+/// drawn. `u` is the clip itself.
+fn behind_clip(u: Uniform, [l, t, r, b]: [f32; 4], natural: (f32, f32), e: EffectNow, look: Look, limit: u32) -> Option<(Stack, Uniform)> {
+    let canvas = (u.origin[2], u.origin[3]);
+    let part = [(r - l) * natural.0, (b - t) * natural.1];
+    let k = (canvas.0 / part[0]).max(canvas.1 / part[1]);
+    if !k.is_finite() {
+        return None;
+    }
+    // what would hang over the canvas is cut off
+    let half = [canvas.0 / k / natural.0 / 2.0, canvas.1 / k / natural.1 / 2.0];
+    let mid = [(l + r) / 2.0, (t + b) / 2.0];
+    let size = [natural.0 * k, natural.1 * k];
+    let clip = Clip::new(look.clip, Kind::Text(TextStyle::default()), 0, 1);
+    let mut full = place(&clip, 0.0, &[], (size[0], size[1]), canvas);
+    full.crop = [mid[0] - half[0], mid[1] - half[1], mid[0] + half[0], mid[1] + half[1]];
+    full.shift(1.0, [(0.5 - mid[0]) * size[0], (0.5 - mid[1]) * size[1]]);
+    (full.more, full.texel) = (u.more, u.texel);
+    // half of the pixels are enough for something that is blurred
+    let stack = Stack::new(&full, look, (0.5 * k, natural), (vec![], vec![EffectNow { mix: 1.0, ..e }]), limit, |u| vec![u])?;
+    let placed = stack.sheet.place(&full);
+    Some((stack, placed))
+}
+
+/// Which clips are cut by which tracks at a frame: track of the clip, the clip, the track that cuts it.
+struct Mattes(Vec<(usize, Id, usize)>, Vec<Matte>);
+
+impl Mattes {
+    fn new(p: &Project, frame: i64) -> Mattes {
+        let mut out = Mattes(vec![], vec![]);
+        if p.tracks.iter().all(|t| t.clips.iter().all(|c| c.matte.is_none())) {
+            return out;
+        }
+        for (t, track) in p.tracks.iter().enumerate().filter(|(_, t)| t.kind == TrackKind::Video) {
+            let Some(s) = track.showing(frame) else { continue };
+            for c in s.leaving.into_iter().chain([s.clip]).map(|i| &track.clips[i]) {
+                let by = c.matte.filter(|m| m.track != 0);
+                let Some((m, by)) = by.and_then(|m| Some((m, p.tracks.iter().position(|t| t.id == m.track)?))) else { continue };
+                // two that cut each other would leave nothing, the first one wins
+                if p.tracks[by].kind == TrackKind::Video && !out.leads(by, t) {
+                    out.0.push((t, c.id, by));
+                    out.1.push(m);
+                }
+            }
+        }
+        out
+    }
+    fn leads(&self, from: usize, to: usize) -> bool {
+        from == to || self.0.iter().any(|m| m.0 == from && self.leads(m.2, to))
+    }
+    /// The layers of a track, with one instead of all those of a clip that is cut. Clips in a transition are cut before it.
+    fn resolve<'a>(
+        &self,
+        own: &[Layer],
+        of: &impl Fn(usize) -> &'a [Layer],
+        canvas: (f32, f32),
+        (matted, turns): (&mut Vec<Matted>, &mut [Turn]),
+    ) -> Vec<Layer> {
+        let mut all = vec![];
+        for own in own.chunk_by(|a, b| a.clip == b.clip) {
+            if let [Layer { from: From::Turn(n), .. }] = own {
+                for i in 0..2 {
+                    let side = std::mem::take(&mut turns[*n].sides[i]);
+                    turns[*n].sides[i] = self.resolve(&side, of, canvas, (&mut *matted, &mut *turns));
+                }
+            }
+            // a track that cuts several clips comes by several times, but its own clips are cut once
+            let done = matches!(own[0].from, From::Turn(_) | From::Matte(_));
+            let Some(i) = self.0.iter().position(|m| m.1 == own[0].clip).filter(|_| !done) else {
+                all.extend_from_slice(own);
+                continue;
+            };
+            let mut by = self.resolve(of(self.0[i].2), of, canvas, (&mut *matted, &mut *turns));
+            // a layer that only changes others has no shape
+            by.retain(|l| !matches!(l.from, From::Below(_)));
+            let own_blend = own[0].blend;
+            let layers = [own.to_vec(), by].map(|l| l.into_iter().map(|l| Layer { blend: Blend::Normal, ..l }).collect());
+            matted.push(Matted { layers, how: self.1[i], at: [0; 2] });
+            all.push(Layer { clip: own[0].clip, u: Uniform::sheet(canvas), blend: own_blend, from: From::Matte(matted.len() - 1) });
+        }
+        all
     }
 }
 
@@ -164,7 +298,13 @@ pub struct Renderer {
     /// where pictures that move with the sound listen, the one of the player and the export
     pub sound: Bank,
     visuals: Visuals,
+    steady: Steady,
 }
+
+/// pictures per second of the footage on the cards of the library
+pub const CARD_RATE: Fps = Fps { num: 12, den: 1 };
+/// stands for the clip in the numbers of their earlier pictures
+const CARD_OLDER: Id = (1 << 40) - 1;
 
 impl Renderer {
     pub fn new(gpu: Gpu) -> Renderer {
@@ -230,6 +370,7 @@ impl Renderer {
             nv12: None,
             sound: Bank::default(),
             visuals: Visuals::default(),
+            steady: Steady::default(),
             gpu,
         }
     }
@@ -259,6 +400,7 @@ impl Renderer {
         match &c.kind {
             Kind::Media(m) => p.media(*m).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32))),
             Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
+            Kind::Controller => (p.h as f32 * 0.15, p.h as f32 * 0.15),
             Kind::Material(_) => (p.w as f32, p.h as f32),
             Kind::Adjust => (p.w as f32, p.h as f32),
             Kind::Text(_) => {
@@ -277,6 +419,7 @@ impl Renderer {
         let mut layers: Vec<Layer> = vec![];
         let mut stacks: Vec<Stack> = vec![];
         let mut moving: Vec<Moving> = vec![];
+        let mut turns: Vec<Turn> = vec![];
         let mut adjusts: Vec<Adjust> = vec![];
         self.now = frame;
         if self.passes.is_none() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.between != Between::Repeat) {
@@ -289,20 +432,30 @@ impl Renderer {
             }
         }
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
-        let video: Vec<_> = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.hide).collect();
+        let mattes = Mattes::new(p, frame);
+        let used = |i: usize| mattes.0.iter().any(|m| m.2 == i);
+        let video: Vec<(usize, &Track)> =
+            p.tracks.iter().enumerate().filter(|(i, t)| t.kind == TrackKind::Video && (!t.hide || used(*i))).collect();
+        // which layers came from which track
+        let mut spans = vec![];
 
-        for track in &video {
+        for (n, track) in &video {
+            spans.push((*n, layers.len()));
             // open the next clip early, so the cut to it does not wait for a decoder
             let step = self.pool.step;
             let next = if step < 0 {
                 // backwards a clip shows up first where the transition out of it ends
                 track.clips.iter().enumerate().rev().find_map(|(i, c)| {
-                    let after = track.clips.get(i + 1).filter(|n| n.start == c.end() && !n.off).and_then(|n| n.trans);
-                    let end = c.end() + after.map_or(0, |t| t.len);
+                    let end = c.end() + track.tail(i);
                     (end <= frame && !c.off).then_some((c, frame - end, end - 1 - c.start))
                 })
             } else {
-                track.clips.iter().find(|c| c.start > frame && !c.off).map(|c| (c, c.start - frame, 0))
+                // and forwards where the transition into it begins
+                let from = |i: usize| track.clips[i].start - track.lead(i);
+                let i = track.clips.partition_point(|c| c.start <= frame);
+                (i..track.clips.len())
+                    .find(|i| from(*i) > frame && !track.clips[*i].off)
+                    .map(|i| (&track.clips[i], from(i) - frame, -track.lead(i)))
             };
             if (wait || step != 0)
                 && let Some((n, away, k)) = next
@@ -316,46 +469,49 @@ impl Renderer {
             // the last frame before it goes around, and the first one after
             let jump = self.round.map(|(from, to)| if step < 0 { (frame - from, to - 1) } else { (to - 1 - frame, from) });
             if let Some((_, to)) = jump.filter(|(away, _)| step != 0 && (0..p.fps.f64() as i64 * step.abs()).contains(away))
-                && let Some(i) = track.at(to)
+                && let Some(s) = track.showing(to)
             {
-                let c = &track.clips[i];
-                let under = c.trans.filter(|t| to - c.start < t.len).and_then(|_| track.before(i));
-                for c in under.into_iter().chain([c]) {
+                for c in s.leaving.into_iter().chain([s.clip]).map(|i| &track.clips[i]) {
                     if let Some(m) = p.media_of(c).filter(|m| m.video) {
                         self.pool.prepare_again(c.id, &spec(p, c, m, size), to - c.start);
                     }
                 }
             }
-            let Some(i) = track.at(frame).filter(|&i| !track.clips[i].off) else { continue };
-            let c = &track.clips[i];
-            let trans = c.trans.filter(|t| frame - c.start < t.len);
-            let before = trans.and_then(|_| track.before(i)).filter(|b| !b.off);
-            let x = trans.map_or(1.0, |t| ((frame - c.start) as f32 + 0.5) / t.len as f32);
+            let Some(showing) = track.showing(frame) else { continue };
+            let mut sides = [vec![], vec![], vec![]];
 
-            for (c, i, leaving) in before.map(|b| (b, i - 1, true)).into_iter().chain([(c, i, false)]) {
+            for i in showing.leaving.into_iter().chain([showing.clip]) {
+                let (c, leaving) = (&track.clips[i], i != showing.clip);
                 let t = (frame - c.start) as f64;
                 let tail = track.tail(i);
                 // ponytail: a text whose size or colour moves is painted anew for every frame, on the processor
-                let style = c.style(t);
+                let leads = self.leads(p, c).waiting(wait);
+                let now = leads.live(p, c, t);
+                let style = now.style(t);
                 let mut between = None;
+                let mut effects = now.effects_at(t);
+                // before the picture of now, so the decoder only has to go forwards
+                ready &= self.steady.tell(p, track, i, t, &mut effects, wait);
+                let older = self.older(p, c, &mut effects, frame, size, wait, &mut ready);
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
                         let s = style.as_deref().unwrap_or(s);
-                        let sharp = detail(c).clamp(0.5, 4.0);
+                        let sharp = detail(p, c).clamp(0.5, 4.0);
                         let f = self.text_frame(c, s, size, sharp);
                         let n = (f.w as f32 / sharp, f.h as f32 / sharp);
                         (Some(f), n)
                     }
                     Kind::Visual(v) => {
                         let natural = v.size(canvas_px);
-                        let px = |x: f32| ((x * detail(c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
+                        let px = |x: f32| ((x * detail(p, c).clamp(0.25, 4.0)) as u32).clamp(4, limit);
                         ready &= self.visual(p, c.id, v, frame, (px(natural.0), px(natural.1)), wait);
                         (self.pictures.get(&c.id).map(|p| p.frame.clone()), natural)
                     }
+                    Kind::Controller => continue,
                     Kind::Material(_) => {
-                        let Some(now) = c.material_at(t) else { continue };
+                        let Some(now) = now.material_at(t) else { continue };
                         let run = t as i64 + c.done;
-                        let px = material::size(canvas_px, detail(c), self.gpu.device.limits().max_texture_dimension_2d);
+                        let px = material::size(canvas_px, detail(p, c), self.gpu.device.limits().max_texture_dimension_2d);
                         self.material(c.id, &now, (p.fps.secs(run), run), px);
                         (self.pictures.get(&c.id).map(|p| p.frame.clone()), canvas_px)
                     }
@@ -391,48 +547,23 @@ impl Renderer {
                     _ => 0.0,
                 };
                 let texels = [pic.w as f32, pic.h as f32, 1.0, 0.0];
+                let k = canvas_px.1 / p.h as f32;
+                let carried = |t: f64| carry(p, c, (natural.0 / k, natural.1 / k), c.start as f64 + t, &leads);
                 // where it is at a moment, for motion blur also between two frames
                 let whole = |t: f64| {
+                    let c = &*leads.live(p, c, t);
                     let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, canvas_px);
+                    carried(t).into_iter().for_each(|m| m.put(&mut u, k));
                     u.more[0] *= if leaving && t >= c.len as f64 { 1.0 } else { c.fade(t + 0.5) };
                     u.more[1] = kind;
                     u.texel = texels;
                     u.texel[2] = u.shrink();
-
-                    if let Some(tr) = trans {
-                        let (w, h) = canvas_px;
-                        let ease = x * x * (3.0 - 2.0 * x);
-                        let mut push = |dx: f32, dy: f32| {
-                            let k = if leaving { ease } else { ease - 1.0 };
-                            u.shift(1.0, [dx * k * w, dy * k * h]);
-                        };
-                        match tr.kind {
-                            TransKind::PushLeft => push(-1.0, 0.0),
-                            TransKind::PushRight => push(1.0, 0.0),
-                            TransKind::PushUp => push(0.0, -1.0),
-                            TransKind::PushDown => push(0.0, 1.0),
-                            TransKind::Black => u.more[0] *= if leaving { 1.0 - 2.0 * x } else { 2.0 * x - 1.0 }.max(0.0),
-                            TransKind::Zoom => {
-                                let k = if leaving { 1.0 + ease } else { 0.5 + ease * 0.5 };
-                                u.shift(k, [w / 2.0 * (1.0 - k), h / 2.0 * (1.0 - k)]);
-                                u.more[0] *= if leaving { 1.0 } else { ease };
-                            }
-                            // or both would be at work half way
-                            TransKind::Dissolve if leaving && c.kind == Kind::Adjust => u.more[0] *= 1.0 - x,
-                            _ if leaving => {}
-                            TransKind::Dissolve => u.more[0] *= x,
-                            TransKind::WipeLeft => u.window[0] = w * (1.0 - x),
-                            TransKind::WipeRight => u.window[2] = w * x,
-                            TransKind::WipeUp => u.window[1] = h * (1.0 - x),
-                            TransKind::WipeDown => u.window[3] = h * x,
-                        }
-                    }
                     u
                 };
                 let mut pic = pic;
                 let mut letters = None;
                 if let Some(s) = style.as_deref().filter(|_| c.moves_letters(t, tail)) {
-                    let sharp = detail(c).clamp(0.5, 4.0);
+                    let sharp = detail(p, c).clamp(0.5, 4.0);
                     let (w, h) = ((size.0 as f32 * sharp) as u32, (size.1 as f32 * sharp) as u32);
                     if self.letters.get(&c.id).is_none_or(|l| (&l.0, l.1, l.2) != (s, w, h)) {
                         let l = self.text.letters(s, w, h);
@@ -471,14 +602,31 @@ impl Renderer {
                     time: p.fps.secs(run) as f32,
                     frame: run as i32,
                 };
+                let (behind, effects): (Vec<_>, Vec<_>) = effects.into_iter().partition(|e| e.kind.key == BACKDROP);
                 if c.kind == Kind::Adjust {
-                    let (u, effects) = (whole(t), c.effects_at(t));
                     if effects.is_empty() && c.blend == Blend::Normal {
                         continue; // the picture over itself
                     }
+                    let mut u = whole(t);
+                    // It has no picture that could go anywhere, so with any transition it fades. Both would be at work half way.
+                    if let Some((x, _)) = showing.turn {
+                        u.more[0] *= if leaving { 1.0 - x } else { x };
+                    }
                     layers.push(Layer { clip: c.id, u, blend: c.blend, from: From::Below(adjusts.len()) });
-                    adjusts.push(Adjust::new(&u, c.masks_at(t), effects, look, limit));
+                    adjusts.push(Adjust::new(&u, now.masks_at(t), effects, look, limit));
+                    ready &= leads.heard();
                     continue;
+                }
+                if let Some(e) = behind.into_iter().next().filter(|_| matches!(c.kind, Kind::Media(_))) {
+                    let look = Look { clip: c.id, seed: c.id, solid: !pic.rgba, time: p.fps.secs(run) as f32, frame: run as i32 };
+                    let mut u = whole(t);
+                    u.more[0] *= e.mix;
+                    let shown = u.crop;
+                    if let Some((stack, u)) = behind_clip(u, shown, natural, e, look, limit) {
+                        let side = if showing.turn.is_some() { &mut sides[!leaving as usize] } else { &mut layers };
+                        side.push(Layer { clip: c.id, u, blend: Blend::Normal, from: From::Stack(stacks.len()) });
+                        stacks.push(stack);
+                    }
                 }
                 let (shutter, end) = (c.shutter.unwrap_or(p.shutter), (c.len + tail) as f64);
                 let mut show = |from: From, mut samples: Vec<Vec<Uniform>>| {
@@ -488,29 +636,105 @@ impl Renderer {
                         moving.push(Moving { clip: c.id, from, samples });
                         (vec![Uniform::sheet(canvas_px)], From::Blur(moving.len() - 1))
                     };
-                    layers.extend(boxes.into_iter().map(|u| Layer { clip: c.id, u, blend: c.blend, from }));
+                    let side = if showing.turn.is_some() { &mut sides[!leaving as usize] } else { &mut layers };
+                    side.extend(boxes.into_iter().map(|u| Layer { clip: c.id, u, blend: c.blend, from }));
                 };
 
-                let effects = c.effects_at(t);
-                let masks = c.masks_at(t);
+                let masks = now.masks_at(t);
                 // letters that mix with the picture below have to become one picture first, they overlap
-                if effects.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
+                if effects.is_empty() && older.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
                     show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));
+                    ready &= leads.heard();
                     self.source(c.id, pic, between);
                     continue;
                 }
-                let Some(stack) = Stack::new(&whole(t), look, (sharpness(c, t), natural), (masks, effects), limit, |u| split(u, t)) else {
+                let Some(mut stack) = Stack::new(
+                    &whole(t),
+                    look,
+                    (sharpness(c, &now, t) * carried(t).map_or(1.0, |m| m.size()), natural),
+                    (masks, effects),
+                    limit,
+                    |u| split(u, t),
+                ) else {
                     continue;
                 };
+                stack.time = older;
                 show(From::Stack(stacks.len()), samples(shutter, t, end, |t| vec![stack.sheet.place(&whole(t))]));
+                ready &= leads.heard();
                 stacks.push(stack);
                 self.source(c.id, pic, between);
             }
+
+            let c = &track.clips[showing.clip];
+            let Some((x, gone)) = showing.turn else { continue };
+            if sides.iter().all(|s| s.is_empty()) {
+                continue;
+            }
+            let (Some(t), Some(look)) = (&c.trans, c.trans_now()) else { continue };
+            let scene = Scene {
+                time: p.fps.secs(gone) as f32,
+                frame: gone as i32,
+                seed: if c.seed == 0 { c.id } else { c.seed } as u32,
+                clip: c.id,
+                ..Scene::of_turn(size, t.at(x), x)
+            };
+            if let Some(m) = t.picture.filter(|_| t.kind().picture).and_then(|id| p.media(id)).filter(|m| m.video) {
+                // a video is played once from its start to its end, however long the transition is
+                let guide = c.id | GUIDE;
+                let (before, after) = track.around(showing.clip);
+                let mut film = Clip::new(guide, Kind::Media(m.id), 0, before + after);
+                film.speed = (m.dur / p.fps.secs(before + after)).max(0.01);
+                let (f, right) = self.pool.get(guide, &spec(p, &film, m, size), gone, wait);
+                ready &= right;
+                if let Some(f) = f {
+                    // it covers the canvas
+                    let (w, h) = (canvas_px.0 / m.w.max(1) as f32, canvas_px.1 / m.h.max(1) as f32);
+                    let natural = [m.w, m.h].map(|x| x as f32 * w.max(h));
+                    let mut u = place(&film, 0.0, &[], (natural[0], natural[1]), canvas_px);
+                    u.more[1] = f.rgba as u8 as f32;
+                    u.texel = [f.w as f32, f.h as f32, 1.0, 0.0];
+                    self.upload(guide, f);
+                    sides[2].push(Layer { clip: guide, u, blend: Blend::Normal, from: From::Clip });
+                }
+            }
+            // the mode of the clip one sees more of
+            let blend = if x < 0.5 { showing.leaving.unwrap_or(showing.clip) } else { showing.clip };
+            layers.push(Layer { clip: c.id, u: Uniform::sheet(canvas_px), blend: track.clips[blend].blend, from: From::Turn(turns.len()) });
+            turns.push(Turn { sides, at: [0; 3], look, scene });
         }
-        self.compose(&mut layers, (&stacks, &adjusts), &moving, size);
+        let drawn = layers.iter().chain(turns.iter().flat_map(|t| t.sides.iter().flatten())).map(|l| l.clip);
+        let older = stacks.iter().flat_map(|s| &s.time).flat_map(|t| &t.1).copied();
+        let drawn: HashSet<Id> = drawn.chain(older).collect();
+        let mut matted = vec![];
+        let showing = video.iter().filter_map(|(n, t)| Some((*n, *t, t.showing(frame)?)));
+        let showing = showing.flat_map(|(n, t, s)| s.leaving.into_iter().chain([s.clip]).map(move |i| (n, t, i)));
+        let cutting: HashSet<Id> = showing.filter(|(n, _, i)| p.cuts(*n, *i)).map(|(_, t, i)| t.clips[i].id).collect();
+        if !mattes.0.is_empty() || !cutting.is_empty() {
+            let of = |i: usize| spans.iter().position(|s| s.0 == i).map(|s| spans[s].1..spans.get(s + 1).map_or(layers.len(), |s| s.1));
+            let of = |i: usize| of(i).map_or(&[][..], |r| &layers[r]);
+            let mut all = vec![];
+            for (n, _) in video.iter().filter(|t| !t.1.hide) {
+                let mut own = of(*n).to_vec();
+                own.retain_mut(|l| {
+                    let From::Turn(k) = l.from else { return !cutting.contains(&l.clip) };
+                    if turns[k].sides[..2].iter().flatten().any(|l| cutting.contains(&l.clip)) {
+                        // between one that cuts and one that does not: that one comes or goes alone, what cuts needs both
+                        let mut t = turns[k].clone();
+                        t.sides[..2].iter_mut().for_each(|s| s.retain(|l| !cutting.contains(&l.clip)));
+                        turns.push(t);
+                        l.from = From::Turn(turns.len() - 1);
+                    }
+                    let From::Turn(k) = l.from else { return false };
+                    turns[k].sides[..2].iter().any(|s| !s.is_empty())
+                });
+                all.extend(mattes.resolve(&own, &of, canvas_px, (&mut matted, &mut turns)));
+            }
+            layers = all;
+        }
+        self.compose(&mut layers, (&stacks, &adjusts, &mut matted), &moving, &mut turns, size);
 
         // textures and text of clips that left the screen
-        let seen = |id: &Id| layers.iter().any(|l| l.clip == *id);
+        let seen = |id: &Id| drawn.contains(id);
         self.pictures.retain(|id, _| seen(id));
         self.letters.retain(|id, _| seen(id));
         self.pairs.retain(|id, _| seen(id));
@@ -522,9 +746,17 @@ impl Renderer {
     }
 
     /// Draw these layers into `target`, the first one at the bottom.
-    fn compose(&mut self, layers: &mut Vec<Layer>, (stacks, adjusts): (&[Stack], &[Adjust]), moving: &[Moving], size: (u32, u32)) {
+    fn compose(
+        &mut self,
+        layers: &mut Vec<Layer>,
+        (stacks, adjusts, matted): (&[Stack], &[Adjust], &mut Vec<Matted>),
+        moving: &[Moving],
+        turns: &mut [Turn],
+        size: (u32, u32),
+    ) {
         // nothing to see, nothing to do
         layers.retain(|l| l.u.more[0] > 0.0);
+        turns.iter_mut().flat_map(|t| &mut t.sides).for_each(|s| s.retain(|l| l.u.more[0] > 0.0));
 
         let d = &self.gpu.device;
         if self.target.width() != size.0 || self.target.height() != size.1 {
@@ -535,8 +767,15 @@ impl Renderer {
             l.u.fx[3] = l.blend as u32 as f32;
         }
         let parts = stacks.iter().flat_map(|s| &s.sheet.parts);
-        let all: Vec<&Uniform> =
-            layers.iter().map(|l| &l.u).chain(parts).chain(moving.iter().flat_map(|m| m.samples.iter().flatten())).collect();
+        let samples = moving.iter().flat_map(|m| m.samples.iter().flatten());
+        let mut all: Vec<&Uniform> = layers.iter().map(|l| &l.u).chain(parts).chain(samples).collect();
+        let groups = matted.iter_mut().map(|m| (&m.layers[..], &mut m.at[..]));
+        for (lists, at) in groups.chain(turns.iter_mut().map(|t| (&t.sides[..], &mut t.at[..]))) {
+            for (list, at) in lists.iter().zip(at) {
+                *at = all.len();
+                all.extend(list.iter().map(|l| &l.u));
+            }
+        }
         let mut bytes = vec![0u8; 256 * all.len().max(1)];
         for (i, u) in all.iter().enumerate() {
             bytes[i * 256..][..size_of::<Uniform>()].copy_from_slice(bytemuck::bytes_of(*u));
@@ -571,8 +810,9 @@ impl Renderer {
             load = wgpu::LoadOp::Load;
         }
         // One pass draws everything, up to a layer that has to see what is below it.
-        let alone = |l: &Layer| l.blend != Blend::Normal || matches!(l.from, From::Below(_));
-        let mut adjusted: Vec<(wgpu::Texture, wgpu::BindGroup)> = vec![];
+        let alone = |l: &Layer| l.blend != Blend::Normal || l.from.is_late();
+        let ready = Ready { uniforms: &uniforms, stacks: &made, blurred: &blurred, adjusts, matted, turns, size };
+        let mut adjusted: Vec<Made> = vec![];
         while i < layers.len() || load != wgpu::LoadOp::Load {
             if layers.get(i).is_some_and(|l| l.blend != Blend::Normal) {
                 let t = below
@@ -580,11 +820,11 @@ impl Renderer {
                     .clone();
                 enc.copy_texture_to_texture(self.target.as_image_copy(), t.as_image_copy(), t.size());
             }
-            if let Some(From::Below(n)) = layers.get(i).map(|l| l.from) {
+            if layers.get(i).is_some_and(alone) {
                 if load != wgpu::LoadOp::Load {
                     begin(&mut enc, &view, std::mem::replace(&mut load, wgpu::LoadOp::Load));
                 }
-                adjusted.push(self.adjust(&mut enc, &adjusts[n]));
+                adjusted.extend(self.late(&mut enc, &ready, layers[i].from));
             }
             let mut pass = begin(&mut enc, &view, load);
             load = wgpu::LoadOp::Load;
@@ -596,25 +836,22 @@ impl Renderer {
                     pass.set_bind_group(2, &one(&self.gpu.device, &pipe.get_bind_group_layout(2), t), &[]);
                 }
                 pass.set_bind_group(0, &uniforms, &[i as u32 * 256]);
-                let bind = match l.from {
-                    From::Clip => self.picture(l.clip),
-                    From::Stack(i) => &made[i].1,
-                    From::Blur(i) => &blurred[i].1,
-                    From::Below(_) => &adjusted.last().expect("it was just made").1,
-                };
-                pass.set_bind_group(1, bind, &[]);
+                pass.set_bind_group(1, self.look(l, &ready, adjusted.last()), &[]);
                 pass.draw(0..4, 0..1);
                 i += 1;
             }
         }
         self.gpu.queue.submit([enc.finish()]);
-        made.into_iter().chain(blurred).chain(adjusted).map(|m| m.0).chain(below).for_each(|t| self.chain.shelf.give(t));
+        let used = made.into_iter().chain(blurred).chain(adjusted).map(|m| m.0);
+        used.chain(below).for_each(|t| self.chain.shelf.give(t));
         self.chain.shelf.tidy();
         self.masks.iter_mut().for_each(|m| m.tidy());
     }
 
     /// What effects make of a small picture, for the cards of the library.
-    pub fn effect_picture(&mut self, pic: &Arc<Frame>, effects: &[EffectNow], time: f32) -> Frame {
+    /// It is number `at` of `film`, a piece with `CARD_RATE` pictures a second.
+    pub fn effect_picture(&mut self, film: &[Arc<Frame>], at: usize, effects: &[EffectNow], time: f32) -> Frame {
+        let pic = &film[at];
         const CARD: Id = Id::MAX;
         let size = (pic.w as f32, pic.h as f32);
         let clip = Clip::new(CARD, Kind::Text(TextStyle::default()), 0, 1);
@@ -623,23 +860,74 @@ impl Renderer {
         // a shadow falls on something, and an outline needs room
         let mut ground = u;
         ground.fill = [0.45, 0.45, 0.45, 1.0];
+        let (behind, effects): (Vec<_>, Vec<_>) = effects.iter().cloned().partition(|e| e.kind.key == BACKDROP);
+        let (back, effects): (Vec<_>, Vec<_>) = effects.into_iter().partition(|e| e.kind.looks_back());
+        let effects: Vec<_> = effects.into_iter().filter(|e| !e.kind.knows_footage()).collect();
         let open = effects.iter().any(|e| matches!(e.kind.room, Room::Open(_)));
         let k = if open { 0.7 } else { 1.0 };
         u.shift(k, [size.0 * (1.0 - k) / 2.0, size.1 * (1.0 - k) / 2.0]);
 
         self.upload(CARD, pic.clone());
-        let look = Look { clip: CARD, seed: 1, solid: true, time, frame: (time * 30.0) as i32 };
+        let look = || Look { clip: CARD, seed: 1, solid: true, time, frame: (time * 30.0) as i32 };
         let layer = |u, from| Layer { clip: CARD, u, blend: Blend::Normal, from };
         let mut layers = vec![layer(ground, From::Clip), layer(u, From::Clip)];
         let mut stacks = vec![];
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
-        if let Some(stack) = Stack::new(&u, look, (k, size), (vec![], effects.to_vec()), limit, |u| vec![u]) {
+        let time = back.into_iter().map(|e| {
+            let ids = e.earlier(CARD_RATE).into_iter().map(|b| (at.saturating_sub(b as usize), OLDER | (b as u64) << SLOT | CARD_OLDER));
+            let ids = ids.map(|(i, id)| {
+                self.upload(id, film[i].clone());
+                id
+            });
+            let ids = ids.collect();
+            (e, ids)
+        });
+        let time: Vec<(EffectNow, Vec<Id>)> = time.collect();
+        if let Some(mut stack) = Stack::new(&u, look(), (k, size), (vec![], effects), limit, |u| vec![u]) {
+            stack.time = time;
             layers[1] = layer(stack.sheet.place(&u), From::Stack(0));
             stacks.push(stack);
         }
+        if let Some(e) = behind.into_iter().next() {
+            // a picture that stands upright, as from a phone
+            (layers[1].u.crop[0], layers[1].u.crop[2]) = (0.34, 0.66);
+            let mix = e.mix;
+            if let Some((stack, mut u)) = behind_clip(u, layers[1].u.crop, size, e, look(), limit) {
+                u.more[0] *= mix;
+                layers[0] = layer(u, From::Stack(stacks.len()));
+                stacks.push(stack);
+            }
+        }
+        self.on_card(&mut layers, &stacks, &mut [], pic)
+    }
+
+    /// A transition between two small pictures of the same size, `x` of the way by the clock, for the same cards.
+    pub fn turn_picture(&mut self, pics: [&Arc<Frame>; 2], t: &Trans, x: f32) -> Frame {
+        let size = (pics[0].w, pics[0].h);
+        let mut c = Clip::new(Id::MAX, Kind::Text(TextStyle::default()), 0, 1);
+        c.trans = Some(t.clone());
+        let look = c.trans_now().unwrap();
+        let sides = [0, 1].map(|i| {
+            let clip = Id::MAX - 1 - i as Id;
+            self.upload(clip, pics[i].clone());
+            let mut u = Uniform::sheet((size.0 as f32, size.1 as f32));
+            u.more[1] = 1.0;
+            vec![Layer { clip, u, blend: Blend::Normal, from: From::Clip }]
+        });
+        let [old, new] = sides;
+        let sides = [old, new, vec![]];
+        let mut layers =
+            vec![Layer { clip: Id::MAX, u: Uniform::sheet((size.0 as f32, size.1 as f32)), blend: Blend::Normal, from: From::Turn(0) }];
+        let (time, frame) = (x, (x * 24.0) as i32);
+        let scene = Scene { time, frame, seed: 1, ..Scene::of_turn(size, t.at(x), x) };
+        self.on_card(&mut layers, &[], &mut [Turn { sides, at: [0; 3], look, scene }], pics[1])
+    }
+
+    /// Draw next to what the player shows and read it back. `pic` has the size and comes back when that fails.
+    fn on_card(&mut self, layers: &mut Vec<Layer>, stacks: &[Stack], turns: &mut [Turn], pic: &Arc<Frame>) -> Frame {
         let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, pic.w, pic.h, wgpu::TextureFormat::Rgba8Unorm));
         let mine = std::mem::replace(&mut self.target, card);
-        self.compose(&mut layers, (&stacks, &[]), &[], (pic.w, pic.h));
+        self.compose(layers, (stacks, &[], &mut vec![]), &[], turns, (pic.w, pic.h));
         let gpu = self.gpu.clone();
         let data = self.grab(false).read(&gpu).unwrap_or_else(|_| pic.data.clone());
         self.card = Some(std::mem::replace(&mut self.target, mine));
@@ -648,13 +936,7 @@ impl Renderer {
 
     /// Draw the clips that have effects into textures of their own and run the effects over them.
     /// Their uniforms begin at `first`.
-    fn stacks(
-        &mut self,
-        enc: &mut wgpu::CommandEncoder,
-        uniforms: &wgpu::BindGroup,
-        first: usize,
-        stacks: &[Stack],
-    ) -> Vec<(wgpu::Texture, wgpu::BindGroup)> {
+    fn stacks(&mut self, enc: &mut wgpu::CommandEncoder, uniforms: &wgpu::BindGroup, first: usize, stacks: &[Stack]) -> Vec<Made> {
         let gpu = self.gpu.clone();
         let mut at = first as u32;
         let mut out = vec![];
@@ -672,8 +954,28 @@ impl Renderer {
                     at += 1;
                 }
             }
-            let all = [(0, &s.masks)].into_iter().chain(s.effects.iter().map(|e| (e.id, &e.masks)));
-            let masks = self.draw_masks(enc, all, &s.scene, s.sheet.size);
+            let effects = s.time.iter().map(|t| &t.0).chain(&s.effects).map(|e| (e.id, &e.masks));
+            let masks = self.draw_masks(enc, [(0, &s.masks)].into_iter().chain(effects), &s.scene, s.sheet.size);
+            for (e, older) in &s.time {
+                let draw = |id: &Id| {
+                    let t = self.chain.shelf.take(&gpu.device, s.sheet.size.0, s.sheet.size.1, DEEP);
+                    let view = t.create_view(&Default::default());
+                    let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+                    pass.set_pipeline(&deep);
+                    pass.set_bind_group(1, &self.pictures[id].bind, &[]);
+                    for i in 0..s.sheet.parts.len() as u32 {
+                        pass.set_bind_group(0, uniforms, &[(at - s.sheet.parts.len() as u32 + i) * 256]);
+                        pass.draw(0..4, 0..1);
+                    }
+                    drop(pass);
+                    t
+                };
+                let older: Vec<_> = older.iter().map(draw).collect();
+                if let Some(done) = self.chain.through_time(&gpu, enc, &t, &older, (e, s.scene), &masks) {
+                    self.chain.shelf.give(std::mem::replace(&mut t, done));
+                }
+                older.into_iter().for_each(|t| self.chain.shelf.give(t));
+            }
             if let Some(mask) = masks.get(&(s.clip, 0)) {
                 t = self.chain.cut(&gpu, enc, t, s.scene, mask);
             }
@@ -685,6 +987,52 @@ impl Renderer {
             out.push((t, bind));
         }
         out
+    }
+
+    /// The picture of a layer that can only be made when its turn has come, None for all others.
+    fn late(&mut self, enc: &mut wgpu::CommandEncoder, r: &Ready, from: From) -> Option<Made> {
+        let gpu = self.gpu.clone();
+        let out = match from {
+            From::Below(n) => return Some(self.adjust(enc, &r.adjusts[n])),
+            From::Matte(n) => {
+                let m = &r.matted[n];
+                let [own, by] = [0, 1].map(|i| self.flat(enc, r, &m.layers[i], m.at[i]));
+                self.chain.matte(&gpu, enc, own, by, m.how)
+            }
+            From::Turn(n) => {
+                let t = &r.turns[n];
+                let [old, new] = [0, 1].map(|i| self.flat(enc, r, &t.sides[i], t.at[i]));
+                let guide = (!t.sides[2].is_empty()).then(|| self.flat(enc, r, &t.sides[2], t.at[2]));
+                let scene = Scene { solid: guide.is_some(), ..t.scene };
+                let done = self.chain.turn(&gpu, enc, [&old, &new], guide.as_ref(), (&t.look, scene));
+                // a broken shader makes a plain cut
+                let (done, rest) = done.map_or((new.clone(), None), |t| (t, Some(new)));
+                [Some(old), guide, rest].into_iter().flatten().for_each(|t| self.chain.shelf.give(t));
+                done
+            }
+            From::Clip | From::Stack(_) | From::Blur(_) => return None,
+        };
+        let bind = self.bind([&out.create_view(&Default::default()), &self.chain.white]);
+        Some((out, bind))
+    }
+
+    /// These layers on a clear canvas, with everything that is inside of them. Their uniforms begin at `at`.
+    fn flat(&mut self, enc: &mut wgpu::CommandEncoder, r: &Ready, layers: &[Layer], at: usize) -> wgpu::Texture {
+        let deep = self.deep();
+        let t = self.chain.shelf.take(&self.gpu.device, r.size.0, r.size.1, DEEP);
+        let view = t.create_view(&Default::default());
+        begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+        for (i, l) in layers.iter().enumerate() {
+            let late = self.late(enc, r, l.from);
+            let mut pass = begin(enc, &view, wgpu::LoadOp::Load);
+            pass.set_pipeline(&deep);
+            pass.set_bind_group(0, r.uniforms, &[(at + i) as u32 * 256]);
+            pass.set_bind_group(1, self.look(l, r, late.as_ref()), &[]);
+            pass.draw(0..4, 0..1);
+            drop(pass);
+            late.into_iter().for_each(|t| self.chain.shelf.give(t.0));
+        }
+        t
     }
 
     /// What the effects of an adjustment layer make of the canvas as it is now, together with its mask.
@@ -731,9 +1079,9 @@ impl Renderer {
         uniforms: &wgpu::BindGroup,
         first: usize,
         moving: &[Moving],
-        stacks: &[(wgpu::Texture, wgpu::BindGroup)],
+        stacks: &[Made],
         size: (u32, u32),
-    ) -> Vec<(wgpu::Texture, wgpu::BindGroup)> {
+    ) -> Vec<Made> {
         let d = self.gpu.device.clone();
         let mut at = first as u32;
         let mut out = vec![];
@@ -839,12 +1187,73 @@ impl Renderer {
         }
         let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, w, h, wgpu::TextureFormat::Rgba8Unorm));
         let mine = std::mem::replace(&mut self.target, card);
-        self.compose(&mut layers, (&[], &[]), &[], (w, h));
+        self.compose(&mut layers, (&[], &[], &mut vec![]), &[], &mut [], (w, h));
         let gpu = self.gpu.clone();
         let data = self.grab(false).read(&gpu).unwrap_or_else(|_| vec![0; (w * h * 4) as usize]);
         self.card = Some(std::mem::replace(&mut self.target, mine));
         self.pictures.remove(&CARD);
         Frame { w, h, rgba: true, data }
+    }
+
+    /// What to draw for a layer. `late` is what was just made for it, if it is one that has to wait.
+    fn look<'a>(&'a self, l: &Layer, r: &Ready<'a>, late: Option<&'a Made>) -> &'a wgpu::BindGroup {
+        match l.from {
+            From::Clip => self.picture(l.clip),
+            From::Stack(i) => &r.stacks[i].1,
+            From::Blur(i) => &r.blurred[i].1,
+            From::Turn(_) | From::Below(_) | From::Matte(_) => &late.expect("it was just made").1,
+        }
+    }
+
+    /// Takes the effects that need earlier pictures out of `effects`, and has those pictures ready. They are the frames of the
+    /// clip with these numbers, so any frame looks the same, whatever was shown before it.
+    #[allow(clippy::too_many_arguments)]
+    fn older(
+        &mut self,
+        p: &Project,
+        c: &Clip,
+        effects: &mut Vec<EffectNow>,
+        frame: i64,
+        size: (u32, u32),
+        wait: bool,
+        ready: &mut bool,
+    ) -> Vec<(EffectNow, Vec<Id>)> {
+        let mut out = vec![];
+        let earlier = |e: &EffectNow| e.earlier(p.fps);
+        if effects.iter().all(|e| earlier(e).is_empty()) {
+            return out;
+        }
+        let (now, rest): (Vec<_>, Vec<_>) = std::mem::take(effects).into_iter().partition(|e| !earlier(e).is_empty());
+        *effects = rest;
+        let Some(m) = p.media_of(c).filter(|m| m.video && !m.still && !c.freeze) else { return out };
+        for e in now {
+            let back = earlier(&e);
+            // as many textures as pictures lie between the oldest and now, so each is sent to the card once
+            let round = back[0] + 1;
+            let mut ids = vec![];
+            for b in &back {
+                // before the clip there is nothing, unless it is the second half of one that was split
+                let k = (frame - c.start - b).max(-c.done.max(0));
+                let l = pick(p, c, m, size, k);
+                let bytes = l.spec.w as usize * l.spec.h as usize * if l.spec.alpha { 4 } else { 2 };
+                self.pool.keep = self.pool.keep.max(bytes * (round as usize + 16));
+                self.pool.rate = Some(l.rate);
+                let (f, right) = self.pool.get(c.id, &l.spec, l.k, wait);
+                *ready &= right;
+                let id = OLDER | (k.rem_euclid(round.min(4096)) as u64) << SLOT | c.id;
+                if let Some(f) = f {
+                    self.upload(id, f);
+                }
+                // nothing yet: the one before stands in for it
+                if self.pictures.contains_key(&id) {
+                    ids.push(id);
+                }
+            }
+            if !ids.is_empty() {
+                out.push((e, ids));
+            }
+        }
+        out
     }
 
     /// The picture of a clip that is on the canvas right now, as it came out of its file.

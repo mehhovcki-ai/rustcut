@@ -128,8 +128,10 @@ impl Project {
         let d = at - left.start;
         // a cut changes nothing one can see, only trims move keys
         let timing = std::mem::take(&mut left.timing).cut(d, left.len);
+        let loops = left.anim_loop.clone();
         let mut right = left.clone();
         right.id = new;
+        right.kin = left.family();
         right.shift_head(d, fps);
         right.start = at;
         right.trans = None;
@@ -144,6 +146,11 @@ impl Project {
         left.fade_out = 0;
         left.anim_out.clear();
         (left.timing, right.timing) = (timing[0], timing[1]);
+        // one that goes over the whole clip goes on over the cut, only a trim fits it anew
+        for (i, m) in loops.iter().enumerate().filter(|m| m.1.kind.whole()) {
+            left.anim_loop[i] = *m;
+            right.anim_loop[i] = Motion { done: m.done + d, seed: right.anim_loop[i].seed, ..*m };
+        }
         self.tracks[t].clips.insert(i + 1, right);
         Some(new)
     }
@@ -280,6 +287,8 @@ impl Project {
         let mut a = c.clone();
         a.marks.clear();
         a.group = Some(group);
+        (a.follow, a.kin) = (None, 0);
+        a.drives.retain(|d| matches!(&d.what, Address::Clip(p) if Param::SOUND.contains(p)));
         a.muted = false;
         let mut parts = parts;
         if self.tracks[t].kind == TrackKind::Video {
@@ -287,7 +296,7 @@ impl Project {
             a.trans = None;
             (a.anim_in, a.anim_out, a.anim_loop) = (vec![], vec![], vec![]);
             a.params.retain(|p, _| Param::SOUND.contains(p) || *p == Param::Time);
-            (a.effects, a.masks, a.blend) = (vec![], vec![], Blend::Normal);
+            (a.effects, a.masks, a.matte, a.blend) = (vec![], vec![], None, Blend::Normal);
         } else if let [(sound, side), rest @ ..] = parts {
             // the clip itself becomes the first part
             let c = &mut self.tracks[t].clips[i];
@@ -331,6 +340,7 @@ impl Project {
             m.done += k;
             m.seed = if m.seed == 0 { c.id } else { m.seed };
         }
+        c.kin = c.family();
         c.id = self.id();
         let id = c.id;
         self.insert(t, c);

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct VisualEffect {
     /// different from the others on the same clip, halves of a split clip share it
+    #[serde(default)]
     pub id: Id,
     /// `EffectKind::key`
     pub kind: String,
@@ -149,6 +150,9 @@ impl Value {
         let v = Value::new(key, name, ValueKind::Point, -2.0, 2.0, 0.0);
         Value { min: -2.0, ..v.percent(2.0) }
     }
+    pub const fn unit(self, unit: &'static str) -> Value {
+        Value { unit, ..self }
+    }
     /// where a point is when nobody moved it
     pub const fn at(self, x: f32, y: f32) -> Value {
         Value { default: [x, y, 0.0, 0.0], ..self }
@@ -201,11 +205,19 @@ impl EffectKind {
     pub fn find(key: &str) -> Option<&'static EffectKind> {
         EffectKind::all().chain(&MATERIALS).find(|k| k.key == key)
     }
+    /// every word has to be somewhere in the name, the group or what else people call it
+    pub fn found(&self, words: &str) -> bool {
+        let all = format!("{} {} {}", self.name, self.group, self.search).to_lowercase();
+        words.to_lowercase().split_whitespace().all(|w| all.contains(w))
+    }
     /// its own values and the mix
     pub fn values(&self) -> impl Iterator<Item = &'static Value> + use<> {
         self.values.iter().chain([&MIX])
     }
 }
+
+/// This one is not drawn on its clip but as a layer of its own below it, that covers the canvas.
+pub const BACKDROP: &str = "backdrop";
 
 /// What an effect is at one moment, ready to be drawn.
 #[derive(Clone)]
@@ -216,6 +228,8 @@ pub struct EffectNow {
     pub values: Vec<[f32; 4]>,
     pub mix: f32,
     pub masks: Vec<MaskNow>,
+    /// What is known about the footage at this moment, for the few that need it. See render/steady.rs
+    pub turn: [f32; 4],
 }
 
 impl EffectNow {
@@ -240,7 +254,7 @@ impl VisualEffect {
         VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), look: String::new(), masks: vec![] }
     }
     pub fn kind(&self) -> Option<&'static EffectKind> {
-        EffectKind::find(&self.kind)
+        if self.id == TRANS { TransKind::find(&self.kind).map(|k| &k.look) } else { EffectKind::find(&self.kind) }
     }
     /// the address of a value, None for a key the kind does not have
     pub fn slot(&self, key: &str, part: u8) -> Option<Slot> {
@@ -263,6 +277,7 @@ impl VisualEffect {
             values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
             mix,
             masks: vec![],
+            turn: [1.0; 4],
         }
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {
@@ -317,5 +332,10 @@ impl Clip {
             }
         }
         out
+    }
+    /// what the transition into this clip has to know
+    pub fn trans_now(&self) -> Option<EffectNow> {
+        let t = self.trans.as_ref()?;
+        Some(t.look.now(&t.kind().look, 1.0, |s| self.get(s, 0.0)))
     }
 }

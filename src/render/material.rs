@@ -30,7 +30,7 @@ pub(super) fn draw(
     old.filter(|t| t.format() == DEEP).into_iter().for_each(|t| chain.shelf.give(t));
     let all = [0.0, 0.0, 1.0, 1.0];
     let (time, frame) = (run.0 as f32, run.1 as i32);
-    let scene = Scene { rect: all, all, unit: 1.0, solid: false, time, frame, seed: 0, clip: 0 };
+    let scene = Scene { rect: all, all, unit: 1.0, solid: false, time, frame, seed: 0, clip: 0, turn: [1.0; 4] };
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let out = chain.paint(gpu, &mut enc, e, scene, size);
     gpu.queue.submit([enc.finish()]);

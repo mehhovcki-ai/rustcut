@@ -83,11 +83,12 @@ impl Part {
                 Part::Speed => (c.reverse, c.tape, c.between) = (from.reverse, from.tape, from.between),
                 Part::Place => {
                     params(c, &PLACE);
+                    c.orient = from.orient;
                     // what was cropped away stays away, so without the crop only the picture turns over
                     (c.flip_h, c.flip_v) = (from.flip_h, from.flip_v);
                 }
                 Part::Crop => params(c, &CROP),
-                Part::Mask => c.masks = from.masks.clone(),
+                Part::Mask => (c.masks, c.matte) = (from.masks.clone(), from.matte),
                 Part::Look => {
                     params(c, &[Param::Opacity]);
                     c.blend = from.blend;

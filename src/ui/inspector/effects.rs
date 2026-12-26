@@ -118,6 +118,9 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
     if e.kind().is_none() {
         ui.weak("This version does not know this effect. It stays in the project for one that does.");
     }
+    if e.kind().is_some_and(|k| k.knows_footage()) {
+        footage(ed, ui, first);
+    }
     ui.push_id(id, |ui| {
         let show = |ui: &mut Ui, ed: &mut Editor, s: Slot| match s {
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
@@ -139,6 +142,20 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
     });
     ui.add_space(4.0);
     (all, drag)
+}
+
+/// How far looking at the file is, for effects that have to know all of it.
+fn footage(ed: &Editor, ui: &mut Ui, c: &Clip) {
+    let film = ed.p.media_of(c).filter(|m| m.video && !m.still && !c.freeze);
+    match film.map(|m| crate::media::camera_progress(&m.path)) {
+        None => _ = ui.weak("It needs a video that plays, a still picture neither shakes nor flickers."),
+        Some(Some(Err(()))) => _ = ui.weak("This file could not be read to its end, so nothing is changed."),
+        Some(Some(Ok(x))) => {
+            ui.weak(format!("Looking at the whole video, {:.0} %", x * 100.0));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        Some(None) => {}
+    }
 }
 
 /// Change the effect `id` of `first`, and the same one on the other selected clips. `f` gets its place in the stack.

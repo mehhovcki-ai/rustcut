@@ -132,7 +132,7 @@ impl Project {
             let Some(o) = self.clip_mut(other) else { continue };
             let (a, b) = if left { (o, c) } else { (c, o) };
             a.set_tail(b.start - a.start, fps);
-            b.trans = Some(Trans { kind: TransKind::Dissolve, len: over });
+            b.trans = Some(Trans::dissolve(over));
         }
         true
     }

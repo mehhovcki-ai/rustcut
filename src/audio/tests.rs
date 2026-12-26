@@ -97,6 +97,32 @@ fn effect(fx: Fx) -> Effect {
 }
 
 #[test]
+fn volume_and_pan_follow_formulas() {
+    let mut s = Studio::new("formulas");
+    s.tone(0, 1000.0, 0.5);
+    let plain = s.level()[0];
+    let set = |s: &mut Studio, p: Param, text: &str| {
+        let d = Drive { what: Address::Clip(p), by: Source::Formula(text.into()), factor: 1.0, offset: 0.0, replace: true };
+        s.p.tracks[0].clips[0].set_drive(p.into(), Some(d));
+    };
+    set(&mut s, Param::Volume, "value / 2");
+    near(s.level()[0], plain / 2.0, 1e-3);
+    // on and off four times a second: half of the power is left
+    set(&mut s, Param::Volume, "if(time * 4 % 1 < 0.5, 100, 0)");
+    near(s.level()[0], plain / 2f32.sqrt(), 5e-3);
+    // cut into blocks of any size it is the same
+    assert!(s.mix(4000, 9000, 9000) == s.mix(4000, 9000, 337));
+    set(&mut s, Param::Volume, "value");
+    set(&mut s, Param::Pan, "-100");
+    let l = s.level();
+    assert!(l[0] > 0.3 && l[1] < 1e-4, "{l:?}");
+    // a broken one leaves the sound as it was
+    set(&mut s, Param::Volume, "value *");
+    set(&mut s, Param::Pan, "bass");
+    near(s.level()[0], plain, 1e-3);
+}
+
+#[test]
 fn faders_and_pan() {
     let mut s = Studio::new("faders");
     s.tone(0, 1000.0, 0.5);
@@ -173,7 +199,7 @@ fn busy(name: &str) -> Studio {
     let voice = s.media(4.0, |i| if (i / 9000.0) as i32 % 3 == 0 { 0.0 } else { 0.6 * (i * 0.031).sin() + 0.2 * noise(i) });
     let music = s.media(4.0, |i| 0.8 * (i * 0.009).sin() + 0.15 * noise(i + 7.0));
     s.clip(0, voice, 3, 50, 5).fade_in = 10;
-    s.clip(0, voice, 53, 40, 60).trans = Some(Trans { kind: TransKind::Black, len: 9 });
+    s.clip(0, voice, 53, 40, 60).trans = Some(Trans { sits: Sits::After, ..Trans::new("to_black", 9) });
     s.clip(1, music, 0, 100, 0);
     s.clip(2, music, 20, 30, 11).reverse = true;
     s.p.tracks[0].effects = first_six();

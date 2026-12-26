@@ -7,10 +7,14 @@ src/
   model/     what a project is. No graphics, no files being decoded, no ui
     project  track  clip  media  marker  transition  text_style
     keyframe (Key, Anim)   ease (curves)   param (every number that can be keyframed)
+    mask     shapes that say what is seen, on a clip or an effect, and `Matte`: one track cuts another
     effect   what an effect is, effects/ the table of all of them    blend   blend modes
     looks    ready-made looks: effects with values, a table like the one of the effects
     slot     the address of any value that can have keyframes
-    animation  ready-made in, out and loop animations: a Pose for every frame
+    animation  ready-made in, out and loop animations: a Pose for every frame     stagger  the same on several clips in turn
+    timing   what keys do when their clip gets shorter     gesture  keys out of a movement made by hand
+    moves    everything that animates a clip, taken off it to be saved and put on others
+    live     a clip as it is at one moment: `follow` who goes with whom, `drives` values that something moves, `formula`
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
@@ -26,11 +30,12 @@ src/
     hdr      the table that turns HDR into Rec.709     hardware  giving up on a graphics card
     stream   one running decoder        pool  all of them, plus recent frames
     proxy    a small copy of a video where every frame can be read by itself, made in the background
+    steady   how the camera of a file moves and how bright its frames are, found once and kept in the cache
     reader   the thread that decodes proxy pictures
   render/    wgpu. Turns a project and a frame number into a picture
     layout   where a clip sits on the canvas     text  letters to pixels
-    bake     a ready-made animation written as keyframes
-    renderer draws layers, transitions           grab  reads the picture back
+    bake     a ready-made animation written as keyframes     follow  where a clip is that goes with another
+    renderer draws layers, transitions (transitions/, one shader each)    grab  reads the picture back
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
   audio/     pcm (decoded sound), bank (all of them), player, meter (levels for the ui), loudness (LUFS)
@@ -62,6 +67,7 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 - **Any speed is played from the one decoded sound.** `Clip::pitch` says how: `clips.rs` bends it like a tape or puts it together anew with `Stretch`, for all channels at once and over cuts, so a new speed is heard at once and nothing is decoded twice.
 - **A layer that moves under an open shutter** is drawn up to 64 times next to the picture, added up and laid on it like any other layer. One that stands still is drawn once, exactly as without blur.
 - **Sound is mixed in chunks of 256 samples** counted from where playing began, so the size of a block changes nothing. An effect that has to look ahead says so in `stage::late`, and `Plan` lets everything before it run earlier.
+- **Whoever draws a clip starts from the live one.** `Project::live(clip, t, ears)` writes into a copy what does not come from its own keys: music, beats, links, formulas, turning along the path. In render and ui ask `leads.live`, `renderer.leads(p, clip)` also knows the sizes of the clips it follows. A plain `clip.get` is its own number, for the fields that change it. Nothing may depend on what was drawn before.
 - **Changing the project** in the ui happens through `ed.edit()`. Undo is automatic: `ed.settle()` makes one step of everything that changed once the mouse is up and no text field is active. Never push undo steps by hand.
 - **Dragging** uses `ed.redo_drag(|p| ...)`: start again from the project before the drag and apply the whole distance. No small steps that add up.
 - **The playhead is where the sound is.** `Player` counts samples at any speed, with or without a sound card, and `ed.head()` asks it. Pictures that come too late are left out, sound never waits. `pool.step` tells the decoders the direction and speed.
@@ -80,12 +86,16 @@ Lower folders never use higher ones: `model` knows nothing else, `ui` may use ev
 
 One entry in `model/effects/<group>.rs` and one shader in `render/effects/<key>.wgsl`, [RECIPES.md](RECIPES.md) has the steps. How a clip is drawn, in this order:
 
-1. The source picture or text, flipped and cropped. A mask on the clip (`Renderer::masks`) cuts it here.
+1. The source picture or text, flipped and cropped. The masks of the clip cut it here.
 2. Its effects, top to bottom. A clip with effects gets a texture of its own for this (`layout::sheet`), as sharp as it will be on the canvas, with room around it for the ones that spread.
-3. Position, scale, rotation, opacity and fades, then the ready-made animations, then the transition.
-4. The blend mode, against everything that was drawn below.
+3. Position, scale, rotation, opacity and fades, then the ready-made animations.
+4. Another track that cuts it (`Clip::matte`), on a canvas of its own.
+5. In a transition both clips are drawn like that, each cut by its own track, and a shader makes one picture of the two (`Chain::turn`).
+6. The blend mode, against everything that was drawn below. An adjustment layer (`Kind::Adjust`) does its work here: its effects get the canvas as it is so far. It never is a side of a transition, it only fades in or out.
 
 So a blur softens what was cropped, a shadow follows the mask, and scaling a clip scales its effects with it. Lengths are parts of the canvas height at 100 % scale. A clip without effects skips step 2 and is drawn straight onto the canvas.
+
+A mask is an outline that `model/mask.rs` works out for a moment, and `render/mask.rs` makes a picture of it, exactly as large as the texture it is for. Every number of every point of a path is an `Anim`, `Slot::Path` stands for all of them.
 
 `Chain::run` knows nothing of clips: any texture goes in, also the finished picture below an adjustment layer. Its textures come from a shelf and go back there. An effect this version does not know stays in the project and is skipped.
 

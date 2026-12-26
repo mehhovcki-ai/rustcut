@@ -83,6 +83,14 @@ pub enum MotionKind {
     // loops, letter by letter
     Wave,
     Jitter,
+    // once over the whole clip
+    SlowIn,
+    SlowOut,
+    Pan,
+    // more loops
+    Beat,
+    Walk,
+    Quake,
 }
 
 pub struct MotionInfo {
@@ -138,10 +146,18 @@ impl MotionKind {
             LettersGather,
         ]
     };
-    pub const LOOP: [MotionKind; 17] = {
+    pub const LOOP: [MotionKind; 23] = {
         use MotionKind::*;
-        [Pulse, Float, Wiggle, Handheld, Drift, Sway, Turn, Tilt, Carousel, Hop, Jelly, Heartbeat, Breathe, Neon, Static, Wave, Jitter]
+        [
+            SlowIn, SlowOut, Pan, Beat, Pulse, Float, Wiggle, Handheld, Walk, Quake, Drift, Sway, Turn, Tilt, Carousel, Hop, Jelly,
+            Heartbeat, Breathe, Neon, Static, Wave, Jitter,
+        ]
     };
+
+    /// Goes over the clip once from its start to its end, `Motion::len` is as long as the clip was before it was cut.
+    pub fn whole(self) -> bool {
+        matches!(self, MotionKind::SlowIn | MotionKind::SlowOut | MotionKind::Pan)
+    }
 
     pub fn info(self) -> MotionInfo {
         use Curve::*;
@@ -152,6 +168,7 @@ impl MotionKind {
         const ABOVE: &[Side] = &[Up, Down, Left, Right];
         const FLAT: &[Side] = &[Left, Right];
         const CLOCK: &[Side] = &[Right, Left];
+        const ASIDE: &[Side] = &[Right, Left, Up, Down];
         const AXIS: &[Side] = &[Left, Up];
         // name, seconds, easing, sides, strength
         let (name, secs, ease, sides, strong) = match self {
@@ -199,11 +216,17 @@ impl MotionKind {
             MotionKind::Breathe => ("Breathe", 2.0, SOFT, NONE, true),
             MotionKind::Neon => ("Flicker", 2.0, Ease::Linear, NONE, true),
             MotionKind::Static => ("Glitch", 2.5, Ease::Linear, NONE, true),
+            MotionKind::SlowIn => ("Slow zoom in", 5.0, Ease::Linear, NONE, true),
+            MotionKind::SlowOut => ("Slow zoom out", 5.0, Ease::Linear, NONE, true),
+            MotionKind::Pan => ("Slow pan", 5.0, SOFT, ASIDE, true),
+            MotionKind::Beat => ("Beat", 0.5, Ease::Linear, NONE, true),
+            MotionKind::Walk => ("Walking", 1.1, Ease::Linear, NONE, true),
+            MotionKind::Quake => ("Earthquake", 2.0, Ease::Linear, NONE, true),
             MotionKind::Wave => ("Wave", 1.6, Ease::Linear, NONE, true),
             MotionKind::Jitter => ("Jitter", 1.0, Ease::Linear, NONE, true),
         };
         use MotionKind::*;
-        let eased = !matches!(self, Wiggle | Handheld | Hop | Jelly | Heartbeat | Neon | Static | Wave | Jitter);
+        let eased = !matches!(self, Wiggle | Handheld | Beat | Walk | Quake | Hop | Jelly | Heartbeat | Neon | Static | Wave | Jitter);
         let letters = matches!(self, Typewriter | LettersRise | LettersPop | LettersGather | Wave | Jitter);
         MotionInfo { name, secs, ease, sides, strong, eased, letters }
     }
@@ -228,13 +251,26 @@ pub struct Motion {
     /// frames it begins later than it could, for an out animation frames it is over earlier
     #[serde(default)]
     pub wait: i64,
+    /// a loop starts over with every so manieth beat of the music, 0 when it does not care
+    #[serde(default)]
+    pub beat: u8,
 }
 
 impl Motion {
     pub fn new(kind: MotionKind, fps: Fps) -> Motion {
         let i = kind.info();
         let len = ((i.secs * fps.f64()).round() as i64).max(1);
-        Motion { kind, len, ease: i.ease, strength: 1.0, side: i.sides.first().copied().unwrap_or(Side::Left), done: 0, seed: 0, wait: 0 }
+        Motion {
+            kind,
+            len,
+            ease: i.ease,
+            strength: 1.0,
+            side: i.sides.first().copied().unwrap_or(Side::Left),
+            done: 0,
+            seed: 0,
+            wait: 0,
+            beat: (kind == MotionKind::Beat) as u8,
+        }
     }
 
     /// rounds a loop has done at frame `t` of its clip
@@ -246,6 +282,7 @@ impl Motion {
         self.len = self.len.clamp(1, FAR);
         self.done = self.done.clamp(-FAR, FAR);
         self.wait = self.wait.clamp(0, FAR);
+        self.beat = self.beat.min(64);
         self.strength = self.strength.clamp(0.0, 2.0);
         self.ease.tidy();
     }
@@ -307,7 +344,7 @@ impl Pose {
 }
 
 /// same input, same number from 0 to 1, on every machine
-fn random(seed: u64, n: i64) -> f32 {
+pub(super) fn random(seed: u64, n: i64) -> f32 {
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (n as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -488,13 +525,35 @@ impl Motion {
     /// `u` counts periods, every whole number looks the same
     fn cycle(&self, u: f64, secs: f32, seed: u64) -> Pose {
         let mut p = Pose { side: self.side, ..Pose::REST };
-        let u = u.rem_euclid(1.0) as f32;
+        let u = if self.kind.whole() { u.clamp(0.0, 1.0) } else { u.rem_euclid(1.0) } as f32;
         let s = self.strength;
         // away from rest and back, and to both sides of it
         let one = self.ease.at(there_and_back(u));
         let both = 2.0 * self.ease.at(there_and_back(u + 0.25)) - 1.0;
         let [dx, dy] = self.side.vec();
         match self.kind {
+            // the same part more in every moment, that looks even
+            MotionKind::SlowIn => p.scale = [(1.0 + 0.25 * s).powf(self.ease.at(u)); 2],
+            MotionKind::SlowOut => p.scale = [(1.0 + 0.25 * s).powf(1.0 - self.ease.at(u)); 2],
+            MotionKind::Pan => {
+                // as far as the zoom hides the edges of a full picture
+                let far = 0.1 * s;
+                p.scale = [1.0 + 2.0 * far; 2];
+                p.shift = [dx, dy].map(|d| d * far * 0.98 * (1.0 - 2.0 * self.ease.at(u)));
+            }
+            MotionKind::Beat => p.scale = [1.0 + 0.15 * s * (1.0 - u / 0.7).max(0.0).powi(2); 2],
+            MotionKind::Walk => {
+                // two steps a round, the weight goes from side to side
+                p.shift = [0.008 * s * (TAU * u).sin(), 0.014 * s * (TAU * u).sin().abs()];
+                p.turn = 0.5 * s * (TAU * u).sin();
+                p.scale = [1.0 + 0.05 * s; 2];
+            }
+            MotionKind::Quake => {
+                let waves = [11.0, 17.0, 23.0, 31.0];
+                p.shift = [0.035 * s * noise(seed, 0, u, &waves), 0.045 * s * noise(seed, 1, u, &waves)];
+                p.turn = 2.2 * s * noise(seed, 2, u, &waves);
+                p.scale = [1.0 + 0.1 * s; 2];
+            }
             MotionKind::Pulse => p.scale = [1.0 + 0.1 * s * one; 2],
             MotionKind::Float => {
                 p.shift = [0.0, -0.025 * s * both];
@@ -704,8 +763,16 @@ impl Clip {
         if n < MOST {
             // two random ones must not shake the same way
             let seed = if n == 0 { 0 } else { (if self.seed == 0 { self.id } else { self.seed }) ^ (n as Id) << 40 };
+            let m = self.fitted(m);
             self.moves_mut(w).push(Motion { seed, ..m });
         }
+    }
+    /// one that goes over the whole clip gets its length
+    pub fn fitted(&self, m: Motion) -> Motion {
+        if m.kind.whole() { Motion { len: self.len, done: 0, ..m } } else { m }
+    }
+    pub(super) fn whole_motions(&mut self) -> impl Iterator<Item = &mut Motion> {
+        self.anim_loop.iter_mut().filter(|m| m.kind.whole())
     }
     pub(super) fn tidy_motions(&mut self) {
         When::ALL.iter().for_each(|w| self.moves_mut(*w).truncate(MOST));
@@ -764,13 +831,5 @@ impl Clip {
             }
         };
         self.numbered().map(one).collect()
-    }
-}
-
-impl Track {
-    /// frames clip `i` keeps playing under the transition of the next one
-    pub fn tail(&self, i: usize) -> i64 {
-        let next = self.clips.get(i + 1).filter(|n| n.start == self.clips[i].end() && !n.off);
-        next.and_then(|n| Some(n.trans?.len.min(n.len))).unwrap_or(0)
     }
 }

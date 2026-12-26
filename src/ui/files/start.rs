@@ -385,7 +385,9 @@ mod tests {
             // what no project uses any more is gone, the one that is there is read the next time
             assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
         }
-        std::fs::remove_file(&film).unwrap();
+        // Windows waits until the last ffmpeg has let go of it
+        let gone = (0..500).any(|_| std::fs::remove_file(&film).is_ok() || std::thread::sleep(Duration::from_millis(10)) != ());
+        assert!(gone);
         assert!(run(vec![]).iter().any(|n| matches!(n, News::Picture(..))), "it came from the cache");
         // drafts, one of them empty
         let news = run(vec![Arc::new(Project::default()), Arc::new(p.clone())]);

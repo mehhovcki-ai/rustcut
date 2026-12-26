@@ -105,6 +105,7 @@ pub struct Editor {
     pub renderer: Renderer,
     /// footage the effects in the library are shown on
     pub reel: crate::ui::library::effects::Reel,
+    pub cut: crate::ui::library::transitions::Cut,
     /// pictures of the materials, in the library and on the timeline
     pub swatches: crate::ui::library::materials::Swatches,
     /// points of effects one can drag in the player, with their clip
@@ -224,6 +225,7 @@ impl Editor {
             bank,
             renderer,
             reel: Default::default(),
+            cut: Default::default(),
             swatches: Default::default(),
             points: vec![],
             proxies: Proxies::default(),
@@ -346,9 +348,14 @@ impl Editor {
             self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
             let p = self.edit();
-            p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
+            p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| {
+                c.tidy_text();
+                c.tidy_drives();
+            });
             p.pack_main();
             p.follow_main(&base);
+            let head = self.head();
+            self.renderer.orphans(&base, Arc::make_mut(&mut self.p), head);
             if self.settings.drop_empty_tracks {
                 self.edit().drop_emptied(&base);
             }
@@ -415,6 +422,9 @@ impl Editor {
     /// load another project, with a clean history
     pub fn replace_project(&mut self, p: Project, path: Option<PathBuf>) {
         self.play(0.0);
+        if let Some((from, ids)) = &mut self.clipboard {
+            Arc::make_mut(from).cut_loose(ids);
+        }
         self.p = Arc::new(p);
         self.base = self.p.clone();
         self.saved = self.p.clone();
@@ -440,6 +450,10 @@ impl Editor {
     // playback
 
     /// The playhead. While playing it is where the sound is, at any speed, so the picture keeps to it.
+    /// frames of a new transition
+    pub fn usual_turn(&self) -> i64 {
+        (self.settings.transition * self.p.fps.f64()).round().max(1.0) as i64
+    }
     pub fn head(&self) -> i64 {
         if self.rate == 0.0 || self.held { self.at } else { self.player.frame().max(0) }
     }

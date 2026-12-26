@@ -9,7 +9,7 @@ const MOST: f32 = 64.0;
 /// moves. `at` gives the boxes at a moment, `angle` is how much of a frame the shutter is open, in degrees.
 pub(super) fn samples(angle: f32, t: f64, end: f64, at: impl Fn(f64) -> Vec<Uniform>) -> Vec<Vec<Uniform>> {
     let half = angle.clamp(0.0, 360.0) as f64 / 720.0;
-    let (from, to) = ((t - half).max(0.0), (t + half).min(end));
+    let (from, to) = ((t - half).max(t.min(0.0)), (t + half).min(end));
     if from >= to {
         return vec![at(t)];
     }

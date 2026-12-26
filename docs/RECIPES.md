@@ -32,6 +32,10 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
 | the sound a clip plays | `bank.sound(media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(media, Heard::plain())` |
 | where a clip is in its sound | `clip.sample_at(frames, fps)` |
+| a value with everything that moves it | `Project::value(clip, slot, t, ears)`, the whole clip: `leads.live(p, clip, t)`, never `clip.get` for what is drawn or heard |
+| the last and the next beat at a moment | `Project::beat_around(hear, every, t)` |
+| the pieces of a clip that was cut, and the one at a frame | `Project::family(clip.family())`, `Project::lead` |
+| something users save under a name and share | `ui/saved.rs`: a `Saved` with a folder and a check, then `all`, `field`, `menu` |
 | beats on the timeline | `Project::beats(clip)`, `beat_frames(ids, every)`, both follow trims and speed |
 | Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
@@ -46,17 +50,18 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 
 1. Can it have keyframes? Then it is a `Param` (model/param.rs) or an effect value, not a field. Splitting, trimming, speed, copying and the keyframes panel then work by themselves.
 2. Otherwise a field on `Clip` with `#[serde(default)]`, and its default in `Clip::new`.
-3. Limits in `Project::check` (model/file.rs), project files come from strangers.
-4. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
-5. Use it in the renderer or mixer, never only in the preview.
+3. Something else can move a `Param` or an effect value too, a right click offers it by itself. Read it with `leads.live` or `Project::value`.
+4. Limits in `Project::check` (model/file.rs), project files come from strangers.
+5. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
+6. Use it in the renderer or mixer, never only in the preview.
    Should it go along when settings are pasted? A `Part` in ui/inspector/attributes.rs has it, or gets a tick of its own.
-6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
-7. A word for it in `what` (model/words.rs), or the history only says "Changed settings of ...".
-8. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
+7. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
+8. A word for it in `what` (model/words.rs), or the history only says "Changed settings of ...".
+9. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
 
 ## A new effect
 
-Two things, nothing else: an entry in a table and a shader. Panels, keyframes, saving, previews and the tests find it by themselves.
+Two things, nothing else: an entry in a table and a shader. Tests read the shaders from the source folder, so trying a change needs no build. Panels, keyframes, saving, previews and the tests find it by themselves.
 
 1. The entry, in the file of its group in `src/model/effects/`. A new group is a new file there and a line in `mod.rs`.
 
@@ -91,11 +96,33 @@ fn steps_of(uv: vec2f) -> vec4f {
 - **Something that draws outside the picture** needs `Room`. `Soft`: a full video keeps its edges and only transparent things spread (blur). `Open`: everything spreads (shadow).
 - **Something random** uses `random(cell, salt)` or `noise(p, salt)`, with `e.frame` in the salt when it moves. `e.time` is in seconds. Never `fract(sin(...))`, every graphics card has its own idea of it.
 - For DirectX: `textureSampleLevel` only (the helpers do), and loops with a fixed end of 64 at most.
+- `lit(c, light)` adds light to a colour, `burnt(rgb)` lets too much of it turn white instead of another colour. `seen_from(uv, v.centre)` is the distance to a point in canvas heights.
+- `Value::...more()` folds a value away that few people need.
 - Mixing with the original, masks and the edge of a video are done for you after the last pass.
 
 3. `tools/remote.sh "SHEET=~/some-photo.jpg cargo test sheet_of -- --ignored"` draws it on a full picture, a small turned one and a text, `ONLY="posterise steps=3"` with other values. Look at `shots/effects-posterise.png` at full size: the default has to look good at once.
 
 The test `effects` checks every entry: does something, the same twice, alike at 360 and 1080 lines, halves at half the mix, gone at 0.
+
+## A new transition
+
+The same two things: an entry in `src/model/effects/transition.rs` and `src/render/transitions/<key without to_>.wgsl`. Its key begins with `to_`, no effect may have the same.
+
+```wgsl
+fn wipe(uv: vec2f) -> vec4f {
+    return cross(old_at(uv), new_at(uv), step(uv.x, now()));
+}
+```
+
+- `old_at(uv)` and `new_at(uv)` are the finished pictures of both sides, as large as the canvas and clear where nothing is. `now()` is how far it is with its easing, `clock()` without, `middle()` is 0 at both ends and 1 in the middle. The rest is in `transitions/header.wgsl` and in the header of the effects.
+- It has to begin as the old picture and end as the new one. Mix with `cross`, not `over`: under a text the old one would stay until the last frame and then jump away.
+- `by("name", "radius")` makes the picture smaller for `radius * middle()`, so use that length in the shader too.
+- `picture: true` lets the user choose a file that `src_at` shows in the first pass, `e.solid` is 1 when there is one.
+- Length, place on the cut, easing, the details panel, the card in the library, preview and export come by themselves.
+
+`SHEET=one.mp4 NEXT=other.mp4 cargo test sheet_of_transitions -- --ignored` draws six moments of each into `shots/turn-*.png`. Test programs read the shaders from the source folder, so after a change in a shader run the same program again, nothing has to be built.
+
+`Track::showing(frame)` says what is seen at a frame and how far a transition is, `around(i)` how many frames it takes on both sides of the cut. Never compute that from `Trans::len`: a short clip has room for less.
 
 ## A new look
 

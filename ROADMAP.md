@@ -30,8 +30,8 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 8 | 6 | 36 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 8 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 92 of 305 done, 54 started.
+**Until production:** 110 of 305 done, 53 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -112,12 +112,12 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.2: animation
 
 **Keyframes**
-- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included. *So far: clips, texts, effects and sound effects, not visualisers.*
+- [ ] Keyframes (keypoints) on every number, colour, point and switch in the editor, effects included. *So far: clips, texts, effects, masks, materials and sound effects, not visualisers.*
 - [x] Linear, hold, eased and free Bezier interpolation, set per keyframe
 - [x] Graph editor for value and for speed
 - [x] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
 - [x] Record keyframes by moving things while the video plays
-- [ ] Motion paths drawn and edited in the preview, with rotation that follows the path. *So far: drawn and editable, without the rotation.*
+- [x] Motion paths drawn and edited in the preview, with rotation that follows the path
 
 **Tweens**
 - [x] Full easing set: sine, quad, cubic, quart, quint, expo, circ, back, elastic and bounce, each as in, out and in-out
@@ -128,8 +128,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 
 **Keyframe behaviour**
 - [x] Loop, ping-pong, repeat a set number of times, play in reverse
-- [ ] Hold, reset or continue after the last keyframe. *So far: hold and continue.*
-- [ ] Add to the current value or replace it
+- [x] Hold, reset or continue after the last keyframe
+- [x] Add to the current value or replace it
 - [x] Stretch with the clip or keep the original timing
 - [x] Pin the intro and outro so trimming the middle leaves them alone
 
@@ -137,13 +137,13 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] In, out, in and out, and looping animations for any clip, text or sticker: fade, slide, pop, spin, bounce, shake, swing, glitch
 - [x] Combine several animations on one clip
 - [x] Save an animation as a preset and share it as a file
-- [ ] Camera shake, handheld, pan and zoom, and beat pulse. *So far: handheld, shake, drift, pulse, without the beat.*
+- [x] Camera shake, handheld, pan and zoom, and beat pulse
 
 **Linked animation**
-- [ ] Parent layers to other layers or to an invisible controller
-- [ ] Link one property to another
-- [ ] Expressions: small formulas that drive a property
-- [ ] Drive any property from the sound, by volume or by frequency band. *So far: the levels are there, visualisers use them.*
+- [x] Parent layers to other layers or to an invisible controller
+- [x] Link one property to another
+- [x] Expressions: small formulas that drive a property
+- [ ] Drive any property from the sound, by volume or by frequency band. *So far: every number of the picture, of effects, masks and materials. Not colours, visualisers and sliders of sound effects, and volume and pan follow the beat but not how loud something is.*
 
 **Speed**
 - [x] Speed ramps with a curve editor and ready-made curves
@@ -157,7 +157,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] All common blend modes
 - [x] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
-- [ ] Track mattes: use one layer's shape or brightness to cut another
+- [x] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video
 - [x] Solid colour, gradient, noise and pattern generators. *So far: 38 ready ones under Materials, also paper, film, lights, stars and colour bars.*
@@ -169,28 +169,28 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Masks and keying**
 - [x] Shape and pen masks with feather, expand, invert and combine
 - [x] Animated masks and frame-by-frame rotoscoping
-- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, blue leaves some colour in the edges. Not tried with real footage.*
+- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, thin fair hair before blue loses some of its colour. Not tried with real footage.*
 - [x] Removal by brightness or by any colour
 
 **Effects**
-- [ ] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
-- [ ] Light: glow, bloom, light rays, lens flare and light leaks
-- [ ] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
-- [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise
-- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin
-- [ ] Shadow, stroke, rounded corners, reflection and long shadow
-- [ ] Lens correction, sharpen, noise reduction and flicker removal
-- [ ] Shake reduction
-- [ ] Particles: snow, rain, sparks, smoke and confetti
-- [ ] Echo, trails and time displacement
-- [ ] Blurred background fill in one click
-- [ ] Hide an area by blur, pixels or a colour, moved by hand
+- [x] Blur: gaussian, directional, radial, zoom, lens and tilt-shift
+- [x] Light: glow, bloom, light rays, lens flare and light leaks
+- [x] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
+- [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise. *So far: all but datamosh, which is too slow yet.*
+- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin. *So far: all but displacement by another picture.*
+- [x] Shadow, stroke, rounded corners, reflection and long shadow
+- [ ] Lens correction, sharpen, noise reduction and flicker removal. *So far: all built, noise reduction was not judged on really noisy footage and flicker removal only with a computed lamp.*
+- [ ] Shake reduction. *So far: 1 to 3 % of a computed shake is left, a real hand-held shot was not tried.*
+- [x] Particles: snow, rain, sparks, smoke and confetti
+- [x] Echo, trails and time displacement
+- [x] Blurred background fill in one click
+- [x] Hide an area by blur, pixels or a colour, moved by hand
 - [x] Effect order, on/off switch, mix amount and mask for every effect
 - [ ] Save effect stacks, and copy them between clips. *So far: saving and applying works, copying was not tried.*
 
 **Transitions**
-- [ ] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9. *So far: 11 kinds.*
-- [ ] Adjustable length, direction, easing and alignment for each one. *So far: length.*
+- [x] A small collection of really good transitions: slides, spins, zooms, blurs, glitches, light leaks, shapes and luma wipes. The large library comes with 0.9
+- [x] Adjustable length, direction, easing and alignment for each one
 - [x] Apply one transition to every cut at once
 - [ ] Morph cut that hides a jump in an interview
 

@@ -29,6 +29,18 @@ pub struct Scene {
     pub seed: u32,
     /// whose masks count
     pub clip: Id,
+    /// How far a transition is, eased and by the clock, and how close to its middle. An effect is always in the middle.
+    pub turn: [f32; 4],
+}
+
+impl Scene {
+    /// a transition `x` of the way, `clock` without its easing
+    pub(super) fn of_turn(size: (u32, u32), x: f32, clock: f32) -> Scene {
+        let all = [0.0, 0.0, 1.0, 1.0];
+        let near = x.clamp(0.0, 1.0);
+        let turn = [x, clock, 4.0 * near * (1.0 - near), 0.0];
+        Scene { rect: all, all, unit: size.1 as f32, solid: false, time: 0.0, frame: 0, seed: 0, clip: 0, turn }
+    }
 }
 
 #[repr(C)]
@@ -44,7 +56,8 @@ struct Env {
     solid: u32,
     last: u32,
     mix: f32,
-    none: [f32; 7],
+    _pad: [f32; 3],
+    turn: [f32; 4],
 }
 
 /// Textures that are used again. What nobody took for some pictures is let go.
@@ -76,6 +89,18 @@ impl Shelf {
     }
 }
 
+/// Tests take the file as it is now, so a shader can be tried without building anything: run the test program again.
+fn shader_of(kind: &EffectKind) -> std::borrow::Cow<'static, str> {
+    if cfg!(test) {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/render");
+        let file = kind.key.strip_prefix("to_").map_or(format!("effects/{}.wgsl", kind.key), |k| format!("transitions/{k}.wgsl"));
+        if let Ok(text) = std::fs::read_to_string(root.join(file)) {
+            return text.into();
+        }
+    }
+    kind.shader.into()
+}
+
 /// the passes the chain needs for itself
 static OWN: EffectKind = EffectKind {
     key: "",
@@ -83,12 +108,17 @@ static OWN: EffectKind = EffectKind {
     group: "",
     search: "",
     values: &[],
-    passes: &[Pass { run: "halve", size: PassSize::Full }, Pass { run: "cut", size: PassSize::Full }],
+    passes: &[
+        Pass { run: "halve", size: PassSize::Full },
+        Pass { run: "cut", size: PassSize::Full },
+        Pass { run: "matte", size: PassSize::Full },
+    ],
     room: Room::No,
     shader: include_str!("effects/own.wgsl"),
 };
 const HALF: usize = 0;
 const CUT: usize = 1;
+const MATTE: usize = 2;
 
 pub struct Chain {
     pub(super) shelf: Shelf,
@@ -146,7 +176,7 @@ impl Chain {
                 eprintln!("the effect {} does not work: {e}", kind.key);
             }
             // plugins have keys that live as long as the program too
-            let key = EffectKind::find(kind.key).map_or(OWN.key, |k| k.key);
+            let key = EffectKind::find(kind.key).or(TransKind::find(kind.key).map(|t| &t.look)).map_or(OWN.key, |k| k.key);
             self.pipes.insert(key, made.ok());
         }
         self.pipes.get(kind.key)?.as_ref()?.get(pass).cloned()
@@ -154,6 +184,9 @@ impl Chain {
 
     pub(super) fn load(&self, gpu: &Gpu, kind: &EffectKind) -> Result<Vec<wgpu::RenderPipeline>, String> {
         let mut text = String::from(include_str!("effects/header.wgsl"));
+        if TransKind::find(kind.key).is_some() {
+            text += include_str!("transitions/header.wgsl");
+        }
         text += "struct Values {\n";
         for v in kind.values {
             let ty = match v.kind {
@@ -165,7 +198,7 @@ impl Chain {
             text += &format!("    @align(16) {}: {ty},\n", v.key);
         }
         text += "    @align(16) none: f32,\n}\n";
-        text += kind.shader;
+        text += &shader_of(kind);
         for p in kind.passes {
             let run = p.run;
             text += &format!(
@@ -233,36 +266,95 @@ impl Chain {
             let orig = done.take().unwrap_or_else(|| input.clone());
             solid &= !matches!(e.kind.room, Room::Open(_));
             let mask = masks.get(&(scene.clip, e.id)).unwrap_or(&white);
-            // the picture so far and how often it was halved
-            let (mut src, mut small) = (orig.clone(), 0);
-            for (i, p) in e.kind.passes.iter().enumerate() {
-                let last = i + 1 == e.kind.passes.len();
-                let want = match p.size {
-                    _ if last => 0,
-                    PassSize::Full => 0,
-                    PassSize::Half => 1,
-                    PassSize::By(length) => (e.get(length) * scene.unit / 16.0).max(1.0).log2().ceil() as u32,
-                };
-                // step by step, or fine details would flicker
-                let steps = (small + 1..want).map(|n| (&OWN, HALF, n)).chain([(e.kind, i, want)]);
-                for (kind, pass, n) in steps {
-                    let Some(pipe) = self.pipe(gpu, kind, pass) else { continue };
-                    let last = last && pass == i && kind.key == e.kind.key;
-                    let size = (input.width().div_ceil(1 << n), input.height().div_ceil(1 << n));
-                    let now = self.pass(gpu, enc, &pipe, [&src, &orig], mask, (e, Scene { solid, ..scene }, last), size);
-                    let old = std::mem::replace(&mut src, now);
-                    if old != orig {
-                        self.shelf.give(old);
-                    }
-                }
-                small = want;
-            }
+            done = Some(self.passes(gpu, enc, [&orig, &orig], mask, (e, Scene { solid, turn: e.turn, ..scene })));
             if orig != *input {
                 self.shelf.give(orig);
             }
-            done = Some(src);
         }
         done
+    }
+
+    /// An effect that needs earlier pictures: `older` are all of them, the oldest first, as large as `now`.
+    pub(super) fn through_time(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        now: &wgpu::Texture,
+        older: &[wgpu::Texture],
+        (e, scene): (&EffectNow, Scene),
+        masks: &Masks,
+    ) -> Option<wgpu::Texture> {
+        let (one, done) = (self.pipe(gpu, e.kind, 0)?, self.pipe(gpu, e.kind, 1)?);
+        let size = (now.width(), now.height());
+        let mut sum = now.clone();
+        for (i, t) in older.iter().enumerate() {
+            let turn = [(older.len() - i) as f32, older.len() as f32, 0.0, 0.0];
+            let picture = t.create_view(&Default::default());
+            let scene = Scene { turn, ..scene };
+            let next = self.pass(gpu, enc, &one, [&sum, now], &picture, (e, scene, false), size);
+            let old = std::mem::replace(&mut sum, next);
+            if old != *now {
+                self.shelf.give(old);
+            }
+        }
+        let white = self.white.clone();
+        let mask = masks.get(&(scene.clip, e.id)).unwrap_or(&white);
+        let turn = [0.0, older.len() as f32, 0.0, 0.0];
+        let out = self.pass(gpu, enc, &done, [&sum, now], mask, (e, Scene { turn, ..scene }, true), size);
+        self.shelf.give(sum);
+        Some(out)
+    }
+
+    /// Turn the picture `old` into `new`, both as big as the canvas. `picture` is a third one for the first pass.
+    /// None when the shader does not work.
+    pub(super) fn turn(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        [old, new]: [&wgpu::Texture; 2],
+        picture: Option<&wgpu::Texture>,
+        now: (&EffectNow, Scene),
+    ) -> Option<wgpu::Texture> {
+        self.pipe(gpu, now.0.kind, 0)?;
+        let new = new.create_view(&Default::default());
+        Some(self.passes(gpu, enc, [picture.unwrap_or(old), old], &new, now))
+    }
+
+    /// All passes of one effect, the first one gets `first`.
+    fn passes(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        [first, orig]: [&wgpu::Texture; 2],
+        mask: &wgpu::TextureView,
+        (e, scene): (&EffectNow, Scene),
+    ) -> wgpu::Texture {
+        // the picture so far and how often it was halved
+        let (mut src, mut small) = (first.clone(), 0);
+        for (i, p) in e.kind.passes.iter().enumerate() {
+            let last = i + 1 == e.kind.passes.len();
+            let want = match p.size {
+                _ if last => 0,
+                PassSize::Full => 0,
+                PassSize::Half => 1,
+                PassSize::By(length) => (e.get(length) * scene.turn[2] * scene.unit / 16.0).max(1.0).log2().ceil() as u32,
+            };
+            // step by step, or fine details would flicker
+            let steps = (small + 1..want).map(|n| (&OWN, HALF, n)).chain([(e.kind, i, want)]);
+            for (kind, pass, n) in steps {
+                let Some(pipe) = self.pipe(gpu, kind, pass) else { continue };
+                // a transition has nothing to mix with
+                let last = last && pass == i && kind.key == e.kind.key && e.id != TRANS;
+                let size = (orig.width().div_ceil(1 << n), orig.height().div_ceil(1 << n));
+                let now = self.pass(gpu, enc, &pipe, [&src, orig], mask, (e, scene, last), size);
+                let old = std::mem::replace(&mut src, now);
+                if old != *first {
+                    self.shelf.give(old);
+                }
+            }
+            small = want;
+        }
+        src
     }
 
     /// A picture out of nothing, the first pass of `e`. In `scene` one canvas height is as many times the picture as `unit` says.
@@ -292,10 +384,39 @@ impl Chain {
         mask: &wgpu::TextureView,
     ) -> wgpu::Texture {
         let Some(pipe) = self.pipe(gpu, &OWN, CUT) else { return input };
-        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![] };
+        let none = EffectNow { id: 0, kind: &OWN, values: vec![], mix: 1.0, masks: vec![], turn: [1.0; 4] };
         let size = (input.width(), input.height());
         let out = self.pass(gpu, enc, &pipe, [&input, &input], mask, (&none, scene, false), size);
         self.shelf.give(input);
+        out
+    }
+
+    /// Cut `input` with the shape or the brightness of `by`, both as large as the canvas.
+    pub(super) fn matte(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        input: wgpu::Texture,
+        by: wgpu::Texture,
+        m: Matte,
+    ) -> wgpu::Texture {
+        let Some(pipe) = self.pipe(gpu, &OWN, MATTE) else { return input };
+        // the mix is of no use here, it says which way
+        let how = EffectNow {
+            id: 0,
+            kind: &OWN,
+            values: vec![],
+            mix: m.luma as u8 as f32 + 2.0 * m.invert as u8 as f32,
+            masks: vec![],
+            turn: [1.0; 4],
+        };
+        let size = (input.width(), input.height());
+        let all = [0.0, 0.0, 1.0, 1.0];
+        let scene = Scene { rect: all, all, unit: size.1 as f32, solid: false, time: 0.0, frame: 0, seed: 0, clip: 0, turn: [1.0; 4] };
+        let mask = by.create_view(&Default::default());
+        let out = self.pass(gpu, enc, &pipe, [&input, &input], &mask, (&how, scene, false), size);
+        self.shelf.give(input);
+        self.shelf.give(by);
         out
     }
 
@@ -322,7 +443,8 @@ impl Chain {
             solid: scene.solid as u32,
             last: last as u32,
             mix: e.mix,
-            none: [0.0; 7],
+            _pad: [0.0; 3],
+            turn: scene.turn,
         };
         let mut bytes = vec![0u8; 256];
         bytes[..size_of::<Env>()].copy_from_slice(bytemuck::bytes_of(&env));
