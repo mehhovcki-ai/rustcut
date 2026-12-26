@@ -85,10 +85,7 @@ pub fn put(ed: &mut Editor, what: &'static SpacePreset) {
     let title = ids.is_empty() && what.wants_a_thing();
     if title {
         let c = Clip::title(&ed.p);
-        let p = ed.edit();
-        let id = p.id();
-        p.place_above(Clip { id, start: head, ..c });
-        ids = [id].into();
+        ids = [ed.edit().title_at(c, head)].into();
     }
     // the floor is where the lowest of them ends
     let p = ed.p.clone();
