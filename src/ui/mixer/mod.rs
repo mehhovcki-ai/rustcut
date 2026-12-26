@@ -46,8 +46,8 @@ pub struct State {
     modes: HashMap<usize, Record>,
     pub live: Vec<live::Live>,
     learning: Option<learning::Learning>,
-    /// effects that found nothing to listen to
-    gave_up: Vec<(Whose, usize)>,
+    /// effects that found nothing to listen to, and the project as it was then
+    gave_up: Vec<(Whose, usize, Arc<Project>)>,
     /// the project in which nothing was left to learn
     looked: Option<Arc<Project>>,
 }
@@ -57,12 +57,23 @@ impl State {
     pub fn forget(&mut self) {
         (self.learning, self.looked) = (None, None);
         self.gave_up.clear();
+        self.modes.clear();
+        self.live.clear();
         self.close();
+    }
+    /// a file is there again that was away, so there may be something to listen to
+    pub fn listen_again(&mut self) {
+        self.looked = None;
+        self.gave_up.clear();
     }
     /// an effect listens to its sound right now
     #[cfg(test)]
     pub fn listens(&self) -> bool {
         self.learning.is_some()
+    }
+    #[cfg(test)]
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
     }
     #[cfg(test)]
     pub fn open_effect(&mut self, strip: usize, i: usize) {

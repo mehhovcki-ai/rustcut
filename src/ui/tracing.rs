@@ -45,6 +45,12 @@ struct Job {
     all: usize,
 }
 
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.watch.stop();
+    }
+}
+
 /// more of the file on both sides, so the clip can be pulled a little longer
 const MORE: f64 = 1.0;
 

@@ -136,6 +136,13 @@ impl Lines {
     }
 }
 
+impl State {
+    /// another project is opened
+    pub fn forget(&mut self) {
+        *self = State { out: self.out, ..Default::default() };
+    }
+}
+
 impl Editor {
     /// true when the command was meant for the words
     pub fn prompter_act(&mut self, a: Action) {

@@ -121,6 +121,10 @@ struct Job {
 }
 
 impl State {
+    /// another project is opened
+    pub fn forget(&mut self) {
+        (self.track, self.punch) = (None, false);
+    }
     /// the panel is on screen
     pub fn shown(&self) -> bool {
         self.seen.is_some_and(|s| s.elapsed() < Duration::from_millis(500))

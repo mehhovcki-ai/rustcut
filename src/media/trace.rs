@@ -43,6 +43,10 @@ impl Watch {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
+    #[cfg(test)]
+    pub fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
     pub fn count(&self) -> usize {
         self.seen.lock().unwrap().len()
     }

@@ -77,6 +77,15 @@ impl Line {
 }
 
 impl View {
+    /// another project is opened
+    pub fn forget(&mut self) {
+        let clipboard = std::mem::take(&mut self.clipboard);
+        let View { curves, speed, all, list, after, .. } = *self;
+        *self = View { clipboard, curves, speed, all, list, after, ..Default::default() };
+    }
+}
+
+impl View {
     fn lines(&self, p: &Project) -> Vec<Line> {
         let mut out = vec![];
         let keyed = |c: &Clip, v: &Slot| c.anim_at(*v).is_some_and(|a| !a.keys.is_empty());

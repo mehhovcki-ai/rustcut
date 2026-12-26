@@ -525,6 +525,39 @@ impl Editor {
             Arc::make_mut(from).cut_loose(ids);
         }
         // what belongs to projects before this one goes, or it would pile up all day. Those of the last one stay for going back.
+    /// Everything of the window that is about the project it had open begins anew: jobs, numbers of clips and files, what is shown of
+    /// them. There is no `..`, so a new field has to be put on one of the two sides.
+    fn leave_project(&mut self) {
+        #[rustfmt::skip]
+        let Editor {
+            // `replace_project` itself
+            p: _, base: _, saved: _, undo: _, forgotten: _, redo: _, path: _, sel: _, clipboard: _, bank: _, strips: _, renderer: _,
+            opened: _, importing: _, rate: _, held: _, listen: _, at: _, scroll: _, zoom_fit: _,
+            // the window
+            ctx: _, field: _, looping: _, player: _, reel: _, cut: _, swatches: _, points: _, proxies: _, settings: _, settings_view: _,
+            search: _, luts: _, scopes: _, freesound: _, show_panel: _, scale: _, snap: _, ripple: _, blade: _, ended: _, open_tab: _,
+            show_keys: _, crop_shape: _, dropped: _, over_tracks: _, source_focus: _, fullscreen: _, sharp: _, overlay: _,
+            show_export: _, show_settings: _, toasts: _, lacks: _, asking: _, strips_open: _, update: _, declined: _, looked: _,
+            busy: _, updating: _, restart_after: _, restart: _, later: _, tx: _, rx: _, people_from: _,
+            // the project
+            trial, tried, pasting, keys, files, export, music, record, lines, prompter, captions, speech, spectrum, loud, skim,
+            focus_text, focus_name, cropping, start_crop, masking, draw, layouts, tracing, pipette, capture, source, lit, viewer, mixer,
+        } = self;
+        (*trial, *pasting, *skim, *pipette, *source, *lit, viewer.expect) = (None, None, None, None, None, None, None);
+        [tried, focus_text, focus_name, cropping, start_crop, capture].into_iter().for_each(|on| *on = false);
+        (*music, *lines, *captions, *loud, *tracing) = Default::default();
+        (draw.tool, layouts.open) = (None, None);
+        masking.close();
+        mixer.forget();
+        keys.forget();
+        files.forget();
+        export.forget();
+        record.forget();
+        prompter.forget();
+        speech.forget();
+        spectrum.forget();
+    }
+
         let files: BTreeSet<&Path> = p.media.iter().chain(&self.p.media).map(|m| m.path.as_path()).collect();
         self.strips.retain(|path, s| s.is_none() || files.contains(path.as_path()));
         self.bank.keep_only(&files);
@@ -540,10 +573,7 @@ impl Editor {
         if std::mem::take(&mut self.importing) > 0 {
             self.say("The files that were still coming in belong to the other project, so they are left out");
         }
-        self.lines = Default::default();
-        self.music = Default::default(); // what is still being looked for belongs to the other one
-        (self.source, self.lit, self.pasting) = (None, None, None);
-        self.viewer.expect = None;
+        self.leave_project();
         self.path = path;
         self.seek(0);
         self.zoom_fit = true;

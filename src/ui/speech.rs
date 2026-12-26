@@ -67,6 +67,11 @@ pub fn open(ed: &mut Editor, alone: bool) {
 }
 
 impl State {
+    /// another project is opened
+    pub fn forget(&mut self) {
+        self.run.iter().for_each(|r| r.prog.stop.store(true, Ordering::Relaxed));
+        *self = Default::default();
+    }
     /// how far it is, while it runs
     pub fn part(&self) -> Option<f32> {
         self.run.as_ref().map(|r| r.prog.part())

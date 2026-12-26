@@ -52,6 +52,13 @@ pub struct State {
     line: Vec<Pos2>,
 }
 
+impl State {
+    /// another project is opened
+    pub fn forget(&mut self) {
+        self.clip = None;
+    }
+}
+
 /// where seconds and Hz are on the screen
 #[derive(Clone, Copy)]
 struct Map {
