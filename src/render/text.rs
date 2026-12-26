@@ -172,7 +172,10 @@ impl Text {
         let outline = s.outline * k;
         let shadow = s.shadow * k;
         let pad = (outline + shadow * 2.0 + if s.back.is_some() { size * 0.3 } else { 0.0 }).ceil() as i32 + 2;
-        let (w, h) = (((x1 - x0 + pad * 2).min(8192)) as usize, ((y1 - y0 + pad * 2).min(8192)) as usize);
+        // Odd on an even canvas its middle would lie between two pixels, and all of it would be drawn softer. One more on the far
+        // side is empty.
+        let long = |ink: i32, canvas: u32| ((ink + pad * 2) + ((ink ^ canvas as i32) & 1)).min(8192) as usize;
+        let (w, h) = (long(x1 - x0, w), long(y1 - y0, h));
         // premultiplied, 0..1
         let mut ink = vec![[0f32; 4]; w * h];
         // letter number and how much of the pixel it covers
