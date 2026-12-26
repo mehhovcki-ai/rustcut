@@ -32,6 +32,10 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |
 | the sound a clip plays | `bank.sound(media, clip, wait)`, with its speed and repairs. A whole file: `bank.get(media, Heard::plain())` |
 | where a clip is in its sound | `clip.sample_at(frames, fps)` |
+| a value with everything that moves it | `Project::value(clip, slot, t, ears)`, the whole clip: `leads.live(p, clip, t)`, never `clip.get` for what is drawn or heard |
+| the last and the next beat at a moment | `Project::beat_around(hear, every, t)` |
+| the pieces of a clip that was cut, and the one at a frame | `Project::family(clip.family())`, `Project::lead` |
+| something users save under a name and share | `ui/saved.rs`: a `Saved` with a folder and a check, then `all`, `field`, `menu` |
 | beats on the timeline | `Project::beats(clip)`, `beat_frames(ids, every)`, both follow trims and speed |
 | Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |
@@ -46,13 +50,14 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 
 1. Can it have keyframes? Then it is a `Param` (model/param.rs) or an effect value, not a field. Splitting, trimming, speed, copying and the keyframes panel then work by themselves.
 2. Otherwise a field on `Clip` with `#[serde(default)]`, and its default in `Clip::new`.
-3. Limits in `Project::check` (model/file.rs), project files come from strangers.
-4. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
-5. Use it in the renderer or mixer, never only in the preview.
+3. Something else can move a `Param` or an effect value too, a right click offers it by itself. Read it with `leads.live` or `Project::value`.
+4. Limits in `Project::check` (model/file.rs), project files come from strangers.
+5. What happens to it when the clip is split, trimmed, frozen, detached, sped up, or the frame rate changes? Look at model/edit.rs and `Project::set_fps`.
+6. Use it in the renderer or mixer, never only in the preview.
    Should it go along when settings are pasted? A `Part` in ui/inspector/attributes.rs has it, or gets a tick of its own.
-6. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
-7. A word for it in `what` (model/words.rs), or the history only says "Changed settings of ...".
-8. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
+7. A control in the details panel, a mark on the clip in the timeline if it changes what one sees.
+8. A word for it in `what` (model/words.rs), or the history only says "Changed settings of ...".
+9. A test in the folder where the logic is. Is there a new edit? Add it to `model/fuzz.rs`, which finds what nobody thinks of.
 
 ## A new effect
 

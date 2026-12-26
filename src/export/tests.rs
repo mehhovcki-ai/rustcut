@@ -553,6 +553,7 @@ fn transitions_come_out_as_the_preview_shows_them() {
     }
     // The file keeps a quarter of the colours, how much that costs depends on the picture. The hard edges of a glitch are worst.
     assert!(worst.0 < 10.0, "frame {} is {} off", worst.1, worst.0);
+    drop((r, like_export)); // their decoders have the files open
     clear(&d);
 }
 

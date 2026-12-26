@@ -422,13 +422,16 @@ fn ready_made_animations() {
         }
         assert_ne!((c.poses(0.0, 0, fps)[0], c.letter(0.0, 0, fps, 3, 5)[0]), (Pose::REST, Pose::REST), "{kind:?} does something");
     }
-    for kind in MotionKind::LOOP {
+    for kind in MotionKind::LOOP.into_iter().filter(|k| !k.whole()) {
         let c = moving_text(kind, 40);
         for t in 0..160 {
             let at = |t: i64| (c.poses(t as f64, 0, fps), c.letter(t as f64, 0, fps, 2, 5));
             assert_eq!(at(t), at(t + 40), "{kind:?} starts over");
         }
-        if !matches!(kind, MotionKind::Neon | MotionKind::Static | MotionKind::Jitter | MotionKind::Turn | MotionKind::Carousel) {
+        if !matches!(
+            kind,
+            MotionKind::Neon | MotionKind::Static | MotionKind::Jitter | MotionKind::Beat | MotionKind::Turn | MotionKind::Carousel
+        ) {
             let (a, b) = (c.poses(39.999, 0, fps)[0], c.poses(40.0, 0, fps)[0]);
             let far = |x: [f32; 2], y: [f32; 2]| (x[0] - y[0]).abs().max((x[1] - y[1]).abs());
             assert!(far(a.shift, b.shift).max(far(a.scale, b.scale)) < 1e-3 && (a.turn - b.turn).abs() < 0.05, "{kind:?} has a seam");
@@ -871,6 +874,68 @@ fn values_that_follow_sounds_and_beats() {
     c.effects.clear();
     c.tidy_drives();
     assert!(c.drives.is_empty());
+}
+
+#[test]
+fn slow_zooms_and_loops_on_the_beat() {
+    let (mut p, id) = setup();
+    let fps = p.fps;
+    let id = id[1]; // frames 90 to 180
+    let c = p.clip_mut(id).unwrap();
+    for k in [MotionKind::SlowIn, MotionKind::Pan] {
+        c.add_motion(When::Loop, Motion::new(k, fps));
+    }
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} instead of {b}");
+    let zoom = |c: &Clip, t: i64| c.poses(t as f64, 0, fps)[0].scale[0];
+    let ends = |c: &Clip| (near(zoom(c, 0), 1.0), near(zoom(c, c.len), 1.25));
+    ends(c);
+    // a full picture never shows its edge
+    for t in 0..=c.len {
+        let q = c.poses(t as f64, 0, fps)[1];
+        assert!(q.shift[0].abs() <= (q.scale[0] - 1.0) / 2.0 && q.shift[1] == 0.0);
+    }
+    // a cut shows nowhere, a trim or another speed fits it to the clip again
+    let whole = c.clone();
+    let mut q = p.clone();
+    let right = q.split(id, 120).unwrap();
+    for t in 0..90 {
+        let (c, k) = if t < 30 { (id, t) } else { (right, t - 30) };
+        assert_eq!(q.clip(c).unwrap().poses(k as f64, 0, fps), whole.poses(t as f64, 0, fps), "the cut shows at {t}");
+    }
+    let changes: [&dyn Fn(&mut Project); 3] =
+        [&|p| p.trim_end(id, 150, false), &|p| p.trim_start(id, 110, false), &|p| p.set_speed(id, 2.0)];
+    for change in changes {
+        let mut q = p.clone();
+        change(&mut q);
+        assert_ne!(q.clip(id).unwrap().len, 90);
+        ends(q.clip(id).unwrap());
+    }
+
+    // on the beat: 100, 115, 145 and none after that
+    let song = p.id();
+    let beats = Beats { at: vec![100.0, 115.0, 145.0].into_iter().map(|f| f / 30.0).collect(), ..Default::default() };
+    p.media.push(Media { id: song, dur: 20.0, audio: true, beats, ..Default::default() });
+    let new = p.id();
+    p.tracks[1].clips.push(Clip::new(new, Kind::Media(song), 0, 300));
+    let c = p.clip_mut(id).unwrap();
+    c.anim_loop.clear();
+    c.add_motion(When::Loop, Motion { len: 20, ..Motion::new(MotionKind::Beat, fps) });
+    let deaf: Ears = &|_, _, _, _| None;
+    let size = |p: &Project, frame: i64| {
+        let (c, t) = (p.clip(id).unwrap(), (frame - 90) as f64);
+        p.live(c, t, deaf).poses(t, 0, fps)[0].scale[0]
+    };
+    for beat in [100, 115, 145] {
+        near(size(&p, beat), 1.15);
+        assert!(size(&p, beat - 1) < 1.001 && size(&p, beat + 3) < 1.15, "around {beat}");
+    }
+    near(size(&p, 130), 1.0 + 0.15 * (1.0f32 - 0.5 / 0.7).powi(2)); // half way of the longer one
+    near(size(&p, 150), 1.0 + 0.15 * (1.0f32 - 0.25 / 0.7).powi(2)); // its own length after the last
+    // before the first and after the last it rests
+    [90, 95, 99, 165, 170, 179].iter().for_each(|f| near(size(&p, *f), 1.0));
+    // no music, no beats: at its own pace
+    p.tracks[1].clips.clear();
+    near(size(&p, 110), size(&p, 90));
 }
 
 #[test]
