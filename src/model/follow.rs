@@ -95,6 +95,7 @@ impl Project {
         let inside: BTreeSet<Id> = ids.iter().filter_map(|id| self.clip(*id)).map(|c| c.family()).collect();
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| ids.contains(&c.id)) {
             c.follow = c.follow.filter(|f| inside.contains(&f.to));
+            c.matte = None;
             c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !inside.contains(&of)));
             for d in &mut c.drives {
                 if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by

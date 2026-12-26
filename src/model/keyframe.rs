@@ -1,3 +1,4 @@
+use super::time::FAR;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 
@@ -92,7 +93,7 @@ impl Anim {
 
     /// numbers from a file may be anything and come in any order
     pub(super) fn tidy(&mut self) {
-        self.keys.retain(|k| k.v.is_finite());
+        self.keys.retain(|k| k.v.is_finite() && (-FAR..FAR).contains(&k.t));
         self.keys.iter_mut().for_each(|k| k.ease.tidy());
         self.keys.sort_by_key(|k| k.t);
         self.keys.dedup_by_key(|k| k.t);

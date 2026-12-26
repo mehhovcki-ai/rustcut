@@ -217,3 +217,53 @@ fn a_folder_lines_up_and_files_are_replaced() {
     drop(ed);
     clear(&d);
 }
+
+/// Numbers mean other things in another project: a track that cuts, a file a transition goes by.
+#[test]
+fn clips_go_to_another_project() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let mut p = Project::default();
+    let file = |id, name: &str| Media {
+        id,
+        path: name.into(),
+        name: name.into(),
+        dur: 9.0,
+        video: true,
+        w: 64,
+        h: 36,
+        fps: 30.0,
+        ..Default::default()
+    };
+    p.media = vec![file(20, "guide.png"), file(21, "film.mp4")];
+    let mut c = Clip::new(30, Kind::Media(21), 0, 60);
+    c.trans = Some(Trans { picture: Some(20), ..Trans::new("to_luma", 10) });
+    c.matte = Some(Matte { track: 7, luma: false, invert: false });
+    p.tracks[0].clips.push(c);
+    p.next_id = 40;
+    ed.replace_project(p, None);
+    ed.sel = [30].into();
+    ed.copy();
+    let mut other = Project { next_id: 40, ..Default::default() };
+    // the same numbers, and something else behind them
+    other.media = vec![file(20, "holiday.mp4")];
+    other.tracks[0].id = 7;
+    ed.replace_project(other, None);
+    ed.act(Action::Paste);
+    ed.settle();
+    let c = ed.p.tracks[0].clips[0].clone();
+    assert_eq!(ed.p.media_of(&c).unwrap().name, "film.mp4");
+    assert_eq!(ed.p.media(c.trans.unwrap().picture.unwrap()).unwrap().name, "guide.png");
+    assert_eq!(c.matte, None);
+
+    // a copy of a background is one too, it does not cover the film
+    let ground = Clip { id: ed.edit().id(), ..MATERIAL_PRESETS[0].clip(Fps { num: 30, den: 1 }, 60) };
+    ed.edit().place_under(ground.clone());
+    ed.settle();
+    ed.sel = ed.p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+    ed.copy();
+    ed.seek(0);
+    ed.act(Action::Paste);
+    let of =
+        |under| ed.p.tracks.iter().filter(|t| t.under == under).flat_map(|t| &t.clips).map(|c| c.kind == ground.kind).collect::<Vec<_>>();
+    assert_eq!((of(true), of(false)), (vec![true; 2], vec![false; 2]));
+}

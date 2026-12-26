@@ -33,7 +33,7 @@ fn through(name: &str, v: &[Frame], codec: &[&str]) -> Vec<Frame> {
         .chunks_exact(8)
         .map(|b| [0, 4].map(|i| f32::from_le_bytes(b[i..i + 4].try_into().unwrap())))
         .collect();
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
     // the encoder may put something in front
     let far = |lag: usize| (20000..30000).map(|i| (out[i + lag][0] - v[i][0]).powi(2)).sum::<f32>();
     let lag = (0..3000).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap();

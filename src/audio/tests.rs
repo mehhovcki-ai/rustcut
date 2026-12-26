@@ -617,7 +617,7 @@ fn double_speed_and_backwards() {
         assert!((place(out[99]) - last).abs() < 4.0, "{speed}: ends at {}", place(out[99]));
         assert!((out[99][0] + out[99][1]).abs() < 1e-3);
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]

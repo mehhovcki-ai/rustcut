@@ -417,7 +417,7 @@ fn a_recording_lands_where_it_was_spoken() {
     assert_eq!(r.path, d.join("Voice 2.wav"));
     near(crate::media::probe(&r.path).unwrap().dur as f32, 1.0, 0.001);
     assert!(tape.record(&d.join("Voice 2.wav/no"), "x").err().unwrap().contains("Could not record"));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]

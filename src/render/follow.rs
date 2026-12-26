@@ -119,11 +119,11 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
     let (to, k, a) = around(&now, [0.0; 2]);
     let bend = mul(turned(if f.turn { a - turn } else { 0.0 }), scaled(if f.size { k / size } else { 1.0 }));
     // without its place it stays and turns around its own anchor
-    let (from, to) = if f.place { ([x, y], to) } else { [anchor(p, c, natural, frame); 2].into() };
+    let (from, to) = if f.place { ([x, y], to) } else { [anchor(p, &leads.live(p, c, frame - c.start as f64), natural, frame); 2].into() };
     Some(mul(moved(to[0], to[1]), mul(bend, moved(-from[0], -from[1]))))
 }
 
-/// where the anchor of a clip is by its own numbers
+/// where the anchor of a clip is without following
 fn anchor(p: &Project, c: &Clip, natural: (f32, f32), frame: f64) -> [f32; 2] {
     let g = |v| c.get(v, frame - c.start as f64);
     let x = p.w as f32 * (0.5 + g(Param::X)) + natural.0 * g(Param::AnchorX) / 2.0;

@@ -107,7 +107,7 @@ fn one_track_cuts_another() {
     q.tracks[1].clips.push(c);
     let s = shot(&q, 20);
     assert!(s(140, 80)[0] > 200 && s(100, 60)[0] < 3, "{:?} {:?}", s(140, 80), s(100, 60));
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn a_matte_cuts_before_the_transition() {
     near(shot(&p, 20), [[255, 0, 255], [0; 3], [0; 3]], "the left one cuts");
     near(shot(&p, 35), [[127, 0, 127], [127, 0, 127], [0; 3]], "both cut half");
     near(shot(&p, 50), [[0; 3], [255, 0, 255], [0; 3]], "the right one cuts");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// Letters with a video in them: they are longer than the video, and must not be seen as letters before and after it.
@@ -216,8 +216,35 @@ fn what_cuts_is_never_seen_itself() {
     near(shot(&p, 30), [255, 0, 0], "cut by a hidden track");
     near(shot(&p, 80), NOTHING, "a hidden track");
     p.tracks[1].hide = false;
+    // cut in two, the piece that has nothing below it is still no picture
+    let white = p.tracks[1].clips[0].id;
+    let mut q = p.clone();
+    q.split(white, 45).unwrap();
+    near(shot(&q, 50), NOTHING, "the second piece");
+    near(shot(&q, 30), [255, 0, 0], "the first piece");
     // with nothing left to cut it is a picture again
     p.clip_mut(cut).unwrap().off = true;
     near(shot(&p, 5), [255; 3], "the clip it cut is switched off");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
+}
+
+#[test]
+fn a_faded_clip_stays_dark_under_a_transition() {
+    let d = dir("fadedark");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let f = d.join("white.png");
+    make(&["-f", "lavfi", "-i", "color=white:s=64x36", "-frames:v", "1", "-pix_fmt", "rgb24"], &f);
+    let mut p = Project { w: 64, h: 36, ..Default::default() };
+    let old = put(&mut p, 0, &f, 0, 40, 0);
+    let new = put(&mut p, 0, &f, 40, 40, 0);
+    p.clip_mut(old).unwrap().fade_out = 20;
+    p.clip_mut(new).unwrap().trans = Some(Trans { sits: Sits::After, ..Trans::new("to_dissolve", 20) });
+    let light = [30, 39, 40, 41, 50, 60].map(|f| {
+        assert!(r.draw(&p, f, (64, 36), true));
+        r.grab(false).read(&gpu).unwrap()[(18 * 64 + 32) * 4]
+    });
+    assert!(light[1] < 12 && light[2] < 20, "it does not flash up at the cut: {light:?}");
+    assert!(light[2] < light[3] && light[3] < light[4] && light[5] == 255, "only the new one gets brighter: {light:?}");
+    crate::media::tests::clear(&d);
 }

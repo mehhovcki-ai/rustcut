@@ -44,7 +44,7 @@ fn moving(d: &Path, name: &str, more: &str) -> std::path::PathBuf {
 
 /// Two clips with a transition, a turned one over them, letters with an effect, a pattern, and a layer that changes all.
 fn film(d: &Path) -> (Project, BTreeSet<Id>) {
-    let (one, two) = (moving(d, "one.mp4", ""), moving(d, "two.mp4", ",hue=h=120"));
+    let (one, two) = (moving(d, "one.mp4", ""), moving(d, "two.mp4", ",hflip"));
     let mut p = Project { w: 640, h: 360, magnetic: false, ..Default::default() };
     put(&mut p, 0, &one, 0, 30, 5);
     let b = put(&mut p, 0, &two, 30, LEN - 30, 20);
@@ -131,7 +131,7 @@ fn a_compound_clip_looks_like_its_clips() {
     // open it, and it is the film
     p.open_line(line);
     same(&s.shot(&p, 31), &want[3], "opened");
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn one_can_see_through_where_nothing_is() {
         p.make_compound(&ids).unwrap();
         same(&s.shot(&p, 3), &without, "white in as many steps is still white");
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn compound_clips_take_effects_like_a_video() {
     // small, it is drawn small, and that is not the same as making a large one smaller
     let (a, b) = both(&|c| c.anim(Param::Scale).v = 0.5);
     assert!(far(&s.shot(&b, 10), &s.shot(&a, 10), 640, 1) < 1.0);
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn clips_follow_into_a_compound_clip_and_out_of_it() {
             if stay == 0 { same(&now, want, &format!("frame {f}")) } else { assert!(far(&now, want, 640, 1) < 0.5, "frame {f}") }
         }
     }
-    std::fs::remove_dir_all(d).unwrap();
+    crate::media::tests::clear(&d);
 }
 
 /// what a compound clip costs: RUSTCUT_FOOTAGE=some.mp4 cargo test cost_of_a_compound -- --ignored --nocapture
