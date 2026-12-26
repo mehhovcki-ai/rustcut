@@ -376,6 +376,16 @@ fn walk(p: &Project, size: egui::Vec2, step: Option<f32>) -> Walk {
         }
     }
     w.app.ed.mixer.forget();
+    // a line with the pen, point by point
+    w.app.space = Workspace::default();
+    w.app.ed.draw.tool = Some(crate::ui::preview::draw::Tool::Pen);
+    w.look("pen");
+    let count = |w: &Walk| w.app.ed.p.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let before = count(&w);
+    w.click_at(pos2(size.x * 0.5, size.y * 0.3), PointerButton::Primary);
+    w.look("pen, first point");
+    assert_eq!(count(&w), before + 1, "the pen has made nothing");
+    w.app.ed.undo();
     // the source with a file, captions, and the question for a name
     w.app.ed.source_open(p.media[0].id, None);
     w.app.ed.show_panel = Some(Panel::Source);
@@ -444,8 +454,11 @@ fn everything_is_translated() {
     let english = std::mem::take(&mut w.english);
     drop(w);
     clear(&d);
-    // what the sound card and the searches of the test bring along
-    let ours = |t: &&String| t.starts_with("The microphone") || "zoom".starts_with(t.as_str());
+    // What is wrong with a microphone is said on a thread of its own, and in tests only this one speaks Russian. Which of these is
+    // seen depends on the computer, so all that counts is that there is a translation, one with a value in it stands by itself.
+    let said = |t: &str| t.contains("icrophone") && (crate::lang::text(t) != t || t.starts_with("The microphone could not be opened"));
+    // of the test itself
+    let ours = |t: &&String| said(t) || "zoom".starts_with(t.as_str()) || *t == "Test signal";
     let english: Vec<_> = english.keys().filter(|t| !ours(t)).collect();
     assert!(english.is_empty(), "still English, see docs/RECIPES.md, A text on the screen: {english:#?}");
 }

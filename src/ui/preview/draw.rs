@@ -174,7 +174,8 @@ fn shape(ed: &mut Editor, s: &'static ShapePreset, d: &Drag, to: [f32; 2], even:
 }
 
 fn pen(ed: &mut Editor, head: i64) {
-    let mut c = ShapePreset::find(t!("Line")).expect("it is in the table").clip(ed.p.fps);
+    // stays English, it is looked up
+    let mut c = ShapePreset::find("Line").expect("it is in the table").clip(ed.p.fps);
     c.draws_itself(None);
     if let Some(s) = c.shape_mut() {
         s.look.masks = vec![Mask { line: true, ..Mask::new(1, Form::Path, [1.0; 2]) }];

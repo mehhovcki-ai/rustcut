@@ -81,8 +81,10 @@ fn tab() -> egui::Id {
 pub fn for_colour(ui: &Ui) {
     let at = |name: &str| TABS.iter().position(|t| t.0 == name);
     let open: Option<usize> = ui.data(|d| d.get_temp(tab()));
-    if open.is_none() || ![at(t!("Effects")), at(t!("Looks"))].contains(&open) {
-        ui.data_mut(|d| d.insert_temp(tab(), at(t!("Effects")).unwrap_or(0)));
+    // stays English, these are looked up
+    let (effects, looks) = (at("Effects"), at("Looks"));
+    if open.is_none() || ![effects, looks].contains(&open) {
+        ui.data_mut(|d| d.insert_temp(tab(), effects.unwrap_or(0)));
     }
 }
 
@@ -111,6 +113,21 @@ mod tests {
     use super::*;
     use crate::model::*;
     use eframe::egui::text::Fonts;
+
+    #[test]
+    fn the_page_for_colours_leaves_looks_open() {
+        for lang in &crate::lang::ALL {
+            crate::lang::speak(lang.code);
+            let named = |name: &str| TABS.iter().position(|t| t.0 == name).unwrap();
+            for (before, after) in [("Looks", "Looks"), ("Effects", "Effects"), ("Media", "Effects")] {
+                let ctx = egui::Context::default();
+                ctx.data_mut(|d| d.insert_temp(tab(), named(before)));
+                ctx.run_ui(Default::default(), |ui| for_colour(ui)).textures_delta.clear();
+                assert_eq!(ctx.data(|d| d.get_temp(tab())), Some(named(after)), "{}: {before}", lang.code);
+            }
+        }
+        crate::lang::speak("en");
+    }
 
     /// A name that ends in dots says nothing. A card is never narrower than this. Languages with longer words get smaller letters
     /// where they need them, and more room beside the sliders.
