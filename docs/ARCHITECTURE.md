@@ -19,6 +19,7 @@ src/
     edit     trim, split, roll, slip, slide, speed, freeze
     arrange  move, insert, overwrite, delete, snap, magnetic track
     timeline  several timelines in one project, compound clips: which one is open, what lies in what
+    inner    what in a compound clip still counts outside: beats, named markers, voices that others are lowered under
     words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back

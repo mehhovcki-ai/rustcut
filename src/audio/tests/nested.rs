@@ -208,3 +208,91 @@ fn silence_after_the_last_sound_is_not_kept() {
     let m = s.p.media_of(s.p.clip(id).unwrap()).unwrap();
     assert_eq!(s.bank.peek(m, Heard::plain()).unwrap().samples().len(), 64 * SR as usize);
 }
+
+/// a voice of one second on track 0, music on track 1 that is lowered by 12 dB under it, a title on a video track
+fn spoken(name: &str) -> (Studio, usize) {
+    let mut s = Studio::new(name);
+    let voice = s.media(1.0, |i| 0.3 * (TAU * 300.0 * i / SR as f32).sin());
+    s.clip(0, voice, 45, 30, 0);
+    s.tone(1, 2000.0, 0.2);
+    let id = s.p.track_id(0);
+    s.p.tracks[1].duck = Duck { by: vec![id], how: Ducking { amount: -12.0, down: 0.1, up: 0.2 } };
+    let text = Clip::new(s.p.id(), Kind::Text(TextStyle::default()), 0, 120);
+    let title = text.id;
+    s.p.place_on_top(text);
+    let at = s.p.find(title).unwrap().0;
+    (s, at)
+}
+/// the music before, under and after the voice, in dB
+fn music_at(s: &Studio) -> [f32; 3] {
+    let out = s.mix(0, 4 * SR as usize, 512);
+    [0.5f32, 2.2, 3.7].map(|at| {
+        let from = (at * SR as f32) as usize;
+        let part: Vec<[i16; 2]> = out[from..from + 9600].iter().map(|v| v.map(|x| (x * 32768.0) as i16)).collect();
+        to_db(tone(&part, 2000.0) / 0.2)
+    })
+}
+#[track_caller]
+fn levels(s: &Studio, want: [f32; 3]) {
+    let is = music_at(s);
+    assert!(is.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.3), "{is:?} instead of {want:?}");
+}
+
+#[test]
+fn a_voice_in_a_compound_clip_is_still_one() {
+    const LOW: [f32; 3] = [0.0, -12.0, 0.0];
+    let (mut s, title) = spoken("soundinvoice");
+    levels(&s, LOW);
+    let film = s.p.clone();
+    let id = s.compound(&[0, title]);
+    assert_eq!(film.changed_by_compound(&s.p, id), Vec::<&str>::new());
+    levels(&s, LOW);
+    // deeper, and only as long as it is heard
+    let t = s.p.find(id).unwrap().0;
+    let deep = s.compound(&[t]);
+    levels(&s, LOW);
+    s.p.clip_mut(deep).unwrap().muted = true;
+    levels(&s, [0.0; 3]);
+    s.p.clip_mut(deep).unwrap().muted = false;
+    // apart again
+    s.p.take_apart(&[deep].into());
+    let id = s.p.tracks.iter().flat_map(|t| &t.clips).find(|c| s.p.media_of(c).is_some_and(|m| m.is_line())).unwrap().id;
+    s.p.take_apart(&[id].into());
+    levels(&s, LOW);
+
+    // another sound in the same compound clip is no voice, and neither is one on the track of the voice
+    for with_title in [true, false] {
+        let (mut s, title) = spoken("soundinnoise");
+        let noise = s.media(4.0, |i| 0.2 * (TAU * 700.0 * i / SR as f32).sin());
+        s.clip(title + 1, noise, 0, 120, 0);
+        // without the title it takes the place of the voice
+        let id = if with_title { s.compound(&[0, title, title + 1]) } else { s.compound(&[0, title + 1]) };
+        assert_eq!(s.p.find(id).unwrap().0 == 0, !with_title);
+        levels(&s, LOW);
+    }
+
+    // voice and music both go in
+    for with in [vec![0, 1], vec![0, 1, 2]] {
+        let (mut s, _) = spoken("soundinboth");
+        s.compound(&with);
+        levels(&s, LOW);
+    }
+}
+
+#[test]
+fn music_in_a_compound_clip_is_still_lowered() {
+    let (mut s, title) = spoken("soundinlow");
+    let film = s.p.clone();
+    let id = s.compound(&[1, title]);
+    assert_eq!(film.changed_by_compound(&s.p, id), Vec::<&str>::new());
+    levels(&s, [0.0, -12.0, 0.0]);
+    // with a sound that was not lowered there is no right way, and it is said
+    let (mut s, title) = spoken("soundinlow2");
+    let other = s.media(4.0, |i| 0.1 * (TAU * 700.0 * i / SR as f32).sin());
+    s.clip(title + 1, other, 0, 120, 0);
+    let film = s.p.clone();
+    let id = s.compound(&[1, title, title + 1]);
+    let said = film.changed_by_compound(&s.p, id);
+    assert!(said.len() == 1 && said[0].contains("lowered under a voice"), "{said:?}");
+    levels(&s, [0.0; 3]);
+}
