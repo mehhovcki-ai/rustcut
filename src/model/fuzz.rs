@@ -278,7 +278,8 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                     4 => {
                         let when = [When::In, When::Out, When::Loop][d.below(3)];
                         let all: &[MotionKind] = if when == When::Loop { &MotionKind::LOOP } else { &MotionKind::IN };
-                        c.add_motion(when, Motion::new(all[d.below(all.len())], Fps { num: 30, den: 1 }));
+                        let listen = d.yes().then(|| Listen { level: d.yes(), ..Default::default() });
+                        c.add_motion(when, Motion { listen, ..Motion::new(all[d.below(all.len())], Fps { num: 30, den: 1 }) });
                     }
                     _ => {
                         let all = [Param::X, Param::Scale, Param::Rotation, Param::CropL, Param::Opacity, Param::Volume];

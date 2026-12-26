@@ -38,7 +38,15 @@ pub fn full() -> Project {
     (a.fade_in, a.fade_out, a.orient) = (5, 6, true);
     let moves = [(When::Loop, MotionKind::Beat), (When::In, MotionKind::Slide), (When::Out, MotionKind::Glitch)];
     moves.into_iter().for_each(|(w, k)| a.add_motion(w, Motion::new(k, fps)));
-    a.marks.push(Marker { t: 3, len: 2, ..Default::default() });
+    a.add_motion(
+        When::Loop,
+        Motion { listen: Some(Listen { marks: Some("Kick".into()), ..Default::default() }), ..Motion::new(MotionKind::Pulse, fps) },
+    );
+    a.add_motion(
+        When::Loop,
+        Motion { listen: Some(Listen { hear: Hear::Clip(a.id), ..Default::default() }), ..Motion::new(MotionKind::Hop, fps) },
+    );
+    a.marks.push(Marker { t: 3, len: 2, found: true, name: "Kick".into(), ..Default::default() });
     let mut b = clip(&mut p, media[1]);
     (b.start, b.len, b.trans, b.speed, b.reverse) = (60, 6, Some(Trans::new("to_blur", 12)), 1.0, true);
     b.look_around(true);
