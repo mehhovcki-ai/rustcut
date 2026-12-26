@@ -132,6 +132,9 @@ msgstr "Рисует: {}"
 msgid "{} processor threads"
 msgstr "Потоков процессора: {}"
 
+msgid "{:.0} GB of memory"
+msgstr "{:.0} ГБ памяти"
+
 msgid "Reading videos"
 msgstr "Чтение видео"
 
@@ -177,6 +180,15 @@ msgstr "Работа с видео"
 msgid "Playing a video"
 msgstr "Воспроизведение видео"
 
+msgid "Drawing titles and effects"
+msgstr "Рисуются титры и эффекты"
+
+msgid "{many:.0} pictures a second at 720 lines, as in the player"
+msgstr "{many:.0} кадров в секунду при 720 строках, как в плеере"
+
+msgid "Title and three effects"
+msgstr "Титр и три эффекта"
+
 msgid "Exporting a video"
 msgstr "Экспорт видео"
 
@@ -195,14 +207,26 @@ msgstr "Видеокарта записывает видео, читает пр�
 msgid "The processor does all the work, the graphics card does not help with videos."
 msgstr "Всё делает процессор, видеокарта с видео не помогает."
 
-msgid "{does} Nothing is broken."
-msgstr "{does} Всё исправно."
+msgid "Nothing is broken."
+msgstr "Всё исправно."
 
-msgid "{does} One thing does not work as it should, rustcut goes around it."
-msgstr "{does} Одна вещь работает не так, как должна, rustcut обходится без неё."
+msgid "One thing does not work as it should, rustcut goes around it."
+msgstr "Одна вещь работает не так, как должна, rustcut обходится без неё."
 
-msgid "{does} {n} things do not work as they should, rustcut goes around them."
-msgstr "{does} {n} {n|вещь работает|вещи работают|вещей работают} не так, как {n|должна|должны|должны}, rustcut обходится без них."
+msgid "{n} things do not work as they should, rustcut goes around them."
+msgstr "Не так, как должны, {n|работает|работают|работают} {n} {n|вещь|вещи|вещей}, rustcut обходится без них."
+
+msgid "1080p with titles and effects plays smoothly here, 60 pictures a second."
+msgstr "1080p с титрами и эффектами воспроизводится здесь плавно, 60 кадров в секунду."
+
+msgid "1080p plays smoothly here. With effects at 30 pictures a second, at 60 the player gets less sharp while it plays."
+msgstr "1080p воспроизводится здесь плавно. С эффектами плавно при 30 кадрах в секунду, при 60 картинка на время воспроизведения менее чёткая."
+
+msgid "1080p plays smoothly here, with effects the player gets less sharp while it plays. Exports take longer, and are just as good."
+msgstr "1080p воспроизводится здесь плавно, с эффектами картинка на время воспроизведения менее чёткая. Экспорт идёт дольше, качество то же."
+
+msgid "1080p at 60 pictures a second is a lot for this computer. rustcut plays small copies and gets less sharp while it plays. Exports take longer, and are just as good."
+msgstr "1080p при 60 кадрах в секунду для этого компьютера много. rustcut воспроизводит уменьшенные копии, и картинка на это время менее чёткая. Экспорт идёт дольше, качество то же."
 
 msgid "Took too long"
 msgstr "Слишком долго"
@@ -501,6 +525,92 @@ msgstr "{} ещё загружается, сначала остановите"
 
 msgid "{} can not be deleted: {}"
 msgstr "Не удалось удалить {}: {}"
+
+# ---------- freesound.rs ----------
+
+msgid "Any length"
+msgstr "Любая длина"
+
+msgid "Up to 2 s"
+msgstr "До 2 с"
+
+msgid "2 to 10 s"
+msgstr "От 2 до 10 с"
+
+msgid "10 s to 1 min"
+msgstr "От 10 с до 1 мин"
+
+msgid "Over 1 min"
+msgstr "Больше 1 мин"
+
+msgid "All kinds"
+msgstr "Все виды"
+
+msgid "Effects"
+msgstr "Эффекты"
+
+msgid "Places"
+msgstr "Окружение"
+
+msgid "Music"
+msgstr "Музыка"
+
+msgid "Instruments"
+msgstr "Инструменты"
+
+msgid "Speech"
+msgstr "Речь"
+
+msgid "Freesound said something that rustcut does not understand. There may be a newer version of rustcut"
+msgstr "Freesound ответил так, что rustcut не понимает. Возможно, есть более новая версия rustcut"
+
+msgid "This sound has no address at Freesound any more"
+msgstr "У этого звука больше нет адреса на Freesound"
+
+msgid "Freesound does not hand out this sound"
+msgstr "Freesound не отдаёт этот звук"
+
+msgid "What came from Freesound is not a sound"
+msgstr "С Freesound пришёл не звук"
+
+msgid "This sound can not be read"
+msgstr "Не удалось прочитать этот звук"
+
+msgid "Freesound does not know this key. Is all of it there?"
+msgstr "Freesound не знает этот ключ. Он вставлен целиком?"
+
+msgid "Freesound does not let you in. That can be your network, a proxy in the settings may help"
+msgstr "Freesound не пускает. Дело может быть в вашей сети, тогда поможет прокси в настройках"
+
+msgid "Freesound does not have this any more"
+msgstr "На Freesound этого больше нет"
+
+msgid "That was a lot for one key: Freesound allows 60 questions a minute and 2000 a day. Try again in a minute"
+msgstr "Для одного ключа это много: Freesound разрешает 60 запросов в минуту и 2000 в день. Попробуйте через минуту"
+
+msgid "Freesound has trouble of its own right now. Try again later"
+msgstr "Сейчас у Freesound свои неполадки. Попробуйте позже"
+
+msgid "The proxy can not be reached. It is in the settings, or in those of your system"
+msgstr "Прокси недоступен. Он задан в настройках rustcut или системы"
+
+msgid "Freesound can not be reached. Are you online? If it is blocked where you are, a proxy in the settings helps"
+msgstr "Freesound недоступен. Интернет работает? Если сайт у вас заблокирован, поможет прокси в настройках"
+
+msgid "The connection to Freesound was cut off. If it is blocked where you are, a proxy in the settings helps"
+msgstr "Соединение с Freesound оборвалось. Если сайт у вас заблокирован, поможет прокси в настройках"
+
+msgid "The sound could not be written to the disk. Is it full?"
+msgstr "Не удалось записать звук на диск. Может, он заполнен?"
+
+msgid "This sound is too large"
+msgstr "Этот звук слишком большой"
+
+msgid "Freesound could not be asked (curl {n})"
+msgstr "Не удалось обратиться к Freesound (curl {n})"
+
+msgid "Freesound could not be asked: the program curl did not start"
+msgstr "Не удалось обратиться к Freesound: программа curl не запустилась"
 
 # ---------- lang.rs ----------
 
@@ -947,6 +1057,32 @@ msgstr "Его нельзя разделить"
 
 msgid "Only captions that follow each other can become one"
 msgstr "Объединить можно только субтитры, которые идут друг за другом"
+
+# ---------- model/credit.rs ----------
+
+msgid "No credit needed"
+msgstr "Без указания автора"
+
+msgid "Credit needed"
+msgstr "Нужно указать автора"
+
+msgid "Non-commercial"
+msgstr "Некоммерческий"
+
+msgid "Sampling+"
+msgstr "Sampling+"
+
+msgid "Use it for anything, nobody has to be named"
+msgstr "Можно использовать для чего угодно, автора указывать не нужно"
+
+msgid "Use it in any video, also one that earns money, and name the author in its description"
+msgstr "Можно использовать в любом видео, даже если оно приносит деньги. Укажите автора в описании"
+
+msgid "Only for videos that earn no money, also not with ads. Name the author in the description"
+msgstr "Только для видео, которые не приносят денег, в том числе от рекламы. Укажите автора в описании"
+
+msgid "An old licence: not in advertising, and better not where money is earned. Name the author in the description"
+msgstr "Старая лицензия: не для рекламы, и лучше не там, где зарабатывают. Укажите автора в описании"
 
 # ---------- model/drives.rs ----------
 
@@ -4559,6 +4695,9 @@ msgstr "Эта видеокарта не умеет считать"
 
 # ---------- speech/engine.rs ----------
 
+msgid "rustcut was closed"
+msgstr "rustcut был закрыт"
+
 msgid "The part of rustcut that listens has stopped: {e}"
 msgstr "Часть rustcut, которая слушает, остановилась: {e}"
 
@@ -5140,6 +5279,9 @@ msgstr "История всех шагов"
 msgid "Hear the sound while moving the playhead"
 msgstr "Слышать звук при перемещении указателя"
 
+msgid "Copy the credits of the sounds"
+msgstr "Скопировать авторов звуков"
+
 msgid "Fill with the quiet of the room"
 msgstr "Заполнить тишиной комнаты"
 
@@ -5307,6 +5449,9 @@ msgstr "отмена список"
 
 msgid "room tone"
 msgstr "фон помещения рум тон"
+
+msgid "freesound attribution licence author description"
+msgstr "freesound авторы лицензия указание описание атрибуция"
 
 msgid "There are no gaps on this track"
 msgstr "На этой дорожке нет промежутков"
@@ -5912,6 +6057,24 @@ msgstr "Закончить музыку вместе с видео"
 
 msgid "It fades out in the last second"
 msgstr "Она затихнет в последнюю секунду"
+
+msgid "1 sound needs credit"
+msgstr "У 1 звука нужно указать автора"
+
+msgid "{n} sounds need credit"
+msgstr "У {n} {n|звука|звуков|звуков} нужно указать автора"
+
+msgid ", 1 may not be where money is earned"
+msgstr ", 1 нельзя там, где зарабатывают"
+
+msgid ", {} may not be where money is earned"
+msgstr ", {} нельзя там, где зарабатывают"
+
+msgid "Copy credits"
+msgstr "Скопировать авторов"
+
+msgid "Copied, paste it into the description of your video"
+msgstr "Скопировано, вставьте в описание видео"
 
 msgctxt "text style"
 msgid "Name"
@@ -6541,9 +6704,6 @@ msgstr "Маски"
 
 msgid "Opacity and blending"
 msgstr "Непрозрачность и наложение"
-
-msgid "Effects"
-msgstr "Эффекты"
 
 msgid "Animation"
 msgstr "Анимация"
@@ -7705,11 +7865,11 @@ msgstr "Нет шрифта с таким именем"
 msgid "Follow a thing"
 msgstr "Отследить объект"
 
-msgid "A face, a car, a hand: mark it in the player, and texts, blur and pictures can go with it"
-msgstr "Лицо, машина, рука: отметьте в плеере, и за ним смогут следовать тексты, размытие и картинки"
-
 msgid "Follow a surface"
 msgstr "Отследить плоскость"
+
+msgid "A face, a car, a hand: mark it in the player, and texts, blur and pictures can go with it"
+msgstr "Лицо, машина, рука: отметьте в плеере, и за ним смогут следовать тексты, размытие и картинки"
 
 msgid "A screen, a sign or a wall with its four corners, to put a picture on it"
 msgstr "Экран, вывеска или стена с четырьмя углами, чтобы положить на неё картинку"
@@ -8361,6 +8521,104 @@ msgstr "Щёлкните дважды"
 msgid "{}\n{how} to add it, or drag it onto the video"
 msgstr "{}\n{how}, чтобы добавить, или перетащите на видео"
 
+# ---------- ui/library/freesound.rs ----------
+
+msgid "Search freesound.org"
+msgstr "Поиск на freesound.org"
+
+msgid "Length, kind and licence"
+msgstr "Длина, вид и лицензия"
+
+msgid "sounds like {name}"
+msgstr "похожие на «{name}»"
+
+msgid "Try another word, in English most is found"
+msgstr "Попробуйте другое слово, по-английски находится больше всего"
+
+msgid "Try another word, or any length and kind"
+msgstr "Попробуйте другое слово или любую длину и вид"
+
+msgid "Nothing found"
+msgstr "Ничего не найдено"
+
+msgid "{} for {}"
+msgstr "{}: {}"
+
+msgid "Whoosh, click, rain, applause: more than half a million sounds that people share. Your words go to freesound.org when you press Enter, nothing before"
+msgstr "Свист, щелчок, дождь, аплодисменты: больше полумиллиона звуков, которыми делятся люди. Ваш запрос уходит на freesound.org по нажатию Enter, до этого ничего"
+
+msgid "Type a word and press Enter"
+msgstr "Введите слово и нажмите Enter"
+
+msgid "Used last"
+msgstr "Недавние"
+
+msgid "Sounds from freesound.org"
+msgstr "Звуки с freesound.org"
+
+msgid "People share more than half a million sounds there. It needs a key of your own, which is free: make an account, ask for a key, and paste it here."
+msgstr "Там люди делятся звуками, их больше полумиллиона. Нужен свой ключ, он бесплатный: создайте аккаунт, запросите ключ и вставьте его сюда."
+
+msgid "Get a free key"
+msgstr "Получить бесплатный ключ"
+
+msgid "On that page it stands in the column \"Client secret/Api key\"."
+msgstr "На той странице он в столбце «Client secret/Api key»."
+
+msgid "Paste the key"
+msgstr "Вставьте ключ"
+
+msgid "Use it"
+msgstr "Применить"
+
+msgid "It stays in the settings on this computer and goes to freesound.org only. Freesound gives keys for use that is not commercial."
+msgstr "Он хранится в настройках на этом компьютере и отправляется только на freesound.org. Freesound выдаёт ключи для некоммерческого использования."
+
+msgid "For any video"
+msgstr "Для любых видео"
+
+msgid "All licences"
+msgstr "Все лицензии"
+
+msgid "Those in yellow may not be in videos that earn money, also not with ads."
+msgstr "Жёлтые нельзя использовать в видео, которые приносят деньги, в том числе от рекламы."
+
+msgid "For the description of your video: who made the sounds on the timeline, and where they are"
+msgstr "Для описания видео: кто сделал звуки на таймлайне и где их найти"
+
+msgid "Show more"
+msgstr "Показать ещё"
+
+msgid "Its credit is copied"
+msgstr "Автор скопирован"
+
+msgid "Listen"
+msgstr "Прослушать"
+
+msgid "Add at the playhead"
+msgstr "Добавить под указателем"
+
+msgid "by {}, {}"
+msgstr "Автор: {}, {}"
+
+msgid "Find similar sounds"
+msgstr "Найти похожие звуки"
+
+msgid "Show it on freesound.org"
+msgstr "Показать на freesound.org"
+
+msgid "Copy its credit"
+msgstr "Скопировать автора"
+
+msgid "This sound is empty"
+msgstr "Этот звук пустой"
+
+msgid "{} belongs to the other project, so it is left out"
+msgstr "«{}» относится к другому проекту, поэтому не добавлен"
+
+msgid "Nothing on the timeline needs credit"
+msgstr "На таймлайне нет звуков, где нужно указать автора"
+
 # ---------- ui/library/layouts.rs ----------
 
 msgid "Border"
@@ -8476,8 +8734,8 @@ msgstr "Добавлено"
 msgid "Search files"
 msgstr "Поиск файлов"
 
-msgid "rustcut has no music of its own. Bring a song you are allowed to use"
-msgstr "Своей музыки в rustcut нет. Возьмите песню, которую вам можно использовать"
+msgid "rustcut has no music of its own. Bring a song you are allowed to use, or look under Freesound"
+msgstr "Своей музыки в rustcut нет. Возьмите песню, которую вам можно использовать, или поищите во Freesound"
 
 msgid "Drop music or sounds here or click"
 msgstr "Перетащите сюда музыку или звуки или щёлкните"
@@ -8493,9 +8751,6 @@ msgstr "Нет файла с таким именем"
 
 msgid "Open now"
 msgstr "Открыт сейчас"
-
-msgid "Add at the playhead"
-msgstr "Добавить под указателем"
 
 msgid "Rename"
 msgstr "Переименовать"
@@ -8545,8 +8800,17 @@ msgstr "Кодек"
 msgid "Transparent"
 msgstr "Прозрачность"
 
+msgid "{} on Freesound, {}"
+msgstr "{} на Freesound, {}"
+
+msgid "Its page"
+msgstr "Страница"
+
 msgid "Used"
 msgstr "Использован"
+
+msgid "once"
+msgstr "один раз"
 
 msgid "{n} times"
 msgstr "{n} {n|раз|раза|раз}"
@@ -8608,11 +8872,11 @@ msgstr "Ластик"
 msgid "The music and sounds of this project"
 msgstr "Музыка и звуки этого проекта"
 
+msgid "Search sounds and effects at freesound.org"
+msgstr "Поиск звуков и эффектов на freesound.org"
+
 msgid "Record yourself, and change how a voice sounds"
 msgstr "Записать себя и изменить звучание голоса"
-
-msgid "Music"
-msgstr "Музыка"
 
 msgid "Fit music to the video: its length, its beat, quieter under a voice"
 msgstr "Подогнать музыку под видео: длина, бит, тише под голосом"
@@ -9814,6 +10078,9 @@ msgstr "Клипы на таймлайне"
 msgid "Markers"
 msgstr "Маркеры"
 
+msgid "Not here? On the internet"
+msgstr "Здесь нет? В интернете"
+
 msgid "curves graph editor animation dope sheet"
 msgstr "кривые графики редактор анимация ключи"
 
@@ -9889,6 +10156,12 @@ msgstr "Занимать не больше"
 msgid "cache disk space"
 msgstr "кэш место на диске"
 
+msgid "Show rustcut in Discord"
+msgstr "Показывать rustcut в Discord"
+
+msgid "rpc rich presence status activity"
+msgstr "rpc rich presence статус активность дискорд профиль"
+
 msgid "Shortcuts"
 msgstr "Сочетания клавиш"
 
@@ -9931,14 +10204,11 @@ msgstr "изменение голоса войсчейнджер звук"
 msgid "sound effect audio"
 msgstr "звуковой эффект аудио"
 
-msgid "Used last"
-msgstr "Недавние"
+msgid "Search sounds at freesound.org"
+msgstr "Поиск звуков на freesound.org"
 
 msgid "Search commands, effects, clips, emoji, settings"
 msgstr "Поиск команд, эффектов, клипов, эмодзи, настроек"
-
-msgid "Try another word, or fewer letters of it"
-msgstr "Попробуйте другое слово или меньше букв"
 
 msgid "Up and Down to choose, Enter does it, Tab goes to the next group"
 msgstr "Вверх и вниз выбирают, Enter выполняет, Tab переходит к следующей группе"
@@ -10033,6 +10303,9 @@ msgstr "Удалять опустевшие дорожки"
 msgid "When their last clip is moved away or deleted. Tracks you add yourself stay"
 msgstr "Когда последний клип перемещён или удалён. Дорожки, добавленные вами, останутся"
 
+msgid "Your profile there says what you do, how long the video is, and since when. Never a name or a picture of it"
+msgstr "В вашем профиле видно, что вы делаете, какой длины видео и как давно. Названия и кадры не показываются никогда"
+
 msgid "Steps to undo"
 msgstr "Шагов для отмены"
 
@@ -10072,11 +10345,17 @@ msgstr "каждые "
 msgid " min"
 msgstr " мин"
 
-msgid "For updates and models, when their address is slow or blocked for you. Empty: as your system is set up"
-msgstr "Для обновлений и моделей, если их адрес у вас медленный или заблокирован. Пусто: как настроена система"
+msgid "For updates, models and Freesound, when their address is slow or blocked for you. Empty: as your system is set up"
+msgstr "Для обновлений, моделей и Freesound, если их адрес у вас медленный или заблокирован. Пусто: как настроена система"
 
 msgid "Proxy for downloads"
 msgstr "Прокси для загрузок"
+
+msgid "Freesound key"
+msgstr "Ключ Freesound"
+
+msgid "To search sounds in the library, under Sound. You get one for free at freesound.org/apiv2/apply"
+msgstr "Для поиска звуков в библиотеке, на вкладке «Звук». Бесплатно выдаётся на freesound.org/apiv2/apply"
 
 msgid "Update channel"
 msgstr "Канал обновлений"
@@ -10880,9 +11159,6 @@ msgstr "Самое новое. Что-то будет ломаться, хран
 
 msgid "it was stopped"
 msgstr "остановлено"
-
-msgid "rustcut was closed"
-msgstr "rustcut был закрыт"
 
 msgid "This has to begin with http:// or socks5://"
 msgstr "Должно начинаться с http:// или socks5://"

@@ -31,6 +31,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a text on the screen, in every language | plain English and `tools/lang.py wrap`, see "A text on the screen" |
 | a large file a tool needs, a model for example | an entry in `fetch::ALL`, `fetching::show(ed, ui, &item)` draws its button, bar and errors, `item.path()` is where it is once it is whole and right. Never fetch anything without that button |
+| ask a web address for something small, with a secret in the header | `update::ask`, small files from it: `update::get`. Both use the proxy of the settings |
+| who has to be named for a video | `p.credits(timeline)`, `credit_text` |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
 | move the playhead by hand, with its sound | `ed.scrub(frame)`, by a command that only goes there: `ed.seek` |
@@ -268,6 +270,17 @@ The window is 1600 x 900, pictures land in `shots/` here. Drags need several sma
 There is none here, so a machine at GitHub stands in (`.github/workflows/mac.yml`, `gh workflow run mac.yml`). It builds our ffmpeg once and keeps it, makes the package with `tools/package-mac.sh`, runs all tests with that ffmpeg, and then `tools/try-mac.sh` uses the package with the mouse. Its pictures are the artifact `shots`, the package is the artifact `package`.
 
 Mistakes in the types show up without it: `tools/remote.sh "cargo check --tests --target aarch64-apple-darwin --target-dir target/mac"`. What only a Mac needs is in `ui/mac.rs`. In texts for people use `keys::CTRL` and `keys::ALT`, there they are called Cmd and Option.
+
+## Freesound without a key
+
+`tools/freesound.py` stands in for it, with sounds and answers that are made up. Only a debug build asks another address:
+
+```
+tools/remote.sh "python3 tools/freesound.py 8033 & RUSTCUT_FREESOUND=http://127.0.0.1:8033 XDG_CACHE_HOME=/tmp/rustcut-<yours>-cache tools/shot.sh name project <<'X' ... X
+kill %1"
+```
+
+Any word is a key there, `wrong`, `limit` and `down` are the ones that fail, and nobody has a sound for `nothing`. The cache of your own keeps the made up sounds out of everybody else's.
 
 ## Measuring speed curves and made-up frames
 

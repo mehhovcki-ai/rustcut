@@ -47,6 +47,7 @@ impl Project {
         let says = self.all_tracks().flat_map(|t| &t.clips).any(says);
         let needs = match () {
             _ if says || self.media.iter().any(|m| !m.traces.is_empty()) => VERSION,
+            _ if self.media.iter().any(|m| m.credit.as_ref().is_some_and(|c| c.licence != Licence::Zero)) => VERSION,
             _ if self.sound_end || hears => LISTENS,
             _ if self.all_tracks().any(|t| t.captions) || self.around() => TABLES,
             _ if self.spacious() => SPACE,
@@ -93,6 +94,7 @@ impl Project {
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         p.media.iter_mut().for_each(|m| m.beats.tidy());
         p.tidy_traces();
+        p.media.iter_mut().filter_map(|m| m.credit.as_mut()).for_each(|c| c.tidy());
         p.next_id = p.next_id.max(p.media.iter().map(|m| m.id).max().map_or(0, |top| top.saturating_add(1)));
         let mut ids: BTreeSet<Id> = p.media.iter().filter(|m| m.is_line()).map(|m| m.id).collect();
         // which of two timelines is the open one nobody can tell

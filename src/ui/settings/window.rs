@@ -272,6 +272,10 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
     row(ui, find, "Remove tracks that become empty", "When their last clip is moved away or deleted. Tracks you add yourself stay", |ui| {
         ui.checkbox(&mut s.drop_empty_tracks, "");
     });
+    let about = t!("Your profile there says what you do, how long the video is, and since when. Never a name or a picture of it");
+    row(ui, find, "Show rustcut in Discord", about, |ui| {
+        ui.checkbox(&mut s.discord, "");
+    });
     row(ui, find, "Steps to undo", "More steps need more memory", |ui| {
         ui.add(DragValue::new(&mut s.undo_steps).range(10..=10_000));
     });
@@ -294,11 +298,21 @@ fn general(ed: &mut Editor, find: Find, ui: &mut Ui) {
         ui.checkbox(&mut s.poll_update, "");
     });
     let wrong = update::proxy(&ed.settings.proxy).err();
-    let hint = wrong
-        .unwrap_or(t!("For updates and models, when their address is slow or blocked for you. Empty: as your system is set up").into());
+    let hint = wrong.unwrap_or(
+        t!("For updates, models and Freesound, when their address is slow or blocked for you. Empty: as your system is set up").into(),
+    );
     row(ui, find, "Proxy for downloads", &hint, |ui| {
         ui.add(TextEdit::singleline(&mut ed.settings.proxy).hint_text("socks5://127.0.0.1:1080").desired_width(190.0));
     });
+    row(
+        ui,
+        find,
+        "Freesound key",
+        "To search sounds in the library, under Sound. You get one for free at freesound.org/apiv2/apply",
+        |ui| {
+            ui.add(TextEdit::singleline(&mut ed.settings.freesound_key).password(true).hint_text(t!("Paste the key")).desired_width(190.0));
+        },
+    );
     let mut channel = ed.channel();
     row(ui, find, "Update channel", channel.about(), |ui| pick(ui, "channel", &mut channel, &Channel::ALL));
     if channel != ed.channel() {

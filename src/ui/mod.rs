@@ -44,6 +44,7 @@ mod transport;
 mod trouble;
 mod updating;
 mod widgets;
+pub(crate) use widgets::clock;
 mod workspace;
 
 pub use actions::Action;

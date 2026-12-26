@@ -4,4 +4,4 @@ LT LB SQ HQ HQX
 NVIDIA AMD Intel Apple DirectX VA-API Vulkan VideoToolbox FAT32 ffmpeg ffprobe Nightcore Slowed reverb cube UTF-8 Windows Linux macOS
 EBU R128 ITU-R BS.1770 RGB VHS LUFS LU dBTP RMS EV
 fps px mm kbit p X Y Z x k K L R
-socks5 http https
+socks5 http https Freesound freesound org Discord curl Client secret Api apiv2 apply Sampling+ CC CC0 BY BY-NC

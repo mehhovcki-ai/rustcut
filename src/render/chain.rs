@@ -141,6 +141,8 @@ pub struct Chain {
     tables: lut::Tables,
     /// one white pixel, the mask of everything without one
     pub(super) white: wgpu::TextureView,
+    /// as `Renderer::quick`
+    pub(super) quick: bool,
 }
 
 impl Chain {
@@ -180,6 +182,7 @@ impl Chain {
             sampler,
             tables: lut::Tables::new(d),
             white: white.create_view(&Default::default()),
+            quick: false,
         }
     }
 
@@ -365,6 +368,28 @@ impl Chain {
         done
     }
 
+    /// Where each of `many` earlier pictures shows, the oldest first, as x, y, width and height: time slices that lie in rows or
+    /// columns. None when they can be anywhere.
+    /// Only while something moves: the sum goes through fewer roundings then, and is off by up to 3 of 255 in a few places. slit_scan.wgsl says how old the picture is at a place.
+    pub(super) fn bands(&self, e: &EffectNow, scene: &Scene, many: usize, (w, h): (u32, u32)) -> Option<Vec<[u32; 4]>> {
+        let kind = e.get("kind").round() as u32;
+        if !self.quick || e.kind.key != "slit_scan" || kind > 3 {
+            return None;
+        }
+        let (across, turned) = (kind >= 2, kind % 2 == 1);
+        let (size, from, to) = if across { (w, scene.rect[0], scene.rect[2]) } else { (h, scene.rect[1], scene.rect[3]) };
+        let one = |n: usize| {
+            let ages = [n as f32 - 1.0, n as f32 + 1.0].map(|n| n / many as f32);
+            let [a, b] = if turned { [1.0 - ages[1], 1.0 - ages[0]] } else { ages };
+            // what lies beside the picture counts as its edge, and two pixels more hurt nobody
+            let at = |x: f32| (from + x * (to - from)) * size as f32;
+            let low = if a <= 0.0 { 0 } else { (at(a).floor() as i64 - 2).clamp(0, size as i64 - 1) as u32 };
+            let high = if b >= 1.0 { size } else { (at(b).ceil() as i64 + 2).clamp(low as i64 + 1, size as i64) as u32 };
+            if across { [low, 0, high - low, h] } else { [0, low, w, high - low] }
+        };
+        Some((1..=many).rev().map(one).collect())
+    }
+
     /// An effect that needs earlier pictures: `older` are all of them, the oldest first, as large as `now`.
     pub(super) fn through_time(
         &mut self,
@@ -378,6 +403,22 @@ impl Chain {
         let (one, done) = (self.pipe(gpu, e.kind, 0)?, self.pipe(gpu, e.kind, 1)?);
         let size = (now.width(), now.height());
         let mut sum = now.clone();
+        // Each shows in a band only: draw that beside the sum and put it in
+        if let Some(bands) = self.bands(e, &scene, older.len(), size) {
+            sum = self.shelf.take(&gpu.device, size.0, size.1, DEEP);
+            super::begin(enc, &sum.create_view(&Default::default()), wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+            let next = self.shelf.take(&gpu.device, size.0, size.1, DEEP);
+            for (i, (t, band)) in older.iter().zip(bands).enumerate() {
+                let turn = [(older.len() - i) as f32, older.len() as f32, 0.0, 0.0];
+                let picture = t.create_view(&Default::default());
+                self.pass_on(gpu, enc, &one, [&sum, now], &picture, (e, Scene { turn, ..scene }, false), &next, Some(band));
+                let [x, y, width, height] = band;
+                let at = |t| wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x, y, z: 0 }, ..wgpu::Texture::as_image_copy(t) };
+                enc.copy_texture_to_texture(at(&next), at(&sum), wgpu::Extent3d { width, height, depth_or_array_layers: 1 });
+            }
+            self.shelf.give(next);
+            return Some(self.sum_up(gpu, enc, &done, [sum, now.clone()], older.len(), (e, scene), masks));
+        }
         for (i, t) in older.iter().enumerate() {
             let turn = [(older.len() - i) as f32, older.len() as f32, 0.0, 0.0];
             let picture = t.create_view(&Default::default());
@@ -388,12 +429,26 @@ impl Chain {
                 self.shelf.give(old);
             }
         }
+        Some(self.sum_up(gpu, enc, &done, [sum, now.clone()], older.len(), (e, scene), masks))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sum_up(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        done: &wgpu::RenderPipeline,
+        [sum, now]: [wgpu::Texture; 2],
+        many: usize,
+        (e, scene): (&EffectNow, Scene),
+        masks: &Masks,
+    ) -> wgpu::Texture {
         let white = self.white.clone();
         let mask = masks.get(&(scene.clip, e.id)).unwrap_or(&white);
-        let turn = [0.0, older.len() as f32, 0.0, 0.0];
-        let out = self.pass(gpu, enc, &done, [&sum, now], mask, (e, Scene { turn, ..scene }, true), size);
+        let turn = [0.0, many as f32, 0.0, 0.0];
+        let out = self.pass(gpu, enc, done, [&sum, &now], mask, (e, Scene { turn, ..scene }, true), (now.width(), now.height()));
         self.shelf.give(sum);
-        Some(out)
+        out
     }
 
     /// Turn the picture `old` into `new`, both as big as the canvas. `picture` is a third one for the first pass.
@@ -512,10 +567,29 @@ impl Chain {
         pipe: &wgpu::RenderPipeline,
         [src, orig]: [&wgpu::Texture; 2],
         mask: &wgpu::TextureView,
-        (e, scene, last): (&EffectNow, Scene, bool),
+        now: (&EffectNow, Scene, bool),
         size: (u32, u32),
     ) -> wgpu::Texture {
+        let out = self.shelf.take(&gpu.device, size.0, size.1, DEEP);
+        self.pass_on(gpu, enc, pipe, [src, orig], mask, now, &out, None);
+        out
+    }
+
+    /// Draw on `out`, and with `part` only on that much of it: x, y, width and height. What else is there is of no use then.
+    #[allow(clippy::too_many_arguments)]
+    fn pass_on(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        pipe: &wgpu::RenderPipeline,
+        [src, orig]: [&wgpu::Texture; 2],
+        mask: &wgpu::TextureView,
+        (e, scene, last): (&EffectNow, Scene, bool),
+        out: &wgpu::Texture,
+        part: Option<[u32; 4]>,
+    ) {
         let d = &gpu.device;
+        let size = (out.width(), out.height());
         let env = Env {
             rect: scene.rect,
             all: scene.all,
@@ -548,7 +622,7 @@ impl Chain {
         bytes.extend([0; 16]);
         let buffer =
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
-        let part = |offset, size| {
+        let piece = |offset, size| {
             let size = std::num::NonZeroU64::new(size);
             wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buffer, offset, size })
         };
@@ -556,7 +630,7 @@ impl Chain {
         let values = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.values,
-            entries: &[entry(0, part(0, size_of::<Env>() as u64)), entry(1, part(256, bytes.len() as u64 - 256))],
+            entries: &[entry(0, piece(0, size_of::<Env>() as u64)), entry(1, piece(256, bytes.len() as u64 - 256))],
         });
         let views = [src, orig].map(|t| t.create_view(&Default::default()));
         let pictures = d.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -569,9 +643,12 @@ impl Chain {
                 entry(3, wgpu::BindingResource::TextureView(mask)),
             ],
         });
-        let out = self.shelf.take(d, size.0, size.1, DEEP);
         let view = out.create_view(&Default::default());
-        let mut pass = super::begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
+        let load = if part.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
+        let mut pass = super::begin(enc, &view, load);
+        if let Some([x, y, w, h]) = part {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, &values, &[]);
         pass.set_bind_group(1, &pictures, &[]);
@@ -579,7 +656,5 @@ impl Chain {
             pass.set_bind_group(2, &self.tables.get(gpu, e.lut.as_deref()), &[]);
         }
         pass.draw(0..3, 0..1);
-        drop(pass);
-        out
     }
 }

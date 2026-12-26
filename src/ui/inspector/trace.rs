@@ -17,7 +17,14 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let used = ed.p.trace_users(&traces);
     ui.add_space(8.0);
     let mut rest = line(ui, theme::BAR);
-    let w = (rest.width().min(330.0) - GAP) / 2.0;
+    let mut w = (rest.width().min(330.0) - GAP) / 2.0;
+    // below each other where the words are too long for two in a row
+    let long =
+        |text: &str| ui.painter().layout_no_wrap(text.into(), theme::BODY, theme::TEXT).size().x + 2.0 * ui.spacing().button_padding.x > w;
+    let below = long(t!("Follow a thing")) || long(t!("Follow a surface"));
+    if below {
+        w = rest.width();
+    }
     let hot = |flat: bool| ed.tracing.pick.as_ref().is_some_and(|p| p.clip == c.id && p.flat == flat);
     let (thing, surface) = (hot(false), hot(true));
     for (flat, on, name, hint) in [
@@ -29,6 +36,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ),
         (true, surface, t!("Follow a surface"), t!("A screen, a sign or a wall with its four corners, to put a picture on it")),
     ] {
+        if below && flat {
+            rest = line(ui, theme::BAR);
+        }
         if ui.put(take(&mut rest, w), Button::new(name).selected(on).truncate()).on_hover_text(hint).clicked() {
             if on { ed.tracing.pick = None } else { ed.pick_thing(c.id, flat, Then::Nothing) }
         }
@@ -132,7 +142,7 @@ fn body(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         let fps = t.trail.fps.f64();
         let misses = part.1 * fps > t.trail.end() as f64 + 1.5 || part.0 * fps < t.trail.first as f64 - 1.5;
         let words = match () {
-            _ if here < UNSURE => t!("Not sure here. Put the box right in the player, and it goes on from there"),
+            _ if here < DOUBTFUL => t!("Not sure here. Put the box right in the player, and it goes on from there"),
             _ if misses => t!("It was not followed through all of the clip"),
             _ => t!("Pull the box in the player where it is wrong, and it goes on from there"),
         };
@@ -223,7 +233,7 @@ fn bar(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
     let (back, next) = (all.with_max_x(all.left() + 22.0), all.with_min_x(all.right() - 22.0));
     let bar = Rect::from_x_y_ranges(back.right() + GAP..=next.left() - GAP, all.y_range().shrink(4.0));
     let at = ed.head() - c.start;
-    let weak = |k: i64| sureness(ed, c, t, k).is_some_and(|s| s < UNSURE);
+    let weak = |k: i64| sureness(ed, c, t, k).is_some_and(|s| s < DOUBTFUL);
     // where each part begins that is worth a look
     let find = |mut way: Box<dyn Iterator<Item = i64>>| way.find(|k| weak(*k) && (*k == 0 || !weak(*k - 1)));
     let (before, after) = (find(Box::new((0..at.clamp(0, c.len)).rev())), find(Box::new((at + 1).max(0)..c.len)));

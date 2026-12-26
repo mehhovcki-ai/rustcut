@@ -80,6 +80,10 @@ pub struct Settings {
     pub poll_minutes: u32,
     /// for updates only, empty: as the system is set up
     pub proxy: String,
+    /// what freesound.org gave this person, empty: none, or the one this version was built with
+    pub freesound_key: String,
+    /// sounds from there that were used last
+    pub sounds: Vec<crate::freesound::Found>,
     /// None: the channel this version comes from
     pub channel: Option<Channel>,
     /// the version that ran last, to say when it has changed
@@ -89,6 +93,8 @@ pub struct Settings {
     pub searched: Vec<String>,
     /// show them when rustcut opens without a project
     pub start_page: bool,
+    /// say in the Discord profile that rustcut is open
+    pub discord: bool,
     /// what the last export used
     pub export: export::Choice,
     /// what the last recording used
@@ -127,11 +133,14 @@ impl Default for Settings {
             poll_update: true,
             poll_minutes: 10,
             proxy: String::new(),
+            freesound_key: String::new(),
+            sounds: vec![],
             channel: None,
             last_version: String::new(),
             recent: vec![],
             searched: vec![],
             start_page: true,
+            discord: false,
             export: Default::default(),
             record: Default::default(),
             prompter: Default::default(),

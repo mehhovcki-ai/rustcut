@@ -8,7 +8,7 @@ pub use system::*;
 
 use crate::audio::{By, stems};
 use crate::export::{self, Format, PROFILES, Progress, encoder_name, estimate};
-use crate::model::{Fps, Project};
+use crate::model::{Fps, Project, credit_text};
 use crate::render::Renderer;
 use crate::ui::files::{Pick, clock, name_trouble, videos};
 use crate::ui::widgets::{self, big, dropdown, fold, main, slider};
@@ -342,6 +342,9 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             if trouble.is_none() && set.range.is_none() {
                 rest_of_the_sound(ed, &p, ui);
             }
+            if !matches!(c.format, Format::Gif | Format::Frames | Format::Png) {
+                credits(ed, &p, ui);
+            }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let b = widgets::export("Export").min_size(vec2(160.0, 38.0));
@@ -408,6 +411,30 @@ fn rest_of_the_sound(ed: &mut Editor, p: &Project, ui: &mut Ui) {
     {
         ed.edit().end_sound(p.ends().0);
     }
+}
+
+/// one line when somebody has to be named for a sound, or did not allow to earn money with it
+fn credits(ed: &mut Editor, p: &Project, ui: &mut Ui) {
+    let all = p.credits(p.open);
+    if all.is_empty() {
+        return;
+    }
+    let free = all.iter().filter(|c| !c.licence.sells()).count();
+    let mut text = if all.len() == 1 { t!("1 sound needs credit").into() } else { tf!("{n} sounds need credit", n = all.len()) };
+    if free == 1 {
+        text += t!(", 1 may not be where money is earned");
+    } else if free > 1 {
+        text += &tf!(", {} may not be where money is earned", free);
+    }
+    text.push('.');
+    let copy = credit_text(&all);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(text).color(if free > 0 { theme::KEY } else { theme::DIM }));
+        if ui.button(t!("Copy credits")).clicked() {
+            ui.ctx().copy_text(copy);
+            ed.say("Copied, paste it into the description of your video");
+        }
+    });
 }
 
 /// from the names to the edge of the window

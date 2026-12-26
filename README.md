@@ -34,7 +34,7 @@ No watermark, no "Pro" button on the export, no account, no upload. Your files s
 
 **Animate anything.** Keyframes with curves on nearly every value, ready-made animations, or press record and drag a clip around while the video plays. Bend the speed right on the clip, with smooth slow motion. Let things move with the music.
 
-**Fix and mix the sound.** Take out noise, hum, clicks and wind, make a voice clearer or turn it into a robot. Record yourself with a teleprompter next to it. Find the beats and cut on them. There is a full mixer, up to 7.1, and loudness for YouTube and TV.
+**Fix and mix the sound.** Take out noise, hum, clicks and wind, make a voice clearer or turn it into a robot. Record yourself with a teleprompter next to it. Find the beats and cut on them. There is a full mixer, up to 7.1, and loudness for YouTube and TV. Need a whoosh? Search Freesound right there, with a free key of your own, and copy the credits when you are done.
 
 **Not only film.** 38 backgrounds and patterns, shapes, drawing by hand, 1,913 emoji, music visualisers, split screens, and 360° video.
 
@@ -67,7 +67,7 @@ Editors that are easy keep moving the export behind a subscription. Editors that
 That is needed once, updates start without it. [Apple describes the same steps here.](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)
 The Mac version is new and was only tried on machines at GitHub so far, so please tell us how it goes on yours. There is none for Intel Macs yet.
 
-rustcut looks for new versions on GitHub and asks before it installs one. Captions from speech need a model of 416 or 574 MB, which comes from huggingface.co once, after a click on a button that says so. It contacts nothing else, and nothing you make ever leaves your computer.
+rustcut looks for new versions on GitHub and asks before it installs one. Captions from speech need a model of 416 or 574 MB, which comes from huggingface.co once, after a click on a button that says so. If you search for sounds, your words go to freesound.org when you press Enter, and the sounds you listen to or add come from there. It contacts nothing else, and nothing you make ever leaves your computer. If you switch it on in the settings, your Discord profile says that you edit with rustcut and how long the video is, but no name and no picture of it.
 
 ## Help
 

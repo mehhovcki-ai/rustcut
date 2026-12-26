@@ -1,4 +1,5 @@
 use crate::media::HWACCEL;
+use crate::presence::{self, Doing, Now};
 use crate::render::{Gpu, Renderer};
 #[cfg(target_os = "macos")]
 use crate::ui::mac;
@@ -169,7 +170,7 @@ impl eframe::App for App {
         // a bug in one panel should not take the window and the work with it
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.draw(ui)));
         #[cfg(debug_assertions)]
-        pace(begin, self.screen.pictures - pictures, ui.ctx());
+        pace(begin, (self.screen.pictures - pictures) * (1 + self.screen.finished() as u64), ui.ctx());
         self.broken = if r.is_err() { self.broken + 1 } else { 0 };
         if let Some(e) = r.err().filter(|_| self.broken > 20) {
             std::panic::resume_unwind(e); // nothing works any more, the project is saved all the time
@@ -183,6 +184,10 @@ impl App {
         let ctx = ui.ctx().clone();
         let ed = &mut self.ed;
         ed.tick();
+        presence::set(ed.settings.discord.then(|| {
+            let part = ed.export.progress().map(|p| Doing::Exporting((p * 100.0) as u8));
+            Now { doing: part.unwrap_or(self.space.doing()), video: ed.p.fps.secs(ed.p.duration()) }
+        }));
         for a in keys::pressed(&ctx, &ed.settings.keys) {
             ed.act(a);
         }
@@ -249,8 +254,8 @@ impl App {
     }
 }
 
-/// `RUSTCUT_PACE=file` in a debug build writes down each time the window is drawn: when, for how many ms, with a new picture,
-/// and who asked for it.
+/// `RUSTCUT_PACE=file` in a debug build writes down each time the window is drawn: when, for how many ms, with a new picture (2: with
+/// all that belongs into it), and who asked for it.
 #[cfg(debug_assertions)]
 fn pace(begin: std::time::Instant, pictures: u64, ctx: &egui::Context) {
     use std::io::Write;
@@ -357,7 +362,7 @@ fn bar(ed: &mut Editor, space: &mut Workspace, ui: &mut egui::Ui) {
             ui.menu_button(t!("Tools"), |ui| {
                 ui.set_min_width(240.0);
                 use Action::*;
-                for a in [Listen, ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom] {
+                for a in [Listen, ShowCaptions, Record, ShowPrompter, SyncSound, FillRoom, CopyCredits] {
                     item(ed, ui, a, true);
                 }
                 ui.separator();

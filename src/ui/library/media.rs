@@ -184,7 +184,7 @@ fn empty(ed: &mut Editor, ui: &mut Ui, sound: bool) {
         ui.put(Rect::from_center_size(area.center(), vec2(24.0, 24.0)), egui::Spinner::new());
     } else if sound {
         // no shop with songs that cost something later, and nobody should wonder where they are
-        let hint = t!("rustcut has no music of its own. Bring a song you are allowed to use");
+        let hint = t!("rustcut has no music of its own. Bring a song you are allowed to use, or look under Freesound");
         widgets::empty(ui, area, icons::MUSIC_NOTES, "Drop music or sounds here or click", hint);
     } else {
         widgets::empty(ui, area, icons::PLUS, "Drop files here or click", "Video, sound and pictures");
@@ -472,8 +472,12 @@ fn details(ed: &Editor, view: &mut View) {
         }
         lines.push((t!("Sound"), yes(m.audio)));
     }
+    if let Some(c) = &m.credit {
+        lines.push((t!("From"), tf!("{} on Freesound, {}", seen(&c.by), c.licence_name())));
+        lines.push((t!("Its page"), c.link()));
+    }
     let n = ed.p.uses(m.id);
-    lines.push((t!("Used"), if n == 1 { "once".into() } else { tf!("{n} times") }));
+    lines.push((t!("Used"), if n == 1 { t!("once").into() } else { tf!("{n} times") }));
     if !m.is_line() {
         lines.push((t!("File"), m.path.display().to_string()));
     }

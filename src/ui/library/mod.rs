@@ -6,6 +6,7 @@ use eframe::egui::{self, Sense, Ui, vec2};
 pub mod effects;
 mod elements;
 pub mod emoji;
+pub mod freesound;
 mod layouts;
 pub mod looks;
 pub mod luts;
@@ -61,6 +62,15 @@ fn choose(ui: &mut Ui, id: &str, parts: &[(&str, &str, &str)]) -> (usize, bool) 
     ui.data_mut(|d| d.insert_temp(id, new.unwrap_or(open)));
     ui.add_space(4.0);
     (new.unwrap_or(open), new.is_some())
+}
+
+/// open this part of a tab the next time, by its number
+fn go_to(ctx: &egui::Context, tab_name: &str, parts: &str, part: usize) {
+    let at = TABS.iter().position(|t| t.0 == tab_name).unwrap_or(0);
+    ctx.data_mut(|d| {
+        d.insert_temp(tab(), at);
+        d.insert_temp(egui::Id::unique(parts), part);
+    });
 }
 
 fn tab() -> egui::Id {

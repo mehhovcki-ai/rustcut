@@ -31,10 +31,25 @@ pub fn ready() -> bool {
 }
 
 /// the ones that run, they would hold their files when rustcut wants to replace itself
-static RUNNING: Mutex<Vec<Child>> = Mutex::new(vec![]);
-/// rustcut is closed
+#[derive(Default)]
+struct Running {
+    all: Vec<Child>,
+    /// rustcut is closed, no new one may begin: an update may be replacing their files
+    leaving: bool,
+}
+static RUNNING: Mutex<Running> = Mutex::new(Running { all: vec![], leaving: false });
+/// rustcut is closed. When this is over none of ours runs any more.
 pub fn stop() {
-    RUNNING.lock().unwrap().drain(..).for_each(end);
+    RUNNING.lock().unwrap().leave();
+}
+impl Running {
+    fn leave(&mut self) {
+        self.leaving = true;
+        self.all.drain(..).for_each(end);
+    }
+    fn begin(&mut self, c: &mut Command) -> Result<Child, String> {
+        if self.leaving { Err(t!("rustcut was closed").into()) } else { c.spawn().map_err(|e| e.to_string()) }
+    }
 }
 fn end(mut c: Child) {
     let _ = c.kill();
@@ -84,12 +99,15 @@ fn once(
     if let Some(dir) = program.parent().filter(|d| d.is_dir()) {
         c.current_dir(dir);
     }
-    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    // held until it is in the list, or one could slip through while rustcut is closed
+    let mut running = RUNNING.lock().unwrap();
+    let mut child = running.begin(c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
     let (mut input, output, mut errors) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
     let id = child.id();
-    RUNNING.lock().unwrap().push(child);
+    running.all.push(child);
+    drop(running);
     let kill = || {
-        let mut all = RUNNING.lock().unwrap();
+        let all = &mut RUNNING.lock().unwrap().all;
         all.iter().position(|c| c.id() == id).map(|i| all.swap_remove(i)).into_iter().for_each(end);
     };
     std::thread::scope(|s| {
@@ -296,7 +314,8 @@ fn cleaned(mut words: Vec<Said>) -> Vec<Said> {
         };
         match (1..=12).find_map(|n| round(&n)) {
             Some((n, times)) => {
-                keep[i + n..i + n * times].fill(false);
+                // "yeah" ten times over is what they hear in a melody, a sentence was said once at least
+                keep[if n < 3 { i } else { i + n }..i + n * times].fill(false);
                 i += n * times;
             }
             None => i += 1,
@@ -313,6 +332,27 @@ fn words_that_go_round_and_round() {
     let text = |t: &str| cleaned(words(t)).iter().map(|w| w.text.clone()).collect::<Vec<_>>().join(" ");
     assert_eq!(text("No no no, I said"), "No no no, I said");
     assert_eq!(text(&format!("Well{} and on", " it goes on.".repeat(20))), "Well it goes on. and on");
-    assert_eq!(text(&["да"; 30].join(" ")), "да");
+    assert_eq!(text(&format!("Listen {}", ["yeah,"; 10].join(" "))), "Listen");
     assert_eq!(text(""), "");
+}
+
+#[test]
+fn none_begins_once_rustcut_is_closed() {
+    let sleep = || {
+        let mut c = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
+        if cfg!(windows) {
+            c.args(["-n", "60", "127.0.0.1"])
+        } else {
+            c.arg("60")
+        };
+        c.stdout(Stdio::null());
+        c
+    };
+    let mut r = Running::default();
+    let c = r.begin(&mut sleep()).unwrap();
+    r.all.push(c);
+    let start = Instant::now();
+    r.leave(); // waits until it is gone, its files are free then
+    assert!(r.all.is_empty() && start.elapsed().as_secs() < 20);
+    assert!(r.begin(&mut sleep()).is_err());
 }

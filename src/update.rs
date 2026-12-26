@@ -1,6 +1,6 @@
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -120,8 +120,15 @@ fn tool(name: &str) -> Command {
     c
 }
 
-fn run(mut c: Command) -> Result<Vec<u8>, String> {
-    let o = c.output().map_err(|e| e.to_string())?;
+fn run(c: Command) -> Result<Vec<u8>, String> {
+    tell(c, "")
+}
+/// Run it with these words on its stdin, for one that listens there.
+fn tell(mut c: Command, words: &str) -> Result<Vec<u8>, String> {
+    let mut child = c.spawn().map_err(|e| e.to_string())?;
+    // when it ended before it heard them, how it ended says more
+    child.stdin.take().map(|mut i| i.write_all(words.as_bytes()));
+    let o = child.wait_with_output().map_err(|e| e.to_string())?;
     if o.status.success() { Ok(o.stdout) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
 }
 
@@ -266,7 +273,8 @@ pub fn fetch(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Resu
     r
 }
 
-fn once(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+/// curl with the proxy and with an end for what stands still. It takes nothing but https, and not more than `most` bytes.
+fn curl(most: u64) -> Command {
     let mut c = tool("curl");
     let typed = PROXY.lock().unwrap().clone();
     let proxy = if typed.is_empty() { system_proxy() } else { typed };
@@ -274,29 +282,43 @@ fn once(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Ve
         // not as an argument, other programs can read those and it may hold a password
         c.env("https_proxy", &proxy).env("HTTPS_PROXY", &proxy).env_remove("no_proxy").env_remove("NO_PROXY");
     }
-    let only = if cfg!(debug_assertions) { "=https,file" } else { "=https" };
-    c.args([
-        "-fsSL",
-        "--proto",
-        only,
-        "--proto-redir",
-        "=https",
-        "--connect-timeout",
-        "20",
-        // slow is fine, standing still is not
-        "--speed-limit",
-        "200",
-        "--speed-time",
-        "60",
-        "--max-filesize",
-    ]);
-    c.arg(most.to_string());
-    c.args(["-A", "rustcut"]);
+    // tests have their files here, and a small server
+    let only = if cfg!(debug_assertions) { "=https,http,file" } else { "=https" };
+    // slow is fine, standing still is not
+    c.args(["-fsS", "-g", "--proto", only, "--connect-timeout", "20", "--speed-limit", "200", "--speed-time", "60"]);
+    c.arg("--max-filesize").arg(most.to_string()).args(["-A", "rustcut"]);
+    c
+}
+
+fn once(url: &str, to: Option<&Path>, most: u64, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+    let mut c = curl(most);
+    c.args(["-L", "--proto-redir", "=https"]);
     if let Some(p) = to {
         c.args(["-C", "-", "-o"]).arg(p);
     }
     c.arg("--").arg(url);
     if to.is_some() { wait(begin(c)?, stop) } else { run(c) }
+}
+
+/// Ask an address once, with a line in the header that is nobody's business: arguments can be read by other programs, so it goes
+/// through stdin. It is not sent on when the answer is to look elsewhere.
+pub fn ask(url: &str, header: &str, most: u64) -> Result<Vec<u8>, String> {
+    if header.contains(['"', '\\']) || header.contains(char::is_control) {
+        // stays English, nobody sees it
+        return Err("this can not be in a header".into());
+    }
+    let mut c = curl(most);
+    c.args(["-K", "-", "--"]).arg(url).stdin(Stdio::piped());
+    tell(c, &format!("header = \"{header}\"\n"))
+}
+
+/// Some files in one go, `most` bytes each, only from the addresses that are given. Which ones came one sees on the disk.
+pub fn get(files: &[(String, PathBuf)], most: u64) -> Result<(), String> {
+    let mut c = curl(most);
+    for (url, to) in files {
+        c.arg("-o").arg(to).arg("--url").arg(url);
+    }
+    wait(begin(c)?, &GO_ON).map(|_| ())
 }
 
 /// the newest release after `now` that is on this channel and has a file for this system
@@ -458,16 +480,31 @@ pub fn install(r: &Ready) -> Result<(), String> {
     let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
     let mut swap = || -> std::io::Result<()> {
         std::fs::create_dir_all(&old)?;
+        let mut go = |from: PathBuf, to: PathBuf| {
+            std::fs::rename(&from, &to)?;
+            moved.push((to, from));
+            Ok::<(), std::io::Error>(())
+        };
         for f in std::fs::read_dir(&new)? {
             let f = f?;
-            let here = r.dir.join(f.file_name());
-            if here.exists() {
-                let away = old.join(f.file_name());
-                std::fs::rename(&here, &away)?;
-                moved.push((away, here.clone()));
+            let (here, away) = (r.dir.join(f.file_name()), old.join(f.file_name()));
+            // Windows does not let go of a folder while a program runs in it, another window may be listening to speech. What
+            // is in it can be moved. All of the old goes, a part of another version must not stay among the new ones. The app of a
+            // Mac is one thing.
+            if f.path().is_dir() && here.is_dir() && f.path().extension().is_none_or(|x| x != "app") {
+                std::fs::create_dir_all(&away)?;
+                for (from, to) in [(&here, &away), (&f.path(), &here)] {
+                    for x in std::fs::read_dir(from)? {
+                        let x = x?;
+                        go(x.path(), to.join(x.file_name()))?;
+                    }
+                }
+                continue;
             }
-            std::fs::rename(f.path(), &here)?;
-            moved.push((here, f.path()));
+            if here.exists() {
+                go(here.clone(), away)?;
+            }
+            go(f.path(), here)?;
         }
         Ok(())
     };
@@ -577,6 +614,63 @@ pub mod tests {
         assert_eq!(read(app.join(EXE)), "old program");
         assert!(!app.join("extra.dll").exists());
         std::fs::remove_dir_all(app.parent().unwrap()).unwrap();
+    }
+
+    /// The engine for speech lies in a folder and runs from there, for another window perhaps.
+    #[test]
+    fn a_folder_is_replaced_while_a_program_runs_in_it() {
+        let d = crate::media::tests::dir("folder").canonicalize().unwrap();
+        let (speech, new) = (d.join("speech"), d.join(FOLDER).join("new"));
+        std::fs::create_dir_all(&speech).unwrap();
+        std::fs::create_dir_all(new.join("speech")).unwrap();
+        let engine = if cfg!(windows) { "engine.exe" } else { "engine" };
+        let real = if cfg!(windows) { "C:\\Windows\\System32\\ping.exe" } else { "/bin/sleep" };
+        std::fs::copy(real, speech.join(engine)).unwrap();
+        std::fs::write(speech.join("old part"), "of the last version").unwrap();
+        for (name, text) in [(engine, "new engine"), ("new part", "x")] {
+            std::fs::write(new.join("speech").join(name), text).unwrap();
+        }
+        let mut c = Command::new(speech.join(engine));
+        if cfg!(windows) {
+            c.args(["-n", "60", "127.0.0.1"])
+        } else {
+            c.arg("60")
+        };
+        // as the engine is started
+        let mut running = c.current_dir(&speech).stdout(Stdio::null()).spawn().unwrap();
+        let r = Ready { version: "9.9.9".into(), dir: d.clone() };
+        // Either all files are the new ones or none, wherever it stops: at each of the old files in the folder, some have gone before
+        // it then, and at one behind the folder, when all of it was new already.
+        std::fs::write(speech.join("third part"), "3").unwrap();
+        std::fs::write(new.join("z"), "").unwrap();
+        std::fs::write(d.join("z"), "").unwrap();
+        let all = || {
+            let mut all = vec![];
+            for dir in [&d, &speech, &new, &new.join("speech")] {
+                let files = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file());
+                all.extend(files.map(|f| (f.clone(), std::fs::read(f).unwrap())));
+            }
+            all.sort();
+            all
+        };
+        let before = all();
+        let old = d.join(FOLDER).join("old");
+        for stuck in ["speech/old part", "speech/third part", &format!("speech/{engine}"), "z"] {
+            // there is something already where the old file should go
+            std::fs::create_dir_all(old.join(stuck).join("x")).unwrap();
+            assert!(install(&r).is_err(), "{stuck}");
+            assert!(all() == before, "{stuck}: everything is where it was");
+            std::fs::remove_dir_all(&old).unwrap();
+        }
+        let done = install(&r);
+        let alive = running.try_wait().unwrap().is_none();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        done.unwrap();
+        assert!(alive, "it ran all the time");
+        assert_eq!(read(speech.join(engine)), "new engine");
+        assert!(speech.join("new part").exists() && !speech.join("old part").exists());
+        crate::media::tests::clear(&d);
     }
 
     /// the whole rustcut.app goes, with what the old version had in it, and the new one gets the name of the old
