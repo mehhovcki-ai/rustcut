@@ -357,7 +357,8 @@ pub fn picture(ed: &Editor, paint: &Painter, rect: Rect, m: &Media, at: Option<f
             let k = (rect.width() / s.aspect).min(rect.height());
             // without mouse a moment from inside the file, the first frame is often black
             let secs = at.unwrap_or(0.1) as f64 * m.dur;
-            paint.image(s.tex.id(), Rect::from_center_size(rect.center(), vec2(k * s.aspect, k)), s.uv(secs), Color32::WHITE);
+            let (tex, uv) = ed.picture_of(m, secs, m.dur / rect.width() as f64, rect.width()).unwrap_or((s.tex.id(), s.uv(secs)));
+            paint.image(tex, Rect::from_center_size(rect.center(), vec2(k * s.aspect, k)), uv, Color32::WHITE);
         }
     } else {
         wave(ed, paint, rect, m);

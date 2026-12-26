@@ -622,11 +622,15 @@ fn a_graphics_card_that_fails_is_replaced_by_the_processor() {
     clear(&d);
 }
 
+/// From now on the card does this to the pictures of a file, as filters.
+pub fn fake_card(file: &Path, card: &'static str) {
+    hardware::FAKE.lock().unwrap().insert(file.into(), ("auto", card));
+}
 /// A film whose card does this to its pictures, called so that no other test shares what is found out about it.
 fn on_card(d: &Path, name: &str, film: &str, card: &'static str) -> (Media, Spec) {
     let f = d.join(format!("{name}.mp4"));
     make(&["-f", "lavfi", "-i", film, "-c:v", "libx264", "-qp", "8", "-g", "15", "-pix_fmt", "yuv420p"], &f);
-    hardware::FAKE.lock().unwrap().insert(f.clone(), ("auto", card));
+    fake_card(&f, card);
     let m = Media { id: 1, vcodec: name.into(), ..probe(&f).unwrap() };
     let s = spec(&m, Fps { num: 30, den: 1 });
     (m, s)
@@ -725,9 +729,26 @@ fn a_good_card_reads_once_it_was_compared() {
     let other = Spec { path: plain.path.clone(), ..s.clone() };
     assert_eq!(hardware::usable(&other, false), None);
     // one place that differs while the beginning is right is no reason to give up the card, but this file stays away from it
-    let (_, s) = on_card(&d, "place", FILM, "geq=lum='lum(X,Y)':cb='if(lt(T,0.5),cb(X,Y),0)':cr='cr(X,Y)',");
-    assert_eq!(hardware::usable(&Spec { src_in: 1.0, ..s }, true), Some(false));
+    let (_, s) = on_card(&d, "place", FILM, "geq=lum='lum(X,Y)':cb='if(lt(T,1.2),cb(X,Y),0)':cr='cr(X,Y)',");
+    assert_eq!(hardware::usable(&Spec { src_in: 1.5, ..s }, true), Some(false));
     assert!(!hardware::lost("place"));
+    clear(&d);
+}
+
+#[test]
+fn a_card_that_is_wrong_later_or_shows_the_picture_before_is_noticed() {
+    let d = dir("liars");
+    for (name, card) in [
+        ("black", "geq=lum=16:cb=128:cr=128,"),
+        ("before", "setpts=PTS+1/30/TB,"),
+        ("behind", "setpts=PTS-1/30/TB,"),
+        ("tenth", "geq=lum='if(lt(N,9),lum(X,Y),0)':cb='cb(X,Y)':cr='cr(X,Y)',"),
+        ("tenth before", "setpts='PTS+gte(N,9)/30/TB',"),
+    ] {
+        let (_, s) = on_card(&d, name, FILM, card);
+        assert_eq!(hardware::usable(&s, true), Some(false), "{name}");
+        assert!(hardware::lost(name), "{name} is not asked again");
+    }
     clear(&d);
 }
 

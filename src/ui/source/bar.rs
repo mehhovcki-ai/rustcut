@@ -86,7 +86,8 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, all: Rect, p: &Project) {
         for i in 0..(top.width() / w).ceil() as usize {
             let r = Rect::from_min_size(top.min + vec2(i as f32 * w, 0.0), vec2(w, top.height()));
             let secs = p.fps.secs(at(r.center().x) as i64);
-            paint.image(strip.tex.id(), r, strip.uv(secs), Color32::WHITE);
+            let (tex, uv) = ed.picture_of(m, secs, 0.0, w).unwrap_or((strip.tex.id(), strip.uv(secs)));
+            paint.image(tex, r, uv, Color32::WHITE);
         }
     }
     if m.audio {
