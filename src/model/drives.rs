@@ -321,7 +321,15 @@ impl Project {
     pub(super) fn rewire_drives(&mut self, id: Id, families: &BTreeMap<Id, Id>) {
         let Some(c) = self.clip_mut(id) else { return };
         let new = |of: &mut Id| *of = families.get(of).copied().unwrap_or(*of);
-        c.drives.iter_mut().for_each(|d| if let Source::Value(of, _) = &mut d.by { new(of) });
-        c.hears_mut().for_each(|h| if let Hear::Clip(of) = h { new(of) });
+        c.drives.iter_mut().for_each(|d| {
+            if let Source::Value(of, _) = &mut d.by {
+                new(of)
+            }
+        });
+        c.hears_mut().for_each(|h| {
+            if let Hear::Clip(of) = h {
+                new(of)
+            }
+        });
     }
 }

@@ -506,8 +506,12 @@ fn animations_and_edits() {
     // files: broken numbers are pulled back, projects from before animations load
     let f = std::env::temp_dir().join(format!("rustcut-anim-{}.rustcut", std::process::id()));
     let c = p.clip_mut(id[1]).unwrap();
-    c.anim_in =
-        vec![Motion { len: -5, strength: 1e30, ease: Ease::Spring { stiffness: -1.0, damping: 1e9, mass: 0.0 }, ..whole.anim_in[0].clone() }];
+    c.anim_in = vec![Motion {
+        len: -5,
+        strength: 1e30,
+        ease: Ease::Spring { stiffness: -1.0, damping: 1e9, mass: 0.0 },
+        ..whole.anim_in[0].clone()
+    }];
     p.save(&f).unwrap();
     let m = Project::load(&f).unwrap().clip(id[1]).unwrap().anim_in[0].clone();
     assert_eq!((m.len, m.strength), (1, 2.0));

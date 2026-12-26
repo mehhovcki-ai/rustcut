@@ -236,7 +236,7 @@ fn pushes(ui: &mut Ui, p: &Project, by: &mut Source) {
 }
 
 /// which sound
-fn listen(ui: &mut Ui, p: &Project, hear: &mut Hear) {
+pub fn listen(ui: &mut Ui, p: &Project, hear: &mut Hear) {
     let song = |t: &Track| t.clips.iter().any(|c| p.media_of(c).is_some_and(|m| m.audio));
     let name = match *hear {
         Hear::Mix => "Everything".into(),

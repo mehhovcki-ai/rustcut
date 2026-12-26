@@ -85,16 +85,29 @@ impl Bank {
         }
     }
 
-    fn last_hit(&self, p: &Project, hear: Hear, tones: Tones, rise: f32, t: f64, wait: bool) -> Result<Sounding, Wait> {
-        let now = (t / p.fps.f64() * RATE).floor() as i64;
-        let from = (now - (BACK + WIDE) as i64).max(0);
+    /// the course of a part of the spectrum
+    fn part(&self, p: &Project, hear: Hear, tones: Tones, from: i64, count: usize, wait: bool) -> Result<Course, Wait> {
         let share = share(tones);
-        let count = (now + WIDE as i64 + 1 - from).max(1) as usize;
         let mut power = vec![0f32; count];
         self.course(p, hear, from, count, wait, &mut |i, bands, gain| {
             power[i] += bands.iter().zip(&share).map(|(v, s)| if *s > 0.0 { POWER[*v as usize] * s } else { 0.0 }).sum::<f32>() * gain;
         })?;
-        let c = Course::new(power.into_iter().map(db).collect());
+        Ok(Course::new(power.into_iter().map(db).collect()))
+    }
+
+    /// For a picture of it: how loud it is every 10 ms around a frame, how loud a hit would have to be, and is there one. The
+    /// frame is in the middle, before the start of the project it is quiet.
+    pub fn hits_around(&self, p: &Project, hear: Hear, tones: Tones, rise: f32, t: f64, secs: f64) -> Result<Vec<(f32, f32, bool)>, Wait> {
+        let (now, half) = ((t / p.fps.f64() * RATE).floor() as i64, (secs / 2.0 * RATE) as i64);
+        let from = now - half - WIDE as i64;
+        let c = self.part(p, hear, tones, from, (2 * half) as usize + 2 * WIDE + 1, false)?;
+        Ok((WIDE..=WIDE + 2 * half as usize).map(|i| (c.db[i], c.line(i, rise), c.hit(i, rise))).collect())
+    }
+
+    fn last_hit(&self, p: &Project, hear: Hear, tones: Tones, rise: f32, t: f64, wait: bool) -> Result<Sounding, Wait> {
+        let now = (t / p.fps.f64() * RATE).floor() as i64;
+        let from = (now - (BACK + WIDE) as i64).max(0);
+        let c = self.part(p, hear, tones, from, (now + WIDE as i64 + 1 - from).max(1) as usize, wait)?;
         let i = (now - from).max(0) as usize;
         let mut out = Sounding { loud: c.db[i], line: c.line(i, rise), ..Sounding::level(0.0) };
         if let Some(h) = (i.saturating_sub(BACK)..=i).rev().find(|h| c.hit(*h, rise)) {
@@ -152,7 +165,8 @@ impl Bank {
                     match (high.ln() / (Tones::HIGHEST / Tones::LOWEST).ln() * BANDS as f32).round() as i32 {
                         0 => add(i, row, gain),
                         up => {
-                            let moved = std::array::from_fn(|b| usize::try_from(b as i32 - up).ok().and_then(|b| row.get(b)).copied().unwrap_or(0));
+                            let moved =
+                                std::array::from_fn(|b| usize::try_from(b as i32 - up).ok().and_then(|b| row.get(b)).copied().unwrap_or(0));
                             add(i, &moved, gain)
                         }
                     }

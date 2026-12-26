@@ -67,8 +67,7 @@ impl Bank {
     /// decoded, without it says `Wait` for as long as that takes.
     pub fn level(&self, p: &Project, what: Hear, band: Tones, smooth: f32, t: f64, wait: bool) -> Result<f32, Wait> {
         let share = share(band);
-        self.fall(p, what, smooth, t, wait, |x: [f32; BANDS]| [x.iter().zip(&share).map(|(x, s)| x * s).sum()])
-            .map(|x: [f32; 1]| x[0])
+        self.fall(p, what, smooth, t, wait, |x: [f32; BANDS]| [x.iter().zip(&share).map(|(x, s)| x * s).sum()]).map(|x: [f32; 1]| x[0])
     }
 
     /// the same for all bands from low to high, evened out so that music fills the whole width

@@ -40,9 +40,8 @@ impl Project {
         // Older versions can not read these. With the number they say "made with a newer rustcut" and not "no project".
         // A text with one of the words in it costs nothing.
         const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
-        let hears = |c: &Clip| {
-            c.anim_loop.iter().any(|m| m.listen.is_some()) || c.drives.iter().any(|d| matches!(d.by, Source::Marks { .. }))
-        };
+        let hears =
+            |c: &Clip| c.anim_loop.iter().any(|m| m.listen.is_some()) || c.drives.iter().any(|d| matches!(d.by, Source::Marks { .. }));
         let hears = self.all_tracks().flat_map(|t| &t.clips).any(hears);
         let needs = match () {
             _ if hears => VERSION,
