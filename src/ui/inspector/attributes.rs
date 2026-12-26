@@ -127,7 +127,7 @@ impl Part {
                     // letters only move in text
                     let text = matches!(c.kind, Kind::Text(_));
                     for w in When::ALL {
-                        *c.moves_mut(w) = from.moves(w).iter().filter(|m| text || !m.kind.info().letters).copied().collect();
+                        *c.moves_mut(w) = from.moves(w).iter().filter(|m| text || !m.kind.info().letters).cloned().collect();
                     }
                     // what its keys do when it gets shorter
                     c.timing = from.timing.fit(c.len);

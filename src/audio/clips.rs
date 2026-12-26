@@ -64,7 +64,7 @@ impl<'a> Piece<'a> {
         let c = self.c;
         let t = (s - self.from) as f64 / SR as f64 * self.fps.f64();
         // no ears here: a sound that is not decoded yet would change the result, see `Slot::heard`
-        let value = |v| self.p.value(c, v, t, &|_, _, _, _| None);
+        let value = |v| self.p.value(c, v, t, &|_, _| None);
         let mut g = value(Param::Volume) * c.fade(t.clamp(0.0, c.len as f64));
         if let Some((a, b)) = self.lead.filter(|l| t < l.1 as f64) {
             g *= ((t + a as f64) as f32 / (a + b) as f32 * std::f32::consts::FRAC_PI_2).sin().max(0.0);

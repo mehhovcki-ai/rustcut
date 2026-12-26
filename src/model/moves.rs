@@ -77,7 +77,7 @@ impl Clip {
         let text = matches!(self.kind, Kind::Text(_));
         for w in When::ALL.into_iter().filter(|w| !from.moves(*w).is_empty()) {
             self.moves_mut(w).clear();
-            from.moves(w).iter().filter(|m| text || !m.kind.info().letters).for_each(|m| self.add_motion(w, *m));
+            from.moves(w).iter().filter(|m| text || !m.kind.info().letters).for_each(|m| self.add_motion(w, m.clone()));
         }
         for e in from.effects {
             let id = self.effects.iter().map(|e| e.id).max().unwrap_or(0) + 1;
@@ -93,6 +93,8 @@ impl Project {
         let mut new =
             Clip { timing: c.timing, orient: c.orient, space: c.space, ..Clip::new(1, Kind::Text(TextStyle::default()), 0, c.len) };
         (new.anim_in, new.anim_out, new.anim_loop) = (c.anim_in.clone(), c.anim_out.clone(), c.anim_loop.clone());
+        // tracks and clips are others where it goes, markers can have the same name
+        new.hears_mut().for_each(|h| *h = Hear::Mix);
         // a place without keys tells how far the keys next to it go, so it comes along too
         new.params = c.params.iter().filter(|(p, _)| travels(**p)).map(|(p, a)| (*p, a.clone())).collect();
         new.drives = c.drives.iter().filter(|d| moves_along(d)).cloned().collect();

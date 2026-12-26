@@ -540,7 +540,7 @@ fn beats_and_markers_are_known_outside() {
     assert_eq!(song(&p), want);
     let look = |p: &Project, id: Id, at: i64| {
         let c = p.clip(id).unwrap();
-        p.value(c, Param::X, (at - c.start) as f64, &|_, _, _, _| None)
+        p.value(c, Param::X, (at - c.start) as f64, &|_, _| None)
     };
     let before: Vec<f32> = (70..100).map(|f| look(&p, text, f)).collect();
     assert!(before[20] > before[25] && before[25] > before[10]);

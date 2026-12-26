@@ -200,7 +200,7 @@ fn numbers_nobody_wrote() {
                 for (tr, track) in q.tracks.iter().enumerate() {
                     let Some(s) = track.showing(t) else { continue };
                     let c = &track.clips[s.clip];
-                    let c = q.live(c, (t - c.start) as f64, &|_, _, _, _| Some(0.5));
+                    let c = q.live(c, (t - c.start) as f64, &|_, _| Some(Sounding { since: 0.1, strength: 0.7, ..Sounding::level(0.5) }));
                     c.poses((t - c.start) as f64, track.tail(s.clip), q.fps);
                     c.effects_at((t - c.start) as f64);
                     c.masks_at((t - c.start) as f64);

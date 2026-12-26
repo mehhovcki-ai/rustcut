@@ -147,7 +147,8 @@ impl Project {
     /// The clips a clip listens to: those with beats, or all that sound with it.
     fn heard_by(&self, c: &Clip) -> BTreeSet<Id> {
         let (mut beats, mut sounds) = (vec![], vec![]);
-        beats.extend(c.anim_loop.iter().filter(|m| m.beat > 0).map(|_| Hear::Mix));
+        beats.extend(c.anim_loop.iter().filter(|m| m.beat > 0 && m.listen.is_none()).map(|_| Hear::Mix));
+        sounds.extend(c.anim_loop.iter().filter_map(|m| m.listen.as_ref()).filter(|l| l.marks.is_none()).map(|l| l.hear));
         if let Kind::Visual(v) = &c.kind {
             sounds.push(v.hear);
         }

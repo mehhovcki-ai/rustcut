@@ -72,7 +72,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     let list = first.moves(tab);
     view.nth = view.nth.min(list.len().saturating_sub(1));
     let nth = view.nth;
-    let now = list.get(nth).copied();
+    let now = list.get(nth).cloned();
     let both = view.both && edges && first.anim_in == first.anim_out;
     let change = |ed: &mut Editor, both: bool, f: &dyn Fn(&mut Clip)| {
         let p = ed.edit();
@@ -106,7 +106,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
                 for kind in row {
                     let mine = list.iter().find(|m| Some(m.kind) == *kind);
                     let on = mine.is_some() || kind.is_none() && list.is_empty();
-                    let (r, plus) = tile(ui, w, *kind, tab, on, mine.copied(), !list.is_empty() && !on, p.fps);
+                    let (r, plus) = tile(ui, w, *kind, tab, on, mine.cloned(), !list.is_empty() && !on, p.fps);
                     if plus {
                         added = *kind;
                     } else if r.clicked() {
@@ -132,7 +132,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             (Some(kind), None) => {
                 let new = Motion::new(kind, p.fps);
                 change(ed, both, &|c| {
-                    let new = c.fitted(new);
+                    let new = c.fitted(new.clone());
                     match c.moves_mut(tab).get_mut(nth) {
                         Some(m) => *m = Motion { seed: m.seed, ..new },
                         None => c.add_motion(tab, new),
@@ -173,7 +173,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
 
     if let Some(mut m) = now.filter(|_| picked.is_none() && added.is_none() && gone.is_none()) {
         let info = m.kind.info();
-        let before = m;
+        let before = m.clone();
         ui.add_space(4.0);
         // the clip or the music says how long the others take
         if !(m.kind.whole() || m.beat > 0) {
@@ -471,7 +471,7 @@ fn tile(
     // a clip as the renderer would get it: the animation, and a moment of rest next to it
     let pause = (fps.f64() * 0.6) as i64;
     let mut c = Clip::new(kind as Id + 2, Kind::Text(TextStyle::default()), 0, if tab == When::Loop { m.len } else { m.len + pause });
-    c.moves_mut(tab).push(m);
+    c.moves_mut(tab).push(m.clone());
     let time = r.id.with("since");
     let t = if r.contains_pointer() {
         let now = ui.input(|i| i.time);

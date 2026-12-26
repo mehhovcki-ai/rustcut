@@ -150,8 +150,8 @@ impl Project {
         (left.timing, right.timing) = (timing[0], timing[1]);
         // one that goes over the whole clip goes on over the cut, only a trim fits it anew
         for (i, m) in loops.iter().enumerate().filter(|m| m.1.kind.whole()) {
-            left.anim_loop[i] = *m;
-            right.anim_loop[i] = Motion { done: m.done + d, seed: right.anim_loop[i].seed, ..*m };
+            left.anim_loop[i] = m.clone();
+            right.anim_loop[i] = Motion { done: m.done + d, seed: right.anim_loop[i].seed, ..m.clone() };
         }
         self.tracks[t].clips.insert(i + 1, right);
         Some(new)
