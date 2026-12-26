@@ -788,7 +788,7 @@ mod tests {
             // names, parts of them, and a key
             ("split", "Commands: Split at playhead"),
             ("SPLIT at", "Commands: Split at playhead"),
-            ("ctrl+b", "Commands: Split at playhead"),
+            (if cfg!(target_os = "macos") { "cmd+b" } else { "ctrl+b" }, "Commands: Split at playhead"),
             ("gaussian", "Effects: Gaussian blur"),
             ("blur", "Effects: Gaussian blur"),
             ("noir", "Looks: Noir"),
