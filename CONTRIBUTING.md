@@ -13,7 +13,7 @@ Thank you for wanting to. You do not have to write code for it.
 1. Read [docs/START.md](docs/START.md). It explains the whole program and says what to read next.
 2. For anything larger than a repair, open an issue first or ask on Discord. Somebody may be at it already, and [docs/DECISIONS.md](docs/DECISIONS.md) says why some things are the way they are.
 3. `cargo build --release` with a current stable Rust is enough, on Linux with the ALSA headers (`libasound2-dev`). The tests need ffmpeg: `cargo test`.
-4. Before you send it: `cargo fmt`, no new warnings, all tests pass, and a test for new logic that fails when it breaks. If it can be seen, add a picture.
+4. Before you send it: `RUSTCUT_HOST=here tools/check.sh` checks the texts, the formatting and all tests on your own computer. No new warnings, and a test for new logic that fails when it breaks. If it can be seen, add a picture.
 
 Small pull requests about one thing get looked at quickest.
 

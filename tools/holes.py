@@ -2,8 +2,7 @@
 """Asks osv.dev for known security holes in everything that rustcut ships: the crates in Cargo.lock, and what ffmpeg.sh and
 speech.sh fetch. It sends only names, versions and commits of public libraries. Fails when there is one.
 .github/workflows/holes.yml runs it every day, release.sh before it packs."""
-import json, os, re, subprocess, sys, urllib.request
-from concurrent.futures import ThreadPoolExecutor
+import json, os, re, sys, urllib.request
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 # Looked at, and why it does not matter to us: "ID": "reason"
@@ -24,23 +23,16 @@ def crates(lock):
 
 
 def sources(script):
-    """`get NAME ADDRESS TAG`: C libraries are known by their commit"""
-    return sorted(set(re.findall(r"\bget (\w+) (https://\S+\.git) (\S+)", script)))
-
-
-def commit(of):
-    name, url, tag = of
-    out = subprocess.run(["git", "ls-remote", url, tag, tag + "^{}"], capture_output=True, text=True, timeout=60).stdout.split("\n")
-    # the last line is the commit behind a tag that has a text of its own
-    found = [l.split()[0] for l in out if l]
-    return (f"{name} {tag}", {"commit": found[-1]}) if found else sys.exit(f"{name}: {url} has no {tag}")
+    """`get NAME ADDRESS TAG COMMIT`: C libraries are known by their commit"""
+    found = set(re.findall(r"\bget (\w+) https://\S+\.git (\S+) ([0-9a-f]{40})\b", script))
+    return [(f"{name} {tag}", {"commit": commit}) for name, tag, commit in sorted(found)]
 
 
 def main():
     scripts = "".join(open(f"tools/{f}.sh").read() for f in ("ffmpeg", "speech"))
-    with ThreadPoolExecutor(8) as pool:
-        all = crates(open("Cargo.lock").read()) + list(pool.map(commit, sources(scripts)))
-    assert len(all) > 300, "the lists are read wrongly"
+    c = sources(scripts)
+    all = crates(open("Cargo.lock").read()) + c
+    assert len(all) > 300 and len(c) > 15, "the lists are read wrongly"
     answers = ask("querybatch", {"queries": [q for _, q in all]})["results"]
     bad = 0
     for (name, _), a in zip(all, answers, strict=True):

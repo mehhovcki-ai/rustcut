@@ -12,14 +12,15 @@ jobs=8; [ -z "$mac" ] || jobs=$(sysctl -n hw.ncpu)
 mkdir -p "$work" "$out"
 cd "$work"
 
-get() { # folder, address, tag
+get() { # folder, address, tag, and the commit it has to be: a tag or a branch can be moved
     [ -d "$1" ] || git -c advice.detachedHead=false clone -q --depth 1 -b "$3" "$2" "$1"
+    [ "$(git -C "$1" rev-parse HEAD)" = "$4" ] || { git -C "$1" fetch -q --depth 1 origin "$4" && git -C "$1" checkout -q "$4" || kill $$; }
 }
-get whisper https://github.com/ggml-org/whisper.cpp.git v1.9.6
+get whisper https://github.com/ggml-org/whisper.cpp.git v1.9.6 96ec4d9823e9d0211944172da35f9f29134af990
 if [ -z "$mac" ]; then
-    get vulkan https://github.com/KhronosGroup/Vulkan-Headers.git vulkan-sdk-1.4.370.0
-    get spirv https://github.com/KhronosGroup/SPIRV-Headers.git vulkan-sdk-1.4.370.0
-    get shaderc https://github.com/google/shaderc.git v2026.5
+    get vulkan https://github.com/KhronosGroup/Vulkan-Headers.git vulkan-sdk-1.4.370.0 ca4ece43971296ea761ab4d80425b2bdc142db71
+    get spirv https://github.com/KhronosGroup/SPIRV-Headers.git vulkan-sdk-1.4.370.0 fb1379425b16e58dcbdda7be0f8604a7f5cdce78
+    get shaderc https://github.com/google/shaderc.git v2026.5 a990be083b48bd2357fe0c2db553ca92ac125494
     [ -d shaderc/third_party/glslang ] || (cd shaderc && ./utils/git-sync-deps > /dev/null 2>&1)
 fi
 # Silero, MIT licence. It is so small that it goes into the program

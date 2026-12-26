@@ -10,8 +10,24 @@ Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
 - `docs/UI.md` says how the interface should feel. Follow it for anything on screen.
 - Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation.
 - Take ideas from other editors, not their code. rustcut is GPL-3.0-only, a new library has to fit that: tools/licences.py checks it when packaging.
-- **Few comments, in three places only:** one or two lines at the top of a file on what it is for, a short summary over a function (what it does, takes and gives), and where the code can not be understood without one. No comment over fields, tests or steps that can be read. Reasons belong in the commit message or docs/DECISIONS.md. `// stays English` and `SAFETY` stay, tools and people need them.
+- Few comments, see below.
 - `tools/fmt.sh` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
+
+## Comments
+
+First try to do without: a better name or a function of its own says it and can not go stale. What is left goes in one of these places, one line, two at most:
+
+1. **Top of a file** (`//!`): what it is for. Where a method or code comes from, with its licence, stays here too.
+2. **Over a function or type** (`///`): what it does, takes and gives, when name and types do not say so. Worth a word: units (seconds or frames), what `None` or an error means, that it is slow or must not run on the ui thread. Not how it works inside.
+3. **In the code, only at a trap:** somebody would change this line and break something without the comment. An order that matters, a number from outside, a way around a bug of a system, a driver or a library. Say what breaks.
+4. **Over every `unsafe`** (`// SAFETY:`): what keeps it true, also when something panics half way.
+
+Never: what the line already says, how it came to be, what was measured or tried (commit message, or docs/DECISIONS.md), comments over fields and steps of a test that can be read, separators, code that is switched off. Whoever changes code changes or deletes its comment in the same commit: a wrong one is worse than none. `// stays English` is for tools/lang.py and stays.
+
+```rust
+// no:  Go through all clips and add up their lengths, this was 3 % faster than a fold
+// yes: Windows keeps the file locked until the map is gone, so it goes first
+```
 
 ## Several people at once
 
