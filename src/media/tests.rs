@@ -742,3 +742,29 @@ fn a_mouse_over_many_clips_leaves_no_decoders_behind() {
     assert!([21, 22, 23].iter().all(|c| pool.streams.contains_key(c)) && pool.streams.len() == 6);
     clear(&d);
 }
+
+#[test]
+fn the_copy_somebody_waits_for_is_made_first() {
+    let d = dir("first");
+    let all: Vec<Media> = (1..=4).map(|i| Media { id: i, ..counted(&d, &format!("{i}.mp4"), "30", &[]) }).collect();
+    all.iter().for_each(|m| _ = std::fs::remove_file(proxy_file(m)));
+    let p = Proxies::default();
+    let there = |n: usize| p.find(&spec(&all[n], Fps { num: 30, den: 1 }), 0).is_some();
+    {
+        let _turn = p.0.turn.lock().unwrap();
+        p.keep(&all, u64::MAX);
+        assert!(!there(1) && !there(2));
+    }
+    let start = Instant::now();
+    let stage = |n: usize| p.0.list.lock().unwrap()[&all[n].path].index(0.0).is_some();
+    let mut order: Vec<usize> = vec![];
+    while order.len() < 4 {
+        assert!(start.elapsed().as_secs() < 60);
+        (0..4).filter(|n| !order.contains(n) && stage(*n)).collect::<Vec<_>>().into_iter().for_each(|n| order.push(n));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(order, [2, 1, 0, 3], "the last one asked for, then the others, the rest as they come");
+    drop(p);
+    all.iter().for_each(|m| _ = std::fs::remove_file(proxy_file(m)));
+    clear(&d);
+}

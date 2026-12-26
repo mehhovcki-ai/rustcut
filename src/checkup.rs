@@ -36,6 +36,9 @@ pub struct Report {
     pub groups: Vec<(&'static str, Vec<Line>)>,
     /// what is being tried, None at the end
     pub now: Option<String>,
+    /// part of the pictures of a plain video that came in time, and how many with titles and effects can be drawn in a second
+    plays: Option<f64>,
+    draws: Option<f64>,
 }
 
 pub type Shared = Arc<Mutex<Report>>;
@@ -61,6 +64,7 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     let mut about = vec![format!("rustcut {} on {}", env!("CARGO_PKG_VERSION"), system()), format!("Draws with {}", gpu.name)];
     about.extend(cards());
     about.push(format!("{} processor threads", std::thread::available_parallelism().map_or(0, |n| n.get())));
+    about.push(format!("{:.0} GB of memory", crate::media::memory() as f64 / (1u64 << 30) as f64));
     about.push(ffmpeg_version());
     shared.lock().unwrap().about = about;
 
@@ -150,7 +154,15 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     group("Working with it");
     if let Some(p) = plain.as_deref().and_then(project) {
         if begin("Playing a video") {
-            add(play(gpu, &p));
+            let (part, line) = play(gpu, &p);
+            add(line);
+            shared.lock().unwrap().plays = Some(part);
+        }
+        if begin("Drawing titles and effects") {
+            let many = draw(gpu);
+            let result = format!("{many:.0} pictures a second at 720 lines, as in the player");
+            add(Line { what: "Title and three effects".into(), state: State::Good, result, said: String::new() });
+            shared.lock().unwrap().draws = Some(many);
         }
         if begin("Exporting a video") {
             add(write(gpu, &p, &dir.join("export.mp4")));
@@ -177,10 +189,30 @@ impl Report {
             (false, false) => "The processor does all the work, the graphics card does not help with videos.",
         };
         let bad = all().filter(|l| l.state == State::Bad).count();
-        Some(match bad {
-            0 => format!("{does} Nothing is broken."),
-            1 => format!("{does} One thing does not work as it should, rustcut goes around it."),
-            n => format!("{does} {n} things do not work as they should, rustcut goes around them."),
+        let bad = match bad {
+            0 => "Nothing is broken.".into(),
+            1 => "One thing does not work as it should, rustcut goes around it.".into(),
+            n => format!("{n} things do not work as they should, rustcut goes around them."),
+        };
+        Some([self.fit().unwrap_or_default(), does, &bad].join(" ").trim().to_string())
+    }
+
+    /// what one can expect of this computer while editing
+    fn fit(&self) -> Option<&'static str> {
+        let (plays, draws) = (self.plays?, self.draws?);
+        // the window has to be drawn as well
+        let (all, half) = (RATE as f64 * 1.5, RATE as f64 * 0.75);
+        Some(match () {
+            _ if plays >= 0.95 && draws >= all => "1080p with titles and effects plays smoothly here, 60 pictures a second.",
+            _ if plays >= 0.95 && draws >= half => {
+                "1080p plays smoothly here. With effects at 30 pictures a second, at 60 the player gets less sharp while it plays."
+            }
+            _ if plays >= 0.95 => {
+                "1080p plays smoothly here, with effects the player gets less sharp while it plays. Exports take longer, and are just as good."
+            }
+            _ => {
+                "1080p at 60 pictures a second is a lot for this computer. rustcut plays small copies and gets less sharp while it plays. Exports take longer, and are just as good."
+            }
         })
     }
 
@@ -339,8 +371,41 @@ fn project(file: &Path) -> Option<Project> {
     Some(p)
 }
 
+/// How many pictures with a title and three effects can be drawn in a second. No file is in it, or it would say how quick that
+/// is read
+fn draw(gpu: &Gpu) -> f64 {
+    let mut p = Project { w: 1920, h: 1080, magnetic: false, ..Default::default() };
+    let mut c = MATERIAL_PRESETS[0].clip(p.fps, 0);
+    c.id = p.id();
+    ["colour", "glow", "vignette"].iter().filter_map(|k| EffectKind::find(k)).for_each(|k| _ = c.add_effect(k));
+    // colours that are left as they are cost nothing
+    let slot = c.effects[0].kind().and_then(|k| c.effects[0].slot(k.values[0].key, 0));
+    slot.and_then(|s| c.anim_mut(s)).into_iter().for_each(|a| a.v += 0.1);
+    p.place(TrackKind::Video, c);
+    let id = p.id();
+    p.place_above(Clip::new(id, Kind::Text(TextStyle { text: "rustcut".into(), ..Default::default() }), 0, FRAMES));
+    let mut r = Renderer::new(gpu.clone());
+    r.quick = true;
+    // the first ones build shaders
+    let (mut start, mut many) = (Instant::now(), 0);
+    for f in 0..FRAMES {
+        r.draw(&p, f % 100, (1280, 720), true);
+        // it is only sure to be done when one waits for it
+        let _ = gpu.device.poll(eframe::wgpu::PollType::wait_indefinitely());
+        if f == 3 {
+            (start, many) = (Instant::now(), 0);
+            continue;
+        }
+        many += 1;
+        if f > 3 && start.elapsed().as_secs_f64() > 2.0 {
+            break;
+        }
+    }
+    many as f64 / start.elapsed().as_secs_f64().max(1e-6)
+}
+
 /// as in the player: a picture that comes late is left out
-fn play(gpu: &Gpu, p: &Project) -> Line {
+fn play(gpu: &Gpu, p: &Project) -> (f64, Line) {
     let mut r = Renderer::new(gpu.clone());
     r.pool.keep = 256 << 20;
     let wait = Instant::now();
@@ -366,7 +431,8 @@ fn play(gpu: &Gpu, p: &Project) -> Line {
     }
     let part = good as f64 / p.duration() as f64;
     let result = format!("{:.0}% of the pictures in time, the first one after {:.2} s", part * 100.0, first.as_secs_f64());
-    Line { what: "Playing 1080p60".into(), state: if part > 0.5 { State::Good } else { State::Bad }, result, said: String::new() }
+    // slow is not broken
+    (part, Line { what: "Playing 1080p60".into(), state: if part > 0.0 { State::Good } else { State::Bad }, result, said: String::new() })
 }
 
 fn write(gpu: &Gpu, p: &Project, path: &PathBuf) -> Line {
@@ -476,4 +542,13 @@ fn the_check_runs_to_the_end() {
     }
     let me = std::env::temp_dir().to_string_lossy().into_owned();
     assert!(!r.text().contains(&me));
+}
+
+#[test]
+fn it_says_what_one_can_expect() {
+    let says = |plays, draws| Report { plays: Some(plays), draws: Some(draws), ..Default::default() }.fit().unwrap();
+    assert!(says(1.0, 400.0).contains("60 pictures a second.") && !says(1.0, 400.0).contains("less sharp"));
+    assert!(says(1.0, 50.0).contains("at 30") && says(1.0, 8.0).contains("less sharp"));
+    assert!(says(0.4, 400.0).contains("small copies"));
+    assert_eq!(Report::default().fit(), None);
 }
