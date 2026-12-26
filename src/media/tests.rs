@@ -13,7 +13,8 @@ pub fn dir(name: &str) -> PathBuf {
 /// Our own small ffmpeg reads everything, but writes only what rustcut needs. None when it worked, else why this one
 /// can not make the file. Any other trouble is a mistake in the test.
 pub fn cannot_make(args: &[&str], out: &Path) -> Option<String> {
-    const LACKS: [&str; 10] = [
+    const LACKS: [&str; 11] = [
+        "is not known",
         "not compiled with",
         "Encoder not found",
         "Unrecognized option", // of an encoder
