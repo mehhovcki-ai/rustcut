@@ -357,7 +357,7 @@ fn film(ed: &mut Editor, ui: &mut Ui, pictures: [Option<Arc<Vec<u8>>>; 2], on: b
     let (row, r) = ui.allocate_exact_size(vec2(ui.available_width(), wide * 9.0 / 16.0), Sense::click_and_drag());
     let rect = Rect::from_center_size(row.center(), vec2(wide, row.height()));
     ui.painter().rect_filled(rect, theme::ROUND, theme::BACK);
-    if pictures.iter().all(|p| p.is_none()) {
+    if !(ed.settings.record.desktop || ed.settings.record.webcam) {
         let word = t!("Only sound");
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, word, theme::BODY, theme::DIM);
     }
@@ -490,6 +490,10 @@ fn space(ed: &mut Editor, ui: &mut Ui, screen: Option<Screen>, dir: &std::path::
         });
     }
     let most = rate(screen, &ed.settings.record);
+    if most == 0.0 {
+        return;
+    }
+    let film = ed.settings.record.desktop || ed.settings.record.webcam;
     let (free, rate, text) = match running {
         Some(Now { since: Some(t), bytes, free, .. }) if t.elapsed().as_secs() >= 5 => {
             let now = *bytes as f64 / t.elapsed().as_secs_f64();
@@ -497,10 +501,14 @@ fn space(ed: &mut Editor, ui: &mut Ui, screen: Option<Screen>, dir: &std::path::
         }
         _ => {
             let free = ed.record.screen.free.as_ref().and_then(|f| f.1);
-            (free, most, tf!("A game takes about {} a minute", size_name((most * 60.0) as u64)))
+            let size = size_name((most * 60.0) as u64);
+            (free, most, if film { tf!("A game takes about {size} a minute") } else { tf!("{size} a minute") })
         }
     };
-    ui.weak(text).on_hover_text(t!("A calm screen takes a tenth of that"));
+    let r = ui.weak(text);
+    if film {
+        r.on_hover_text(t!("A calm screen takes a tenth of that"));
+    }
     if let Some(free) = free {
         let secs = free.saturating_sub(300 << 20) as f64 / rate.max(1.0);
         let color = if secs < 600.0 { theme::KEY } else { theme::DIM };
