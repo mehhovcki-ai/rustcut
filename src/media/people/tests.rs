@@ -211,6 +211,7 @@ fn only_what_is_used_is_looked_at_and_only_once() {
     let (all, file) = (size(&m), shop().films.as_mut().unwrap().remove(&m.path).unwrap().file.unwrap());
     file.set_len(all - 3).unwrap();
     drop(file);
+    people_open(&m);
     assert_eq!((done(0, 25), done(26, 38), done(39, 59)), (0, 13, 19));
     assert!((number(&m, 40, part(40, 40)).unwrap() - 40.0).abs() < 1.0);
     // the first picture is black
@@ -226,6 +227,64 @@ fn only_what_is_used_is_looked_at_and_only_once() {
     assert!(matches!(people_at(&broken, 0.5, part(0, 20)), Seen::NotYet));
     assert!(people_going(&broken, part(0, 20)).failed.is_some());
     shop().films = None;
+    clear(&d);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_ffmpeg_that_dies_makes_no_video_shorter() {
+    let d = dir("people-dies");
+    let f = d.join("long.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc=s=64x36:r=30:d=20", "-pix_fmt", "yuv420p"], &f);
+    let m = probe(&f).unwrap();
+    let all = (0.0, 20.0);
+    people_finish(&m, all, |done| {
+        (done > 2).then(|| crate::media::tests::kill(&f));
+        done < 400
+    });
+    let g = people_going(&m, all);
+    assert!(g.failed.is_some() && g.all >= 600 && g.done < 600, "{g:?}");
+    crate::media::forget_failures();
+    people_open(&m);
+    let g = people_going(&m, all);
+    assert!(g.failed.is_none() && g.done > 2, "{g:?}");
+    clear(&d);
+}
+
+/// How long it takes to open what was found in an hour of video. Sparse, so the disk has less to do than for a real one.
+#[test]
+#[ignore]
+fn an_hour_is_opened() {
+    let d = dir("people-hour");
+    let f = d.join("a.mp4");
+    make(&["-f", "lavfi", "-i", "testsrc=s=64x36:r=30:d=1", "-pix_fmt", "yuv420p"], &f);
+    let m = Media { dur: 3600.0, ..probe(&f).unwrap() };
+    let mut film = Film::new(&m);
+    film.open().unwrap();
+    let each = 6000u32;
+    for k in 0..108_000u32 {
+        let head = [k.to_le_bytes(), each.to_le_bytes(), 0.5f32.to_le_bytes()].concat();
+        let file = film.file.as_mut().unwrap();
+        file.seek(SeekFrom::Start(8 + k as u64 * (12 + each as u64))).unwrap();
+        file.write_all(&head).unwrap();
+    }
+    film.file.take().unwrap().set_len(8 + 108_000 * (12 + each as u64)).unwrap();
+    let mut again = Film::new(&m);
+    let began = std::time::Instant::now();
+    again.open().unwrap();
+    println!("MEASURE {} pictures in {:.0} ms", again.at.len(), began.elapsed().as_secs_f64() * 1000.0);
+    // the window asks with every picture and never waits
+    let began = std::time::Instant::now();
+    drop(again);
+    people_wanted(&[(&m, (0.0, 3600.0), Some(0.0))]);
+    println!("MEASURE the window waited {:.1} ms", began.elapsed().as_secs_f64() * 1000.0);
+    people_open(&m);
+    println!("MEASURE it was there after {:.0} ms", began.elapsed().as_secs_f64() * 1000.0);
+    people_wanted(&[]);
+    let mut s = shop();
+    s.film(&m).file.as_mut().unwrap().set_len(8).unwrap();
+    s.films = None;
+    drop(s);
     clear(&d);
 }
 

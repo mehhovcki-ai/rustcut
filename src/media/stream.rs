@@ -32,7 +32,7 @@ pub struct Stream {
     pub(super) next: i64,
     pub(super) first: i64,
     pub(super) ended: bool,
-    /// ffmpeg did not give a single picture and was not happy
+    /// ffmpeg was not happy, so the end of its pictures is not the end of the file
     failed: Arc<AtomicBool>,
     /// the processor reads because nobody knew yet whether the graphics card can
     early: Arc<AtomicBool>,
@@ -83,7 +83,7 @@ impl Stream {
                 let Some(mut c) = slot.lock().unwrap().take() else { return (got, true) };
                 // it closed its output, so it is about to end
                 let closed = Instant::now();
-                while wanted && !stopped.load(Ordering::Relaxed) && closed.elapsed() < Duration::from_secs(2) {
+                while wanted && !stopped.load(Ordering::Relaxed) && closed.elapsed() < Duration::from_secs(10) {
                     match c.try_wait() {
                         Ok(Some(status)) => return (got, status.success()),
                         Ok(None) => std::thread::sleep(Duration::from_millis(2)),
@@ -92,8 +92,10 @@ impl Stream {
                 }
                 let _ = c.kill();
                 let _ = c.wait();
-                (got, true)
+                (got, !wanted || stopped.load(Ordering::Relaxed))
             };
+            // behind the last picture ffmpeg is never happy
+            let over = |k: i64| !s.hold && s.src_in + s.fps.secs(k) * s.speed > s.dur - 0.25;
             let pass = |first: i64, count: Option<usize>, out: &mut dyn FnMut(Arc<Frame>) -> bool| {
                 let hwaccel = !s.alpha && !s.still && {
                     let card = hardware::usable(&s, wait);
@@ -114,8 +116,9 @@ impl Stream {
                         hardware::give_up(&s.vcodec, false);
                     }
                     got += more;
+                    good |= got > 0 && over(first + got as i64);
                 }
-                if !good && got == 0 {
+                if !good && !count.is_some_and(|n| got >= n) {
                     nothing.store(true, Ordering::Relaxed);
                 }
             };
@@ -141,6 +144,9 @@ impl Stream {
                         });
                         top = low - 1;
                         piece = (piece * 2).min(most);
+                        if !frames.is_empty() && frames.len() < want && nothing.load(Ordering::Relaxed) {
+                            return;
+                        }
                         let Some(last) = frames.last().cloned() else {
                             // past the end of the source, its last frame stands in for these
                             owed += want;
@@ -226,8 +232,8 @@ impl Stream {
             self.held = None;
         }
         // the player shows nothing then, an export has to say so
-        let nothing = wait && at.is_none() && self.failed.load(Ordering::Relaxed);
-        let right = at == Some(k) || (self.ended && at.is_none_or(|i| i < k) && !nothing);
+        let broken = wait && self.failed.load(Ordering::Relaxed);
+        let right = at == Some(k) || (self.ended && at.is_none_or(|i| i < k) && !broken);
         (self.held.clone().or(self.cur.clone()), right)
     }
 }

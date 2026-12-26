@@ -408,6 +408,21 @@ fn proxies_look_like_the_source() {
         put(&mut p, 0, &d.join(name), 0, 10, 0);
         let m = p.media[0].clone();
         assert_eq!((m.hdr, m.h > m.w), (name == "hdr.mp4", name == "turned.mp4"), "{name}");
+        // the footage in the library, 16:9 as this is
+        if name != "turned.mp4" {
+            let small = &crate::media::reel(&m, 0.0, 12.0)[0];
+            let mut r = Renderer::new(gpu.clone());
+            assert!(r.draw(&p, 1, (320, 180), true));
+            let real = r.grab(false).read(&gpu).unwrap();
+            for x in (20..320).step_by(40) {
+                let i = (90 * 320 + x) * 4;
+                assert!(
+                    real[i..i + 3].iter().zip(&small.data[i..]).all(|(a, b)| a.abs_diff(*b) <= 6),
+                    "{name} at {x}: {:?}",
+                    &small.data[i..i + 3]
+                );
+            }
+        }
         let mut r = Renderer::new(gpu.clone());
         r.pool.use_proxies(&proxies(&p.media), false);
         let [real, small] = [true, false].map(|wait| {

@@ -74,6 +74,10 @@ pub fn camera_way(m: &Media, wait: bool) -> Option<Arc<Way>> {
     }
 }
 
+pub(super) fn forget_ways() {
+    ALL.lock().unwrap().retain(|_, s| !matches!(s, Stage::Failed));
+}
+
 /// how far looking is, None when nobody does. Err when the file can not be read.
 pub fn camera_progress(path: &Path) -> Option<Result<f32, ()>> {
     match ALL.lock().unwrap().get(path)? {
@@ -111,7 +115,7 @@ fn file(s: &Spec) -> Option<PathBuf> {
     Some(cache_dir().join(format!("{:016x}.steady", h.finish())))
 }
 
-fn load(m: &Media) -> Option<Way> {
+pub(super) fn load(m: &Media) -> Option<Way> {
     let s = spec(m);
     let data = std::fs::read(file(&s)?).ok()?;
     let (magic, rest) = data.split_at_checked(8)?;
@@ -121,7 +125,7 @@ fn load(m: &Media) -> Option<Way> {
 }
 
 /// Go through the whole file and compare every picture with the one before.
-fn look(m: &Media, mut progress: impl FnMut(f32)) -> Option<Way> {
+pub(super) fn look(m: &Media, mut progress: impl FnMut(f32)) -> Option<Way> {
     let s = spec(m);
     let (w, h) = (s.w as usize, s.h as usize);
     let mut c = s.filtered(ffmpeg(), 0, false, None, ":out_range=pc,format=gray");
@@ -149,8 +153,7 @@ fn look(m: &Media, mut progress: impl FnMut(f32)) -> Option<Way> {
             progress((all.len() as f64 / whole).min(1.0) as f32);
         }
     }
-    let _ = child.wait();
-    if all.is_empty() {
+    if !child.wait().is_ok_and(|s| s.success()) || all.is_empty() {
         return None;
     }
     if let Some(f) = file(&s) {

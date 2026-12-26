@@ -38,3 +38,9 @@ pub use stream::*;
 pub use thumbs::*;
 pub use tools::*;
 pub use trace::*;
+
+/// Look again at files that could not be looked at: they came back, or ffmpeg did.
+pub fn forget_failures() {
+    steady::forget_ways();
+    people::forget_films();
+}
