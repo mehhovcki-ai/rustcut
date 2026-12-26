@@ -261,7 +261,7 @@ fn points(ed: &Editor, p: &Project, s: &Seen, v: View) -> Vec<(Pos2, Slot)> {
     let Some(c) = p.clip(s.id) else { return vec![] };
     let u = placed(p, c, v.head, s.natural.into(), &s.leads);
     let mine = ed.points.iter().filter(|x| x.0 == s.id);
-    mine.filter_map(|(_, slot)| Some((v.show(point(c, &u, *slot, (v.head - c.start) as f64)?), *slot))).collect()
+    mine.filter_map(|(_, slot)| Some((v.show(point(p, c, &u, *slot, (v.head - c.start) as f64)?), *slot))).collect()
 }
 
 /// the one selected clip that gets handles
@@ -414,6 +414,8 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let t = at as f64;
     if let Grab::Point(Slot::Effect(id, value, _)) = d.grab {
         let Some(to) = placed(&base, c, d.head, natural.into(), &leads).find(to.x, to.y) else { return };
+        // without what takes the effect along
+        let to = base.before_going(c, c.effect(id).and_then(|e| e.stick.as_ref()), to.map(|v| v - 0.5), t).map(|v| v + 0.5);
         ed.redo_drag(|p| {
             let Some(c) = p.clip_mut(d.id) else { return };
             for i in 0..2 {

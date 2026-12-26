@@ -36,10 +36,12 @@ pub struct Stream {
     failed: Arc<AtomicBool>,
     /// Looks for the last frame of the source, for a place somewhere behind its end.
     pub(super) tail: bool,
-    pub(super) opened: Instant,
+    pub(crate) opened: Instant,
     /// somebody waits for it, so it tells how long opening takes
     pub(super) asked: bool,
     pub used: Instant,
+    /// the picture of the player that wanted it last, see `Pool::thin_out`
+    pub(super) picture: u64,
 }
 
 impl Stream {
@@ -166,6 +168,7 @@ impl Stream {
             opened: now,
             asked: false,
             used: now,
+            picture: 0,
         }
     }
 

@@ -25,6 +25,9 @@ pub struct VisualEffect {
     /// where the effect is seen
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<Mask>,
+    /// its points, and with them its size and turn, go along with a thing in the picture of its clip
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stick: Option<Stick>,
     /// the table of a LUT
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lut: Option<Lut>,
@@ -312,7 +315,16 @@ impl EffectNow {
 
 impl VisualEffect {
     pub fn new(id: Id, kind: &EffectKind) -> VisualEffect {
-        VisualEffect { id, kind: kind.key.into(), off: false, values: BTreeMap::new(), look: String::new(), masks: vec![], lut: None }
+        VisualEffect {
+            id,
+            kind: kind.key.into(),
+            off: false,
+            values: BTreeMap::new(),
+            look: String::new(),
+            masks: vec![],
+            stick: None,
+            lut: None,
+        }
     }
     pub fn kind(&self) -> Option<&'static EffectKind> {
         if self.id == TRANS { TransKind::find(&self.kind).map(|k| &k.look) } else { EffectKind::find(&self.kind) }
@@ -375,6 +387,7 @@ pub fn tidy_effects(all: &mut Vec<VisualEffect>) {
         }
         e.values.values_mut().for_each(|v| v.truncate(16));
         e.values.values_mut().flatten().for_each(Anim::tidy);
+        e.stick = e.stick.filter(|s| s.sane());
         tidy_masks(&mut e.masks);
         e.masks.iter_mut().flat_map(|m| m.anims_mut()).for_each(Anim::tidy);
     }

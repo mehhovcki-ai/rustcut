@@ -22,6 +22,9 @@ pub struct Mask {
     /// a path with two ends, which only a shape can have
     #[serde(default, skip_serializing_if = "is_false")]
     pub line: bool,
+    /// goes along with a thing in the picture of its clip
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stick: Option<Stick>,
     /// by `Value::key` like those of an effect
     #[serde(default)]
     pub values: BTreeMap<String, Vec<Anim>>,
@@ -313,6 +316,7 @@ impl Mask {
             off: false,
             open: shape == Form::Path,
             line: false,
+            stick: None,
             values: BTreeMap::new(),
             path: vec![],
         };
@@ -468,6 +472,7 @@ impl Mask {
 
     /// Mirrored together with its picture, or turned over.
     pub(super) fn flip(&mut self, over: bool) {
+        self.stick.iter_mut().for_each(|s| s.flip(over));
         let turn = |a: &mut Anim, from: f32| {
             a.v = from - a.v;
             a.keys.iter_mut().for_each(|k| k.v = from - k.v);
@@ -616,6 +621,7 @@ pub(super) fn tidy_masks(all: &mut Vec<Mask>) {
     let mut seen = std::collections::BTreeSet::new();
     for m in all.iter_mut() {
         m.path.truncate(2000);
+        m.stick = m.stick.filter(|s| s.sane());
         m.values.values_mut().for_each(|v| v.truncate(4));
         while m.id == 0 || !seen.insert(m.id) {
             m.id = seen.last().map_or(1, |id| id.checked_add(1).unwrap_or(1));

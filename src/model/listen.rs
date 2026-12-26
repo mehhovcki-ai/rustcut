@@ -219,7 +219,7 @@ fn what_a_loop_hears_is_saved_and_goes_along() {
     let d = crate::media::tests::dir("listensaved");
     let f = d.join("p.rustcut");
     p.save(&f).unwrap();
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(&f).unwrap()).unwrap()["version"], HEARS);
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(&f).unwrap()).unwrap()["version"], LISTENS);
     let back = Project::load(&f).unwrap();
     let l = back.tracks[0].clips[0].anim_loop[0].listen.clone().unwrap();
     assert!((1.0..=40.0).contains(&l.rise) && l.tones.hz().0 <= Tones::HIGHEST && l.marks.is_none(), "{l:?}");

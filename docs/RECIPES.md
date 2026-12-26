@@ -68,6 +68,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | show what a click in the library did | a transition: `ed.show_turn(clip)`, something on clips: `ed.go_see(&ids)` |
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
 | where a clip in space is on the canvas | `placed` as for any clip, the camera is in it. The camera itself: `eye(p, frame, canvas, leads)`, a point: `eye.see(p)`, back from a pixel to a plane: `eye.meet` |
+| where a followed thing is in the picture of a clip | `p.traced(clip, trace, t)`, four corners. Its middle, size and turn: `about_quad`. Let a clip go with it: `renderer.follow_thing` |
+| start following something from code, like a detector of faces would | `ed.mark_thing(clip, corners, flat, Then::Nothing)`, without a window `media::follow_thing(media, &Chase { mark, .. }, &watch)` |
 | where it stands in the world | `stands_in_space(p, clip, frame, leads)`, with leads from `leads_with(p, clip, Some(clip.family()))` |
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |
 | an easing picker | `inspector_animation::ease_button` |
@@ -245,6 +247,11 @@ Mistakes in the types show up without it: `tools/remote.sh "cargo check --tests 
 tools/remote.sh "RUSTCUT_FOOTAGE=~/some-video.mp4 cargo test play_ramps -- --ignored --nocapture"       # what comes too late
 tools/remote.sh "RUSTCUT_FOOTAGE=~/people.mp4 AT=0.4,2 cargo test flow_on_footage -- --ignored --nocapture"  # how far off, pictures in shots/
 ```
+
+## Measuring speed
+
+- `tools/remote.sh "FOOTAGE=~/rustcut/media cargo test work_per_picture -- --ignored --nocapture"` counts passes, pixels, bytes to the card and processor time for a picture with every effect and transition, `ONLY=Cartoon` for some. The counts are the same on every computer, the times are those of a software renderer.
+- `RUSTCUT_PACE=file` in a debug build writes a line each time the window is drawn: when, how many ms, with a new picture or not, and who asked for it. A window that rests but is drawn again and again shows up there with its reason.
 
 ## Before you commit
 

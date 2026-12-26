@@ -57,6 +57,8 @@ pub struct Settings {
     /// lines of the preview picture, lower is faster
     pub preview_height: u32,
     pub proxies: UseProxies,
+    /// while playing the picture gets smaller when the computer can not keep up
+    pub smooth: bool,
     /// moving the playhead by hand plays what is there
     pub scrub_sound: bool,
     pub cache_gb: u64,
@@ -109,6 +111,7 @@ impl Default for Settings {
             scope: 0,
             preview_height: 720,
             proxies: UseProxies::Auto,
+            smooth: true,
             scrub_sound: true,
             cache_gb: 20,
             undo_steps: 200,

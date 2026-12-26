@@ -39,6 +39,7 @@ mod media;
 mod moves;
 mod pace;
 mod param;
+pub mod plane;
 mod project;
 mod put;
 mod remix;
@@ -65,6 +66,9 @@ mod timeline;
 #[cfg(test)]
 mod timeline_tests;
 mod timing;
+mod trace;
+#[cfg(test)]
+mod trace_tests;
 mod track;
 mod transition;
 mod visual;
@@ -116,6 +120,7 @@ pub use text_style::*;
 pub use time::*;
 pub use timeline::*;
 pub use timing::*;
+pub use trace::*;
 pub use track::*;
 pub use transition::*;
 pub use visual::*;

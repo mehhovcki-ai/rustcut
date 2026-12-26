@@ -214,6 +214,8 @@ impl Player {
                         (0..n).for_each(|_| tap.put(s.take()));
                         s.taken = Instant::now();
                         if !s.scrub.sounds() {
+                            // nobody takes the silence after it, and a meter that never falls draws the window for ever
+                            s.level = Default::default();
                             tap.quiet();
                         }
                     }
