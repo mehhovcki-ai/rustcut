@@ -265,7 +265,10 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     tell(a.orient != b.orient, if b.orient { "Let {} turn along its path" } else { "Let {} keep its angle" }.into());
     let picture = |c: &Clip| c.effects.iter().map(|e| (e.id, e.kind().map_or("an effect", |k| k.name))).collect();
     let sound = |c: &Clip| c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect();
-    for (differ, x, y) in [(a.effects != b.effects, picture(a), picture(b)), (a.sound_effects != b.sound_effects, sound(a), sound(b))] {
+    let voice = a.worn_voice() != b.worn_voice();
+    tell(voice, b.worn_voice().map_or("Took the voice changer off {}".into(), |v| format!("Changed the voice of {{}}: {v}")));
+    let heard = a.sound_effects != b.sound_effects && !voice;
+    for (differ, x, y) in [(a.effects != b.effects, picture(a), picture(b)), (heard, sound(a), sound(b))] {
         tell(differ, effects(x, y));
     }
     let known: &[(&'static str, bool)] = &[

@@ -97,6 +97,8 @@ pub struct Editor {
     /// it plays, but the mouse holds the playhead: silence, and nothing moves until the button is let go
     held: bool,
     pub looping: bool,
+    /// a few seconds of a clip are played to try something: where the playhead was, and where it stops
+    listen: Option<(i64, i64)>,
     /// the playhead while standing still, ask `head()`
     at: i64,
 
@@ -220,6 +222,7 @@ impl Editor {
             rate: 0.0,
             held: false,
             looping: false,
+            listen: None,
             at: 0,
             player: Player::new(bank.clone()),
             bank,
@@ -474,6 +477,7 @@ impl Editor {
     /// The playhead is moved by hand, by mouse or in small steps, and one hears what is there. Only when it gets
     /// somewhere else, so it is silent as soon as it rests.
     pub fn scrub(&mut self, frame: i64) {
+        self.listen = None;
         let from = self.head();
         self.seek(frame);
         if from != self.at && (self.rate == 0.0 || self.held) && self.viewer.rate == 0.0 {
@@ -486,7 +490,31 @@ impl Editor {
         }
     }
 
+    /// Play a few seconds of a clip from its next loud moment, then go back. Again: the same moment again, to compare.
+    pub fn listen_to(&mut self, id: Id) {
+        if self.rate != 0.0 && self.listen.is_none() {
+            return; // it is heard already
+        }
+        let back = self.listen.map_or(self.head(), |l| l.0);
+        let Some(c) = self.p.clip(id).cloned() else { return };
+        let second = self.p.fps.f64();
+        let from = if back >= c.start && back as f64 + 1.5 * second < c.end() as f64 { back } else { c.start };
+        let pcm = self.p.media_of(&c).and_then(|m| self.bank.sound(m, &c, false));
+        let loud = pcm.and_then(|pcm| {
+            let top = *pcm.peaks.iter().max()?;
+            let at = |f: i64| pcm.peaks.get((c.moment((f - c.start) as f64, self.p.fps) * 100.0) as usize).copied().unwrap_or(0);
+            (from..c.end()).find(|f| at(*f) > top / 4)
+        });
+        let from = loud.map_or(from, |f| (f - (second * 0.1) as i64).max(from));
+        let end = c.end().min(from + (second * 4.0) as i64) + (c.tail().min(1.5) * second) as i64;
+        self.play(0.0);
+        self.at = from;
+        self.play(1.0);
+        self.listen = Some((back, end.min(self.p.duration())));
+    }
+
     pub fn play(&mut self, rate: f64) {
+        self.listen = None;
         self.stop_recording();
         self.source_halt(); // there is one player for both
         self.at = self.head();
@@ -539,6 +567,10 @@ impl Editor {
         self.player.update(&p, round);
         self.renderer.round = round;
         let head = self.head();
+        if let Some((back, _)) = self.listen.filter(|l| head >= l.1) {
+            self.play(0.0);
+            return self.seek(back);
+        }
         let over = if self.rate > 0.0 { head >= to } else { head < from + round.is_none() as i64 };
         if over && round.is_some() {
             self.seek(if self.rate > 0.0 { from } else { to - 1 });

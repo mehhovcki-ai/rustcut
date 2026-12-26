@@ -250,7 +250,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Effects**
 - [x] Equaliser, compressor, limiter, gate, expander and de-esser
 - [x] Reverb, delay, chorus, flanger, phaser, distortion and telephone
-- [ ] Pitch, time stretch and voice changer presets. *So far: pitch and voices, and any speed with the pitch kept or bent along.*
+- [x] Pitch, time stretch and voice changer presets
 - [x] Remove noise, hum, clicks, echo and wind
 - [x] Repair recordings that were too loud
 - [x] One-click voice enhancement

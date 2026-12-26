@@ -719,6 +719,8 @@ fn old_projects_sound_the_same() {
     let mut s = busy("golden");
     s.p.tracks[0].effects[5].off = false;
     s.p.tracks[1].effects.extend(preset("Phone"));
+    // a project keeps the numbers of its time, this preset has become louder since
+    s.p.tracks[1].effects.last_mut().unwrap().set_plain("makeup", 6.0);
     s.p.tracks[0].clips[0].side = Channel::Left;
     let a = s.p.tracks[1].clips[0].anim(Param::Pan);
     a.key(10, -0.7);

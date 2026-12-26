@@ -109,8 +109,8 @@ fn examples() {
         let long = [sound, &vec![[0.0; 2]; SR as usize * 3]].concat();
         preset(name).iter().fold(long, |v, e| apply(&e.fx, &v))
     };
-    for name in PRESETS[2].1.iter().chain(&PRESETS[1].1[..4]) {
-        write(&format!("ex-30-{}", name.to_lowercase().replace(' ', "-")), &chain(name, &voice));
+    for (i, name) in voices().enumerate() {
+        write(&format!("ex-30-{i:02}-{}", name.to_lowercase().replace(' ', "-")), &chain(name, &voice));
     }
     let song = music(8.0);
     write("ex-40-music", &song);

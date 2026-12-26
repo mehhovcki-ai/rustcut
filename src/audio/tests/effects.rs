@@ -533,3 +533,28 @@ fn every_effect_survives_every_setting() {
         }
     }
 }
+
+/// Every ready-made voice is another one, and none jumps out: choosing one must not be a surprise for the ears.
+#[test]
+fn voices_differ_and_are_equally_loud() {
+    let clean = [speech(4.0, 120.0, 0.08), speech(4.0, 210.0, 0.08)].concat();
+    let lufs = |v: &[Frame]| {
+        let mut g = Gauge::default();
+        g.push(v);
+        g.read().lufs
+    };
+    let mut bad = vec![];
+    let mut heard: Vec<(&str, Vec<Frame>)> = vec![("none", clean.clone())];
+    for name in voices() {
+        let out = preset(name).iter().fold(clean.clone(), |v, e| apply(&e.fx, &v));
+        let louder = lufs(&out) - lufs(&clean);
+        // how alike it is to the closest other one
+        let close = heard.iter().map(|(n, v)| (snr_heard(v, &out), *n)).fold((-99.0, ""), |a, b| if b.0 > a.0 { b } else { a });
+        println!("{name:>12}: {louder:+.1} dB, peak {:.2}, closest {:.1} dB to {}", peak(&out), close.0, close.1);
+        if louder.abs() > 2.0 || peak(&out) > 1.0 || close.0 > 12.0 {
+            bad.push(name);
+        }
+        heard.push((name, out));
+    }
+    assert!(voices().count() >= 15 && bad.is_empty(), "{bad:?}");
+}
