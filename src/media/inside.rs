@@ -1,6 +1,7 @@
 use crate::media::*;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -22,6 +23,8 @@ pub struct Inside {
     /// which of the two kinds of HDR it is, when it is
     pub hlg: bool,
     pub grid: Option<Grid>,
+    /// the same for all files that a graphics card reads in the same way
+    pub kind: u64,
 }
 
 /// phones cut a picture into tiles, every one a stream, ffmpeg puts them together as this group
@@ -80,9 +83,12 @@ pub fn inside(path: &Path) -> Inside {
 pub(super) fn note(path: &Path, j: &Value) -> Inside {
     let start = number(&j["format"]["start_time"]).unwrap_or(0.0);
     let v = j["streams"].as_array().and_then(|s| s.iter().find(|s| is_video(s)));
-    let mut t = Inside { start, video: start, early: 0.0, hlg: false, grid: None };
+    let mut t = Inside { start, video: start, early: 0.0, hlg: false, grid: None, kind: 0 };
     if let Some(v) = v {
         t.grid = if is_heif(j) { grid(path) } else { None };
+        let mut h = std::hash::DefaultHasher::new();
+        ["codec_name", "pix_fmt", "width", "height", "field_order"].map(|k| v[k].to_string()).hash(&mut h);
+        t.kind = h.finish();
         t.hlg = v["color_transfer"] == "arib-std-b67";
         let fps = ratio(&v["avg_frame_rate"]).or(ratio(&v["r_frame_rate"])).unwrap_or(30.0);
         let first = number(&v["start_time"]).unwrap_or(start);

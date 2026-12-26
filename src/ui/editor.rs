@@ -985,6 +985,9 @@ impl Editor {
         self.proxies.slow_down(self.rate != 0.0 || self.viewer.rate != 0.0);
         self.renderer.pool.use_proxies(&self.proxies, self.settings.proxies == UseProxies::Always);
         self.toasts.retain(|t| t.2.elapsed().as_secs() < if t.1 { 10 } else { 4 });
+        if crate::media::comparing() {
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(200)); // the graphics card may take over then
+        }
         if let Some(n) = crate::media::hardware_news() {
             self.say(n);
         }

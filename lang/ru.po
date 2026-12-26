@@ -689,6 +689,9 @@ msgstr "Плоскость"
 
 # ---------- media/hardware.rs ----------
 
+msgid "Your graphics card gets the colours or pictures of {name} videos wrong, so the processor reads them now. Settings > Check this computer tells more"
+msgstr "Видеокарта искажает цвета или кадры видео {name}, поэтому теперь их читает процессор. Подробнее в Настройки > Проверка компьютера"
+
 msgid "Your graphics card could not read a video, the processor does it now. Settings > Check this computer tells more"
 msgstr "Видеокарта не смогла прочитать видео, теперь это делает процессор. Подробнее в Настройки > Проверка компьютера"
 

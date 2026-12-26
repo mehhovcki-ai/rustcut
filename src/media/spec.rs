@@ -60,7 +60,9 @@ impl Spec {
             let zero = clock.video + at;
             let seek = zero - clock.start - clock.early;
             if hwaccel && !self.alpha {
-                c.args(["-hwaccel", *hardware::KIND.lock().unwrap()]);
+                let (kind, filters) = hardware::card(&self.path);
+                c.args(["-hwaccel", kind]);
+                vf += filters;
                 // A busy Apple chip loses pictures. ffmpeg would show the one before instead and be happy, so it has to
                 // stop there, and the processor goes on.
                 if cfg!(target_os = "macos") {
@@ -75,7 +77,7 @@ impl Spec {
                 c.args(["-noaccurate_seek", "-ss", &format!("{seek:.6}")]);
             }
             let Fps { num, den } = self.fps;
-            vf = format!("settb=AVTB,setpts=(PTS-{:.0})/{},fps={num}/{den}:start_time=0:round=up,", zero * 1e6 + 1000.0, self.speed);
+            vf += &format!("settb=AVTB,setpts=(PTS-{:.0})/{},fps={num}/{den}:start_time=0:round=up,", zero * 1e6 + 1000.0, self.speed);
         }
         open(&mut c, &self.path);
         vf += &scaled(&self.path, (!self.hdr).then_some(self.matrix.as_str()), self.alpha, (self.w, self.h), "bicubic", to, out);

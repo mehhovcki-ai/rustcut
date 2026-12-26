@@ -89,7 +89,7 @@ impl Pool {
     }
 
     fn open(&self, spec: &Spec, first: i64, from: i64) -> Stream {
-        let mut s = Stream::open(spec.clone(), first, from, if self.ahead == 0 { 8 } else { self.ahead });
+        let mut s = Stream::open(spec.clone(), first, from, if self.ahead == 0 { 8 } else { self.ahead }, self.proxies.is_none());
         s.picture = self.picture;
         s
     }
@@ -180,6 +180,11 @@ impl Pool {
         let w = self.want(spec, k);
         let recent = self.recent.get(&w.key(w.k)).cloned();
         self.change_over(clip, &w, w.k);
+        // while the picture stands still nobody notices that another decoder gets ready behind it
+        if self.step == 0 && recent.is_some() && self.streams.get(&clip).is_some_and(|s| s.outdated()) {
+            self.streams.remove(&clip);
+            self.run_on(clip, &w, w.k + 1, None);
+        }
         let old = self.streams.get(&clip);
         if !old.is_some_and(|s| s.serves(&w.spec, w.k)) {
             if let Some(f) = recent {
