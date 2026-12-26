@@ -31,7 +31,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 7 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 19 | 8 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
@@ -40,7 +40,7 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 103 of 305 done, 55 started.
+**Until production:** 103 of 305 done, 56 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -177,10 +177,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Light: glow, bloom, light rays, lens flare and light leaks
 - [x] Stylise: grain, vignette, halftone, posterise, edge lines, cartoon and pixelate
 - [ ] Glitch: RGB split, scan lines, VHS, datamosh and digital noise. *So far: all but datamosh, which is too slow yet.*
-- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin. *So far: all but displacement by another picture, dragging the points was not tried.*
+- [ ] Distort: warp, ripple, twirl, fisheye, mirror, displacement and corner pin. *So far: all but displacement by another picture.*
 - [x] Shadow, stroke, rounded corners, reflection and long shadow
-- [ ] Lens correction, sharpen, noise reduction and flicker removal. *So far: all but flicker removal.*
-- [ ] Shake reduction
+- [ ] Lens correction, sharpen, noise reduction and flicker removal. *So far: all built, noise reduction was not judged on really noisy footage and flicker removal only with a computed lamp.*
+- [ ] Shake reduction. *So far: 1 to 3 % of a computed shake is left, a real hand-held shot was not tried.*
 - [x] Particles: snow, rain, sparks, smoke and confetti
 - [x] Echo, trails and time displacement
 - [x] Blurred background fill in one click

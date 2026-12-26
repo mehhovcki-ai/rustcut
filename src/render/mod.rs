@@ -21,6 +21,9 @@ mod material_tests;
 #[cfg(test)]
 mod matte_tests;
 mod renderer;
+mod steady;
+#[cfg(test)]
+mod steady_tests;
 #[cfg(test)]
 pub mod tests;
 mod text;

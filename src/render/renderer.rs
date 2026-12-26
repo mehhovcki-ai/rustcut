@@ -5,6 +5,7 @@ use crate::model::*;
 use crate::render::between::{Passes, Tween};
 use crate::render::blur::{Blur, samples};
 use crate::render::mask::MaskPainter;
+use crate::render::steady::Steady;
 use crate::render::*;
 use eframe::wgpu;
 use std::collections::{HashMap, HashSet};
@@ -128,7 +129,7 @@ impl Adjust {
             frame: look.frame,
             seed: look.seed as u32,
             clip: look.clip,
-            turn: [1.0; 3],
+            turn: [1.0; 4],
         };
         let px = |v: f32| (v.round() as u32).clamp(1, limit);
         Adjust { clip: look.clip, masks, effects, scene, size: (px(wide), px(high)) }
@@ -170,7 +171,7 @@ impl Stack {
             frame: look.frame,
             seed: look.seed as u32,
             clip: look.clip,
-            turn: [1.0; 3],
+            turn: [1.0; 4],
         };
         Some(Stack { clip: look.clip, sheet, time: vec![], masks, effects, scene })
     }
@@ -297,6 +298,7 @@ pub struct Renderer {
     /// where pictures that move with the sound listen, the one of the player and the export
     pub sound: Bank,
     visuals: Visuals,
+    steady: Steady,
 }
 
 /// pictures per second of the footage on the cards of the library
@@ -368,6 +370,7 @@ impl Renderer {
             nv12: None,
             sound: Bank::default(),
             visuals: Visuals::default(),
+            steady: Steady::default(),
             gpu,
         }
     }
@@ -488,6 +491,7 @@ impl Renderer {
                 let mut between = None;
                 let mut effects = now.effects_at(t);
                 // before the picture of now, so the decoder only has to go forwards
+                ready &= self.steady.tell(p, track, i, t, &mut effects, wait);
                 let older = self.older(p, c, &mut effects, frame, size, wait, &mut ready);
                 let (pic, natural) = match &c.kind {
                     Kind::Text(s) => {
@@ -858,6 +862,7 @@ impl Renderer {
         ground.fill = [0.45, 0.45, 0.45, 1.0];
         let (behind, effects): (Vec<_>, Vec<_>) = effects.iter().cloned().partition(|e| e.kind.key == BACKDROP);
         let (back, effects): (Vec<_>, Vec<_>) = effects.into_iter().partition(|e| e.kind.looks_back());
+        let effects: Vec<_> = effects.into_iter().filter(|e| !e.kind.knows_footage()).collect();
         let open = effects.iter().any(|e| matches!(e.kind.room, Room::Open(_)));
         let k = if open { 0.7 } else { 1.0 };
         u.shift(k, [size.0 * (1.0 - k) / 2.0, size.1 * (1.0 - k) / 2.0]);

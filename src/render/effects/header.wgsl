@@ -15,7 +15,7 @@ struct Env {
     solid: u32,     // 1: a full rectangle that keeps its edges, 0: it may spread
     last: u32,
     mix: f32,
-    turn: vec3f,    // for transitions, see transitions/header.wgsl
+    turn: vec4f,    // for transitions, see transitions/header.wgsl, and for what is known about the footage
 }
 @group(0) @binding(0) var<uniform> e: Env;
 @group(0) @binding(1) var<uniform> v: Values;

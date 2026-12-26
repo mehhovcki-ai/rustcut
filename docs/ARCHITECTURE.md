@@ -30,6 +30,7 @@ src/
     hdr      the table that turns HDR into Rec.709     hardware  giving up on a graphics card
     stream   one running decoder        pool  all of them, plus recent frames
     proxy    a small copy of a video where every frame can be read by itself, made in the background
+    steady   how the camera of a file moves and how bright its frames are, found once and kept in the cache
     reader   the thread that decodes proxy pictures
   render/    wgpu. Turns a project and a frame number into a picture
     layout   where a clip sits on the canvas     text  letters to pixels

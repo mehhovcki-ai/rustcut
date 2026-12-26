@@ -10,6 +10,7 @@ mod probe;
 mod proxy;
 mod reader;
 mod spec;
+mod steady;
 mod stream;
 #[cfg(test)]
 pub mod tests;
@@ -24,6 +25,7 @@ pub use pool::*;
 pub use probe::*;
 pub use proxy::*;
 pub use spec::*;
+pub use steady::*;
 pub use stream::*;
 pub use thumbs::*;
 pub use tools::*;
