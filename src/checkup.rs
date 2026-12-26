@@ -2,9 +2,9 @@
 //! short export. For the page in the settings and `rustcut check`. The report names no person, file or folder.
 use crate::audio::Bank;
 use crate::export::{self, Format, Progress, Settings, encoder_name};
-use crate::media::{ffmpeg, lacks, open, probe, within};
+use crate::media::{card_reads, ffmpeg, lacks, open, probe, within};
 use crate::model::*;
-use crate::render::{Gpu, Renderer};
+use crate::render::{Gpu, Renderer, loses_two_channels};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,6 +44,8 @@ pub struct Report {
     /// what works on the graphics card
     reads: bool,
     writes: bool,
+    /// kinds of video that come back from it with wrong pictures, asked for as while editing
+    wrong: Vec<&'static str>,
 }
 
 pub type Shared = Arc<Mutex<Report>>;
@@ -95,7 +97,8 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
         if !begin(&tf!("Reading {name}")) {
             break;
         }
-        let file = dir.join(format!("{i}.mkv"));
+        // `down` looks for the pixel format in the name
+        let file = dir.join(format!("{i} {}.mkv", args.rsplit(' ').next().unwrap_or("")));
         let mut c = ffmpeg();
         c.args(["-f", "lavfi", "-i", &format!("testsrc2=s=1920x1080:r={RATE}")]).args(["-frames:v", &FRAMES.to_string()]);
         if let Err(said) = finish(c.args(args.split(' ')).arg(&file)) {
@@ -129,9 +132,16 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
                 (Err(e), _) => failed(what, e),
             });
         }
+        // the ways above are asked for by name, rustcut lets ffmpeg choose, and that brings the pictures back in another way
+        let wrong = probe(&file).ok().and_then(|m| card_reads(&m)) == Some(false);
+        if wrong {
+            shared.lock().unwrap().wrong.push(name);
+            let result = t!("Wrong colours or pictures from the graphics card, so the processor reads them").into();
+            add(Line { what: tf!("{name}, in rustcut"), state: State::Bad, result, said: String::new() });
+        }
         if codec == "h264" {
             plain = Some(file.clone());
-            add(chosen(&file, &good));
+            add(chosen(&file, if wrong { &[] } else { &good }));
         }
     }
 
@@ -169,6 +179,10 @@ pub fn run(gpu: &Gpu, shared: &Shared, stop: &AtomicBool, news: &dyn Fn()) {
     }
 
     group("Working with it");
+    if loses_two_channels() {
+        let result = t!("This driver loses them, rustcut sends them to the graphics card in another way").into();
+        add(Line { what: t!("Colours of videos").into(), state: State::Bad, result, said: String::new() });
+    }
     if let Some(p) = plain.as_deref().and_then(project) {
         if begin(t!("Playing a video")) {
             let (part, line) = play(gpu, &p);
@@ -204,19 +218,29 @@ impl Report {
         if self.now.is_some() || self.groups.len() < 3 {
             return None;
         }
-        let does = match (self.reads, self.writes) {
+        let does = match (self.reads && self.wrong.is_empty(), self.writes) {
             (true, true) => t!("Your graphics card reads and writes videos."),
             (true, false) => t!("Your graphics card reads videos, the processor writes them."),
             (false, true) => t!("Your graphics card writes videos, the processor reads them."),
             (false, false) => t!("The processor does all the work, the graphics card does not help with videos."),
         };
-        let bad = all().filter(|l| l.state == State::Bad).count();
+        let bad = all().filter(|l| l.state == State::Bad).count() - self.wrong.len();
         let bad = match bad {
+            0 if !self.wrong.is_empty() => String::new(),
             0 => t!("Nothing is broken.").into(),
             1 => t!("One thing does not work as it should, rustcut goes around it.").into(),
             n => tf!("{n} things do not work as they should, rustcut goes around them."),
         };
-        Some([self.fit().map_or("", |s| t!(s)), does, &bad].join(" ").trim().to_string())
+        let wrong = self.wrong.join("; ");
+        let wrong = if wrong.is_empty() {
+            wrong
+        } else {
+            tf!(
+                "Your graphics card gets the colours or pictures of some videos wrong: {wrong}. rustcut lets the processor read them, so what you see and export is right. A newer driver may help."
+            )
+        };
+        let all = [wrong.as_str(), self.fit().map_or("", |s| t!(s)), does, &bad];
+        Some(all.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" "))
     }
 
     /// what one can expect of this computer while editing
@@ -348,7 +372,7 @@ fn reader(file: &Path, codec: &str, kind: Option<&str>) -> Command {
 }
 
 fn down(file: &Path, kind: Option<&str>) -> String {
-    let deep = file.file_stem().is_some_and(|n| n.to_string_lossy().contains("10 bit"));
+    let deep = file.file_stem().is_some_and(|n| n.to_string_lossy().contains("10le"));
     let nv = if deep { "p010le" } else { "nv12" };
     if kind.is_some() { format!("hwdownload,format={nv}") } else { format!("format={nv}") }
 }
@@ -580,6 +604,11 @@ fn it_says_what_one_can_expect() {
     assert!(says(1.0, 50.0).contains("at 30") && says(1.0, 8.0).contains("less sharp"));
     assert!(says(0.4, 400.0).contains("small copies"));
     assert_eq!(Report::default().fit(), None);
+    let line = || Line { what: "x".into(), state: State::Bad, result: "x".into(), said: String::new() };
+    let green =
+        Report { groups: vec![("a", vec![line()]), ("b", vec![]), ("c", vec![])], reads: true, wrong: vec!["H.264"], ..Default::default() };
+    let says = green.summary().unwrap();
+    assert!(says.contains("wrong: H.264. rustcut lets") && !says.contains("card reads videos") && !says.contains("One thing"), "{says}");
     let without = Report { lacks: Some("ffmpeg is missing.".into()), ..Default::default() };
     assert_eq!(without.summary().as_deref(), Some("ffmpeg is missing."));
     assert!(without.text().contains("BAD ffmpeg is missing."));

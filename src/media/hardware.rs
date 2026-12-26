@@ -2,6 +2,7 @@
 //! Some drivers hand over pictures without their colours and say nothing, so nobody uses the card before one picture was
 //! read both ways and compared. The processor reads until then.
 use crate::media::*;
+use crate::model::Media;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -78,6 +79,16 @@ pub(super) fn usable(s: &Spec, wait: bool) -> Option<bool> {
             return None;
         }
         std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
+/// Does ffmpeg bring the pictures of this file from the card as they are, when it is asked like while editing? None when nobody
+/// can tell. For the check in the settings, so it counts for nothing else.
+pub fn card_reads(m: &Media) -> Option<bool> {
+    match compare(&Proxy::new(m).spec) {
+        Says::Good | Says::GoodHere => Some(true),
+        Says::Wrong => Some(false),
+        Says::Nothing | Says::Broken => None,
     }
 }
 

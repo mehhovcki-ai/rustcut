@@ -40,7 +40,7 @@ struct Frames {
 /// The file is one JPEG after the other, then where each starts (u64), how many there are, and `MAGIC`.
 pub struct Proxy {
     /// all of the source at its own usual frame rate
-    spec: Spec,
+    pub(super) spec: Spec,
     frames: Mutex<Frames>,
     child: Mutex<Option<Child>>,
     stop: AtomicBool,
