@@ -9,6 +9,7 @@ src/
     keyframe (Key, Anim)   ease (curves)   param (every number that can be keyframed)
     mask     shapes that say what is seen, on a clip or an effect, and `Matte`: one track cuts another
     effect   what an effect is, effects/ the table of all of them    blend   blend modes
+    looks    ready-made looks: effects with values, a table like the one of the effects
     slot     the address of any value that can have keyframes
     animation  ready-made in, out and loop animations: a Pose for every frame
     pace     which moment of the source is seen when: speed, speed curves, keyframes of the time
@@ -17,6 +18,7 @@ src/
     words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
+    material  colours, patterns, clocks: pictures without a file, entries like those of effects, and the list of ready ones
     put      a marked part of a file onto the timeline, three-point editing
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache

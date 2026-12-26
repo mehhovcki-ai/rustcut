@@ -8,12 +8,14 @@ pub enum Kind {
     Text(TextStyle),
     /// moves with a sound
     Visual(Visual),
+    /// a picture without a file: a colour, a pattern, a clock
+    Material(VisualEffect),
     /// An adjustment layer: shows nothing itself, its effects work on everything below it.
     Adjust,
 }
 
 impl Kind {
-    /// made by rustcut and not from a file: always there, without sound, and it belongs on top of the picture
+    /// made by rustcut and not from a file: always there and without sound
     pub fn drawn(&self) -> bool {
         !matches!(self, Kind::Media(_))
     }

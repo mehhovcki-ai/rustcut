@@ -67,6 +67,7 @@ struct Ready<'a> {
 }
 
 /// a transition: all that is seen of the clip that goes and of the one that comes, and what turns one into the other
+#[derive(Clone)]
 struct Turn {
     /// the third is the picture some kinds go by
     sides: [Vec<Layer>; 3],
@@ -396,6 +397,7 @@ impl Renderer {
         match &c.kind {
             Kind::Media(m) => p.media(*m).map_or((1.0, 1.0), |m| fit(m.w as f32, m.h as f32, (p.w as f32, p.h as f32))),
             Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
+            Kind::Material(_) => (p.w as f32, p.h as f32),
             Kind::Adjust => (p.w as f32, p.h as f32),
             Kind::Text(_) => {
                 let k = p.h as f32 / 540.0;
@@ -498,6 +500,13 @@ impl Renderer {
                         ready &= self.visual(p, c.id, v, frame, (px(natural.0), px(natural.1)), wait);
                         (self.pictures.get(&c.id).map(|p| p.frame.clone()), natural)
                     }
+                    Kind::Material(_) => {
+                        let Some(now) = c.material_at(t) else { continue };
+                        let run = t as i64 + c.done;
+                        let px = material::size(canvas_px, detail(c), self.gpu.device.limits().max_texture_dimension_2d);
+                        self.material(c.id, &now, (p.fps.secs(run), run), px);
+                        (self.pictures.get(&c.id).map(|p| p.frame.clone()), canvas_px)
+                    }
                     Kind::Adjust => (Some(Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] })), canvas_px),
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
@@ -522,6 +531,7 @@ impl Renderer {
                 };
                 let Some(pic) = pic else { continue };
                 let kind = match () {
+                    _ if c.material().is_some() => 3.0 - pic.rgba as u8 as f32,
                     _ if c.kind == Kind::Adjust => 4.0,
                     _ if pic.rgba => 1.0,
                     // what was made of two video pictures has nothing transparent either
@@ -675,11 +685,30 @@ impl Renderer {
         let older = stacks.iter().flat_map(|s| &s.time).flat_map(|t| &t.1).copied();
         let drawn: HashSet<Id> = drawn.chain(older).collect();
         let mut matted = vec![];
-        if !mattes.0.is_empty() {
+        let showing = video.iter().filter_map(|(n, t)| Some((*n, *t, t.showing(frame)?)));
+        let showing = showing.flat_map(|(n, t, s)| s.leaving.into_iter().chain([s.clip]).map(move |i| (n, t, i)));
+        let cutting: HashSet<Id> = showing.filter(|(n, _, i)| p.cuts(*n, *i)).map(|(_, t, i)| t.clips[i].id).collect();
+        if !mattes.0.is_empty() || !cutting.is_empty() {
             let of = |i: usize| spans.iter().position(|s| s.0 == i).map(|s| spans[s].1..spans.get(s + 1).map_or(layers.len(), |s| s.1));
             let of = |i: usize| of(i).map_or(&[][..], |r| &layers[r]);
-            let main = video.iter().filter(|t| !used(t.0));
-            layers = main.flat_map(|t| mattes.resolve(of(t.0), &of, canvas_px, (&mut matted, &mut turns))).collect();
+            let mut all = vec![];
+            for (n, _) in video.iter().filter(|t| !t.1.hide) {
+                let mut own = of(*n).to_vec();
+                own.retain_mut(|l| {
+                    let From::Turn(k) = l.from else { return !cutting.contains(&l.clip) };
+                    if turns[k].sides[..2].iter().flatten().any(|l| cutting.contains(&l.clip)) {
+                        // between one that cuts and one that does not: that one comes or goes alone, what cuts needs both
+                        let mut t = turns[k].clone();
+                        t.sides[..2].iter_mut().for_each(|s| s.retain(|l| !cutting.contains(&l.clip)));
+                        turns.push(t);
+                        l.from = From::Turn(turns.len() - 1);
+                    }
+                    let From::Turn(k) = l.from else { return false };
+                    turns[k].sides[..2].iter().any(|s| !s.is_empty())
+                });
+                all.extend(mattes.resolve(&own, &of, canvas_px, (&mut matted, &mut turns)));
+            }
+            layers = all;
         }
         self.compose(&mut layers, (&stacks, &adjusts, &mut matted), &moving, &mut turns, size);
 
@@ -1104,11 +1133,44 @@ impl Renderer {
         // a texture that came from a file can not be drawn on
         let old = old.filter(|t| t.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT));
         let tex = self.visuals.draw(&self.gpu, v, &heights, p.fps.secs(frame), size, old);
+        self.drawn(id, tex, true);
+        ready
+    }
+
+    /// Draw a material as the picture of a clip. Without anything transparent it counts as a full one, like a video.
+    fn material(&mut self, id: Id, e: &EffectNow, run: (f64, i64), size: (u32, u32)) {
+        let old = self.pictures.remove(&id).map(|p| p.tex[0].clone());
+        if let Some(tex) = material::draw(&self.gpu, &mut self.chain, e, run, size, old) {
+            self.drawn(id, tex, see_through(e));
+        }
+    }
+
+    /// this texture is what a clip shows
+    fn drawn(&mut self, id: Id, tex: wgpu::Texture, rgba: bool) {
         let bind = self.bind([&tex.create_view(&Default::default()), &self.chain.white]);
         // `upload` leaves alone what is there already
-        let frame = Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] });
+        let frame = Arc::new(Frame { w: tex.width(), h: tex.height(), rgba, data: vec![] });
         self.pictures.insert(id, Picture { frame, tex: [tex.clone(), tex], bind });
-        ready
+    }
+
+    /// A small picture of a material, for cards and the timeline. What one can see through lies on grey.
+    pub fn material_picture(&mut self, e: &EffectNow, secs: f64, (w, h): (u32, u32)) -> Frame {
+        const CARD: Id = Id::MAX;
+        self.material(CARD, e, (secs, (secs * 30.0) as i64), (w, h));
+        let mut layers = vec![];
+        if self.pictures.contains_key(&CARD) {
+            let u = Uniform::sheet((w as f32, h as f32));
+            let ground = Uniform { fill: [0.3, 0.3, 0.3, 1.0], ..u };
+            layers.extend([ground, u].map(|u| Layer { clip: CARD, u, blend: Blend::Normal, from: From::Clip }));
+        }
+        let card = self.card.take().unwrap_or_else(|| canvas(&self.gpu.device, w, h, wgpu::TextureFormat::Rgba8Unorm));
+        let mine = std::mem::replace(&mut self.target, card);
+        self.compose(&mut layers, (&[], &[], &mut vec![]), &[], &mut [], (w, h));
+        let gpu = self.gpu.clone();
+        let data = self.grab(false).read(&gpu).unwrap_or_else(|_| vec![0; (w * h * 4) as usize]);
+        self.card = Some(std::mem::replace(&mut self.target, mine));
+        self.pictures.remove(&CARD);
+        Frame { w, h, rgba: true, data }
     }
 
     /// What to draw for a layer. `late` is what was just made for it, if it is one that has to wait.

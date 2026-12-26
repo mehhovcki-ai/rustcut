@@ -16,7 +16,7 @@ mod time;
 pub mod transition;
 
 impl EffectKind {
-    /// in the order lists show them, groups stay together
+    /// in the order lists show them, groups stay together. Materials are not in here, they are no effects.
     pub fn all() -> impl Iterator<Item = &'static EffectKind> {
         [
             colour::ALL,

@@ -31,12 +31,13 @@ pub fn picture(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         theme::body(match c.kind {
             Kind::Text(_) => theme::TEXT_CLIP,
             Kind::Visual(_) => theme::AUDIO_CLIP,
+            Kind::Material(_) => theme::MATERIAL_CLIP,
             Kind::Adjust => theme::ADJUST_CLIP,
             Kind::Media(_) => theme::VIDEO_CLIP,
         }),
     );
     let scale = all.width() / c.len as f32;
-    if let Some(Some(s)) = ed.p.media_of(&c).and_then(|m| ed.strips.get(&m.path)) {
+    if let Some(s) = ed.strip(&c) {
         thumbs(&paint, &c, s, all, all.x_range(), scale, ed.p.fps);
     }
     corners(ed, ui, &paint, all, sel, &c);

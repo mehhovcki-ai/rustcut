@@ -127,9 +127,8 @@ fn a_matte_cuts_before_the_transition() {
     put(&mut p, 0, &blue, 0, 60, 0);
     let (a, b) = (put(&mut p, 1, &red, 0, 30, 0), put(&mut p, 1, &lime, 30, 30, 0));
     // one track covers the left quarter in the middle, another one the right
-    // each as long as the clip it cuts is seen, at any other time it would be a picture like all others
-    let sides = [(2, -0.25, 0, 41), (3, 0.25, 30, 30)].map(|(t, x, start, len)| {
-        let id = put(&mut p, t, &white, start, len, 0);
+    let sides = [(2, -0.25), (3, 0.25)].map(|(t, x)| {
+        let id = put(&mut p, t, &white, 0, 60, 0);
         let c = p.clip_mut(id).unwrap();
         (c.anim(Param::Scale).v, c.anim(Param::X).v) = (0.5, x);
         Some(Matte { track: p.track_id(t), luma: false, invert: false })
@@ -176,5 +175,49 @@ fn a_matte_cuts_before_the_transition() {
     near(shot(&p, 20), [[255, 0, 255], [0; 3], [0; 3]], "the left one cuts");
     near(shot(&p, 35), [[127, 0, 127], [127, 0, 127], [0; 3]], "both cut half");
     near(shot(&p, 50), [[0; 3], [255, 0, 255], [0; 3]], "the right one cuts");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// Letters with a video in them: they are longer than the video, and must not be seen as letters before and after it.
+#[test]
+fn what_cuts_is_never_seen_itself() {
+    let d = dir("mattehide");
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let [red, white, lime] = ["red", "white", "lime"].map(|name| {
+        let f = d.join(format!("{name}.png"));
+        make(&["-f", "lavfi", "-i", &format!("color={name}:s=512x288"), "-frames:v", "1", "-pix_fmt", "rgb24"], &f);
+        f
+    });
+    let mut p = Project { w: 512, h: 288, magnetic: false, ..Default::default() };
+    p.tracks.clear();
+    (0..2).for_each(|_| _ = p.add_track(TrackKind::Video));
+    let cut = put(&mut p, 0, &red, 20, 20, 0);
+    put(&mut p, 1, &white, 0, 60, 0);
+    let other = put(&mut p, 1, &lime, 60, 30, 0);
+    let track = p.track_id(1);
+    p.clip_mut(cut).unwrap().matte = Some(Matte { track, luma: false, invert: false });
+    let mut shot = |p: &Project, f: i64| {
+        assert!(r.draw(p, f, (512, 288), true));
+        let px = r.grab(false).read(&gpu).unwrap();
+        [0, 1, 2].map(|i| px[(144 * 512 + 256) * 4 + i] as i32)
+    };
+    let near =
+        |a: [i32; 3], b: [i32; 3], what: &str| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 3), "{what}: {a:?} is not {b:?}");
+    const NOTHING: [i32; 3] = [0; 3];
+    for (f, want) in [(5, NOTHING), (30, [255, 0, 0]), (50, NOTHING), (70, [0, 255, 0])] {
+        near(shot(&p, f), want, &format!("frame {f}"));
+    }
+    // the other title fades in alone, not out of the one that cuts
+    p.clip_mut(other).unwrap().trans = Some(Trans { sits: Sits::After, ..Trans::new("to_dissolve", 11) });
+    near(shot(&p, 65), [0, 127, 0], "half way into the other one");
+    // a track with a closed eye still cuts, and shows nothing at all
+    p.tracks[1].hide = true;
+    near(shot(&p, 30), [255, 0, 0], "cut by a hidden track");
+    near(shot(&p, 80), NOTHING, "a hidden track");
+    p.tracks[1].hide = false;
+    // with nothing left to cut it is a picture again
+    p.clip_mut(cut).unwrap().off = true;
+    near(shot(&p, 5), [255; 3], "the clip it cut is switched off");
     std::fs::remove_dir_all(d).unwrap();
 }

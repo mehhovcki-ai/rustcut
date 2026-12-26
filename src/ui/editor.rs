@@ -106,6 +106,8 @@ pub struct Editor {
     /// footage the effects in the library are shown on
     pub reel: crate::ui::library::effects::Reel,
     pub cut: crate::ui::library::transitions::Cut,
+    /// pictures of the materials, in the library and on the timeline
+    pub swatches: crate::ui::library::materials::Swatches,
     /// points of effects one can drag in the player, with their clip
     pub points: Vec<(Id, Slot)>,
     pub proxies: Proxies,
@@ -224,6 +226,7 @@ impl Editor {
             renderer,
             reel: Default::default(),
             cut: Default::default(),
+            swatches: Default::default(),
             points: vec![],
             proxies: Proxies::default(),
             strips: HashMap::new(),
@@ -302,6 +305,14 @@ impl Editor {
         self.trial = Some(Arc::new(p));
         if !self.tried {
             self.ctx.request_repaint();
+        }
+    }
+
+    /// The small pictures a clip is shown with, of its file or its material.
+    pub fn strip(&self, c: &Clip) -> Option<&Strip> {
+        match self.p.media_of(c) {
+            Some(m) => self.strips.get(&m.path)?.as_ref(),
+            None => self.swatches.of(c),
         }
     }
 

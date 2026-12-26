@@ -68,8 +68,9 @@ impl Project {
         self.tracks.len() - 1
     }
 
+    /// The tracks of a kind, of video the main one first. Those for backgrounds are only in `under`.
     pub fn of_kind(&self, kind: TrackKind) -> Vec<usize> {
-        (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind).collect()
+        (0..self.tracks.len()).filter(|&i| self.tracks[i].kind == kind && !self.tracks[i].under).collect()
     }
 
     /// how long the video is, what is switched off at its end does not count
@@ -90,6 +91,7 @@ impl Project {
             _ if !c.name.is_empty() => &c.name,
             Kind::Text(t) => t.text.lines().next().unwrap_or(""),
             Kind::Visual(v) => v.name(),
+            Kind::Material(m) => m.material_name(),
             Kind::Adjust => "Adjustment layer",
             Kind::Media(_) => self.media_of(c).map_or("?", |m| &m.name),
         }

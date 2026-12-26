@@ -69,6 +69,30 @@ pub struct Matte {
     pub invert: bool,
 }
 
+impl Project {
+    /// Does this clip cut another one, at any moment of its time? Then it is never shown itself: letters with a video in them must
+    /// not flash up before and after that video. Other clips of its track are pictures like all others.
+    pub fn cuts(&self, track: usize, i: usize) -> bool {
+        let time = self.tracks[track].seen(i);
+        (0..self.tracks.len()).any(|n| self.cut_by(n, time).any(|by| by == track) && !self.leads(track, n, time, n))
+    }
+    /// the tracks that cut clips of track `n` seen in this time
+    fn cut_by(&self, n: usize, (from, to): (i64, i64)) -> impl Iterator<Item = usize> {
+        let t = &self.tracks[n];
+        let clips = t.clips.iter().enumerate().filter(move |(k, c)| {
+            let (a, b) = t.seen(*k);
+            t.kind == TrackKind::Video && !c.off && a < to && from < b
+        });
+        let by = clips.filter_map(|(_, c)| c.matte).filter(|m| m.track != 0);
+        by.filter_map(|m| self.tracks.iter().position(|t| t.id == m.track)).filter(move |by| *by != n)
+    }
+    /// Tracks can cut each other in a ring, then the last one of it, counted from below, is not cut: the renderer does the same.
+    /// Does it go from `from` to `to` over tracks below `to`, in at most `steps`?
+    fn leads(&self, from: usize, to: usize, time: (i64, i64), steps: usize) -> bool {
+        from < to && steps > 0 && self.cut_by(from, time).any(|by| by == to || self.leads(by, to, time, steps - 1))
+    }
+}
+
 /// Where a mask is: the effect it belongs to, 0 for the clip itself, and its own id.
 pub type MaskAt = (Id, Id);
 

@@ -345,7 +345,7 @@ mod tests {
         let d = dir("startpage");
         // black for a second, then red
         let film = d.join("a.mp4");
-        let src = "color=black:s=64x36:r=30:d=1[a];color=red:s=64x36:r=30:d=3[b];[a][b]concat";
+        let src = "color=black:s=64x36:r=30:d=4,format=rgb24,geq=r='255*gt(N,29)':g=0:b=0";
         make(&["-f", "lavfi", "-i", src, "-pix_fmt", "yuv420p"], &film);
         let mut p = Project { w: 1080, h: 1920, ..Default::default() };
         p.media.push(crate::model::Media { id: 100, ..crate::media::probe(&film).unwrap() });

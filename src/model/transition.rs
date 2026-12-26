@@ -163,6 +163,10 @@ impl Track {
     fn after(&self, i: usize) -> i64 {
         self.wish(i).1.min(self.clips[i].len)
     }
+    /// from the first frame clip `i` is seen to behind the last one, with the transitions at both ends
+    pub fn seen(&self, i: usize) -> (i64, i64) {
+        (self.clips[i].start - self.lead(i), self.clips[i].end() + self.tail(i))
+    }
     /// frames clip `i` is seen before its start, in the transition into it
     pub fn lead(&self, i: usize) -> i64 {
         self.around(i).0

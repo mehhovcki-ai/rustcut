@@ -31,16 +31,16 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 7 | 4 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 8 | 6 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
 | 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
-| 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
+| 0.6 | Full colour grading and HDR | 0 | 3 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 91 of 305 done, 49 started.
+**Until production:** 92 of 305 done, 54 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -160,10 +160,10 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
 - [ ] Freehand drawing on the video
-- [ ] Solid colour, gradient, noise and pattern generators
+- [x] Solid colour, gradient, noise and pattern generators. *So far: 38 ready ones under Materials, also paper, film, lights, stars and colour bars.*
 - [ ] Stickers, emoji, GIFs and Lottie animations
 - [ ] Split screens, picture in picture and gameplay with webcam from ready-made layouts
-- [ ] Progress bar, timer and countdown
+- [ ] Progress bar, timer and countdown. *So far: all three are there, with one look each for the timer and the countdown. Their figures are our own, another font is not possible yet.*
 - [ ] Node view for complex compositing
 
 **Masks and keying**
@@ -271,7 +271,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.6: colour
 
 **Correct**
-- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint
+- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint. *So far: all but whites and blacks, as an effect with keyframes.*
 - [ ] White balance picker, automatic balance and matching one clip to another
 - [ ] Wheels for lift, gamma, gain and offset, plus log wheels
 - [ ] RGB curves, and hue, saturation and brightness curves against each other
@@ -281,8 +281,8 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Skin tone tools
 - [ ] Grading steps you can stack, switch off, mix and reorder
 - [ ] LUTs: import, preview, strength and export
-- [ ] Film looks with grain, halation and bloom
-- [ ] Saved looks, still gallery and split screen comparison
+- [ ] Film looks with grain, halation and bloom. *So far: 28 ready-made looks on your own footage, with grain and glow, no halation.*
+- [ ] Saved looks, still gallery and split screen comparison. *So far: saved looks.*
 - [ ] Grade a clip, a group, a track or the whole timeline
 
 **Measure and manage**

@@ -203,7 +203,7 @@ impl std::fmt::Debug for Value {
 
 impl EffectKind {
     pub fn find(key: &str) -> Option<&'static EffectKind> {
-        EffectKind::all().find(|k| k.key == key)
+        EffectKind::all().chain(&MATERIALS).find(|k| k.key == key)
     }
     /// every word has to be somewhere in the name, the group or what else people call it
     pub fn found(&self, words: &str) -> bool {
@@ -262,18 +262,19 @@ impl VisualEffect {
     /// Every value for a list: a colour once, a point as x and y.
     pub fn slots(&self) -> Vec<Slot> {
         let shown = |v: &Value| if v.kind == ValueKind::Colour { 1 } else { v.parts() };
-        let values = self.kind().into_iter().flat_map(|k| k.values());
+        // a material has nothing to be mixed with, its clip has an opacity
+        let values = self.kind().into_iter().flat_map(|k| k.values()).filter(|v| self.id != MATERIAL || v.key != MIX.key);
         values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
     }
     /// what it is at a moment, `get` knows the values
-    pub(super) fn now(&self, kind: &'static EffectKind, mix: f32, t: f64, get: impl Fn(Slot) -> f32) -> EffectNow {
+    pub(super) fn now(&self, kind: &'static EffectKind, mix: f32, get: impl Fn(Slot) -> f32) -> EffectNow {
         let part = |v, i: usize| if i < Value::parts(v) as usize { get(Slot::Effect(self.id, v, i as u8)) } else { 0.0 };
         EffectNow {
             id: self.id,
             kind,
             values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
             mix,
-            masks: masks_now(&self.masks, t),
+            masks: vec![],
         }
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {
@@ -324,7 +325,7 @@ impl Clip {
             let Some(kind) = e.kind() else { continue };
             let mix = self.get(Slot::Effect(e.id, &MIX, 0), t);
             if mix > 0.0 {
-                out.push(e.now(kind, mix, t, |s| self.get(s, t)));
+                out.push(EffectNow { masks: masks_now(&e.masks, t), ..e.now(kind, mix, |s| self.get(s, t)) });
             }
         }
         out
@@ -332,6 +333,6 @@ impl Clip {
     /// what the transition into this clip has to know
     pub fn trans_now(&self) -> Option<EffectNow> {
         let t = self.trans.as_ref()?;
-        Some(t.look.now(&t.kind().look, 1.0, 0.0, |s| self.get(s, 0.0)))
+        Some(t.look.now(&t.kind().look, 1.0, |s| self.get(s, 0.0)))
     }
 }
