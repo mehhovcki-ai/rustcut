@@ -734,7 +734,9 @@ fn who_follows_whom() {
 
     // for another project only what comes along can be followed
     let mut other = p.clone();
+    other.clip_mut(b).unwrap().matte = Some(Matte { track: 1, luma: false, invert: false });
     other.cut_loose(&set(&[b, c]));
+    assert_eq!(other.clip(b).unwrap().matte, None, "there it would be cut by whatever has this number");
     assert_eq!((other.clip(b).unwrap().follow, other.clip(c).unwrap().follow.map(|f| f.to)), (None, Some(b)));
 
     // a file with a circle and with broken numbers opens
@@ -2368,6 +2370,7 @@ fn steps_have_words() {
     say(clip(&|c| (c.fade_in, c.blend, c.shutter) = (5, Blend::Screen, Some(9.0))), "Changed 3 settings of Beach.mp4");
     say(clip(&|c| _ = c.add_effect(EffectKind::find("blur").unwrap())), "Added Gaussian blur to Beach.mp4");
     say(clip(&|c| c.trans = Some(Trans::new("to_zoom", 5))), "Added Zoom to Beach.mp4");
+    say(clip(&|c| c.matte = Some(Matte { track: 1, luma: false, invert: false })), "Changed track matte of Beach.mp4");
     say(clip(&|c| c.turn_around()), "Turned Beach.mp4 around");
     say(clip(&|c| c.off = true), "Switched off Beach.mp4");
     say(clip(&|c| c.name = "Sunset".into()), "Renamed a clip to Sunset");
