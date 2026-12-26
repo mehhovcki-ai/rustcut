@@ -14,6 +14,11 @@ pub fn estimate(set: &Settings, frames: i64) -> u64 {
         Format::Flac => return (110_000.0 * secs) as u64,
         Format::Mp3 => return sound as u64,
         Format::Png => return set.w as u64 * set.h as u64 * 3 / 2,
+        Format::Frames => return (pixels * 1.5) as u64,
+        Format::ProRes | Format::Dnxhr => {
+            let bits = set.format.profile(&set.profile).map_or(0.0, |p| p.bits);
+            return (pixels * bits / 8.0 + 288_000.0 * secs) as u64;
+        }
         Format::Gif => return (pixels * 0.35) as u64,
         // half the bits for every 6 steps up the scale that `rate_args` uses
         Format::H264 => 0.08 * ((23.0 - (38.0 - 24.0 * q)) / 6.0).exp2(),

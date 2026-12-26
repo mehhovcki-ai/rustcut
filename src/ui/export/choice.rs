@@ -35,6 +35,8 @@ pub struct Choice {
     pub mkv: bool,
     /// sound in several files
     pub stems: Option<By>,
+    /// how much a format for editing keeps, one of `PROFILES`
+    pub profile: String,
     /// only the marked range, never remembered: next time it would cut off a video by surprise
     #[serde(skip)]
     pub marked: bool,
@@ -56,6 +58,7 @@ impl Default for Choice {
             chapters: false, // notes for oneself do not belong into a video by surprise
             mkv: false,
             stems: None,
+            profile: String::new(),
             marked: false,
         }
     }
@@ -86,7 +89,7 @@ pub fn exact_fps(x: f64) -> Fps {
 impl Choice {
     /// the ending of the file
     pub fn ext(&self) -> &'static str {
-        if self.mkv && self.format.video() { "mkv" } else { self.format.ext() }
+        if self.mkv && self.format.video() && !self.format.editing() { "mkv" } else { self.format.ext() }
     }
 
     pub fn size_of(&self, (w, h): (u32, u32)) -> (u32, u32) {
@@ -108,6 +111,9 @@ impl Choice {
 
     /// where it goes, `name` is what somebody typed
     pub fn target(&self, p: &Project, folder: &Path, name: &str) -> PathBuf {
+        if self.format == Format::Frames {
+            return folder.join(format!("{name} pictures"));
+        }
         if self.parts(p).is_some() {
             return folder.join(format!("{name} stems"));
         }
@@ -130,6 +136,7 @@ impl Choice {
             range,
             chapters: self.chapters,
             stems: self.parts(p),
+            profile: self.profile.clone(),
             ..Settings::new(p, path, self.format)
         }
     }

@@ -203,7 +203,13 @@ pub(super) fn below(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
 pub(super) fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     let (bad, all) = (st.bad(), st.jobs.len());
     ui.add_space(8.0);
-    let text = if bad == 0 { format!("All {all} exports are ready") } else { format!("{bad} of {all} exports did not work") };
+    let text = if bad == 0 && all == 2 {
+        "Both exports are ready".into()
+    } else if bad == 0 {
+        format!("All {all} exports are ready")
+    } else {
+        format!("{bad} of {all} exports did not work")
+    };
     ui.label(RichText::new(text).font(theme::strong(theme::BIG)));
     list(ed, st, ui);
     ui.add_space(10.0);
