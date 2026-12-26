@@ -141,6 +141,9 @@ static VALUES: [Value; 11] = [
     Value::share("opacity", "Opacity", 1.0),
 ];
 
+/// what of a mask grows with its picture
+pub(super) static LENGTHS: [&Value; 4] = [&VALUES[1], &VALUES[2], &VALUES[8], &VALUES[9]];
+
 /// a point of an outline and the ends of its handles
 pub type Node = [[f32; 2]; 3];
 

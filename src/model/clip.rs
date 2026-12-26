@@ -67,6 +67,9 @@ pub struct Clip {
     /// goes where another clip goes
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<Follow>,
+    /// keeps a thing of its picture in the middle of the canvas, see trace.rs
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<Aim>,
     /// the clip it was cut from, see `family`
     #[serde(default)]
     pub kin: Id,
@@ -172,6 +175,7 @@ impl Clip {
             timing: Timing::Picture,
             drives: vec![],
             follow: None,
+            aim: None,
             kin: 0,
             space: None,
             body: None,
