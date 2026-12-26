@@ -52,6 +52,13 @@ pub struct State {
     looked: Option<Arc<Project>>,
 }
 
+impl State {
+    /// close the window with the settings of an effect
+    pub fn close(&mut self) {
+        self.open = None;
+    }
+}
+
 /// what is only on screen and belongs to no project
 #[derive(Default)]
 struct View {

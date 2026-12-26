@@ -16,11 +16,14 @@ pub struct Effect {
     /// by `Value::key`, counts instead of the number in `fx`
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lines: BTreeMap<String, Anim>,
+    /// belongs to this ready-made voice, and goes when another one is chosen
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub voice: String,
 }
 
 impl Effect {
     pub fn new(fx: Fx) -> Effect {
-        Effect { id: 0, off: false, fx, lines: BTreeMap::new() }
+        Effect { id: 0, off: false, fx, lines: BTreeMap::new(), voice: String::new() }
     }
     /// the settings at a moment, in frames
     pub fn at(&self, t: f64) -> Fx {
@@ -858,11 +861,18 @@ impl Fx {
 }
 
 /// ready-made chains, in groups for the menu
-pub const PRESETS: [(&str, &[&str]); 3] = [
+pub const PRESETS: [(&str, &[&str]); 5] = [
     ("Sound", &["Voice clear", "Voice warm", "Music under voice", "Punchy drums", "Slowed + reverb"]),
-    ("Through a", &["Radio", "Phone", "Megaphone", "Under water", "Hall", "Plate", "Small room"]),
-    ("Voice changer", &["Deep", "High", "Robot", "Monster", "Helium", "Whisper", "Anonymous"]),
+    ("Room", &["Hall", "Plate", "Small room"]),
+    ("Voice changer", &["Deep", "High", "Chipmunk", "Helium", "Giant", "Monster", "Robot", "Alien", "Whisper", "Anonymous"]),
+    ("Through a", &["Phone", "Radio", "Old radio", "Megaphone"]),
+    ("Heard from", &["Under water", "Next room", "Cave", "Stadium"]),
 ];
+
+/// The presets that make another voice out of a voice. A clip wears one at a time.
+pub fn voices() -> impl Iterator<Item = &'static str> {
+    PRESETS[2..].iter().flat_map(|g| g.1).copied()
+}
 
 /// the effects of a preset, none for an unknown name
 pub fn preset(name: &str) -> Vec<Effect> {
@@ -870,6 +880,8 @@ pub fn preset(name: &str) -> Vec<Effect> {
     let comp = |threshold, ratio, makeup| Fx::Compressor(Compressor { threshold, ratio, makeup, ..Default::default() });
     let voice = |pitch, formant, kind| Fx::Voice(Voice { pitch, formant, kind });
     let dirt = |kind, drive, tone, level| Fx::Distortion(Distortion { kind, drive, tone, level, ..Default::default() });
+    // so that every voice is about as loud as the one it is made of
+    let louder = |db| comp(0.0, 1.0, db);
     let list = match name {
         "Voice clear" => vec![
             eq(&[(0, 90.0, 0.0), (2, 300.0, -3.0), (3, 3500.0, 3.0), (4, 9000.0, 2.0)]),
@@ -884,20 +896,42 @@ pub fn preset(name: &str) -> Vec<Effect> {
         "Music under voice" => vec![eq(&[(2, 900.0, -2.0), (3, 2500.0, -4.0)])],
         "Punchy drums" => vec![Fx::Transients(Transients { attack: 7.0, sustain: -3.0 }), comp(-18.0, 3.0, 3.0)],
         "Slowed + reverb" => return slowed().to_vec(),
-        "Radio" => vec![eq(&[(0, 100.0, 0.0), (1, 160.0, 4.0), (2, 450.0, -4.0), (3, 4000.0, 4.0)]), comp(-30.0, 6.0, 12.0)],
+        "Radio" => vec![eq(&[(0, 100.0, 0.0), (1, 160.0, 4.0), (2, 450.0, -4.0), (3, 4000.0, 4.0)]), comp(-30.0, 6.0, 14.5)],
         "Phone" => {
-            vec![eq(&[(0, 400.0, 0.0), (1, 300.0, -18.0), (3, 1700.0, 6.0), (4, 3800.0, -18.0), (5, 3200.0, 0.0)]), comp(-24.0, 5.0, 6.0)]
+            vec![eq(&[(0, 400.0, 0.0), (1, 300.0, -18.0), (3, 1700.0, 6.0), (4, 3800.0, -18.0), (5, 3200.0, 0.0)]), comp(-24.0, 5.0, 9.5)]
         }
         "Megaphone" => vec![
             eq(&[(0, 500.0, 0.0), (1, 400.0, -18.0), (3, 1800.0, 9.0), (4, 4500.0, -12.0), (5, 4500.0, 0.0)]),
-            dirt(Dirt::Hard, 20.0, 5000.0, -8.0),
+            dirt(Dirt::Hard, 20.0, 5000.0, -16.0),
             Fx::Delay(Delay { time: 90.0, feedback: 0.15, tone: 2500.0, mix: 0.12, sides: false }),
         ],
         "Under water" => vec![
             eq(&[(1, 200.0, 5.0), (4, 700.0, -24.0), (5, 600.0, 0.0)]),
             eq(&[(5, 900.0, 0.0)]),
+            louder(7.0),
             Fx::Chorus(Chorus { rate: 0.35, depth: 5.0, delay: 20.0, mix: 0.6 }),
             Fx::Reverb(Reverb { decay: 1.2, before: 0.0, tone: 900.0, mix: 0.25, kind: Space::Plate }),
+        ],
+        "Old radio" => vec![
+            eq(&[(0, 450.0, 0.0), (1, 350.0, -12.0), (3, 1500.0, 7.0), (4, 3000.0, -18.0), (5, 2800.0, 0.0)]),
+            dirt(Dirt::Tube, 22.0, 3200.0, -13.0),
+            Fx::Distortion(Distortion { kind: Dirt::Crush, drive: 0.0, tone: 3200.0, level: 0.0, mix: 0.5, bits: 5.0, rate: 7000.0 }),
+            Fx::Tremolo(Tremolo { rate: 0.6, depth: 0.25, sides: 0.0 }),
+        ],
+        "Next room" => vec![
+            eq(&[(1, 180.0, 6.0), (4, 900.0, -24.0), (5, 500.0, 0.0)]),
+            louder(2.0),
+            Fx::Reverb(Reverb { decay: 0.6, before: 6.0, tone: 900.0, mix: 0.45, kind: Space::Room }),
+        ],
+        "Cave" => vec![
+            eq(&[(1, 200.0, -2.5), (2, 700.0, -2.5), (3, 2500.0, -2.0), (4, 7000.0, -3.0)]),
+            Fx::Delay(Delay { time: 190.0, feedback: 0.45, tone: 2500.0, mix: 0.3, sides: true }),
+            Fx::Reverb(Reverb { decay: 5.0, before: 30.0, tone: 3000.0, mix: 0.45, kind: Space::Hall }),
+        ],
+        "Stadium" => vec![
+            eq(&[(0, 180.0, 0.0), (1, 200.0, -4.0), (2, 700.0, -3.0), (3, 2200.0, 1.0), (5, 7000.0, 0.0)]),
+            Fx::Delay(Delay { time: 330.0, feedback: 0.4, tone: 2500.0, mix: 0.35, sides: true }),
+            Fx::Reverb(Reverb { decay: 2.8, before: 60.0, tone: 3500.0, mix: 0.35, kind: Space::Hall }),
         ],
         "Hall" => vec![Fx::Reverb(Reverb { decay: 2.8, before: 25.0, tone: 5000.0, mix: 0.3, kind: Space::Hall })],
         "Plate" => vec![Fx::Reverb(Reverb { decay: 1.8, before: 5.0, tone: 9000.0, mix: 0.25, kind: Space::Plate })],
@@ -905,15 +939,33 @@ pub fn preset(name: &str) -> Vec<Effect> {
         "Deep" => vec![voice(-4.0, -2.0, Speech::Natural)],
         "High" => vec![voice(5.0, 2.0, Speech::Natural)],
         "Robot" => {
-            vec![voice(0.0, 0.0, Speech::Robot), Fx::Flanger(Flanger { rate: 0.1, depth: 0.5, delay: 3.0, feedback: 0.4, mix: 0.35 })]
+            vec![
+                voice(0.0, 0.0, Speech::Robot),
+                Fx::Flanger(Flanger { rate: 0.1, depth: 0.5, delay: 3.0, feedback: 0.4, mix: 0.35 }),
+                louder(7.5),
+            ]
         }
-        "Monster" => vec![voice(-9.0, -5.0, Speech::Natural), dirt(Dirt::Tube, 14.0, 5000.0, -6.0), eq(&[(1, 120.0, 6.0)])],
-        "Helium" => vec![voice(7.0, 7.0, Speech::Natural)],
-        "Whisper" => vec![voice(0.0, 0.0, Speech::Whisper), eq(&[(0, 200.0, 0.0), (4, 5000.0, 3.0)])],
-        "Anonymous" => vec![voice(-3.0, 3.0, Speech::Natural), eq(&[(0, 150.0, 0.0), (5, 4000.0, 0.0)]), comp(-30.0, 6.0, 8.0)],
+        "Monster" => vec![voice(-9.0, -5.0, Speech::Natural), dirt(Dirt::Tube, 14.0, 5000.0, -11.0), eq(&[(1, 120.0, 6.0)])],
+        "Chipmunk" => vec![voice(11.0, 6.0, Speech::Natural), eq(&[(0, 250.0, 0.0), (4, 8000.0, 2.0)])],
+        // the gas makes the throat ring higher and leaves the cords nearly alone
+        "Helium" => vec![voice(3.0, 9.0, Speech::Natural), eq(&[(0, 200.0, 0.0)])],
+        "Giant" => vec![
+            voice(-7.0, -7.0, Speech::Natural),
+            eq(&[(1, 110.0, 5.0), (3, 2500.0, 3.0)]),
+            Fx::Reverb(Reverb { decay: 1.4, before: 15.0, tone: 2500.0, mix: 0.2, kind: Space::Hall }),
+        ],
+        "Alien" => vec![
+            voice(5.0, -5.0, Speech::Natural),
+            Fx::Flanger(Flanger { rate: 0.6, depth: 1.5, delay: 2.5, feedback: 0.75, mix: 0.5 }),
+            Fx::Tremolo(Tremolo { rate: 17.0, depth: 0.45, sides: 0.0 }),
+            louder(1.5),
+        ],
+        "Whisper" => vec![voice(0.0, 0.0, Speech::Whisper), eq(&[(0, 200.0, 0.0), (4, 5000.0, 3.0)]), louder(5.5)],
+        "Anonymous" => vec![voice(-3.0, 3.0, Speech::Natural), eq(&[(0, 150.0, 0.0), (5, 4000.0, 0.0)]), comp(-30.0, 6.0, 14.0)],
         _ => vec![],
     };
-    list.into_iter().map(Effect::new).collect()
+    let voice = if voices().any(|v| v == name) { name } else { "" };
+    list.into_iter().map(|fx| Effect { voice: voice.into(), ..Effect::new(fx) }).collect()
 }
 
 /// What "slowed + reverb" puts on a clip: more bass, and a soft reverb that rings on.

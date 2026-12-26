@@ -27,6 +27,11 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | tell the user | `ed.say("...")`, a problem: `ed.complain("...")` |
 | a file dialog | `ed.ask(Ask::...)` |
 | start ffmpeg | `media::ffmpeg()`, a file to read: `media::open(&mut c, path)`, one that may hang: `media::within(c, most)` |
+| move the playhead by hand, with its sound | `ed.scrub(frame)`, by a command that only goes there: `ed.seek` |
+| play a few seconds of a clip to try something | `ed.listen_to(id)`, the playhead comes back |
+| the gain of a clip | `clip.set_gain(db)`, what its effects learned moves along |
+| write a sound file | `audio::write_sound(samples, folder, name)` |
+| what would go to the speakers, on a machine without any | `RUSTCUT_HEAR=file` in a debug build: f32, two channels, silence included |
 | markers, also those of clips | `Project::marks`, `mark_mut`, `remove_mark`, `chapters` |
 | another file in a clip | `Project::replace` |
 | how strong a sound is at a moment, 0 to 1 | `bank.level(project, Hear, Tones, smooth, frame, wait)`, all tones: `levels`, the wave: `wave` |

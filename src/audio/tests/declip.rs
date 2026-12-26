@@ -131,3 +131,26 @@ fn what_was_not_cut_stays() {
         assert!(apply(&high, &v) == v, "{name}: nothing gets that high");
     }
 }
+
+#[test]
+#[ignore = "a table to look at"]
+fn many_codecs() {
+    let mut all = vec![];
+    for (name, clean) in [("speech", speech(4.5, 130.0, 0.1)), ("high voice", speech(4.5, 220.0, 0.1)), ("music", song(4.5))] {
+        for (codec, args) in [
+            ("none", ["-c:a", "pcm_s16le", "-ac", "2", "-ar", "48000"]),
+            ("mp3 128", ["-c:a", "libmp3lame", "-b:a", "128k", "-ac", "2"]),
+            ("mp3 64", ["-c:a", "libmp3lame", "-b:a", "64k", "-ac", "2"]),
+            ("aac 128", ["-c:a", "aac", "-b:a", "128k", "-ac", "2"]),
+            ("aac 64", ["-c:a", "aac", "-b:a", "64k", "-ac", "2"]),
+            ("aac fast", ["-c:a", "aac", "-b:a", "96k", "-aac_coder", "fast"]),
+            ("opus 96", ["-c:a", "libopus", "-b:a", "96k", "-ac", "2"]),
+        ] {
+            for db in [3.0, 6.0, 12.0] {
+                all.push((format!("{name} {db} {codec}"), clean.clone(), through("declip-many", &cut_off(&clean, db, -8.0), &args)));
+            }
+        }
+    }
+    let gains: Vec<f32> = all.iter().map(|(name, clean, bad)| gained(name, clean, bad)).collect();
+    println!("on average {:.2} dB closer", gains.iter().sum::<f32>() / gains.len() as f32);
+}

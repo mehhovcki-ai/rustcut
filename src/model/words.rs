@@ -25,6 +25,9 @@ pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
         let n = |f: Fps| (f.f64() * 100.0).round() / 100.0;
         return format!("Frame rate from {} to {}", n(a.fps), n(b.fps));
     }
+    if a.script != b.script {
+        return "Changed the text of the teleprompter".into();
+    }
     if a.magnetic != b.magnetic {
         return format!("Magnet {}", on(b.magnetic)); // the gaps it closes are its doing
     }
@@ -136,6 +139,13 @@ fn come_and_go(a: &Project, b: &Project, old: &BTreeMap<Id, (usize, &Clip)>, new
     let gone: Vec<&Clip> = old.iter().filter(|c| !new.contains_key(c.0)).map(|c| c.1.1).collect();
     if come.is_empty() {
         return (!gone.is_empty()).then(|| format!("Deleted {}", some(a, &gone)));
+    }
+    // the noise for a hole is a file of its own that was not there before
+    let room = |c: &Clip| c.name == "Room" && matches!(c.kind, Kind::Media(m) if a.media(m).is_none());
+    match come.iter().filter(|c| room(c)).count() {
+        0 => {}
+        1 => return Some("Filled a hole with the quiet of the room".into()),
+        n => return Some(format!("Filled {n} holes with the quiet of the room")),
     }
     if gone.is_empty() {
         // the clip each new one was cut from, when that got as much shorter
@@ -301,7 +311,10 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     tell(a.orient != b.orient, if b.orient { "Let {} turn along its path" } else { "Let {} keep its angle" }.into());
     let picture = |c: &Clip| c.effects.iter().map(|e| (e.id, e.kind().map_or("an effect", |k| k.name))).collect();
     let sound = |c: &Clip| c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect();
-    for (differ, x, y) in [(a.effects != b.effects, picture(a), picture(b)), (a.sound_effects != b.sound_effects, sound(a), sound(b))] {
+    let voice = a.worn_voice() != b.worn_voice();
+    tell(voice, b.worn_voice().map_or("Took the voice changer off {}".into(), |v| format!("Changed the voice of {{}}: {v}")));
+    let heard = a.sound_effects != b.sound_effects && !voice;
+    for (differ, x, y) in [(a.effects != b.effects, picture(a), picture(b)), (heard, sound(a), sound(b))] {
         tell(differ, effects(x, y));
     }
     let known: &[(&'static str, bool)] = &[
