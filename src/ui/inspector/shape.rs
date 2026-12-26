@@ -33,8 +33,16 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let value = |key: &str| shape.look.slot(key, 0).filter(|_| kind.values.iter().any(|v| v.key == key));
     let now = |ed: &Editor, key: &str| value(key).map_or(0.0, |s| row::now(ed, &sel, s).0);
     let rows = |ed: &mut Editor, ui: &mut Ui, keys: &[&str]| {
-        for s in keys.iter().filter_map(|k| value(k)) {
-            row::show(ed, ui, &sel, s.info().name, s);
+        for (key, s) in keys.iter().filter_map(|k| Some((k, value(k)?))) {
+            // under its heading the short name is enough
+            let name = match s.info().name {
+                "Line colour" | "Fill colour" => "Colour",
+                "Second colour" => "Second",
+                "Line width" => "Width",
+                name => name,
+            };
+            // two of them are called the same
+            ui.push_id(key, |ui| row::show(ed, ui, &sel, name, s));
         }
     };
 
@@ -54,9 +62,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         rows(ed, ui, &["ends"]);
     }
 
-    group(ui, "Fill", false);
-    rows(ed, ui, &["fill"]);
     let fill = now(ed, "fill");
+    // nothing is inside of a straight line
+    if outline.curves() != 1 || fill > 0.0 {
+        group(ui, "Fill", false);
+        rows(ed, ui, &["fill"]);
+    }
     if fill >= 1.0 {
         rows(ed, ui, &["colour"]);
     }

@@ -582,3 +582,42 @@ fn materials_come_out_exactly() {
     }
     clear(&d);
 }
+
+#[test]
+fn shapes_keep_their_colours() {
+    let d = dir("shapes");
+    let mut p = Project { w: 640, h: 360, ..Default::default() };
+    let colours = [[0xff, 0x3b, 0x30], [0xc8, 0x64, 0x32], [0x0a, 0x84, 0xff]];
+    // three boxes next to each other, an arrow that draws itself over them
+    for (i, c) in colours.into_iter().enumerate() {
+        let x = (i as f32 + 0.5) * 16.0 / 27.0;
+        let mut clip = ShapePreset::find("Rectangle").unwrap().drawn(p.fps, [x - 0.25, 0.1], [x + 0.25, 0.9], false, 16.0 / 9.0);
+        clip.shape_mut().unwrap().set("colour", [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
+        (clip.id, clip.len) = (p.id(), 30);
+        p.place_above(clip);
+    }
+    let mut arrow = ShapePreset::find("Arrow").unwrap().drawn(p.fps, [0.0, 0.5], [16.0 / 9.0, 0.5], false, 16.0 / 9.0);
+    arrow.shape_mut().unwrap().set("ink", [1.0; 4]);
+    arrow.draws_itself(Some(20));
+    (arrow.id, arrow.len) = (p.id(), 30);
+    p.place_above(arrow);
+    let out = d.join("o.mp4");
+    go(&p, &out, |_| {}).unwrap();
+    let all = decode(&out, &["-f", "rawvideo", "-pix_fmt", "rgb24"]);
+    let at = |f: usize, x: usize, y: usize| <[u8; 3]>::try_from(&all[((f * 360 + y) * 640 + x) * 3..][..3]).unwrap();
+    let near = |a: [u8; 3], b: [u8; 3]| assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3), "{a:?} instead of {b:?}");
+    for f in [0, 29] {
+        for (i, c) in colours.into_iter().enumerate() {
+            let x = ((i as f32 + 0.5) * 16.0 / 27.0 * 360.0) as usize;
+            near(at(f, x, 80), c);
+            near(at(f, x, 280), c);
+            near(at(f, x, 10), [0; 3]);
+        }
+    }
+    // not there yet, half way, all of it
+    near(at(0, 107, 180), colours[0]);
+    near(at(10, 107, 180), [255; 3]);
+    near(at(10, 533, 180), colours[2]);
+    near(at(29, 533, 180), [255; 3]);
+    clear(&d);
+}

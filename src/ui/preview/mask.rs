@@ -786,9 +786,6 @@ pub fn paint(ed: &mut Editor, v: View, area: Rect, ui: &Ui, painter: &Painter) -
         if ed.rate != 0.0 {
             return false;
         }
-        if m.line {
-            draw(place.outline(m), false, Stroke::new(1.0, theme::accent()));
-        }
         for (p, hold) in knobs(m, &place) {
             let edge = Stroke::new(1.0, theme::BACK);
             match hold {
