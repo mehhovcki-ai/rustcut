@@ -11,7 +11,7 @@ Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
 - Smallest code that does the job. No new crate for what a few lines do. No trait with one implementation.
 - Take ideas from other editors, not their code. rustcut is GPL-3.0-only, a new library has to fit that: tools/licences.py checks it when packaging.
 - Few comments, see below.
-- `tools/fmt.sh` before a commit, no new warnings. Commit with `tools/check.sh && git commit ...`, never past a failing test.
+- `tools/fmt.sh` before a commit, no new warnings. Test your own part on the build machine (`tools/remote.sh cargo test NAME`). All tests run at GitHub: commit, then `tools/try-linux.sh`, about seven minutes and no load for us. Nothing goes into join, next or main past a failing test. What is pushed is public, so repairs of holes use `tools/check.sh` instead.
 
 ## Comments
 
