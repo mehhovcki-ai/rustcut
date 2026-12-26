@@ -18,25 +18,25 @@ Editors that are easy keep putting things behind a subscription, up to the expor
 
 Cutting, titles, transitions, effects, colour, sound. You know what an editor does. These are the parts we like most:
 
-<img src="docs/speech.webp" width="46%" align="right" alt="A caption under a picture of the desert">
+<img src="docs/speech.webp" width="36%" align="right" hspace="16" vspace="10" alt="A caption under a picture of the desert">
 
-**It writes your captions.** rustcut listens on your own computer, so nothing is uploaded and there is no limit. You correct the words in a list, and one style changes all of them.
+**It writes your captions.** rustcut listens on your own computer, so nothing is uploaded and there is no limit. You correct the words in a list, and one style changes all of them. The word that is being said can light up.
 
-<br clear="right">
+<br clear="both">
 
-<img src="docs/follow.webp" width="46%" align="right" alt="A box follows a face, and the face is blurred">
+<img src="docs/follow.webp" width="36%" align="left" hspace="16" vspace="10" alt="A box follows a face, and the face is blurred">
 
-**A blurred face stays blurred.** Draw a box around it once and it is followed through the clip. A name, an emoji or another video can go along the same way.
+**A blurred face stays blurred.** Draw a box around it once and it is followed through the clip. A name, an emoji or another video can go along the same way. The same box also turns a wide video into an upright one and keeps the person in view.
 
-<br clear="right">
+<br clear="both">
 
-<img src="docs/beat.webp" width="46%" align="right" alt="An animation set to listen to the kick drum">
+<img src="docs/beat.webp" width="36%" align="right" hspace="16" vspace="10" alt="An animation set to listen to the kick drum">
 
-**It hears the music.** Click one kick drum and it finds the others. Cut on them, or let a title jump on every one.
+**It hears the music.** Click one kick drum and it finds the others. Cut on them, or let a title jump on every one. There is a small equaliser for picking what it listens to.
 
-<br clear="right">
+<br clear="both">
 
-What it can not do yet <img src="docs/crabs/cry.png" height="20" alt=""> : take away a background without a green screen, edit several cameras at once, templates, plugins. The [roadmap](ROADMAP.md) has the long list, with what is done and what is only half done.
+<img src="docs/crabs/cry.png" height="26" alt=""> What it can not do yet: take away a background without a green screen, edit several cameras at once, templates, plugins. The [roadmap](ROADMAP.md) has the long list, with what is done and what is only half done.
 
 <a id="install"></a>
 
@@ -54,7 +54,7 @@ Windows and macOS will both grumble at the first start, because we do not pay th
 
 This is a beta. We know some of its bugs and you will find others. Your project saves itself, but do not start with the video that is due tomorrow.
 
-When something breaks, or you search for a button for five minutes, [tell us](https://discord.gg/5M2BxscqTw). If you have never edited a video in your life, even better, you see what we stopped seeing. <img src="docs/crabs/love.png" height="20" alt="">
+When something breaks, or you search for a button for five minutes, [tell us](https://discord.gg/5M2BxscqTw). If you have never edited a video in your life, even better, you see what we stopped seeing. <img src="docs/crabs/love.png" height="26" alt="">
 
 Want to do more? [CONTRIBUTING.md](CONTRIBUTING.md) has ideas with and without code.
 
