@@ -53,12 +53,12 @@ const MOST_ASKED: u32 = 200;
 const DEEPEST_ASKED: usize = 12;
 
 impl Slot {
-    /// None for what nothing can move: the time of the clip, colours and paths
+    /// None for what nothing can move: the time of the clip, colours, curves and paths
     pub fn address(self) -> Option<Address> {
         match self {
             // a transition moves by itself
             Slot::Clip(Param::Time) | Slot::Effect(TRANS, ..) => None,
-            s if matches!(s.kind(), ValueKind::Colour | ValueKind::Path) => None,
+            s if s.kind().whole() => None,
             Slot::Clip(p) => Some(Address::Clip(p)),
             Slot::Effect(id, v, part) => Some(Address::Effect(id, v.key.into(), part)),
             Slot::Mask(at, v, part) => Some(Address::Mask(at, v.key.into(), part)),

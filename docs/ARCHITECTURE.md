@@ -9,6 +9,7 @@ src/
     keyframe (Key, Anim)   ease (curves)   param (every number that can be keyframed)
     mask     shapes that say what is seen, on a clip or an effect, and `Matte`: one track cuts another
     effect   what an effect is, effects/ the table of all of them    blend   blend modes
+    curve    curves for tones, a value of an effect with up to eight points
     lut      tables of colours from .cube files, an effect refers to one and a project file has each once
     looks    ready-made looks: effects with values, a table like the one of the effects
     slot     the address of any value that can have keyframes

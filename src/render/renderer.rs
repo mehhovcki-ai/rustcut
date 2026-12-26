@@ -1278,6 +1278,18 @@ impl Renderer {
         true
     }
 
+    /// What these effects make of single colours. None when they change nothing.
+    pub fn colours_through(&mut self, effects: &[EffectNow], all: &[[f32; 3]]) -> Option<Vec<[f32; 3]>> {
+        let wide = all.len().min(64);
+        if effects.is_empty() || wide == 0 {
+            return None;
+        }
+        let mut raw: Vec<[u16; 4]> = all.iter().map(|&[r, g, b]| [r, g, b, 1.0].map(half)).collect();
+        raw.resize(all.len().next_multiple_of(wide), [0; 4]);
+        let out = through(&self.gpu, &mut self.chain, effects, &raw, wide).ok()?;
+        Some(out[..all.len()].iter().map(|c| [c[0], c[1], c[2]].map(unhalf)).collect())
+    }
+
     /// What effects make of a small picture, for the cards of the library.
     /// It is number `at` of `film`, a piece with `CARD_RATE` pictures a second.
     pub fn effect_picture(&mut self, film: &[Arc<Frame>], at: usize, effects: &[EffectNow], time: f32) -> Frame {

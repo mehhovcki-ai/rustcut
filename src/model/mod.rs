@@ -7,6 +7,7 @@ mod captions;
 #[cfg(test)]
 mod captions_tests;
 mod clip;
+mod curve;
 mod drive;
 mod drives;
 mod ease;
@@ -73,6 +74,7 @@ pub use beat::*;
 pub use blend::*;
 pub use captions::*;
 pub use clip::*;
+pub use curve::*;
 pub use drive::*;
 pub use drives::*;
 pub use ease::*;

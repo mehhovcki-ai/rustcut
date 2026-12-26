@@ -115,6 +115,8 @@ fn steps_of(uv: vec2f) -> vec4f {
 - **Something random** uses `random(cell, salt)` or `noise(p, salt)`, with `e.frame` in the salt when it moves. `e.time` is in seconds. Never `fract(sin(...))`, every graphics card has its own idea of it.
 - For DirectX: `textureSampleLevel` only (the helpers do), and loops with a fixed end of 64 at most.
 - `lit(c, light)` adds light to a colour, `burnt(rgb)` lets too much of it turn white instead of another colour. `seen_from(uv, v.centre)` is the distance to a point in canvas heights.
+- `Value::tint` is a push towards a colour on a wheel, `tint(v.<key>)` makes red, green and blue of it. `Value::curve` is a curve one draws, the shader gets a function `curve_<key>(x)`. The panel needs something to draw them with, `ui/inspector/grading.rs` has a wheel and a graph.
+- An effect of the group Colour looks at one pixel at a time and does nothing while all its values are untouched. Then it is not drawn, its card in the library needs an `example` (ui/library/effects.rs) and the tests a value in `touch` (render/grade_tests.rs).
 - `Value::...more()` folds a value away that few people need.
 - Mixing with the original, masks and the edge of a video are done for you after the last pass.
 

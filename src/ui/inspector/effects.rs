@@ -127,6 +127,13 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
         if e.kind == LUT {
             grading::lut(ed, ui, sel, first, e);
         }
+        match e.kind.as_str() {
+            "wheels" => grading::wheels(ed, ui, sel, e),
+            "curves" => grading::curves(ed, ui, sel, first, e),
+            "balance" => grading::balance(ed, ui, sel, first, e),
+            "selective" => grading::selective(ed, ui, sel, first, e),
+            _ => {}
+        }
         let show = |ui: &mut Ui, ed: &mut Editor, s: Slot| match s {
             Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
                 let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));
@@ -136,6 +143,12 @@ fn head(ed: &mut Editor, ui: &mut Ui, sel: &Sel, first: &Clip, e: &VisualEffect)
                 }
             }
             Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
+            // exact numbers for the wheels, which are drawn above like the curves
+            Slot::Effect(id, v, 0) if v.kind == ValueKind::Tint => {
+                let both = [0, 1].map(|i| (["Blue ", "Red "][i as usize], Slot::Effect(id, v, i)));
+                picture::pair(ed, ui, sel, v.name, both, true);
+            }
+            Slot::Effect(_, v, _) if v.kind == ValueKind::Curve || e.kind == "wheels" && v.key != MIX.key => {}
             Slot::Effect(_, v, _) if v.key == MIX.key && e.kind == LUT => row::show(ed, ui, sel, "Strength", s),
             _ => row::show(ed, ui, sel, &s.name(), s),
         };
