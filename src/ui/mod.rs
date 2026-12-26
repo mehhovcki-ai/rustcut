@@ -14,6 +14,7 @@ mod mark;
 mod mixer;
 mod music;
 mod preview;
+mod prompter;
 mod record;
 mod room;
 mod saved;

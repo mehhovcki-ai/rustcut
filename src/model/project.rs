@@ -28,6 +28,9 @@ pub struct Project {
     pub buses: Vec<Track>,
     #[serde(default)]
     pub speakers: Speakers,
+    /// what somebody wants to say, for the teleprompter
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub script: String,
 }
 
 impl Default for Project {
@@ -48,6 +51,7 @@ impl Default for Project {
             master: Master::default(),
             buses: vec![],
             speakers: Speakers::default(),
+            script: String::new(),
         };
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Audio);

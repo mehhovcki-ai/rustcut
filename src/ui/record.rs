@@ -85,6 +85,11 @@ impl Editor {
         self.record.job.is_some()
     }
 
+    /// the countdown is over and every word counts
+    pub fn speaking(&self) -> bool {
+        self.recording() && counting(self).is_none()
+    }
+
     /// What the player plays: the project, while recording without its sound or without the takes that are replaced.
     pub fn heard(&mut self) -> Arc<Project> {
         let Some(job) = &self.record.job else { return self.p.clone() };
@@ -539,6 +544,9 @@ fn options(ed: &mut Editor, ui: &mut Ui, dir: &std::path::Path) {
         ui.weak("With headphones the video does not get into the recording.");
     }
 
+    if ui.button("Teleprompter").on_hover_text("Large letters that run while you speak").clicked() {
+        ed.act(Action::ShowPrompter);
+    }
     let range = ed.p.range;
     let mut punch = ed.record.punch && range.is_some();
     ui.add_enabled_ui(range.is_some(), |ui| {

@@ -25,6 +25,9 @@ pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
         let n = |f: Fps| (f.f64() * 100.0).round() / 100.0;
         return format!("Frame rate from {} to {}", n(a.fps), n(b.fps));
     }
+    if a.script != b.script {
+        return "Changed the text of the teleprompter".into();
+    }
     if a.magnetic != b.magnetic {
         return format!("Magnet {}", on(b.magnetic)); // the gaps it closes are its doing
     }

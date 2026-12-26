@@ -120,6 +120,7 @@ pub struct Editor {
     pub settings_view: crate::ui::settings::View,
     pub music: crate::ui::music::State,
     pub record: crate::ui::record::State,
+    pub prompter: crate::ui::prompter::State,
     pub spectrum: crate::ui::spectrum::State,
     /// a command wants this panel on screen
     pub show_panel: Option<crate::ui::workspace::Panel>,
@@ -239,6 +240,7 @@ impl Editor {
             settings_view: Default::default(),
             music: Default::default(),
             record: Default::default(),
+            prompter: Default::default(),
             spectrum: Default::default(),
             show_panel: None,
             later: vec![],
@@ -769,6 +771,7 @@ impl Editor {
             self.say(n);
         }
         self.record_tick();
+        self.prompter_tick();
         self.music_tick();
         self.follow();
         self.source_tick();

@@ -69,6 +69,9 @@ impl Project {
         let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
         let mut top = ids.iter().max().copied().unwrap_or(0);
         p.master.limit();
+        if let Some((most, _)) = p.script.char_indices().nth(200_000) {
+            p.script.truncate(most);
+        }
         p.shutter = p.shutter.clamp(0.0, 360.0);
         top = p.buses.iter().map(|b| b.id).fold(top, Id::max);
         p.limit_buses();

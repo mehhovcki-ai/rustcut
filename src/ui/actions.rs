@@ -105,6 +105,10 @@ pub enum Action {
     ShowHistory,
     ScrubSound,
     FillRoom,
+    ShowPrompter,
+    PrompterRun,
+    PrompterBack,
+    PrompterNext,
 }
 
 impl Action {
@@ -209,6 +213,10 @@ impl Action {
             ShowHistory,
             ScrubSound,
             FillRoom,
+            ShowPrompter,
+            PrompterRun,
+            PrompterBack,
+            PrompterNext,
         ]
     };
 
@@ -313,6 +321,10 @@ impl Action {
             Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
             Action::ScrubSound => ("Hear the sound while moving the playhead", "Shift+S"),
             Action::FillRoom => ("Fill with the quiet of the room", "Alt+R"),
+            Action::ShowPrompter => ("Teleprompter", ""),
+            Action::PrompterRun => ("Teleprompter: run or stop", "Alt+P"),
+            Action::PrompterBack => ("Teleprompter: a sentence back", "Alt+Up"),
+            Action::PrompterNext => ("Teleprompter: the next sentence", "Alt+Down"),
         }
     }
 }
@@ -573,6 +585,8 @@ impl Editor {
             }
             Action::ShowTones => self.show_panel = Some(Panel::Tones),
             Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),
+            Action::ShowPrompter => self.show_panel = Some(Panel::Prompter),
+            Action::PrompterRun | Action::PrompterBack | Action::PrompterNext => self.prompter_act(a),
             Action::ShowHistory => self.show_panel = Some(Panel::History),
             Action::SyncSound
             | Action::FindBeats
