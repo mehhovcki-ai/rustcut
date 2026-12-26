@@ -8,9 +8,13 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let wide = ed.p.w as f32 / ed.p.h as f32;
     looks(ed, ui);
     ui.add_space(6.0);
-    let mut all: Vec<&'static Layout> = LAYOUTS.iter().filter(|l| l.wide.is_none_or(|w| w == (wide >= 1.0))).collect();
-    // the others work too, they are only rarely what one wants
-    all.extend(LAYOUTS.iter().filter(|l| l.wide.is_some_and(|w| w != (wide >= 1.0))));
+    let mut all: Vec<&'static Layout> = LAYOUTS.iter().collect();
+    // a game on a phone is why most people come here with an upright video. What is for the other kind works too, last
+    all.sort_by_key(|l| match l.wide {
+        Some(w) if w != (wide >= 1.0) => 2,
+        Some(false) => 0,
+        _ => 1,
+    });
     let mut pick = None;
     let high = if wide >= 1.0 { 9.0 / 16.0 } else { 1.0 };
     grid(ui, all.len(), 104.0, |w| (w * high).round() + CARD_NAME, &mut |ui, i, rect| {

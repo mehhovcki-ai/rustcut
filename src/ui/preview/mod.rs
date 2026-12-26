@@ -117,9 +117,7 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
 
     let picking = pipette::edit(ed, &r, view, ui);
     let drawing = !picking && draw::edit(ed, &r, view, ui);
-    if drawing {
-        draw::whole(ed);
-    }
+    draw::whole(ed);
     if !picking && !drawing && !mask::edit(ed, &r, view, ui) && handles::edit(ed, &mut screen.drag, &r, view, ui) {
         (screen.zoom, screen.pan) = (1.0, Vec2::ZERO);
     }

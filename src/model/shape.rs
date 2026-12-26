@@ -376,7 +376,13 @@ impl Figure {
             return SHAPES[1].name;
         }
         let Some(m) = self.outline() else { return SHAPES[0].name };
+        // a path that is still about the one of a card, arrows and lines are all the same two points
+        let own = |p: &&ShapePreset| {
+            let mut both = p.path.iter().flatten().zip(m.path.iter().flatten());
+            p.path.len() == m.path.len() && both.all(|(a, b)| (a - b.v).abs() < 0.06)
+        };
         match m.shape {
+            Form::Path if m.path.len() > 2 && SHAPE_PRESETS.iter().any(|p| own(&p)) => SHAPE_PRESETS.iter().find(own).unwrap().name,
             Form::Path if m.line => {
                 let head = self.look.values.get("head").and_then(|a| a.first()).is_some_and(|a| a.v > 0.0);
                 if head { "Arrow" } else { "Line" }

@@ -5,6 +5,7 @@ use crate::model::*;
 use crate::render::placed;
 use crate::ui::{Editor, theme};
 use eframe::egui::{CursorIcon, Event, Painter, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Ui, vec2};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
 pub enum Tool {
@@ -36,6 +37,8 @@ pub struct State {
     /// in the order of `Brush`
     pub styles: [Style; 4],
     drag: Option<Drag>,
+    /// what was put here lately, and where the playhead was: all of it is seen until that moves
+    fresh: (BTreeSet<Id>, i64),
 }
 
 impl Default for State {
@@ -43,13 +46,21 @@ impl Default for State {
         let style = |colour, width| Style { colour, width };
         let styles =
             [style([255, 59, 48, 255], 0.01), style([255, 214, 10, 255], 0.025), style([255, 214, 10, 110], 0.06), style([255; 4], 0.05)];
-        State { tool: None, brush: Brush::Pen, styles, drag: None }
+        State { tool: None, brush: Brush::Pen, styles, drag: None, fresh: Default::default() }
     }
 }
 
 impl State {
     pub fn style(&mut self) -> &mut Style {
         &mut self.styles[self.brush as usize]
+    }
+    /// a shape was put on the video
+    pub fn put(&mut self, id: Id, head: i64) {
+        if self.fresh.1 != head {
+            self.fresh.0.clear();
+        }
+        self.fresh.0.insert(id);
+        self.fresh.1 = head;
     }
     pub fn brushing(&self) -> bool {
         matches!(self.tool, Some(Tool::Brush))
@@ -100,6 +111,7 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
         if ed.rate != 0.0 {
             ed.play(0.0);
         }
+        super::mask::finish(ed);
         let head = ed.head();
         if let Tool::Pen = tool {
             // from here on it is a path like that of a mask, beginning with this very click
@@ -147,11 +159,6 @@ fn shape(ed: &mut Editor, s: &'static ShapePreset, d: &Drag, to: [f32; 2], even:
         };
         s.drawn(fps, d.from, if even && s.line { turned(way) } else { to }, even, wide)
     };
-    // while it is pulled all of it is seen
-    let drawn = c.drawn_in();
-    if !done {
-        c.draws_itself(None);
-    }
     let mut id = 0;
     ed.redo_drag(|p| {
         id = p.id();
@@ -159,11 +166,10 @@ fn shape(ed: &mut Editor, s: &'static ShapePreset, d: &Drag, to: [f32; 2], even:
         p.place_on_top(c);
     });
     ed.sel = [id].into();
+    ed.draw.put(id, d.head);
     if done {
         ed.draw.tool = None;
         ed.open_tab = Some("Shape");
-        // where it is all there, or it would be gone the moment the mouse lets go
-        ed.seek(d.head + drawn.unwrap_or(0));
     }
 }
 
@@ -238,14 +244,18 @@ fn stroke(ed: &mut Editor, d: &mut Drag, to: Pos2, v: View, wide: f32, ui: &Ui) 
     ed.sel = [id].into();
 }
 
-/// Everything of a drawing is seen while somebody draws on it, also when it draws itself.
+/// Everything of a drawing is seen while somebody draws on it, also when it draws itself. The same for a shape that was just
+/// put there: at its first moment there is nothing of it yet, and it would be gone when the mouse lets go.
 pub fn whole(ed: &mut Editor) {
-    if ed.draw.brushing()
-        && ed.trial.is_none()
-        && ed.rate == 0.0
-        && let Some(id) = target(ed, ed.head()).filter(|id| ed.p.clip(*id).is_some_and(|c| c.drawn_in().is_some()))
-    {
-        ed.try_on(&[id].into(), |c| c.draws_itself(None));
+    let head = ed.head();
+    if ed.draw.fresh.1 != head || ed.rate != 0.0 {
+        ed.draw.fresh.0.clear();
+    }
+    let mut ids = ed.draw.fresh.0.clone();
+    ids.extend(target(ed, head).filter(|_| ed.draw.brushing()));
+    ids.retain(|id| ed.p.clip(*id).is_some_and(|c| c.drawn_in().is_some()));
+    if !ids.is_empty() && ed.trial.is_none() && ed.rate == 0.0 && ed.skim.is_none() {
+        ed.try_on(&ids, |c| c.draws_itself(None));
     }
 }
 

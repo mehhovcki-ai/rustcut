@@ -190,6 +190,9 @@ impl Seat {
             let v = c.get(param, 0.0);
             *c.anim(param) = Anim { v, ..Default::default() };
         }
+        // one that stood askew is straight, one that was filmed on its side stays turned
+        let turn = (c.get(Param::Rotation, 0.0) / 90.0).round() * 90.0;
+        *c.anim(Param::Rotation) = Anim { v: turn, ..Default::default() };
         let area = [self.area.left() / canvas.x, self.area.top() / canvas.y, self.area.right() / canvas.x, self.area.bottom() / canvas.y];
         for (param, v) in sent(c, 0, natural, canvas, &Spot { name: "", hint: "", area, how: How::Cut, lean: 0.5 }) {
             c.anim(param).v = v;
@@ -527,6 +530,7 @@ mod tests {
                     let mut p = project(size, &films, false);
                     let looks = Looks { gap: 0.02, round: 0.1, ..Default::default() };
                     let ids: Vec<Id> = (1..=films.len() as Id).collect();
+                    p.clip_mut(1).unwrap().anim(Param::Rotation).v = 83.0 * turn as f32;
                     arrange(&mut p, l, &looks, &ids);
                     for (id, f) in ids.iter().zip(l.fields) {
                         let want = f.seat(&looks, canvas(&p)).area;

@@ -54,11 +54,11 @@ pub fn put(ed: &mut Editor, mut c: Clip) {
     let head = ed.head();
     let p = ed.edit();
     (c.id, c.start) = (p.id(), head);
-    let (id, drawn) = (c.id, c.drawn_in().unwrap_or(0));
+    let id = c.id;
     p.place_on_top(c);
     ed.draw.tool = None;
     ed.sel = [id].into();
-    ed.seek(head + drawn);
+    ed.draw.put(id, head);
 }
 
 /// the pen

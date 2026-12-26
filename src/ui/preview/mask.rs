@@ -232,7 +232,7 @@ fn line_at(m: &Mask, at: &Place, p: Pos2) -> Option<(usize, f32)> {
 fn knobs(m: &Mask, at: &Place) -> Vec<(Pos2, Hold)> {
     let t = at.t as f64;
     let point = |i: usize| at.box_at(m, [m.point(i, t)[0], m.point(i, t)[1]]);
-    if m.line {
+    if m.aims(t) {
         let last = m.path.len().saturating_sub(1);
         let arc = (last == 1).then(|| (Pos2::from(along(segment(m, at, 0).map(|p| [p.x, p.y]), 0.5)), Hold::Arc));
         return if last > 0 {
@@ -321,9 +321,12 @@ fn current(ed: &mut Editor, v: View) -> Option<(Place, Clip, MaskAt)> {
     let sel = ed.selected();
     let on = ed.masking.on.filter(|on| on.1.0 != SHAPE || sel.len() == 1 && sel.contains(&on.0));
     if on.is_none() {
+        // a path that somebody went away from ends where it is, or goes when it is nothing yet
+        finish(ed);
         if ed.masking.on.is_some() {
             ed.masking.close();
         }
+        let p = ed.p.clone();
         let mut shapes = sel.iter().filter(|_| sel.len() == 1).filter_map(|id| Some((*id, p.clip(*id)?.outline_at()?)));
         let free = |id: Id| p.find(id).is_some_and(|(t, _)| !p.tracks[t].lock);
         let (id, at) = shapes.next().filter(|s| free(s.0))?;
@@ -478,7 +481,7 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
 
 /// is the mouse on a path, or in it
 fn touches(m: &Mask, at: &Place, p: Pos2) -> bool {
-    line_at(m, at, p).is_some() || !m.line && within(&at.outline(m), p)
+    line_at(m, at, p).is_some() || !m.aims(at.t as f64) && within(&at.outline(m), p)
 }
 
 /// Change an outline. A shape clip goes where the middle of its shape is afterwards.

@@ -82,7 +82,7 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
                 natural: natural.into(),
                 lock: t.lock,
                 adjust: c.kind == Kind::Adjust,
-                line: c.shape().and_then(|s| s.outline()).is_some_and(|m| m.line),
+                line: c.shape().and_then(|s| s.outline()).is_some_and(|m| m.aims((head - c.start) as f64)),
                 quad,
                 leads,
                 hidden: c.kind == Kind::Controller,

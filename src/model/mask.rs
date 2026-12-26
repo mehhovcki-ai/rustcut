@@ -403,6 +403,14 @@ impl Mask {
         }
         out
     }
+    /// A line that goes from one place to another, and does not come back to where it began like a circle drawn by hand.
+    pub fn aims(&self, t: f64) -> bool {
+        let (Some(last), true) = (self.path.len().checked_sub(1), self.line && !self.open) else { return false };
+        let size = [self.at("width", 0, t), self.at("height", 0, t)];
+        let (a, b) = (self.point(0, t), self.point(last, t));
+        let way = [0, 1].map(|i| (b[i] - a[i]) * size[i]);
+        way[0].hypot(way[1]) > 0.5 * size[0].max(size[1])
+    }
     /// how many curves its path is made of
     pub fn curves(&self) -> usize {
         self.path.len().saturating_sub(self.line as usize)

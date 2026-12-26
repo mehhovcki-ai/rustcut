@@ -158,11 +158,11 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
 - [x] Track mattes: use one layer's shape or brightness to cut another
-- [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
-- [ ] Freehand drawing on the video
+- [x] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
+- [x] Freehand drawing on the video. *Pressure of a pen is read where the system tells it, that was not tried with a real one.*
 - [x] Solid colour, gradient, noise and pattern generators. *So far: 38 ready ones under Materials, also paper, film, lights, stars and colour bars.*
-- [ ] Stickers, emoji, GIFs and Lottie animations
-- [ ] Split screens, picture in picture and gameplay with webcam from ready-made layouts
+- [ ] Stickers, emoji, GIFs and Lottie animations. *So far: all emoji, and GIF, APNG and WebP that go round. No Lottie, docs/DECISIONS.md says why.*
+- [x] Split screens, picture in picture and gameplay with webcam from ready-made layouts
 - [ ] Progress bar, timer and countdown. *So far: all three are there, with one look each for the timer and the countdown. Their figures are our own, another font is not possible yet.*
 - [ ] Node view for complex compositing
 
