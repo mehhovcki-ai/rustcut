@@ -24,6 +24,12 @@ fn changed(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// of a file, or of all in a folder
+fn size(path: &Path) -> u64 {
+    let len = |m: std::io::Result<std::fs::Metadata>| m.map_or(0, |m| m.len());
+    std::fs::read_dir(path).map_or_else(|_| len(path.metadata()), |all| all.flatten().map(|e| len(e.metadata())).sum())
+}
+
 pub(super) fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
@@ -40,8 +46,8 @@ impl State {
     pub(super) fn waits_for(&self, path: &Path) -> bool {
         self.jobs.iter().any(|j| j.done.is_none() && j.set.path == path)
     }
-    pub(super) fn free(&self, path: &Path) -> Option<PathBuf> {
-        free_beside(path, |p| self.waits_for(p))
+    pub(super) fn free(&self, set: &Settings) -> Option<PathBuf> {
+        free_beside(&set.path, set.folder(), |p| self.waits_for(p))
     }
     /// End the one that runs, the next one follows.
     pub(super) fn cancel(&mut self) {
@@ -144,7 +150,7 @@ pub(super) fn follow(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     if result.as_ref().is_err_and(|e| e == export::CANCELLED) {
         st.jobs.remove(i);
     } else {
-        let bytes = result.as_ref().ok().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+        let bytes = result.as_ref().ok().map_or(0, |p| size(p));
         // it stands alone in the window
         let result = result.map_err(|e| e.chars().take(1).flat_map(char::to_uppercase).chain(e.chars().skip(1)).collect::<String>());
         st.jobs[i].done = Some(Done { result, took, bytes, note });
@@ -259,11 +265,13 @@ fn row(j: &Job, can: (bool, bool), ui: &mut Ui, mut act: impl FnMut(Do)) {
                 RichText::new(summary(&j.project, &j.set)).weak()
             }
             Some(Done { result: Ok(path), took, bytes, .. }) => {
-                if icon_button(ui, icons::PLAY, None, "Open").on_hover_text("Open file").clicked() {
+                let folder = path.is_dir();
+                if !folder && icon_button(ui, icons::PLAY, None, "Open file").on_hover_text("Open file").clicked() {
                     super::open_with_system(path);
                 }
-                if icon_button(ui, icons::FOLDER_OPEN, None, "Show in folder").on_hover_text("Show in folder").clicked() {
-                    super::show_in_folder(path);
+                let word = if folder { "Open folder" } else { "Show in folder" };
+                if icon_button(ui, icons::FOLDER_OPEN, None, word).on_hover_text(word).clicked() {
+                    if folder { super::open_with_system(path) } else { super::show_in_folder(path) }
                 }
                 RichText::new(format!("{}, finished in {}", size_name(*bytes), clock(took.as_secs_f64()))).weak()
             }
@@ -370,7 +378,7 @@ mod tests {
         add(&ed, &mut st, &p, set(&p, d.join("nowhere/b.mp4")));
         // somebody said yes to replacing it, but by the time its turn comes it is another file
         add(&ed, &mut st, &p, Settings { replace: true, ..set(&p, mine.clone()) });
-        assert!(st.waits_for(&mine) && st.free(&mine) == Some(d.join("mine 2.mp4")));
+        assert!(st.waits_for(&mine) && st.free(&set(&p, mine.clone())) == Some(d.join("mine 2.mp4")));
         let new = SystemTime::now() + Duration::from_secs(5);
         std::fs::File::options().append(true).open(&mine).unwrap().set_modified(new).unwrap();
         // the same name twice

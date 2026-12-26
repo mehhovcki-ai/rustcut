@@ -15,7 +15,7 @@ use std::time::Duration;
 pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress) {
     // written next to the target and renamed at the end, so a failed export never eats an older file
     let ext = set.path.extension().map_or(set.format.ext().into(), |e| e.to_string_lossy().into_owned());
-    let part = match unfinished(&set.path, &ext) {
+    let part = match unfinished(&set.path, &ext, set.folder()) {
         Ok(p) => p,
         Err(e) => {
             let folder = set.path.parent().unwrap_or(&set.path).display();
@@ -44,21 +44,25 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     let _ = std::fs::remove_file(sound.with_extension("chapters"));
     (0..set.captions.len()).for_each(|n| _ = std::fs::remove_file(text_file(&sound, n)));
     let r = match r {
+        Ok(()) if set.folder() => put_folder(&part, &set.path),
         Ok(()) => put(&part, &set.path, set.replace),
         Err(e) => {
-            let _ = std::fs::remove_file(&part);
+            let _ = if set.folder() { std::fs::remove_dir_all(&part) } else { std::fs::remove_file(&part) };
             Err(e)
         }
     };
     *prog.end.lock().unwrap() = Some(r);
 }
 
-/// A new file next to the target. Another rustcut may be writing the same video, so what is there is not touched.
-fn unfinished(path: &Path, ext: &str) -> std::io::Result<PathBuf> {
-    let mut names = (1..).map(|n| path.with_extension(if n == 1 { format!("part.{ext}") } else { format!("part{n}.{ext}") }));
+/// A new file or folder next to the target. Another rustcut may be writing the same video, so what is there is not touched.
+fn unfinished(path: &Path, ext: &str, folder: bool) -> std::io::Result<PathBuf> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let named =
+        |part: String| if folder { path.with_file_name(format!("{name}.{part}")) } else { path.with_extension(format!("{part}.{ext}")) };
+    let mut names = (1..).map(|n| named(if n == 1 { "part".into() } else { format!("part{n}") }));
     loop {
         let p = names.next().unwrap();
-        match std::fs::File::create_new(&p) {
+        match if folder { std::fs::create_dir(&p) } else { std::fs::File::create_new(&p).map(|_| ()) } {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             r => return r.map(|_| p),
         }
@@ -67,13 +71,17 @@ fn unfinished(path: &Path, ext: &str) -> std::io::Result<PathBuf> {
 
 /// the first name with a number that nobody has
 pub fn free_name(path: &Path) -> Option<PathBuf> {
-    free_beside(path, |_| false)
+    free_beside(path, false, |_| false)
 }
 
 /// The same, when some names are taken by files that are not there yet.
-pub fn free_beside(path: &Path, taken: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let (stem, ext) = (path.file_stem()?.to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy());
-    (2..1000).map(|n| path.with_file_name(format!("{stem} {n}.{ext}"))).find(|p| !p.exists() && !taken(p))
+pub fn free_beside(path: &Path, folder: bool, taken: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let (stem, ext) = match path.extension().filter(|_| !folder) {
+        Some(e) => (path.file_stem()?, format!(".{}", e.to_string_lossy())),
+        None => (path.file_name()?, String::new()),
+    };
+    let stem = stem.to_string_lossy();
+    (2..1000).map(|n| path.with_file_name(format!("{stem} {n}{ext}"))).find(|p| !p.exists() && !taken(p))
 }
 
 /// Give the finished file its name. It gets a number when there is a file that may not be replaced, also one
@@ -86,6 +94,23 @@ fn put(part: &Path, path: &Path, replace: bool) -> Result<PathBuf, String> {
     }
     let why = r.err().map_or("there is a file with this name".into(), |e| plain(&e));
     free_name(path).filter(|p| std::fs::rename(part, p).is_ok()).ok_or(format!("could not write {}: {why}", path.display()))
+}
+
+/// The same for a folder, which never takes the place of another one.
+fn put_folder(part: &Path, path: &Path) -> Result<PathBuf, String> {
+    let mut why = String::new();
+    // Windows does not rename a folder while somebody looks into its files, and virus scanners do that with new ones
+    for _ in 0..50 {
+        let free = if path.exists() { free_beside(path, true, |_| false) } else { Some(path.into()) };
+        let free = free.ok_or("there are too many folders with this name")?;
+        match std::fs::rename(part, &free) {
+            Ok(()) => return Ok(free),
+            Err(e) => why = plain(&e),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // the work of an hour, maybe
+    Err(format!("everything is written, but the folder could not get its name: {why}. It is {}", part.display()))
 }
 
 /// chapters the way ffmpeg reads them
@@ -148,6 +173,9 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     // mp3 knows no more than two
     let speakers = if p.speakers.wide() && (set.stereo || set.format == Format::Mp3) { Speakers::Stereo } else { p.speakers };
     let channels = speakers.channels();
+    if let Some(by) = set.stems.filter(|_| set.folder()) {
+        return stems::write(&p, (by, set.format), (from, to), speakers, bank, prog, part);
+    }
     if wants_sound && has_sound {
         *prog.stage.lock().unwrap() = "Preparing the sound";
         let _all = bank.wait_all(&p, &prog.stop)?;

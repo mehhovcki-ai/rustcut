@@ -55,6 +55,7 @@ src/
     mix      Mixer: tracks, groups and sends into the sound of player and export
     clips    the clips of a track: speed, fades, gain, effects of their own
     stretch  another speed at the same pitch
+    stems    the mix in parts, for each track or group, all at once and in sum the mix
     stage    one effect with its memory, and chains of them, late ones included
     effects  equaliser and levels    space  reverb, delay    shape  distortion    sweep  chorus and the like
     spectral noise, echo, voice      clean  hum, clicks, wind    declip  recordings that were too loud    room  more of the quiet of a recording    learn  effects that listen first

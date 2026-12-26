@@ -6,6 +6,7 @@ mod system;
 pub use choice::Choice;
 pub use system::*;
 
+use crate::audio::{By, stems};
 use crate::export::{self, Format, Progress, encoder_name, estimate};
 use crate::model::{Fps, Project};
 use crate::render::Renderer;
@@ -16,7 +17,7 @@ use choice::{BEST, GOOD, SMALL, Size, exact_fps, quality_words};
 use eframe::egui::{self, Align, Color32, ColorImage, DragValue, Layout, RichText, TextEdit, Ui, vec2};
 use queue::{Job, begin, follow};
 use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -171,10 +172,8 @@ fn encoders(st: &State, ctx: &egui::Context, format: Format) -> Option<Vec<&'sta
     None
 }
 
-fn target(st: &State, ext: &str) -> PathBuf {
-    let name = st.name.trim();
-    let name = name.strip_suffix(&format!(".{ext}")).unwrap_or(name);
-    PathBuf::from(st.folder.trim()).join(format!("{name}.{ext}"))
+fn target(st: &State, c: &Choice, p: &Project) -> PathBuf {
+    c.target(p, Path::new(st.folder.trim()), st.name.trim())
 }
 
 fn fps_name(f: Fps) -> String {
@@ -183,7 +182,10 @@ fn fps_name(f: Fps) -> String {
 }
 
 /// the kind of file in words
-fn what(set: &export::Settings) -> &'static str {
+fn what(p: &Project, set: &export::Settings) -> String {
+    if set.folder() {
+        return format!("{} {} files in a new folder", files(p, set), set.format.ext().to_uppercase());
+    }
     let mkv = set.path.extension().is_some_and(|e| e == "mkv");
     match set.format {
         Format::H264 if mkv => "MKV video",
@@ -198,6 +200,12 @@ fn what(set: &export::Settings) -> &'static str {
         Format::Flac => "FLAC sound",
         Format::Png => "Picture of this frame",
     }
+    .into()
+}
+
+/// how many files it makes
+fn files(p: &Project, set: &export::Settings) -> usize {
+    set.stems.filter(|_| set.folder()).map_or(1, |by| stems(p, by).len())
 }
 
 /// one export in a few words, to tell those in the list apart
@@ -205,7 +213,7 @@ fn summary(p: &Project, set: &export::Settings) -> String {
     let size = if set.format.sound_only() { String::new() } else { format!(", {} x {}", set.w, set.h) };
     let (from, to) = set.range.unwrap_or((0, p.duration()));
     let long = if set.format == Format::Png { String::new() } else { format!(", {} long", clock(p.fps.secs(to.min(p.duration()) - from))) };
-    format!("{}{size}{long}", what(set))
+    format!("{}{size}{long}", what(p, set))
 }
 
 fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
@@ -219,10 +227,13 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         (p, head) = (around, at);
     }
     if let Some(path) = st.pick.poll() {
-        if let Some(d) = path.parent() {
+        let folder = path.is_dir();
+        if let Some(d) = if folder { Some(&*path) } else { path.parent() } {
             st.folder = d.to_string_lossy().into_owned();
         }
-        st.name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        if !folder {
+            st.name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        }
     }
     queue::above(st, ui);
     let known = ed.settings.export.format.video().then(|| encoders(st, ui.ctx(), ed.settings.export.format)).flatten();
@@ -257,7 +268,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.separator();
 
     let c = ed.settings.export.clone();
-    let path = target(st, c.ext());
+    let path = target(st, &c, &p);
     let mut set = c.settings(&p, head, path.clone());
     set.captions = p.caption_names().into_iter().map(|n| n.0).filter(|n| st.apart.contains(n)).collect();
     let (from, to) = set.range.unwrap_or((0, p.duration()));
@@ -287,14 +298,14 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         ui.set_min_height(40.0);
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 180.0);
-            let what = what(&set);
+            let what = what(&p, &set);
             let long = if c.format == Format::Png { String::new() } else { format!(", {} long", clock(secs)) };
             let part = if c.marked && set.range.is_some() { ", marked range only" } else { "" };
-            ui.label(format!("{what}{long}{part}, about {}", size_name(estimate(&set, frames))));
+            ui.label(format!("{what}{long}{part}, about {}", size_name(estimate(&set, frames) * files(&p, &set) as u64)));
             let note = if let Some(t) = trouble {
                 RichText::new(t).color(theme::BAD)
-            } else if let Some(free) = st.waits_for(&path).then(|| st.free(&path)).flatten() {
-                RichText::new(format!("Another export has this name, so this one becomes {}.", queue::name(&free))).color(theme::KEY)
+            } else if let Some(free) = (st.waits_for(&path) || exists && set.folder()).then(|| st.free(&set)).flatten() {
+                RichText::new(format!("This name is taken, so this export becomes {}.", queue::name(&free))).color(theme::KEY)
             } else if exists {
                 RichText::new(format!(
                     "{} is already there. You will be asked what to do with it.",
@@ -303,6 +314,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
                 .color(theme::KEY)
             } else if c.format == Format::Gif && secs > 30.0 {
                 RichText::new("Long GIFs get huge and need a lot of memory. Better mark a short range.").color(theme::KEY)
+            } else if set.folder() {
+                RichText::new(format!("The folder will be called {}.", queue::name(&path))).color(theme::DIM)
             } else {
                 RichText::new("The real size depends on what is in the video.").color(theme::DIM)
             };
@@ -328,8 +341,8 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             let b = widgets::export("Export").min_size(vec2(160.0, 38.0));
             if ui.add_enabled(trouble.is_none(), b).clicked() {
                 // look again, the file may be there since a moment ago
-                if st.waits_for(&set.path) {
-                    set.path = st.free(&set.path).unwrap_or(set.path);
+                if st.waits_for(&set.path) || set.folder() && set.path.exists() {
+                    set.path = st.free(&set).unwrap_or(set.path);
                     begin(ed, st, &p, set);
                 } else if set.path.exists() {
                     st.ask = Some(set);
@@ -365,9 +378,13 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     ui.allocate_ui_with_layout(vec2(WIDE, theme::ROW), Layout::right_to_left(Align::Center), |ui| {
         if ui.button("Change").clicked() {
             let ext = ed.settings.export.ext();
-            let at = target(st, ext);
+            let at = target(st, &ed.settings.export, p);
             st.pick.start(ui.ctx(), move |d| {
-                let d = d.add_filter(ext, &[ext]).set_directory(at.parent().unwrap_or(&at));
+                let d = d.set_directory(at.parent().unwrap_or(&at));
+                if at.extension().is_none_or(|e| e != ext) {
+                    return d.pick_folder();
+                }
+                let d = d.add_filter(ext, &[ext]);
                 d.set_file_name(at.file_name().unwrap_or_default().to_string_lossy()).save_file()
             });
         }
@@ -377,6 +394,9 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
 
     let c = &mut ed.settings.export;
     if c.format.sound_only() {
+        if c.format != Format::Mp3 {
+            parts(c, p, ui);
+        }
         return;
     }
     let shape = (p.w, p.h);
@@ -428,6 +448,34 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     }
     ui.end_row();
     captions(st, p, ui);
+}
+
+/// The sound in one file or in several.
+fn parts(c: &mut Choice, p: &Project, ui: &mut Ui) {
+    let some = |by| stems(p, by).len() > 1;
+    let (tracks, groups) = (some(By::Track), some(By::Group) && !p.buses.is_empty());
+    if !tracks && !groups {
+        return;
+    }
+    let all = [
+        (None, true, "One mix", "The sound as you hear it"),
+        (Some(By::Track), tracks, "Each track", "A file for every track that is heard, also through its group"),
+        (Some(By::Group), groups, "Each group", "A file for every group and shared effect, and for tracks that are in no group"),
+    ];
+    let all: Vec<_> = all.into_iter().filter(|a| a.1).collect();
+    ui.weak("Files");
+    let (rect, _) = ui.allocate_exact_size(vec2(WIDE, theme::ROW), egui::Sense::hover());
+    let now = c.stems.filter(|by| if *by == By::Track { tracks } else { groups });
+    if let Some(i) = widgets::choice(ui, rect, &all.iter().map(|a| (a.2, a.3, now == a.0)).collect::<Vec<_>>()) {
+        c.stems = all[i].0;
+    }
+    ui.end_row();
+    if now.is_some() {
+        ui.label("");
+        let text = "All start together. Effects, faders, ducking and the volume of the master are in them, its limiter is not.";
+        ui.add(egui::Label::new(RichText::new(text).weak()).wrap());
+        ui.end_row();
+    }
 }
 
 /// A row for every list of captions, most videos have one or none.
@@ -703,7 +751,9 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.add_space(8.0);
     match &d.result {
         Ok(path) => {
-            ui.label(RichText::new("Your video is ready").font(theme::strong(theme::BIG)));
+            let folder = path.is_dir();
+            let what = if folder { "files are" } else { "export is" };
+            ui.label(RichText::new(format!("Your {what} ready")).font(theme::strong(theme::BIG)));
             ui.label(path.display().to_string());
             ui.weak(format!("{}, finished in {}", size_name(d.bytes), clock(d.took.as_secs_f64())));
             if let Some(n) = &d.note {
@@ -711,10 +761,11 @@ fn finished(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
             }
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if ui.add(main("Show in folder").min_size(vec2(160.0, theme::BAR))).clicked() {
-                    show_in_folder(path);
+                let (first, second) = if folder { ("Open folder", None) } else { ("Show in folder", Some("Open file")) };
+                if ui.add(main(first).min_size(vec2(160.0, theme::BAR))).clicked() {
+                    if folder { open_with_system(path) } else { show_in_folder(path) }
                 }
-                if ui.add(big("Open file")).clicked() {
+                if second.is_some_and(|s| ui.add(big(s)).clicked()) {
                     open_with_system(path);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

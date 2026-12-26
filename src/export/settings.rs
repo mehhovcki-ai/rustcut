@@ -1,3 +1,4 @@
+use crate::audio::By;
 use crate::export::*;
 use crate::model::*;
 use std::path::PathBuf;
@@ -29,6 +30,8 @@ pub struct Settings {
     pub chapters: bool,
     /// Names of caption tracks that players can switch on and off. They are not in the picture then.
     pub captions: Vec<String>,
+    /// Sound alone, in several files: `path` is a new folder for them then.
+    pub stems: Option<By>,
 }
 
 impl Settings {
@@ -49,7 +52,12 @@ impl Settings {
             range: None,
             chapters: false,
             captions: vec![],
+            stems: None,
         }
+    }
+    /// Does it make a folder of files? That one is always new, nothing is put into one that is there.
+    pub fn folder(&self) -> bool {
+        matches!(self.format, Format::Wav | Format::Flac) && self.stems.is_some()
     }
 }
 

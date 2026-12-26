@@ -6,6 +6,7 @@ mod format;
 mod globe;
 mod run;
 mod settings;
+mod stems;
 #[cfg(test)]
 pub mod tests;
 

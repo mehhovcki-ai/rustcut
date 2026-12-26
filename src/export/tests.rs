@@ -1,5 +1,5 @@
 use super::*;
-use crate::audio::Bank;
+use crate::audio::{Bank, By};
 use crate::media::tests::{clear, counter, dir, make, proxies, proxy_file};
 use crate::media::{ffmpeg, probe, tool};
 use crate::model::*;
@@ -695,5 +695,82 @@ fn a_360_video_says_so() {
     let out = d.join("planet.mp4");
     go(&q, &out, |_| {}).unwrap();
     assert!(!probe(&out).unwrap().globe);
+    clear(&d);
+}
+
+/// the sound of a file as it is in there
+fn samples(f: &Path) -> Vec<f32> {
+    bytemuck::pod_collect_to_vec(&decode(f, &["-f", "f32le"]))
+}
+
+#[test]
+fn stems_are_files_that_add_up_to_the_mix() {
+    let d = dir("stem_files");
+    let mut p = Project { w: 320, h: 180, range: None, ..Default::default() };
+    while p.tracks.len() < 5 {
+        p.add_track(TrackKind::Audio);
+    }
+    for (t, hz) in [(0, 300), (1, 700), (2, 1100), (3, 1500)] {
+        let f = d.join(format!("{hz}.wav"));
+        make(&["-f", "lavfi", "-i", &format!("sine={hz}:r=48000:d=2")], &f);
+        put(&mut p, t, &f, 10 * t as i64, 20, 0);
+    }
+    for (t, name) in p.tracks.iter_mut().zip(["Voice", "../a\\b:*?\"<>|.", "Muted", "Later", "Empty"]) {
+        t.name = name.into();
+    }
+    p.tracks[2].mute = true;
+    p.tracks[1].volume = 0.5;
+    p.master.limiter = false;
+    let whole = go(&p, &d.join("mix.flac"), |s| (s.format, s.range) = (Format::Flac, Some((0, 25)))).unwrap();
+    let stems = |out: &Path, format, by| {
+        let mut set = Settings { path: out.into(), format, stems: Some(by), range: Some((0, 25)), ..settings(&p) };
+        set.replace = true; // counts for files only
+        let prog = Progress::default();
+        run(&p, &set, Gpu::headless().unwrap(), &Bank::default(), &prog);
+        let note = prog.note.lock().unwrap().clone();
+        (prog.end.lock().unwrap().take().unwrap(), note.unwrap_or_default())
+    };
+    let list = |d: &Path| {
+        let mut all: Vec<_> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()).collect();
+        all.sort();
+        all
+    };
+    let out = d.join("My v1.2");
+    for (format, ext, by) in [(Format::Wav, "wav", By::Track), (Format::Flac, "flac", By::Group)] {
+        let (r, note) = stems(&out, format, by);
+        let folder = r.unwrap();
+        // the second one does not touch the first
+        assert_eq!(folder, if ext == "wav" { out.clone() } else { d.join("My v1.2 2") });
+        let files = list(&folder);
+        let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, [format!("01 Voice.{ext}"), format!("02 _a_b_______.{ext}")], "{note}");
+        assert!(note.contains("Together they are the mix.") && note.contains("Nothing is heard of Later"), "{note}");
+        let (mix, a, b) = (samples(&whole), samples(&files[0]), samples(&files[1]));
+        assert_eq!([mix.len(), a.len(), b.len()], [40000 * 2; 3]);
+        let off = mix.iter().zip(a.iter().zip(&b)).map(|(m, (a, b))| (m - a - b).abs()).fold(0.0, f32::max);
+        println!("{ext}: {off}");
+        assert!(off < 1e-6 && a.iter().any(|v| v.abs() > 0.05), "{ext}: {off}");
+    }
+    assert_eq!(leftovers(&d), Vec::<String>::new());
+    // nothing to hear, no folder for it, cancelled
+    let (r, _) = stems(&d.join("nowhere/x"), Format::Wav, By::Track);
+    assert!(r.unwrap_err().contains("could not write to"));
+    p.tracks[0].mute = true;
+    p.tracks[1].mute = true;
+    let quiet = go(&p, &d.join("quiet"), |s| (s.format, s.stems, s.range) = (Format::Wav, Some(By::Track), Some((0, 25))));
+    assert!(quiet.unwrap_err().contains("no sound in this part"));
+    p.tracks[0].mute = false;
+    p.tracks[0].clips[0].len = 1_000_000;
+    let set = Settings { path: d.join("stop"), format: Format::Wav, stems: Some(By::Track), ..settings(&p) };
+    let prog = Progress::default();
+    std::thread::scope(|t| {
+        t.spawn(|| run(&p, &set, Gpu::headless().unwrap(), &Bank::default(), &prog));
+        while prog.done.load(std::sync::atomic::Ordering::Relaxed) < 100 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        prog.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    assert_eq!(prog.end.lock().unwrap().take().unwrap(), Err(CANCELLED.into()));
+    assert_eq!((leftovers(&d), d.join("stop").exists(), d.join("quiet").exists()), (vec![], false, false));
     clear(&d);
 }
