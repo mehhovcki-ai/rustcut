@@ -7,7 +7,7 @@ use crate::render::{Gpu, Renderer};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-fn decode(path: &Path, args: &[&str]) -> Vec<u8> {
+pub fn decode(path: &Path, args: &[&str]) -> Vec<u8> {
     let o = ffmpeg().arg("-i").arg(path).args(args).arg("-").stdout(Stdio::piped()).output().unwrap();
     o.stdout
 }
@@ -41,7 +41,7 @@ fn settings(p: &Project) -> Settings {
         chapters: false,
     }
 }
-fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
+pub fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
     let mut s = Settings { path: out.into(), ..settings(p) };
     change(&mut s);
     let prog = Progress::default();

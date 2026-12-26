@@ -663,6 +663,13 @@ fn a_thick_layer_goes_along_with_everything_else() {
     for (f, want) in frames.iter().zip(&want) {
         same(want, &s.shot_of(&inside, *f), &format!("frame {f} of the compound clip"));
     }
+    // and what an export writes is what the player shows at rest
+    let out = d.join("one.png");
+    crate::export::tests::go(&s.p, &out, |x| (x.format, x.range) = (crate::export::Format::Png, Some((40, 41)))).unwrap();
+    let px = crate::export::tests::decode(&out, &["-f", "rawvideo", "-pix_fmt", "rgb24"]);
+    let shown: Vec<u8> = want[1].chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    assert_eq!(px.len(), shown.len());
+    assert!(px == shown, "the export differs from the preview");
     clear(&d);
 }
 
