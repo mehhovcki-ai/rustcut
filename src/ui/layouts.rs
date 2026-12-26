@@ -272,6 +272,13 @@ pub fn arrange(p: &mut Project, layout: &Layout, looks: &Looks, clips: &[Id]) {
     }
 }
 
+/// a small picture in the corner that was chosen last, over what is there
+pub fn in_the_corner(p: &mut Project, looks: &Looks, id: Id) {
+    if let Some(field) = LAYOUTS.iter().find(|l| l.name == "Small picture").and_then(|l| l.fields.last()) {
+        seat_clip(p, id, &field.seat(looks, canvas(p)));
+    }
+}
+
 fn seat_clip(p: &mut Project, id: Id, seat: &Seat) {
     let Some(mut c) = p.clip(id).cloned() else { return };
     seat.take(p, &mut c);

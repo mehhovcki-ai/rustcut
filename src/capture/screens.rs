@@ -1,16 +1,45 @@
 //! What can be recorded, the key that ends a recording while another program is in front, and programs that end with us.
 use std::process::Child;
 
-/// a screen in pixels of the whole desktop
+/// a screen or a window, in pixels of the whole desktop
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Screen {
     /// what the system calls it, the same after a restart
     pub name: String,
-    /// for Windows, others go by the place
+    /// of a window, or a screen on Windows
     pub handle: u64,
+    pub window: bool,
     pub at: [i32; 2],
     pub size: [u32; 2],
     pub main: bool,
+    /// how many pixels are left out at the left, above, at the right and below
+    pub crop: [u32; 4],
+}
+
+impl Screen {
+    /// Only this part of it, from 0 to 1 from the left and from above to the right and down. Never less than 64 pixels.
+    pub fn part(mut self, [l, t, r, b]: [f32; 4]) -> Screen {
+        for (i, (from, to)) in [(l, r), (t, b)].into_iter().enumerate() {
+            let all = self.size[i];
+            let px = |v: f32| (v.clamp(0.0, 1.0) * all as f32).round() as u32;
+            let wide = px(to).saturating_sub(px(from)).max(64).min(all);
+            let from = px(from).min(all - wide);
+            (self.crop[i], self.crop[i + 2]) = (from, all - wide - from);
+        }
+        self
+    }
+    /// how large the picture is
+    pub fn seen(&self) -> [u32; 2] {
+        [0, 1].map(|i| self.size[i].saturating_sub(self.crop[i] + self.crop[i + 2]) & !1)
+    }
+}
+
+/// All windows one could record, those of rustcut are not among them.
+pub fn windows() -> Vec<Screen> {
+    let mut all = if screens().is_ok() { system::windows() } else { vec![] };
+    all.retain(|w| w.size[0] >= 64 && w.size[1] >= 64 && !w.name.trim().is_empty());
+    all.sort_by_key(|w| w.name.to_lowercase());
+    all
 }
 
 /// All screens, the main one first. Or why there is nothing to record here.
@@ -70,10 +99,21 @@ mod system {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn EnumDisplayMonitors(dc: isize, clip: *const [i32; 4], each: Each, data: isize) -> i32;
+        fn EnumWindows(each: unsafe extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
+        fn IsWindowVisible(window: isize) -> i32;
+        fn IsIconic(window: isize) -> i32;
+        fn GetWindow(window: isize, which: u32) -> isize;
+        fn GetWindowTextW(window: isize, text: *mut u16, most: i32) -> i32;
+        fn GetWindowRect(window: isize, at: *mut [i32; 4]) -> i32;
+        fn GetWindowThreadProcessId(window: isize, process: *mut u32) -> u32;
         fn GetMonitorInfoW(monitor: isize, info: *mut Info) -> i32;
         fn RegisterHotKey(window: isize, id: i32, keys: u32, key: u32) -> i32;
         fn UnregisterHotKey(window: isize, id: i32) -> i32;
         fn PeekMessageW(message: *mut [u64; 6], window: isize, first: u32, last: u32, remove: u32) -> i32;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmGetWindowAttribute(window: isize, what: u32, value: *mut u32, size: u32) -> i32;
     }
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -91,7 +131,8 @@ mod system {
                     let [l, t, r, b] = i.all;
                     let name = String::from_utf16_lossy(i.name.split(|c| *c == 0).next().unwrap_or(&[]));
                     let size = [(r - l).max(0) as u32, (b - t).max(0) as u32];
-                    let s = Screen { name, handle: monitor as u64, at: [l, t], size, main: i.flags & 1 != 0 };
+                    let main = i.flags & 1 != 0;
+                    let s = Screen { name, handle: monitor as u64, at: [l, t], size, main, ..Default::default() };
                     (*(data as *mut Vec<Screen>)).push(s);
                 }
             }
@@ -100,6 +141,33 @@ mod system {
         let mut all: Vec<Screen> = vec![];
         unsafe { EnumDisplayMonitors(0, std::ptr::null(), each, &mut all as *mut _ as isize) };
         Ok(all)
+    }
+
+    pub fn windows() -> Vec<Screen> {
+        unsafe extern "system" fn each(window: isize, data: isize) -> i32 {
+            const OWNER: u32 = 4;
+            const CLOAKED: u32 = 14;
+            // all pointers live as long as the call below
+            unsafe {
+                let (mut process, mut cloaked, mut at, mut text) = (0, 0, [0; 4], [0u16; 256]);
+                GetWindowThreadProcessId(window, &mut process);
+                // apps that sleep and those on other desktops count as visible
+                DwmGetWindowAttribute(window, CLOAKED, &mut cloaked, 4);
+                let there = IsWindowVisible(window) != 0 && IsIconic(window) == 0 && cloaked == 0 && GetWindow(window, OWNER) == 0;
+                let n = GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32);
+                if there && process != std::process::id() && GetWindowRect(window, &mut at) != 0 {
+                    let [l, t, r, b] = at;
+                    let size = [(r - l).max(0) as u32, (b - t).max(0) as u32];
+                    let name = String::from_utf16_lossy(&text[..n.max(0) as usize]);
+                    let s = Screen { name, handle: window as u64, window: true, at: [l, t], size, ..Default::default() };
+                    (*(data as *mut Vec<Screen>)).push(s);
+                }
+            }
+            1
+        }
+        let mut all: Vec<Screen> = vec![];
+        unsafe { EnumWindows(each, &mut all as *mut _ as isize) };
+        all
     }
 
     /// Listens for a key everywhere. Belongs to the thread that made it, Windows sends it there.
@@ -152,7 +220,7 @@ mod system {
     use x11rb::connection::Connection;
     use x11rb::protocol::Event;
     use x11rb::protocol::randr::ConnectionExt as _;
-    use x11rb::protocol::xproto::{ConnectionExt as _, GrabMode, ModMask};
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, GrabMode, MapState, ModMask};
     use x11rb::rust_connection::RustConnection;
 
     pub fn screens() -> Result<Vec<Screen>, String> {
@@ -170,15 +238,43 @@ mod system {
                 let name = x.get_atom_name(m.name)?.reply()?.name;
                 Ok(Screen {
                     name: String::from_utf8_lossy(&name).into_owned(),
-                    handle: 0,
                     at: [m.x as i32, m.y as i32],
                     size: [m.width as u32, m.height as u32],
                     main: m.primary,
+                    ..Default::default()
                 })
             };
             all.monitors.into_iter().map(one).collect()
         };
         ask().map_err(|e| tf!("The screens could not be found: {e}"))
+    }
+
+    pub fn windows() -> Vec<Screen> {
+        let ask = || -> Result<Vec<Screen>, Box<dyn std::error::Error>> {
+            let (x, n) = x11rb::connect(None)?;
+            let root = x.setup().roots[n].root;
+            let atom = |name: &str| -> Result<u32, Box<dyn std::error::Error>> { Ok(x.intern_atom(false, name.as_bytes())?.reply()?.atom) };
+            let read = |w: u32, what: u32| Some(x.get_property(false, w, what, AtomEnum::ANY, 0, 4096).ok()?.reply().ok()?);
+            let list = read(root, atom("_NET_CLIENT_LIST")?).and_then(|r| Some(r.value32()?.collect::<Vec<_>>())).unwrap_or_default();
+            // without a window manager
+            let list = if list.is_empty() { x.query_tree(root)?.reply()?.children } else { list };
+            let (title, process) = (atom("_NET_WM_NAME")?, atom("_NET_WM_PID")?);
+            let one = |w: u32| {
+                let seen = x.get_window_attributes(w).ok()?.reply().ok()?.map_state == MapState::VIEWABLE;
+                let own = read(w, process).and_then(|r| r.value32()?.next()) == Some(std::process::id());
+                let name = [title, AtomEnum::WM_NAME.into()].into_iter().filter_map(|a| read(w, a)).find(|r| !r.value.is_empty())?.value;
+                let g = x.get_geometry(w).ok()?.reply().ok()?;
+                (seen && !own).then(|| Screen {
+                    name: String::from_utf8_lossy(&name).into_owned(),
+                    handle: w as u64,
+                    window: true,
+                    size: [g.width as u32, g.height as u32],
+                    ..Default::default()
+                })
+            };
+            Ok(list.into_iter().filter_map(one).collect())
+        };
+        ask().unwrap_or_default()
     }
 
     /// Listens for a key everywhere.
@@ -223,6 +319,10 @@ mod system {
 
     pub fn screens() -> Result<Vec<Screen>, String> {
         Err(t!("rustcut can not record the screen of a Mac yet. Record it with Cmd+Shift+5 and drop the video here.").into())
+    }
+
+    pub fn windows() -> Vec<Screen> {
+        vec![]
     }
 
     pub struct Listener;

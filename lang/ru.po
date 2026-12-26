@@ -135,13 +135,16 @@ msgstr "Эта папка заполнена."
 msgid "Windows Graphics Capture"
 msgstr "Windows Graphics Capture"
 
-msgid "no picture came"
-msgstr "картинка не пришла"
+msgid "The screen could not be recorded: no picture came"
+msgstr "Экран не удалось записать: картинка не пришла"
+
+msgid "The screen could not be recorded: {said}"
+msgstr "Экран не удалось записать: {said}"
 
 # ---------- capture/mod.rs ----------
 
-msgid "The screen could not be recorded: {e}"
-msgstr "Экран не удалось записать: {e}"
+msgid "The picture of the webcam has stopped: {}"
+msgstr "Картинка веб-камеры больше не приходит: {}"
 
 msgid "The picture of the screen has stopped: {}"
 msgstr "Картинка экрана больше не приходит: {}"
@@ -183,6 +186,17 @@ msgstr "Не удалось найти экраны: {e}"
 
 msgid "rustcut can not record the screen of a Mac yet. Record it with Cmd+Shift+5 and drop the video here."
 msgstr "На Mac rustcut пока не умеет записывать экран. Запишите его через Cmd+Shift+5 и перетащите видео сюда."
+
+# ---------- capture/webcams.rs ----------
+
+msgid "Another program uses this webcam. Close it and look again."
+msgstr "Эту веб-камеру использует другая программа. Закройте её и нажмите «Искать снова»."
+
+msgid "The webcam shows no picture. Is it plugged in? Windows settings, Privacy & security, Camera may block it too."
+msgstr "От веб-камеры нет картинки. Она подключена? Доступ может запрещать и Windows: Параметры, Конфиденциальность и защита, Камера."
+
+msgid "The webcam shows no picture. Is it plugged in?"
+msgstr "От веб-камеры нет картинки. Она подключена?"
 
 # ---------- checkup.rs ----------
 
@@ -10278,8 +10292,11 @@ msgstr "Задержка {:.0} мс, записи сдвигаются на ст
 msgid "The microphone, while the video plays"
 msgstr "Микрофон, пока играет видео"
 
-msgid "The screen, with or without sound"
-msgstr "Экран, со звуком или без"
+msgid "Screen and webcam"
+msgstr "Экран и веб-камера"
+
+msgid "What you do on the computer, and you, with or without sound"
+msgstr "Всё, что происходит на компьютере, и вы сами, со звуком или без"
 
 msgid "A recording was cut off by a crash. All of it is still there."
 msgstr "Запись оборвалась из-за сбоя. Она вся на месте."
@@ -10403,6 +10420,15 @@ msgstr "Забыть этот дубль"
 msgid "Your voice is being recorded, stop that first"
 msgstr "Идёт запись голоса, сначала остановите её"
 
+msgid "The screens are not found yet, try again in a moment."
+msgstr "Экраны ещё не найдены, повторите через секунду."
+
+msgid "No webcam was found. Plug one in and look again."
+msgstr "Веб-камера не найдена. Подключите её и нажмите «Искать снова»."
+
+msgid "Switch on what you want to record"
+msgstr "Включите то, что нужно записать"
+
 msgid "The microphone is not ready yet."
 msgstr "Микрофон ещё не готов."
 
@@ -10424,14 +10450,44 @@ msgstr "Экран {n}, {w} x {h}"
 msgid "Looking for screens"
 msgstr "Поиск экранов"
 
-msgid "Look at the screens again"
-msgstr "Посмотреть на экраны ещё раз"
+msgid "Look at the screens and windows again"
+msgstr "Посмотреть на экраны и окна ещё раз"
 
-msgid "Record what you say, on a track of its own"
-msgstr "Записывать голос, на отдельную дорожку"
+msgid "Only {w} x {h} of it"
+msgstr "Только часть, {w} x {h}"
+
+msgid "All of it"
+msgstr "Весь экран"
+
+msgid "Looking for webcams"
+msgstr "Поиск веб-камер"
+
+msgid "rustcut can not record the webcam of a Mac yet."
+msgstr "На Mac rustcut пока не умеет записывать веб-камеру."
+
+msgid "Look for webcams again, and through this one"
+msgstr "Искать веб-камеры снова и показать картинку этой"
+
+msgid "None was found"
+msgstr "Ничего не найдено"
+
+msgid "Only sound"
+msgstr "Только звук"
+
+msgid "Drag over the picture to record only a part of the screen, a double click takes all of it"
+msgstr "Выделите мышью часть картинки, чтобы записать только её. Двойной щелчок вернёт весь экран"
+
+msgid "Record a screen, a window or a part of the screen"
+msgstr "Записывать экран, окно или часть экрана"
+
+msgid "Record yourself, in a corner over the screen"
+msgstr "Записывать себя, в углу поверх экрана"
 
 msgid "Microphone"
 msgstr "Микрофон"
+
+msgid "Record what you say, on a track of its own"
+msgstr "Записывать голос, на отдельную дорожку"
 
 msgid "Record what comes out of the speakers, on a track of its own"
 msgstr "Записывать то, что звучит из динамиков, на отдельную дорожку"
@@ -10457,8 +10513,11 @@ msgstr "{key} останавливает запись из любой прогр
 msgid "{} so far, {} a minute"
 msgstr "Уже {}, по {} в минуту"
 
-msgid "A game takes about {} a minute, a calm screen much less"
-msgstr "Игра занимает около {} в минуту, спокойный экран гораздо меньше"
+msgid "A game takes about {} a minute"
+msgstr "Игра занимает около {} в минуту"
+
+msgid "A calm screen takes a tenth of that"
+msgstr "Спокойный экран занимает в десять раз меньше"
 
 msgid "{} free, enough for {}"
 msgstr "Свободно {}, хватит на {}"

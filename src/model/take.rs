@@ -94,17 +94,23 @@ impl Project {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
     Screen,
+    Webcam,
     Voice,
     Computer,
 }
 
 impl Role {
-    pub const ALL: [Role; 3] = [Role::Screen, Role::Voice, Role::Computer];
+    pub const ALL: [Role; 4] = [Role::Screen, Role::Webcam, Role::Voice, Role::Computer];
+    /// the kind of its files
+    pub fn ending(self) -> &'static str {
+        if matches!(self, Role::Screen | Role::Webcam) { "mkv" } else { "wav" }
+    }
     /// the name of its files, and of a track that is made for it
     // stays English
     pub fn file(self) -> &'static str {
         match self {
             Role::Screen => "Screen",
+            Role::Webcam => "Webcam",
             Role::Voice => "Voice",
             Role::Computer => "Computer",
         }
@@ -126,17 +132,17 @@ impl Project {
     }
 
     /// Put the files of one recording at frame `at`, each on a track of its own and grouped, so nobody tears them apart. With
-    /// each comes the second at which the recording begins in it. The screen goes on the main track when nothing of that
-    /// comes later, or over everything else. Returns the clips, and where they begin.
+    /// each comes the second at which the recording begins in it. The first picture goes on the main track when
+    /// nothing of that comes later, or over everything else, and the next one over it. Returns the clips, and where they begin.
     pub fn add_recording(&mut self, parts: &[(Role, Id, f64)], at: i64, secs: f64) -> (Vec<Id>, i64) {
         let main = self.of_kind(TrackKind::Video).first().copied().filter(|t| !self.tracks[*t].lock);
-        let screen = parts.iter().any(|p| p.0 == Role::Screen);
-        let last = main.map(|t| self.tracks[t].clips.last().map_or(0, |c| c.end())).filter(|e| screen && *e <= at);
+        let film = parts.iter().any(|p| p.0.ending() == "mkv");
+        let last = main.map(|t| self.tracks[t].clips.last().map_or(0, |c| c.end())).filter(|e| film && *e <= at);
         // the magnet would move it there anyway, and its sounds would stay behind
         let at = last.filter(|_| self.magnetic).unwrap_or(at);
         let len = (secs * self.fps.f64()).round() as i64;
         let group = Some(self.id()).filter(|_| parts.len() > 1);
-        let mut made = vec![];
+        let (mut made, mut on_main) = (vec![], last.is_some());
         for &(role, media, src) in parts {
             let Some((kind, mut c)) = self.clip_from(media, at) else { continue };
             let there = self.media(media).map_or(0.0, |m| m.dur) - src.max(0.0);
@@ -146,7 +152,7 @@ impl Project {
             }
             made.push(c.id);
             if kind == TrackKind::Video {
-                match main.filter(|_| last.is_some()) {
+                match main.filter(|_| std::mem::take(&mut on_main)) {
                     Some(t) => self.tracks[t].clips.push(c),
                     None => self.place_on_top(c),
                 }
