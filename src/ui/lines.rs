@@ -246,7 +246,7 @@ fn pictures(r: &mut Renderer, p: &Project, dur: f64) -> Option<Thumbs> {
     let every = (dur / PICTURES).max(1.0);
     let h = 54;
     let w = ((p.w as f64 / p.h as f64 * h as f64) as u32).clamp(8, 400);
-    let last = (p.duration() - 1).max(0);
+    let last = (p.length() - 1).max(0);
     let mut frames = vec![];
     for i in 0..(dur / every).ceil().max(1.0) as i64 {
         let at = ((i as f64 * every * p.fps.f64()) as i64).min(last);

@@ -129,8 +129,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             }
         };
         draw(ui.painter(), card.pic);
-        // there is only ever one, so the whole card is the button
-        if (card.plus(ui, "Put it on the selected clip") || card.r.clicked()) && !blank {
+        if card.plus(ui, ed.settings.one_click, "Put it on the selected clip") && !blank {
             put = Some(i);
         }
         if on.as_ref() == Some(&look.key) {

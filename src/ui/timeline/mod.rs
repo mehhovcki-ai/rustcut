@@ -445,6 +445,15 @@ fn find_missing(ed: &Editor, v: &mut View) {
     ed.ctx.request_repaint_after(EVERY);
 }
 
+/// What the video does not show and play any more, like the rest of the music, is darker.
+fn behind_the_end(p: &Project, paint: &egui::Painter, rect: Rect, x: impl Fn(i64) -> f32) {
+    let (end, all) = (p.duration(), p.end());
+    if 0 < end && end < all {
+        paint.rect_filled(Rect::from_x_y_ranges(x(end)..=x(all), rect.y_range()), 0.0, theme::BACK.gamma_multiply(0.6));
+        paint.vline(x(end), rect.y_range(), Stroke::new(1.0, theme::DIM.gamma_multiply(0.6)));
+    }
+}
+
 /// lines and boxes on top of the clips
 fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
     let paint = ui.painter().with_clip_rect(l.rect);
@@ -457,6 +466,7 @@ fn overlay(ed: &Editor, v: &View, l: &Lanes, ui: &egui::Ui, ruler: Rect) {
             paint.vline(l.x(f), y, Stroke::new(1.0, theme::DIM.gamma_multiply(0.6)));
         }
     }
+    behind_the_end(&ed.p, &paint, l.rect, |f| l.x(f));
     if let Some(r) = v.drag.as_ref().and_then(|d| d.rubber_band(l, ui)) {
         paint.rect(r, 0.0, theme::TEXT.gamma_multiply(0.08), Stroke::new(1.0, theme::DIM), egui::StrokeKind::Inside);
     }

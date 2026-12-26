@@ -654,3 +654,27 @@ fn the_picture_a_transition_goes_by_is_needed() {
     compound(&mut p, &[b, c]);
     assert!(needed(&p), "also deep inside");
 }
+
+#[test]
+fn a_compound_clip_is_as_long_as_its_sound() {
+    let (mut p, [a, b, c, text, _]) = film();
+    p.magnetic = false;
+    let song = p.id();
+    p.tracks[1].clips = vec![Clip::new(song, Kind::Media(101), 60, 240)];
+    assert_eq!((p.duration(), p.length()), (180, 300));
+    let id = compound(&mut p, &[a, b, c, text, song]);
+    // the clip is a picture to its end, and the video too
+    assert_eq!((p.clip(id).unwrap().len, p.duration()), (300, 300));
+    // inside of it one plays all that the clip shows
+    let inner = line(&p, id);
+    let main = p.main_line();
+    assert!(p.open_line(inner) && p.lies_inside());
+    assert_eq!((p.duration(), p.ends().0), (300, 180));
+    assert!((p.main_secs() - 10.0).abs() < 1e-9);
+    // a timeline that lies nowhere is a video of its own
+    p.open_line(main);
+    p.tracks[0].clips.clear();
+    p.settle_lines();
+    p.open_line(inner);
+    assert_eq!((p.lies_inside(), p.duration()), (false, 180));
+}

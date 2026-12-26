@@ -42,7 +42,7 @@ impl Project {
         const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
         let marked = self.all_tracks().flat_map(|t| &t.clips).flat_map(|c| &c.drives).any(|d| matches!(d.by, Source::Marks { .. }));
         let needs = match () {
-            _ if marked => VERSION,
+            _ if self.sound_end || marked => VERSION,
             _ if self.all_tracks().any(|t| t.captions) || self.around() => TABLES,
             _ if self.spacious() => SPACE,
             _ if NEW.iter().any(|w| text.contains(w)) => LINES,

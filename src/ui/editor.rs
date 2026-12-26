@@ -146,6 +146,8 @@ pub struct Editor {
     pub blade: bool,
     /// frame under the mouse in the timeline, the player shows it while nothing plays
     pub skim: Option<i64>,
+    /// a project and how it sounds, see `until_end`
+    ended: Option<(Arc<Project>, Arc<Project>)>,
     /// a text clip was opened by double click, its text field should take the keyboard
     pub focus_text: bool,
     /// the name in the details wants the keyboard
@@ -270,6 +272,7 @@ impl Editor {
             ripple: false,
             blade: false,
             skim: None,
+            ended: None,
             focus_text: false,
             focus_name: false,
             cropping: false,
@@ -520,6 +523,7 @@ impl Editor {
             self.player.pause();
         } else if self.rate != 0.0 {
             let p = self.heard();
+            let p = self.until_end(p);
             self.player.play(p, self.at, self.rate as i64);
         }
         self.ctx.request_repaint();
@@ -561,7 +565,7 @@ impl Editor {
         self.play(0.0);
         self.at = from;
         self.play(1.0);
-        self.listen = Some((back, end.min(self.p.duration())));
+        self.listen = Some((back, end.min(self.p.length())));
     }
 
     /// Play the transition into a clip once. The playhead stays just before the cut, so play shows it again.
@@ -613,12 +617,27 @@ impl Editor {
         self.player.play(p, self.at, 1);
     }
 
-    /// first and last frame of what plays, a recording goes on after the last clip
+    /// First and last frame of what plays, a recording goes on after the last clip. Whoever starts behind the end of the video
+    /// wants to hear the music that is left there.
     fn span(&self) -> (i64, i64) {
+        let end = self.p.duration();
         match self.recording() {
             true => (0, i64::MAX),
-            false => self.p.range.filter(|_| self.looping).unwrap_or((0, self.p.duration())),
+            false => self.p.range.filter(|_| self.looping).unwrap_or((0, if self.at > end { self.p.length() } else { end })),
         }
+    }
+
+    /// `p` for the ears: music that is longer than the video fades out at its end, as in the export.
+    fn until_end(&mut self, p: Arc<Project>) -> Arc<Project> {
+        if self.at > p.duration() || self.recording() {
+            return p;
+        }
+        if let Some((_, made)) = self.ended.as_ref().filter(|e| Arc::ptr_eq(&e.0, &p)) {
+            return made.clone();
+        }
+        let made = p.ended().map_or(p.clone(), Arc::new);
+        self.ended = Some((p, made.clone()));
+        made
     }
 
     /// stop at the end or go around, and give edits to the sound
@@ -638,6 +657,7 @@ impl Editor {
         }
         // a microphone and faders are not recorded at the same time
         let p = if self.recording() { self.heard() } else { self.recorded() };
+        let p = self.until_end(p);
         let (from, to) = self.span();
         let round = Some((from, to)).filter(|_| self.looping && !self.recording() && to > from);
         self.player.update(&p, round);

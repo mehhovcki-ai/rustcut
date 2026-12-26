@@ -240,7 +240,7 @@ fn time(ed: &mut Editor, ui: &mut Ui, total: bool) {
     let r = out.response.response.on_hover_text("Type a time and press Enter to go there. 1512 is 15 seconds and 12 frames.");
     if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
         match parse(ed.p.fps, &text) {
-            Some(f) => ed.seek(f.min(ed.p.duration())),
+            Some(f) => ed.seek(f.min(ed.p.length())),
             None => ed.complain(format!("{text} is not a time")),
         }
     }

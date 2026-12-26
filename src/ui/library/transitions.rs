@@ -79,7 +79,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         if card.r.clicked() {
             picked = kind.look.key;
         }
-        if card.plus(ui, "Put it before the selected clip, or on the cut closest to the playhead") {
+        if card.plus(ui, ed.settings.one_click, "Put it before the selected clip, or on the cut closest to the playhead") {
             add = Some(kind);
         }
         card.drag(ui, kind, kind.look.name, draw);
