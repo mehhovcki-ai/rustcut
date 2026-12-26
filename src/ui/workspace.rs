@@ -420,6 +420,17 @@ impl Workspace {
     }
 }
 
+/// A panel too narrow for its rows can be moved sideways, nothing is cut off for good.
+fn at_least(ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)) {
+    if ui.available_width() >= inspector::NARROW {
+        return add(ui);
+    }
+    egui::ScrollArea::horizontal().auto_shrink(false).show(ui, |ui| {
+        ui.set_width(inspector::NARROW);
+        add(ui)
+    });
+}
+
 impl Behavior<Panel> for Panes<'_> {
     fn pane_ui(&mut self, ui: &mut Ui, _: TileId, panel: &mut Panel) -> UiResponse {
         let ed = &mut *self.ed;
@@ -437,9 +448,9 @@ impl Behavior<Panel> for Panes<'_> {
         };
         match panel {
             Panel::Library => inside(ui, &mut |ui| library::show(ed, ui)),
-            Panel::Details => inside(ui, &mut |ui| inspector::show(ed, ui)),
+            Panel::Details => inside(ui, &mut |ui| at_least(ui, &mut |ui| inspector::show(ed, ui))),
             Panel::Mixer => inside(ui, &mut |ui| mixer::show(ed, ui)),
-            Panel::Record => inside(ui, &mut |ui| record::show(ed, ui)),
+            Panel::Record => inside(ui, &mut |ui| at_least(ui, &mut |ui| record::show(ed, ui))),
             Panel::Loudness => inside(ui, &mut |ui| loudness::show(ed, ui)),
             Panel::Tones => inside(ui, &mut |ui| spectrum::show(ed, ui)),
             Panel::History => inside(ui, &mut |ui| history::show(ed, ui)),

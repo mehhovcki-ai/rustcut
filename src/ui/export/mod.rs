@@ -215,8 +215,11 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
 
     ui.add_space(4.0);
     ui.horizontal_top(|ui| {
-        picture(ed, &mut st.shot, &p, head, ui);
-        ui.add_space(10.0);
+        // with large texts in a small window only the settings fit
+        if ui.available_width() > 700.0 {
+            picture(ed, &mut st.shot, &p, head, ui);
+            ui.add_space(10.0);
+        }
         ui.vertical(|ui| {
             egui::Grid::new("export").num_columns(2).spacing(vec2(12.0, 10.0)).show(ui, |ui| simple(ed, st, &p, ui));
         });
@@ -259,7 +262,7 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.set_min_height(40.0);
         ui.vertical(|ui| {
-            ui.set_width(520.0);
+            ui.set_width(ui.available_width() - 180.0);
             let what = match c.format {
                 Format::H264 => "MP4 video",
                 Format::Hevc => "MP4 video, HEVC",
@@ -602,7 +605,7 @@ fn running(st: &State, ui: &mut Ui) {
     let part = st.progress().unwrap_or(0.0);
     ui.add_space(10.0);
     ui.label(RichText::new(format!("{:.0}%", (part * 100.0).floor())).font(theme::strong(theme::BIG)));
-    ui.add(egui::ProgressBar::new(part).desired_width(720.0).desired_height(8.0).corner_radius(theme::ROUND).fill(theme::accent()));
+    ui.add(egui::ProgressBar::new(part).desired_width(f32::INFINITY).desired_height(8.0).corner_radius(theme::ROUND).fill(theme::accent()));
     ui.add_space(4.0);
     let text = if r.prog.stop.load(Ordering::Relaxed) {
         "Stopping".to_string()
@@ -617,7 +620,7 @@ fn running(st: &State, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.set_min_height(40.0);
         ui.vertical(|ui| {
-            ui.set_width(560.0);
+            ui.set_width(ui.available_width() - 160.0);
             ui.label(text);
             let enc = r.prog.encoder.lock().unwrap().clone();
             let by = if enc.is_empty() { String::new() } else { format!("Encoder: {}. ", encoder_name(&enc)) };
