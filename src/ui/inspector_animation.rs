@@ -131,9 +131,12 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             // in place of the one whose settings are shown, the others stay
             (Some(kind), None) => {
                 let new = Motion::new(kind, p.fps);
-                change(ed, both, &|c| match c.moves_mut(tab).get_mut(nth) {
-                    Some(m) => *m = Motion { seed: m.seed, ..new },
-                    None => c.add_motion(tab, new),
+                change(ed, both, &|c| {
+                    let new = c.fitted(new);
+                    match c.moves_mut(tab).get_mut(nth) {
+                        Some(m) => *m = Motion { seed: m.seed, ..new },
+                        None => c.add_motion(tab, new),
+                    }
                 });
                 play = true;
             }
@@ -172,18 +175,24 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         let info = m.kind.info();
         let before = m;
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.weak(if edges { "Length" } else { "One round" });
-            ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
-            let mut secs = p.fps.secs(m.len);
-            let longest = if edges { p.fps.secs(first.len).clamp(0.2, 10.0) } else { 30.0 };
-            let top = longest.max(secs);
-            let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.1..=top).logarithmic(!edges).max_decimals(2).suffix(" s"));
-            if r.changed() {
-                m.len = ((secs * p.fps.f64()).round() as i64).max(1);
-            }
-            play |= r.drag_stopped();
-        });
+        // the clip or the music says how long the others take
+        if !(m.kind.whole() || m.beat > 0) {
+            ui.horizontal(|ui| {
+                ui.weak(if edges { "Length" } else { "One round" });
+                ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
+                let mut secs = p.fps.secs(m.len);
+                let longest = if edges { p.fps.secs(first.len).clamp(0.2, 10.0) } else { 30.0 };
+                let top = longest.max(secs);
+                let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.1..=top).logarithmic(!edges).max_decimals(2).suffix(" s"));
+                if r.changed() {
+                    m.len = ((secs * p.fps.f64()).round() as i64).max(1);
+                }
+                play |= r.drag_stopped();
+            });
+        }
+        if !edges && !m.kind.whole() && !info.letters {
+            play |= on_the_beat(ed, ui, &mut m.beat);
+        }
         if ids.len() > 1 {
             let when = if both { vec![When::In, When::Out] } else { vec![tab] };
             play |= one_by_one(ed, ui, &ids, &when, nth, &mut view.order);
@@ -244,6 +253,7 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             change(ed, both, &|c| {
                 if let Some(x) = c.moves_mut(tab).get_mut(nth) {
                     x.len = if m.len != before.len { m.len } else { x.len };
+                    x.beat = if m.beat != before.beat { m.beat } else { x.beat };
                     x.ease = if m.ease != before.ease { m.ease } else { x.ease };
                     x.side = if m.side != before.side { m.side } else { x.side };
                     x.strength = if m.strength != before.strength { m.strength } else { x.strength };
@@ -297,6 +307,25 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         view.once = Some((stop.min(ed.p.duration()), rest));
     }
     ui.data_mut(|d| d.insert_temp(key, view));
+}
+
+/// Whether a loop starts over with the music. True when it changed.
+fn on_the_beat(ed: &mut Editor, ui: &mut egui::Ui, beat: &mut u8) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
+    let all = [(0, "Free", "At its own pace"), (1, "Every beat", ""), (2, "Every 2nd", ""), (4, "Every 4th", "")];
+    let hit = widgets::choice(ui, rect, &all.map(|(n, name, hint)| (name, hint, n == *beat)));
+    if let Some(i) = hit {
+        *beat = all[i].0;
+    }
+    if *beat > 0 && ed.p.beat_around(Hear::Mix, 1, ed.p.duration() as f64).is_none() {
+        ui.horizontal(|ui| {
+            ui.weak("No beats are known yet");
+            if ui.button("Find them").clicked() {
+                ed.act(crate::ui::Action::FindBeats);
+            }
+        });
+    }
+    hit.is_some()
 }
 
 /// How much later each of the selected clips begins than the one before, and which one is first. True when it changed.

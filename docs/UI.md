@@ -55,6 +55,7 @@ Show the thing and let people grab it, numbers come second. No long list of slid
 - **Video:** the canvas in small. The clip on it is moved and scaled with the same code as in the player (`preview::handles`, a `View` with `pick: false`). Tiles draw what they do. Crop is made in the player (`ed.cropping`), the panel only has the switch and the shapes.
 - **Audio, fades:** `strip.rs` draws the clip, its corners are the fades, its line is the volume.
 - **Speed:** chips, slider, and a length that can be typed: the speed follows.
+- **A right click on a value** says what else can move it: music, beat, another value, a formula. Its settings open right below the value (`inspector/drive.rs`).
 - One switch for on and off (`widgets::toggle`), never a pair of buttons.
 - The diamond of a value shows under the mouse, or always once the value has keys. In a narrow panel the way to the next key is in its right click menu.
 - Everything works from 240 wide and for several clips, "mixed" stands where they differ.

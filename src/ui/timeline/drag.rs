@@ -755,6 +755,7 @@ pub(super) fn from_library(ed: &mut Editor, v: &mut View, l: &Lanes, ui: &egui::
         if area.dnd_release_payload::<&'static TransKind>().is_some() {
             v.dropping = false;
             ed.sel = id.into_iter().collect();
+            crate::ui::library::transitions::show_details(ed, ui);
         }
         return;
     }

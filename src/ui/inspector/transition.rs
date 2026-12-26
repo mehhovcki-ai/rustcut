@@ -63,7 +63,11 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
 
     if !sound {
         if !mixed {
-            for s in slots {
+            // with a file to go by there is no pattern
+            let idle = |s: &Slot| {
+                first.picture.is_some() && kind.picture && matches!(s, Slot::Effect(_, v, _) if ["kind", "size"].contains(&v.key))
+            };
+            for s in slots.into_iter().filter(|s| !idle(s)) {
                 match s {
                     Slot::Effect(id, v, 0) if v.kind == ValueKind::Point => {
                         let both = [0, 1].map(|i| (["X ", "Y "][i as usize], Slot::Effect(id, v, i)));

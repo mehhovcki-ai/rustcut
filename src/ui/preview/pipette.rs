@@ -84,9 +84,10 @@ fn under(ed: &mut Editor, v: View, at: Pos2) -> Option<(Arc<Frame>, i64, i64)> {
     let p = ed.p.clone();
     let c = p.clip(id)?;
     let natural = ed.renderer.natural(&p, c);
+    let leads = ed.renderer.leads(&p, c);
     let f = ed.renderer.source_picture(id)?;
     let at = v.find(at);
-    let [x, y] = placed(&p, c, v.head, natural).find(at.x, at.y).filter(|p| p.iter().all(|x| (0.0..1.0).contains(x)))?;
+    let [x, y] = placed(&p, c, v.head, natural, &leads).find(at.x, at.y).filter(|p| p.iter().all(|x| (0.0..1.0).contains(x)))?;
     let (x, y) = (if c.flip_h { 1.0 - x } else { x }, if c.flip_v { 1.0 - y } else { y });
     let (x, y) = ((x * f.w as f32) as i64, (y * f.h as f32) as i64);
     Some((f, x, y))

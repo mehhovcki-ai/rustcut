@@ -4,6 +4,7 @@ mod bake;
 mod between;
 mod blur;
 mod chain;
+mod follow;
 #[cfg(test)]
 mod footage;
 mod gpu;
@@ -20,6 +21,9 @@ mod material_tests;
 #[cfg(test)]
 mod matte_tests;
 mod renderer;
+mod steady;
+#[cfg(test)]
+mod steady_tests;
 #[cfg(test)]
 pub mod tests;
 mod text;
@@ -29,6 +33,7 @@ mod visual_tests;
 
 pub use bake::*;
 pub use chain::*;
+pub use follow::*;
 pub use gpu::*;
 pub use grab::*;
 pub use layout::*;

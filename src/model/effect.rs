@@ -228,6 +228,8 @@ pub struct EffectNow {
     pub values: Vec<[f32; 4]>,
     pub mix: f32,
     pub masks: Vec<MaskNow>,
+    /// What is known about the footage at this moment, for the few that need it. See render/steady.rs
+    pub turn: [f32; 4],
 }
 
 impl EffectNow {
@@ -275,6 +277,7 @@ impl VisualEffect {
             values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
             mix,
             masks: vec![],
+            turn: [1.0; 4],
         }
     }
     pub(super) fn anim(&mut self, v: &'static Value, part: u8) -> Option<&mut Anim> {

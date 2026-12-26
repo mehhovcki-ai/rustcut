@@ -14,6 +14,10 @@ pub fn bake(p: &Project, c: &Clip, when: When, i: usize, natural: (f32, f32)) ->
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let end = c.len + tail;
     let m = *c.moves(when).get(i)?;
+    // it goes by the music, keys would not
+    if m.beat > 0 {
+        return None;
+    }
     // what the keys are written over
     let only = Clip { anim_loop: vec![], anim_in: vec![], anim_out: vec![], ..c.clone() };
     let mut out = c.clone();
@@ -23,6 +27,7 @@ pub fn bake(p: &Project, c: &Clip, when: When, i: usize, natural: (f32, f32)) ->
     let pose = |t: i64| c.pose(when, i, t as f64 - half, tail, p.fps);
     let len = m.len.min(end);
     let (from, to) = match when {
+        When::Loop if m.kind.whole() => (0, end),
         When::Loop => {
             let done = (m.done - m.wait).rem_euclid(m.len);
             (-done, m.len - done)
@@ -71,7 +76,7 @@ pub fn bake(p: &Project, c: &Clip, when: When, i: usize, natural: (f32, f32)) ->
         }
         let a = out.anim(param);
         a.keys = keys;
-        a.after = if when == When::Loop && !own { After::Loop } else { After::Hold };
+        a.after = if when == When::Loop && !own && !m.kind.whole() { After::Loop } else { After::Hold };
     }
     Some(out)
 }

@@ -1,5 +1,6 @@
 use crate::media::Spec;
 use crate::model::*;
+use crate::render::{Leads, carry};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -84,20 +85,20 @@ impl Uniform {
 }
 
 /// a flat transform with perspective, rows first
-type Mat = [[f32; 3]; 3];
+pub(super) type Mat = [[f32; 3]; 3];
 
 const ONE: Mat = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// `b` first, then `a`
-fn mul(a: Mat, b: Mat) -> Mat {
+pub(super) fn mul(a: Mat, b: Mat) -> Mat {
     [0, 1, 2].map(|r| [0, 1, 2].map(|c| (0..3).map(|i| a[r][i] * b[i][c]).sum()))
 }
 
-fn moved(x: f32, y: f32) -> Mat {
+pub(super) fn moved(x: f32, y: f32) -> Mat {
     [[1.0, 0.0, x], [0.0, 1.0, y], [0.0, 0.0, 1.0]]
 }
 
-fn turned(degrees: f32) -> Mat {
+pub(super) fn turned(degrees: f32) -> Mat {
     let (sin, cos) = degrees.to_radians().sin_cos();
     [[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]]
 }
@@ -118,16 +119,21 @@ fn bend(p: &Pose, at: [f32; 2], size: f32) -> Mat {
 }
 
 /// corners of a layer on the canvas, as fractions of the canvas, for the handles in the preview
-pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> [[f32; 2]; 4] {
+pub fn outline(p: &Project, c: &Clip, frame: i64, natural: (f32, f32), leads: &Leads) -> [[f32; 2]; 4] {
     let (w, h) = (p.w as f32, p.h as f32);
-    placed(p, c, frame, natural).corners().map(|[x, y]| [x / w, y / h])
+    placed(p, c, frame, natural, leads).corners().map(|[x, y]| [x / w, y / h])
 }
 
 /// where a clip is at a frame of the project, in canvas pixels
-pub fn placed(p: &Project, c: &Clip, frame: i64, natural: (f32, f32)) -> Uniform {
+pub fn placed(p: &Project, c: &Clip, frame: i64, natural: (f32, f32), leads: &Leads) -> Uniform {
     let t = (frame - c.start) as f64;
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
-    place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32))
+    let c = &*leads.live(p, c, t);
+    let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
+    if let Some(m) = carry(p, c, natural, frame as f64, leads) {
+        m.put(&mut u, 1.0);
+    }
+    u
 }
 
 /// size of a picture at 100% scale: as big as fits on the canvas
@@ -221,6 +227,16 @@ impl Uniform {
         u.mask = [far(ml, l, w), far(mt, t, h), far(mr, l, w), far(mb, t, h)];
         (u.iris[0], u.iris[1]) = ((u.iris[0] - l) / w, (u.iris[1] - t) / h);
         u
+    }
+
+    /// from uv to canvas pixels
+    pub(super) fn mat(&self) -> Mat {
+        let (a, o, d) = (self.ax, self.origin, self.depth);
+        [[a[0], a[2], o[0]], [a[1], a[3], o[1]], [d[0], d[1], d[2]]]
+    }
+    /// something more happens to it on the canvas
+    pub(super) fn carry(&mut self, m: Mat) {
+        self.put(mul(m, self.mat()));
     }
 
     /// `m` goes from uv to canvas pixels
@@ -348,14 +364,28 @@ pub fn sheet(
 }
 
 /// Scale to draw a clip with effects at. A growing one takes few steps, each size needs textures of its own.
-pub(super) fn sharpness(c: &Clip, t: f64) -> f32 {
-    let now = c.get(Param::Scale, t).max(0.0001);
-    if c.anim_at(Param::Scale).is_none_or(|a| a.keys.is_empty()) { now } else { 2f32.powf((now.log2() * 4.0).ceil() / 4.0) }
+/// `now` is the clip as it is at that moment.
+pub(super) fn sharpness(c: &Clip, now: &Clip, t: f64) -> f32 {
+    let now = now.get(Param::Scale, t).max(0.0001);
+    let driven = c.drive(Param::Scale.into()).is_some();
+    if !driven && c.anim_at(Param::Scale).is_none_or(|a| a.keys.is_empty()) { now } else { 2f32.powf((now.log2() * 4.0).ceil() / 4.0) }
 }
 
 /// biggest scale the clip reaches, rounded up to a power of two so dragging does not restart decoders
-pub(super) fn detail(c: &Clip) -> f32 {
-    let top = c.anim_at(Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max));
+pub(super) fn detail(p: &Project, c: &Clip) -> f32 {
+    let most = |c: &Clip| {
+        c.anim_at(Param::Scale).map_or(1.0, |a| a.keys.iter().map(|k| k.v).fold(if a.keys.is_empty() { a.v } else { 0.0 }, f32::max))
+    };
+    // nobody knows how far something else moves it, twice as large is still sharp
+    let more = if c.drive(Param::Scale.into()).is_some() { 2.0 } else { 1.0 };
+    let (mut top, mut follow) = (most(c) * more, c.follow);
+    // the ones in front may grow too
+    for _ in 0..DEEPEST {
+        let Some(f) = follow.filter(|f| f.size) else { break };
+        top *= p.family(f.to).map(most).fold(0.0, f32::max) / f.rest[2].max(0.01);
+        follow = p.family(f.to).find_map(|l| l.follow);
+    }
+    let top = top.min(16.0);
     2f32.powf(top.max(0.05).log2().ceil())
 }
 
@@ -413,7 +443,7 @@ const FAR: i64 = 1 << 40;
 
 pub fn spec(p: &Project, c: &Clip, m: &Media, canvas: (u32, u32)) -> Spec {
     let (fw, fh) = fit(m.w as f32, m.h as f32, (canvas.0 as f32, canvas.1 as f32));
-    let s = (fw * detail(c) / m.w as f32).min(1.0);
+    let s = (fw * detail(p, c) / m.w as f32).min(1.0);
     let even = |x: f32| ((x / 2.0).round() as u32 * 2).max(2);
     let _ = fh;
     Spec {

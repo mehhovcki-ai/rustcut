@@ -17,13 +17,13 @@ Free video editor for Windows and Linux, in Rust, GPL-3.0-only.
 - Everyone works in a git worktree with files of their own. Edits elsewhere stay tiny and are named in the report.
 - `git merge main` before you start, now and then, and before you finish. Build what others depend on first and commit it early.
 - On the build machine only through `tools/remote.sh`, at most two commands at a time, each under about a minute. Clean up temporary files, name them `/tmp/rustcut-<yours>-*`. `~/rustcut/media` is read only for everyone.
-- Local temporary files go into a folder of your own, others use the same scratch space.
+- Local temporary files go into a folder of your own, others use the same scratch space. Scripts too: a `fmt.sh` that lies there for everybody was run in the wrong checkout three times.
 - Look at every picture at full size before you call something done. Say what was not tried.
 - The repository is public: no names, addresses, hosts, keys or private paths in code, commits or pictures.
 
 ## Learned the hard way
 
-- Windows only locks files opened for reading or writing, not for appending. Open or mapped files can not be replaced or deleted there, but renamed.
+- Windows only locks files opened for reading or writing, not for appending. Open or mapped files can not be replaced or deleted there, but renamed. At the end of a test use `clear(&d)` from media::tests, `remove_dir_all(d).unwrap()` fails there while a renderer or an ffmpeg lives.
 - The Windows package has its own small ffmpeg. A filter, encoder or muxer that the code or a test uses has to be in `tools/ffmpeg.sh`, look there before you use one.
 - ffmpeg makes mono 3 dB quieter when it spreads it to stereo.
 - `pow`, `exp2` and rasterising differ between graphics cards, by up to two of 255. An effect that does nothing has to skip its math, and a test on pictures needs that much room.

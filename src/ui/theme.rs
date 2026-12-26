@@ -72,6 +72,7 @@ pub const GOOD: Color32 = Color32::from_rgb(110, 190, 110);
 pub const VIDEO_CLIP: Color32 = Color32::from_rgb(36, 72, 98);
 pub const AUDIO_CLIP: Color32 = Color32::from_rgb(30, 80, 58);
 pub const TEXT_CLIP: Color32 = Color32::from_rgb(96, 56, 92);
+pub const CONTROLLER: Color32 = Color32::from_gray(70);
 pub const MATERIAL_CLIP: Color32 = Color32::from_rgb(70, 60, 112);
 pub const ADJUST_CLIP: Color32 = Color32::from_rgb(84, 68, 36);
 

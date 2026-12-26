@@ -37,7 +37,9 @@ pub fn values(p: &Project, id: Id) -> Vec<Slot> {
         Kind::Text(s) => *p != Param::BackR || s.back.is_some(),
         _ => false,
     };
-    let own = Param::PICTURE.into_iter().filter(|_| picture).chain(Param::TEXT_ROWS.into_iter().filter(text));
+    // one cannot see a controller, only where it is
+    let seen = |v: &Param| c.kind != Kind::Controller || Param::PICTURE[..4].contains(v);
+    let own = Param::PICTURE.into_iter().filter(|v| picture && seen(v)).chain(Param::TEXT_ROWS.into_iter().filter(text));
     let effects = c.picture_slots().into_iter().filter(|_| picture);
     let time = p.media_of(c).filter(|m| !m.still).map(|_| Param::Time);
     let heard = c.sound_effects.iter().filter(|_| sound).flat_map(|e| e.slots());
