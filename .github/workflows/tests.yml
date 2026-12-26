@@ -18,6 +18,10 @@ jobs:
       - name: keep what is left of a crash
         shell: pwsh
         run: |
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          Get-ItemProperty $wer | Out-String; Get-Service WerSvc | Format-List Status, StartType
+          Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting' -ErrorAction SilentlyContinue | Out-String
+          Set-ItemProperty $wer Disabled 0; Set-Service WerSvc -StartupType Manual; Start-Service WerSvc
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\tests.exe'
           New-Item $key -Force | Out-Null
           New-ItemProperty $key DumpFolder -Value "$pwd\dumps" -PropertyType ExpandString -Force | Out-Null
@@ -26,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           $py = (Get-Command python).Source; $me = Join-Path (Split-Path $py) 'tests.exe'; Copy-Item $py $me
-          & $me -c "import faulthandler; faulthandler._raise_exception(0x87D, 1)"
+          & $me -c "import faulthandler, ctypes; print('mode', ctypes.windll.kernel32.GetErrorMode()); ctypes.windll.kernel32.SetErrorMode(0); faulthandler._raise_exception(0x87D, 1)"
           "exit code $LASTEXITCODE"; exit 1
       - name: why it died
         if: failure()
