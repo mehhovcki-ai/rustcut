@@ -30,7 +30,7 @@ impl Clip {
         When::ALL.iter().any(|w| !self.moves(*w).is_empty())
             || self.drives.iter().any(moves_along)
             || self.params.iter().any(|(p, a)| travels(*p) && keyed(a))
-            || self.effects.iter().any(|e| e.values.values().flatten().any(keyed))
+            || self.effects.iter().chain(&self.body).any(|e| e.values.values().flatten().any(keyed))
     }
 
     /// a frame between the way in and the way out
@@ -54,6 +54,9 @@ impl Clip {
         self.orient |= from.orient;
         if from.space.is_some() {
             self.stand(true);
+        }
+        if from.body.is_some() {
+            self.body = from.body.take();
         }
         for d in from.drives.iter().filter(|d| moves_along(d)) {
             self.drives.retain(|x| x.what != d.what);
@@ -92,6 +95,7 @@ impl Project {
         // a place without keys tells how far the keys next to it go, so it comes along too
         new.params = c.params.iter().filter(|(p, _)| travels(**p)).map(|(p, a)| (*p, a.clone())).collect();
         new.drives = c.drives.iter().filter(|d| moves_along(d)).cloned().collect();
+        new.body = c.body.clone().filter(|e| e.values.values().flatten().any(keyed));
         new.effects = c.effects.iter().filter(|e| e.values.values().flatten().any(keyed)).cloned().collect();
         let mut p = Project { w: self.w, h: self.h, fps: self.fps, next_id: 2, ..Default::default() };
         p.tracks[0].clips.push(new);

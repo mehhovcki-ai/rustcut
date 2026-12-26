@@ -8,10 +8,15 @@ const MOST: f32 = 64.0;
 /// What a layer looks like while the shutter is open: one list of boxes for every sample, a single one when it hardly
 /// moves. `at` gives the boxes at a moment, `angle` is how much of a frame the shutter is open, in degrees.
 pub(super) fn samples(angle: f32, t: f64, end: f64, at: impl Fn(f64) -> Vec<Uniform>) -> Vec<Vec<Uniform>> {
+    times(angle, t, end, &at).into_iter().map(at).collect()
+}
+
+/// the moments of it
+pub(super) fn times(angle: f32, t: f64, end: f64, at: &impl Fn(f64) -> Vec<Uniform>) -> Vec<f64> {
     let half = angle.clamp(0.0, 360.0) as f64 / 720.0;
     let (from, to) = ((t - half).max(t.min(0.0)), (t + half).min(end));
     if from >= to {
-        return vec![at(t)];
+        return vec![t];
     }
     let [a, b, c] = [from, (from + to) / 2.0, to].map(|t| at(t).iter().map(|u| u.corners()).collect::<Vec<_>>());
     let far = |a: &[[[f32; 2]; 4]], b: &[[[f32; 2]; 4]]| {
@@ -21,10 +26,10 @@ pub(super) fn samples(angle: f32, t: f64, end: f64, at: impl Fn(f64) -> Vec<Unif
     let way = far(&a, &b) + far(&b, &c);
     // no difference one could see, and a layer that stands still has to look exactly like without blur
     if way.is_nan() || way < 0.5 {
-        return vec![at(t)];
+        return vec![t];
     }
     let n = (way / GAP).ceil().clamp(2.0, MOST) as usize;
-    (0..n).map(|i| at(from + (to - from) * (i as f64 + 0.5) / n as f64)).collect()
+    (0..n).map(|i| from + (to - from) * (i as f64 + 0.5) / n as f64).collect()
 }
 
 /// adds up samples

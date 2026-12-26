@@ -324,6 +324,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         ("fades", (a.fade_in, a.fade_out) != (b.fade_in, b.fade_out)),
         ("animation", (&a.anim_in, &a.anim_out, &a.anim_loop, a.timing) != (&b.anim_in, &b.anim_out, &b.anim_loop, b.timing)),
         ("3D look", a.space.is_some() && b.space.is_some() && a.space != b.space),
+        ("thickness", a.body != b.body),
         ("direction", (a.flip_h, a.flip_v) != (b.flip_h, b.flip_v)),
         ("blending", a.blend != b.blend),
         ("masks", a.masks != b.masks),

@@ -133,7 +133,7 @@ impl Project {
     }
     /// is anything in here that a rustcut without 3D would lose
     pub(super) fn spacious(&self) -> bool {
-        let deep = |c: &Clip| c.space.is_some() || Param::SPACE.iter().any(|p| c.params.contains_key(p));
+        let deep = |c: &Clip| c.space.is_some() || c.body.is_some() || Param::SPACE.iter().any(|p| c.params.contains_key(p));
         self.all_tracks().any(|t| t.clips.iter().any(deep))
     }
 }

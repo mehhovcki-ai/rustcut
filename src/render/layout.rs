@@ -356,6 +356,16 @@ pub struct Sheet {
 }
 
 impl Sheet {
+    /// a part of the picture of the clip as one of this
+    pub(super) fn inside(&self, of: [f32; 4]) -> [f32; 4] {
+        let [l, t, r, b] = self.part;
+        let (px, py) = (2.0 / self.size.0 as f32, 2.0 / self.size.1 as f32);
+        let at = |v: f32, a: f32, b: f32| (v - a) / (b - a);
+        [at(of[0], l, r) - px, at(of[1], t, b) - py, at(of[2], l, r) + px, at(of[3], t, b) + py].map(|v| v.clamp(0.0, 1.0))
+    }
+    pub(super) fn part(&self) -> [f32; 4] {
+        self.part
+    }
     /// What is left to draw on the canvas: the whole texture, where the clip would be without effects.
     pub fn place(&self, u: &Uniform) -> Uniform {
         let mut placed = u.part(self.part);
