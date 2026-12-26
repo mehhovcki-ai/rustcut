@@ -422,7 +422,8 @@ impl ClipChains {
             quiet
         };
         let warm = chain_warm(effects) as i64;
-        if found.is_none() && warm > 0 {
+        // one that is off still holds the sound back
+        if found.is_none() {
             (-(late + warm)..0).for_each(|k| _ = one(k, false));
         }
         let mut done = one(0, true);

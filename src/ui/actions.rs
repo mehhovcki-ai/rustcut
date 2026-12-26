@@ -389,6 +389,8 @@ impl Editor {
             Action::Copy => self.copy(),
             Action::Paste => self.paste(head),
             Action::PasteSettings => crate::ui::inspector::attributes::ask(self),
+            // `copy` would leave the clipboard as it is, and something else be pasted
+            Action::Duplicate if self.selected().is_empty() => {}
             Action::Duplicate => {
                 self.copy();
                 let end = self.selected().iter().filter_map(|id| self.p.clip(*id)).map(|c| c.end()).max();

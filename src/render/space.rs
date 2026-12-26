@@ -265,6 +265,8 @@ pub(super) struct Piece {
 pub(super) struct Cut {
     /// x, y and 1 of a canvas pixel times this is how far inside it is
     pub line: V3,
+    /// for something thick: a place in the world times this, and the last one added, is how far inside it is
+    pub plane: [f64; 4],
     /// The other half is drawn later. Where both have the same pixel of the edge this one fills what that leaves.
     pub under: bool,
 }
@@ -273,7 +275,8 @@ pub(super) struct Cut {
 const MOST: usize = 600;
 
 /// The planes of layers with their corners, `near` is how close together two of them lie in one plane. Returned are the pieces
-/// from the back to the front, cut where they go through each other. Those in one plane keep their order.
+/// from the back to the front, cut where they go through each other. Those in one plane keep their order. One with eight corners is
+/// a box: it is cut by others, but cuts none itself.
 pub(super) fn order(layers: &[Vec<V3>], eye: &Eye, near: f64) -> Vec<Piece> {
     let planes: Vec<(V3, V3)> = layers.iter().map(|q| (q[0], unit(cross(less(q[1], q[0]), less(q[3], q[0]))))).collect();
     let all = layers.iter().enumerate().map(|(of, q)| Piece { of, points: q.clone(), cuts: vec![] }).collect();
@@ -295,9 +298,18 @@ pub(super) fn order(layers: &[Vec<V3>], eye: &Eye, near: f64) -> Vec<Piece> {
             let d = piece.points.iter().map(|p| side(by, *p));
             d.fold((f64::MAX, f64::MIN), |a, d| (a.0.min(d), a.1.max(d)))
         };
+        let thick = |q: &Piece| layers[q.of].len() == 8;
+        if all.iter().all(thick) {
+            // two that touch each other have no right order, the closer one is as good as any
+            let far = |q: &Piece| eye.see([0, 1, 2].map(|i| layers[q.of].iter().map(|p| p[i]).sum::<f64>() / 8.0)).1;
+            let mut all = all;
+            all.sort_by(|a, b| far(b).total_cmp(&far(a)));
+            out.extend(all);
+            continue;
+        }
         // the one that cuts the fewest others
         let cost = |by: &usize| all.iter().filter(|q| Some(sides(all[*by].of, q)).is_some_and(|s| s.0 < -near && s.1 > near)).count();
-        let by = all[(0..all.len().min(24)).min_by_key(cost).unwrap()].of;
+        let by = all[(0..all.len()).filter(|i| !thick(&all[*i])).take(24).min_by_key(cost).unwrap()].of;
         let (mut back, mut same, mut front) = (vec![], vec![], vec![]);
         for q in all {
             let (low, high) = sides(by, &q);
@@ -314,11 +326,22 @@ pub(super) fn order(layers: &[Vec<V3>], eye: &Eye, near: f64) -> Vec<Piece> {
                 }
                 _ => {
                     count += 1;
+                    if thick(&q) {
+                        let (on, n) = planes[by];
+                        let k = if dot(n, less(eye.at, on)) < 0.0 { -1.0 } else { 1.0 };
+                        for (keep, under, to) in [(-k, true, &mut back), (k, false, &mut front)] {
+                            let mut q = q.clone();
+                            let plane = [n[0] * keep, n[1] * keep, n[2] * keep, -dot(n, on) * keep];
+                            q.cuts.push(Cut { line: [0.0; 3], plane, under });
+                            to.push(q);
+                        }
+                        continue;
+                    }
                     let line = crossing(planes[q.of], |p| side(by, p), eye);
                     for (keep, under, to) in [(-1.0, true, &mut back), (1.0, false, &mut front)] {
                         let points = clipped(&q.points, |p| side(by, p) * keep);
                         let mut cuts = q.cuts.clone();
-                        cuts.extend(line.map(|l| Cut { line: times(l, keep), under }));
+                        cuts.extend(line.map(|l| Cut { line: times(l, keep), plane: [0.0; 4], under }));
                         to.push(Piece { of: q.of, points, cuts });
                     }
                 }

@@ -688,3 +688,20 @@ fn a_decoder_that_does_not_start_is_tried_again() {
     assert!(f.is_none() && !right, "nothing came, and that is not the right picture");
     clear(&d);
 }
+
+#[test]
+fn a_picture_with_a_percent_sign_is_no_sequence() {
+    let d = dir("percent");
+    let picture = |name: &str, colour: &str| {
+        make(&["-f", "lavfi", "-i", &format!("color={colour}:s=64x36"), "-frames:v", "1"], &d.join(name));
+    };
+    picture("blue.png", "blue");
+    picture("1001.png", "red");
+    std::fs::rename(d.join("blue.png"), d.join("100%d.png")).unwrap();
+    let m = probe(&d.join("100%d.png")).unwrap();
+    let all = reel(&m, 0.0, 12.0);
+    assert_eq!(all.len(), 1);
+    let c = &all[0].data[..3];
+    assert!(c[0] < 10 && c[2] > 240, "blue is {c:?}");
+    clear(&d);
+}

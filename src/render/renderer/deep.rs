@@ -4,6 +4,7 @@
 //! One that is cut, lit, out of focus or blurred by movement gets a picture of its own first, as large as it is seen. What
 //! happens to it then only depends on the pixel and on the plane it lies on. A shadow is the layer itself, drawn once more
 //! as it falls from the light onto the plane of another one, so it has the exact shape of letters and holes.
+use super::solid::{Body, Solid};
 use super::*;
 use crate::render::follow::carry_in_space;
 use crate::render::layout::{Mat, mul};
@@ -20,6 +21,8 @@ pub(super) struct Stand {
     pub boxes: Vec<Uniform>,
     /// the other one of a transition, which throws a shadow too
     pub other: Option<Id>,
+    /// when it is thick
+    pub solid: Option<Arc<Solid>>,
 }
 
 #[derive(Clone, Copy)]
@@ -44,24 +47,28 @@ pub(super) struct Deep {
     pub lists: [Vec<Layer>; 2],
     /// where the uniforms of both begin
     pub at: [usize; 2],
+    /// the thing itself when it is thick, there is no layer to draw then
+    pub solid: Option<(Arc<Solid>, Body)>,
+    /// shadows of thick ones on it
+    casts: Vec<(Arc<Solid>, Body)>,
     how: How,
     /// what a blurred one needs beyond the canvas, or its edges would get dark
     room: u32,
     /// the part of the canvas it is seen in: left, top, width, height
-    area: Area,
+    pub area: Area,
 }
 
 pub(super) type Area = [u32; 4];
 
 const STEP: u32 = 64;
-const LIGHTS: usize = 8;
+pub(super) const LIGHTS: usize = 8;
 const CUTS: usize = 8;
 /// shadows of all layers on all others in one frame, a file could ask for millions
 const SHADOWS: usize = 3000;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct LampNow {
+pub(super) struct LampNow {
     at: [f32; 4],
     colour: [f32; 4],
     more: [f32; 4],
@@ -95,9 +102,23 @@ struct Unit {
     layers: Vec<Layer>,
     key: Id,
     points: Vec<V3>,
+    solid: Option<Arc<Solid>>,
 }
 
 impl Deep {
+    /// A thick layer by itself: nothing goes through it, and there is only the light that every thick thing has.
+    pub fn alone(solid: &Arc<Solid>, size: (u32, u32), quick: bool) -> Deep {
+        let more = 3.0 + solid.halo() * size.1 as f64;
+        let area = part_of(&solid.seen(), more, size);
+        let body = solid.draw(&solid.eye(), &[], 0.0, &[], area, 0, size, quick);
+        let how = bytemuck::Zeroable::zeroed();
+        Deep { lists: [vec![], vec![]], at: [0; 2], solid: Some((solid.clone(), body)), casts: vec![], how, room: 0, area }
+    }
+    /// where the picture of it lies on the canvas
+    pub fn sheet(&self, canvas: (f32, f32)) -> Uniform {
+        let [x, y, w, h] = self.area.map(|v| v as f32);
+        Uniform { window: [0.0, 0.0, canvas.0, canvas.1], origin: [x, y, canvas.0, canvas.1], ..Uniform::sheet((w, h)) }
+    }
     /// how many canvas pixels one of its blurred picture is wide
     fn coarse(&self, quick: bool) -> u32 {
         let [x, y, w, h] = self.area;
@@ -141,14 +162,17 @@ impl Stage {
         let shader =
             d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("shade"), source: wgpu::ShaderSource::Wgsl(text.into()) });
         let groups = [0, 1].map(|i| layer.get_bind_group_layout(i));
-        // each shadow takes away a part of what light is left
-        let part =
-            |src_factor| wgpu::BlendComponent { src_factor, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add };
-        let blend = wgpu::BlendState { color: part(wgpu::BlendFactor::Dst), alpha: part(wgpu::BlendFactor::DstAlpha) };
+        let blend = takes_away();
         let groups = groups.each_ref().map(Some);
         let shade = pipeline(d, &shader, &groups, ["shade_v", "shade_f"], wgpu::TextureFormat::Rgba8Unorm, true, Some(blend));
         Stage { finish: make("finish_f"), small: make("small_f"), gather: make("gather_f"), shade, layout }
     }
+}
+
+/// each shadow takes away a part of what light is left
+pub(super) fn takes_away() -> wgpu::BlendState {
+    let part = |src_factor| wgpu::BlendComponent { src_factor, dst_factor: wgpu::BlendFactor::Zero, operation: wgpu::BlendOperation::Add };
+    wgpu::BlendState { color: part(wgpu::BlendFactor::Dst), alpha: part(wgpu::BlendFactor::DstAlpha) }
 }
 
 fn apply(u: &mut Uniform, m: Mat) {
@@ -218,6 +242,36 @@ fn shadow(l: &Lamp, (on, n): (V3, V3), eye: &Eye, s: &Stand, b: &Uniform, channe
     Some(u)
 }
 
+impl Lamp {
+    /// for the shaders
+    fn now(&self) -> LampNow {
+        let kind = if self.soft_light { 2.0 } else { self.far as u8 as f32 };
+        LampNow {
+            at: [self.at[0] as f32, self.at[1] as f32, self.at[2] as f32, kind],
+            colour: [self.colour[0], self.colour[1], self.colour[2], self.reach as f32],
+            more: [self.dark, self.channel.map_or(-1.0, |c| c as f32), self.wide as f32, 0.0],
+        }
+    }
+}
+
+/// The part of the canvas around these places, wider by `more`. All of it when some of them are behind the camera.
+fn part_of(seen: &[([f64; 2], f64)], more: f64, size: (u32, u32)) -> Area {
+    if seen.iter().any(|q| q.1 < 0.03) {
+        return [0, 0, size.0, size.1];
+    }
+    let side = |i: usize, most: u32| {
+        let all = seen.iter().map(|q| q.0[i]);
+        let (low, high) = all.fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+        let low = (low - more).floor().clamp(0.0, most as f64 - 1.0);
+        let long = (high + more).ceil().clamp(low + 1.0, most as f64) - low;
+        // in steps, or every picture of a movement would need textures of a new size
+        let from = low as u32 / STEP * STEP;
+        (from, (low as u32 + long as u32).next_multiple_of(STEP).min(most) - from)
+    };
+    let ((x, wide), (y, high)) = (side(0, size.0), side(1, size.1));
+    [x, y, wide, high]
+}
+
 impl Renderer {
     fn lamps(&mut self, p: &Project, frame: i64, canvas: (f32, f32)) -> Vec<Lamp> {
         let (w, h) = (canvas.0 as f64, canvas.1 as f64);
@@ -264,8 +318,8 @@ impl Renderer {
         layers: &mut Vec<Layer>,
         stands: &HashMap<Id, Stand>,
         moving: &mut [Moving],
+        mut deeps: Vec<Deep>,
     ) -> Vec<Deep> {
-        let mut deeps = vec![];
         if layers.iter().all(|l| l.space.is_none()) {
             return deeps;
         }
@@ -283,13 +337,16 @@ impl Renderer {
             }
             let units = group.chunk_by(|a, b| a.space == b.space).filter_map(|l| {
                 let s = stands.get(&l[0].space?)?;
+                if let (From::Deep(_), Some(solid)) = (l[0].from, &s.solid) {
+                    return Some(Unit { layers: l.to_vec(), key: l[0].space?, points: solid.corners(), solid: Some(solid.clone()) });
+                }
                 // all that is seen of it, with the room around it that effects draw on
                 let corners = s.boxes.iter().flat_map(|b| b.corners()).filter(|c| c.iter().all(|x| x.is_finite()));
                 let r = corners
                     .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |r, [x, y]| [r[0].min(x), r[1].min(y), r[2].max(x), r[3].max(y)]);
                 let points = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
                 let points: Vec<V3> = points.iter().map(|[u, v]| s.world.at([*u as f64, *v as f64, 0.0])).collect();
-                (r[2] > r[0] && r[3] > r[1]).then(|| Unit { layers: l.to_vec(), key: l[0].space.unwrap(), points })
+                (r[2] > r[0] && r[3] > r[1]).then(|| Unit { layers: l.to_vec(), key: l[0].space.unwrap(), points, solid: None })
             });
             let units: Vec<Unit> = units.collect();
             let points: Vec<_> = units.iter().map(|u| u.points.clone()).collect();
@@ -298,14 +355,15 @@ impl Renderer {
                 if unit.layers.iter().all(|l| l.u.more[0] <= 0.0) {
                     continue;
                 }
-                let shadows = deeps.iter().map(|d: &Deep| d.lists[1].len()).sum::<usize>();
+                let shadows = deeps.iter().map(|d: &Deep| d.lists[1].len() + d.casts.len()).sum::<usize>();
                 let lamps = if shadows < SHADOWS { &lamps[..] } else { &[] };
                 match self.deepen(unit, &units, &piece, (&eye, lamps), size, stands, moving) {
                     Some(d) => {
                         let l = unit.layers[0];
-                        let [x, y, w, h] = d.area.map(|v| v as f32);
-                        let mut u = Uniform { window: [0.0, 0.0, canvas.0, canvas.1], ..Uniform::sheet((w, h)) };
-                        u.origin = [x, y, canvas.0, canvas.1];
+                        let mut u = d.sheet(canvas);
+                        if d.solid.is_some() {
+                            u.more[0] = l.u.more[0];
+                        }
                         out.push(Layer { u, from: From::Deep(deeps.len()), ..l });
                         deeps.push(d);
                     }
@@ -315,6 +373,11 @@ impl Renderer {
         }
         *layers = out;
         deeps
+    }
+
+    /// How many pixels one of the picture of shadows is wide. They are soft, and while something moves nobody counts them.
+    fn shady(&self) -> u32 {
+        1 + self.quick as u32
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -330,12 +393,20 @@ impl Renderer {
     ) -> Option<Deep> {
         let s = &stands[&me.key];
         let lamps = if s.space.takes == Takes::Nothing { &[] } else { lamps };
-        if lamps.is_empty() && s.space.takes == Takes::Shadows {
+        if lamps.is_empty() && s.space.takes == Takes::Shadows && me.solid.is_none() {
             // there are no shadows without a light, so there is nothing to see of it
-            return Some(Deep { lists: [vec![], vec![]], at: [0; 2], how: bytemuck::Zeroable::zeroed(), room: 0, area: [0, 0, 1, 1] });
+            return Some(Deep {
+                lists: [vec![], vec![]],
+                at: [0; 2],
+                solid: None,
+                casts: vec![],
+                how: bytemuck::Zeroable::zeroed(),
+                room: 0,
+                area: [0, 0, 1, 1],
+            });
         }
-        let on = s.world.axis(3);
-        let mut n = unit(cross(s.world.axis(0), s.world.axis(1)));
+        let (on, mut n) =
+            me.solid.as_ref().map_or_else(|| (s.world.axis(3), unit(cross(s.world.axis(0), s.world.axis(1)))), |s| s.face(eye));
         let to = dot(n, less(eye.at, on));
         if to < 0.0 {
             n = times(n, -1.0);
@@ -359,35 +430,20 @@ impl Renderer {
         let blurred = if blurred < 0.5 { 0.0 } else { blurred.min(most) };
         let moves = me.layers.iter().any(|l| matches!(l.from, From::Blur(_)));
         let cuts: Vec<Cut> = piece.cuts.iter().copied().take(CUTS).collect();
-        if lamps.is_empty() && blurred == 0.0 && cuts.is_empty() && !moves {
+        if lamps.is_empty() && blurred == 0.0 && cuts.is_empty() && !moves && me.solid.is_none() {
             return None;
         }
 
         let room = if blurred > 0.0 { blurred.ceil() as u32 + 2 } else { 0 };
         // nothing outside of it has to be worked out, most layers are much smaller than the canvas
-        let whole = [0, 0, size.0, size.1];
-        let seen: Vec<_> = piece.points.iter().map(|q| eye.see(*q)).collect();
         let spread = me.layers.iter().map(|l| l.u.blur.iter().fold(l.u.fx[1], |a, b| a + b.abs())).fold(0.0, f32::max) as f64;
-        let late = me.layers.iter().any(|l| l.from.is_late());
-        let area = if moves || late || seen.iter().any(|q| q.1 < 0.03) {
-            whole
-        } else {
-            let more = 3.0 + spread + room as f64;
-            let side = |i: usize, most: f64| {
-                let all = seen.iter().map(|q| q.0[i]);
-                let (low, high) = all.fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
-                let low = (low - more).floor().clamp(0.0, most - 1.0);
-                (low as u32, ((high + more).ceil().clamp(low + 1.0, most) - low) as u32)
-            };
-            // in steps, or every picture of a movement would need textures of a new size
-            let step = |(at, long): (u32, u32), most: u32| {
-                let from = at / STEP * STEP;
-                (from, (at + long).next_multiple_of(STEP).min(most) - from)
-            };
-            let ((x, wide), (y, high)) = (step(side(0, w), size.0), step(side(1, h), size.1));
-            [x, y, wide, high]
+        let late = me.solid.is_none() && me.layers.iter().any(|l| l.from.is_late());
+        let area = match &me.solid {
+            Some(solid) => part_of(&solid.seen(), 3.0 + solid.halo() * h + room as f64, size),
+            None if moves || late => [0, 0, size.0, size.1],
+            None => part_of(&piece.points.iter().map(|q| eye.see(*q)).collect::<Vec<_>>(), 3.0 + spread + room as f64, size),
         };
-        let mut own = me.layers.clone();
+        let mut own = if me.solid.is_some() { vec![] } else { me.layers.clone() };
         for l in &mut own {
             if room > 0 && !l.from.is_late() && super::covers(l, &[], (w as f32, h as f32)) {
                 // a video that fills the canvas goes on beyond it, or it would have dark borders
@@ -417,12 +473,22 @@ impl Renderer {
             }
         }
 
-        let mut shades = vec![];
+        let (mut shades, mut casts) = (vec![], vec![]);
         for (i, l) in lamps.iter().enumerate() {
             let Some(channel) = l.channel.filter(|_| i < LIGHTS) else { continue };
             for other in units.iter().filter(|o| o.key != me.key) {
                 let caster = &stands[&other.key];
                 for c in [Some(caster), caster.other.and_then(|o| stands.get(&o))].into_iter().flatten().filter(|c| c.space.throws) {
+                    if let Some(solid) = &c.solid {
+                        let up = if l.far { dot(n, l.at) } else { dot(n, less(l.at, on)) };
+                        let dark = c.boxes.iter().map(|b| b.more[0]).fold(0.0, f32::max);
+                        // it is above the plane, or some of it at least
+                        let above = solid.corners().iter().any(|p| dot(n, less(*p, on)) > 0.05);
+                        if up > 1e-6 && above && dark > 0.0 {
+                            casts.push((solid.clone(), solid.cast(eye, l.now(), line, dark, area, room, self.shady())));
+                        }
+                        continue;
+                    }
                     // one that another track cuts is only known as it is seen
                     let cut = other.layers.iter().find(|l| matches!(l.from, From::Matte(_))).and_then(|l| {
                         let m = eye.flat(&c.world);
@@ -450,19 +516,27 @@ impl Renderer {
         how.normal = f(n, s.space.shine as f64);
         how.place = [area[0] as f32 - room as f32, area[1] as f32 - room as f32, if self.quick { 32.0 } else { 96.0 }, 1.0];
         how.more = [room as f32, lamps.len() as f32, cuts.len() as f32, (s.space.takes == Takes::Shadows) as u8 as f32];
-        how.lens = [-eye.blur as f32, (eye.blur * eye.focus) as f32, blurred as f32, h as f32];
+        how.lens = [-eye.blur as f32, (eye.blur * eye.focus) as f32, blurred as f32, self.shady() as f32];
         for (to, c) in how.cuts.iter_mut().zip(&cuts) {
             *to = f(c.line, c.under as u8 as f64);
         }
         for (to, l) in how.lights.iter_mut().zip(lamps) {
-            let kind = if l.soft_light { 2.0 } else { l.far as u8 as f64 };
-            *to = LampNow {
-                at: f(l.at, kind),
-                colour: [l.colour[0], l.colour[1], l.colour[2], l.reach as f32],
-                more: [l.dark, l.channel.map_or(-1.0, |c| c as f32), 0.0, 0.0],
-            };
+            *to = l.now();
         }
-        Some(Deep { lists: [own, shades], at: [0; 2], how, room, area })
+        let solid = me.solid.as_ref().map(|solid| {
+            let planes: Vec<[f64; 4]> = cuts
+                .iter()
+                .map(|c| {
+                    let [x, y, z, w] = c.plane;
+                    // the one behind goes on a little, what is in front of it covers that
+                    [x, y, z, w + if c.under { 1.5 } else { 0.0 }]
+                })
+                .collect();
+            how.more[2] = 0.0;
+            let lights: Vec<LampNow> = lamps.iter().take(LIGHTS).map(|l| l.now()).collect();
+            (solid.clone(), solid.draw(eye, &lights, how.line[3], &planes, area, room, size, self.quick))
+        });
+        Some(Deep { lists: [own, shades], at: [0; 2], solid, casts, how, room, area })
     }
 
     /// The picture of the part of the canvas where a `Deep` is seen.
@@ -473,10 +547,11 @@ impl Renderer {
         let done = (d.area[2], d.area[3]);
         // what is blurred comes from around it
         let size = outer(d.area, d.room);
-        let mask = (!d.lists[1].is_empty()).then(|| {
+        let small = (size.0.div_ceil(self.shady()), size.1.div_ceil(self.shady()));
+        let mask = (!d.lists[1].is_empty() || !d.casts.is_empty()).then(|| {
             // those that only are there once everything around them is drawn
             let made: Vec<Option<Made>> = d.lists[1].iter().map(|l| self.late(enc, r, l.from)).collect();
-            let t = self.chain.shelf.take(g, size.0, size.1, wgpu::TextureFormat::Rgba8Unorm);
+            let t = self.chain.shelf.take(g, small.0, small.1, wgpu::TextureFormat::Rgba8Unorm);
             let view = t.create_view(&Default::default());
             let mut pass = begin(enc, &view, wgpu::LoadOp::Clear(wgpu::Color::WHITE));
             pass.set_pipeline(&stage.shade);
@@ -486,10 +561,19 @@ impl Renderer {
                 pass.draw(0..4, 0..1);
             }
             drop(pass);
+            for (s, b) in &d.casts {
+                self.cast(enc, r, s, b, &view);
+            }
             made.into_iter().flatten().for_each(|m| self.chain.shelf.give(m.0));
             t
         });
-        let mut t = self.flat(enc, r, &d.lists[0], d.at[0], size);
+        let mut t = match &d.solid {
+            Some((s, b)) => {
+                let shades = mask.as_ref().map(|t| t.create_view(&Default::default()));
+                self.turned(enc, r, (s, b), shades.as_ref(), size)
+            }
+            None => self.flat(enc, r, &d.lists[0], d.at[0], size),
+        };
         let blurs = d.room > 0;
         let run = |me: &mut Renderer,
                    enc: &mut wgpu::CommandEncoder,
@@ -526,8 +610,8 @@ impl Renderer {
         };
         let white = self.chain.white.clone();
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let lit = d.how.more[1] > 0.0;
-        if lit || !blurs && d.how.more[2] > 0.0 {
+        let lit = d.how.more[1] > 0.0 && d.solid.is_none();
+        if lit || !blurs && d.how.more[2] > 0.0 && d.solid.is_none() {
             // halves that are blurred first would leave a gap between them, so there the cut comes last
             let mut how = d.how;
             how.more[2] = if blurs { 0.0 } else { how.more[2] };

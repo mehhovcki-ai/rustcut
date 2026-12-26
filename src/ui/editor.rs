@@ -59,6 +59,8 @@ pub enum Msg {
     Do(Box<dyn FnOnce(&mut Editor) + Send>),
     /// something is done, or what went wrong
     Said(Result<String, String>),
+    /// only good for the project that was open then, see `spawn_here`
+    Here(usize, Box<Msg>),
 }
 
 /// a state of the project, and what was done between it and the next one towards now or away from it
@@ -183,6 +185,8 @@ pub struct Editor {
     /// messages at the bottom, with the time they came up
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
+    /// counts the projects this window had open
+    opened: usize,
     /// held by the thread of an open file dialog
     asking: Arc<()>,
     /// thumbnails being made
@@ -285,6 +289,7 @@ impl Editor {
             show_settings: false,
             toasts: vec![],
             importing: 0,
+            opened: 0,
             asking: Arc::default(),
             strips_open: 0,
             update: Update::default(),
@@ -470,6 +475,10 @@ impl Editor {
         self.forgotten = false;
         self.redo.clear();
         self.sel.clear();
+        self.opened += 1;
+        if std::mem::take(&mut self.importing) > 0 {
+            self.say("The files that were still coming in belong to the other project, so they are left out");
+        }
         self.lines = Default::default();
         self.music = Default::default(); // what is still being looked for belongs to the other one
         (self.source, self.lit, self.pasting) = (None, None, None);
@@ -724,6 +733,12 @@ impl Editor {
         });
     }
 
+    /// The same for a result with numbers of clips and files in it: in another project they are other ones.
+    pub fn spawn_here(&self, job: impl FnOnce() -> Msg + Send + 'static) {
+        let now = self.opened;
+        self.spawn(move || Msg::Here(now, Box::new(job())));
+    }
+
     /// Files come in one after the other in this order, a few are looked at together. Folders give what is in them.
     pub fn import(&mut self, paths: Vec<PathBuf>, at: Option<Drop>) {
         let (projects, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.extension().is_some_and(|e| e == "rustcut"));
@@ -734,14 +749,15 @@ impl Editor {
         let frame = at.map_or(0, |d| d.frame);
         if paths.is_empty() {
             if !texts.is_empty() {
-                self.spawn(move || captions::read(texts, frame));
+                self.spawn_here(move || captions::read(texts, frame));
             }
             return;
         }
         self.importing += 1;
         let known = self.p.media.clone();
-        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        let (tx, ctx, now) = (self.tx.clone(), self.ctx.clone(), self.opened);
         std::thread::spawn(move || {
+            let send = |m| _ = tx.send(Msg::Here(now, Box::new(m)));
             let look = |p: &PathBuf| known.iter().find(|m| m.path == *p).cloned().map_or_else(|| probe(p), Ok);
             let mut all = vec![];
             for some in unfold(paths).chunks(4) {
@@ -752,23 +768,23 @@ impl Editor {
                 all.extend(found);
                 // the library fills up bit by bit, on the timeline they arrive together
                 if at.is_none() {
-                    let _ = tx.send(Msg::Imported(std::mem::take(&mut all), None));
+                    send(Msg::Imported(std::mem::take(&mut all), None));
                     ctx.request_repaint();
                 }
             }
-            let _ = tx.send(Msg::Imported(all, at));
+            send(Msg::Imported(all, at));
             // after the video, which says how many frames a second has
             if !texts.is_empty() {
-                let _ = tx.send(captions::read(texts, frame));
+                send(captions::read(texts, frame));
             }
-            let _ = tx.send(Msg::AllImported);
+            send(Msg::AllImported);
             ctx.request_repaint();
         });
     }
 
     /// Look at a file and show it in place of the one that is there.
     pub fn replace_with(&self, what: Swap, path: PathBuf) {
-        self.spawn(move || Msg::Replaced(what, probe(&path)));
+        self.spawn_here(move || Msg::Replaced(what, probe(&path)));
     }
 
     /// Show another file in place of the one that is there.
@@ -849,6 +865,8 @@ impl Editor {
 
     fn receive(&mut self, m: Msg) {
         match m {
+            Msg::Here(opened, m) if opened == self.opened => self.receive(*m),
+            Msg::Here(..) => {}
             Msg::Gains(Ok(all)) => {
                 // they can be in a timeline that is not open any more
                 self.edit().in_all_lines(|p| all.iter().for_each(|(id, gain)| p.clip_mut(*id).into_iter().for_each(|c| c.set_gain(*gain))));
@@ -935,7 +953,7 @@ impl Editor {
                     Ask::Open => self.open(&path),
                     Ask::SaveAs => self.save_to(&path),
                     // it can be another version, so look at it again
-                    Ask::Relink(id) => self.spawn(move || Msg::Found(id, probe(&path))),
+                    Ask::Relink(id) => self.spawn_here(move || Msg::Found(id, probe(&path))),
                     Ask::Replace(what) => self.replace_with(what, path),
                 }
             }
@@ -1018,4 +1036,31 @@ fn a_file_that_is_found_keeps_what_was_done_to_it() {
     ed.edit().media.push(old.clone());
     ed.receive(Msg::Found(1, Ok(Media { path: "there.wav".into(), beats: Beats::default(), ..old.clone() })));
     assert_eq!((&ed.p.media[0].path, &ed.p.media[0].beats), (&PathBuf::from("there.wav"), &old.beats));
+}
+
+/// A big folder is still being looked at, or a file that takes the place of another one, and somebody opens the next project.
+#[test]
+fn what_comes_late_stays_out_of_the_next_project() {
+    use crate::render::{Gpu, Renderer};
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let file = |id| Media { id, path: format!("{id}.wav").into(), name: format!("{id}.wav"), audio: true, dur: 2.0, ..Default::default() };
+    // files a project knows are not looked at again, so they do not have to exist
+    ed.replace_project(Project { media: vec![file(1)], next_id: 2, ..Default::default() }, None);
+    ed.import(vec!["1.wav".into()], Some(Drop { row: None, frame: 0 }));
+    let mut late = vec![ed.rx.recv().unwrap(), ed.rx.recv().unwrap()];
+    ed.replace_with(Swap::File(2), "no such file".into());
+    late.push(ed.rx.recv().unwrap());
+
+    let next = Project { media: vec![file(2)], next_id: 3, ..Default::default() };
+    ed.replace_project(next.clone(), None);
+    ed.toasts.clear();
+    ed.import(vec!["2.wav".into()], Some(Drop { row: None, frame: 0 }));
+    late.into_iter().for_each(|m| ed.receive(m));
+    assert_eq!((&*ed.p, ed.importing, ed.toasts.len()), (&next, 1, 0));
+    // its own still arrive
+    for _ in 0..2 {
+        let m = ed.rx.recv().unwrap();
+        ed.receive(m);
+    }
+    assert_eq!((ed.p.media.len(), ed.p.end(), ed.importing), (1, 60, 0));
 }

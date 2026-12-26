@@ -4,7 +4,7 @@ use crate::media::{cache_dir, ffmpeg, input, inside};
 use crate::model::*;
 use memmap2::{Mmap, MmapMut};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// A decoded sound: 48 kHz i16, stereo unless all channels were asked for, mapped from a cache file so length does not cost memory.
@@ -167,7 +167,9 @@ fn cached(of: (&Path, &[Stamp]), how: Heard, channels: u8, make: impl FnOnce(&Pa
     if let Ok(p) = Pcm::load(&file, count) {
         return Ok(p);
     }
-    let part = file.with_extension(format!("{}.part", std::process::id()));
+    // A clip with repairs needs the sound without them, which another thread can be making right now.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let part = file.with_extension(format!("{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let made = make(&part, count).and_then(|gain| {
         if gain != 1.0 {
             std::fs::write(file.with_extension("gain"), gain.to_le_bytes()).map_err(|e| e.to_string())?;
@@ -176,7 +178,8 @@ fn cached(of: (&Path, &[Stamp]), how: Heard, channels: u8, make: impl FnOnce(&Pa
     });
     if let Err(e) = made {
         let _ = std::fs::remove_file(&part);
-        return Err(e);
+        // Windows does not replace the one that somebody else has made and opened meanwhile, it is just as good
+        return Pcm::load(&file, count).map_err(|_| e);
     }
     Pcm::load(&file, count).map_err(|e| e.to_string())
 }

@@ -169,7 +169,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Masks and keying**
 - [x] Shape and pen masks with feather, expand, invert and combine
 - [x] Animated masks and frame-by-frame rotoscoping
-- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, thin fair hair before blue loses some of its colour. Not tried with real footage.*
+- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works, also on real footage of a tester, but hair loses some of its edge.*
 - [x] Removal by brightness or by any colour
 
 **Effects**
@@ -196,7 +196,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 
 **3D**
 - [ ] Layers in 3D space, with camera, lights, shadows and depth of field. *So far: all of it is built and was tried in the window with a software renderer: ready scenes, camera moves, handles, focus on a layer, three kinds of light, a floor. Nobody has used it on a real graphics card or on Windows.*
-- [ ] 3D text and imported 3D models
+- [ ] 3D text and imported 3D models. *So far: text, shapes, emoji, logos, photos and videos in 3D can be thick, with edges, six materials, 14 ready looks and keys on every value. Tried with a software renderer only. Models can not be imported.*
 - [ ] 360° video: view, reframe and export
 
 ## 0.4: text and captions

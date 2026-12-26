@@ -386,3 +386,22 @@ fn a_plus_shows_what_it_did() {
     ed.go_see(&[1].into());
     assert_eq!(ed.head(), 9 * fps - 1);
 }
+
+#[test]
+fn duplicate_is_about_the_selection_and_not_about_the_clipboard() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    let mut p = Project::default();
+    p.tracks[0].clips = vec![Clip::new(1, Kind::Adjust, 0, 30), Clip::new(2, Kind::Adjust, 30, 20)];
+    p.next_id = 3;
+    ed.replace_project(p, None);
+    ed.sel = [1].into();
+    ed.act(Action::Copy);
+    ed.sel.clear();
+    let before = ed.p.clone();
+    ed.act(Action::Duplicate);
+    assert_eq!(ed.p, before, "nothing is selected, so there is nothing to duplicate");
+    ed.sel = [2].into();
+    ed.act(Action::Duplicate);
+    let lens: Vec<_> = ed.p.tracks[0].clips.iter().map(|c| (c.start, c.len)).collect();
+    assert_eq!(lens, [(0, 30), (30, 20), (50, 20)]);
+}

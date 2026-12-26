@@ -2,7 +2,7 @@ use crate::media::Frame;
 use crate::model::*;
 use crate::ui::editor::Msg;
 use crate::ui::inspector::effects::{TAB, targets};
-use crate::ui::library::visuals;
+use crate::ui::library::{ready, visuals};
 use crate::ui::widgets::{CARD_NAME, Card, dropdown, empty, grid};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2, vec2};
@@ -72,11 +72,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         // no effects, but this is where people look for them
         let Some(&kind) = all.get(i) else { return visuals::card(ed, ui, rect, &music[i - all.len()]) };
         let card = Card::new(ui, rect, kind.name);
-        if card.over {
-            over = Some(kind);
-        }
         let what = vec![VisualEffect::new(1, kind)];
-        let tex = if card.over { moving(ed, ui, kind.key, &what) } else { still(ed, ui, kind.key, &what, &mut left) };
+        let mut tex = still(ed, ui, kind.key, &what, &mut left);
+        if card.over && tex.is_some() {
+            over = Some(kind);
+            tex = moving(ed, ui, kind.key, &what);
+        }
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
                 paint.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -171,6 +172,9 @@ fn picture(ed: &mut Editor, what: &[VisualEffect], frame: usize, time: f64, mix:
 /// The first picture of the footage with these effects. `name` is another one for every card.
 pub fn still(ed: &mut Editor, ui: &Ui, name: &str, what: &[VisualEffect], left: &mut u32) -> Option<TextureHandle> {
     if ed.reel.cards.get(name).is_none_or(|c| c.0 != what) {
+        if !ready(ed, ui, what.iter().filter_map(|e| e.kind())) {
+            return None;
+        }
         if *left == 0 {
             ui.ctx().request_repaint();
             return None;

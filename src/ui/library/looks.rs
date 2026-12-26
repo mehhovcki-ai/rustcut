@@ -94,16 +94,17 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let id = ("look", &look.key);
         let card = ui.push_id(id, |ui| Card::new(ui, rect, &look.name)).inner;
         let name = format!("look {}", look.key);
-        let tex = if card.over { moving(ed, ui, &name, &look.effects) } else { still(ed, ui, &name, &look.effects, &mut left) };
+        let mut tex = still(ed, ui, &name, &look.effects, &mut left);
+        if card.over && tex.is_some() {
+            over = Some(i);
+            tex = moving(ed, ui, &name, &look.effects);
+        }
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
                 paint.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
         };
         draw(ui.painter(), card.pic);
-        if card.over {
-            over = Some(i);
-        }
         // there is only ever one, so the whole card is the button
         if card.plus(ui, "Put it on the selected clip") || card.r.clicked() {
             put = Some(i);

@@ -2,6 +2,7 @@ use crate::media::Frame;
 use crate::model::*;
 use crate::ui::editor::Msg;
 use crate::ui::library::effects::{RATE, landscape};
+use crate::ui::library::ready;
 use crate::ui::widgets::{CARD_NAME, Card, empty, grid, ring};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Color32, ColorImage, DragValue, Painter, Rect, TextEdit, TextureHandle, Ui, pos2};
@@ -62,7 +63,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let kind = kinds[i];
         let card = Card::new(ui, rect, kind.look.name);
         over |= card.over;
-        let tex = if card.over { moving(ed, ui, kind) } else { still(ed, ui, kind, &mut left) };
+        let mut tex = still(ed, ui, kind, &mut left);
+        if card.over && tex.is_some() {
+            tex = moving(ed, ui, kind);
+        }
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
                 paint.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -193,6 +197,9 @@ fn picture(ed: &mut Editor, kind: &TransKind, x: f32, frame: usize) -> Option<Co
 fn still(ed: &mut Editor, ui: &Ui, kind: &'static TransKind, left: &mut u32) -> Option<TextureHandle> {
     let key = kind.look.key;
     if !ed.cut.cards.contains_key(key) {
+        if !ready(ed, ui, [&kind.look].into_iter()) {
+            return None;
+        }
         if *left == 0 {
             ui.ctx().request_repaint();
             return None;

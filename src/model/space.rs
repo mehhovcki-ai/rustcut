@@ -133,7 +133,7 @@ impl Project {
     }
     /// is anything in here that a rustcut without 3D would lose
     pub(super) fn spacious(&self) -> bool {
-        let deep = |c: &Clip| c.space.is_some() || Param::SPACE.iter().any(|p| c.params.contains_key(p));
+        let deep = |c: &Clip| c.space.is_some() || c.body.is_some() || Param::SPACE.iter().any(|p| c.params.contains_key(p));
         self.all_tracks().any(|t| t.clips.iter().any(deep))
     }
 }
@@ -326,7 +326,8 @@ impl Project {
         }
         ids
     }
-    fn shaped(&self, id: Id) -> bool {
+    /// it has a form of its own and does not fill the canvas
+    pub fn shaped(&self, id: Id) -> bool {
         let of = |c: &Clip| {
             let small = c.get(Param::Scale, 0.0) < 0.9 || !c.masks.is_empty();
             small || matches!(c.kind, Kind::Text(_) | Kind::Shape(_)) || self.media_of(c).is_some_and(|m| m.alpha)
@@ -436,6 +437,7 @@ impl Project {
                     }
                 }
                 if matches!(what.thing, Thing::Room) {
+                    ids.iter().for_each(|id| self.clip_mut(*id).into_iter().for_each(|c| c.calm_down()));
                     return Some(self.film(find("Go past"), span, head));
                 }
                 if self.camera_at(head).is_none() {
@@ -591,8 +593,7 @@ mod tests {
         // four photos of two seconds, 240 frames
         for (head, want) in [(60, (60, 210)), (180, (180, 240)), (230, (210, 240)), (239, (210, 240)), (240, (240, 390)), (400, (400, 550))]
         {
-            {
-                let new = Clip::title(&photos());
+            for new in [Clip::title(&photos()), SOLID_PRESETS[0].title(&photos())] {
                 let mut p = photos();
                 p.tracks[2].clips.clear();
                 let id = p.title_at(new, head);

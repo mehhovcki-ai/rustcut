@@ -108,7 +108,7 @@ One entry in `model/effects/<group>.rs` and one shader in `render/effects/<key>.
 5. In a transition both clips are drawn like that, each cut by its own track, and a shader makes one picture of the two (`Chain::turn`).
 6. The blend mode, against everything that was drawn below. An adjustment layer (`Kind::Adjust`) does its work here: its effects get the canvas as it is so far. It never is a side of a transition, it only fades in or out.
 
-Layers that stand in space (`Clip::space`) are sorted between 5 and 6, each group for itself (`Renderer::in_space`). One that is cut, lit or out of focus becomes a `Deep`, which gets a picture of its own when its turn has come. Everything that is done to it there only depends on the pixel and the plane the layer lies on.
+Layers that stand in space (`Clip::space`) are sorted between 5 and 6, each group for itself (`Renderer::in_space`). One that is cut, lit or out of focus becomes a `Deep`, which gets a picture of its own when its turn has come. Everything that is done to it there only depends on the pixel and the plane the layer lies on. One that is thick (`Clip::body`) is a `Deep` from the start, `renderer/solid.rs` draws it, and `Renderer::skins` keeps its distances as long as its picture stays the same.
 
 So a blur softens what was cropped, a shadow follows the mask, and scaling a clip scales its effects with it. Lengths are parts of the canvas height at 100 % scale. A clip without effects skips step 2 and is drawn straight onto the canvas.
 

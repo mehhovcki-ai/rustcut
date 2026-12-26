@@ -314,7 +314,7 @@ impl Clip {
     /// change the direction
     pub fn turn_around(&mut self) {
         match self.params.get_mut(&Param::Time) {
-            Some(a) => {
+            Some(a) if !a.keys.is_empty() => {
                 let len = self.len;
                 // each way between two keys is walked backwards, so its curve is turned too
                 let mut keys: Vec<Key> = a.keys.iter().rev().map(|k| Key { t: len - k.t, ..*k }).collect();
@@ -323,7 +323,7 @@ impl Clip {
                 }
                 a.keys = keys;
             }
-            None => self.reverse = !self.reverse,
+            _ => self.reverse = !self.reverse,
         }
     }
 

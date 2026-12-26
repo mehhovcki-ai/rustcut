@@ -84,15 +84,29 @@ impl Project {
             .any(|m| !ok(m.dur, 0.0, 1e7) || (m.video && (m.w == 0 || m.h == 0 || m.w > 32768 || m.h > 32768)));
         p.media.iter_mut().for_each(|m| m.parts.retain(|x| ok(x.from, 0.0, 1e7) && ok(x.to, x.from, 1e7)));
         p.media.iter_mut().for_each(|m| m.beats.tidy());
-        let ids: BTreeSet<Id> = p.media.iter().map(|m| m.id).collect();
-        let files: BTreeSet<Id> = p.media.iter().filter(|m| !m.is_line()).map(|m| m.id).collect();
-        bad |= files.len() < ids.len() && ids.len() < p.media.len();
+        p.next_id = p.next_id.max(p.media.iter().map(|m| m.id).max().map_or(0, |top| top.saturating_add(1)));
+        let mut ids: BTreeSet<Id> = p.media.iter().filter(|m| m.is_line()).map(|m| m.id).collect();
+        // which of two timelines is the open one nobody can tell
+        bad |= ids.len() < p.media.iter().filter(|m| m.is_line()).count();
         if bad {
             return Err("is damaged".into());
         }
-        p.next_id = p.next_id.max(ids.iter().max().map_or(0, |top| top.saturating_add(1)));
+        // A number that is there twice: the second one gets its own, what asks for it goes on with the first.
+        for m in p.media.iter_mut().filter(|m| !m.is_line()) {
+            if !ids.insert(m.id) {
+                (m.id, p.next_id) = (p.next_id, p.next_id.saturating_add(1));
+                ids.insert(m.id);
+            }
+        }
+        let files: BTreeSet<Id> = p.media.iter().filter(|m| !m.is_line()).map(|m| m.id).collect();
         p.check_open(&ids, &files)?;
         p.check_lines(|p| p.check_open(&ids, &files))?;
+        p.in_all_lines(|p| {
+            let mut seen = BTreeSet::new();
+            for c in p.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| !seen.insert(c.id)) {
+                (c.id, p.next_id) = (p.next_id, p.next_id + 1);
+            }
+        });
         // above are the bits the renderer needs
         if p.next_id < 1 << 46 { Ok(()) } else { Err("is damaged".into()) }
     }
@@ -152,6 +166,7 @@ impl Project {
                     s.tidy();
                 }
                 c.tidy_space();
+                c.tidy_body();
                 c.tidy_motions();
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);

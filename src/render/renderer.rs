@@ -3,7 +3,7 @@ use crate::audio::Bank;
 use crate::media::{Frame, GUIDE, OLDER, Pool, SLOT, Spec};
 use crate::model::*;
 use crate::render::between::{Passes, Tween};
-use crate::render::blur::{Blur, samples};
+use crate::render::blur::{Blur, samples, times};
 use crate::render::mask::MaskPainter;
 use crate::render::steady::Steady;
 use crate::render::*;
@@ -13,7 +13,9 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 mod deep;
+mod solid;
 use deep::{Deep, Stage, Stand};
+use solid::{Lathe, Skin, Solid, full_part};
 
 struct Picture {
     frame: Arc<Frame>,
@@ -117,6 +119,7 @@ type Made = (wgpu::Texture, wgpu::BindGroup);
 type Pair = (Spec, i64, [(i64, Arc<Frame>); 2]);
 
 /// a clip on its way through its effects
+#[derive(Clone)]
 struct Stack {
     clip: Id,
     sheet: Sheet,
@@ -156,6 +159,8 @@ struct Look {
     seed: Id,
     /// the picture is a full rectangle without anything transparent
     solid: bool,
+    /// it becomes a thick thing, whose edges have to be in the picture
+    body: bool,
     time: f32,
     frame: i32,
 }
@@ -170,7 +175,7 @@ impl Stack {
         limit: u32,
         split: impl FnOnce(Uniform) -> Vec<Uniform>,
     ) -> Option<Stack> {
-        let (mut full, mut room) = (look.solid, 0.0);
+        let (mut full, mut room) = (look.solid && !look.body, if look.body { 3.0 / 1080.0 } else { 0.0 });
         for e in &effects {
             full &= !matches!(e.kind.room, Room::Open(_));
             room += e.room(full);
@@ -337,6 +342,13 @@ pub struct Renderer {
     chroma: wgpu::RenderPipeline,
     /// made when the first layer in space needs it
     stage: Option<Stage>,
+    /// the same for thick ones, with what is kept of them
+    lathe: Option<Lathe>,
+    skins: HashMap<u64, Skin>,
+    /// where in the picture of a clip something is, worked out once
+    parts: HashMap<u64, (Arc<Frame>, [f32; 4])>,
+    /// how many times something was drawn
+    drawn: u64,
     sampler: wgpu::Sampler,
     pub target: wgpu::Texture,
     /// takes the place of `target` for `effect_picture`
@@ -425,6 +437,10 @@ impl Renderer {
             luma,
             chroma,
             stage: None,
+            lathe: None,
+            skins: HashMap::new(),
+            parts: HashMap::new(),
+            drawn: 0,
             sampler,
             target,
             card: None,
@@ -527,6 +543,8 @@ impl Renderer {
         self.shapes.retain(|id, _| seen(id));
         self.pairs.retain(|id, _| seen(id));
         self.tweens.retain(|id, _| seen(id));
+        self.parts.retain(|id, _| seen(id));
+        self.skins.retain(|id, _| seen(id));
         if self.texts.len() > 200 {
             self.texts.retain(|t, _| seen(&t.0));
         }
@@ -638,6 +656,7 @@ impl Renderer {
         let mut turns: Vec<Turn> = vec![];
         let mut adjusts: Vec<Adjust> = vec![];
         let mut stands: HashMap<Id, Stand> = HashMap::new();
+        let mut deeps: Vec<Deep> = vec![];
         if self.passes.is_none() && p.tracks.iter().flat_map(|t| &t.clips).any(|c| c.between != Between::Repeat) {
             let d = self.gpu.device.clone();
             let making = self.making.take().unwrap_or_else(|| std::thread::spawn(move || Passes::new(&d)));
@@ -728,7 +747,13 @@ impl Renderer {
                     Kind::Material(_) => {
                         let Some(now) = now.material_at(t) else { continue };
                         let run = t as i64 + c.done;
-                        let px = material::size(canvas_px, detail(p, c), self.gpu.device.limits().max_texture_dimension_2d);
+                        // One colour is the same however large it is, and a floor in space is five times as large as the canvas. A flat
+                        // one stays as it always was, to the bit
+                        let px = if c.space.is_some() && now.kind.key == "mat_solid" {
+                            (16, 16)
+                        } else {
+                            material::size(canvas_px, detail(p, c), self.gpu.device.limits().max_texture_dimension_2d)
+                        };
                         self.material(key, &now, (p.fps.secs(run), run), px);
                         (self.pictures.get(&key).map(|p| p.frame.clone()), canvas_px)
                     }
@@ -843,11 +868,13 @@ impl Renderer {
                     out
                 };
 
+                let body = now.body_at(t);
                 let run = t as i64 + c.done;
                 let look = Look {
                     clip: key,
                     seed: if c.seed == 0 { c.id } else { c.seed },
                     solid: !pic.rgba && c.masks_at(t).is_empty(),
+                    body: body.is_some(),
                     time: p.fps.secs(run) as f32,
                     frame: run as i32,
                 };
@@ -867,7 +894,8 @@ impl Renderer {
                     continue;
                 }
                 if let Some(e) = behind.into_iter().next().filter(|_| matches!(c.kind, Kind::Media(_))) {
-                    let look = Look { clip: key, seed: c.id, solid: !pic.rgba, time: p.fps.secs(run) as f32, frame: run as i32 };
+                    let look =
+                        Look { clip: key, seed: c.id, solid: !pic.rgba, body: false, time: p.fps.secs(run) as f32, frame: run as i32 };
                     let mut u = whole(t);
                     u.more[0] *= e.mix;
                     let shown = u.crop;
@@ -898,23 +926,34 @@ impl Renderer {
                         depth: [0.0, 0.0, 1.0, 0.0],
                         ..u
                     });
-                    stands.insert(key, Stand { world, space: c.space.unwrap_or_default(), clip: key, from, boxes, other: None });
+                    stands
+                        .insert(key, Stand { world, space: c.space.unwrap_or_default(), clip: key, from, boxes, other: None, solid: None });
                 };
 
                 let masks = now.masks_at(t);
                 // letters that mix with the picture below have to become one picture first, they overlap
-                if effects.is_empty() && older.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
+                if body.is_none()
+                    && effects.is_empty()
+                    && older.is_empty()
+                    && masks.is_empty()
+                    && (letters.is_none() || c.blend == Blend::Normal)
+                {
                     show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));
                     stand(From::Clip, &|u| split(u, t));
                     ready &= leads.heard();
                     self.source(key, pic, between);
                     continue;
                 }
+                let plain = effects.is_empty() && older.is_empty() && masks.is_empty() && letters.is_none() && between.is_none();
+                // a floor of one colour that ends softly has nothing in it that needs many pixels, and it can be very large
+                let soft = !masks.is_empty() && masks.iter().all(|m| m.feather >= 0.1);
+                let plenty = soft && effects.is_empty() && body.is_none() && c.material().is_some_and(|m| m.kind == "mat_solid");
                 let Some(mut stack) = Stack::new(
                     &whole(t),
                     look,
                     (
                         sharpness(c, &now, t)
+                            * if plenty { 0.05 } else { 1.0 }
                             * if c.space.is_some() {
                                 close(&whole(t), natural, now.get(Param::Scale, t))
                             } else {
@@ -929,6 +968,50 @@ impl Renderer {
                     continue;
                 };
                 stack.time = older;
+                if let Some(body) = body {
+                    // Both have the same places. Who has no such effect is his own shape
+                    let mut shape = stack.clone();
+                    shape.effects.retain(|e| !e.kind.goes_around());
+                    let own = shape.effects.len() < stack.effects.len();
+                    let from = [stacks.len(), stacks.len() + own as usize];
+                    let ends = |t: f64| vec![stack.sheet.place(&whole(t))];
+                    let ways = times(shutter, t, end, &ends).into_iter().filter_map(|t| {
+                        let at = c.start as f64 + t;
+                        Some((eye(p, at, canvas_px, &leads), spot(t).1?))
+                    });
+                    let ways: Vec<_> = ways.collect();
+                    let u = whole(t);
+                    stand(From::Stack(stacks.len()), &|u| vec![stack.sheet.place(&u)]);
+                    if let (false, Some(s)) = (ways.is_empty() || u.more[0] <= 0.0, stands.get_mut(&key)) {
+                        // only what stays the same as long as its picture does
+                        let print = (plain && !pic.data.is_empty()).then(|| {
+                            let parts = stack.sheet.parts.iter().flat_map(|u| bytemuck::bytes_of(u).to_vec()).collect();
+                            (Arc::as_ptr(&pic) as usize, parts)
+                        });
+                        let full = if plain && !c.flip_h && !c.flip_v {
+                            let old = self.parts.remove(&key).filter(|p| Arc::ptr_eq(&p.0, &pic));
+                            let old = old.unwrap_or_else(|| (pic.clone(), full_part(&pic)));
+                            self.parts.insert(key, old.clone());
+                            stack.sheet.inside(old.1)
+                        } else {
+                            [0.0, 0.0, 1.0, 1.0]
+                        };
+                        let space = c.space.unwrap_or_default();
+                        let solid = Arc::new(Solid::new(key, (from, &stack.sheet), &u, ways, full, body, space, print));
+                        let deep = Deep::alone(&solid, size, self.quick);
+                        let mut on = deep.sheet(canvas_px);
+                        on.more[0] = u.more[0];
+                        s.solid = Some(solid);
+                        let side = if showing.turn.is_some() { &mut sides[!leaving as usize] } else { &mut layers };
+                        side.push(Layer { clip: key, u: on, blend: c.blend, from: From::Deep(deeps.len()), space: Some(key) });
+                        deeps.push(deep);
+                    }
+                    ready &= leads.heard();
+                    stacks.push(stack);
+                    stacks.extend(own.then_some(shape));
+                    self.source(key, pic, between);
+                    continue;
+                }
                 show(From::Stack(stacks.len()), samples(shutter, t, end, |t| vec![stack.sheet.place(&whole(t))]));
                 stand(From::Stack(stacks.len()), &|u| vec![stack.sheet.place(&u)]);
                 ready &= leads.heard();
@@ -1013,7 +1096,7 @@ impl Renderer {
             }
             layers = all;
         }
-        let mut deeps = self.in_space(p, frame, size, &mut layers, &stands, &mut moving);
+        let mut deeps = self.in_space(p, frame, size, &mut layers, &stands, &mut moving, deeps);
         self.compose(&mut layers, (&stacks, &adjusts, &mut matted), &mut moving, &mut turns, &mut deeps, size);
         self.full = layers.iter().any(|l| covers(l, &turns, canvas_px));
         ready
@@ -1139,7 +1222,13 @@ impl Renderer {
         let used = made.into_iter().chain(blurred.into_iter().flatten()).chain(adjusted).map(|m| m.0);
         used.chain(below).for_each(|t| self.chain.shelf.give(t));
         self.chain.shelf.tidy();
+        self.drawn += 1;
         self.masks.iter_mut().for_each(|m| m.tidy());
+    }
+
+    /// Can these effects be drawn without making their shaders first? If not a thread begins to.
+    pub fn warm(&mut self, kinds: impl Iterator<Item = &'static EffectKind>) -> bool {
+        self.chain.warm(&self.gpu, kinds)
     }
 
     /// What effects make of a small picture, for the cards of the library.
@@ -1162,7 +1251,7 @@ impl Renderer {
         u.shift(k, [size.0 * (1.0 - k) / 2.0, size.1 * (1.0 - k) / 2.0]);
 
         self.upload(CARD, pic.clone());
-        let look = || Look { clip: CARD, seed: 1, solid: true, time, frame: (time * 30.0) as i32 };
+        let look = || Look { clip: CARD, seed: 1, solid: true, body: false, time, frame: (time * 30.0) as i32 };
         let layer = |u, from| Layer { clip: CARD, u, blend: Blend::Normal, from, space: None };
         let mut layers = vec![layer(ground, From::Clip), layer(u, From::Clip)];
         let mut stacks = vec![];

@@ -54,6 +54,9 @@ pub fn full() -> Project {
     t.follow.as_mut().unwrap().deep = Some(std::array::from_fn(|i| (i % 5 == 0) as u8 as f32));
     t.stand(true);
     [Param::Z, Param::TurnX, Param::TurnY].into_iter().for_each(|v| keys(t.anim(v)));
+    t.thicken(true);
+    let thick = t.effect(BODY).unwrap().slot("thick", 0).unwrap();
+    keys(t.anim_mut(thick).unwrap());
     let mut sharp = 0;
     for kind in &STAGES {
         let mut c = Clip { id: p.id(), ..Clip::stage(kind, 90) };

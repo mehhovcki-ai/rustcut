@@ -202,8 +202,12 @@ impl std::fmt::Debug for Value {
 }
 
 impl EffectKind {
+    /// It draws light or shadow around the picture and leaves the shape of it alone.
+    pub fn goes_around(&self) -> bool {
+        ["glow", "bloom", "shadow", "long_shadow", "rays", "blur", "reflection"].contains(&self.key)
+    }
     pub fn find(key: &str) -> Option<&'static EffectKind> {
-        EffectKind::all().chain(&MATERIALS).chain(&SHAPES).chain(&STAGES).find(|k| k.key == key)
+        EffectKind::all().chain(&MATERIALS).chain(&SHAPES).chain(&STAGES).chain([&SOLID]).find(|k| k.key == key)
     }
     /// every word has to be somewhere in the name, the group or what else people call it
     pub fn found(&self, words: &str) -> bool {
@@ -265,8 +269,11 @@ impl VisualEffect {
     pub fn slots(&self) -> Vec<Slot> {
         let shown = |v: &Value| if v.kind == ValueKind::Colour { 1 } else { v.parts() };
         // a material has nothing to be mixed with, its clip has an opacity
-        let values =
-            self.kind().into_iter().flat_map(|k| k.values()).filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE) || v.key != MIX.key);
+        let values = self
+            .kind()
+            .into_iter()
+            .flat_map(|k| k.values())
+            .filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE | BODY) || v.key != MIX.key);
         values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
     }
     /// what it is at a moment, `get` knows the values

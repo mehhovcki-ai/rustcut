@@ -26,8 +26,13 @@ impl Project {
     pub fn align(&mut self, base: Id, found: &[Aligned], how: Together) {
         // keyframes of the time can not be carried over to another file
         let Some(a) = self.clip(base).filter(|c| !c.remapped()).cloned() else { return };
+        // what lies on a locked track does not come, so it can not be the one that is heard either
+        let found: Vec<&Aligned> = found.iter().filter(|f| self.edit(f.clip).is_some()).collect();
+        if found.is_empty() {
+            return;
+        }
         let fps = self.fps.f64();
-        for f in found {
+        for f in &found {
             let Some(old) = self.clip(f.clip).cloned() else { continue };
             // its detached sound or picture goes along
             for id in self.with_groups(&[f.clip].into()) {
@@ -76,16 +81,17 @@ impl Project {
             let keep = file(self, heard);
             for id in self.with_groups(&all.iter().copied().collect()) {
                 if file(self, id) != keep
-                    && let Some(c) = self.clip_mut(id)
+                    && let Some((t, i)) = self.edit(id)
                 {
-                    c.muted = true;
+                    self.tracks[t].clips[i].muted = true;
                 }
             }
         }
         if how.group {
             let group = self.id();
             let ids: BTreeSet<Id> = self.with_groups(&all.into_iter().collect());
-            ids.into_iter().for_each(|id| self.clip_mut(id).unwrap().group = Some(group));
+            let free: Vec<_> = ids.into_iter().filter_map(|id| self.edit(id)).collect();
+            free.into_iter().for_each(|(t, i)| self.tracks[t].clips[i].group = Some(group));
         }
     }
 }
