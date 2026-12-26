@@ -180,18 +180,22 @@ fn only_what_is_used_is_looked_at_and_only_once() {
     number(&m, 31, part(28, 36));
     assert_eq!(size(&m), before, "all of that was known");
 
-    people_wanted(&[(&m, part(40, 59), Some(50.0 / 30.0))]);
+    // Said again and again as the window does it: windows of other tests say at the same time that they want nothing
+    let want = || people_wanted(&[(&m, part(40, 59), Some(50.0 / 30.0))]);
     let began = std::time::Instant::now();
     loop {
+        want();
         let (early, late) = (done(40, 49), done(50, 59));
         if late == 10 {
             break;
         }
-        assert!(early == 0 && began.elapsed().as_secs() < 60, "the playhead goes first");
+        assert_eq!(early, 0, "the playhead goes first");
+        assert!(began.elapsed().as_secs() < 60, "only {late} of 10 in a minute");
         std::thread::sleep(Duration::from_millis(1));
     }
     while done(40, 59) < 20 {
-        assert!(began.elapsed().as_secs() < 60);
+        want();
+        assert!(began.elapsed().as_secs() < 90);
         std::thread::sleep(Duration::from_millis(5));
     }
     people_wanted(&[]);
