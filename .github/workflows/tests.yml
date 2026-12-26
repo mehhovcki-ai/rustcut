@@ -33,14 +33,6 @@ jobs:
           gh release download tests -p "$PROGRAM" -O tests.zip & gh release download ffmpeg-small -p ffmpeg-small.zip & wait
           mkdir ffmpeg-small && 7z x -offmpeg-small ffmpeg-small.zip > /dev/null && 7z x tests.zip > /dev/null
           echo "$(cygpath -w "$PWD/ffmpeg-small")" >> "$GITHUB_PATH"
-      # one of these died once without a word, exit code 0x87D. From now on Windows writes down why
-      - name: keep what is left of a crash
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\tests.exe'
-          New-Item $key -Force | Out-Null
-          New-ItemProperty $key DumpFolder -Value "$pwd\dumps" -PropertyType ExpandString -Force | Out-Null
-          New-ItemProperty $key DumpType -Value 1 -PropertyType DWord -Force | Out-Null
       - name: every twelfth test
         shell: bash
         run: |
@@ -52,19 +44,3 @@ jobs:
           echo "${#mine[@]} of $(wc -l < all.txt)"
           [ ${#mine[@]} -gt 20 ]
           ./tests.exe --exact "${mine[@]}"
-      - name: why it died
-        if: failure()
-        shell: pwsh
-        run: |
-          Start-Sleep 5
-          $said = Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 4 -ErrorAction SilentlyContinue
-          $said | Where-Object Message -Match 'tests.exe' | ForEach-Object { "CRASH " + ($_.Message -replace '\s+', ' ') }
-          Get-ChildItem dumps -ErrorAction SilentlyContinue
-          exit 0
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dump-${{ matrix.part }}
-          path: dumps
-          if-no-files-found: ignore
-          retention-days: 14
