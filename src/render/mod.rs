@@ -27,6 +27,8 @@ mod steady_tests;
 #[cfg(test)]
 pub mod tests;
 mod text;
+#[cfg(test)]
+mod together_tests;
 mod visual;
 #[cfg(test)]
 mod visual_tests;
