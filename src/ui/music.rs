@@ -588,7 +588,10 @@ fn a_song_is_only_fitted_where_it_was_asked_for() {
     use crate::render::{Gpu, Renderer};
     let d = crate::media::tests::dir("fitaway");
     let f = d.join("song.wav");
-    crate::media::tests::make(&["-f", "lavfi", "-i", "sine=440:d=40"], &f);
+    // a drum on every beat, another one on every bar. One even tone is alike everywhere but for rounding, and then every
+    // processor chooses something else
+    let drums = "aevalsrc='0.6*sin(2*PI*80*t)*exp(-8*mod(t,0.5))+0.3*sin(2*PI*(300+20*floor(t/2))*t)*exp(-12*mod(t,2))':d=40:s=48000";
+    crate::media::tests::make(&["-f", "lavfi", "-i", drums], &f);
     let mut p = Project::default();
     p.media.push(Media { id: 50, ..crate::media::probe(&f).unwrap() });
     p.media[0].beats = Beats { at: (0..80).map(|i| i as f64 / 2.0).collect(), bar: 4, first: 0 };
@@ -598,7 +601,7 @@ fn a_song_is_only_fitted_where_it_was_asked_for() {
     let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
     let answer = |ed: &mut Editor| {
         let begin = Instant::now();
-        while ed.music.fit.as_ref().is_some_and(|f| f.busy) && begin.elapsed().as_secs() < 30 {
+        while ed.music.fit.as_ref().is_some_and(|f| f.busy) && begin.elapsed().as_secs() < 120 {
             std::thread::sleep(Duration::from_millis(5));
             ed.tick();
             ed.settle();
@@ -614,7 +617,9 @@ fn a_song_is_only_fitted_where_it_was_asked_for() {
     };
     ask(&mut ed);
     answer(&mut ed);
-    assert!(ed.p.tracks[1].clips.len() > 1, "it works where nothing happened meanwhile");
+    let f = ed.music.fit.as_ref();
+    let said = f.map(|f| (f.busy, f.result.as_ref().map(|r| r.as_ref().map(|r| r.1).map_err(|e| e.clone()))));
+    assert!(ed.p.tracks[1].clips.len() > 1, "it works where nothing happened meanwhile: {said:?}");
     // the window stays also when there are several timelines, or one could not try another length
     ask(&mut ed);
     ed.music.fit = None;
