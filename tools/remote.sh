@@ -5,6 +5,8 @@
 # Every checkout gets its own folder there, so worktrees do not disturb each other.
 set -e
 host=${RUSTCUT_HOST:-vpnbox}
+# without a build machine of your own: RUSTCUT_HOST=here tools/check.sh
+[ "$host" != here ] || { cd "$(dirname "$0")/.." && mkdir -p shots && exec bash -c "$*"; }
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 name=$(basename "$root")
 
