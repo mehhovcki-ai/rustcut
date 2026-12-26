@@ -69,12 +69,20 @@ fn a_clip_is_as_wide_and_as_high_as_it_says() {
     for (t, half) in [(0, 128), (4, 192), (8, 256)] {
         near(shot(&keyed, t), [320 - half, 144, 320 + half, 216], "keys");
     }
-    // an adjustment layer reaches as far, and a compound clip is stretched like its video would be
+    // a compound clip is stretched like its video would be
     let mut q = p.clone();
     let outer = q.make_compound(&[id].into()).unwrap().0;
     let c = q.clip_mut(outer).unwrap();
     c.anim(Param::Width).v = 1.5;
     near(shot(&q, 0), [80, 144, 560, 216], "a compound clip");
+    // an adjustment layer works as far as it reaches: white turned to black, and that to white again below the layer
+    let negative = Look::ALL.iter().find(|l| l.key == "negative").unwrap().effects();
+    let mut q = with(&|c| {
+        c.params.clear();
+        c.put_effects(&negative);
+    });
+    q.place_on_top(Clip { id: 99, len: 10, params: p.clip(id).unwrap().params.clone(), ..Clip::layer(p.fps, &negative) });
+    near(shot(&q, 0), flat, "an adjustment layer");
 
     // what the export writes is what the player shows
     let film = go(&keyed, &d.join("o.mov"), |s| s.format = Format::ProRes).unwrap();
