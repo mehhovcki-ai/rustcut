@@ -76,6 +76,33 @@ static NOW: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 thread_local!(static NOW: std::cell::Cell<usize> = std::cell::Cell::new(std::env::var_os("RUSTCUT_TEST_RU").is_some() as usize));
 
+/// What went through `t!` and `tf!` in English. In the program there is one language for all, but in a test only its own thread
+/// speaks Russian: others that it starts, or that work for the test beside it, speak English, and what they say is seen in its
+/// window. That is no missing translation.
+#[cfg(test)]
+static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+#[cfg(test)]
+fn said(text: &str) {
+    // of another test only whole sentences count, its words are the same as ours
+    let thread = std::thread::current();
+    let a_test = thread.name().is_some_and(|n| n == "main" || n.contains("::"));
+    if (!a_test || a_sentence(text)) && !SAID.lock().unwrap().contains(text) {
+        SAID.lock().unwrap().insert(text.into());
+    }
+}
+#[cfg(test)]
+fn a_sentence(text: &str) -> bool {
+    text.matches(' ').count() > 2
+}
+/// this text without what another thread has said in it
+#[cfg(test)]
+pub fn without_others(text: &str) -> String {
+    let all = SAID.lock().unwrap();
+    let mut left = if all.contains(text) { String::new() } else { text.to_string() };
+    all.iter().filter(|s| a_sentence(s)).for_each(|s| left = left.replace(&**s, ""));
+    left
+}
+
 pub fn now() -> &'static Lang {
     #[cfg(not(test))]
     return &ALL[NOW.load(Ordering::Relaxed)];
@@ -140,19 +167,29 @@ fn from_env(var: impl Fn(&str) -> Option<String>) -> Vec<String> {
     list.split(':').filter(|l| !l.is_empty()).map(Into::into).chain([one]).collect()
 }
 
-type Texts = HashMap<&'static str, &'static str>;
+#[derive(Default)]
+struct Texts {
+    of: HashMap<&'static str, &'static str>,
+    /// what a word of the translation says about itself, see `bent`
+    about: About,
+}
+type About = HashMap<&'static str, &'static str>;
 
 fn texts(lang: &'static Lang) -> &'static Texts {
     static READ: [OnceLock<Texts>; ALL.len()] = [const { OnceLock::new() }; ALL.len()];
     let i = ALL.iter().position(|l| l.code == lang.code).unwrap_or(0);
     READ[i].get_or_init(|| {
-        let all = read(lang.file.unwrap_or("")).into_iter().filter(|e| !e.1.is_empty());
-        let mut all: Texts = all.map(|(key, text)| (&*key.leak(), &*text.leak())).collect();
+        let mut all = Texts::default();
+        for (key, text) in read(lang.file.unwrap_or("")).into_iter().filter(|e| !e.1.is_empty()) {
+            let (text, about) = apart(text.leak());
+            all.of.insert(key.leak(), text);
+            about.into_iter().for_each(|a| _ = all.about.insert(text, a));
+        }
         for l in lang.emoji.lines() {
             let mut l = l.split('\t');
             if let (Some(english), Some(name), Some(words)) = (l.next(), l.next(), l.next()) {
-                all.insert(("emoji\u{4}".to_string() + english).leak(), name);
-                all.insert(("emoji words\u{4}".to_string() + english).leak(), words);
+                all.of.insert(("emoji\u{4}".to_string() + english).leak(), name);
+                all.of.insert(("emoji words\u{4}".to_string() + english).leak(), words);
             }
         }
         all
@@ -210,18 +247,22 @@ fn read(file: &str) -> Vec<(String, String)> {
 pub fn text(english: &str) -> &str {
     let lang = now();
     if lang.file.is_none() {
+        #[cfg(test)]
+        said(english);
         return english;
     }
-    texts(lang).get(english).copied().unwrap_or(english)
+    texts(lang).of.get(english).copied().unwrap_or(english)
 }
 
 /// The same for a word that is another one here than elsewhere, like "Cut" for the page and for the command.
 pub fn text_in<'a>(context: &str, english: &'a str) -> &'a str {
     let lang = now();
     if lang.file.is_none() {
+        #[cfg(test)]
+        said(english);
         return english;
     }
-    texts(lang).get(&*format!("{context}\u{4}{english}")).copied().unwrap_or_else(|| text(english))
+    texts(lang).of.get(&*format!("{context}\u{4}{english}")).copied().unwrap_or_else(|| text(english))
 }
 
 /// A number that is shown and not typed, with the point of this language. `{x:.1}` in `tf!` gets it by itself.
@@ -259,6 +300,12 @@ pub fn given(name: &str) -> Cow<'_, str> {
         return name.into();
     }
     (text_in("name", word).to_string() + &name[word.len()..]).into()
+}
+
+/// Words that rustcut writes into a video for somebody to type over them, in their language. From then on they are theirs: they
+/// stay as they are in a window of another language, and nothing may look for them.
+pub fn sample(english: &str) -> String {
+    text_in("in the video", english).into()
 }
 
 /// a part of a pattern like "{n} of {all}"
@@ -359,12 +406,33 @@ fn values(pattern: &[Part], args: fmt::Arguments) -> Option<Vec<String>> {
 pub fn fill(pattern: &'static str, args: fmt::Arguments) -> String {
     let lang = now();
     if lang.file.is_none() {
-        return args.to_string();
+        let text = args.to_string();
+        #[cfg(test)]
+        said(&text);
+        return text;
     }
-    put_together(lang, texts(lang).get(pattern).copied().unwrap_or(pattern), pattern, args)
+    let all = texts(lang);
+    put_together(lang, &all.about, all.of.get(pattern).copied().unwrap_or(pattern), pattern, args)
 }
 
-fn put_together(lang: &Lang, translation: &str, pattern: &str, args: fmt::Arguments) -> String {
+/// Many languages bend words. A word tells behind its translation of which kind it is, and how it is after a question:
+/// "громкость{=ж|чего:громкости}". A sentence can ask for that, `{what:чего}`, and go by the kind of the word:
+/// `{what|ж:Изменена|м:Изменён|Изменено}`, the last one is for all others. The signs are up to who translates, this only compares
+/// them. What somebody typed says nothing about itself and is put in as it is.
+fn apart(text: &str) -> (&str, Option<&str>) {
+    match text.split_once("{=") {
+        Some((word, about)) => (word, about.strip_suffix('}')),
+        None => (text, None),
+    }
+}
+
+/// how this word is after that question, or its kind when there is none
+fn bent<'a>(about: &'a About, word: &str, asked: Option<&str>) -> Option<&'a str> {
+    let mut all = about.get(word)?.split('|').map(|p| p.split_once(':').map_or((None, p), |(q, w)| (Some(q.trim()), w)));
+    all.find(|p| p.0 == asked).map(|p| p.1.trim())
+}
+
+fn put_together(lang: &Lang, about: &About, translation: &str, pattern: &str, args: fmt::Arguments) -> String {
     let had = parts(pattern);
     let Some(mut values) = values(&had, args).or_else(|| found(&had, &args.to_string())) else { return args.to_string() };
     let names: Vec<(&str, &str)> = had.iter().filter_map(|p| if let Part::Value(n, how) = p { Some((*n, *how)) } else { None }).collect();
@@ -394,13 +462,19 @@ fn put_together(lang: &Lang, translation: &str, pattern: &str, args: fmt::Argume
                 };
                 let Some(v) = v else { return args.to_string() };
                 match how.strip_prefix('|') {
+                    Some(kinds) if kinds.contains(':') => {
+                        let kind = bent(about, v, None).unwrap_or("");
+                        let (all, others) = kinds.rsplit_once('|').unwrap_or(("", kinds));
+                        let mut all = all.split('|').filter_map(|k| k.split_once(':'));
+                        out += all.find(|k| k.0.trim() == kind).map_or(others, |k| k.1.trim_start());
+                    }
                     Some(forms) => {
                         let forms: Vec<&str> = forms.split('|').collect();
                         // what is no whole number is told like a few of them: 1,5 клипа
                         let n = v.parse::<u64>().map_or(1, lang.form);
                         out += forms.get(n).or(forms.last()).unwrap_or(&"");
                     }
-                    None => out += v,
+                    None => out += how.strip_prefix(':').and_then(|q| bent(about, v, Some(q.trim()))).unwrap_or(v),
                 }
             }
         }

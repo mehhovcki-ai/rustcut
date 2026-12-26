@@ -171,7 +171,7 @@ fn title(ed: &mut Editor, ui: &mut Ui, m: &Media) {
     let info = match (m.video, m.still) {
         (true, false) => tf!("{} x {}, {} fps", m.w, m.h, crate::lang::point((m.fps * 100.0).round() / 100.0)),
         (true, true) => tf!("{} x {}, image", m.w, m.h),
-        _ => "sound".into(),
+        _ => t!("sound").into(),
     };
     let wide = ui.available_width() > 330.0;
     let room = ui.available_width() - if wide { 200.0 } else { 30.0 };

@@ -19,6 +19,11 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 if command -v ffmpeg; then echo "there is still an ffmpeg here"; exit 1; fi
 shot() { screencapture -x "$out/$1.png"; echo "picture: $1"; }
 cmd() { osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down"; }
+# macOS asks about the microphone when sound is played on a device that has an input too. The question lies over our window
+no_microphone() {
+    osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click (first button of window 1 whose name starts with "Don")' > /dev/null 2>&1 \
+        && echo "ASKED FOR THE MICROPHONE, nobody has pressed Record" || true
+}
 runs() { pgrep -f "$app/Contents/MacOS/rustcut" > /dev/null; }
 gone() { for i in $(seq 20); do runs || { echo "it closed"; return; }; sleep 0.5; done; shot still-there; echo "it did not close: $1"; exit 1; }
 trap 'shot at-the-end' EXIT
@@ -34,7 +39,7 @@ in=$app/Contents/MacOS
 "$in/ffmpeg" -v error -y -f lavfi -i mandelbrot=s=1280x720:r=25 -t 4 -c:v libx264 -pix_fmt yuv420p "$HOME/Movies/second.mp4"
 
 echo "== a video opened with it"
-open -a "$app" "$HOME/Movies/first film.mp4"; sleep 9; runs; shot 1-video
+open -a "$app" "$HOME/Movies/first film.mp4"; sleep 9; runs; no_microphone; shot 1-video
 mouse c 95 21; sleep 1; shot 2-menu; press $esc
 /opt/homebrew/bin/cliclick kd:ctrl; mouse c 400 740; /opt/homebrew/bin/cliclick ku:ctrl; sleep 1; shot 3-ctrl-click; press $esc
 cmd i; sleep 3; shot 4-import; press $esc; sleep 1
@@ -95,8 +100,10 @@ cat > list.json <<J
   {"name": "rustcut-9.9.9-$system.tar.gz.minisig", "size": 1, "browser_download_url": "$url.minisig"}]}]
 J
 open -a "$app" --env "RUSTCUT_RELEASES=file://${place// /%20}/list.json" --env "RUSTCUT_KEY=$(tail -1 key.pub)" "$project"
-sleep 10; first=$(pgrep -f "$app/Contents/MacOS/rustcut"); shot 9-update
-mouse c 567 445; sleep 6; shot 9-restart
+sleep 10; first=$(pgrep -f "$app/Contents/MacOS/rustcut"); no_microphone; shot 9-update
+# "Update and restart" stands in the middle, and the window is as large as the screen lets it be
+size=$(osascript -e 'tell application "System Events" to get size of window 1 of process "rustcut"' | tr -d ' ')
+mouse c $((${size%,*} / 2 - 153)) $(((${size#*,} - 28) / 2 + 15)); sleep 6; shot 9-restart
 for i in $(seq 30); do second=$(pgrep -f "$app/Contents/MacOS/rustcut" || true); [ "$second" ] && [ "$second" != "$first" ] && break; sleep 1; done
 sleep 6; shot 10-updated
 cmp "$app/Contents/MacOS/rustcut" "new/rustcut-9.9.9-$system/rustcut.app/Contents/MacOS/rustcut"

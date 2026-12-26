@@ -297,7 +297,7 @@ fn read_time(s: &str) -> Option<f64> {
 
 fn time_field(ui: &mut Ui, rect: Rect, (secs, mixed): (f64, bool)) -> Option<f64> {
     let mut x = secs;
-    let show = move |v: f64, _: std::ops::RangeInclusive<usize>| if mixed { "mixed".into() } else { show_time(v) };
+    let show = move |v: f64, _: std::ops::RangeInclusive<usize>| if mixed { t!("mixed").into() } else { show_time(v) };
     // while it is typed "1" is on the way to "1:30"
     let field = DragValue::new(&mut x).range(0.01..=360_000.0).speed(0.05).update_while_editing(false);
     let mut area = ui.new_child(UiBuilder::new().max_rect(rect));

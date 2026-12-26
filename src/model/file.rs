@@ -48,7 +48,7 @@ impl Project {
         let sounds = ["\"Isolate\""].iter().any(|fx| text.contains(&format!("\"fx\":{{{fx}")));
         let needs = match () {
             _ if sounds => VERSION,
-            _ if self.all_tracks().flat_map(|t| &t.clips).any(|c| c.stretches()) => VERSION,
+            _ if self.all_tracks().flat_map(|t| &t.clips).any(|c| c.stretches()) => STRETCHED,
             _ if says || self.media.iter().any(|m| !m.traces.is_empty()) => TRACED,
             _ if self.media.iter().any(|m| m.credit.as_ref().is_some_and(|c| c.licence != Licence::Zero)) => TRACED,
             _ if self.sound_end || hears => LISTENS,
@@ -169,6 +169,7 @@ impl Project {
                 if let Kind::Text(s) = &mut c.kind {
                     s.size = s.size.clamp(4.0, 2000.0);
                     s.outline = s.outline.clamp(0.0, 40.0);
+                    s.wide = s.wide.filter(|w| w.is_finite()).map(|w| w.clamp(LINES_FROM, LINES_TO));
                     s.shadow = s.shadow.clamp(0.0, 100.0);
                 }
                 if let Kind::Visual(v) = &mut c.kind {

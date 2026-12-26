@@ -103,6 +103,43 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
     }
 }
 
+/// Nothing can be opened without ffmpeg, so it is told before somebody drops ten videos.
+pub fn no_ffmpeg(ed: &mut Editor, ctx: &egui::Context) {
+    let Some(l) = ed.lacks.clone() else { return };
+    let r = modal(ctx, "no ffmpeg", 460.0, |ui| {
+        ui.heading(t!("rustcut can not open videos yet"));
+        ui.add_space(4.0);
+        ui.label(&l.why);
+        ui.add_space(6.0);
+        ui.label(&l.what_to_do);
+        if let Some(c) = l.command {
+            ui.add_space(4.0);
+            egui::Frame::new().fill(theme::BACK).inner_margin(8.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(egui::Label::new(c).selectable(true));
+            });
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if ui.add(main("Try again")).on_hover_text(t!("Closes this window when it works now")).clicked() {
+                ed.look_for_ffmpeg();
+            }
+            if let Some(c) = l.command
+                && ui.add(big("Copy the line")).clicked()
+            {
+                ui.ctx().copy_text(c.into());
+                ed.say("Copied");
+            }
+            if ui.add(big("Close")).clicked() {
+                ui.close();
+            }
+        });
+    });
+    if r.should_close() {
+        ed.lacks = None;
+    }
+}
+
 #[test]
 fn reports_can_be_public() {
     let lib = "/home/somebody/.cargo/registry/src/index.crates.io-1/wgpu-30.0.0/src/a.rs";

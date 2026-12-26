@@ -435,10 +435,16 @@ fn lined(ed: &mut Editor, ctx: &egui::Context) {
             ui.label(RichText::new(name).font(theme::strong(theme::BODY.size)));
             match m {
                 Some(m) if m.sure >= SURE => {
-                    let way = if m.offset < 0.0 { "earlier" } else { "later" };
-                    let drift =
-                        if m.drift == 0.0 { String::new() } else { tf!(". Its clock is off by {:.0} ms per hour", m.drift.abs() * 3.6) };
-                    ui.weak(tf!("Began {:.3} s {way}, {:.0}% sure{drift}", m.offset.abs(), m.sure * 100.0));
+                    let (by, sure) = (m.offset.abs(), m.sure * 100.0);
+                    let mut words = if m.offset < 0.0 {
+                        tf!("Began {by:.3} s earlier, {sure:.0}% sure")
+                    } else {
+                        tf!("Began {by:.3} s later, {sure:.0}% sure")
+                    };
+                    if m.drift != 0.0 {
+                        words = format!("{words}. {}", tf!("Its clock is off by {:.0} ms per hour", m.drift.abs() * 3.6));
+                    }
+                    ui.weak(words);
                 }
                 _ => {
                     ui.label(RichText::new(t!("Not moved, its sound could not be found in the other one for certain")).color(theme::KEY));
@@ -515,22 +521,18 @@ fn answer(ui: &mut Ui, busy: bool, result: &Option<Result<(f64, usize, f32), Str
     match result {
         _ if busy => drop(ui.weak(t!("Listening to it"))),
         Some(Ok((secs, joints, alike))) => {
-            let how = match alike {
-                a if *a > 0.8 => t!("nobody will notice them"),
-                a if *a > 0.55 => t!("listen to them once"),
-                _ => t!("one of them can be heard, try another length"),
-            };
+            let (good, fair) = (*alike > 0.8, *alike > 0.55);
             let cuts = match joints {
                 0 => t!("Nothing had to change").into(),
-                1 => tf!(
-                    "One joint, {}",
-                    how.replace(t!("nobody will notice them"), t!("nobody will notice it"))
-                        .replace(t!("listen to them once"), t!("listen to it once"))
-                        .replace(t!("one of them can be heard"), t!("it can be heard"))
-                ),
-                n => tf!("{n} joints, {how}"),
+                1 if good => t!("One joint, nobody will notice it").into(),
+                1 if fair => t!("One joint, listen to it once").into(),
+                1 => t!("One joint, it can be heard, try another length").into(),
+                n if good => tf!("{n} joints, nobody will notice them"),
+                n if fair => tf!("{n} joints, listen to them once"),
+                n => tf!("{n} joints, one of them can be heard, try another length"),
             };
-            ui.label(tf!("Now {}.{:.0}. {cuts}.", clock(*secs), (secs.fract() * 10.0).floor()));
+            let (now, tenth) = (clock(*secs), (secs.fract() * 10.0).floor());
+            ui.label(tf!("Now {}. {cuts}.", format!("{now}{}{tenth:.0}", crate::lang::now().point)));
         }
         Some(Err(e)) => drop(ui.label(RichText::new(e).color(theme::KEY))),
         None => {}

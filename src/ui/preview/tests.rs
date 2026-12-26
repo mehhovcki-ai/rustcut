@@ -1,9 +1,9 @@
-use super::handles::{Grab, angle, dragged, shaped, snap, stops};
+use super::handles::{Grab, angle, dragged, lines_of, shaped, snap, stops};
 use crate::media::tests::proxy_file;
 use crate::media::{Frame, Pool, Proxies};
 use crate::model::*;
 use crate::render::{Gpu, Renderer, spec};
-use eframe::egui::vec2;
+use eframe::egui::{Vec2, vec2};
 use eframe::wgpu;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -271,5 +271,34 @@ fn a_crop_keeps_its_shape() {
         assert!([l, t, r, b].iter().all(|v| (-1e-4..1.0).contains(v)), "{side}: {l} {t} {r} {b}");
         let still = [r, b, l, t][side];
         assert!((still - [crop[2], crop[3], crop[0], crop[1]][side]).abs() < 1e-4, "the side across stays");
+    }
+}
+
+/// Pulled at its side a text gets longer lines: its box is as wide as was asked for, and wider never breaks a line that was whole.
+#[test]
+fn the_box_of_a_text_goes_with_the_mouse() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    let canvas = vec2(1920.0, 1080.0);
+    let mut p = Project { w: 1920, h: 1080, ..Default::default() };
+    for (text, outline, back) in [("one two three four", 0.0, None), ("one two three four", 12.0, Some([0, 0, 0, 160]))] {
+        let mut s = TextStyle { text: text.into(), size: 120.0, outline, back, ..Default::default() };
+        let mut size = |s: &TextStyle| {
+            p.tracks[0].clips = vec![Clip::new(1, Kind::Text(s.clone()), 0, 30)];
+            Vec2::from(r.natural(&p, &p.tracks[0].clips[0]))
+        };
+        let own = size(&s);
+        for k in [1.0, 1.001, 1.3, 1.6] {
+            s.wide = Some(lines_of(&TextStyle { wide: None, ..s.clone() }, own, canvas, k));
+            let now = size(&s);
+            assert_eq!(now.y, own.y, "{k}: still one line");
+            assert!(now.x >= own.x && now.x <= (own.x * k).max(own.x + 20.0) + 8.0, "{k}: {now} from {own}");
+        }
+        s.wide = Some(lines_of(&TextStyle { wide: None, ..s.clone() }, own, canvas, 0.6));
+        let half = size(&s);
+        assert!((half.x - own.x * 0.6).abs() < 8.0 && half.y > own.y * 1.5, "{half} from {own}");
+        // from there it goes on without a jump
+        assert!((lines_of(&s, half, canvas, 1.0) - s.wide.unwrap()).abs() < 0.004);
+        s.wide = None;
+        assert_eq!(size(&s), own);
     }
 }

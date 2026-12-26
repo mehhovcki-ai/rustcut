@@ -1,5 +1,5 @@
 use crate::audio::{Bank, Player};
-use crate::media::{Proxies, Thumbs, probe, thumbs};
+use crate::media::{Lacks, Proxies, Thumbs, lacks, probe, thumbs};
 use crate::model::*;
 use crate::render::Renderer;
 use crate::ui::captions;
@@ -201,6 +201,8 @@ pub struct Editor {
     pub show_settings: bool,
     /// messages at the bottom, with the time they came up
     pub toasts: Vec<(String, bool, Instant)>,
+    /// there is no ffmpeg, a window says what to do
+    pub lacks: Option<Lacks>,
     pub importing: usize,
     /// counts the projects this window had open
     pub(super) opened: usize,
@@ -314,6 +316,7 @@ impl Editor {
             show_export: false,
             show_settings: false,
             toasts: vec![],
+            lacks: None,
             importing: 0,
             opened: 0,
             asking: Arc::default(),
@@ -449,7 +452,7 @@ impl Editor {
 
     pub fn undo(&mut self) {
         if let Some(Step { p, words, mine }) = self.undo.pop_back() {
-            self.go_where_it_was(&p, t!("That change was"));
+            self.go_where_it_was(&p, |name| tf!("That change was in {name}, which is open now"));
             self.redo.push(Step { p: std::mem::replace(&mut self.p, p), words, mine });
             self.base = self.p.clone();
             self.after_swap();
@@ -457,7 +460,7 @@ impl Editor {
     }
     pub fn redo(&mut self) {
         if let Some(Step { p, words, mine }) = self.redo.pop() {
-            self.go_where_it_was(&p, t!("That change was"));
+            self.go_where_it_was(&p, |name| tf!("That change was in {name}, which is open now"));
             self.undo.push_back(Step { p: std::mem::replace(&mut self.p, p), words, mine });
             self.base = self.p.clone();
             self.after_swap();
@@ -815,6 +818,24 @@ impl Editor {
         self.toasts.push((t!(&text.into()).into(), true, Instant::now()));
     }
 
+    pub fn look_for_ffmpeg(&mut self) {
+        self.spawn(|| {
+            let l = lacks();
+            Msg::Do(Box::new(move |ed| {
+                match (&ed.lacks, &l) {
+                    (Some(_), Some(_)) => ed.complain("It still does not work"),
+                    (Some(_), None) => {
+                        ed.toasts.clear(); // or "It still does not work" stands beside it
+                        ed.say("It works now, videos can be opened");
+                        ed.strips.retain(|_, s| s.is_some()); // their thumbnails could not be made before
+                    }
+                    _ => {}
+                }
+                ed.lacks = l;
+            }))
+        });
+    }
+
     /// run something in the background and hand its result to `receive`
     pub fn spawn(&self, job: impl FnOnce() -> Msg + Send + 'static) {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
@@ -870,6 +891,13 @@ impl Editor {
                     let jobs: Vec<_> = some.iter().map(|p| s.spawn(|| look(p))).collect();
                     jobs.into_iter().map(|j| j.join().unwrap_or(Err(t!("rustcut hit a bug with this file").into()))).collect()
                 });
+                // one window instead of a message for every file
+                if found.iter().any(|f| f.is_err())
+                    && let Some(l) = lacks()
+                {
+                    send(Msg::Do(Box::new(|ed| ed.lacks = Some(l))));
+                    break;
+                }
                 all.extend(found);
                 // the library fills up bit by bit, on the timeline they arrive together
                 if at.is_none() {

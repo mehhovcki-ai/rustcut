@@ -1,6 +1,6 @@
 //! Where the clip sits on the canvas: a small picture of it to grab, and places it can be sent to.
 use super::Sel;
-use super::row::{GAP, cell, changed, group, inside, keys, line, now, num, number, reset, set, take};
+use super::row::{GAP, back, cell, changed, group, inside, keys, line, now, num, number, reset, set, take};
 use crate::model::*;
 use crate::render::{place, placed};
 use crate::ui::library::text_texture;
@@ -8,6 +8,7 @@ use crate::ui::preview::handles::{self, Drag, View};
 use crate::ui::widgets::{choice, icon_at, icons, toggle, toggle_room, under};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 const PLACE: [Param; 5] = [Param::X, Param::Y, Param::Scale, Param::Width, Param::Height];
@@ -195,27 +196,42 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             ui.data_mut(|d| d.insert_temp(lock(c.id), !open));
         }
     }
-    let key = take(&mut rest, side);
+    let key = take(&mut rest, if open { 18.0 } else { side });
     if !open {
         return keys(ed, ui, key, all, sel, &[Param::Scale]);
     }
     let line_of_size = all;
-    let (all, mut rest) = if rest.width() >= 150.0 { (rest, rest) } else { Some(line(ui, theme::ROW)).map(|r| (r, r)).unwrap() };
-    let half = ((rest.width() - 18.0 - 2.0 * GAP) / 2.0).min(74.0);
+    let (all, mut rest) = if rest.width() >= 206.0 { (rest, rest) } else { Some(line(ui, theme::ROW)).map(|r| (r, r)).unwrap() };
     for (name, p) in [(t!("W "), Param::Width), (t!("H "), Param::Height)] {
-        cell(ed, ui, take(&mut rest, half), sel, name, p);
+        cell(ed, ui, take(&mut rest, 62.0), sel, name, p);
+    }
+    let both = take(&mut rest, 18.0);
+    if changed(sel, &STRETCH) && back(ui, rest, t!("Width and height")).clicked() {
+        unstretch(ed, ui, &sel.ids);
     }
     // The keys come last. They only show under the mouse, and one more thing before a field takes the click from it
     keys(ed, ui, key, line_of_size, sel, &[Param::Scale]);
-    keys(ed, ui, take(&mut rest, 18.0), all, sel, &[Param::Width, Param::Height]);
+    keys(ed, ui, both, all, sel, &STRETCH);
 }
 
-fn lock(id: Id) -> egui::Id {
+const STRETCH: [Param; 2] = [Param::Width, Param::Height];
+
+/// The picture has its own shape again, and the lock closes.
+pub fn unstretch(ed: &mut Editor, ui: &Ui, ids: &BTreeSet<Id>) {
+    for id in ids {
+        ui.data_mut(|d| d.remove::<bool>(lock(*id)));
+        let Some(c) = ed.edit().clip_mut(*id) else { continue };
+        STRETCH.into_iter().for_each(|p| c.reset(p.into()));
+    }
+}
+
+/// where it is kept whether the lock of a clip is open
+pub fn lock(id: Id) -> egui::Id {
     egui::Id::unique(("width and height apart", id))
 }
 /// Can width and height of this clip be changed one by one? Without a choice one that is stretched can, or nobody would see why
 /// it looks like that.
-pub fn apart(ui: &Ui, c: &Clip) -> bool {
+fn apart(ui: &Ui, c: &Clip) -> bool {
     ui.data(|d| d.get_temp(lock(c.id))).unwrap_or_else(|| [Param::Width, Param::Height].iter().any(|p| c.params.contains_key(p)))
 }
 

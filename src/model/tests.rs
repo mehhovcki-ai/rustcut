@@ -330,7 +330,7 @@ fn files() {
     assert!(Project::load(&f).unwrap_err().contains("damaged"));
     std::fs::write(&f, format!(r#"{{"version": {}, "shape": "round"}}"#, VERSION + 1)).unwrap();
     assert!(Project::load(&f).unwrap_err().contains("newer"));
-    // only what is stretched, or asks for that, needs the newest rustcut
+    // what an older rustcut does not know needs a newer one, and nothing else does
     let number = |p: &Project| {
         p.save(&f).unwrap();
         serde_json::from_slice::<serde_json::Value>(&std::fs::read(&f).unwrap()).unwrap()["version"].as_u64().unwrap() as u32
@@ -339,16 +339,20 @@ fn files() {
     let mut q = p.clone();
     assert!(number(&q) < VERSION);
     q.tracks[0].clips[0].anim(Param::Width).v = 1.5;
-    assert_eq!(number(&q), VERSION);
+    assert_eq!(number(&q), STRETCHED);
     assert_eq!(Project::load(&f).unwrap().tracks[0].clips[0].ratio(0.0), [1.5, 1.0]);
     let mut q = p.clone();
     q.tracks[0].effects = vec![crate::model::sound_effect::Effect::new(Fx::Isolate(Isolate::default()))];
     assert_eq!(number(&q), VERSION);
     assert_eq!(Project::load(&f).unwrap().tracks[0].effects, q.tracks[0].effects);
+    let mut q = p.clone();
+    q.tracks[0].clips[0].kind = Kind::Text(TextStyle { wide: Some(9.0), ..Default::default() });
+    assert_eq!(number(&q), STRETCHED);
+    assert!(matches!(&Project::load(&f).unwrap().tracks[0].clips[0].kind, Kind::Text(s) if s.wide == Some(LINES_TO)));
     let by = Source::Formula("height / 2".into());
     p.tracks[0].clips[0]
         .set_drive(Param::X.into(), Some(Drive { what: Address::Clip(Param::X), by, factor: 1.0, offset: 0.0, replace: false }));
-    assert_eq!(number(&p), VERSION);
+    assert_eq!(number(&p), STRETCHED);
     // a save that fails keeps the old file and leaves nothing behind
     let taken = dir.join("folder.rustcut");
     std::fs::create_dir_all(taken.join("full")).unwrap();

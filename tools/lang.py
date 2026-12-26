@@ -28,14 +28,14 @@ HIDDEN = set("""expect env var_os var contains starts_with ends_with split split
     include_str include_bytes copy_text class_addMethod unreachable eprintln println print panic assert assert_eq assert_ne
     with_extension dropdown our_dir extension is_none_or contains_key eq_ignore_ascii_case link from_hash_of key with_title run_native
     pretty parse value slot unwrap_or_default modal concat t tf text_in writeln write eq all env_remove words change own now rename_all
-    split_terminator debug_assert Some_key user_of bind by_name add_bus preset with keyed s""".split())
+    split_terminator debug_assert Some_key user_of bind by_name add_bus preset with keyed""".split())
 
 # Our own widgets translate what they are given, so plain English is right there.
-INSIDE = set("""say complain group fold row icon_button icon_at play_at toggle choice tabs big main export window empty plus
+INSIDE = set("""say complain group fold sample row icon_button icon_at play_at toggle choice tabs big main export window empty plus
     opener chip switch sign job mark plain show pair toggle_room both fits given text_in""".split())
 
 # In these even a short word in small letters is for people.
-SHOWN = set("""label weak strong small heading button small_button checkbox radio radio_value selectable_label selectable_value menu_button
+SHOWN = set("""label text weak strong small heading button small_button checkbox radio radio_value selectable_label selectable_value menu_button
     on_hover_text on_disabled_hover_text on_hover_text_at_pointer hint_text suffix prefix custom_formatter""".split())
 
 # Folders where every text is shown by whoever holds it. Elsewhere only messages are wrapped, names are translated where they are drawn.
@@ -44,7 +44,7 @@ MESSAGE = set("Err ok_or ok_or_else map_err format argument".split())
 
 # What is no text although it looks like one.
 NO_TEXT = re.compile(
-    r"""^-[a-z]|\\|=|^WEBVTT|^Arial$|:0$|^(core|iso) media|^(\{[^}]*\}|[\W\d_])*$|^(Ctrl|Alt|Shift|Super)\+|^(look|lut|saved|effect|open-)\s?\{|\.(rustcut|png|cube|lock|json|mp4|wav)$|^(https?|socks5):|^DOMAIN_|^\w+\([^)]*[,*)][^)]*\)$|^value \+ |^"\w+"$|^(Wipe|Push)[A-Z]|^\[Script|^ mp4 m4v|^TITLE "|^/select|^[A-Z0-9_]+$(?<!OK)|^#|^\{[a-z]*\}_|^\\u|:\?\}"""
+    r"""^-[a-z]|^[a-z]+(_[a-z]+)+$|\\|=|^WEBVTT|^Arial$|:0$|^(core|iso) media|^(\{[^}]*\}|[\W\d_])*$|^(Ctrl|Alt|Shift|Super)\+|^(look|lut|saved|effect|open-)\s?\{|\.(rustcut|png|cube|lock|json|mp4|wav)$|^(https?|socks5):|^DOMAIN_|^\w+\([^)]*[,*)][^)]*\)$|^value \+ |^"\w+"$|^(Wipe|Push)[A-Z]|^\[Script|^ mp4 m4v|^TITLE "|^/select|^[A-Z0-9_]+$(?<!OK)(?<!TITLE)|^#|^\{[a-z]*\}_|^\\u|:\?\}"""
 )
 
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|\'(?:\\[^\n]*?|[^\'\\\n])\'', re.S)
@@ -56,7 +56,7 @@ KEYS = re.compile(r"\bfn \w+[^{;]*->[^{;]*&'static (?:str|\[&'static str\])[^{;]
 # These get into projects, where they are the same in every language. Tracks and groups with such a name are shown translated.
 # The same is said of anything by a comment "// stays English" above it.
 SAVED = ["Sound {i}", "Sound {id}", "Voice", "Part {n}", "Track {}", "Chapter {}", "Video {n}", "Audio {n}", "Video ", "Audio ", "Room",
-         "Your title", "My page {n}", "rustcut project", "Test signal"]
+         "My page {n}", "rustcut project", "Test signal"]
 
 Text = collections.namedtuple("Text", "file line at end literal key call table wrapped")
 
@@ -272,7 +272,7 @@ def needs(key, same):
 
 
 # What a macro puts together, or a unit in a table: this script can not see that it is a text.
-PUT_TOGETHER = [f"{band} {what}" for band in ("Low cut", "Low", "Mid 1", "Mid 2", "High", "High cut") for what in ("frequency", "gain", "sharpness")]
+PUT_TOGETHER = ["“{name}”"] + [f"{band} {what}" for band in ("Low cut", "Low", "Mid 1", "Mid 2", "High", "High cut") for what in ("frequency", "gain", "sharpness")]
 PUT_TOGETHER += [" oct", " st", "in "]
 
 # texts that are only seen where the context is given, so one without it is not needed
@@ -327,6 +327,7 @@ def add():
 
 def values(pattern):
     """the names in a pattern of format!, those without one have their number"""
+    pattern = pattern.split("{=")[0]
     found = re.findall(r"\{([^{}:|]*)[^{}]*\}", pattern.replace("{{", "").replace("}}", ""))
     return {(n.strip() or str(sum(not f.strip() for f in found[: i + 1]))) for i, n in enumerate(found)}
 
@@ -350,6 +351,12 @@ def check():
             bad.append(f"src/{where[0]}: {quote(t)} has two values without a word between them, nobody can tell them apart")
     for path in sorted(glob.glob("lang/*.po")):
         have = read(path)[0]
+        # what sentences ask words for, some word has to know
+        known = {q.strip() for t, _ in have.values() if "{=" in t for q in re.findall(r"[|=]([^|:}]+):", t[t.index("{=") :])}
+        for (_, key), (text, _) in have.items():
+            for q in re.findall(r"\{[^{}:|=]*:([^{}|]+)\}", text.split("{=")[0]):
+                if f":{q}}}" not in key and q.strip() not in known:
+                    bad.append(f"{path}: no word says how it is after {quote(q)}, which {quote(text)} asks for")
         for key, where in want.items():
             there = any(text and k == key for (_, k), (text, _) in have.items()) if key in ELSEWHERE else have.get(("", key), ("",))[0]
             if not there:
@@ -357,7 +364,8 @@ def check():
         for (_, key), (text, _) in have.items():
             if key not in want:
                 bad.append(f"{path}: nobody uses {quote(key)}")
-            elif text and values(text) != values(key):
+            # {=} at the end: it says less than the English on purpose, or nothing at all
+            elif text and not text.endswith("{=}") and values(text) != values(key):
                 bad.append(f"{path}: {quote(text)} has other values than {quote(key)}")
             elif text and [len(key) - len(key.lstrip()), len(key) - len(key.rstrip())] != [len(text) - len(text.lstrip()), len(text) - len(text.rstrip())]:
                 bad.append(f"{path}: {quote(text)} needs the same spaces at its ends as {quote(key)}")

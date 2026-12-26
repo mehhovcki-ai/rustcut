@@ -101,7 +101,7 @@ impl Clip {
     pub fn ratio(&self, t: f64) -> [f32; 2] {
         [Param::Width, Param::Height].map(|p| self.get(p, t))
     }
-    /// Is there anything in it that only a rustcut with `Param::Width` can read or work out?
+    /// Is there anything in it that only a rustcut with `Param::Width` can read or work out? The width of a text came with it.
     pub(super) fn stretches(&self) -> bool {
         let is = |a: &Address| matches!(a, Address::Clip(Param::Width | Param::Height));
         let asks = |by: &Source| match by {
@@ -109,7 +109,9 @@ impl Clip {
             Source::Formula(text) => text.contains("width") || text.contains("height"),
             _ => false,
         };
-        let has = self.params.contains_key(&Param::Width) || self.params.contains_key(&Param::Height);
+        let has = matches!(&self.kind, Kind::Text(s) if s.wide.is_some())
+            || self.params.contains_key(&Param::Width)
+            || self.params.contains_key(&Param::Height);
         has || self.drives.iter().any(|d| is(&d.what) || asks(&d.by))
     }
     /// None while the value has never been touched, then `default` is what counts

@@ -5,10 +5,10 @@ use crate::model::*;
 use crate::render::{Gpu, Renderer};
 use crate::ui::{Action, Editor};
 
-/// as in its file, without the moments the clips were made
+/// As in its file, without the moments the clips were made. The words in the video are for people and have a test of their own.
 fn saved(p: &Project) -> String {
     let all = serde_json::to_string_pretty(p).unwrap();
-    all.lines().filter(|l| !l.contains("\"born\"")).collect::<Vec<_>>().join("\n")
+    all.lines().filter(|l| !["\"born\":", "\"text\":"].iter().any(|k| l.trim_start().starts_with(k))).collect::<Vec<_>>().join("\n")
 }
 
 /// a project, the settings and the list of steps after the same work in this language
@@ -100,6 +100,59 @@ fn saved_files_are_the_same_in_every_language() {
         saved(&ed.p.packed())
     };
     assert_eq!(followed("en"), followed("ru"));
+    lang::speak("en");
+}
+
+#[test]
+fn russian_history_bends_its_words() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.settings = Default::default();
+    ed.replace_project(Project::default(), None);
+    lang::speak("ru");
+    ed.act(Action::AddText);
+    ed.settle();
+    let id = ed.p.tracks.iter().flat_map(|t| &t.clips).next().unwrap().id;
+    let mut say = |f: &dyn Fn(&mut Clip)| {
+        f(ed.edit().clip_mut(id).unwrap());
+        ed.settle();
+        ed.steps().0.last().unwrap().to_string()
+    };
+    let one = [
+        say(&|c| c.anim(Param::Opacity).v = 0.5),
+        say(&|c| c.anim(Param::Scale).v = 0.5),
+        say(&|c| c.anim(Param::X).v = 0.1),
+        say(&|c| (c.fade_in, c.fade_out) = (5, 5)),
+    ];
+    let more = [
+        say(&|c| (c.anim(Param::Opacity).v, c.anim(Param::Scale).v) = (0.6, 0.6)),
+        say(&|c| (c.anim(Param::Opacity).v, c.anim(Param::Scale).v, c.fade_in) = (0.7, 0.7, 6)),
+    ];
+    lang::speak("en");
+    let of = |words: &str| format!("{words}: «Ваш текст»");
+    assert_eq!(one, ["Изменена непрозрачность", "Изменён размер", "Изменено положение", "Изменены затухания"].map(of));
+    assert_eq!(more, ["Изменены непрозрачность и размер", "Изменены 3 настройки"].map(of));
+}
+
+#[test]
+fn a_new_text_is_in_the_language_and_then_stays_as_it_is() {
+    let mut ed = Editor::new(Default::default(), Renderer::new(Gpu::headless().unwrap()));
+    ed.settings = Default::default();
+    ed.replace_project(Project::default(), None);
+    let words = |ed: &Editor| ed.p.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.words().map(String::from)).collect::<Vec<_>>();
+    lang::speak("ru");
+    ed.act(Action::AddText);
+    assert_eq!(words(&ed), ["Ваш текст"]);
+    let file = serde_json::to_string(&*ed.p).unwrap();
+    lang::speak("en");
+    // for a window in English it is a text like any other, also after it was saved
+    let p: Project = serde_json::from_str(&file).unwrap();
+    assert_eq!(p.shown(p.tracks.iter().flat_map(|t| &t.clips).next().unwrap()), "Ваш текст");
+    ed.act(Action::AddText);
+    assert_eq!(words(&ed).iter().filter(|w| *w == "Text").count(), 1);
+    assert!(words(&ed).contains(&"Ваш текст".into()));
+    // and the other way round
+    lang::speak("ru");
+    assert!(words(&ed).contains(&"Text".into()));
     lang::speak("en");
 }
 

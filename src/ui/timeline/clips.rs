@@ -119,7 +119,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
             paint.add(Shape::convex_polygon(tail, theme::body(fill).gamma_multiply(0.8), Stroke::NONE));
         }
         if rect.width() > 60.0 && below.height() > 16.0 {
-            paint.text(below.right_bottom() - vec2(5.0, 3.0), Align2::RIGHT_BOTTOM, "fx", theme::SMALL, theme::TEXT);
+            paint.text(below.right_bottom() - vec2(5.0, 3.0), Align2::RIGHT_BOTTOM, t!("fx"), theme::SMALL, theme::TEXT);
         }
     }
     if sound_marks(media, c) && below.height() > 8.0 {
