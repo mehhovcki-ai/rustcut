@@ -1,16 +1,17 @@
 //! Everything about sound in one place: the files, the own voice, what can be done with music, and pictures that move with
-//! it. rustcut has no music to give away, and says so.
-use super::{choose, media, visuals};
+//! it. rustcut has no music to give away and says so, but it can look for sounds at freesound.org.
+use super::{choose, freesound, go_to, media, visuals};
 use crate::ui::inspector::{Sel, sound};
 use crate::ui::widgets::{CARD_NAME, elide, grid, icons, under};
 use crate::ui::workspace::Panel;
 use crate::ui::{Action, Editor, mixer, theme};
-use eframe::egui::{Role, ScrollArea, Sense, Ui, WidgetInfo, vec2};
+use eframe::egui::{Context, Role, ScrollArea, Sense, Ui, WidgetInfo, vec2};
 
 type Show = fn(&mut Editor, &mut Ui);
 
-const PARTS: [(&str, &str, &str, Show); 4] = [
+const PARTS: [(&str, &str, &str, Show); 5] = [
     ("Files", icons::MUSIC_NOTES, "The music and sounds of this project", |ed, ui| media::bin(ed, ui, true)),
+    ("Freesound", icons::MAGNIFYING_GLASS, "Search sounds and effects at freesound.org", freesound::show),
     ("Voice", icons::MICROPHONE, "Record yourself, and change how a voice sounds", voice),
     ("Music", icons::WAVEFORM, "Fit music to the video: its length, its beat, quieter under a voice", music),
     ("Visualisers", icons::EQUALIZER, "Pictures that move with the sound", visualisers),
@@ -19,6 +20,11 @@ const PARTS: [(&str, &str, &str, Show); 4] = [
 pub fn show(ed: &mut Editor, ui: &mut Ui) {
     let (open, _) = choose(ui, "sound", &PARTS.map(|p| (p.0, p.1, p.2)));
     ui.push_id(open, |ui| PARTS[open].3(ed, ui));
+}
+
+/// bring one of the parts to the front
+pub(super) fn open(ctx: &Context, part: &str) {
+    go_to(ctx, "Sound", "sound", PARTS.iter().position(|p| p.0 == part).unwrap_or(0));
 }
 
 /// something to do, with a line about what one gets

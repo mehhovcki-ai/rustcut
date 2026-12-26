@@ -134,6 +134,7 @@ pub struct Editor {
     pub spectrum: crate::ui::spectrum::State,
     pub luts: crate::ui::library::luts::State,
     pub scopes: crate::ui::scopes::State,
+    pub freesound: crate::ui::library::freesound::State,
     /// a command wants this panel on screen
     pub show_panel: Option<crate::ui::workspace::Panel>,
     /// loudness of the whole project, measured again after every change while somebody looks at it
@@ -200,7 +201,7 @@ pub struct Editor {
     pub toasts: Vec<(String, bool, Instant)>,
     pub importing: usize,
     /// counts the projects this window had open
-    opened: usize,
+    pub(super) opened: usize,
     /// held by the thread of an open file dialog
     asking: Arc<()>,
     /// thumbnails being made
@@ -273,6 +274,7 @@ impl Editor {
             spectrum: Default::default(),
             luts: Default::default(),
             scopes: Default::default(),
+            freesound: Default::default(),
             show_panel: None,
             later: vec![],
             loud: Default::default(),
@@ -562,7 +564,7 @@ impl Editor {
         self.listen = None;
         let from = self.head();
         self.seek(frame);
-        if from != self.at && (self.rate == 0.0 || self.held) && self.viewer.rate == 0.0 {
+        if from != self.at && (self.rate == 0.0 || self.held) && self.viewer.rate == 0.0 && !self.freesound.plays() {
             self.hear(self.p.clone(), self.at, (self.at - from).signum());
         }
     }
@@ -927,9 +929,10 @@ impl Editor {
         self.music_tick();
         self.follow();
         self.source_tick();
+        self.freesound_tick();
     }
 
-    fn receive(&mut self, m: Msg) {
+    pub(super) fn receive(&mut self, m: Msg) {
         match m {
             Msg::Here(opened, m) if opened == self.opened => self.receive(*m),
             Msg::Here(..) => {}
@@ -1007,7 +1010,8 @@ impl Editor {
                 let folder = new.path.parent().unwrap_or(Path::new("")).to_path_buf();
                 let p = self.edit();
                 if let Some(m) = p.media.iter_mut().find(|m| m.id == id) {
-                    *m = Media { id, parts: std::mem::take(&mut m.parts), beats: std::mem::take(&mut m.beats), ..new };
+                    let (parts, beats, credit) = (std::mem::take(&mut m.parts), std::mem::take(&mut m.beats), m.credit.take());
+                    *m = Media { id, parts, beats, credit, ..new };
                 }
                 let n = p.relink(&folder);
                 if n > 0 {

@@ -3,7 +3,7 @@
 use crate::model::*;
 use crate::ui::inspector::{Sel, sound};
 use crate::ui::layouts::{self, LAYOUTS, Layout};
-use crate::ui::library::{effects, emoji, looks, luts, materials, media, shapes, space, text, transitions, visuals};
+use crate::ui::library::{effects, emoji, freesound, looks, luts, materials, media, shapes, space, text, transitions, visuals};
 use crate::ui::settings::{self, Section};
 use crate::ui::widgets::{self, icons};
 use crate::ui::workspace::Panel;
@@ -40,6 +40,8 @@ enum What {
     Sound(&'static str),
     Emoji(&'static Emoji),
     Setting(Section, String),
+    /// what was typed, at freesound.org
+    Freesound,
 }
 
 /// In this order when two are as good.
@@ -62,6 +64,7 @@ enum Group {
     Sounds,
     Emoji,
     Settings,
+    Elsewhere,
 }
 
 impl Group {
@@ -84,6 +87,7 @@ impl Group {
             Group::Visualisers => "Visualisers",
             Group::Emoji => "Emoji",
             Group::Settings => "Settings",
+            Group::Elsewhere => "Not here? On the internet",
         }
     }
 }
@@ -108,12 +112,13 @@ impl What {
             What::Sound(_) => Group::Sounds,
             What::Emoji(_) => Group::Emoji,
             What::Setting(..) => Group::Settings,
+            What::Freesound => Group::Elsewhere,
         }
     }
     /// what it is called in the list of those used last, None for what belongs to one project
     fn key(&self, name: &str) -> Option<String> {
         match self {
-            What::Clip(..) | What::Marker(..) | What::File(_) => None,
+            What::Clip(..) | What::Marker(..) | What::File(_) | What::Freesound => None,
             What::Run(a) => Some(format!("Run {a:?}")),
             _ => Some(format!("{:?} {name}", self.group())),
         }
@@ -241,6 +246,7 @@ fn everything(ed: &mut Editor, settings: Vec<(Section, String, String)>) -> Vec<
     }
     let all = crate::model::emoji().iter();
     out.extend(all.map(|e| Entry::new(What::Emoji(e), emoji::called(e.name), &format!("{} {} emoji", e.words, e.sign), e.group)));
+    out.push(Entry::new(What::Freesound, "Search sounds at freesound.org", "", ""));
     for (section, name, about) in settings {
         let words = SETTINGS.iter().find(|s| s.0 == name).map_or("", |s| s.1);
         out.push(Entry::new(What::Setting(section, name.clone()), name, &format!("{words} {about}"), ""));
@@ -331,6 +337,8 @@ fn find(all: &[Entry], typed: &str, last: &[String], open: &BTreeSet<Group>) -> 
     let mut out = vec![];
     // the later it was used the smaller, so the last one comes first
     let used = |e: &Entry| e.what.key(&e.name).and_then(|k| last.iter().position(|l| *l == k)).unwrap_or(last.len());
+    // it is there whatever was typed, and always last
+    let sounds = all.iter().position(|e| matches!(e.what, What::Freesound));
     if whole.is_empty() {
         let mut recent: Vec<(usize, usize)> = all.iter().enumerate().map(|(i, e)| (used(e), i)).filter(|r| r.0 < last.len()).collect();
         recent.sort();
@@ -347,7 +355,8 @@ fn find(all: &[Entry], typed: &str, last: &[String], open: &BTreeSet<Group>) -> 
         return out;
     }
     let rate = |fit: fn(&Entry, &str) -> Option<u32>| -> Vec<(u32, usize, usize)> {
-        let mut hits: Vec<_> = all.iter().enumerate().filter_map(|(i, e)| Some((fit(e, &whole)?, used(e), i))).collect();
+        let mut hits: Vec<_> =
+            all.iter().enumerate().filter(|(i, _)| Some(*i) != sounds).filter_map(|(i, e)| Some((fit(e, &whole)?, used(e), i))).collect();
         // somebody who used it before means it again rather than something new that fits a little better
         hits.iter_mut().filter(|h| h.1 < last.len()).for_each(|h| h.0 = h.0.saturating_sub(1));
         hits.sort();
@@ -377,6 +386,9 @@ fn find(all: &[Entry], typed: &str, last: &[String], open: &BTreeSet<Group>) -> 
         if mine.len() > few {
             out.push(Line::More(*g, mine.len() - few));
         }
+    }
+    if let Some(i) = sounds {
+        out.extend([Line::Head(Group::Elsewhere.name()), Line::Hit(i)]);
     }
     out
 }
@@ -476,12 +488,8 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         let room = (ctx.content_rect().height() - 190.0).clamp(HIGH * 2.0, 440.0);
         let area = ui.allocate_exact_size(vec2(ui.available_width(), room), Sense::hover()).0;
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(area));
-        if s.lines.is_empty() {
-            widgets::empty(&inner, area, "", "Nothing with that name", "Try another word, or fewer letters of it");
-        } else {
-            let moved = r.changed() || new || by != 0 || on || back;
-            chosen = list(ed, &mut inner, &mut s, moved);
-        }
+        let moved = r.changed() || new || by != 0 || on || back;
+        chosen = list(ed, &mut inner, &mut s, moved);
         ui.add_space(6.0);
         ui.weak("Up and Down to choose, Enter does it, Tab goes to the next group");
         if enter {
@@ -496,6 +504,9 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
     match chosen.and_then(|i| s.lines.get(i).copied()) {
         Some(Line::Hit(i)) => {
             let e = &s.all[i];
+            if matches!(e.what, What::Freesound) {
+                return freesound::look_for(ed, &s.typed);
+            }
             remember(ed, e);
             return run(ed, e);
         }
@@ -592,6 +603,7 @@ fn picture(ed: &mut Editor, ui: &Ui, rect: Rect, what: &What, left: &mut u32) {
         What::Sound(_) => icon(icons::EQUALIZER),
         What::Voice(v) => icon(sound::sign(v)),
         What::Lut(..) => icon(icons::PALETTE),
+        What::Freesound => icon(icons::MAGNIFYING_GLASS),
         What::Clip(id, _) => {
             let p = ed.p.clone();
             let Some(c) = p.clip(*id) else { return };
@@ -703,6 +715,7 @@ fn run(ed: &mut Editor, e: &Entry) {
         }
         What::Emoji(e) => emoji::add(ed, e),
         What::Setting(section, name) => settings::go(ed, *section, name),
+        What::Freesound => {} // `show` has the words for it
     }
 }
 
@@ -758,7 +771,15 @@ mod tests {
         p
     }
     fn names(all: &[Entry], typed: &str) -> Vec<String> {
-        let hit = |l| if let Line::Hit(i) = l { Some(format!("{:?}: {}", all[i].what.group(), all[i].name)) } else { None };
+        let hit = |l| {
+            if let Line::Hit(i) = l
+                && !matches!(all[i].what, What::Freesound)
+            {
+                Some(format!("{:?}: {}", all[i].what.group(), all[i].name))
+            } else {
+                None
+            }
+        };
         find(all, typed, &[], &Default::default()).into_iter().filter_map(hit).collect()
     }
 

@@ -33,14 +33,14 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 27 | 2 | 29 |
 | 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 12 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 6 | 10 | 28 |
-| 0.5 | Mix, clean up and record sound | 19 | 3 | 22 |
+| 0.5 | Mix, clean up and record sound | 19 | 4 | 23 |
 | 0.6 | Full colour grading and HDR | 4 | 7 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 3 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 1 | 3 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 3 | 10 | 44 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 134 of 308 done, 70 started.
+**Until production:** 134 of 309 done, 71 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -269,6 +269,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Spectrogram view, with repair by painting
 - [ ] Fit music to a chosen length. *So far: works on computed songs, not tried with real music.*
 - [x] Audio visualisers: bars, waves and circles
+- [ ] Search sounds at freesound.org, listen, add them, and copy the credits. *So far: all built and tried with a stand-in for Freesound, nobody has tried the real one. Everybody needs a key of their own.*
 
 ## 0.6: colour
 
