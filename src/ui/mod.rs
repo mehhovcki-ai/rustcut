@@ -8,6 +8,7 @@ mod inspector;
 mod inspector_animation;
 mod keyframes;
 mod keys;
+mod layouts;
 mod library;
 mod loudness;
 mod mark;

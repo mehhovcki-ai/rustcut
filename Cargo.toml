@@ -22,6 +22,10 @@ rfd = "0.18"
 serde = { version = "1", features = ["derive", "rc"] }
 # numbers come back from a project file exactly as they were
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# the type cosmic-text asks for a list of fallback fonts with
+unicode-script = "0.5"
+# the path renderer cosmic-text draws letters with
+zeno = "0.3"
 zune-jpeg = "0.5"
 
 [profile.dev]

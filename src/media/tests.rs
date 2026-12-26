@@ -642,3 +642,26 @@ fn going_around_has_the_first_picture_ready() {
     drop(pool);
     clear(&d);
 }
+
+/// A computer with too much to do may not start one more program. The picture has to come a moment later, and when it never
+/// comes an export has to know, or there are black frames in a finished video and nobody is told.
+#[test]
+fn a_decoder_that_does_not_start_is_tried_again() {
+    let d = dir("again");
+    let m = counted(&d, "a.mp4", "30", &[]);
+    let s = spec(&m, Fps { num: 30, den: 1 });
+    let away = d.join("away.mp4");
+    std::fs::rename(&m.path, &away).unwrap();
+    let back = (away.clone(), m.path.clone());
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        std::fs::rename(back.0, back.1).unwrap();
+    });
+    let (f, right) = Pool::default().get(1, &s, 7, true);
+    assert!(right && number(&f.unwrap()) == 7);
+    later.join().unwrap();
+    std::fs::rename(&m.path, &away).unwrap();
+    let (f, right) = Pool::default().get(1, &s, 7, true);
+    assert!(f.is_none() && !right, "nothing came, and that is not the right picture");
+    clear(&d);
+}

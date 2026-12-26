@@ -142,6 +142,14 @@ A material is an effect that is given no picture: a line in `MATERIALS` (model/m
 - `cargo test material_sheet -- --ignored --nocapture` draws all of them in 16:9 and 9:16 into `shots/` and says how long each takes, `ONLY=stars` only one.
 - Backgrounds under the main track lie on tracks with `under`. `of_kind` leaves those out, so its first one is still the main track, `Project::under` has them.
 
+## A new shape
+
+One entry in `SHAPE_PRESETS` (model/shape.rs): a form, its size, what differs from the defaults, and for a path its points in a box from -0.5 to 0.5. `line: true` when it goes from one place to another, then the mouse draws it from its first point to its last. `cargo test shape_sheet -- --ignored` draws all of them into `shots/shapes.png`, `ONLY=Star` one.
+
+- A new form is a variant of `Form` with its nodes (model/mask.rs). Values only it has go into `VALUES` and `known`, then sliders, keys and saving come by themselves. Masks can use it too, once it is in `Form::ALL`.
+- The look (`SHAPES`) and the outline are found under the id `SHAPE`: `Slot::Effect(SHAPE, ..)`, `Slot::Mask((SHAPE, 1), ..)`. After changing the points call `clip.settle_outline`, it keeps everything else where it is.
+- Emoji: `tools/emoji.sh` gets a new font and makes the list. A layout is one entry in `LAYOUTS` (ui/layouts.rs).
+
 ## A new sound effect
 
 1. Its settings as a table with `settings!` in model/sound_effect.rs, a variant in `Fx`, a line in `every!` with name and hint, a place in `GROUPS`, a few `presets`. New settings of an effect that exists go to the end of its table.

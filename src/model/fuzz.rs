@@ -116,7 +116,14 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
             }
             let c = MATERIAL_PRESETS[d.below(MATERIAL_PRESETS.len())].clip(p.fps, end - at);
             let c = Clip { id: p.id(), start: at.max(0), ..c };
-            if d.yes() { p.place_on_top(c) } else { _ = p.place_ground(c) }
+            if d.yes() {
+                p.place_on_top(c)
+            } else {
+                _ = p.place_ground(c)
+            }
+            let c = SHAPE_PRESETS[d.below(SHAPE_PRESETS.len())].clip(p.fps);
+            let c = Clip { id: p.id(), start: at.max(0), ..c };
+            p.place_above(c);
         }
         20..=22 => {
             let secs = |d: &mut Dice| d.yes().then(|| d.below(1200) as f64 / 100.0);

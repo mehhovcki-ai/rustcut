@@ -19,28 +19,15 @@ const RECENT: usize = 4;
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
-    ui.add_space(8.0);
-    words(ed, ui, &sel);
-    ready(ed, ui, &sel);
-
-    let new = TextStyle::default();
-    let letters = |s: &TextStyle| (s.font.clone(), s.bold, s.italic, s.align);
-    if group(ui, "Letters", look(&sel, letters) != (letters(&new), false) || changed(&sel, &[Param::TextSize])) {
-        style(ed, &sel, |s| (s.font, s.bold, s.italic, s.align) = letters(&new));
-        reset(ed, &sel, &[Param::TextSize]);
+    if sel.clips().all(is_emoji) {
+        sticker(ed, ui, &sel)
+    } else {
+        letters(ed, ui, &sel)
     }
-    font(ed, ui, &sel);
-    row::show(ed, ui, &sel, "Size", Param::TextSize);
-    shape(ed, ui, &sel);
-
-    if group(ui, "Colour", changed(&sel, &[Param::TextR])) {
-        reset(ed, &sel, &[Param::TextR]);
-    }
-    swatches(ed, ui, &sel);
 
     const AROUND: [Param; 4] = [Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR];
     let (back, _) = look(&sel, |s| s.back);
-    if group(ui, "Around the letters", back.is_some() || changed(&sel, &AROUND[..3])) {
+    if group(ui, "Around it", back.is_some() || changed(&sel, &AROUND[..3])) {
         reset(ed, &sel, &AROUND);
         style(ed, &sel, |s| s.back = None);
     }
@@ -62,6 +49,47 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         }
         let (rect, all) = (row.keys, row.name.rect.union(row.keys));
         row::keys(ed, ui, rect, all, &sel, &[Param::BackR]);
+    }
+}
+
+/// what is written, and with which letters
+fn letters(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    ui.add_space(8.0);
+    words(ed, ui, sel);
+    ready(ed, ui, sel);
+
+    let new = TextStyle::default();
+    let letters = |s: &TextStyle| (s.font.clone(), s.bold, s.italic, s.align);
+    if group(ui, "Letters", look(sel, letters) != (letters(&new), false) || changed(sel, &[Param::TextSize])) {
+        style(ed, sel, |s| (s.font, s.bold, s.italic, s.align) = letters(&new));
+        reset(ed, sel, &[Param::TextSize]);
+    }
+    font(ed, ui, sel);
+    row::show(ed, ui, sel, "Size", Param::TextSize);
+    shape(ed, ui, sel);
+
+    if group(ui, "Colour", changed(sel, &[Param::TextR])) {
+        reset(ed, sel, &[Param::TextR]);
+    }
+    swatches(ed, ui, sel);
+}
+
+pub fn is_emoji(c: &Clip) -> bool {
+    matches!(&c.kind, Kind::Text(s) if s.font == EMOJI)
+}
+
+/// an emoji has no font and no colour to choose
+fn sticker(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    group(ui, "Emoji", false);
+    row::show(ed, ui, sel, "Size", Param::TextSize);
+    let edge = |s: &TextStyle| s.outline > 0.0 && s.outline_color == [255; 4];
+    let on = look(sel, edge) == (true, false);
+    let rect = take(&mut line(ui, theme::ROW), 118.0);
+    if toggle(ui, rect, icons::SMILEY, "White edge", on).on_hover_text("As if it was cut out of paper").clicked() {
+        reset(ed, sel, &[Param::Outline, Param::OutlineR, Param::Shadow]);
+        if !on {
+            style(ed, sel, |s| (s.outline, s.outline_color, s.shadow) = (14.0, [255; 4], 10.0));
+        }
     }
 }
 

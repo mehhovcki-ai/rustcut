@@ -48,6 +48,7 @@ pub enum Action {
     Ungroup,
     Rename,
     OnOff,
+    SwapPlaces,
     AddText,
     AddAdjustment,
     Play,
@@ -156,6 +157,7 @@ impl Action {
             Ungroup,
             Rename,
             OnOff,
+            SwapPlaces,
             AddText,
             AddAdjustment,
             Play,
@@ -264,6 +266,7 @@ impl Action {
             Action::Ungroup => ("Ungroup", "Ctrl+Shift+G"),
             Action::Rename => ("Rename the clip", "F2"),
             Action::OnOff => ("Switch the clip off or on", "V"),
+            Action::SwapPlaces => ("Swap the places of two clips", ""),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
             Action::Play => ("Play or pause", "Space"),
@@ -466,6 +469,7 @@ impl Editor {
                 self.show_panel = Some(Panel::Details);
                 self.focus_name = !self.sel.is_empty();
             }
+            Action::SwapPlaces => self.swap_places(),
             Action::OnOff => {
                 let ids: BTreeSet<Id> = if self.sel.is_empty() { self.under_head(head).into_iter().collect() } else { self.selected() };
                 let p = self.edit();

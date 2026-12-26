@@ -12,6 +12,8 @@ pub enum Kind {
     Controller,
     /// a picture without a file: a colour, a pattern, a clock
     Material(VisualEffect),
+    /// lines and surfaces: an arrow, a box, a drawing
+    Shape(Figure),
     /// An adjustment layer: shows nothing itself, its effects work on everything below it.
     Adjust,
 }

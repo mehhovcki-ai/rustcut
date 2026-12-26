@@ -123,6 +123,9 @@ impl Project {
                     m.id = MATERIAL;
                     m.values.values_mut().for_each(|v| v.truncate(16));
                 }
+                if let Kind::Shape(s) = &mut c.kind {
+                    s.tidy();
+                }
                 c.tidy_motions();
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);

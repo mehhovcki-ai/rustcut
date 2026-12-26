@@ -2300,6 +2300,8 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "unicode-script",
+ "zeno",
  "zune-jpeg",
 ]
 
