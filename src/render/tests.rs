@@ -694,6 +694,32 @@ fn colour_in_numbers() {
     assert!(shot(&p).iter().zip(&before).all(|(a, b)| a.abs_diff(*b) <= 1));
 }
 
+/// Draws every look on every file: `SHEET="a.mp4 b.jpg" cargo test sheet_of_looks -- --ignored`, then shots/look-<file>-*.png.
+/// `ONLY=noir` draws one of them.
+#[test]
+#[ignore]
+fn sheet_of_looks() {
+    let gpu = Gpu::headless().unwrap();
+    let mut r = Renderer::new(gpu.clone());
+    let only = std::env::var("ONLY").ok();
+    let files = std::env::var("SHEET").expect("SHEET=pictures or videos");
+    std::fs::create_dir_all("shots").unwrap();
+    for (n, file) in files.split_whitespace().enumerate() {
+        let mut p = Project { w: 1920, h: 1080, magnetic: false, ..Default::default() };
+        let id = put(&mut p, 0, std::path::Path::new(file), 0, 24, 0);
+        let looks = Look::ALL.iter().filter(|l| only.as_ref().is_none_or(|o| o == l.key));
+        for (i, (key, what)) in [("none", vec![])].into_iter().chain(looks.map(|l| (l.key, l.effects()))).enumerate() {
+            p.clip_mut(id).unwrap().effects = what;
+            assert!(r.draw(&p, 12, (960, 540), true));
+            let raw = std::env::temp_dir().join(format!("rustcut-look-{}", std::process::id()));
+            std::fs::write(&raw, r.grab(false).read(&gpu).unwrap()).unwrap();
+            let to = std::path::PathBuf::from(format!("shots/look-{n}-{i:02}-{key}.png"));
+            make(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "960x540", "-i", raw.to_str().unwrap(), "-pix_fmt", "rgb24"], &to);
+            std::fs::remove_file(raw).unwrap();
+        }
+    }
+}
+
 #[test]
 fn a_point_on_the_canvas_leads_back_to_the_picture() {
     let mut c = Clip::new(1, Kind::Text(TextStyle::default()), 0, 60);
