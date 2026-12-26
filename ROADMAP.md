@@ -57,7 +57,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Rotated, anamorphic, transparent and HDR footage shows correctly
 
 **Playback**
-- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: works on AMD (RX 6600). NVIDIA and Intel are not confirmed yet, Settings > Check this PC tries them.*
+- [ ] Decoding on the graphics card (NVIDIA, Intel, AMD), falling back to the processor. *So far: works on AMD (RX 6600) and NVIDIA (RTX 3060 Ti). Intel is not confirmed yet, Settings > Check this PC tries it.*
 - [x] Seek to the exact frame
 - [x] Picture and sound locked to the audio clock
 - [x] Frame stepping, J/K/L playback, loop a range
@@ -92,7 +92,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Export**
 - [x] H.264, HEVC and AV1 at any resolution and frame rate, 4K60 included †
 - [x] Unlimited exports †
-- [ ] Hardware encoding with NVENC, Quick Sync and AMF. *So far: a whole export with AMF works on an AMD card (RX 6600). NVENC and Quick Sync are not confirmed yet, Settings > Check this PC tries them. When one gives up, the processor finishes the video.*
+- [ ] Hardware encoding with NVENC, Quick Sync and AMF. *So far: whole exports work with AMF (RX 6600) and NVENC (RTX 3060 Ti). Quick Sync is not confirmed yet, Settings > Check this PC tries it. When one gives up, the processor finishes the video.*
 - [x] Export a range, a single frame, a GIF or only the sound
 - [x] Quality, bitrate and estimated file size
 - [x] Cancel at any time without damaging an older file of the same name, and a question before one is replaced

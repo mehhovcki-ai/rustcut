@@ -84,6 +84,8 @@ pub struct Editor {
     pub keys: crate::ui::keyframes::View,
     /// 0 stands still, 1 plays, -2 goes backwards at double speed, always a whole number
     pub rate: f64,
+    /// it plays, but the mouse holds the playhead: silence, and nothing moves until the button is let go
+    held: bool,
     pub looping: bool,
     /// the playhead while standing still, ask `head()`
     at: i64,
@@ -189,6 +191,7 @@ impl Editor {
             clipboard: None,
             keys: Default::default(),
             rate: 0.0,
+            held: false,
             looping: false,
             at: 0,
             player: Player::new(bank.clone()),
@@ -367,12 +370,16 @@ impl Editor {
 
     /// The playhead. While playing it is where the sound is, at any speed, so the picture keeps to it.
     pub fn head(&self) -> i64 {
-        if self.rate == 0.0 { self.at } else { self.player.frame().max(0) }
+        if self.rate == 0.0 || self.held { self.at } else { self.player.frame().max(0) }
     }
 
     pub fn seek(&mut self, frame: i64) {
         self.at = frame.max(0);
-        if self.rate != 0.0 {
+        // a drag jumps with every frame, and each jump would play the same bit of sound again
+        self.held = self.rate != 0.0 && self.ctx.input(|i| i.pointer.any_down());
+        if self.held {
+            self.player.pause();
+        } else if self.rate != 0.0 {
             let p = self.heard();
             self.player.play(p, self.at, self.rate as i64);
         }
@@ -405,9 +412,16 @@ impl Editor {
     /// stop at the end or go around, and give edits to the sound
     fn follow(&mut self) {
         // what the decoders should get ready for
-        self.renderer.pool.step = self.rate as i64;
+        self.renderer.pool.step = if self.held { 0 } else { self.rate as i64 };
         self.renderer.round = None;
         if self.rate == 0.0 {
+            return;
+        }
+        if self.held {
+            if !self.ctx.input(|i| i.pointer.any_down()) {
+                self.seek(self.at);
+            }
+            self.ctx.request_repaint();
             return;
         }
         // a microphone and faders are not recorded at the same time
