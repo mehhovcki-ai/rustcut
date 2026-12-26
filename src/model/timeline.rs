@@ -128,6 +128,11 @@ impl Project {
         self.media.iter().find(|m| m.is_line()).map_or(0, |m| m.id)
     }
 
+    /// how long the video is in seconds, also while another timeline is open
+    pub fn main_secs(&self) -> f64 {
+        self.media(self.main_line()).filter(|_| self.open != 0).map_or(self.fps.secs(self.duration()), |m| m.dur)
+    }
+
     /// Have an item for the timeline that is open, a project with a single one does without.
     fn name_the_open_one(&mut self) {
         if self.open == 0 {

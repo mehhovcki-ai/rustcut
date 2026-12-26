@@ -576,7 +576,7 @@ fn drafts(ed: &mut Editor, ctx: &egui::Context) {
                         l.work.path.as_ref().and_then(|p| p.file_stem()).map_or("Project without a name".into(), |s| s.to_string_lossy());
                     ui.vertical(|ui| {
                         ui.label(name);
-                        ui.weak(format!("{} long, {}", clock(p.fps.secs(p.duration())), ago(l.age)));
+                        ui.weak(format!("{} long, {}", clock(p.main_secs()), ago(l.age)));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(if i == 0 { main("Continue") } else { big("Continue") }).clicked() {
