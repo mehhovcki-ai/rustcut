@@ -1,6 +1,7 @@
 use crate::presence::Doing;
 use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
+use crate::ui::shared::{Lists, Was, merge};
 use crate::ui::widgets::{icon_button, icons, tab};
 use crate::ui::{
     Editor, captions, history, inspector, keyframes, library, loudness, mixer, prompter, record, scopes, source, spectrum, theme, timeline,
@@ -196,11 +197,22 @@ pub struct Workspace {
     /// headers on every panel, to drag them around
     #[serde(skip)]
     pub arranging: bool,
+    #[serde(skip)]
+    was: Was,
+    #[serde(skip)]
+    trouble: Option<String>,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
-        Workspace { tabs: Page::ALL.map(|p| p.0.tab()).into(), known: Page::ALL.len(), at: 0, arranging: false }
+        Workspace {
+            tabs: Page::ALL.map(|p| p.0.tab()).into(),
+            known: Page::ALL.len(),
+            at: 0,
+            arranging: false,
+            was: Default::default(),
+            trouble: None,
+        }
     }
 }
 
@@ -235,13 +247,22 @@ impl Workspace {
         let s = std::fs::read(config_dir().join("workspace.json")).ok();
         let mut w = s.map_or_else(Workspace::default, |s| Workspace::read(&s));
         w.tidy();
+        w.was = Was::now(&w);
         w
     }
+    /// A page with something on it that this version does not know begins anew, the others stay as they are.
     fn read(text: &[u8]) -> Workspace {
         // the first versions had four pages and did not say so
         let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(text) else { return Workspace::default() };
         if v.get("known").is_none() {
             v["known"] = 4.into();
+        }
+        for t in v["tabs"].as_array_mut().into_iter().flatten() {
+            for part in ["tree", "base"] {
+                if Tab::deserialize(&*t).is_err() {
+                    t[part] = serde_json::Value::Null;
+                }
+            }
         }
         let mut w: Workspace = serde_json::from_value(v).unwrap_or_default();
         for (page, ..) in Page::ALL.into_iter().skip(w.known) {
@@ -253,8 +274,17 @@ impl Workspace {
         w.known = Page::ALL.len();
         w
     }
-    pub fn save(&self) {
-        let _ = std::fs::write(config_dir().join("workspace.json"), serde_json::to_vec(self).unwrap_or_default());
+    pub fn save(&mut self) {
+        // pages that both windows still have are looked at one by one
+        let pages: Lists = |_, w, t, m| {
+            let same = w.len() == t.len() && w.len() == m.len();
+            same.then(|| w.iter().zip(t).zip(m).map(|((w, t), m)| merge(w, t, m, 1, |_, _, _, _| None)).collect())
+        };
+        let mut was = std::mem::take(&mut self.was);
+        if let Err(e) = was.save(&config_dir().join("workspace.json"), self, pages) {
+            self.trouble = Some(tf!("could not save the settings: {e}"));
+        }
+        self.was = was;
     }
 
     /// there is always a page to show
@@ -286,6 +316,7 @@ impl Workspace {
     }
 
     pub fn show(&mut self, ed: &mut Editor, screen: &mut Screen, ui: &mut Ui) {
+        self.trouble.take().into_iter().for_each(|e| ed.complain(e));
         if std::mem::take(&mut ed.show_keys) {
             self.show_keys();
         }
@@ -485,7 +516,7 @@ impl Workspace {
             ui.close();
         }
         if ui.button(t!("Reset all pages")).on_hover_text(t!("Brings back the pages rustcut comes with, your own ones go")).clicked() {
-            *self = Workspace::default();
+            *self = Workspace { was: std::mem::take(&mut self.was), ..Default::default() };
             self.save();
             ui.close();
         }
@@ -625,6 +656,15 @@ fn pages() {
     new.change(5, Change::Remove);
     let again = Workspace::read(&serde_json::to_vec(&new).unwrap());
     assert_eq!((again.at, again.tabs.len()), (3, 5));
+    // a panel or a page of a newer version costs only the page it is on
+    let mut odd = serde_json::to_value(&w).unwrap();
+    let mine = odd["tabs"].as_array().unwrap().iter().position(|t| t["base"] == "Sound").unwrap();
+    odd["tabs"][0]["tree"] = serde_json::from_str(&odd["tabs"][0]["tree"].to_string().replace("\"Timeline\"", "\"Hologram\"")).unwrap();
+    odd["tabs"][0]["name"] = "Mine".into();
+    odd["tabs"][mine]["base"] = "Dreams".into();
+    let read = Workspace::read(odd.to_string().as_bytes());
+    assert_eq!((read.tabs.len(), &read.tabs[0].name[..], read.tabs[0].tree.is_none(), read.tabs[mine].base), (6, "Mine", true, None));
+    assert!(read.tabs[3].tree.as_ref() == w.tabs[3].tree.as_ref() && read.tabs[3].tree.is_some());
     // the last page stays
     (0..9).for_each(|_| w.change(0, Change::Remove));
     assert!(w.tabs.len() == 1 && !w.tree().is_empty());

@@ -8,7 +8,7 @@ mod window;
 pub use presets::all as sets;
 pub use window::{Section, View, all, go, show};
 
-use crate::model::replace_file;
+use crate::ui::shared::{Lists, Was, both};
 use crate::ui::{Action, export, keys, prompter, record, speech};
 use crate::update::Channel;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -108,6 +108,8 @@ pub struct Settings {
     /// written by a newer rustcut, kept for it
     #[serde(flatten)]
     other: Map<String, Value>,
+    #[serde(skip)]
+    was: Was,
 }
 
 impl Default for Settings {
@@ -149,6 +151,7 @@ impl Default for Settings {
             export_presets: BTreeMap::new(),
             curves: BTreeMap::new(),
             other: Map::new(),
+            was: Default::default(),
         }
     }
 }
@@ -166,17 +169,24 @@ pub fn config_dir() -> PathBuf {
 impl Settings {
     pub fn load() -> Settings {
         let file = config_dir().join("settings.json");
-        let Ok(bytes) = std::fs::read(&file) else { return Settings::default() };
-        let (s, whole) = read(&String::from_utf8_lossy(&bytes));
-        if !whole {
-            let _ = std::fs::write(config_dir().join("settings.broken.json"), bytes);
+        let mut s = Settings::default();
+        if let Ok(bytes) = std::fs::read(&file) {
+            let whole;
+            (s, whole) = read(&String::from_utf8_lossy(&bytes));
+            if !whole {
+                let _ = std::fs::write(config_dir().join("settings.broken.json"), bytes);
+            }
         }
+        s.was = Was::now(&s);
         s
     }
-    // ponytail: with two windows open the last one to save wins, merge field by field if that ever bites
-    pub fn save(&self) -> Result<(), String> {
-        let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        replace_file(&config_dir().join("settings.json"), &text).map_err(|e| tf!("could not save the settings: {e}"))
+    /// what this window has changed, see shared.rs
+    pub fn save(&mut self) -> Result<(), String> {
+        let mut was = std::mem::take(&mut self.was);
+        let lists: Lists = |k, w, t, m| ["recent", "sounds", "searched"].contains(&k).then(|| both(w, t, m));
+        let r = was.save(&config_dir().join("settings.json"), self, lists);
+        self.was = was;
+        r.map_err(|e| tf!("could not save the settings: {e}"))
     }
 }
 

@@ -31,6 +31,7 @@ mod saved;
 mod scopes;
 mod search;
 mod settings;
+mod shared;
 mod source;
 mod spectrum;
 mod speech;
