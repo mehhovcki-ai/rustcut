@@ -1,20 +1,20 @@
 #!/bin/bash
-# cargo on the build machine, found before the real one, see env.sh. This machine has other jobs: at most three builds at
-# a time, the rest wait in line. A program and not a function, or `timeout 100 cargo test` would walk past the line.
-# Each has a third of the cores to itself. ffmpeg starts threads for all it sees, several times, and the machine has
-# room for about 3000: beyond that programs fail to start or freeze.
+# cargo on the build machine, found before the real one, see env.sh. At most six builds at a time, the rest wait in line, as
+# long as there is room: the machine has other jobs, and beyond about 3000 threads programs fail to start or freeze.
+# A program and not a function, or `timeout 100 cargo test` would walk past the line. Two builds share a third of the cores.
+# RUSTCUT_FIRST=1 goes past the line, for what people wait for.
 case $1 in fmt | metadata) exec ~/rustcut/tools/cargo/bin/cargo "$@" ;; esac # done in a second
 all=($(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)))'))
 n=$((${#all[@]} / 3))
+busy() { [ "$(cat "/sys/fs/cgroup/user.slice/user-$UID.slice/pids.current" 2> /dev/null || echo 0)" -gt 2200 ]; }
 # whoever came first is the only one who looks for a free place, the others wait behind this
-exec 8> ~/rustcut/line.lock
-flock 8
+[ "$RUSTCUT_FIRST" ] || { exec 8> ~/rustcut/line.lock && flock 8; }
 while :; do
-    for i in 1 2 3; do
+    for i in 1 2 3 4 5 6; do
         exec 9> ~/rustcut/build-$i.lock
-        if flock -n 9; then
+        if ! busy && flock -n 9; then
             exec 8>&-
-            taskset -c "$(IFS=,; echo "${all[*]:$(((i - 1) * n)):n}")" ~/rustcut/tools/cargo/bin/cargo "$@" 9>&-
+            taskset -c "$(IFS=,; echo "${all[*]:$(((i - 1) % 3 * n)):n}")" ~/rustcut/tools/cargo/bin/cargo "$@" 9>&-
             exit
         fi
     done
