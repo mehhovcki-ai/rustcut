@@ -1142,6 +1142,11 @@ impl Renderer {
         self.masks.iter_mut().for_each(|m| m.tidy());
     }
 
+    /// Can these effects be drawn without making their shaders first? If not a thread begins to.
+    pub fn warm(&mut self, kinds: impl Iterator<Item = &'static EffectKind>) -> bool {
+        self.chain.warm(&self.gpu, kinds)
+    }
+
     /// What effects make of a small picture, for the cards of the library.
     /// It is number `at` of `film`, a piece with `CARD_RATE` pictures a second.
     pub fn effect_picture(&mut self, film: &[Arc<Frame>], at: usize, effects: &[EffectNow], time: f32) -> Frame {

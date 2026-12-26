@@ -169,7 +169,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 **Masks and keying**
 - [x] Shape and pen masks with feather, expand, invert and combine
 - [x] Animated masks and frame-by-frame rotoscoping
-- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works on drawn test pictures, thin fair hair before blue loses some of its colour. Not tried with real footage.*
+- [ ] Green and blue screen removal with spill cleanup, edge control and garbage mask. *So far: works, also on real footage of a tester, but hair loses some of its edge.*
 - [x] Removal by brightness or by any colour
 
 **Effects**

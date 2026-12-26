@@ -1,6 +1,7 @@
 use crate::media::Thumbs;
 use crate::model::*;
 use crate::render::shape_picture;
+use crate::ui::library::ready;
 use crate::ui::thumbs::Strip;
 use crate::ui::widgets::{CARD_NAME, Card, empty, grid, icons};
 use crate::ui::{Action, Editor, theme};
@@ -52,7 +53,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let Some(&what) = all.get(i) else { return adjustment(ed, ui, rect) };
         let card = Card::new(ui, rect, what.name);
         over |= card.over;
-        let tex = if card.over { Some(moving(ed, ui, what)) } else { still(ed, ui, what, &mut left) };
+        let mut tex = still(ed, ui, what, &mut left);
+        if card.over && tex.is_some() {
+            tex = Some(moving(ed, ui, what));
+        }
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
                 paint.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -112,6 +116,10 @@ fn picture(ed: &mut Editor, what: &MaterialPreset, secs: f64) -> Option<ColorIma
 /// The picture of a preset. None while others are drawn, `left` says how many more there is time for.
 pub fn still(ed: &mut Editor, ui: &Ui, what: &'static MaterialPreset, left: &mut u32) -> Option<TextureHandle> {
     if !ed.swatches.cards.contains_key(what.name) {
+        let kind = what.clip(Fps { num: 30, den: 1 }, 0).material_at(0.0).map(|m| m.kind);
+        if !ready(ed, ui, kind.into_iter()) {
+            return None;
+        }
         if *left == 0 {
             ui.ctx().request_repaint();
             return None;

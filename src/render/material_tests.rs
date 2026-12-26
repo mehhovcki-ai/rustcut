@@ -139,3 +139,18 @@ fn material_sheet() {
         assert!(tall.is_some());
     }
 }
+
+#[test]
+fn shaders_are_made_beside_the_window() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    let clock = std::time::Instant::now();
+    assert!(!r.warm(MATERIALS.iter()), "nobody has made them yet");
+    let asked = clock.elapsed();
+    while !r.warm(MATERIALS.iter()) {
+        assert!(clock.elapsed().as_secs() < 100, "the thread does not answer");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(asked < clock.elapsed() / 2, "asking took {asked:?} of {:?}", clock.elapsed());
+    let gone: Vec<_> = MATERIALS.iter().filter(|m| !r.chain.made(m.key)).map(|m| m.key).collect();
+    assert!(gone.is_empty(), "{gone:?}");
+}

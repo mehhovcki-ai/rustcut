@@ -1,3 +1,4 @@
+use crate::model::EffectKind;
 use crate::ui::widgets::{self, choice, icons, ring};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Sense, Ui, vec2};
@@ -30,6 +31,15 @@ const TABS: [(&str, &str, Show); 7] = [
     ("Transitions", icons::FLIP_HORIZONTAL, transitions::show),
     ("Sound", icons::MUSIC_NOTES, sound::show),
 ];
+
+/// Can a card with these effects be drawn at once? Otherwise it stays empty for a moment and the window goes on.
+fn ready(ed: &mut Editor, ui: &Ui, kinds: impl Iterator<Item = &'static EffectKind>) -> bool {
+    let ready = ed.renderer.warm(kinds);
+    if !ready {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
+    }
+    ready
+}
 
 /// The parts of a tab in one row: name, sign where there is no room for it, and what is there. Says which one is open, and
 /// whether that was just chosen.

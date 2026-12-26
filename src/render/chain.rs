@@ -2,7 +2,8 @@
 use crate::model::*;
 use crate::render::Gpu;
 use eframe::wgpu;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use wgpu::util::DeviceExt;
 
 pub(super) const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -120,10 +121,16 @@ const HALF: usize = 0;
 const CUT: usize = 1;
 const MATTE: usize = 2;
 
+/// None when the shader is broken
+type Pipes = Option<Vec<wgpu::RenderPipeline>>;
+
 pub struct Chain {
     pub(super) shelf: Shelf,
-    /// made when first used, None when the shader is broken
-    pipes: HashMap<&'static str, Option<Vec<wgpu::RenderPipeline>>>,
+    /// made when first used, or before by `warm`
+    pipes: HashMap<&'static str, Pipes>,
+    /// the thread of `warm`, and what it was asked for
+    maker: Option<(Sender<&'static EffectKind>, Receiver<(&'static str, Pipes)>)>,
+    asked: HashSet<&'static str>,
     values: wgpu::BindGroupLayout,
     pictures: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -161,6 +168,8 @@ impl Chain {
         Chain {
             shelf: Shelf::default(),
             pipes: HashMap::new(),
+            maker: None,
+            asked: HashSet::new(),
             values: group(&[entry(0, uniform), entry(1, uniform)]),
             pictures: group(&[entry(0, texture), entry(1, texture), entry(2, smp), entry(3, texture)]),
             sampler,
@@ -180,6 +189,60 @@ impl Chain {
             self.pipes.insert(key, made.ok());
         }
         self.pipes.get(kind.key)?.as_ref()?.get(pass).cloned()
+    }
+
+    /// Make the shaders of these effects on a thread of their own. True when all are there. The first cards of a tab
+    /// took more than a second, and the window stood still for as long.
+    pub fn warm(&mut self, gpu: &Gpu, kinds: impl Iterator<Item = &'static EffectKind>) -> bool {
+        let (ask, done) = self.maker.get_or_insert_with(|| {
+            let ((ask, asked), (give, done)) = (channel::<&EffectKind>(), channel());
+            let (gpu, mut own) = (gpu.clone(), Chain::new(gpu, self.sampler.clone()));
+            std::thread::spawn(move || {
+                for kind in asked {
+                    own.try_out(&gpu, kind);
+                    if give.send((kind.key, own.pipes.get(kind.key).cloned().flatten())).is_err() {
+                        break;
+                    }
+                }
+            });
+            (ask, done)
+        });
+        let gone = loop {
+            match done.try_recv() {
+                Ok((key, pipes)) => _ = self.pipes.entry(key).or_insert(pipes),
+                Err(e) => break e == TryRecvError::Disconnected,
+            }
+        };
+        let mut all = true;
+        for k in kinds.filter(|k| !self.pipes.contains_key(k.key)) {
+            all = false;
+            if self.asked.insert(k.key) {
+                _ = ask.send(k);
+            }
+        }
+        // without the thread they are made where they are used
+        all || gone
+    }
+
+    /// Draw a few pixels with an effect and wait for them. Some drivers do the long work only then.
+    fn try_out(&mut self, gpu: &Gpu, kind: &'static EffectKind) {
+        let input = super::canvas(&gpu.device, 8, 8, DEEP);
+        let values = kind.values.iter().map(|v| v.default).collect();
+        let e = EffectNow { id: 0, kind, values, mix: 1.0, masks: vec![], turn: [1.0; 4] };
+        let all = [0.0, 0.0, 1.0, 1.0];
+        let scene = Scene { rect: all, all, unit: 8.0, solid: true, time: 0.0, frame: 0, seed: 0, clip: 0, turn: [1.0; 4] };
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        if let Some(t) = self.run(gpu, &mut enc, &input, &[e], scene, &Masks::new()) {
+            self.shelf.give(t);
+        }
+        self.shelf.tidy();
+        gpu.queue.submit([enc.finish()]);
+        _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
+    #[cfg(test)]
+    pub(super) fn made(&self, key: &str) -> bool {
+        matches!(self.pipes.get(key), Some(Some(_)))
     }
 
     pub(super) fn load(&self, gpu: &Gpu, kind: &EffectKind) -> Result<Vec<wgpu::RenderPipeline>, String> {
