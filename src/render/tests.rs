@@ -2,7 +2,6 @@ use super::*;
 use crate::export::tests::put;
 use crate::media::tests::{clear, counter, dir, make, proxies, proxy_file};
 use crate::model::*;
-use eframe::wgpu::util::DeviceExt;
 
 #[test]
 fn colours_transforms_and_transitions() {
@@ -400,6 +399,10 @@ fn effects() {
             panic!("{}: {e}", kind.key);
         }
         for id in ids {
+            // white letters are neither dark nor green
+            if kind.group == "Remove background" && id == text {
+                continue;
+            }
             let mut p = p.clone();
             let c = p.clip_mut(id).unwrap();
             c.add_effect(kind);
@@ -496,21 +499,27 @@ fn effect_stacks() {
     assert!(far(&shot(&mut r, &q, 9), &plain, 640, 1) > 0.5);
 
     // masks: the right half of the video, then of an effect
-    let half = gpu.device.create_texture_with_data(&gpu.queue, &half_mask(), Default::default(), &[0, 255]);
+    let half = |c: &mut Clip, of: Id| {
+        let at = c.add_mask(of, Form::Half, [16.0 / 9.0, 1.0]).unwrap();
+        let angle = c.mask(at).unwrap().slot(of, "angle", 0).unwrap();
+        c.anim_mut(angle).unwrap().v = 90.0;
+    };
     let mut q = p.clone();
     q.tracks.pop();
     let whole = shot(&mut r, &q, 9);
-    r.masks.insert((video, 0), half.create_view(&Default::default()));
+    let c = q.clip_mut(video).unwrap();
+    half(c, 0);
     let s = shot(&mut r, &q, 9);
-    assert_eq!((px(&s, 100, 100), px(&s, 600, 100)), ([0; 3], px(&whole, 600, 100)));
-    r.masks.clear();
-    let id = q.clip_mut(video).unwrap().add_effect(find("pixelate"));
-    let all = shot(&mut r, &q, 9);
-    r.masks.insert((video, id), half.create_view(&Default::default()));
-    let s = shot(&mut r, &q, 9);
+    assert_eq!((px(&s, 100, 100), px(&s, 319, 100)), ([0; 3], [0; 3]));
     let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1);
+    assert!((320..640).all(|x| near(px(&s, x, 100), px(&whole, x, 100))));
+    let c = q.clip_mut(video).unwrap();
+    c.masks.clear();
+    let id = c.add_effect(find("pixelate"));
+    let all = shot(&mut r, &q, 9);
+    half(q.clip_mut(video).unwrap(), id);
+    let s = shot(&mut r, &q, 9);
     assert!((0..360).all(|y| near(px(&s, 20, y), px(&whole, 20, y)) && near(px(&s, 620, y), px(&all, 620, y))));
-    r.masks.clear();
 
     // a stack works on any texture, for adjustment layers on the finished picture
     let c = q.clip(video).unwrap().clone();
@@ -549,20 +558,6 @@ fn effect_stacks() {
     }
     assert_eq!(r.chain.shelf.len(), 0);
     std::fs::remove_dir_all(d).unwrap();
-}
-
-fn half_mask() -> eframe::wgpu::TextureDescriptor<'static> {
-    use eframe::wgpu::*;
-    TextureDescriptor {
-        label: None,
-        size: Extent3d { width: 2, height: 1, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D2,
-        format: TextureFormat::R8Unorm,
-        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-        view_formats: &[],
-    }
 }
 
 /// Draws every effect as it is when added, to look at: `SHEET=photo.jpg cargo test sheet -- --ignored`, then shots/effects-*.png.
