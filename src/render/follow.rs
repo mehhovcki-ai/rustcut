@@ -1,21 +1,49 @@
 //! Where a clip goes that follows another one, see model/follow.rs. Everything here is in pixels of the project.
 use super::layout::{Mat, moved, mul, place, turned};
+use crate::audio::Bank;
 use crate::model::*;
 use crate::render::{Renderer, Uniform};
+use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
-/// the sizes at 100 % of all clips somebody follows, over others too
-#[derive(Default)]
-pub struct Leads(Vec<(Id, (f32, f32))>);
+/// What one has to know about the rest of the project to say where a clip is: the sizes at 100 % of all clips it follows,
+/// over others too, and a way to hear.
+pub struct Leads {
+    sizes: Vec<(Id, (f32, f32))>,
+    bank: Bank,
+    /// for sounds that are not decoded yet, in exports
+    wait: bool,
+    deaf: Cell<bool>,
+}
+
+impl Leads {
+    pub fn waiting(self, wait: bool) -> Leads {
+        Leads { wait, ..self }
+    }
+    /// every sound was there, or the picture is not final
+    pub fn heard(&self) -> bool {
+        !self.deaf.get()
+    }
+    /// `Project::live` with these ears
+    pub fn live<'a>(&self, p: &Project, c: &'a Clip, t: f64) -> Cow<'a, Clip> {
+        p.live(c, t, &|hear, tones, smooth, t| {
+            // from the middle of the frame, like the pictures that move with the sound
+            let v = self.bank.level(p, hear, tones, smooth, t + 0.5, self.wait).ok();
+            self.deaf.set(self.deaf.get() || v.is_none());
+            v
+        })
+    }
+}
 
 impl Renderer {
     pub fn leads(&mut self, p: &Project, c: &Clip) -> Leads {
-        let mut out = Leads::default();
+        let mut out = Leads { sizes: vec![], bank: self.sound.clone(), wait: false, deaf: Cell::new(false) };
         let (mut seen, mut todo) = (BTreeSet::new(), c.follow.map(|f| f.to).into_iter().collect::<Vec<_>>());
         while let Some(of) = todo.pop() {
             if seen.insert(of) && seen.len() <= DEEPEST {
                 for l in p.family(of) {
-                    out.0.push((l.id, self.natural(p, l)));
+                    out.sizes.push((l.id, self.natural(p, l)));
                     todo.extend(l.follow.map(|f| f.to));
                 }
             }
@@ -104,11 +132,11 @@ fn anchor(p: &Project, c: &Clip, natural: (f32, f32), frame: f64) -> [f32; 2] {
 
 /// From pixels around the anchor of `l`, at 100 %, to the canvas. Before and after its time it stands still.
 fn stands(p: &Project, l: &Clip, frame: f64, leads: &Leads, deep: usize) -> Option<Mat> {
-    let natural = leads.0.iter().find(|x| x.0 == l.id)?.1;
+    let natural = leads.sizes.iter().find(|x| x.0 == l.id)?.1;
     let t = frame - l.start as f64;
     let there = (0.0..l.len as f64).contains(&t);
     let t = t.clamp(0.0, l.len as f64);
-    let now = p.live(l, t);
+    let now = leads.live(p, l, t);
     let tail = p.find(l.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
     let poses = if there { now.poses(t, tail, p.fps) } else { vec![] };
     let u = place(&now, t, &poses, natural, (p.w as f32, p.h as f32));

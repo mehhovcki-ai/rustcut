@@ -61,7 +61,6 @@ impl Bank {
     /// How strong a sound is at a moment, 0 to 1. `t` counts project frames and may lie between two of them.
     /// It rises at once and takes about `smooth` seconds to fall. With `wait` it blocks until the sound is
     /// decoded, without it says `Wait` for as long as that takes.
-    #[allow(dead_code)] // for expressions and beat pulses
     pub fn level(&self, p: &Project, what: Hear, band: Tones, smooth: f32, t: f64, wait: bool) -> Result<f32, Wait> {
         let (from, to) = band.hz();
         let pos = |hz: f32| (hz / Tones::LOWEST).ln() / (Tones::HIGHEST / Tones::LOWEST).ln() * BANDS as f32;
@@ -151,7 +150,8 @@ impl Bank {
             let own = (&track.clips[i], if before.is_some() { x } else { 1.0 });
             for (c, share) in before.into_iter().chain([own]) {
                 let gain = match what {
-                    Hear::Clip(id) if c.id != id => continue,
+                    // all pieces of one that was cut
+                    Hear::Clip(id) if c.id != id && c.family() != id => continue,
                     Hear::Clip(_) => 1.0,
                     _ if c.muted || c.off => continue,
                     _ => volume * share * c.get(Param::Volume, t - c.start as f64) * c.fade((t - c.start as f64).min(c.len as f64)),

@@ -282,6 +282,7 @@ impl Project {
         a.marks.clear();
         a.group = Some(group);
         (a.follow, a.kin) = (None, 0);
+        a.drives.retain(|d| matches!(&d.what, Address::Clip(p) if Param::SOUND.contains(p)));
         a.muted = false;
         let mut parts = parts;
         if self.tracks[t].kind == TrackKind::Video {

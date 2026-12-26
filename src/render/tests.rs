@@ -161,6 +161,50 @@ fn animations() {
 }
 
 #[test]
+fn a_picture_moves_with_a_sound() {
+    let d = dir("drives");
+    let gpu = Gpu::headless().unwrap();
+    let song = d.join("song.wav");
+    // a second of silence, then loud
+    make(&["-f", "lavfi", "-i", "aevalsrc='0.8*sin(500*t)*gte(t,1)':d=3:s=48000"], &song);
+    let mut p = Project::default();
+    let media = p.id();
+    p.media.push(Media { id: media, ..crate::media::probe(&song).unwrap() });
+    let (sound, text) = (p.id(), p.id());
+    p.place(TrackKind::Audio, Clip::new(sound, Kind::Media(media), 0, 90));
+    let mut c = Clip::new(text, Kind::Text(TextStyle { text: "beat".into(), size: 160.0, ..Default::default() }), 0, 90);
+    c.add_effect(EffectKind::find("glow").unwrap());
+    let by = Source::Sound { hear: Hear::Mix, tones: Tones::Low, smooth: 0.1 };
+    let louder = Drive { what: Address::Clip(Param::Scale), by, factor: 100.0, offset: 0.0, replace: false };
+    c.set_drive(Param::Scale.into(), Some(louder));
+    p.place_above(c);
+    p.shutter = 180.0;
+    let shot = |r: &mut Renderer, p: &Project, f: i64| {
+        assert!(r.draw(p, f, (640, 360), true), "frame {f} waits for everything");
+        r.grab(false).read(&gpu).unwrap()
+    };
+    let wide = |px: &[u8]| {
+        let lit = |x: usize| (0..360).any(|y| px[(y * 640 + x) * 4] > 200);
+        (0..640).filter(|x| lit(*x)).count() as f32
+    };
+    // the very first frame already waits for the sound, as an export has to
+    let mut r = Renderer::new(gpu.clone());
+    let loud = shot(&mut r, &p, 60);
+    let quiet = shot(&mut r, &p, 15);
+    assert!(wide(&loud) / wide(&quiet) > 1.6, "{} and {}", wide(&loud), wide(&quiet));
+    // whatever was drawn before, by another renderer, and without waiting once the sound is there
+    for f in [80, 2, 31] {
+        shot(&mut r, &p, f);
+    }
+    assert!(shot(&mut r, &p, 60) == loud && shot(&mut Renderer::new(gpu.clone()), &p, 60) == loud);
+    assert!(r.draw(&p, 60, (640, 360), false));
+    assert!(r.grab(false).read(&gpu).unwrap() == loud, "the player shows what the export makes");
+    // a player that has not decoded it yet says that the picture is not final
+    assert!(!Renderer::new(gpu.clone()).draw(&p, 60, (640, 360), false));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn clips_that_follow() {
     let gpu = Gpu::headless().unwrap();
     let mut r = Renderer::new(gpu.clone());

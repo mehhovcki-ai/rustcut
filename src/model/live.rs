@@ -1,26 +1,42 @@
 //! A clip as it is at one moment, with everything written into it that does not come from its own keys.
 //! Whoever draws asks for this first and then works with plain numbers. Nothing depends on what was drawn before.
+use super::drives::Asked;
 use crate::model::*;
 use std::borrow::Cow;
 
 impl Project {
-    /// `c` at frame `t` of itself. Its numbers are only right for this moment.
-    pub fn live<'a>(&self, c: &'a Clip, t: f64) -> Cow<'a, Clip> {
-        let Some(turn) = c.heading((self.w as f32, self.h as f32), t) else { return Cow::Borrowed(c) };
+    /// `c` at frame `t` of itself. Its numbers are only right for this moment. What the mixer works out, volume and pan,
+    /// is left as it is.
+    pub fn live<'a>(&self, c: &'a Clip, t: f64, ears: Ears) -> Cow<'a, Clip> {
+        if c.drives.is_empty() && !c.orient {
+            return Cow::Borrowed(c);
+        }
+        let q = Asked::new(ears);
         let mut now = c.clone();
-        let v = c.get(Param::Rotation, t) + turn;
-        *now.anim(Param::Rotation) = Anim { v, ..Default::default() };
+        for s in c.drives.iter().filter_map(|d| c.slot(&d.what)).filter(|s| !s.heard()) {
+            let v = self.ask(c, s, t, &q);
+            if let Some(a) = now.anim_mut(s) {
+                *a = Anim { v, ..Default::default() };
+            }
+        }
+        // the way it really goes, also when a formula moves it
+        let at = |t: f64| [Param::X, Param::Y].map(|p| self.value(c, p, t, ears));
+        if let Some(turn) = c.heading((self.w as f32, self.h as f32), t, &at) {
+            let v = now.get(Param::Rotation, t) + turn;
+            *now.anim(Param::Rotation) = Anim { v, ..Default::default() };
+        }
         Cow::Owned(now)
     }
 }
 
 impl Clip {
     /// Degrees from "to the right" to where the clip is going at frame `t`. None when it does not turn along its path.
-    pub fn heading(&self, canvas: (f32, f32), t: f64) -> Option<f32> {
+    /// `at` gives its x and y.
+    pub fn heading(&self, canvas: (f32, f32), t: f64, at: &dyn Fn(f64) -> [f32; 2]) -> Option<f32> {
         if !self.orient {
             return None;
         }
-        let at = |t: f64| [self.get(Param::X, t) * canvas.0, self.get(Param::Y, t) * canvas.1];
+        let at = |t: f64| Some(at(t)).map(|[x, y]| [x * canvas.0, y * canvas.1]).unwrap();
         let way = |a: f64, b: f64| {
             let (a, b) = (at(a), at(b));
             let d = [b[0] - a[0], b[1] - a[1]];

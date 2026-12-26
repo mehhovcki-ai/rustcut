@@ -52,6 +52,9 @@ pub struct Clip {
     /// what keys do when the clip gets longer or shorter
     #[serde(default)]
     pub timing: Timing,
+    /// what moves its values besides their keys, one for a value at most
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<Drive>,
     /// goes where another clip goes
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<Follow>,
@@ -144,6 +147,7 @@ impl Clip {
             group: None,
             params: BTreeMap::new(),
             timing: Timing::Picture,
+            drives: vec![],
             follow: None,
             kin: 0,
             orient: false,

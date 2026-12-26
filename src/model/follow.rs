@@ -76,6 +76,7 @@ impl Project {
             if let Some(f) = &mut c.follow {
                 f.to = families.get(&f.to).copied().unwrap_or(f.to);
             }
+            self.rewire_drives(new, &families);
         }
     }
     /// Take from these clips whatever leads to others. In another project the same numbers are other clips.
@@ -83,6 +84,14 @@ impl Project {
         let inside: BTreeSet<Id> = ids.iter().filter_map(|id| self.clip(*id)).map(|c| c.family()).collect();
         for c in self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| ids.contains(&c.id)) {
             c.follow = c.follow.filter(|f| inside.contains(&f.to));
+            c.drives.retain(|d| !matches!(d.by, Source::Value(of, _) if !inside.contains(&of)));
+            for d in &mut c.drives {
+                if let Source::Sound { hear, .. } | Source::Beat { hear, .. } = &mut d.by
+                    && !matches!(hear, Hear::Clip(id) if inside.contains(id))
+                {
+                    *hear = Hear::Mix;
+                }
+            }
         }
     }
     /// files may hold circles and numbers that are none

@@ -97,6 +97,7 @@ impl Project {
                     v.tidy();
                 }
                 c.tidy_motions();
+                c.check_drives();
                 c.timing = c.timing.fit(c.len);
                 c.limit_sound();
                 c.tidy_repairs();

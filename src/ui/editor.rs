@@ -335,7 +335,10 @@ impl Editor {
             self.zoom_fit |= self.base.end() == 0;
             let base = self.base.clone();
             let p = self.edit();
-            p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.tidy_text());
+            p.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| {
+                c.tidy_text();
+                c.tidy_drives();
+            });
             p.pack_main();
             p.follow_main(&base);
             let head = self.head();

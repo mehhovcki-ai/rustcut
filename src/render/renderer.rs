@@ -336,8 +336,8 @@ impl Renderer {
                 let t = (frame - c.start) as f64;
                 let tail = track.tail(i);
                 // ponytail: a text whose size or colour moves is painted anew for every frame, on the processor
-                let leads = self.leads(p, c);
-                let now = p.live(c, t);
+                let leads = self.leads(p, c).waiting(wait);
+                let now = leads.live(p, c, t);
                 let style = now.style(t);
                 let mut between = None;
                 let (pic, natural) = match &c.kind {
@@ -390,7 +390,7 @@ impl Renderer {
                 let carried = |t: f64| carry(p, c, (natural.0 / k, natural.1 / k), c.start as f64 + t, &leads);
                 // where it is at a moment, for motion blur also between two frames
                 let whole = |t: f64| {
-                    let c = &*p.live(c, t);
+                    let c = &*leads.live(p, c, t);
                     let mut u = place(c, t, &c.poses(t, tail, p.fps), natural, canvas_px);
                     carried(t).into_iter().for_each(|m| m.put(&mut u, k));
                     u.more[0] *= if leaving && t >= c.len as f64 { 1.0 } else { c.fade(t + 0.5) };
@@ -495,6 +495,7 @@ impl Renderer {
                 // letters that mix with the picture below have to become one picture first, they overlap
                 if effects.is_empty() && masks.is_empty() && (letters.is_none() || c.blend == Blend::Normal) {
                     show(From::Clip, samples(shutter, t, end, |t| split(whole(t), t)));
+                    ready &= leads.heard();
                     self.source(c.id, pic, between);
                     continue;
                 }
@@ -509,6 +510,7 @@ impl Renderer {
                     continue;
                 };
                 show(From::Stack(stacks.len()), samples(shutter, t, end, |t| vec![stack.sheet.place(&whole(t))]));
+                ready &= leads.heard();
                 stacks.push(stack);
                 self.source(c.id, pic, between);
             }

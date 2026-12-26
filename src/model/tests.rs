@@ -748,6 +748,124 @@ fn who_follows_whom() {
 }
 
 #[test]
+fn values_that_something_moves() {
+    let (mut p, id) = setup();
+    let [a, b, c] = id[..] else { panic!() };
+    let deaf: Ears = &|_, _, _, _| None;
+    let at = |v| Address::Clip(v);
+    let drive = |v, by, factor, offset, replace| Some(Drive { what: at(v), by, factor, offset, replace });
+    let give = |p: &mut Project, id, v: Param, d| p.clip_mut(id).unwrap().set_drive(v.into(), d);
+    let get = |p: &Project, id, v: Param, t: f64| p.value(p.clip(id).unwrap(), v, t, deaf);
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} instead of {b}");
+
+    // a degree for every percent, at the same moment of the project and not of the clips
+    p.clip_mut(a).unwrap().anim(Param::X).keys = [(0, 0.0), (200, 1.0)].map(|(t, v)| Key { t, v, ease: Ease::Linear }).into();
+    p.clip_mut(b).unwrap().anim(Param::Rotation).v = 5.0;
+    give(&mut p, b, Param::Rotation, drive(Param::Rotation, Source::Value(a, at(Param::X)), 2.0, 1.0, false));
+    near(get(&p, b, Param::Rotation, 10.0), 5.0 + 2.0 * 50.0 + 1.0);
+    give(&mut p, b, Param::Rotation, drive(Param::Rotation, Source::Value(a, at(Param::X)), 2.0, 1.0, true));
+    near(get(&p, b, Param::Rotation, 10.0), 101.0);
+    // the clip as it is drawn has it as a plain number, and the rest is untouched
+    let live = p.live(p.clip(b).unwrap(), 10.0, deaf).into_owned();
+    near(live.get(Param::Rotation, 77.0), 101.0);
+    // over another one, limits of the value count, and without the source it has its own number
+    give(&mut p, c, Param::Opacity, drive(Param::Opacity, Source::Value(b, at(Param::Rotation)), 1.0, -90.0, true));
+    near(get(&p, c, Param::Opacity, -80.0), 0.11);
+    near(get(&p, c, Param::Opacity, 60.0), 1.0);
+    let mut gone = p.clone();
+    gone.delete(&set(&[a]), false);
+    near(get(&gone, b, Param::Rotation, 10.0), 5.0);
+    let d = &gone.clip(b).unwrap().drives[0];
+    assert!(gone.driven(gone.clip(b).unwrap(), d, 10.0, deaf).unwrap_err().contains("gone"));
+    // values that wait for each other end, and always with the same number
+    give(&mut p, a, Param::X, drive(Param::X, Source::Value(c, at(Param::Opacity)), 1.0, 0.0, false));
+    let round = get(&p, c, Param::Opacity, -80.0);
+    assert!(round.is_finite());
+    get(&p, b, Param::Rotation, 3.0);
+    assert_eq!(get(&p, c, Param::Opacity, -80.0), round);
+    // so do formulas that all ask for all others
+    let all = "x+y+scale+rotation+opacity+cropleft+croptop+cropright+cropbottom+x+y+scale+rotation+opacity";
+    for id in [a, b, c] {
+        for v in [Param::X, Param::Y, Param::Scale, Param::Rotation, Param::Opacity, Param::CropL, Param::CropT, Param::CropR] {
+            give(&mut p, id, v, drive(v, Source::Formula(all.into()), 1.0, 0.0, false));
+        }
+    }
+    let begin = std::time::Instant::now();
+    p.live(p.clip(a).unwrap(), 1.0, deaf);
+    assert!(begin.elapsed().as_secs_f32() < 1.0, "{:?} for one clip", begin.elapsed());
+}
+
+#[test]
+fn values_that_follow_sounds_and_beats() {
+    let (mut p, id) = setup();
+    let id = id[1];
+    let song = p.id();
+    let beats = Beats { at: vec![4.0, 4.5, 5.0, 5.5], ..Default::default() };
+    p.media.push(Media { id: song, dur: 20.0, audio: true, beats, ..Default::default() });
+    let mut c = Clip::new(p.id(), Kind::Media(song), 0, 300);
+    c.src_in = 1.0; // the first beat is heard at 3 seconds, frame 90
+    p.tracks[1].clips.push(c);
+    // loud where the project is, so one sees which moment is asked for
+    let ears: Ears = &|_, tones, _, t| Some(if tones == Tones::Low { 0.5 } else { t as f32 / 1000.0 });
+    let what = Address::Clip(Param::Scale);
+    let of = |p: &mut Project, by, t: f64| {
+        let d = Drive { what: what.clone(), by, factor: 20.0, offset: 0.0, replace: false };
+        p.clip_mut(id).unwrap().set_drive(Param::Scale.into(), Some(d));
+        p.value(p.clip(id).unwrap(), Param::Scale, t, ears)
+    };
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-4, "{a} instead of {b}");
+    let sound = |tones| Source::Sound { hear: Hear::Mix, tones, smooth: 0.1 };
+    near(of(&mut p, sound(Tones::Low), 7.0), 1.1);
+    near(of(&mut p, sound(Tones::All), 10.0), 1.02);
+    // the clip starts on frame 90 too. A push of half a second, half way it has a quarter left
+    let beat = |every| Source::Beat { hear: Hear::Mix, every, fall: 0.5 };
+    near(of(&mut p, beat(1), 0.0), 1.2);
+    near(of(&mut p, beat(1), 7.5), 1.05);
+    near(of(&mut p, beat(1), 14.9), 1.0);
+    near(of(&mut p, beat(1), 15.0), 1.2);
+    near(of(&mut p, beat(2), 15.0), 1.0);
+    // a formula knows them, the rest of the project and itself
+    let say = |p: &mut Project, text: &str, t| of(p, Source::Formula(text.into()), t) * 100.0;
+    near(say(&mut p, "value + bass * 10 + beat", 0.0), 106.0);
+    near(say(&mut p, "time * 10 + since + start", 15.0), 38.5);
+    p.clip_mut(id).unwrap().anim(Param::X).v = 0.25;
+    p.clip_mut(id).unwrap().name = "my logo".into();
+    near(say(&mut p, "x + \"my logo\".x", 0.0), 50.0);
+    near(say(&mut p, "nonsense(", 0.0), 100.0);
+
+    // a cut shows nowhere
+    let whole = p.clone();
+    for text in ["100 + since * 10", "100 + wiggle(3, 20)", "100 + time + beat * 9"] {
+        let mut q = whole.clone();
+        of(&mut q, Source::Formula(text.into()), 0.0);
+        let want: Vec<f32> = (0..90).map(|t| q.value(q.clip(id).unwrap(), Param::Scale, t as f64, ears)).collect();
+        let right = q.split(id, 130).unwrap();
+        for t in 0..90 {
+            let (c, k) = if t < 40 { (id, t) } else { (right, t - 40) };
+            near(q.value(q.clip(c).unwrap(), Param::Scale, k as f64, ears), want[t as usize]);
+        }
+    }
+    // a sound does not listen to others, it says so and keeps its own loudness
+    let d = Drive { what: Address::Clip(Param::Volume), by: sound(Tones::All), factor: 1.0, offset: 0.0, replace: true };
+    p.clip_mut(id).unwrap().set_drive(Param::Volume.into(), Some(d.clone()));
+    let c = p.clip(id).unwrap();
+    assert_eq!(p.value(c, Param::Volume, 5.0, ears), 1.0);
+    assert!(p.driven(c, &d, 5.0, ears).unwrap_err().contains("ducking"));
+    // what nothing can move has no address, and what belongs to an effect goes with it
+    assert!(Slot::Clip(Param::Time).address().is_none() && Slot::Clip(Param::TextR).address().is_none());
+    let c = p.clip_mut(id).unwrap();
+    c.drives.clear();
+    let e = c.add_effect(EffectKind::find("blur").unwrap());
+    let s = c.effect(e).unwrap().slot("radius", 0).unwrap();
+    c.set_drive(s, Some(d));
+    c.tidy_drives();
+    assert_eq!(c.drives.len(), 1);
+    c.effects.clear();
+    c.tidy_drives();
+    assert!(c.drives.is_empty());
+}
+
+#[test]
 fn turning_along_the_path() {
     let p = Project::default();
     let canvas = (p.w as f32, p.h as f32);
@@ -758,7 +876,8 @@ fn turning_along_the_path() {
         c
     };
     let near = |a: f32, b: f32| assert!((a - b).abs() < 0.2, "{a} instead of {b}");
-    let at = |c: &Clip, t: f64| c.heading(canvas, t).unwrap();
+    let at = |c: &Clip, t: f64| c.heading(canvas, t, &|t| [Param::X, Param::Y].map(|p| c.get(p, t))).unwrap();
+    let deaf: Ears = &|_, _, _, _| None;
     // right, then down, then a long rest, then back to the left
     let c = clip(&[(10, 0.0), (20, 0.5), (30, 0.5), (80, 0.5), (90, 0.0)], &[(20, 0.0), (30, 0.4)]);
     near(at(&c, 15.0), 0.0);
@@ -774,10 +893,10 @@ fn turning_along_the_path() {
     // its own rotation counts on top, and nothing else changes
     let mut c = clip(&[], &[(0, 0.0), (50, 0.5)]);
     c.anim(Param::Rotation).v = 10.0;
-    near(p.live(&c, 20.0).get(Param::Rotation, 20.0), 100.0);
-    assert_eq!(p.live(&c, 20.0).get(Param::Y, 20.0), c.get(Param::Y, 20.0));
+    near(p.live(&c, 20.0, deaf).get(Param::Rotation, 20.0), 100.0);
+    assert_eq!(p.live(&c, 20.0, deaf).get(Param::Y, 20.0), c.get(Param::Y, 20.0));
     c.orient = false;
-    assert!(matches!(p.live(&c, 20.0), std::borrow::Cow::Borrowed(_)));
+    assert!(matches!(p.live(&c, 20.0, deaf), std::borrow::Cow::Borrowed(_)));
     // a very soft stop still knows where it came from
     let mut c = clip(&[(0, 0.0), (90, 0.5)], &[]);
     c.anim(Param::X).keys[0].ease = Ease::Curve(Curve::Quint, Dir::Out);
@@ -1881,6 +2000,8 @@ fn steps_have_words() {
     let behind = |to| Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] });
     say(clip(&|c| c.follow = behind(1)), "Let Beach.mp4 follow another clip");
     say(clip(&|c| c.orient = true), "Let Beach.mp4 turn along its path");
+    let d = Drive { what: Address::Clip(Param::X), by: Source::Formula("1".into()), factor: 1.0, offset: 0.0, replace: true };
+    say(clip(&|c| c.set_drive(Param::X.into(), Some(d.clone()))), "Let something move a value of Beach.mp4");
     say(words(&[], &|p| _ = p.split(1, 40)), "Split Beach.mp4");
     say(words(&[], &|p| [(1, 20), (1, 15), (2, 120)].into_iter().for_each(|(id, at)| _ = p.split(id, at))), "Split 2 clips");
     say(words(&[], &|p| p.delete(&set(&[1, 2]), true)), "Deleted 2 clips");

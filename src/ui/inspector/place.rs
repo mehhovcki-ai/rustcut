@@ -219,9 +219,9 @@ fn layer(ed: &mut Editor, ui: &Ui, paint: &egui::Painter, c: &Clip, v: View) {
     let t = (v.head - c.start) as f64;
     let natural = ed.renderer.natural(&p, c);
     let tail = p.find(c.id).map_or(0, |(t, i)| p.tracks[t].tail(i));
-    let c = &*p.live(c, t);
-    let mut u: Uniform = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
     let leads = ed.renderer.leads(&p, c);
+    let c = &*leads.live(&p, c, t);
+    let mut u: Uniform = place(c, t, &c.poses(t, tail, p.fps), natural, (p.w as f32, p.h as f32));
     carry(&p, c, natural, v.head as f64, &leads).into_iter().for_each(|m| m.put(&mut u, 1.0));
     // the selected one can be seen also where it is transparent, or there would be nothing to hold
     let least = if ed.sel.contains(&c.id) { 0.4 } else { 0.0 };
@@ -357,7 +357,9 @@ pub fn turn(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let now = now(ed, sel, Param::Rotation);
     let new = dial(ui, take(&mut rest, theme::ROW), now.0 as f32).map(f64::from);
     let width = if wide { 60.0 } else { (rest.width() - 18.0 - GAP).min(60.0) };
-    if let Some(v) = number(ui, take(&mut rest, width), "", now, &num(Param::Rotation)).or(new) {
+    let field = take(&mut rest, width);
+    super::drive::right_click(ed, ui, sel, field.expand2(vec2(theme::ROW, 0.0)), Param::Rotation.into());
+    if let Some(v) = number(ui, field, "", now, &num(Param::Rotation)).or(new) {
         set(ed, sel, Param::Rotation, v as f32);
     }
     let side = if rest.width() >= 60.0 { 60.0 } else { 18.0 };

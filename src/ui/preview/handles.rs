@@ -362,11 +362,11 @@ fn pull(ed: &mut Editor, d: &mut Drag, v: View, mut to: Vec2, shift: bool, free:
     let base = ed.base.clone();
     let Some(c) = base.clip(d.id) else { return };
     // the edges of a crop are where the clip is seen, everything else changes its own numbers
-    let live = base.live(c, (d.head - c.start) as f64);
+    let leads = ed.renderer.leads(&base, c);
+    let live = leads.live(&base, c, (d.head - c.start) as f64);
     let c = if matches!(d.grab, Grab::Crop(_)) { &*live } else { c };
     let canvas = vec2(base.w as f32, base.h as f32);
     let natural: Vec2 = ed.renderer.natural(&base, c).into();
-    let leads = ed.renderer.leads(&base, c);
     let at = if let Grab::Key(t) = d.grab { t } else { d.head - c.start };
     let t = at as f64;
     if let Grab::Point(Slot::Effect(id, value, _)) = d.grab {
@@ -594,7 +594,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
     let cropping = v.pick && drag.as_ref().map_or(alt, |d| matches!(d.grab, Grab::Crop(_)));
     if cropping {
         let c = p.clip(s.id).unwrap();
-        rest(ed, c, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
+        rest(ed, c, &s.leads, s.natural, vec2(p.w as f32, p.h as f32), v, painter);
         for side in 0..4 {
             let (a, b) = h.edge(side);
             let (m, d) = (a.lerp(b, 0.5), (b - a).normalized() * ((b - a).length() / 6.0).min(14.0));
@@ -613,9 +613,9 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
 }
 
 /// what the crop takes away, dark, so there is something to pull the edges back to
-fn rest(ed: &Editor, c: &Clip, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
+fn rest(ed: &Editor, c: &Clip, leads: &Leads, natural: Vec2, canvas: Vec2, v: View, painter: &Painter) {
     let t = (v.head - c.start) as f64;
-    let u = place(&ed.p.live(c, t), t, &[], natural.into(), canvas.into());
+    let u = place(&leads.live(&ed.p, c, t), t, &[], natural.into(), canvas.into());
     let [l, t0, r, b] = u.crop;
     for part in [[0.0, 0.0, 1.0, t0], [0.0, b, 1.0, 1.0], [0.0, t0, l, b], [r, t0, 1.0, b]] {
         picture_part(ed, &ed.p, c, t, &u, part, v, painter, theme::ON);

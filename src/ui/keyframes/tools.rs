@@ -1,5 +1,6 @@
 use super::{View, keys_of, ops};
 use crate::model::*;
+use crate::ui::inspector::{Sel as Selected, drive};
 use crate::ui::inspector_animation::ease_button;
 use crate::ui::widgets::{choice, icon_button, icons, tip, under};
 use crate::ui::{Action, Editor, theme};
@@ -198,6 +199,10 @@ impl View {
             self.zoomed = false;
         }
         let Some((id, slot)) = target else { return };
+        if slot.address().is_some() {
+            let sel = Selected::new(&ed.p, &[id].into(), |_, _, _| true);
+            ui.menu_button("Let something move it", |ui| drive::choices(ed, ui, &sel, slot));
+        }
         if self.curves {
             if item(ui, true, &format!("Show only the curve of {}", slot.name())) {
                 self.hidden = self.lines(&ed.p).iter().filter_map(|l| l.slot()).filter(|s| *s != slot).collect();

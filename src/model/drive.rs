@@ -14,7 +14,6 @@ pub enum Hear {
 
 /// which part of a sound
 #[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
-#[allow(dead_code)] // see `Bank::level`
 pub enum Tones {
     #[default]
     All,
@@ -42,7 +41,6 @@ impl Tones {
         }
     }
     /// values from a file that make no sense
-    #[allow(dead_code)] // for whoever saves one: expressions, beat pulses
     pub fn tidy(&mut self) {
         if let Tones::From(a, b) = self {
             let ok = |v: f32, or: f32| if v.is_finite() { v.clamp(Self::LOWEST, Self::HIGHEST) } else { or };
