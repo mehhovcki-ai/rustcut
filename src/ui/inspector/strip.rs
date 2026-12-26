@@ -38,8 +38,8 @@ pub fn picture(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         }),
     );
     let scale = all.width() / c.len as f32;
-    if let Some(s) = ed.strip(&c) {
-        thumbs(&paint, &c, s, all, all.x_range(), scale, ed.p.fps);
+    if let Some(tiles) = ed.tiles(&c) {
+        thumbs(&paint, &tiles, all, all.x_range(), scale);
     }
     corners(ed, ui, &paint, all, sel, &c);
     length(ed, ui, field(left), sel, true);
