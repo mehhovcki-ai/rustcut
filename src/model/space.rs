@@ -286,7 +286,7 @@ impl Clip {
     pub fn title(p: &Project) -> Clip {
         // on an upright canvas there is less room beside each other
         let size = (p.w as f32 / p.h as f32 * 150.0).min(230.0);
-        let style = TextStyle { text: "Your title".into(), size, ..Default::default() };
+        let style = TextStyle { text: crate::lang::sample("Your title"), size, ..Default::default() };
         let mut c = Clip::new(0, Kind::Text(style), 0, (p.fps.f64() * 5.0).round() as i64);
         c.stand(true);
         c

@@ -288,8 +288,7 @@ impl Editor {
         let top = on.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
         let mid = on.iter().map(|p| p[0]).sum::<f32>() / 4.0;
         let text = p.id();
-        // stays English, it is saved
-        let style = TextStyle { text: "Name".into(), size: 60.0, ..Default::default() };
+        let style = TextStyle { text: crate::lang::sample("Name"), size: 60.0, ..Default::default() };
         let mut new = Clip::new(text, Kind::Text(style), c.start, c.len);
         new.anim(Param::X).v = mid / p.w as f32 - 0.5;
         new.anim(Param::Y).v = ((top - p.h as f32 * 0.05) / p.h as f32).max(0.05) - 0.5;

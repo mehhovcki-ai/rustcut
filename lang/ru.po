@@ -4171,12 +4171,19 @@ msgstr "земля плоскость тень сцена"
 msgid "3d space"
 msgstr "3d пространство"
 
+msgid "Your title"
+msgstr "Ваш титр"
+
 # ---------- model/stagger.rs ----------
 
 msgid "Random"
 msgstr "Случайно"
 
 # ---------- model/text_style.rs ----------
+
+msgctxt "in the video"
+msgid "Text"
+msgstr "Ваш текст"
 
 msgid "Text"
 msgstr "Текст"
@@ -6098,6 +6105,10 @@ msgid "Copied, paste it into the description of your video"
 msgstr "Скопировано, вставьте в описание видео"
 
 msgctxt "text style"
+msgid "Name"
+msgstr "Имя"
+
+msgctxt "in the video"
 msgid "Name"
 msgstr "Имя"
 
@@ -9011,14 +9022,26 @@ msgstr "Поставьте на таймлайн две или больше ка
 msgid "Plain"
 msgstr "Простой"
 
+msgid "Your text"
+msgstr "Ваш текст"
+
 msgid "Title"
 msgstr "Титр"
+
+msgid "TITLE"
+msgstr "ТИТР"
 
 msgid "Subtitle"
 msgstr "Подпись"
 
+msgid "What was said"
+msgstr "Текст реплики"
+
 msgid "Caption"
 msgstr "Субтитр"
+
+msgid "Say it loud"
+msgstr "Скажи громко"
 
 msgid "Yellow caption"
 msgstr "Жёлтый субтитр"
@@ -9026,20 +9049,38 @@ msgstr "Жёлтый субтитр"
 msgid "Lower third"
 msgstr "Нижняя плашка"
 
+msgid "Name\nWhat they do"
+msgstr "Имя Фамилия\nПрофессия"
+
 msgid "Name tag"
 msgstr "Имя"
+
+msgid "“Something\nworth quoting”"
+msgstr "«Цитата,\nкоторую запомнят»"
 
 msgid "Meme"
 msgstr "Мем"
 
+msgid "TOP TEXT"
+msgstr "ТЕКСТ СВЕРХУ"
+
 msgid "Alert"
 msgstr "Внимание"
+
+msgid "WATCH THIS"
+msgstr "СМОТРИ СЮДА"
 
 msgid "Comic"
 msgstr "Комикс"
 
+msgid "BOOM!"
+msgstr "БУМ!"
+
 msgid "Soft shadow"
 msgstr "Мягкая тень"
+
+msgid "Good morning"
+msgstr "Доброе утро"
 
 msgid "From an SRT, VTT or ASS file, or written here"
 msgstr "Из файла SRT, VTT или ASS или написанные здесь"

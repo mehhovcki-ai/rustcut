@@ -261,6 +261,12 @@ pub fn given(name: &str) -> Cow<'_, str> {
     (text_in("name", word).to_string() + &name[word.len()..]).into()
 }
 
+/// Words that rustcut writes into a video for somebody to type over them, in their language. From then on they are theirs: they
+/// stay as they are in a window of another language, and nothing may look for them.
+pub fn sample(english: &str) -> String {
+    text_in("in the video", english).into()
+}
+
 /// a part of a pattern like "{n} of {all}"
 #[derive(PartialEq, Debug)]
 enum Part<'a> {

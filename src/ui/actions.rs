@@ -642,7 +642,12 @@ impl Editor {
             Action::AddText => {
                 let p = self.edit();
                 let id = p.id();
-                p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
+                p.place_above(Clip::new(
+                    id,
+                    Kind::Text(TextStyle { text: crate::lang::sample("Text"), ..Default::default() }),
+                    head,
+                    second * 3,
+                ));
                 (self.sel, self.focus_text) = ([id].into(), true);
             }
             Action::AddAdjustment => {

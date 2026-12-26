@@ -28,10 +28,10 @@ HIDDEN = set("""expect env var_os var contains starts_with ends_with split split
     include_str include_bytes copy_text class_addMethod unreachable eprintln println print panic assert assert_eq assert_ne
     with_extension dropdown our_dir extension is_none_or contains_key eq_ignore_ascii_case link from_hash_of key with_title run_native
     pretty parse value slot unwrap_or_default modal concat t tf text_in writeln write eq all env_remove words change own now rename_all
-    split_terminator debug_assert Some_key user_of bind by_name add_bus preset with keyed s""".split())
+    split_terminator debug_assert Some_key user_of bind by_name add_bus preset with keyed""".split())
 
 # Our own widgets translate what they are given, so plain English is right there.
-INSIDE = set("""say complain group fold row icon_button icon_at play_at toggle choice tabs big main export window empty plus
+INSIDE = set("""say complain group fold sample row icon_button icon_at play_at toggle choice tabs big main export window empty plus
     opener chip switch sign job mark plain show pair toggle_room both fits given text_in""".split())
 
 # In these even a short word in small letters is for people.
@@ -44,7 +44,7 @@ MESSAGE = set("Err ok_or ok_or_else map_err format argument".split())
 
 # What is no text although it looks like one.
 NO_TEXT = re.compile(
-    r"""^-[a-z]|\\|=|^WEBVTT|^Arial$|:0$|^(core|iso) media|^(\{[^}]*\}|[\W\d_])*$|^(Ctrl|Alt|Shift|Super)\+|^(look|lut|saved|effect|open-)\s?\{|\.(rustcut|png|cube|lock|json|mp4|wav)$|^(https?|socks5):|^DOMAIN_|^\w+\([^)]*[,*)][^)]*\)$|^value \+ |^"\w+"$|^(Wipe|Push)[A-Z]|^\[Script|^ mp4 m4v|^TITLE "|^/select|^[A-Z0-9_]+$(?<!OK)|^#|^\{[a-z]*\}_|^\\u|:\?\}"""
+    r"""^-[a-z]|\\|=|^WEBVTT|^Arial$|:0$|^(core|iso) media|^(\{[^}]*\}|[\W\d_])*$|^(Ctrl|Alt|Shift|Super)\+|^(look|lut|saved|effect|open-)\s?\{|\.(rustcut|png|cube|lock|json|mp4|wav)$|^(https?|socks5):|^DOMAIN_|^\w+\([^)]*[,*)][^)]*\)$|^value \+ |^"\w+"$|^(Wipe|Push)[A-Z]|^\[Script|^ mp4 m4v|^TITLE "|^/select|^[A-Z0-9_]+$(?<!OK)(?<!TITLE)|^#|^\{[a-z]*\}_|^\\u|:\?\}"""
 )
 
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|\'(?:\\[^\n]*?|[^\'\\\n])\'', re.S)
@@ -56,7 +56,7 @@ KEYS = re.compile(r"\bfn \w+[^{;]*->[^{;]*&'static (?:str|\[&'static str\])[^{;]
 # These get into projects, where they are the same in every language. Tracks and groups with such a name are shown translated.
 # The same is said of anything by a comment "// stays English" above it.
 SAVED = ["Sound {i}", "Sound {id}", "Voice", "Part {n}", "Track {}", "Chapter {}", "Video {n}", "Audio {n}", "Video ", "Audio ", "Room",
-         "Your title", "My page {n}", "rustcut project", "Test signal"]
+         "My page {n}", "rustcut project", "Test signal"]
 
 Text = collections.namedtuple("Text", "file line at end literal key call table wrapped")
 
