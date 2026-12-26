@@ -86,6 +86,17 @@ pub enum ValueKind {
     Choice(&'static [&'static str]),
     /// the points of a mask, all of them together
     Path,
+    /// A push towards a colour, on a wheel: x is blue, y is red, 1 is the edge. `tint()` in the shader.
+    Tint,
+    /// What becomes of a tone, see curve.rs. In the shader it is a function `curve_<key>(x)`.
+    Curve,
+}
+
+impl ValueKind {
+    /// several numbers that are one thing to a person: lists show only the first and the keys of all go together
+    pub fn whole(self) -> bool {
+        matches!(self, ValueKind::Colour | ValueKind::Path | ValueKind::Tint | ValueKind::Curve)
+    }
 }
 
 pub struct Pass {
@@ -157,6 +168,18 @@ impl Value {
     pub const fn unit(self, unit: &'static str) -> Value {
         Value { unit, ..self }
     }
+    pub const fn tint(key: &'static str, name: &'static str) -> Value {
+        Value { min: -1.0, ..Value::new(key, name, ValueKind::Tint, -1.0, 1.0, 0.0).percent(1.0) }
+    }
+    pub const fn curve(key: &'static str, name: &'static str) -> Value {
+        // from one corner to the other
+        Value { default: [0.0, 0.0, 1.0, 1.0], ..Value::new(key, name, ValueKind::Curve, 0.0, NOWHERE, 0.0) }
+    }
+    /// what one of its numbers is when nobody touched it
+    pub fn first(&self, part: u8) -> f32 {
+        // only a curve has more than four, points that are not there yet
+        self.default.get(part as usize).copied().unwrap_or(NOWHERE)
+    }
     /// where a point is when nobody moved it
     pub const fn at(self, x: f32, y: f32) -> Value {
         Value { default: [x, y, 0.0, 0.0], ..self }
@@ -171,7 +194,8 @@ impl Value {
     pub fn parts(&self) -> u8 {
         match self.kind {
             ValueKind::Colour => 4,
-            ValueKind::Point => 2,
+            ValueKind::Point | ValueKind::Tint => 2,
+            ValueKind::Curve => 2 * BENDS as u8,
             _ => 1,
         }
     }
@@ -218,6 +242,9 @@ impl EffectKind {
         let all = format!("{} {} {}", self.name, self.group, self.search).to_lowercase();
         words.to_lowercase().split_whitespace().all(|w| all.contains(w))
     }
+    pub(super) fn curves(&self) -> impl Iterator<Item = &'static Value> + use<> {
+        self.values.iter().filter(|v| v.kind == ValueKind::Curve)
+    }
     /// its own values and the mix
     pub fn values(&self) -> impl Iterator<Item = &'static Value> + use<> {
         self.values.iter().chain([&MIX])
@@ -227,6 +254,8 @@ impl EffectKind {
 /// What is in this group only looks at one pixel at a time, so all of it fits into a LUT. Untouched it leaves the picture
 /// exactly as it is, see `EffectNow::idle`.
 pub const COLOUR: &str = "Colour";
+/// The switch with which `selective` shows what it is about. The player turns it on for a look, it is in no list and no project.
+pub const SHOW: &str = "show";
 /// This one is not drawn on its clip but as a layer of its own below it, that covers the canvas.
 pub const BACKDROP: &str = "backdrop";
 
@@ -242,19 +271,27 @@ pub struct EffectNow {
     /// What is known about the footage at this moment, for the few that need it. See render/steady.rs
     pub turn: [f32; 4],
     pub lut: Option<Arc<Cube>>,
+    /// one for each value that is a curve, whose place in `values` means nothing
+    pub curves: Vec<Bends>,
 }
 
 impl EffectNow {
     /// one that was never touched
     pub fn plain(kind: &'static EffectKind) -> EffectNow {
         let values = kind.values.iter().map(|v| v.default).collect();
-        EffectNow { id: 0, kind, values, mix: 1.0, masks: vec![], turn: [1.0; 4], lut: None }
+        let curves = kind.curves().map(|v| std::array::from_fn(|i| v.first(i as u8))).collect();
+        EffectNow { id: 0, kind, values, mix: 1.0, masks: vec![], turn: [1.0; 4], lut: None, curves }
     }
     /// It leaves the picture as it is, so it is not drawn at all: there and back again through a shader is not the same to the bit.
     fn idle(&self) -> bool {
         match self.kind.key {
             LUT => self.lut.is_none(),
-            _ => self.kind.group == COLOUR && self.kind.values.iter().zip(&self.values).all(|(v, now)| v.default == *now),
+            // which colour it is about changes nothing yet
+            "selective" => ["hue", "saturation", "light", SHOW].iter().all(|k| self.get(k) == 0.0),
+            _ => {
+                let same = |(v, now): (&Value, &[f32; 4])| v.kind == ValueKind::Curve || v.default == *now;
+                self.kind.group == COLOUR && self.kind.values.iter().zip(&self.values).all(same) && self.curves.iter().all(straight)
+            }
         }
     }
     pub fn get(&self, key: &str) -> f32 {
@@ -285,24 +322,26 @@ impl VisualEffect {
         let v = self.kind()?.values().find(|v| v.key == key)?;
         (part < v.parts()).then_some(Slot::Effect(self.id, v, part))
     }
-    /// Every value for a list: a colour once, a point as x and y.
+    /// Every value for a list: a colour or a curve once, a point as x and y.
     pub fn slots(&self) -> Vec<Slot> {
-        let shown = |v: &Value| if v.kind == ValueKind::Colour { 1 } else { v.parts() };
+        let shown = |v: &Value| if v.kind.whole() { 1 } else { v.parts() };
         // a material has nothing to be mixed with, its clip has an opacity
         let values = self
             .kind()
             .into_iter()
             .flat_map(|k| k.values())
-            .filter(|v| !matches!(self.id, MATERIAL | SHAPE | STAGE | BODY | GLOBE) || v.key != MIX.key);
+            .filter(|v| v.key != SHOW && (!matches!(self.id, MATERIAL | SHAPE | STAGE | BODY | GLOBE) || v.key != MIX.key));
         values.flat_map(|v| (0..shown(v)).map(move |i| Slot::Effect(self.id, v, i))).collect()
     }
     /// what it is at a moment, `get` knows the values
     pub(super) fn now(&self, kind: &'static EffectKind, mix: f32, get: impl Fn(Slot) -> f32) -> EffectNow {
         let part = |v, i: usize| if i < Value::parts(v) as usize { get(Slot::Effect(self.id, v, i as u8)) } else { 0.0 };
+        let curve = |v: &'static Value| std::array::from_fn(|i| part(v, i));
         EffectNow {
             id: self.id,
             values: kind.values.iter().map(|v| std::array::from_fn(|i| part(v, i))).collect(),
             mix,
+            curves: kind.curves().map(curve).collect(),
             lut: self.lut.as_ref().and_then(|l| l.table.clone()),
             ..EffectNow::plain(kind)
         }
@@ -317,7 +356,7 @@ impl VisualEffect {
 pub(super) fn own_anim<'a>(values: &'a mut BTreeMap<String, Vec<Anim>>, v: &'static Value, part: u8) -> Option<&'a mut Anim> {
     let all = values.entry(v.key.into()).or_default();
     for i in all.len()..v.parts() as usize {
-        all.push(Anim { v: v.default[i], ..Default::default() });
+        all.push(Anim { v: v.first(i as u8), ..Default::default() });
     }
     all.get_mut(part as usize)
 }

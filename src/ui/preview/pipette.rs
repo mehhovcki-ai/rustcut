@@ -28,6 +28,21 @@ fn around(f: &Frame, x: i64, y: i64) -> [f32; 3] {
     [0, 1, 2].map(|k| all.iter().map(|c| c[k]).sum::<f32>() / all.len() as f32)
 }
 
+/// colours from everywhere in a picture, those one can see
+pub fn spread(f: &Frame) -> Vec<[f32; 3]> {
+    let at = |(a, b): (i64, i64)| ((2 * a + 1) * f.w as i64 / 128, (2 * b + 1) * f.h as i64 / 72);
+    let all = (0..36).flat_map(|b| (0..64).map(move |a| at((a, b))));
+    all.filter(|(x, y)| !f.rgba || f.data[(y * f.w as i64 + x) as usize * 4 + 3] > 127).map(|(x, y)| pixel(f, x, y)).collect()
+}
+
+/// These colours of the picture as the effect gets them, after the colour effects that come before it.
+pub fn before(ed: &mut Editor, c: &Clip, effect: Id, t: i64, all: Vec<[f32; 3]>) -> Vec<[f32; 3]> {
+    let first: Vec<Id> = c.effects.iter().map(|e| e.id).take_while(|id| *id != effect).collect();
+    let mut now = ed.renderer.leads(&ed.p, c).live(&ed.p, c, t as f64).effects_at(t as f64);
+    now.retain(|e| first.contains(&e.id) && e.kind.group == COLOUR && e.masks.is_empty());
+    ed.renderer.colours_through(&now, &all).unwrap_or(all)
+}
+
 /// While a colour is taken the clip is shown without the effect the colour is for, and nothing covers it.
 /// True while that goes on.
 pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
@@ -58,8 +73,12 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
     if r.clicked_by(PointerButton::Primary)
         && let Some((f, x, y)) = r.interact_pointer_pos().and_then(|at| under(ed, v, at))
     {
-        let new = around(&f, x, y);
         let first = p.tracks[t].clips[i].clone();
+        let new = around(&f, x, y);
+        let new = match slot {
+            Slot::Effect(id, ..) => before(ed, &first, id, v.head - first.start, vec![new])[0],
+            _ => new,
+        };
         for c in ed.sel.clone() {
             let head = v.head;
             let Some(c) = ed.edit().clip_mut(c) else { continue };

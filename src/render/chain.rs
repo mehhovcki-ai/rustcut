@@ -8,7 +8,6 @@ use wgpu::util::DeviceExt;
 
 mod lut;
 pub use lut::grade_to_lut;
-#[cfg(test)]
 pub(super) use lut::through;
 
 pub(super) const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -268,13 +267,22 @@ impl Chain {
         for v in kind.values {
             let ty = match v.kind {
                 ValueKind::Number | ValueKind::Angle => "f32",
-                ValueKind::Point => "vec2f",
+                ValueKind::Point | ValueKind::Tint => "vec2f",
+                // a vec4f has the numbers of four places
+                ValueKind::Curve => "array<vec4f, 64>",
                 ValueKind::Colour => "vec4f",
                 ValueKind::Switch | ValueKind::Choice(_) | ValueKind::Path => "u32",
             };
             text += &format!("    @align(16) {}: {ty},\n", v.key);
         }
         text += "    @align(16) none: f32,\n}\n";
+        for v in kind.values.iter().filter(|v| v.kind == ValueKind::Curve) {
+            let key = v.key;
+            text += &format!(
+                "fn curve_{key}(x: f32) -> f32 {{\n    let at = clamp(x, 0.0, 1.0) * 255.0;\n    let i = min(u32(at), 254u);\n    \
+                    return mix(v.{key}[i / 4u][i % 4u], v.{key}[(i + 1u) / 4u][(i + 1u) % 4u], at - f32(i));\n}}\n"
+            );
+        }
         text += &shader_of(kind);
         for p in kind.passes {
             let run = p.run;
@@ -519,7 +527,15 @@ impl Chain {
         };
         let mut bytes = vec![0u8; 256];
         bytes[..size_of::<Env>()].copy_from_slice(bytemuck::bytes_of(&env));
+        let mut curves = e.curves.iter();
         for (v, now) in e.kind.values.iter().zip(&e.values) {
+            if v.kind == ValueKind::Curve
+                && let Some(all) = curves.next()
+            {
+                // every tone of a common video lies on one of them
+                bytes.extend_from_slice(bytemuck::cast_slice(&heights(&bends(all), (0..256).map(|i| i as f32 / 255.0))));
+                continue;
+            }
             let whole = matches!(v.kind, ValueKind::Switch | ValueKind::Choice(_));
             let raw = if whole { [now[0].round() as u32, 0, 0, 0] } else { now.map(f32::to_bits) };
             bytes.extend_from_slice(bytemuck::bytes_of(&raw));

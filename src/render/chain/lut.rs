@@ -76,14 +76,20 @@ pub fn grade_to_lut(gpu: &Gpu, effects: &[EffectNow], name: &str, side: usize) -
     let one = half(1.0);
     let all: Vec<[u16; 4]> = Cube::plain(side).data.iter().map(|&[r, g, b]| [r, g, b, one]).collect();
     // slices of the table next to each other would be wider than some cards allow, below each other they fit
-    let out = through(gpu, effects, &all, side)?;
+    let mut chain = Chain::new(gpu, gpu.device.create_sampler(&Default::default()));
+    let out = through(gpu, &mut chain, effects, &all, side)?;
     Cube::new(name.into(), side, [[0.0; 3], [1.0; 3]], out.iter().map(|&[r, g, b, _]| [r, g, b]).collect())
 }
 
 /// Colours in rows of `wide`, as half floats, and what effects make of them. As exact as over a video.
-pub(in crate::render) fn through(gpu: &Gpu, effects: &[EffectNow], all: &[[u16; 4]], wide: usize) -> Result<Vec<[u16; 4]>, String> {
+pub(in crate::render) fn through(
+    gpu: &Gpu,
+    chain: &mut Chain,
+    effects: &[EffectNow],
+    all: &[[u16; 4]],
+    wide: usize,
+) -> Result<Vec<[u16; 4]>, String> {
     let d = &gpu.device;
-    let mut chain = Chain::new(gpu, d.create_sampler(&Default::default()));
     let (w, h) = (wide as u32, (all.len() / wide) as u32);
     let input = canvas(d, w, h, DEEP);
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: None };

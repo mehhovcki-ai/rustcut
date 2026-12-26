@@ -73,10 +73,12 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         let Some(&kind) = all.get(i) else { return visuals::card(ed, ui, rect, &music[i - all.len()]) };
         let card = Card::new(ui, rect, kind.name);
         let what = vec![VisualEffect::new(1, kind)];
-        let mut tex = still(ed, ui, kind.key, &what, &mut left);
+        // what is only a tool until somebody uses it shows what it can do
+        let shown = example(kind).unwrap_or_else(|| what.clone());
+        let mut tex = still(ed, ui, kind.key, &shown, &mut left);
         if card.over && tex.is_some() {
             over = Some(kind);
-            tex = moving(ed, ui, kind.key, &what);
+            tex = moving(ed, ui, kind.key, &shown);
         }
         let draw = |paint: &Painter, r: Rect| {
             if let Some(t) = &tex {
@@ -101,6 +103,29 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
             ed.try_on(&ids, |c| _ = c.add_effect(kind));
         }
     }
+}
+
+/// For the cards of the colour effects, which leave the picture alone until something is set.
+fn example(kind: &EffectKind) -> Option<Vec<VisualEffect>> {
+    const BEND: &[f32] = &[0.0, 0.0, 0.3, 0.16, 0.7, 0.86, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0];
+    static ALL: [(&str, &[(&str, &[f32])]); 5] = [
+        ("colour", &[("contrast", &[0.4]), ("saturation", &[0.5])]),
+        ("wheels", &[("lift_tint", &[0.3, -0.5]), ("gain_tint", &[-0.5, 0.35])]),
+        ("curves", &[("all", BEND)]),
+        ("balance", &[("temperature", &[0.6])]),
+        ("selective", &[("width", &[180.0]), ("low", &[0.45]), ("hue", &[150.0])]),
+    ];
+    if kind.key == LUT {
+        // colours change places a little, as in the films of old
+        let mix = |[r, g, b]: [f32; 3]| [0.05 + 0.95 * r.powf(0.8), 0.9 * g + 0.05 * r, 0.18 + 0.6 * b].map(half);
+        let data = Cube::plain(9).data.iter().map(|c| mix(c.map(unhalf))).collect();
+        let table = Cube::new("example".into(), 9, [[0.0; 3], [1.0; 3]], data).ok()?;
+        return Some(vec![VisualEffect { lut: Some(Arc::new(table).into()), ..VisualEffect::new(1, kind) }]);
+    }
+    let (_, values) = ALL.iter().find(|e| e.0 == kind.key)?;
+    let line = |v: &f32| Anim { v: *v, ..Default::default() };
+    let values = values.iter().map(|(key, v)| (key.to_string(), v.iter().map(line).collect())).collect();
+    Some(vec![VisualEffect { values, ..VisualEffect::new(1, kind) }])
 }
 
 fn put(ed: &mut Editor, ui: &Ui, kind: &'static EffectKind) {

@@ -81,7 +81,7 @@ impl View {
     /// the values that have a curve
     fn curves<'a>(&'a self, p: &'a Project, lines: &'a [Line]) -> impl Iterator<Item = (&'a Clip, Slot, &'a Anim)> {
         lines.iter().filter_map(|l| {
-            let slot = l.slot().filter(|v| !self.hidden.contains(v) && !matches!(v.kind(), ValueKind::Colour | ValueKind::Path))?;
+            let slot = l.slot().filter(|v| !self.hidden.contains(v) && !v.kind().whole())?;
             let c = p.clip(l.clip)?;
             Some((c, slot, c.anim_at(slot).filter(|a| !a.keys.is_empty())?))
         })
@@ -111,7 +111,7 @@ impl View {
         let mut out = vec![];
         for (i, l) in lines.iter().enumerate() {
             let Some(slot) = l.slot() else { continue };
-            if self.curves && (self.hidden.contains(&slot) || matches!(slot.kind(), ValueKind::Colour | ValueKind::Path)) {
+            if self.curves && (self.hidden.contains(&slot) || slot.kind().whole()) {
                 continue;
             }
             let Some(c) = p.clip(l.clip) else { continue };

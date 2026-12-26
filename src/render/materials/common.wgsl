@@ -50,31 +50,6 @@ fn soft_box(p: vec2f, half: vec2f, r: f32) -> f32 {
     return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
-// Oklab, where a mix of two colours stays as strong as they are. Mixed as numbers blue and yellow would meet in grey.
-fn to_lab(c: vec4f) -> vec4f {
-    let l = select(pow((c.rgb + 0.055) / 1.055, vec3f(2.4)), c.rgb / 12.92, c.rgb <= vec3f(0.04045));
-    let m = pow(max(vec3f(
-        dot(l, vec3f(0.4122214708, 0.5363325363, 0.0514459929)),
-        dot(l, vec3f(0.2119034982, 0.6806995451, 0.1073969566)),
-        dot(l, vec3f(0.0883024619, 0.2817188376, 0.6299787005))), vec3f(0.0)), vec3f(1.0 / 3.0));
-    return vec4f(
-        dot(m, vec3f(0.2104542553, 0.7936177850, -0.0040720468)),
-        dot(m, vec3f(1.9779984951, -2.4285922050, 0.4505937099)),
-        dot(m, vec3f(0.0259040371, 0.7827717662, -0.8086757660)), c.a);
-}
-fn from_lab(c: vec4f) -> vec4f {
-    let m = vec3f(
-        c.x + 0.3963377774 * c.y + 0.2158037573 * c.z,
-        c.x - 0.1055613458 * c.y - 0.0638541728 * c.z,
-        c.x - 0.0894841775 * c.y - 1.2914855480 * c.z);
-    let l = m * m * m;
-    let r = clamp(vec3f(
-        dot(l, vec3f(4.0767416621, -3.3077115913, 0.2309699292)),
-        dot(l, vec3f(-1.2684380046, 2.6097574011, -0.3413193965)),
-        dot(l, vec3f(-0.0041960863, -0.7034186147, 1.7076147010))), vec3f(0.0), vec3f(1.0));
-    return vec4f(select(1.055 * pow(r, vec3f(1.0 / 2.4)) - 0.055, r * 12.92, r <= vec3f(0.0031308)), c.a);
-}
-
 // Figures one canvas height tall around the middle, `p` from -0.5 to 0.5 down. Gives the distance to the line of the pen.
 fn bow(p: vec2f, c: vec2f, r: f32, middle: f32, half: f32) -> f32 {
     let q = spun(p - c, middle);

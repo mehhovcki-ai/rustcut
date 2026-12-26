@@ -18,6 +18,17 @@ fn chart() -> Vec<[f32; 4]> {
 pub fn touch(e: &mut VisualEffect) {
     let (key, v) = match e.kind.as_str() {
         "colour" => ("temperature", 0.8),
+        "wheels" => ("gain", 0.4),
+        "balance" => ("temperature", 0.8),
+        "selective" => {
+            return drop(
+                [("width", 180.0), ("light", -0.6)].map(|(k, v)| e.values.insert(k.into(), vec![Anim { v, ..Default::default() }])),
+            );
+        }
+        "curves" => {
+            let up = [0.0, 0.2, 1.0, 1.0].into_iter().chain([NOWHERE; 12]);
+            return drop(e.values.insert("all".into(), up.map(|v| Anim { v, ..Default::default() }).collect()));
+        }
         LUT => return e.lut = Some(Arc::new(odd()).into()),
         _ => return,
     };
@@ -36,10 +47,15 @@ fn with(key: &str, values: &[(&str, f32)]) -> Clip {
     c
 }
 
+fn run_through(gpu: &Gpu, effects: &[EffectNow], all: &[[u16; 4]]) -> Result<Vec<[u16; 4]>, String> {
+    let mut chain = Chain::new(gpu, gpu.device.create_sampler(&Default::default()));
+    through(gpu, &mut chain, effects, all, 256)
+}
+
 fn paint(gpu: &Gpu, c: &Clip) -> Vec<[f32; 4]> {
     let all: Vec<_> = chart().iter().map(|c| c.map(half)).collect();
     let effects = c.effects_at(0.0);
-    let out = if effects.is_empty() { all } else { through(gpu, &effects, &all, 256).unwrap() };
+    let out = if effects.is_empty() { all } else { run_through(gpu, &effects, &all).unwrap() };
     out.into_iter().map(|c| c.map(unhalf)).collect()
 }
 
@@ -168,5 +184,186 @@ fn how_long_grades_take() {
         };
         run(3);
         println!("{:<20} {:.2} ms", kind.name, run(30));
+    }
+}
+
+fn luma([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+/// the same as in header.wgsl
+fn tint([x, y]: [f32; 2]) -> [f32; 3] {
+    let far = x.hypot(y).max(1.0);
+    let (x, y) = (x / far, y / far);
+    [1.5748 * y, -0.1873 * x - 0.4681 * y, 1.8556 * x].map(|v| v / 1.8556)
+}
+fn each(f: impl Fn(usize) -> f32) -> [f32; 3] {
+    std::array::from_fn(f)
+}
+
+#[test]
+fn wheels_in_numbers() {
+    let gpu = Gpu::headless().unwrap();
+    assert!(with("wheels", &[]).effects_at(0.0).is_empty());
+    let test = |values: &[(&str, f32)]| {
+        let of = |key: &str| values.iter().find(|v| v.0 == key).map_or(0.0, |v| v.1);
+        let push = |name: &str| tint([of(&format!("{name}_tint.0")), of(&format!("{name}_tint.1"))]);
+        let [lift, gamma, gain, offset] = ["lift", "gamma", "gain", "offset"].map(|n| (push(n), of(n)));
+        let want = by_hand(|c| {
+            each(|i| {
+                let v = c[i] + (0.2 * lift.0[i] + 0.25 * lift.1) * (1.0 - c[i]);
+                let v = (v * (0.6 * gain.0[i] + gain.1).exp2()).max(0.0).powf((-0.6 * gamma.0[i] - gamma.1).exp2());
+                v + 0.2 * offset.0[i] + 0.25 * offset.1
+            })
+        });
+        let got = paint(&gpu, &with("wheels", values));
+        assert!(worst(&got, &want) < SAME, "{values:?}: {}", worst(&got, &want));
+        got
+    };
+    for name in ["lift", "gamma", "gain", "offset"] {
+        for v in [-1.0, -0.4, 0.3, 1.0] {
+            test(&[(name, v)]);
+            test(&[(&format!("{name}_tint.0"), v), (&format!("{name}_tint.1"), 0.5)]);
+        }
+    }
+    test(&[("lift", 0.2), ("gamma", -0.3), ("gain", 0.4), ("offset", -0.1), ("gain_tint.1", 0.7), ("lift_tint.0", 0.6)]);
+    // what their names promise, black and white are the first and the last grey
+    let ends = |values: &[(&str, f32)]| {
+        let p = test(values);
+        [p[5832], p[5832 + 255]].map(|c| (c[0] * 255.0).round())
+    };
+    assert_eq!(ends(&[("lift", 0.2)]), [13.0, 255.0]);
+    assert_eq!(ends(&[("gain", -1.0)]), [0.0, 128.0]);
+    assert_eq!(ends(&[("gamma", 0.5)]), [0.0, 255.0]);
+    // a push towards a colour is no brighter: more red and less green, by as much light
+    for p in [[1.0, 0.0], [-0.3, 0.6], [0.2, -5.0]] {
+        assert!(luma(tint(p)).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn curves_in_numbers() {
+    let gpu = Gpu::headless().unwrap();
+    let shape = [[0.0, 0.1], [0.3, 0.15], [0.6, 0.8], [1.0, 0.95]];
+    let lay = |c: &mut Clip, key: &str, points: &[[f32; 2]]| {
+        let id = c.effects[0].id;
+        let slot = c.effect(id).unwrap().slot(key, 0).unwrap();
+        points[1..points.len() - 1].iter().for_each(|p| _ = c.add_bend(slot, 0.0, p[0]));
+        points.iter().enumerate().for_each(|(i, p)| c.move_bend(slot, i, 0, *p));
+        assert_eq!(bends(&c.bends(slot, 0.0)), points);
+    };
+    let one = |x: f32| heights(&shape, [x].into_iter())[0];
+    for key in ["all", "red", "green", "blue", "light"] {
+        let mut c = with("curves", &[]);
+        assert!(c.effects_at(0.0).is_empty());
+        lay(&mut c, key, &shape);
+        let want = by_hand(|c| {
+            let more = one(luma(c)) - luma(c);
+            each(|i| match key {
+                "all" => one(c[i]),
+                "light" => c[i] + more,
+                k if k == ["red", "green", "blue"][i] => one(c[i]),
+                _ => c[i],
+            })
+        });
+        let off = worst(&paint(&gpu, &c), &want);
+        assert!(off < SAME, "{key}: {off}");
+    }
+    // one colour first, then all of them
+    let mut c = with("curves", &[]);
+    lay(&mut c, "all", &shape);
+    lay(&mut c, "red", &[[0.0, 1.0], [1.0, 0.0]]);
+    let off = worst(&paint(&gpu, &c), &by_hand(|c| [one(1.0 - c[0]), one(c[1]), one(c[2])]));
+    assert!(off < 2.0 * SAME, "{off}");
+}
+
+#[test]
+fn white_balance_in_numbers() {
+    let gpu = Gpu::headless().unwrap();
+    assert!(with("balance", &[]).effects_at(0.0).is_empty());
+    // lamp light on a grey wall
+    let wall = [200.0 / 255.0, 160.0 / 255.0, 110.0 / 255.0];
+    let light = |v: f32| v.powf(2.4);
+    let y = luma(wall.map(light));
+    let c = with("balance", &[("grey", wall[0]), ("grey.1", wall[1]), ("grey.2", wall[2])]);
+    let got = paint(&gpu, &c);
+    // too much light turns white
+    let burnt = |c: [f32; 3]| {
+        let top = c[0].max(c[1]).max(c[2]);
+        if top <= 1.0 { c } else { c.map(|v| (v / top) / top + 1.0 - 1.0 / top) }
+    };
+    let want = by_hand(|c| burnt(each(|i| c[i] * (y / light(wall[i])).powf(1.0 / 2.4))));
+    assert!(worst(&got, &want) < SAME, "{}", worst(&got, &want));
+    // the wall itself is grey now, as bright as before
+    let all: Vec<_> = vec![[half(wall[0]), half(wall[1]), half(wall[2]), half(1.0)]; 256];
+    let [r, g, b, _] = run_through(&gpu, &c.effects_at(0.0), &all).unwrap()[0].map(unhalf);
+    assert!((r - g).abs() < 0.002 && (g - b).abs() < 0.002 && (light(g) - y).abs() < 0.003, "{r} {g} {b}, {y}");
+    // the sliders are those of the Colour effect
+    let values = [("temperature", -0.6), ("tint", 0.3)];
+    let (a, b) = (paint(&gpu, &with("balance", &values)), paint(&gpu, &with("colour", &values)));
+    let dark = |p: &[[f32; 4]]| {
+        p.iter().zip(chart()).filter(|(_, c)| c[3] == 1.0 && c[..3].iter().all(|v| *v < 0.6)).map(|(p, _)| *p).collect::<Vec<_>>()
+    };
+    assert!(worst(&dark(&a), &dark(&b)) < SAME);
+}
+
+/// linear light to Oklab and back, by its author's numbers
+fn to_lab(c: [f32; 3]) -> [f32; 3] {
+    let l = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+    let dot = |k: [f32; 3], v: [f32; 3]| k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+    let m = [[0.41222146, 0.53633255, 0.051445995], [0.2119035, 0.6806995, 0.10739696], [0.08830246, 0.28171885, 0.6299787]]
+        .map(|k| dot(k, l).cbrt());
+    [[0.21045426, 0.7936178, -0.004072047], [1.9779985, -2.4285922, 0.4505937], [0.025904037, 0.78277177, -0.80867577]].map(|k| dot(k, m))
+}
+
+#[test]
+fn one_colour_changes_alone() {
+    let gpu = Gpu::headless().unwrap();
+    assert!(with("selective", &[("width", 60.0), ("others", 1.0)]).effects_at(0.0).is_empty(), "nothing to do yet");
+    let red = [("colour", 1.0), ("colour.1", 0.0), ("colour.2", 0.0)];
+    let run = |values: &[(&str, f32)], c: [f32; 3]| {
+        let effects = with("selective", &[&red, values].concat()).effects_at(0.0);
+        let [r, g, b, _] = run_through(&gpu, &effects, &[[half(c[0]), half(c[1]), half(c[2]), half(1.0)]; 256]).unwrap()[0].map(unhalf);
+        [r, g, b]
+    };
+    let same = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.0015);
+    let (skin, sky, leaf, grey, brick) = ([0.8, 0.55, 0.45], [0.3, 0.5, 0.9], [0.2, 0.6, 0.1], [0.5; 3], [0.6, 0.15, 0.1]);
+    // red goes, everything else stays to the last bit
+    let bw = run(&[("saturation", -1.0)], brick);
+    let l = to_lab(brick)[0];
+    let want = (1.055 * (l * l * l).powf(1.0 / 2.4) - 0.055).clamp(0.0, 1.0);
+    assert!(same(bw, [want; 3]), "{bw:?} {want}");
+    for c in [sky, leaf, grey] {
+        assert_eq!(run(&[("saturation", -1.0)], c), c.map(|v| unhalf(half(v))));
+    }
+    // the other way round only red is left
+    assert!(same(run(&[("saturation", -1.0), ("others", 1.0)], brick), brick));
+    let [r, g, b] = run(&[("saturation", -1.0), ("others", 1.0)], sky);
+    assert!((r - g).abs() < 0.002 && (g - b).abs() < 0.002);
+    // a turn keeps brightness and strength, and goes from red to yellow to green
+    let turned = run(&[("hue", 60.0), ("width", 180.0)], skin);
+    let (a, b) = (to_lab(skin), to_lab(turned));
+    let hue = |c: [f32; 3]| c[2].atan2(c[1]).to_degrees();
+    assert!((a[0] - b[0]).abs() < 0.002 && (a[1].hypot(a[2]) - b[1].hypot(b[2])).abs() < 0.002);
+    assert!((hue(b) - hue(a) - 60.0).abs() < 0.5, "{} {}", hue(a), hue(b));
+    // by brightness: every hue, but only what is dark
+    let dark = [("width", 180.0), ("high", 0.3), ("soft", 0.0), ("light", 0.5)];
+    assert!(same(run(&dark, [0.6; 3]), [0.6; 3]) && run(&dark, [0.2; 3])[0] > 0.22);
+    // shown is the range itself, the rest is dim and grey
+    let show = [("show", 1.0)];
+    assert!(same(run(&show, brick), brick));
+    let [r, g, b] = run(&show, sky);
+    assert!(r == g && g == b && r < 0.4);
+}
+
+#[test]
+fn whites_and_blacks_move_their_end_only() {
+    let gpu = Gpu::headless().unwrap();
+    let greys = |values: &[(&str, f32)]| paint(&gpu, &with("colour", values))[5832..6088].iter().map(|c| c[0] * 255.0).collect::<Vec<_>>();
+    for (key, moved, still) in [("whites", 230, 100), ("blacks", 20, 150)] {
+        for v in [-1.0, 1.0] {
+            let g = greys(&[(key, v)]);
+            assert!((g[moved] - moved as f32) * v > 8.0 && (g[still] - still as f32).abs() < 0.2, "{key} {v}");
+            assert!(g.windows(2).all(|w| w[1] >= w[0] - 0.1), "{key} at {v} turns a ramp around");
+        }
     }
 }

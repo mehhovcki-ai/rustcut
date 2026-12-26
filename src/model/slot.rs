@@ -29,7 +29,7 @@ impl Slot {
             Slot::Sound(_, v) => ParamInfo { name: v.name, min: v.min, max: v.max, default: v.default[0], unit: v.unit, show: v.show },
             Slot::Path(..) => ParamInfo { name: "Shape", min: -100.0, max: 100.0, default: 0.0, unit: "", show: 1.0 },
             Slot::Effect(_, v, part) | Slot::Mask(_, v, part) => {
-                ParamInfo { name: v.name, min: v.min, max: v.max, default: v.default[part as usize], unit: v.unit, show: v.show }
+                ParamInfo { name: v.name, min: v.min, max: v.max, default: v.first(part), unit: v.unit, show: v.show }
             }
         }
     }
@@ -59,7 +59,7 @@ impl Slot {
     /// thing to a person: lists show only its first slot and change all of them.
     pub fn parts(self) -> Vec<Slot> {
         match self {
-            Slot::Effect(id, v, 0) if v.kind == ValueKind::Colour => (0..4).map(|i| Slot::Effect(id, v, i)).collect(),
+            Slot::Effect(id, v, 0) if v.kind.whole() => (0..v.parts()).map(|i| Slot::Effect(id, v, i)).collect(),
             Slot::Path(at, n, _) => (0..n * 6).map(|i| Slot::Path(at, n, i)).collect(),
             Slot::Clip(p) => match Param::COLOURS.iter().find(|c| c[0] == p) {
                 Some(c) => c.map(Slot::Clip).into(),

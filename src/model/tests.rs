@@ -1135,7 +1135,7 @@ fn effect_tables_hold_together() {
             assert!(!matches!(p.size, PassSize::By(key) if !length(key)), "{} {}", k.key, p.run);
         }
         for v in k.values() {
-            assert!(v.default[..v.parts() as usize].iter().all(|x| (v.min..=v.max).contains(x)), "{} {}", k.key, v.key);
+            assert!(v.default[..v.parts().min(4) as usize].iter().all(|x| (v.min..=v.max).contains(x)), "{} {}", k.key, v.key);
         }
     }
 }
@@ -1145,7 +1145,7 @@ fn material_presets_fit_their_kinds() {
     let effects: std::collections::BTreeSet<_> = EffectKind::all().map(|k| k.key).collect();
     for k in &MATERIALS {
         assert!(!effects.contains(k.key) && MATERIALS.iter().filter(|o| o.key == k.key).count() == 1, "{} is there twice", k.key);
-        assert!(k.values.iter().all(|v| v.default[..v.parts() as usize].iter().all(|x| (v.min..=v.max).contains(x))), "{}", k.key);
+        assert!(k.values.iter().all(|v| v.default[..v.parts().min(4) as usize].iter().all(|x| (v.min..=v.max).contains(x))), "{}", k.key);
         assert!(MATERIAL_PRESETS.iter().any(|p| p.kind == k.key), "nobody can find {}", k.key);
     }
     for p in &MATERIAL_PRESETS {

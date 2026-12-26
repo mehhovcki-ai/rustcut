@@ -31,16 +31,16 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 44 | 3 | 47 |
 | 0.2 | Animate anything: keyframes, tweens, speed ramps | 26 | 2 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 12 | 36 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 22 | 13 | 36 |
 | 0.4 | Text, speech to text, captions, editing by transcript | 2 | 8 | 28 |
 | 0.5 | Mix, clean up and record sound | 18 | 3 | 21 |
-| 0.6 | Full colour grading and HDR | 1 | 3 | 17 |
+| 0.6 | Full colour grading and HDR | 4 | 6 | 17 |
 | 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 10 | 43 |
 | 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 11 | 27 |
 
-**Until production:** 121 of 305 done, 61 started.
+**Until production:** 124 of 305 done, 65 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -271,15 +271,15 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 ## 0.6: colour
 
 **Correct**
-- [ ] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint. *So far: all but whites and blacks, as an effect with keyframes.*
-- [ ] White balance picker, automatic balance and matching one clip to another
-- [ ] Wheels for lift, gamma, gain and offset, plus log wheels
-- [ ] RGB curves, and hue, saturation and brightness curves against each other
+- [x] Exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, temperature and tint
+- [ ] White balance picker, automatic balance and matching one clip to another. *So far: all but matching clips.*
+- [ ] Wheels for lift, gamma, gain and offset, plus log wheels. *So far: all but the log wheels.*
+- [ ] RGB curves, and hue, saturation and brightness curves against each other. *So far: curves for all colours, for red, green and blue, and for the brightness.*
 
 **Grade**
-- [ ] Adjust only a chosen colour, brightness range or masked area
-- [ ] Skin tone tools
-- [ ] Grading steps you can stack, switch off, mix and reorder
+- [x] Adjust only a chosen colour, brightness range or masked area
+- [ ] Skin tone tools. *So far: skin can be chosen like a colour.*
+- [x] Grading steps you can stack, switch off, mix and reorder
 - [x] LUTs: import, preview, strength and export
 - [ ] Film looks with grain, halation and bloom. *So far: 28 ready-made looks on your own footage, with grain and glow, no halation.*
 - [ ] Saved looks, still gallery and split screen comparison. *So far: saved looks.*
