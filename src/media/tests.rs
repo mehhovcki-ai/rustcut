@@ -660,7 +660,7 @@ fn a_decoder_that_does_not_start_is_tried_again() {
     let (f, right) = Pool::default().get(1, &s, 7, true);
     assert!(right && number(&f.unwrap()) == 7);
     later.join().unwrap();
-    std::fs::rename(&m.path, &away).unwrap();
+    let s = Spec { path: d.join("never.mp4"), ..s };
     let (f, right) = Pool::default().get(1, &s, 7, true);
     assert!(f.is_none() && !right, "nothing came, and that is not the right picture");
     clear(&d);
