@@ -51,6 +51,8 @@ pub struct Lost {
     pub slot: Slot,
     pub work: Work,
     pub age: Duration,
+    /// its place in the list when that was made
+    pub number: usize,
 }
 
 pub fn lost(dir: &Path) -> Vec<Lost> {
@@ -71,10 +73,11 @@ pub fn lost(dir: &Path) -> Vec<Lost> {
         let Some(mut work) = work else { continue };
         if Arc::make_mut(&mut work.project).check().is_ok() {
             let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
-            out.push(Lost { slot, work, age: age.unwrap_or_default() });
+            out.push(Lost { slot, work, age: age.unwrap_or_default(), number: 0 });
         }
     }
-    out.sort_by_key(|l| l.age);
+    out.sort_by_key(|l: &Lost| l.age);
+    out.iter_mut().enumerate().for_each(|(i, l)| l.number = i);
     out
 }
 

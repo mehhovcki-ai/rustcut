@@ -10,6 +10,8 @@ pub enum Kind {
     Visual(Visual),
     /// never seen, it is there for others to follow
     Controller,
+    /// An adjustment layer: shows nothing itself, its effects work on everything below it.
+    Adjust,
 }
 
 impl Kind {

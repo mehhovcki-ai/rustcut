@@ -108,7 +108,12 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         }
         19 => {
             let id = p.id();
-            p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), at.max(0), 1 + d.below(200) as i64));
+            let len = 1 + d.below(200) as i64;
+            if d.yes() {
+                p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), at.max(0), len));
+            } else {
+                p.place_on_top(Clip::new(id, Kind::Adjust, at.max(0), len));
+            }
         }
         20..=22 => {
             let secs = |d: &mut Dice| d.yes().then(|| d.below(1200) as f64 / 100.0);

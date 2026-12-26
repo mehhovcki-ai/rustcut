@@ -984,7 +984,9 @@ fn unknown_effects_survive() {
     let f = d.join("p.rustcut");
     let (mut p, _) = blurred();
     let values = [("size".to_string(), vec![Anim { v: 3.0, ..Default::default() }])].into();
-    p.tracks[0].clips[0].effects.insert(0, VisualEffect { id: 2, kind: "from_the_future".into(), off: false, values, masks: vec![] });
+    p.tracks[0].clips[0]
+        .effects
+        .insert(0, VisualEffect { kind: "from_the_future".into(), values, ..VisualEffect::new(2, EffectKind::find("blur").unwrap()) });
     p.save(&f).unwrap();
     let q = Project::load(&f).unwrap();
     assert_eq!(p, q);
@@ -1843,6 +1845,106 @@ fn which_clip_a_frame_is_matched_from() {
     assert_eq!((p.uses_of(100, 40), p.uses_of(100, 42)), (vec![(10, 1)], vec![(10, 1)]));
 }
 
+#[test]
+fn steps_have_words() {
+    let first = {
+        let mut p = gappy();
+        p.media[0].name = "Beach.mp4".into();
+        p.media.push(Media { id: 99, name: "Song.mp3".into(), dur: 9.0, audio: true, ..Default::default() });
+        p.next_id = 200;
+        p
+    };
+    // what the editor does after a change, with these clips selected
+    let words = |mine: &[Id], change: &dyn Fn(&mut Project)| {
+        let mut p = first.clone();
+        change(&mut p);
+        settled(&mut p, &first);
+        step_words(&first, &p, &set(mine))
+    };
+    let clip = |change: &dyn Fn(&mut Clip)| words(&[2], &|p| change(p.clip_mut(2).unwrap()));
+    let wrong = std::cell::RefCell::new(vec![]);
+    let say = |a: String, b: &str| {
+        if a != b {
+            wrong.borrow_mut().push(format!("{a} instead of {b}"));
+        }
+    };
+    // the title sits on the second and comes along, so without a selection it counts
+    say(words(&[1, 2], &|p| p.move_clips(&set(&[1, 2]), 5, TrackKind::Video, 0)), "Moved 2 clips");
+    say(words(&[], &|p| p.move_clips(&set(&[1, 2]), 5, TrackKind::Video, 0)), "Moved 3 clips");
+    say(words(&[], &|p| p.move_clips(&set(&[4]), 5, TrackKind::Video, 0)), "Moved Beach.mp4");
+    say(words(&[], &|p| p.move_clips(&set(&[3]), 0, TrackKind::Video, 1)), "Moved Beach.mp4");
+    // others that only make room are not counted
+    say(words(&[3], &|p| p.tracks[0].clips.iter_mut().for_each(|c| c.start += 7)), "Moved Beach.mp4");
+    say(words(&[], &|p| p.trim_end(1, 40, true)), "Trimmed Beach.mp4");
+    say(words(&[], &|p| p.trim_start(1, 40, false)), "Trimmed Beach.mp4");
+    say(words(&[], &|p| p.slip(1, 9)), "Slipped Beach.mp4");
+    let behind = |to| Some(Follow { to, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] });
+    say(clip(&|c| c.follow = behind(1)), "Let Beach.mp4 follow another clip");
+    say(clip(&|c| c.orient = true), "Let Beach.mp4 turn along its path");
+    say(words(&[], &|p| _ = p.split(1, 40)), "Split Beach.mp4");
+    say(words(&[], &|p| [(1, 20), (1, 15), (2, 120)].into_iter().for_each(|(id, at)| _ = p.split(id, at))), "Split 2 clips");
+    say(words(&[], &|p| p.delete(&set(&[1, 2]), true)), "Deleted 2 clips");
+    say(words(&[], &|p| _ = p.freeze(2, 110, 60)), "Froze a frame of Beach.mp4");
+    say(words(&[], &|p| p.detach_audio(2)), "Separated the sound of Beach.mp4");
+    say(words(&[], &|p| p.set_speed(2, 2.0)), "Changed the speed of Beach.mp4");
+    say(words(&[], &|p| p.start_ramp(2)), "Changed the speed of Beach.mp4");
+    say(words(&[], &|p| p.remap(2)), "Changed the speed of Beach.mp4");
+    let title = |p: &mut Project, s: &str| {
+        let (id, text) = (p.id(), TextStyle { text: s.into(), ..Default::default() });
+        p.place_above(Clip::new(id, Kind::Text(text), 0, 30));
+    };
+    say(words(&[], &|p| title(p, "Hello\nyou")), "Added “Hello”");
+    say(words(&[], &|p| title(p, "A sentence that is much too long for a list of steps")), "Added “A sentence that is much too lon…”");
+    say(words(&[], &|p| p.overwrite(0, Clip::new(150, Kind::Media(100), 90, 100))), "Added Beach.mp4, removed Beach.mp4");
+    // settings
+    say(clip(&|c| c.anim(Param::Opacity).v = 0.5), "Changed opacity of Beach.mp4");
+    say(
+        clip(&|c| [Param::X, Param::Y, Param::Scale].into_iter().for_each(|p| c.anim(p).v = 0.5)),
+        "Changed position and size of Beach.mp4",
+    );
+    say(clip(&|c| (c.fade_in, c.blend, c.shutter) = (5, Blend::Screen, Some(9.0))), "Changed 3 settings of Beach.mp4");
+    say(clip(&|c| _ = c.add_effect(EffectKind::find("blur").unwrap())), "Added Gaussian blur to Beach.mp4");
+    say(clip(&|c| c.trans = Some(Trans { kind: TransKind::Zoom, len: 5 })), "Added Zoom to Beach.mp4");
+    say(clip(&|c| c.turn_around()), "Turned Beach.mp4 around");
+    say(clip(&|c| c.off = true), "Switched off Beach.mp4");
+    say(clip(&|c| c.name = "Sunset".into()), "Renamed a clip to Sunset");
+    say(words(&[], &|p| [1, 2].into_iter().for_each(|id| p.clip_mut(id).unwrap().name = "Day 1".into())), "Renamed 2 clips");
+    let dog = Media { id: 98, name: "Dog.mp4".into(), dur: 100.0, video: true, w: 64, h: 36, fps: 30.0, ..Default::default() };
+    let swap = |ids: &[Id]| {
+        words(&[], &|p| {
+            p.media.push(dog.clone());
+            p.replace(&set(ids), 98, true).unwrap();
+        })
+    };
+    assert_eq!([swap(&[2]), swap(&[1, 2])], ["Replaced a file with Dog.mp4", "Replaced the file of 2 clips"]);
+    say(clip(&|c| c.marks.push(Marker::default())), "Added a marker to Beach.mp4");
+    // commands for many at once
+    say(words(&[], &|p| _ = p.close_all_gaps()), "Closed the gaps in all tracks");
+    say(words(&[], &|p| _ = p.close_gaps(0)), "Closed the gaps on Video 1");
+    let marked = Project { range: Some((30, 120)), ..first.clone() };
+    for (close, want) in [(true, "Took out a range of 3 s"), (false, "Took out a range of 3 s, left a gap")] {
+        let mut p = marked.clone();
+        p.take_out((30, 120), close);
+        p.range = None;
+        settled(&mut p, &marked);
+        say(step_words(&marked, &p, &set(&[])), want);
+    }
+    say(step_words(&marked, &first, &set(&[])), "Cleared the range");
+    say(step_words(&first, &marked, &set(&[])), "Marked a range");
+    // tracks, files and the project
+    say(words(&[], &|p| _ = p.add_track(TrackKind::Video)), "Added Video 3");
+    say(words(&[], &|p| p.tracks[1].mute = true), "Muted Audio 1");
+    say(words(&[], &|p| p.tracks[2].name = "Titles".into()), "Renamed Video 2 to Titles");
+    say(words(&[], &|p| p.tracks.swap(0, 2)), "Moved a track");
+    say(words(&[], &|p| p.media.push(Media { id: 98, name: "Dog.png".into(), ..Default::default() })), "Imported Dog.png");
+    say(words(&[], &|p| p.media.retain(|m| m.id != 99)), "Removed Song.mp3 from the project");
+    say(words(&[], &|p| p.set_fps(Fps { num: 60, den: 1 })), "Frame rate from 30 to 60");
+    say(words(&[], &|p| (p.w, p.h) = (1080, 1920)), "Size of the video 1080 x 1920");
+    say(words(&[], &|p| p.magnetic = true), "Magnet on");
+    say(words(&[], &|p| p.master.volume = 0.5), "Changed the mix");
+    assert!(wrong.borrow().is_empty(), "{:#?}", wrong.borrow());
+}
+
 /// a text over 100 frames with a path of four points on it, and one on its blur
 fn masked() -> (Project, MaskAt, MaskAt) {
     let (mut p, _) = blurred();
@@ -1873,6 +1975,21 @@ fn a_closed_path_sits_in_its_box() {
     near(q[0], 0.4);
     near(q[1], 0.2);
     near(m.inside(q, [1.6, 1.0], 0.0)[0], 0.5);
+}
+
+#[test]
+fn a_first_shape_fits_what_it_is_on() {
+    let share = |shape, size: [f32; 2]| {
+        let m = Mask::new(1, shape, size);
+        ["width", "height"].map(|k| m.get(k, 0, 0.0) / size[k.starts_with('h') as usize])
+    };
+    let near = |a: [f32; 2], b: [f32; 2]| assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3), "{a:?} is not {b:?}");
+    near(share(Form::Ellipse, [16.0 / 9.0, 1.0]), [0.3375, 0.6]);
+    near(share(Form::Ellipse, [1.0, 1.0]), [0.6, 0.6]);
+    near(share(Form::Ellipse, [9.0 / 16.0, 1.0]), [0.6, 0.3375]);
+    // a line of text, and a tower
+    near(share(Form::Heart, [1.5, 0.12]), [0.3375, 0.6]);
+    near(share(Form::Star, [0.1, 1.0]), [0.6, 0.3375]);
 }
 
 #[test]

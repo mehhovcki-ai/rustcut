@@ -65,7 +65,17 @@ pub fn toggle(ui: &Ui, rect: Rect, sign: &str, word: &str, on: bool) -> Response
 pub fn chip(ui: &Ui, paint: &Painter, rect: Rect, id: Id, what: &str) -> Response {
     let r = ui.interact(rect, id, Sense::click());
     let icon = icons::is(what);
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, if icon { "Add" } else { what }));
+    r.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Button,
+            true,
+            match what {
+                icons::X => "Remove",
+                _ if icon => "Add",
+                _ => what,
+            },
+        )
+    });
     under(paint, rect, &r, false, theme::RAISED);
     if icon {
         icons::paint(paint, rect.center(), what, icons::SIZE, theme::TEXT, false);

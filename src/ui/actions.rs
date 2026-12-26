@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 pub enum Action {
     New,
     Open,
+    Projects,
     Save,
     SaveAs,
     Import,
@@ -48,6 +49,7 @@ pub enum Action {
     Rename,
     OnOff,
     AddText,
+    AddAdjustment,
     Play,
     PlayBack,
     Stop,
@@ -100,6 +102,7 @@ pub enum Action {
     FitMusic,
     ShowTones,
     ShowLoudness,
+    ShowHistory,
 }
 
 impl Action {
@@ -108,6 +111,7 @@ impl Action {
         &[
             New,
             Open,
+            Projects,
             Save,
             SaveAs,
             Import,
@@ -147,6 +151,7 @@ impl Action {
             Rename,
             OnOff,
             AddText,
+            AddAdjustment,
             Play,
             PlayBack,
             Stop,
@@ -199,6 +204,7 @@ impl Action {
             FitMusic,
             ShowTones,
             ShowLoudness,
+            ShowHistory,
         ]
     };
 
@@ -207,6 +213,7 @@ impl Action {
         match self {
             Action::New => ("New project", "Ctrl+N"),
             Action::Open => ("Open project", "Ctrl+O"),
+            Action::Projects => ("All projects", "Ctrl+Shift+O"),
             Action::Save => ("Save", "Ctrl+S"),
             Action::SaveAs => ("Save as", "Ctrl+Alt+S"),
             Action::Import => ("Import media", "Ctrl+I"),
@@ -246,6 +253,7 @@ impl Action {
             Action::Rename => ("Rename the clip", "F2"),
             Action::OnOff => ("Switch the clip off or on", "V"),
             Action::AddText => ("Add text", "Ctrl+T"),
+            Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
             Action::Play => ("Play or pause", "Space"),
             Action::PlayBack => ("Play backwards, faster each press", "J"),
             Action::Stop => ("Stop", "K"),
@@ -298,6 +306,7 @@ impl Action {
             Action::FitMusic => ("Fit the music to a length", ""),
             Action::ShowTones => ("Tones: look at the sound and repair it", ""),
             Action::ShowLoudness => ("Loudness over time", ""),
+            Action::ShowHistory => ("History of all steps", "Ctrl+Alt+Z"),
         }
     }
 }
@@ -312,6 +321,7 @@ impl Editor {
         match a {
             Action::New => self.new_project(),
             Action::Open => self.ask(Ask::Open),
+            Action::Projects => self.all_projects(),
             Action::Save => self.save(),
             Action::SaveAs => self.ask(Ask::SaveAs),
             Action::Import => self.ask(Ask::Import),
@@ -340,6 +350,7 @@ impl Editor {
             }
             // the same key closes menus, that is enough for one press
             Action::Deselect if eframe::egui::Popup::is_any_open(&self.ctx) => {}
+            Action::Deselect if self.files.start.open => self.leave_start(),
             Action::Deselect if self.cropping => self.cropping = false,
             Action::Deselect => {
                 self.sel.clear();
@@ -452,6 +463,18 @@ impl Editor {
                 p.place_above(Clip::new(id, Kind::Text(TextStyle::default()), head, second * 3));
                 self.sel = [id].into();
             }
+            Action::AddAdjustment => {
+                // over what is selected, or from here on
+                let sel = self.selected();
+                let clips = || sel.iter().filter_map(|id| self.p.clip(*id));
+                let start = clips().map(|c| c.start).min().unwrap_or(head);
+                let end = clips().map(|c| c.end()).max().unwrap_or(head + second * 5);
+                let p = self.edit();
+                let id = p.id();
+                p.place_on_top(Clip::new(id, Kind::Adjust, start, end - start));
+                self.sel = [id].into();
+                self.open_tab = Some(crate::ui::inspector::effects::TAB);
+            }
             Action::Play => self.play(if self.rate == 0.0 { 1.0 } else { 0.0 }),
             Action::Stop => self.play(0.0),
             Action::PlayForward => self.play(if self.rate >= 1.0 { (self.rate * 2.0).min(8.0) } else { 1.0 }),
@@ -534,6 +557,7 @@ impl Editor {
             }
             Action::ShowTones => self.show_panel = Some(Panel::Tones),
             Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),
+            Action::ShowHistory => self.show_panel = Some(Panel::History),
             Action::SyncSound
             | Action::FindBeats
             | Action::TapBeat
