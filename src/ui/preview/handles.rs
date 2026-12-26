@@ -1,7 +1,7 @@
 use crate::model::*;
 use crate::render::{Leads, Renderer, Uniform, carry, outline, place, placed};
 use crate::ui::inspector::effects::point;
-use crate::ui::{Editor, theme};
+use crate::ui::{Editor, layouts, theme};
 use eframe::egui::epaint::Vertex;
 use eframe::egui::{
     Color32, CursorIcon, Mesh, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
@@ -21,10 +21,10 @@ pub struct View {
 }
 
 impl View {
-    pub(super) fn show(&self, p: Vec2) -> Pos2 {
+    pub fn show(&self, p: Vec2) -> Pos2 {
         self.canvas.min + p * self.k
     }
-    pub(super) fn find(&self, p: Pos2) -> Vec2 {
+    pub fn find(&self, p: Pos2) -> Vec2 {
         (p - self.canvas.min) / self.k
     }
 }
@@ -36,6 +36,8 @@ struct Seen {
     lock: bool,
     /// lies over everything without being seen, so a click does not mean it
     adjust: bool,
+    /// a line has its ends to be pulled at, and no box around it
+    line: bool,
     quad: [Vec2; 4],
     /// the clips it follows
     leads: Leads,
@@ -44,13 +46,21 @@ struct Seen {
 }
 
 impl Seen {
-    fn has(&self, p: Vec2) -> bool {
+    fn has(&self, p: Vec2, v: View) -> bool {
+        // a thin line can be held a little beside it
+        let quad = if self.line { self.wide(5.0 / v.k) } else { self.quad };
         let side = |i: usize| {
-            let (a, b) = (self.quad[i], self.quad[(i + 1) % 4]);
+            let (a, b) = (quad[i], quad[(i + 1) % 4]);
             (b - a).rot90().dot(p - a)
         };
         let s = [side(0), side(1), side(2), side(3)];
         s.iter().all(|s| *s >= 0.0) || s.iter().all(|s| *s <= 0.0)
+    }
+    fn wide(&self, by: f32) -> [Vec2; 4] {
+        let [a, b, _, d] = self.quad;
+        let (x, y) = ((b - a).normalized() * by, (d - a).normalized() * by);
+        let [p, q, r, s] = self.quad;
+        [p - x - y, q + x - y, r + x + y, s - x + y]
     }
     fn bounds(&self) -> Rect {
         Rect::from_points(&self.quad.map(|v| v.to_pos2()))
@@ -72,6 +82,7 @@ fn seen(r: &mut Renderer, p: &Project, v: View) -> Vec<Seen> {
                 natural: natural.into(),
                 lock: t.lock,
                 adjust: c.kind == Kind::Adjust,
+                line: c.shape().and_then(|s| s.outline()).is_some_and(|m| m.aims((head - c.start) as f64)),
                 quad,
                 leads,
                 hidden: c.kind == Kind::Controller,
@@ -105,6 +116,8 @@ pub struct Drag {
     head: i64,
     /// where the guides are while snapped, across and down
     snapped: [Option<f32>; 2],
+    /// the clip it changes places with when it is let go
+    swap: Option<Id>,
     /// the movement so far when it is being recorded: frames of the timeline and what the drag said there
     seen: Option<Vec<(i64, Vec<(Param, f32)>)>>,
 }
@@ -243,7 +256,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
     let p = ed.p.clone();
     let seen = seen(&mut ed.renderer, &p, v);
     let mine = ed.selected();
-    let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick && !s.adjust || mine.contains(&s.id)) && s.has(v.find(at)));
+    let top = |at: Pos2| seen.iter().rev().find(|s| !s.lock && (v.pick && !s.adjust || mine.contains(&s.id)) && s.has(v.find(at), v));
     let grab = |ed: &Editor, at: Pos2, alt: bool| {
         let s = sole(ed, &seen).filter(|_| ed.rate == 0.0)?;
         if v.pick
@@ -252,7 +265,8 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             return Some((Grab::Point(slot), s.id));
         }
         let alt = alt || ed.cropping && v.pick;
-        let h = Handles::new(s, v, r.rect).at(at, alt, s.has(v.find(at))).or_else(|| {
+        let own = Some(Handles::new(s, v, r.rect)).filter(|_| !s.line || alt || !v.pick);
+        let h = own.and_then(|h| h.at(at, alt, s.has(v.find(at), v))).or_else(|| {
             let c = p.clip(s.id).filter(|_| !alt)?;
             let canvas = vec2(p.w as f32, p.h as f32);
             let near = |t: &i64| v.show(goes(&p, c, *t as f64, s.natural, canvas, &s.leads)).distance(at) < 7.0;
@@ -281,7 +295,7 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
         }
         let from = v.find(at);
         let head = if v.pick { ed.head() } else { v.head };
-        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head, snapped: [None; 2], seen });
+        *drag = Some(Drag { grab, id, from, last: from, turn: 0.0, head, snapped: [None; 2], swap: None, seen });
         if capture && under && ed.rate <= 0.0 {
             ed.play_along();
         }
@@ -302,13 +316,18 @@ pub fn edit(ed: &mut Editor, drag: &mut Option<Drag>, r: &Response, v: View, ui:
             return false;
         }
     }
-    if !r.dragged_by(PointerButton::Primary) {
-        *drag = None;
+    if !r.dragged_by(PointerButton::Primary)
+        && let Some(d) = drag.take()
+        && let Some(other) = d.swap
+    {
+        ed.redo_drag(|p| _ = layouts::swap(p, [d.id, other], d.head));
     }
     if let (Some(d), Some(at)) = (drag.as_mut(), r.interact_pointer_pos()) {
         // a guide that catches the clip would be a jerk in a recorded movement
         let free = keys.command || d.recording();
         pull(ed, d, v, v.find(at), keys.shift, free);
+        let alone = v.pick && d.grab == Grab::Move && !free && mine.len() == 1;
+        d.swap = alone.then(|| layouts::partner(&ed.base, d.id, d.head, v.find(at))).flatten();
     }
 
     let mut beside = false;
@@ -544,7 +563,7 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
         }
     }
     let line = Stroke::new(1.5, theme::accent());
-    for s in seen.iter().filter(|s| sel.contains(&s.id)) {
+    for s in seen.iter().filter(|s| sel.contains(&s.id) && !(s.line && v.pick && sel.len() == 1)) {
         for line in [theme::edge(line.width), line] {
             painter.add(Shape::closed_line(s.quad.map(|q| v.show(q)).to_vec(), line));
         }
@@ -567,6 +586,9 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
                 let at = goes(&p, &c, (s.0 - c.start) as f64, natural, canvas, leads);
                 painter.circle(v.show(at), 1.5, theme::KEY, Stroke::new(0.5, theme::BACK));
             }
+        }
+        if let Some(other) = d.swap {
+            layouts::paint_partner(&ed.base, other, d.head, v, painter);
         }
         if d.grab == Grab::Move {
             return;
@@ -601,6 +623,9 @@ pub fn paint(ed: &mut Editor, drag: &Option<Drag>, v: View, area: Rect, ui: &Ui,
             painter.line_segment([m - d, m + d], Stroke::new(6.0, theme::BACK));
             painter.line_segment([m - d, m + d], Stroke::new(4.0, theme::TEXT));
         }
+        return;
+    }
+    if s.line && v.pick {
         return;
     }
     if v.pick {

@@ -22,6 +22,8 @@ src/
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
     material  colours, patterns, clocks: pictures without a file, entries like those of effects, and the list of ready ones
+    shape    arrows, boxes, drawings: what is seen of a line at a moment, and the list of ready ones. The outline is a mask
+    emoji    the list of all emoji, from assets/emoji.txt
     put      a marked part of a file onto the timeline, three-point editing
     file     save, load, relink
   media/     talking to ffmpeg: probe, decode, thumbnails, cache
@@ -37,6 +39,7 @@ src/
     bake     a ready-made animation written as keyframes     follow  where a clip is that goes with another
     renderer draws layers, transitions (transitions/, one shader each)    grab  reads the picture back
     between  pictures between two frames (flow.wgsl finds how things move)    blur  motion blur of layers
+    shape    shapes and drawings to pixels, on the processor
     chain    runs a picture through effects      effects/  one shader per effect, header.wgsl is in front of all
   audio/     pcm (decoded sound), bank (all of them), player, scrub (heard while the playhead is moved), meter (levels for the ui), loudness (LUFS)
     mix      Mixer: tracks, groups and sends into the sound of player and export
@@ -50,6 +53,7 @@ src/
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
   export/    format, encoders, settings, run
   ui/        editor (shared state), actions (every command), one file per panel
+    layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this PC and `rustcut check`

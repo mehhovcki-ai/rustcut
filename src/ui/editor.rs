@@ -142,6 +142,9 @@ pub struct Editor {
     pub cropping: bool,
     /// the mask whose outline can be pulled in the player
     pub masking: crate::ui::preview::mask::State,
+    /// what the mouse draws in the player
+    pub draw: crate::ui::preview::draw::State,
+    pub layouts: crate::ui::layouts::State,
     /// the details should show this tab next
     pub open_tab: Option<&'static str>,
     /// a colour is being taken from the picture of this clip, and where it goes
@@ -251,6 +254,8 @@ impl Editor {
             focus_name: false,
             cropping: false,
             masking: Default::default(),
+            draw: Default::default(),
+            layouts: Default::default(),
             pipette: None,
             open_tab: None,
             show_keys: false,
@@ -769,7 +774,9 @@ impl Editor {
             }
             Msg::Thumbs(path, t) => {
                 self.strips_open -= 1;
-                let strip = t.map(|t| Strip::new(&self.ctx, &t));
+                let round = self.p.media.iter().find(|m| m.path == path && m.loops && m.dur > 0.0).map(|m| m.dur);
+                let mut strip = t.map(|t| Strip::new(&self.ctx, &t));
+                strip.iter_mut().for_each(|s| s.round = round);
                 self.strips.insert(path, strip);
             }
             Msg::Imported(all, at) => {

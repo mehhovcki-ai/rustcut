@@ -23,6 +23,9 @@ mod matte_tests;
 #[cfg(test)]
 mod nested_tests;
 mod renderer;
+mod shape;
+#[cfg(test)]
+mod shape_tests;
 mod steady;
 #[cfg(test)]
 mod steady_tests;
@@ -43,6 +46,7 @@ pub use grab::*;
 pub use layout::*;
 pub use material::see_through;
 pub use renderer::*;
+pub use shape::shape_picture;
 pub use text::*;
 
 use renderer::{begin, canvas, fill, one, planes};

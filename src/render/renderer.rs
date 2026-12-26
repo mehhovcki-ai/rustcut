@@ -282,6 +282,8 @@ pub struct Renderer {
     texts: HashMap<(Id, u32, u32), (TextStyle, Arc<Frame>)>,
     /// texts that move letter by letter right now, with the boxes of the letters and the font size
     letters: HashMap<Id, (TextStyle, u32, u32, Arc<Frame>, Vec<[f32; 4]>, f32)>,
+    /// shapes with the pixels asked for in a canvas height, and how many they got
+    shapes: HashMap<Id, (ShapeNow, f32, Arc<Frame>, f32)>,
     pictures: HashMap<Id, Picture>,
     pairs: HashMap<Id, Pair>,
     /// made on the side once a clip wants pictures between its frames, drivers take their time with shaders
@@ -376,6 +378,7 @@ impl Renderer {
             text: Text::default(),
             texts: HashMap::new(),
             letters: HashMap::new(),
+            shapes: HashMap::new(),
             pictures: HashMap::new(),
             pairs: HashMap::new(),
             passes: None,
@@ -437,6 +440,17 @@ impl Renderer {
         f
     }
 
+    fn shape(&mut self, id: Id, now: ShapeNow, unit: f32) -> (Arc<Frame>, f32) {
+        let old = self.shapes.remove(&id).filter(|s| (&s.0, s.1) == (&now, unit));
+        let made = old.unwrap_or_else(|| {
+            let (f, real) = shape::draw(&now, unit);
+            (now, unit, f.into(), real)
+        });
+        let out = (made.2.clone(), made.3);
+        self.shapes.insert(id, made);
+        out
+    }
+
     /// size at 100% scale on the project canvas
     pub fn natural(&mut self, p: &Project, c: &Clip) -> (f32, f32) {
         match &c.kind {
@@ -444,6 +458,10 @@ impl Renderer {
             Kind::Visual(v) => v.size((p.w as f32, p.h as f32)),
             Kind::Controller => (p.h as f32 * 0.15, p.h as f32 * 0.15),
             Kind::Material(_) => (p.w as f32, p.h as f32),
+            Kind::Shape(_) => {
+                let now = c.shape_at((self.now - c.start) as f64, p.w as f32 / p.h as f32);
+                now.map_or((1.0, 1.0), |s| s.size().map(|x| x * p.h as f32).into())
+            }
             Kind::Adjust => (p.w as f32, p.h as f32),
             Kind::Text(_) => {
                 let k = p.h as f32 / 540.0;
@@ -463,6 +481,7 @@ impl Renderer {
         let seen = |id: &u64| self.seen.contains(id);
         self.pictures.retain(|id, _| seen(id));
         self.letters.retain(|id, _| seen(id));
+        self.shapes.retain(|id, _| seen(id));
         self.pairs.retain(|id, _| seen(id));
         self.tweens.retain(|id, _| seen(id));
         if self.texts.len() > 200 {
@@ -669,6 +688,14 @@ impl Renderer {
                         self.material(key, &now, (p.fps.secs(run), run), px);
                         (self.pictures.get(&key).map(|p| p.frame.clone()), canvas_px)
                     }
+                    Kind::Shape(_) => {
+                        let Some(now) = now.shape_at(t, canvas_px.0 / canvas_px.1) else { continue };
+                        let sharp = detail(p, c).clamp(0.5, 4.0);
+                        let (f, unit) = self.shape(key, now, canvas_px.1 * sharp);
+                        let k = canvas_px.1 / unit;
+                        let n = (f.w as f32 * k, f.h as f32 * k);
+                        (Some(f), n)
+                    }
                     Kind::Adjust => (Some(Arc::new(Frame { w: size.0, h: size.1, rgba: true, data: vec![] })), canvas_px),
                     Kind::Media(_) if line => {
                         let Some(right) = self.nested(p, c, (key, key), frame - c.start, canvas_px, wait) else { continue };
@@ -678,6 +705,11 @@ impl Renderer {
                     Kind::Media(_) => {
                         let Some(m) = p.media_of(c).filter(|m| m.video) else { continue };
                         let l = pick(p, c, m, size, frame - c.start);
+                        if m.loops {
+                            // all of it stays, or a decoder would have to start each time around
+                            let all = l.spec.frame_bytes() as f64 * (m.dur * l.spec.fps.f64() + 16.0);
+                            self.pool.keep = self.pool.keep.max(all.min(5e8) as usize);
+                        }
                         self.pool.rate = Some(l.rate);
                         let (f, right) = match l.mix {
                             None => self.pool.get(key, &l.spec, l.k, wait),
@@ -700,6 +732,7 @@ impl Renderer {
                 let kind = match () {
                     _ if c.material().is_some() || line => 3.0 - pic.rgba as u8 as f32,
                     _ if c.kind == Kind::Adjust => 4.0,
+                    _ if c.shape().is_some() => 2.0,
                     _ if pic.rgba => 1.0,
                     // what was made of two video pictures has nothing transparent either
                     _ if between.is_some() => 3.0,

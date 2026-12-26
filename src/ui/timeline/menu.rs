@@ -60,6 +60,7 @@ pub(super) fn show(ed: &mut Editor, v: &mut View, ui: &mut egui::Ui) {
     }
     ui.separator();
     item(ed, ui, Action::OnOff, true);
+    crate::ui::layouts::menu(ed, ui);
     item(ed, ui, Action::Rename, true);
     ui.menu_button("Colour", |ui| {
         if let Some(new) = colors(ui, Some(c.color)) {
