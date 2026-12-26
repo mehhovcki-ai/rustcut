@@ -79,6 +79,7 @@ src/
   cli.rs     rustcut render ...
   checkup.rs tries every decoder and encoder, for Settings > Check this computer and `rustcut check`
   update.rs  finds, checks and installs new releases, made by tools/release.sh
+  fetch.rs   the large files some tools need: a table with address, size and sum, fetched after a click (ui/fetching), kept until somebody deletes them
 ```
 
 Lower folders never use higher ones: `model` knows nothing else, `ui` may use everything.

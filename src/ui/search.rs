@@ -230,7 +230,7 @@ fn everything(ed: &mut Editor, settings: Vec<(Section, String, String)>) -> Vec<
         let small = if l.name.starts_with("Small") { "picture in picture pip facecam" } else { "split screen" };
         out.push(Entry::new(What::Layout(l), l.name, &format!("{} {small} layout", l.hint), ""));
     }
-    let visuals = visuals::found("", visuals::GROUP);
+    let visuals = visuals::styles();
     out.extend(visuals.iter().enumerate().map(|(i, v)| Entry::new(What::Visual(i), v.0, "visualiser visualizer music sound spectrum", "")));
     out.extend(voices().map(|v| Entry::new(What::Voice(v), v, "voice changer sound", "")));
     for (group, names) in GROUPS {
@@ -629,7 +629,7 @@ fn picture(ed: &mut Editor, ui: &Ui, rect: Rect, what: &What, left: &mut u32) {
         What::Layout(l) => layouts::sketch(paint, rect.shrink2(vec2(2.0, 0.0)), l, &ed.layouts.looks, 16.0 / 9.0),
         What::Visual(i) => {
             paint.rect_filled(rect, theme::ROUND, theme::BACK);
-            visuals::found("", visuals::GROUP).get(*i).into_iter().for_each(|v| visuals::draw(paint, rect, &v.1, 0.0));
+            visuals::styles().get(*i).into_iter().for_each(|v| visuals::draw(paint, rect, &v.1, 0.0));
         }
         What::Emoji(e) => show(emoji::picture(ed, ui, e.sign, left)),
     }
@@ -688,7 +688,7 @@ fn run(ed: &mut Editor, e: &Entry) {
         What::Material(m) => materials::put(ed, m),
         What::Scene(s) => space::put(ed, s),
         What::Layout(l) => layouts::choose(ed, l),
-        What::Visual(i) => visuals::put(ed, &visuals::found("", visuals::GROUP)[*i].1, visuals::found("", visuals::GROUP)[*i].2),
+        What::Visual(i) => visuals::put(ed, &visuals::styles()[*i].1, visuals::styles()[*i].2),
         What::Voice(v) => {
             if let Some(sel) = heard(ed) {
                 sound::wear_voice(ed, &sel, Some(v));

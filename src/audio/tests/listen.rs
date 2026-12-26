@@ -105,6 +105,17 @@ fn the_beat_is_found_wherever_it_sits() {
     let s = studio("sitsunder", 20.0, |t| 0.4 * drum(t, &hits, 60.0) + 0.3 * drum(t, &hats, 9000.0) + 0.05 * pad(t, 300.0));
     let (tones, rise) = s.bank.stands_out(&s.p, Hear::Mix, (0, 600)).unwrap();
     assert_eq!((tones.hz().1 < 200.0, near(&begins(&s, tones, rise, 600), &hits)), (true, (0, 0)), "{tones:?}");
+    // hats on every second beat, far below the music, are clearer than the kick too, but the kick is what one feels
+    let (kicks, hats): (Vec<f32>, Vec<f32>) =
+        ((0..36).map(|i| hits[i] + (i % 4 / 3) as f32 * 0.13).collect(), hits.iter().step_by(2).map(|t| t + 0.26).collect());
+    let song = |t: f32, kick: f32| kick * drum(t, &kicks, 60.0) + 0.02 * drum(t, &hats, 9000.0) + 0.2 * pad(t, 300.0) + 0.06 * pad(t, 65.0);
+    let s = studio("sitsheavy", 20.0, |t| song(t, 0.3));
+    let (tones, rise) = s.bank.stands_out(&s.p, Hear::Mix, (0, 600)).unwrap();
+    assert_eq!((tones.hz().1 < 200.0, near(&begins(&s, tones, rise, 600), &kicks)), (true, (0, 0)), "{tones:?}");
+    // without a kick they are all there is, however quiet
+    let s = studio("sitsquiet", 20.0, |t| song(t, 0.0));
+    let (tones, rise) = s.bank.stands_out(&s.p, Hear::Mix, (0, 600)).unwrap();
+    assert_eq!((tones.hz().0 > 4000.0, near(&begins(&s, tones, rise, 600), &hats)), (true, (0, 0)), "{tones:?}");
     // nothing to go by
     let s = studio("sitsnowhere", 10.0, |t| 0.5 * pad(t, 300.0));
     assert_eq!(s.bank.stands_out(&s.p, Hear::Mix, (0, 300)), None);

@@ -76,6 +76,6 @@ fn music(ed: &mut Editor, ui: &mut Ui) {
 }
 
 fn visualisers(ed: &mut Editor, ui: &mut Ui) {
-    let all = visuals::found("", visuals::GROUP);
+    let all = visuals::styles();
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| visuals::card(ed, ui, rect, &all[i]));
 }
