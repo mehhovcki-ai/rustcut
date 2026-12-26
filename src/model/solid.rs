@@ -249,6 +249,23 @@ impl SolidPreset {
     }
 }
 
+/// A small scene that needs everything there is in space: something thick and something flat on a floor, light, shadows and a camera
+/// that is out of focus. For making the shaders before somebody waits for them.
+pub fn everything_in_space() -> Project {
+    let mut p = Project { magnetic: false, ..Default::default() };
+    let id = p.title_at(SOLID_PRESETS[0].title(&p), 0);
+    let room = SPACE_PRESETS.iter().find(|s| s.name == "Title in a room").expect("it is in the table");
+    let camera = p.put_in_space(room, &[id].into(), 0, 0.1);
+    let flat = Clip { id: p.id(), ..Clip::title(&p) };
+    p.place_on_top(flat);
+    if let Some(c) = camera.and_then(|id| p.clip_mut(id))
+        && let Some(blur) = c.effect(STAGE).and_then(|e| e.slot("blur", 0))
+    {
+        c.anim_mut(blur).into_iter().for_each(|a| a.v = 1.0);
+    }
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

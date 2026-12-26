@@ -344,6 +344,10 @@ pub struct Renderer {
     stage: Option<Stage>,
     /// the same for thick ones, with what is kept of them
     lathe: Option<Lathe>,
+    /// both are being made on the side, with what else a scene in space needs
+    building: Option<std::thread::JoinHandle<Building>>,
+    /// hands over its work in small pieces, so that others get to draw between them
+    polite: bool,
     skins: HashMap<u64, Skin>,
     /// where in the picture of a clip something is, worked out once
     parts: HashMap<u64, (Arc<Frame>, [f32; 4])>,
@@ -359,6 +363,8 @@ pub struct Renderer {
     visuals: Visuals,
     steady: Steady,
 }
+
+type Building = (Option<Stage>, Option<Lathe>, Option<wgpu::RenderPipeline>, Option<MaskPainter>, HashMap<&'static str, chain::Pipes>);
 
 /// pictures per second of the footage on the cards of the library
 pub const CARD_RATE: Fps = Fps { num: 12, den: 1 };
@@ -438,6 +444,8 @@ impl Renderer {
             chroma,
             stage: None,
             lathe: None,
+            building: None,
+            polite: false,
             skins: HashMap::new(),
             parts: HashMap::new(),
             drawn: 0,
@@ -1231,6 +1239,45 @@ impl Renderer {
         self.chain.warm(&self.gpu, kinds)
     }
 
+    /// Drivers that make a shader when it is used first hold up everybody who draws. One at a time that is short.
+    fn pause(&self, enc: &mut wgpu::CommandEncoder) {
+        if self.polite {
+            let done = std::mem::replace(enc, self.gpu.device.create_command_encoder(&Default::default()));
+            self.gpu.queue.submit([done.finish()]);
+            _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+
+    /// The same for everything in space. The thread draws `scene` once, a small picture that needs all of it.
+    pub fn warm_space(&mut self, scene: impl FnOnce() -> Project) -> bool {
+        if self.stage.is_some() && self.lathe.is_some() && self.deep.is_some() && self.masks.is_some() {
+            return true;
+        }
+        let building = self.building.take().unwrap_or_else(|| {
+            let (gpu, p) = (self.gpu.clone(), scene());
+            std::thread::spawn(move || {
+                let mut r = Renderer::new(gpu);
+                r.polite = true;
+                // as large as a card, smaller nothing is out of focus by a whole pixel
+                r.project_picture(&p, 0, (320, 180));
+                (r.stage.take(), r.lathe.take(), r.deep.take(), r.masks.take(), r.chain.pipes())
+            })
+        });
+        if !building.is_finished() {
+            self.building = Some(building);
+            return false;
+        }
+        if let Ok((stage, lathe, deep, masks, pipes)) = building.join() {
+            self.chain.learn(pipes);
+            self.stage = self.stage.take().or(stage);
+            self.lathe = self.lathe.take().or(lathe);
+            self.deep = self.deep.take().or(deep);
+            self.masks = self.masks.take().or(masks);
+        }
+        // without the thread they are made where they are used
+        true
+    }
+
     /// What effects make of a small picture, for the cards of the library.
     /// It is number `at` of `film`, a piece with `CARD_RATE` pictures a second.
     pub fn effect_picture(&mut self, film: &[Arc<Frame>], at: usize, effects: &[EffectNow], time: f32) -> Frame {
@@ -1354,7 +1401,9 @@ impl Renderer {
                 }
             }
             let effects = s.time.iter().map(|t| &t.0).chain(&s.effects).map(|e| (e.id, &e.masks));
+            self.pause(enc);
             let masks = self.draw_masks(enc, [(0, &s.masks)].into_iter().chain(effects), &s.scene, s.sheet.size);
+            self.pause(enc);
             for (e, older) in &s.time {
                 let draw = |id: &Id| {
                     let t = self.chain.shelf.take(&gpu.device, s.sheet.size.0, s.sheet.size.1, DEEP);
@@ -1377,6 +1426,7 @@ impl Renderer {
             }
             if let Some(mask) = masks.get(&(s.clip, 0)) {
                 t = self.chain.cut(&gpu, enc, t, s.scene, mask);
+                self.pause(enc);
             }
             if let Some(done) = self.chain.run(&gpu, enc, &t, &s.effects, s.scene, &masks) {
                 self.chain.shelf.give(std::mem::replace(&mut t, done));
@@ -1437,6 +1487,7 @@ impl Renderer {
             pass.set_bind_group(1, self.look(l, r, late.as_ref()), &[]);
             pass.draw(0..4, 0..1);
             drop(pass);
+            self.pause(enc);
             late.into_iter().for_each(|t| self.chain.shelf.give(t.0));
         }
         t

@@ -561,6 +561,7 @@ impl Renderer {
                 pass.draw(0..4, 0..1);
             }
             drop(pass);
+            self.pause(enc);
             for (s, b) in &d.casts {
                 self.cast(enc, r, s, b, &view);
             }
@@ -606,6 +607,7 @@ impl Renderer {
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
             drop(pass);
+            me.pause(enc);
             out
         };
         let white = self.chain.white.clone();
