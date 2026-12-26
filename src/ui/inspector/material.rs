@@ -2,7 +2,7 @@ use super::row::{self, Row, group};
 use super::{Sel, picture};
 use crate::model::*;
 use crate::ui::library::materials::still;
-use crate::ui::widgets::{dropdown, elide};
+use crate::ui::widgets::{clock, dropdown, elide};
 use crate::ui::{Editor, theme};
 use eframe::egui::{Button, Color32, Rect, Ui, UiBuilder, pos2, vec2};
 
@@ -22,8 +22,10 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         return;
     };
     group(ui, "Look", false);
-    let now = |key: &str| kind.values.iter().find(|v| v.key == key).map_or(0.0, |v| row::now(ed, &sel, Slot::Effect(MATERIAL, v, 0)).0);
-    let (shape, count) = (now("shape"), now("count"));
+    let now = |ed: &Editor, key: &str| {
+        kind.values.iter().find(|v| v.key == key).map_or(0.0, |v| row::now(ed, &sel, Slot::Effect(MATERIAL, v, 0)).0)
+    };
+    let (shape, count) = (now(ed, "shape"), now(ed, "count"));
     // only what does something at the moment
     let idle = |key: &str| match (kind.key, key) {
         ("mat_gradient", "three") => count < 1.0,
@@ -43,6 +45,28 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
             }
             Slot::Effect(_, v, _) if v.kind == ValueKind::Point => {}
             _ => row::show(ed, ui, &sel, &s.name(), s),
+        }
+    }
+    if kind.key == "mat_leader" || kind.key == "mat_timer" && now(ed, "way") == 1.0 {
+        let start = now(ed, "start");
+        fit(ed, ui, &sel, start);
+    }
+}
+
+/// A count and its clip are rarely of one length by themselves.
+fn fit(ed: &mut Editor, ui: &mut Ui, sel: &Sel, start: f64) {
+    let want = (start * sel.p.fps.f64()).round() as i64;
+    if want < 1 || sel.clips().all(|c| c.done + c.len == want) {
+        return;
+    }
+    ui.add_space(6.0);
+    let hint = "It ends with the last number then";
+    if ui.button(format!("Make the clip {} long", clock(start))).on_hover_text(hint).clicked() {
+        for c in sel.clips().filter(|c| want > c.done) {
+            let p = ed.edit();
+            // on the magnetic track what follows makes room, elsewhere nothing moves
+            let main = p.magnetic && p.find(c.id).map(|x| x.0) == p.of_kind(TrackKind::Video).first().copied();
+            p.trim_end(c.id, c.start + want - c.done, main);
         }
     }
 }

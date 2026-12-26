@@ -10,6 +10,8 @@ pub enum Kind {
     Visual(Visual),
     /// a picture without a file: a colour, a pattern, a clock
     Material(VisualEffect),
+    /// An adjustment layer: shows nothing itself, its effects work on everything below it.
+    Adjust,
 }
 
 impl Kind {

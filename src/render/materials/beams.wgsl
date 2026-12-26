@@ -14,5 +14,6 @@ fn made(uv: vec2f) -> vec4f {
     // dust in the air
     let air = 0.85 + 0.3 * (fog(p * 2.0 + vec2f(t * 1.5, t), salt + 3u) - 0.5);
     let a = clamp((rays + 0.15 + 0.5 * exp(-far * 5.0)) * fade * air * v.strength + dither(uv), 0.0, 1.0);
-    return ink(v.colour, a);
+    // light is added to what is there, as paint it would look like fog
+    return ink(v.colour, a) * vec4f(1.0, 1.0, 1.0, 0.5);
 }

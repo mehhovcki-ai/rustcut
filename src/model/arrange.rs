@@ -254,6 +254,16 @@ impl Project {
         Some(start)
     }
 
+    /// Put the clip over everything that is seen at its time.
+    pub fn place_on_top(&mut self, clip: Clip) {
+        let used = |t: &usize| !self.tracks[*t].free(clip.start, clip.end());
+        let video = self.of_kind(TrackKind::Video);
+        let over = video.iter().rposition(used).map_or(1, |i| i + 1).max(1);
+        let t = video.into_iter().skip(over).find(|&t| !self.tracks[t].lock).unwrap_or_else(|| self.add_track(TrackKind::Video));
+        self.tracks[t].clips.push(clip);
+        self.tracks[t].sort();
+    }
+
     /// Drop the clip on the first track over the main one that has room there. Text belongs on top of the picture.
     pub fn place_above(&mut self, clip: Clip) {
         let video = self.of_kind(TrackKind::Video);

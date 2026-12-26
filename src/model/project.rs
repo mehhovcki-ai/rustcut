@@ -92,6 +92,7 @@ impl Project {
             Kind::Text(t) => t.text.lines().next().unwrap_or(""),
             Kind::Visual(v) => v.name(),
             Kind::Material(m) => m.material_name(),
+            Kind::Adjust => "Adjustment layer",
             Kind::Media(_) => self.media_of(c).map_or("?", |m| &m.name),
         }
     }
@@ -139,7 +140,7 @@ impl Project {
                     tr.len = f(tr.len).max(1);
                 }
                 for m in c.motions() {
-                    (m.len, m.done) = (f(m.len).max(1), f(m.done));
+                    (m.len, m.done, m.wait) = (f(m.len).max(1), f(m.done), f(m.wait));
                 }
                 c.done = f(c.done);
                 if let Timing::Ends { intro, outro } = c.timing {

@@ -140,6 +140,16 @@ pub fn show(ed: &mut Editor, screen: &mut Screen, ui: &mut egui::Ui) {
         }
     }
     crate::ui::record::overlay(ed, &painter, area);
+    if ed.capture {
+        let on = screen.drag.as_ref().is_some_and(|d| d.recording());
+        let words = if on { "Recording" } else { "Drag, turn or scale a clip to record how it moves" };
+        let text = painter.layout_no_wrap(words.into(), theme::BODY, theme::TEXT);
+        let back = Rect::from_min_size(pos2(area.center().x - text.size().x / 2.0 - 15.0, area.min.y + 8.0), text.size() + vec2(30.0, 8.0));
+        painter.rect_filled(back, theme::ROUND, theme::BACK.gamma_multiply(0.8));
+        let dot = pos2(back.left() + 12.0, back.center().y);
+        painter.circle(dot, 4.5, if on { theme::BAD } else { Color32::TRANSPARENT }, egui::Stroke::new(1.5, theme::BAD));
+        painter.galley(pos2(back.left() + 24.0, back.top() + 4.0), text, theme::TEXT);
+    }
     crate::ui::music::overlay(ed, &painter, area);
     meter::show(ed, &mut screen.level, ui, all);
 }

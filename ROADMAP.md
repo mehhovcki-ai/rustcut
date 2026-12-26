@@ -30,17 +30,17 @@ Version 1.0 is the full editor: every list from 0.1 to 0.9, plus the production 
 | Release | What it adds | Done | Started | Items |
 |---|---|---|---|---|
 | 0.1 | Cut a real video and export it | 42 | 3 | 47 |
-| 0.2 | Animate anything: keyframes, tweens, speed ramps | 17 | 6 | 28 |
-| 0.3 | Effects, masks, green screen, transitions, 3D | 6 | 4 | 36 |
-| 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 27 |
-| 0.5 | Mix, clean up and record sound | 13 | 4 | 20 |
+| 0.2 | Animate anything: keyframes, tweens, speed ramps | 19 | 5 | 28 |
+| 0.3 | Effects, masks, green screen, transitions, 3D | 7 | 4 | 36 |
+| 0.4 | Text, speech to text, captions, editing by transcript | 0 | 5 | 28 |
+| 0.5 | Mix, clean up and record sound | 13 | 4 | 21 |
 | 0.6 | Full colour grading and HDR | 0 | 0 | 17 |
-| 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 31 |
+| 0.7 | Huge projects, multicam, professional formats | 2 | 9 | 40 |
 | 0.8 | Background removal, tracking and other smart tools | 0 | 0 | 18 |
 | 0.9 | Settings, languages, keybinds, themes, plugins, templates | 1 | 9 | 43 |
-| 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 26 |
+| 1.0 | **Ready for production:** safe, tested, fast, packaged | 5 | 10 | 27 |
 
-**Until production:** 86 of 293 done, 50 started.
+**Until production:** 89 of 305 done, 49 started.
 
 Each release works on its own. From 0.1 on you can cut and export real videos, and every release after that adds one area.
 
@@ -116,7 +116,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Linear, hold, eased and free Bezier interpolation, set per keyframe
 - [x] Graph editor for value and for speed
 - [x] Dope sheet to move, stretch, copy, reverse and align keyframes across clips
-- [ ] Record keyframes by moving things while the video plays
+- [x] Record keyframes by moving things while the video plays
 - [ ] Motion paths drawn and edited in the preview, with rotation that follows the path. *So far: drawn and editable, without the rotation.*
 
 **Tweens**
@@ -124,7 +124,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [x] Spring motion with stiffness, damping and mass
 - [x] Stepped motion for a low frame rate look
 - [x] Save your own curves and reuse them
-- [ ] Stagger: offset one animation across many clips, letters or layers. *So far: letters of a text.*
+- [x] Stagger: offset one animation across many clips, letters or layers
 
 **Keyframe behaviour**
 - [x] Loop, ping-pong, repeat a set number of times, play in reverse
@@ -155,7 +155,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 
 **Layers**
 - [x] All common blend modes
-- [ ] Adjustment layers
+- [x] Adjustment layers
 - [ ] Compound clips you can still edit inside, and several timelines in one project
 - [ ] Track mattes: use one layer's shape or brightness to cut another
 - [ ] Shape layers: rectangle, ellipse, polygon, star, line, arrow and free path, with stroke, fill, gradients and trim path
@@ -228,6 +228,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Limits for line length, line count and reading speed
 - [ ] Translate captions, with several languages in one project
 - [ ] Import and export SRT, VTT and ASS, burned in or as a separate track
+- [ ] Find and replace in all captions, and a mark on words the computer was not sure about
 
 **Edit by text**
 - [ ] Delete words in the transcript to cut the video
@@ -258,6 +259,7 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Record voice into the timeline, with countdown, takes and input monitoring. *So far: all built and tested with a computed microphone, nobody has tried a real one.*
 - [ ] Teleprompter next to the recording
 - [ ] Hear the sound while scrubbing
+- [ ] Fill holes in speech with the quiet of the same room
 - [x] Lower the music automatically when someone speaks
 - [ ] Find beats, mark them and snap cuts to them. *So far: works on computed songs from 60 to 180 beats per minute, not tried with real music.*
 - [x] Sync separate recordings by sound, also when their clocks run apart
@@ -314,11 +316,20 @@ A box is ticked when all of it is built and was tested or seen working. When onl
 - [ ] Copy from camera cards with checksums
 - [ ] Collect, trim and archive a project with its media
 - [ ] Find unused, missing and duplicate media. *So far: missing files.*
+- [ ] Say how a file is to be read when it says it wrongly: frame rate, shape of its pixels, rotation, sound channels
+- [ ] Old camera, DVD and television footage without comb lines
 
 **Precision**
 - [x] Source and program monitors with three-point editing
 - [ ] Timecode, drop frame, reel names and burned-in information
 - [ ] Trim view and typing exact values anywhere. *So far: exact values can be typed everywhere, with sums.*
+- [ ] Sound and picture of one clip cut at different places, and still one clip
+- [ ] Play a few seconds around a cut, again and again while it is trimmed
+- [ ] Choose which tracks insert, overwrite and paste go to
+- [ ] Find any clip, marker or text on the timeline by its name
+- [ ] Select clips by what they share: the file, the colour, an effect
+- [ ] Several takes in one place, changed with a key
+- [ ] Marks where the same shot is used twice, and where a cut cuts nothing
 - [ ] Compare two versions of a timeline
 - [ ] Project templates, version history and notes for reviewers. *So far: the last ten versions of every project are kept.*
 - [ ] Shared projects on a network drive, with locks so nobody overwrites work
@@ -442,6 +453,7 @@ rustcut counts as production ready when every box above and below is ticked.
 - [ ] 4K edits smoothly on the same PC with proxies
 - [ ] A two hour project with 1,000 clips stays responsive, and memory use stays level. *So far: 1,000 clips take about 1 ms per picture on the timeline, memory over hours was not measured.*
 - [ ] A low-end mode for laptops with 8 GB of memory and no graphics card
+- [ ] Lowers the preview by itself when a computer can not keep up, and says so
 - [x] Next to no power used while nothing happens
 
 **It works on other PCs**

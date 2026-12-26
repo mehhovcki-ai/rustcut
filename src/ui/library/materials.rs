@@ -1,10 +1,13 @@
 use crate::media::Thumbs;
 use crate::model::*;
 use crate::ui::thumbs::Strip;
-use crate::ui::widgets::{CARD_NAME, Card, empty, grid};
-use crate::ui::{Editor, theme};
+use crate::ui::widgets::{CARD_NAME, Card, empty, grid, icons};
+use crate::ui::{Action, Editor, theme};
 use eframe::egui::{Color32, ColorImage, Painter, Rect, TextEdit, TextureHandle, Ui, pos2};
 use std::collections::HashMap;
+
+/// the material, the size of the pictures, and how long the clip is and what was cut off its front
+type Made = (VisualEffect, (u32, u32), (i64, i64));
 
 /// Pictures of materials, all of them drawn by the renderer of the player.
 #[derive(Default)]
@@ -13,12 +16,12 @@ pub struct Swatches {
     /// the one under the mouse, and since when
     moving: Option<(&'static str, TextureHandle, f64)>,
     /// by clip, with what they were made of
-    clips: HashMap<Id, (VisualEffect, (u32, u32), Strip)>,
+    clips: HashMap<Id, (Made, Strip)>,
 }
 
 impl Swatches {
     pub fn of(&self, c: &Clip) -> Option<&Strip> {
-        self.clips.get(&c.id).filter(|_| c.material().is_some()).map(|s| &s.2)
+        self.clips.get(&c.id).filter(|_| c.material().is_some()).map(|s| &s.1)
     }
 }
 
@@ -34,16 +37,18 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     ui.add_sized([wide, theme::ROW], TextEdit::singleline(&mut word).hint_text("Search backgrounds, patterns, countdown"));
     ui.add_space(4.0);
     let all: Vec<&'static MaterialPreset> = MATERIAL_PRESETS.iter().filter(|p| p.found(&word)).collect();
+    // no picture of its own, but people look for it among the things to insert
+    let adjust = word.to_lowercase().split_whitespace().all(|w| "adjustment layer effect on everything below".contains(w));
     ui.data_mut(|d| d.insert_temp(id, word));
-    if all.is_empty() {
+    if all.is_empty() && !adjust {
         let area = ui.available_rect_before_wrap();
         return empty(ui, area, "", "No material with that name", "Try another word, such as white, pattern or clock");
     }
     let (mut add, mut over) = (None, false);
     // a few each time, so opening the tab does not stop the window
     let mut left = 3;
-    grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
-        let what = all[i];
+    grid(ui, all.len() + adjust as usize, 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
+        let Some(&what) = all.get(i) else { return adjustment(ed, ui, rect) };
         let card = Card::new(ui, rect, what.name);
         over |= card.over;
         let tex = if card.over { Some(moving(ed, ui, what)) } else { still(ed, ui, what, &mut left) };
@@ -67,6 +72,21 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
     }
 }
 
+/// a clip whose effects work on everything below it
+fn adjustment(ed: &mut Editor, ui: &mut Ui, rect: Rect) {
+    let card = Card::new(ui, rect, "Adjustment layer");
+    let draw = |paint: &Painter, r: Rect| {
+        paint.rect_filled(r, theme::ROUND, theme::ADJUST_CLIP);
+        icons::paint(paint, r.center(), icons::CIRCLE_HALF, 28.0, theme::TEXT, false);
+    };
+    draw(ui.painter(), card.pic);
+    if card.plus(ui, "Add over everything, its effects work on all that is below") {
+        ed.act(Action::AddAdjustment);
+    }
+    let clip = Clip::new(0, Kind::Adjust, 0, (ed.p.fps.f64() * 5.0).round() as i64);
+    card.drag(ui, (TrackKind::Video, clip), "Adjustment layer", draw);
+}
+
 fn put(ed: &mut Editor, what: &MaterialPreset) {
     let head = ed.head();
     let mut c = what.clip(ed.p.fps, ed.p.duration() - head);
@@ -74,7 +94,7 @@ fn put(ed: &mut Editor, what: &MaterialPreset) {
     (c.id, c.start) = (p.id(), head);
     let id = c.id;
     if what.top {
-        p.place_above(c);
+        p.place_on_top(c);
     } else if p.place_ground(c) && p.of_kind(TrackKind::Video).first().is_some_and(|&t| p.tracks[t].at(head).is_some()) {
         ed.say("It lies behind the video. Make the video smaller to see it.");
     }
@@ -133,7 +153,8 @@ pub fn refresh(ed: &mut Editor) {
     let size = (wide, 96);
     let mut left = 4;
     for (c, m) in clips() {
-        if ed.swatches.clips.get(&c.id).is_some_and(|s| (&s.0, s.1) == (m, size)) {
+        let made = (m.clone(), size, (c.len, c.done));
+        if ed.swatches.clips.get(&c.id).is_some_and(|s| s.0 == made) {
             continue;
         }
         if left == 0 {
@@ -141,10 +162,18 @@ pub fn refresh(ed: &mut Editor) {
             break;
         }
         left -= 1;
-        let t = ((STILL * p.fps.f64()) as i64).min(c.len / 2);
-        let Some(now) = c.material_at(t as f64) else { continue };
-        let f = ed.renderer.material_picture(&now, p.fps.secs(t + c.done), size);
-        let strip = Strip::new(&ed.ctx, &Thumbs { w: f.w, h: f.h, every: 1e9, frames: vec![f.data] });
-        ed.swatches.clips.insert(c.id, (m.clone(), size, strip));
+        let (all, still) = (p.fps.secs(c.done + c.len), p.fps.secs(c.done) + STILL.min(p.fps.secs(c.len / 2)));
+        // clocks show what they say at every moment, of anything else one picture is enough
+        let clock = ["mat_leader", "mat_timer", "mat_progress"].contains(&m.kind.as_str());
+        let every = if clock { (all / 20.0).ceil().max(1.0) } else { 1e9 };
+        let moments = (0..).map(|i| i as f64 * every).take_while(|s| *s < all);
+        let moments: Vec<f64> = if clock { moments.map(|s| (s + every * 0.2).min(all)).collect() } else { vec![still] };
+        let draw = |secs: f64| {
+            let now = c.material_at(secs * p.fps.f64() - c.done as f64)?;
+            Some(ed.renderer.material_picture(&now, secs, size).data)
+        };
+        let Some(frames) = moments.into_iter().map(draw).collect::<Option<Vec<_>>>() else { continue };
+        let strip = Strip::new(&ed.ctx, &Thumbs { w: size.0, h: size.1, every, frames });
+        ed.swatches.clips.insert(c.id, (made, strip));
     }
 }

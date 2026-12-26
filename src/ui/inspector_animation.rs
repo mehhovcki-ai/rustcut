@@ -13,6 +13,8 @@ struct View {
     nth: usize,
     /// the animations saved by the user are open instead of `tab`
     saved: bool,
+    /// who goes first when several clips are animated one after the other
+    order: Order,
     /// changes to in or out go to both
     both: bool,
     /// playing an animation once: where to stop, where to leave the playhead
@@ -182,6 +184,10 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
             }
             play |= r.drag_stopped();
         });
+        if ids.len() > 1 {
+            let when = if both { vec![When::In, When::Out] } else { vec![tab] };
+            play |= one_by_one(ed, ui, &ids, &when, nth, &mut view.order);
+        }
         widgets::fold(ui, "More", "animation", |ui| {
             egui::Grid::new("animation numbers").num_columns(2).spacing([10.0, 7.0]).show(ui, |ui| {
                 if info.strong {
@@ -272,7 +278,9 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
     if play && let Some(c) = ed.p.clip(id).cloned() {
         let tail = ed.p.find(id).map_or(0, |(t, i)| ed.p.tracks[t].tail(i));
         let end = c.end() + tail;
-        let len = c.moves(tab).iter().map(|m| m.len).max().unwrap_or(0).min(end - c.start);
+        // until the last of the selected clips is done
+        let all = ids.iter().filter_map(|id| ed.p.clip(*id)).flat_map(|c| c.moves(tab));
+        let len = all.map(|m| m.len + m.wait).max().unwrap_or(0).min(end - c.start);
         let (from, stop) = match tab {
             When::In => (c.start, c.start + len),
             When::Out => (end - len, end),
@@ -289,6 +297,38 @@ pub fn show(ed: &mut Editor, ui: &mut egui::Ui, id: Id) {
         view.once = Some((stop.min(ed.p.duration()), rest));
     }
     ui.data_mut(|d| d.insert_temp(key, view));
+}
+
+/// How much later each of the selected clips begins than the one before, and which one is first. True when it changed.
+fn one_by_one(ed: &mut Editor, ui: &mut egui::Ui, ids: &BTreeSet<Id>, when: &[When], nth: usize, order: &mut Order) -> bool {
+    let p = ed.p.clone();
+    let line = p.in_line(ids, *order);
+    let last = line.values().copied().max().unwrap_or(0).max(1);
+    let wait = |id: &Id| p.clip(*id).and_then(|c| c.moves(when[0]).get(nth)).map_or(0, |m| m.wait);
+    let mut secs = p.fps.secs(ids.iter().map(wait).max().unwrap_or(0)) / last as f64;
+    let (mut changed, mut play) = (false, false);
+    ui.horizontal(|ui| {
+        ui.weak("Apart").on_hover_text("How long each clip waits for the one before it");
+        ui.spacing_mut().slider_width = (ui.available_width() - 70.0).max(60.0);
+        let r = widgets::slider(ui, egui::Slider::new(&mut secs, 0.0..=1.0).max_decimals(2).suffix(" s"));
+        changed |= r.changed();
+        play |= r.drag_stopped();
+    });
+    if secs > 0.0 {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), theme::ROW), Sense::hover());
+        let hints = ["The one on the left begins", "The one on the right begins", "From the middle to both sides", "In no order"];
+        let all: Vec<_> = Order::ALL.iter().zip(hints).map(|((o, name), hint)| (*name, hint, o == order)).collect();
+        if let Some(i) = widgets::choice(ui, rect, &all) {
+            *order = Order::ALL[i].0;
+            (changed, play) = (true, true);
+        }
+    }
+    if changed {
+        let by = (secs * p.fps.f64()).round() as i64;
+        let p = ed.edit();
+        when.iter().for_each(|w| p.stagger(ids, *w, nth, by, *order));
+    }
+    play
 }
 
 /// Animations somebody saved, each playing in its tile, and a way to save the one of this clip.
@@ -398,7 +438,7 @@ fn tile(
         return (r, false);
     };
 
-    let m = now.unwrap_or_else(|| Motion::new(kind, fps));
+    let m = Motion { wait: 0, ..now.unwrap_or_else(|| Motion::new(kind, fps)) };
     // a clip as the renderer would get it: the animation, and a moment of rest next to it
     let pause = (fps.f64() * 0.6) as i64;
     let mut c = Clip::new(kind as Id + 2, Kind::Text(TextStyle::default()), 0, if tab == When::Loop { m.len } else { m.len + pause });

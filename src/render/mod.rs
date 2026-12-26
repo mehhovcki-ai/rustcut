@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod adjust_tests;
 mod bake;
 mod between;
 mod blur;

@@ -155,7 +155,7 @@ pub static MATERIALS: [EffectKind; 14] = [
         &[
             colour("colour", "Light", 0xffe6b0),
             Value::point("centre", "Comes from").at(-0.35, -0.75),
-            Value::share("strength", "Brightness", 0.7),
+            Value::share("strength", "Brightness", 0.6),
             Value::share("size", "Width", 1.0).upto(4.0),
             Value::share("reach", "Reach", 1.0).upto(3.0),
             speed(1.0),
@@ -331,9 +331,7 @@ pub static MATERIAL_PRESETS: [MaterialPreset; 38] = [
         "Creased paper",
         "mat_paper",
         "texture wrinkled crumpled folded old background fon",
-        &[("colour", hex(0xe4e0d6)), ("creases", n(0.9)),
-            ("fibres", n(0.0)),
-            ("grain", n(0.35)), ("edges", n(0.35))],
+        &[("colour", hex(0xe4e0d6)), ("creases", n(0.9)), ("fibres", n(0.0)), ("grain", n(0.35)), ("edges", n(0.35))],
     ),
     ground("Grid", "mat_pattern", "lines blueprint squares pattern background fon", &[]),
     ground(

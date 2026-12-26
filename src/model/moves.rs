@@ -18,7 +18,7 @@ impl Clip {
     }
 
     /// a frame between the way in and the way out
-    fn calm(&self) -> f64 {
+    pub(super) fn calm(&self) -> f64 {
         let Timing::Ends { intro, outro } = self.ends() else { return 0.0 };
         (intro + self.len - outro) as f64 / 2.0
     }
