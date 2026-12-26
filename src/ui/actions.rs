@@ -57,6 +57,8 @@ pub enum Action {
     SwapPlaces,
     AddText,
     AddAdjustment,
+    AddCamera,
+    Stand3D,
     Play,
     PlayBack,
     Stop,
@@ -172,6 +174,8 @@ impl Action {
             SwapPlaces,
             AddText,
             AddAdjustment,
+            AddCamera,
+            Stand3D,
             Play,
             PlayBack,
             Stop,
@@ -287,6 +291,8 @@ impl Action {
             Action::SwapPlaces => ("Swap the places of two clips", ""),
             Action::AddText => ("Add text", "Ctrl+T"),
             Action::AddAdjustment => ("Add adjustment layer", "Ctrl+Alt+A"),
+            Action::AddCamera => ("Add camera", "Ctrl+Alt+C"),
+            Action::Stand3D => ("3D on or off", "Ctrl+Alt+3"),
             Action::Play => ("Play or pause", "Space"),
             Action::PlayBack => ("Play backwards, faster each press", "J"),
             Action::Stop => ("Stop", "K"),
@@ -520,6 +526,17 @@ impl Editor {
                 p.place_on_top(Clip::new(id, Kind::Adjust, start, end - start));
                 self.sel = [id].into();
                 self.open_tab = Some(crate::ui::inspector::effects::TAB);
+            }
+            Action::AddCamera => {
+                let what = SPACE_PRESETS.iter().find(|p| p.name == "Camera").expect("it is in the table");
+                crate::ui::library::space::put(self, what);
+            }
+            Action::Stand3D => {
+                let sel = crate::ui::inspector::Sel::new(&self.p, &self.selected(), |t, c, _| t.kind == TrackKind::Video && c.can_stand());
+                if !sel.ids.is_empty() {
+                    let on = sel.clips().any(|c| c.space.is_none());
+                    crate::ui::inspector::space::stand(self, &sel, on);
+                }
             }
             Action::Play => self.play(if self.rate == 0.0 { 1.0 } else { 0.0 }),
             Action::Stop => self.play(0.0),

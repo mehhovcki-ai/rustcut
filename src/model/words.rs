@@ -241,6 +241,8 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
             (Kind::Text(_), Kind::Text(_)) => vec![Did::Set("text style")],
             (Kind::Media(_), Kind::Media(_)) if !b.takes.is_empty() => say("Chose another take for {}"),
             (Kind::Media(_), Kind::Media(_)) => vec![Did::Replaced],
+            (Kind::Camera(_), Kind::Camera(_)) => vec![Did::Set("camera")],
+            (Kind::Light(_), Kind::Light(_)) => vec![Did::Set("light")],
             (Kind::Material(x), Kind::Material(y)) if x.kind != y.kind => say("Changed the material to {}"),
             _ => vec![Did::Set("look")],
         };
@@ -308,6 +310,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
         }
         .into(),
     );
+    tell(a.space.is_some() != b.space.is_some(), if b.space.is_some() { "Let {} stand in 3D" } else { "Laid {} flat" }.into());
     tell(a.orient != b.orient, if b.orient { "Let {} turn along its path" } else { "Let {} keep its angle" }.into());
     let picture = |c: &Clip| c.effects.iter().map(|e| (e.id, e.kind().map_or("an effect", |k| k.name))).collect();
     let sound = |c: &Clip| c.sound_effects.iter().map(|e| (e.id, e.fx.name())).collect();
@@ -320,6 +323,7 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     let known: &[(&'static str, bool)] = &[
         ("fades", (a.fade_in, a.fade_out) != (b.fade_in, b.fade_out)),
         ("animation", (&a.anim_in, &a.anim_out, &a.anim_loop, a.timing) != (&b.anim_in, &b.anim_out, &b.anim_loop, b.timing)),
+        ("3D look", a.space.is_some() && b.space.is_some() && a.space != b.space),
         ("direction", (a.flip_h, a.flip_v) != (b.flip_h, b.flip_v)),
         ("blending", a.blend != b.blend),
         ("masks", a.masks != b.masks),
@@ -349,9 +353,9 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
 fn value(p: Param) -> &'static str {
     use Param::*;
     match p {
-        X | Y => "position",
+        X | Y | Z => "position",
         Scale => "size",
-        Rotation => "rotation",
+        Rotation | TurnX | TurnY => "rotation",
         AnchorX | AnchorY => "anchor",
         Opacity => "opacity",
         CropL | CropT | CropR | CropB => "crop",

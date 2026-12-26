@@ -47,16 +47,27 @@ pub fn full() -> Project {
     let (lead, last) = (a.id, b.id);
     p.tracks[main].clips = vec![a, b, n];
     let mut t = Clip::new(p.id(), Kind::Text(TextStyle { outline: 3.0, back: Some([9; 4]), ..Default::default() }), 0, 90);
-    t.follow = Some(Follow { to: lead, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0] });
+    t.follow = Some(Follow { to: lead, place: true, size: true, turn: true, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
     keys(t.anim(Param::TextSize));
     t.anim(Param::TextSize).keys.iter_mut().for_each(|k| k.v += 50.0);
     t.add_motion(When::In, Motion::new(MotionKind::LettersRise, fps));
+    t.follow.as_mut().unwrap().deep = Some(std::array::from_fn(|i| (i % 5 == 0) as u8 as f32));
+    t.stand(true);
+    [Param::Z, Param::TurnX, Param::TurnY].into_iter().for_each(|v| keys(t.anim(v)));
+    let mut sharp = 0;
+    for kind in &STAGES {
+        let mut c = Clip { id: p.id(), ..Clip::stage(kind, 90) };
+        let s = c.picture_slots()[0];
+        keys(c.anim_mut(s).unwrap());
+        c.space.as_mut().unwrap().focus = std::mem::replace(&mut sharp, t.id);
+        p.place_on_top(c);
+    }
     p.place_on_top(t);
     let v = Clip::new(p.id(), Kind::Visual(Visual::default()), 0, 90);
     p.place_on_top(v);
     let mut x = Clip::new(p.id(), Kind::Adjust, 0, 80);
     x.add_effect(EffectKind::find("blur").unwrap());
-    x.follow = Some(Follow { to: last, place: true, size: false, turn: false, rest: [0.5, 0.5, 1.0, 0.0] });
+    x.follow = Some(Follow { to: last, place: true, size: false, turn: false, rest: [0.5, 0.5, 1.0, 0.0], deep: None });
     p.place_on_top(x);
     let track = p.of_kind(TrackKind::Video)[2];
     let track = p.track_id(track);

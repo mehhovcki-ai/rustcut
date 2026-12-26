@@ -6,7 +6,9 @@ use crate::ui::{Editor, theme};
 use eframe::egui::{Ui, UiBuilder};
 
 pub fn fits(t: &Track, c: &Clip, m: Option<&Media>) -> bool {
-    t.kind == TrackKind::Video && (c.kind.drawn() || m.is_some_and(|m| m.video))
+    // a camera and a light have tabs of their own
+    let staged = c.camera().is_some() || c.light().is_some();
+    t.kind == TrackKind::Video && !staged && (c.kind.drawn() || m.is_some_and(|m| m.video))
 }
 
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
@@ -15,8 +17,9 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     transition::show(ed, ui, &sel);
     place::show(ed, ui, &sel);
     place::turn(ed, ui, &sel);
+    super::space::layer(ed, ui, &sel);
     super::follow::show(ed, ui, &sel);
-    if sel.clips().all(|c| c.kind == Kind::Controller) {
+    if sel.clips().all(|c| c.unseen()) {
         return;
     }
     place::crop(ed, ui, &sel);

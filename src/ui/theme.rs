@@ -96,6 +96,9 @@ const CURVES: [Color32; 13] = [
     Color32::from_rgb(196, 120, 164),
 ];
 
+/// across, up and down, away: red, green and blue as in every program with a third dimension
+pub const AXES: [Color32; 3] = [Color32::from_rgb(232, 92, 82), Color32::from_rgb(120, 200, 96), Color32::from_rgb(86, 150, 240)];
+
 /// the only corner there is, for buttons, cards, clips and windows. Panels are square.
 pub const ROUND: f32 = 3.0;
 /// height of everything in a row of a panel
@@ -115,9 +118,14 @@ pub fn strong(size: f32) -> FontId {
 
 pub fn curve(s: Slot) -> Color32 {
     let i = match s {
-        Slot::Clip(p) => {
-            Param::PICTURE.into_iter().chain(Param::SOUND).chain(Param::TEXT_ROWS).chain([Param::Time]).position(|x| x == p).unwrap_or(0)
-        }
+        Slot::Clip(p) => Param::PICTURE
+            .into_iter()
+            .chain(Param::SOUND)
+            .chain(Param::TEXT_ROWS)
+            .chain([Param::Time])
+            .chain(Param::SPACE)
+            .position(|x| x == p)
+            .unwrap_or(0),
         // any, but the same one every time
         Slot::Sound(id, v) => v.key.bytes().map(usize::from).sum::<usize>() + id as usize * 3,
         Slot::Path((of, id), ..) => (of + id) as usize,

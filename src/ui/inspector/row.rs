@@ -226,7 +226,9 @@ pub fn num(s: impl Into<Slot>) -> Num {
     let (min, max) = (i.min as f64 * show, i.max as f64 * show);
     let slide = match s {
         Slot::Clip(Param::Scale) => (10.0, 1000.0),
-        Slot::Clip(Param::Rotation) => (-180.0, 180.0),
+        Slot::Clip(Param::Rotation | Param::TurnX | Param::TurnY) => (-180.0, 180.0),
+        Slot::Clip(Param::Z) => (-300.0, 300.0),
+        Slot::Effect(STAGE, v, _) if v.key == "focus" => (-300.0, 300.0),
         Slot::Clip(Param::TextSize) => (10.0, 500.0),
         Slot::Clip(Param::Outline) => (0.0, 20.0),
         Slot::Clip(Param::Shadow) => (0.0, 40.0),

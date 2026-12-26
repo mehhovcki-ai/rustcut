@@ -63,7 +63,7 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
         _ if c.color.is_some() => theme::clip(c.color.unwrap()),
         Kind::Text(_) => theme::TEXT_CLIP,
         Kind::Visual(_) => theme::AUDIO_CLIP,
-        Kind::Controller => theme::CONTROLLER,
+        Kind::Controller | Kind::Camera(_) | Kind::Light(_) => theme::CONTROLLER,
         Kind::Material(_) | Kind::Shape(_) => theme::MATERIAL_CLIP,
         Kind::Adjust => theme::ADJUST_CLIP,
         Kind::Media(_) if kind == TrackKind::Audio => theme::AUDIO_CLIP,
@@ -167,6 +167,8 @@ fn clip(ed: &Editor, v: &View, l: &Lanes, paint: &Painter, c: &Clip, kind: Track
                 (Kind::Text(s), _) if s.font == EMOJI => icons::SMILEY,
                 (Kind::Text(_), _) => icons::TEXT_T,
                 (Kind::Controller, _) => icons::ARROWS_OUT_CARDINAL,
+                (Kind::Camera(_), _) => icons::VIDEO_CAMERA,
+                (Kind::Light(_), _) => icons::LIGHTBULB,
                 (Kind::Material(_), _) => icons::SWATCHES,
                 (Kind::Shape(s), _) => {
                     if s.is_drawing() {

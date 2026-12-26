@@ -36,11 +36,16 @@ const NEWER: &str = "this project was made with a newer rustcut";
 impl Project {
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let mut text = serde_json::to_string(self).map_err(|e| e.to_string())?;
-        // Version 0.1.3-beta.5 can not read these. With the number it says "made with a newer rustcut" and not "no project".
+        // Older versions can not read these. With the number they say "made with a newer rustcut" and not "no project".
         // A text with one of the words in it costs nothing.
         const NEW: [&str; 4] = ["\"Shape\"", "\"Declip\"", "\"Polygon\"", "\"Bubble\""];
-        if self.version < VERSION && NEW.iter().any(|w| text.contains(w)) {
-            text = serde_json::to_string(&Project { version: VERSION, ..self.clone() }).map_err(|e| e.to_string())?;
+        let needs = match () {
+            _ if self.spacious() => VERSION,
+            _ if NEW.iter().any(|w| text.contains(w)) => LINES,
+            _ => 1,
+        };
+        if self.version < needs {
+            text = serde_json::to_string(&Project { version: needs, ..self.clone() }).map_err(|e| e.to_string())?;
         }
         replace_file(path, text.as_bytes()).map_err(|e| format!("could not save {}: {}", path.display(), plain(&e)))
     }
@@ -55,9 +60,8 @@ impl Project {
             format!("{} is not a rustcut project: {e}", path.display())
         })?;
         p.check().map_err(|e| if e == NEWER { e } else { format!("{} {e}", path.display()) })?;
-        if p.open == 0 {
-            p.version = 1; // more is only written for older versions, see `save`
-        }
+        // more is only written for older versions, see `save`
+        p.version = if p.open == 0 { 1 } else { LINES };
         if let Some(dir) = path.parent() {
             p.relink(dir);
         }
@@ -115,7 +119,12 @@ impl Project {
             t.under &= t.kind == TrackKind::Video;
             top = top.max(t.id);
             for c in &mut t.clips {
-                top = top.max(c.id).max(c.kin).max(c.follow.map_or(0, |f| f.to)).max(c.group.unwrap_or(0));
+                top = top
+                    .max(c.id)
+                    .max(c.kin)
+                    .max(c.space.map_or(0, |s| s.focus))
+                    .max(c.follow.map_or(0, |f| f.to))
+                    .max(c.group.unwrap_or(0));
                 if c.remapped() {
                     c.settle_source(); // earlier builds wrote these after a slip
                 }
@@ -140,6 +149,7 @@ impl Project {
                 if let Kind::Shape(s) = &mut c.kind {
                     s.tidy();
                 }
+                c.tidy_space();
                 c.tidy_motions();
                 c.check_drives();
                 c.timing = c.timing.fit(c.len);
