@@ -32,6 +32,8 @@ No watermark, no "Pro" button on the export, no account, no upload. Your files s
 
 **Use effects.** 56 of them, from blur, glow and VHS to green screen, shake reduction and hiding a face. Point at one and see it on your clip before you take it. Stack them, limit them to a shape you draw, blend layers. Transitions have a length, a direction and a speed of their own.
 
+**Follow things.** Draw a box around a face, a car or a number plate, and rustcut keeps it blurred, or lets a name, an emoji or a picture go along with it. Put a video on a wall, or turn a wide video into an upright one that keeps the person in view.
+
 **Animate anything.** Keyframes with curves on nearly every value, ready-made animations, or press record and drag a clip around while the video plays. Bend the speed right on the clip, with smooth slow motion. Let things move with the music.
 
 **Fix and mix the sound.** Take out noise, hum, clicks and wind, make a voice clearer or turn it into a robot. Record yourself with a teleprompter next to it. Find the beats and cut on them. There is a full mixer, up to 7.1, and loudness for YouTube and TV. Need a whoosh? Search Freesound right there, with a free key of your own, and copy the credits when you are done.
@@ -40,13 +42,13 @@ No watermark, no "Pro" button on the export, no account, no upload. Your files s
 
 **Export** to H.264, HEVC, AV1, GIF, MP3, WAV and FLAC, on the graphics card or the processor, at any size.
 
-**Make it yours.** Move every panel, build your own pages, change every shortcut, or take those of Premiere, Resolve, Final Cut, After Effects, Vegas or CapCut.
+**Make it yours.** Use it in English or Russian, move every panel, build your own pages, change every shortcut, or take those of Premiere, Resolve, Final Cut, After Effects, Vegas or CapCut.
 
 ## What it can not do yet
 
-Removing a background without a green screen, following an object, several cameras at once, plugins, and any language but English for the program itself. All of that is planned. The [roadmap](ROADMAP.md) says honestly what works, what works only half, and what does not. The newest things here can be a little ahead of the download.
+Removing a background without a green screen, several cameras at once, templates and plugins. All of that is planned. The [roadmap](ROADMAP.md) says honestly what works, what works only half, and what does not. The newest things here can be a little ahead of the download.
 
-3D, the Mac version and some of the sound tools were hardly tried on real computers and real recordings so far. That is where your help counts most.
+Following things, captions from speech, 3D, the Mac version and some of the sound tools were hardly tried on real computers and real recordings so far. That is where your help counts most.
 
 ## Why
 

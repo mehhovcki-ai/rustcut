@@ -36,6 +36,7 @@ pub fn full() -> Project {
     p.media.iter_mut().filter(|m| m.id == media[0]).for_each(|m| m.traces.push(trace.clone()));
     let stick = Stick { to: thing, place: true, size: true, turn: true, rest };
     a.masks[0].stick = Some(stick);
+    a.aim = Some(Aim { to: thing, calm: 0.5 });
     a.add_effect(EffectKind::find("hide").unwrap());
     a.effects.last_mut().unwrap().stick = Some(stick);
     let drive = |by| Drive { what: Address::Clip(Param::X), by, factor: 2.0, offset: 1.0, replace: false };

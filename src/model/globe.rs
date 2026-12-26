@@ -81,7 +81,7 @@ impl Project {
     /// The open timeline becomes a 360° one of 2:1, or an ordinary one again. Its 360° clips show all of theirs then.
     pub fn go_around(&mut self, on: bool, size: (u32, u32)) {
         self.globe = on;
-        (self.w, self.h) = size;
+        self.set_canvas(size);
         let globes = self.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| c.is_globe());
         for c in globes {
             let now = c.globe_at(0.0).map_or(0.0, |g| g.get("view"));

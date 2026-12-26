@@ -72,6 +72,7 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | buttons, switches, choices, sliders, lists, windows, empty states, icons, tabs, cards | `ui/widgets`, the list is in UI.md under "Look" |
 | where a clip in space is on the canvas | `placed` as for any clip, the camera is in it. The camera itself: `eye(p, frame, canvas, leads)`, a point: `eye.see(p)`, back from a pixel to a plane: `eye.meet` |
 | where a followed thing is in the picture of a clip | `p.traced(clip, trace, t)`, four corners. Its middle, size and turn: `about_quad`. Let a clip go with it: `renderer.follow_thing` |
+| another size of the canvas | `p.set_canvas(size)`, never `p.w` alone: masks and effects on videos stay as they are on their picture |
 | start following something from code, like a detector of faces would | `ed.mark_thing(clip, corners, flat, Then::Nothing)`, without a window `media::follow_thing(media, &Chase { mark, .. }, &watch)` |
 | where it stands in the world | `stands_in_space(p, clip, frame, leads)`, with leads from `leads_with(p, clip, Some(clip.family()))` |
 | rows of the details panel | `ui/inspector`: `Sel` for several clips at once, `row::group` for a heading, `row::show` for a value of any kind with its keys, `Row` |

@@ -5,7 +5,7 @@ use crate::model::*;
 use crate::ui::inspector::trace::TAB;
 use crate::ui::preview::mask;
 use crate::ui::workspace::Panel;
-use crate::ui::{Editor, Msg};
+use crate::ui::{Editor, Msg, transport};
 use eframe::egui::Pos2;
 use std::ops::Range;
 use std::sync::Arc;
@@ -241,6 +241,38 @@ impl Editor {
         }
         if let Some(e) = c.effects.iter_mut().find(|e| e.id == effect) {
             e.stick = Some(Stick { to: trace, place: true, size: true, turn: false, rest });
+        }
+    }
+
+    /// The clip moves so that the thing stays in view, or no longer. `upright` makes a tall video of the whole project first.
+    pub fn film_thing(&mut self, id: Id, trace: Option<Id>, upright: bool) {
+        if upright {
+            let size = transport::shaped(&self.p, 1080, 1920);
+            let p = self.edit();
+            p.go_around(false, size);
+            let more = p.of_kind(TrackKind::Video).first().is_some_and(|t| p.tracks[*t].clips.len() > 1);
+            if more {
+                self.say("All of the video is upright now. Choose Fill for the other clips, or follow something in them too");
+            }
+        }
+        let p = self.edit();
+        let canvas = [p.w as f32 / p.h as f32, 1.0];
+        let Some(size) = p.clip(id).map(|c| p.picture_size(c)) else { return };
+        let Some(c) = p.clip_mut(id) else { return };
+        c.aim = trace.map(|to| Aim { to, calm: c.aim.map_or(0.5, |a| a.calm) });
+        if trace.is_none() {
+            return;
+        }
+        // it covers the canvas, and has some room to move in one direction at least
+        let k = [canvas[0] / size[0], canvas[1] / size[1]];
+        let (most, least) = (k[0].max(k[1]), k[0].min(k[1]));
+        let need = if most / least > 1.1 { most } else { most * 1.3 };
+        let scale = c.anim(Param::Scale);
+        if scale.keys.is_empty() {
+            scale.v = scale.v.max(need);
+        }
+        for p in [Param::X, Param::Y] {
+            *c.anim(p) = Anim::default();
         }
     }
 

@@ -4,7 +4,7 @@ use super::row::{self, GAP, Num, Row, line, take};
 use crate::model::*;
 use crate::ui::preview::trace::{now, tone};
 use crate::ui::tracing::{Then, range};
-use crate::ui::widgets::{choice, dropdown, elide, empty, icon_at, icons};
+use crate::ui::widgets::{choice, dropdown, elide, empty, icon_at, icons, toggle};
 use crate::ui::{Editor, theme};
 use eframe::egui::{self, Button, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
@@ -16,15 +16,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let traces = ed.p.media_of(&c).map_or(vec![], |m| m.traces.clone());
     let used = ed.p.trace_users(&traces);
     ui.add_space(8.0);
-    let mut rest = line(ui, theme::BAR);
-    let mut w = (rest.width().min(330.0) - GAP) / 2.0;
-    // below each other where the words are too long for two in a row
-    let long =
-        |text: &str| ui.painter().layout_no_wrap(text.into(), theme::BODY, theme::TEXT).size().x + 2.0 * ui.spacing().button_padding.x > w;
-    let below = long(t!("Follow a thing")) || long(t!("Follow a surface"));
-    if below {
-        w = rest.width();
-    }
+    let places = two(ui, t!("Follow a thing"), t!("Follow a surface"), 0.0);
     let hot = |flat: bool| ed.tracing.pick.as_ref().is_some_and(|p| p.clip == c.id && p.flat == flat);
     let (thing, surface) = (hot(false), hot(true));
     for (flat, on, name, hint) in [
@@ -36,10 +28,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
         ),
         (true, surface, t!("Follow a surface"), t!("A screen, a sign or a wall with its four corners, to put a picture on it")),
     ] {
-        if below && flat {
-            rest = line(ui, theme::BAR);
-        }
-        if ui.put(take(&mut rest, w), Button::new(name).selected(on).truncate()).on_hover_text(hint).clicked() {
+        if ui.put(places[flat as usize], Button::new(name).selected(on).truncate()).on_hover_text(hint).clicked() {
             if on { ed.tracing.pick = None } else { ed.pick_thing(c.id, flat, Then::Nothing) }
         }
     }
@@ -50,6 +39,15 @@ pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     for t in &traces {
         head(ed, ui, &c, t, &used);
     }
+}
+
+/// Places for two buttons: side by side, or below each other where one of them would end in dots. `more`: for an icon in front.
+fn two(ui: &mut Ui, a: &str, b: &str, more: f32) -> [Rect; 2] {
+    let mut rest = line(ui, theme::BAR);
+    let w = (rest.width().min(330.0) - GAP) / 2.0;
+    let room = w - more - 2.0 * ui.spacing().button_padding.x;
+    let long = |s: &str| ui.painter().layout_no_wrap(s.into(), theme::BODY, theme::TEXT).size().x > room;
+    if !b.is_empty() && (long(a) || long(b)) { [rest, line(ui, theme::BAR)] } else { [take(&mut rest, w), take(&mut rest, w)] }
 }
 
 /// one of the list, with everything about it when it is the one that is worked on
@@ -162,25 +160,43 @@ fn body(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         t.smooth = (v / 100.0) as f32;
     }
     if !t.flat {
-        let mut rest = line(ui, theme::BAR);
-        let w = (rest.width().min(330.0) - GAP) / 2.0;
-        if ui
-            .put(take(&mut rest, w), Button::new(t!("Blur it")).truncate())
-            .on_hover_text(t!("A face or a number plate, on this clip"))
-            .clicked()
-        {
+        let [blur, name] = two(ui, t!("Blur it"), t!("Add a name"), 0.0);
+        if ui.put(blur, Button::new(t!("Blur it")).truncate()).on_hover_text(t!("A face or a number plate, on this clip")).clicked() {
             ed.hide_thing(c.id, t.id);
             ed.say("Hidden with the effect \"Hide an area\", it is under Effects");
         }
-        if ui
-            .put(take(&mut rest, w), Button::new(t!("Add a name")).truncate())
-            .on_hover_text(t!("A text above it that goes along"))
-            .clicked()
-        {
+        if ui.put(name, Button::new(t!("Add a name")).truncate()).on_hover_text(t!("A text above it that goes along")).clicked() {
             ed.name_thing(c.id, t.id);
         }
     }
     attach(ed, ui, c, t);
+    if !t.flat {
+        film(ed, ui, c, t);
+    }
+}
+
+/// the clip itself moves so that the thing stays in view
+fn film(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
+    let on = c.aim.is_some_and(|a| a.to == t.id);
+    let wide = ed.p.w > ed.p.h;
+    let [keep, upright] = two(ui, t!("Keep in view"), if wide { t!("Make it upright") } else { "" }, 20.0);
+    let hint = t!("The clip moves calmly so that this stays in the picture. Where on the canvas is up to its position");
+    if toggle(ui, keep, icons::CROSSHAIR_SIMPLE, "Keep in view", on).on_hover_text(hint).clicked() {
+        ed.film_thing(c.id, (!on).then_some(t.id), false);
+    }
+    if wide {
+        let hint = t!("Makes the whole video 9:16 for phones, and this stays in the picture");
+        if ui.put(upright, Button::new(t!("Make it upright")).truncate()).on_hover_text(hint).clicked() {
+            ed.film_thing(c.id, Some(t.id), true);
+        }
+    }
+    let Some(aim) = c.aim.filter(|_| on) else { return };
+    let n = Num { min: 0.0, max: 100.0, slide: (0.0, 100.0), log: false, step: 0.5, decimals: 0, unit: "%" };
+    if let Some(v) = row::plain(ui, "Calm", (aim.calm as f64 * 100.0, false), &n, 50.0)
+        && let Some(a) = ed.edit().clip_mut(c.id).and_then(|c| c.aim.as_mut())
+    {
+        a.calm = (v / 100.0) as f32;
+    }
 }
 
 /// what lies over the clip can go with the thing
@@ -189,7 +205,7 @@ fn attach(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
     let shown = |o: &&Clip| o.start < c.end() && c.start < o.end() && !o.unseen() && o.kind != Kind::Adjust;
     let all: Vec<&Clip> = p.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.lock).flat_map(|t| &t.clips).filter(shown).collect();
     let all: Vec<&Clip> = all.into_iter().filter(|o| p.can_follow(o.id, c.family())).collect();
-    let mut row = Row::new(ui, "Takes along");
+    let mut row = Row::new(ui, "Carries");
     let area = row.wide();
     let on = all.iter().filter(|o| o.follow.is_some_and(|f| f.trace == Some(t.id))).count();
     let words = match (all.len(), on) {
@@ -216,7 +232,11 @@ fn attach(ed: &mut Editor, ui: &mut Ui, c: &Clip, t: &Trace) {
         self::put(ed, &mut p, id, (!on).then_some((c.family(), t.id)), head);
         // a picture for a screen covers it at once, a word on a wall stays as large as it is
         if t.flat && picture && !on {
-            p.clip_mut(id).and_then(|c| c.follow.as_mut()).into_iter().for_each(|f| f.fill = true);
+            if let Some(c) = p.clip_mut(id) {
+                c.follow.iter_mut().for_each(|f| f.fill = true);
+                // a small picture in a corner would be small in a corner of the screen
+                [Param::X, Param::Y, Param::Scale, Param::Rotation].iter().for_each(|v| _ = c.params.remove(v));
+            }
         }
         *ed.edit() = p;
     }

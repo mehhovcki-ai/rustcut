@@ -4444,6 +4444,15 @@ msgstr "Следует за другим клипом: {}"
 msgid "Changed what {} follows"
 msgstr "Изменено, за чем следует {}"
 
+msgid "Kept a thing in the middle of {}"
+msgstr "Объект теперь в центре кадра: {}"
+
+msgid "Let {} stand still again"
+msgstr "Снова неподвижно: {}"
+
+msgid "Changed how calmly {} follows a thing"
+msgstr "Изменена плавность кадра: {}"
+
 msgid "Let something move a value of {}"
 msgstr "Значением что-то управляет: {}"
 
@@ -7910,20 +7919,35 @@ msgstr "Искать в остальной части клипа"
 msgid "Blur it"
 msgstr "Размыть"
 
+msgid "Add a name"
+msgstr "Подписать"
+
 msgid "A face or a number plate, on this clip"
 msgstr "Лицо или номер машины, на этом клипе"
 
 msgid "Hidden with the effect \"Hide an area\", it is under Effects"
 msgstr "Скрыто эффектом «Скрыть область», он на вкладке «Эффекты»"
 
-msgid "Add a name"
-msgstr "Подписать"
-
 msgid "A text above it that goes along"
 msgstr "Текст над ним, который следует за ним"
 
-msgid "Takes along"
-msgstr "Ведёт"
+msgid "Keep in view"
+msgstr "Держать в кадре"
+
+msgid "Make it upright"
+msgstr "Сделать вертикальным"
+
+msgid "The clip moves calmly so that this stays in the picture. Where on the canvas is up to its position"
+msgstr "Клип плавно сдвигается, чтобы объект оставался в кадре. Место на холсте задаёт положение клипа"
+
+msgid "Makes the whole video 9:16 for phones, and this stays in the picture"
+msgstr "Делает всё видео 9:16 для телефонов, и объект остаётся в кадре"
+
+msgid "Calm"
+msgstr "Плавность кадра"
+
+msgid "Carries"
+msgstr "Ведёт за собой"
 
 msgid "Nothing lies over it"
 msgstr "Над ним ничего нет"
@@ -10886,6 +10910,9 @@ msgstr "Сначала выберите видео или наведите на 
 
 msgid "{name} was lost on the way. Go there, put it right in the player, and it goes on from there"
 msgstr "Объект «{name}» потерялся по пути. Перейдите туда, поправьте рамку в плеере, и поиск продолжится оттуда"
+
+msgid "All of the video is upright now. Choose Fill for the other clips, or follow something in them too"
+msgstr "Теперь всё видео вертикальное. Для других клипов выберите «Заполнить» или отследите что-нибудь и в них"
 
 # ---------- ui/transport.rs ----------
 

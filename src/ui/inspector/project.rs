@@ -38,8 +38,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         }
     });
     if new != old {
-        let p = ed.edit();
-        (p.w, p.h) = new;
+        ed.edit().set_canvas(new);
     }
 }
 
