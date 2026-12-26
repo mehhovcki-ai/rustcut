@@ -1,6 +1,5 @@
 //! Decoding on the graphics card, and doing without where it does not work.
-//! Some drivers hand over pictures without their colours and say nothing, so nobody uses the card before one picture was
-//! read both ways and compared. The processor reads until then.
+//! Some drivers hand over wrong pictures without a word, so one picture is compared first.
 use crate::media::*;
 use crate::model::Media;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,11 +18,9 @@ struct Lost {
 
 static LOST: Mutex<Lost> = Mutex::new(Lost { codecs: BTreeSet::new(), news: None });
 
-/// the cards of tests, each for one file: what ffmpeg is asked for, and what happens to the pictures on it, as filters
 #[cfg(test)]
 pub(super) static FAKE: Mutex<BTreeMap<PathBuf, (&str, &str)>> = Mutex::new(BTreeMap::new());
 
-/// which card ffmpeg is asked for, and filters for its pictures
 pub(super) fn card(_file: &Path) -> (&'static str, &'static str) {
     #[cfg(test)]
     if let Some(f) = FAKE.lock().unwrap().get(_file) {
@@ -32,8 +29,8 @@ pub(super) fn card(_file: &Path) -> (&'static str, &'static str) {
     ("auto", "")
 }
 
-/// What comparing said, for a file or for all of its kind. None while somebody is at it.
-/// Only for this run of the program: the next one may have another driver, and it takes half a second.
+/// What comparing said, for a file or for all of its kind. None while it runs.
+/// Not kept across runs: the next one may have another driver.
 static SEEN: Mutex<BTreeMap<Whose, Option<bool>>> = Mutex::new(BTreeMap::new());
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,7 +40,7 @@ enum Whose {
 }
 
 /// May the card read this? None while that is not known, the first question finds it out in the background.
-/// `wait` stays until then, but not longer than a picture may take. Not for the ui thread, it can ask ffprobe.
+/// `wait` holds until then, at most a picture's time. Not for the ui thread, it can run ffprobe.
 pub(super) fn usable(s: &Spec, wait: bool) -> Option<bool> {
     let start = Instant::now();
     let (file, kind) = (Whose::File(s.path.clone()), Whose::Kind(s.vcodec.clone(), inside(&s.path).kind));
@@ -82,8 +79,8 @@ pub(super) fn usable(s: &Spec, wait: bool) -> Option<bool> {
     }
 }
 
-/// Does ffmpeg bring the pictures of this file from the card as they are, when it is asked like while editing? None when nobody
-/// can tell. For the check in the settings, so it counts for nothing else.
+/// Does ffmpeg read this file on the card as it does while editing? None when nobody can tell.
+/// Only for the check in the settings.
 pub fn card_reads(m: &Media) -> Option<bool> {
     match compare(&Proxy::new(m).spec) {
         Says::Good | Says::GoodHere => Some(true),
@@ -106,13 +103,11 @@ enum Says {
     Nothing,
     /// other pictures than those of the processor
     Wrong,
-    /// none at all
     Broken,
 }
 
-/// size of the pictures that are compared
 const SMALL: (u32, u32) = (128, 72);
-/// Steps of 255 between two pictures, on average. Decoders agree to the bit, only scaling rounds.
+/// mean steps of 255 apart; decoders agree to the bit, only scaling rounds
 const APART: f64 = 3.0;
 
 /// a small picture of the file, made just like those of the player
@@ -123,7 +118,6 @@ fn picture(s: &Spec, at: f64, card: bool, until: Instant) -> Option<Vec<u8>> {
     (data.len() == one.frame_bytes()).then_some(data)
 }
 
-/// how far brightness and colours are away from other ones
 fn apart(a: &[u8], b: impl Fn(usize) -> u8) -> [f64; 2] {
     let y = (SMALL.0 * SMALL.1) as usize;
     [0..y, y..a.len()].map(|r| r.clone().map(|i| a[i].abs_diff(b(i)) as f64).sum::<f64>() / r.len() as f64)
@@ -145,7 +139,7 @@ fn compare(s: &Spec) -> Says {
         }
     };
     let mut plain = vec![];
-    // where somebody looks right now, the first picture, which needs nothing from before it, and others in case these are black
+    // where the player looks now, then others in case these are black
     for at in [s.src_in.max(0.0), 0.0, s.dur * 0.5, s.dur * 0.2, s.dur * 0.8] {
         let Some(p) = picture(s, at, false, until) else { continue };
         let y = (SMALL.0 * SMALL.1) as usize;
@@ -191,7 +185,6 @@ pub(super) fn lost(codec: &str) -> bool {
     LOST.lock().unwrap().codecs.contains(codec)
 }
 
-/// said once
 pub fn hardware_news() -> Option<String> {
     LOST.lock().unwrap().news.take()
 }

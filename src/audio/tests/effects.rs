@@ -50,8 +50,7 @@ fn plus(a: &[Frame], b: &[Frame]) -> Vec<Frame> {
     a.iter().zip(b).map(|(a, b)| [a[0] + b[0], a[1] + b[1]]).collect()
 }
 
-/// Something like speech: beats of the vocal cords at `pitch`, through the resonances of vowels, in syllables with
-/// gaps between words.
+/// Speech-like: vocal cord beats at `pitch` through vowel resonances, with gaps between words.
 pub fn speech(secs: f32, pitch: f32, level: f32) -> Vec<Frame> {
     let n = (secs * SR as f32) as usize;
     let mut out = vec![[0f32; 2]; n];
@@ -60,7 +59,6 @@ pub fn speech(secs: f32, pitch: f32, level: f32) -> Vec<Frame> {
     let mut mouth: [Biquad; 3] = Default::default();
     for (i, o) in out.iter_mut().enumerate() {
         let t = i as f32 / SR as f32;
-        // four syllables a second, every fifth is a pause
         let k = (t * 4.0) as usize;
         let within = (t * 4.0).fract();
         let loud = if k % 5 == 4 { 0.0 } else { (within / 0.15).min((0.9 - within) / 0.25).clamp(0.0, 1.0) };
@@ -74,9 +72,7 @@ pub fn speech(secs: f32, pitch: f32, level: f32) -> Vec<Frame> {
         }
         let before = turn;
         turn += (pitch * (1.0 + 0.03 * (TAU * 5.0 * t).sin() + 0.08 * (TAU * 0.4 * t).sin())) as f64 / SR as f64;
-        // a beat falls between two samples
         let x = if turn.fract() < before.fract() { 1.0 } else { 0.0 };
-        // the cords do not close with a bang, high tones are weaker
         soft += (x - soft) * 0.06;
         let x = [soft, 0.0];
         let y: f64 = mouth.iter_mut().zip([1.0, 0.6, 0.3]).map(|(m, g)| m.step(x)[0] * g).sum();
@@ -93,8 +89,6 @@ pub fn noise_like(n: usize, seed: u32, level: f32) -> Vec<Frame> {
 
 #[test]
 fn bent_sound_keeps_its_time() {
-    // nothing is bent at a low level, so what comes out has to be what went in, also with half of it mixed in:
-    // a sample too early or too late would take 6 dB from the highest tones
     for mix in [1.0, 0.5] {
         for f in [100.0, 5000.0, 15000.0, 19000.0] {
             let d = Distortion { drive: 0.0, tone: 20000.0, level: 0.0, kind: Dirt::Hard, mix, ..Default::default() };
@@ -110,14 +104,11 @@ fn bent_sound_keeps_its_time() {
 fn distortion_makes_overtones_and_no_wrong_tones() {
     for (kind, name) in [(Dirt::Soft, "soft"), (Dirt::Hard, "hard"), (Dirt::Tube, "tube")] {
         let d = |drive| Fx::Distortion(Distortion { kind, drive, tone: 20000.0, level: 0.0, ..Default::default() });
-        // overtones of 1 kHz
         let out = run(d(24.0), &made(0.6, sine(1000.0, 0.25)));
         let tones: Vec<f32> = (1..=7).map(|k| to_db(part(&out[4800..24000], 0, 1000.0 * k as f32))).collect();
         println!("{name}, 1 kHz at 24 dB: overtones {:?}", tones.iter().map(|t| (t - tones[0]).round()).collect::<Vec<_>>());
         assert!(tones[2] - tones[0] > -20.0);
-        // only an uneven curve makes even ones
         assert_eq!(tones[1] - tones[0] > -40.0, kind == Dirt::Tube);
-        // everything of a 4.3 kHz tone that is not an overtone came back from above half the rate
         let out = run(d(24.0), &made(0.6, sine(4300.0, 0.25)));
         let all = power(&out[4800..24000]);
         let right: f64 = (1..=5).map(|k| (part(&out[4800..24000], 0, 4300.0 * k as f32) as f64).powi(2) / 2.0).sum();
@@ -125,7 +116,6 @@ fn distortion_makes_overtones_and_no_wrong_tones() {
         println!("{name}: wrong tones {wrong:.0} dB");
         assert!(wrong < -50.0, "{name} {wrong}");
     }
-    // the bit crusher: noise of the steps, 6 dB for every bit
     let crush =
         |bits| Fx::Distortion(Distortion { kind: Dirt::Crush, drive: 0.0, bits, rate: 48000.0, tone: 20000.0, level: 0.0, mix: 1.0 });
     let x = made(1.0, |i| 0.8 * noise(i / 50.0) * 0.3 + sine(313.7, 0.5)(i));
@@ -157,12 +147,10 @@ fn exciter_adds_only_high_overtones() {
 
 #[test]
 fn levels() {
-    // twice as far below the threshold
     let e = effect(Fx::Expander(Expander { threshold: -30.0, ratio: 2.0, most: 40.0, ..Default::default() }));
     for (x, y) in [(-10.0, 0.0), (-40.0, -10.0), (-50.0, -20.0), (-80.0, -40.0)] {
         near(super::through(&e, 1000.0, from_db(x)), y, 1.0);
     }
-    // hits every half second, each rings on
     let hits = made(4.0, |i| 0.5 * (-(i % 24000.0) / 6000.0).exp() * (i * 0.1).sin());
     let level = |v: &[Frame], ms: usize| to_db(rms(&v[96000 + ms * 48..96000 + (ms + 8) * 48])[0]);
     for (attack, sustain) in [(12.0, 0.0), (-12.0, 0.0), (0.0, 12.0), (0.0, -12.0)] {
@@ -190,12 +178,10 @@ fn width() {
 
 #[test]
 fn moving_effects() {
-    // chorus and flanger: impulses show the delays
     let click = made(0.5, |i| if i == 4800.0 { 1.0 } else { 0.0 });
     let c = run(Fx::Chorus(Chorus { rate: 0.02, depth: 0.0, delay: 20.0, mix: 1.0 }), &click);
     let at = |v: &[Frame]| (0..v.len()).max_by(|a, b| v[*a][0].abs().total_cmp(&v[*b][0].abs())).unwrap() as f32 / 48.0 - 100.0;
     near(at(&c), 20.0, 0.03);
-    // a flanger standing still is a comb: 1 ms puts holes at 500, 1500, 2500 Hz
     let f = |freq| {
         let f = Flanger { rate: 0.02, depth: 0.0, delay: 1.0, feedback: 0.0, mix: 0.5 };
         to_db(part(&run(Fx::Flanger(f), &made(0.5, sine(freq, 0.5)))[4800..19200], 0, freq) / 0.5)
@@ -203,7 +189,6 @@ fn moving_effects() {
     println!("flanger: 500 Hz {:.0}, 1000 Hz {:.1}, 1500 Hz {:.0} dB", f(500.0), f(1000.0), f(1500.0));
     assert!(f(500.0) < -30.0 && f(1500.0) < -30.0);
     near(f(1000.0), 0.0, 0.2);
-    // six allpasses turn by 180 degrees at 0.27, 1 and 3.7 times their frequency
     let p = |freq| {
         let p = Phaser { rate: 0.02, depth: 0.0, freq: 1000.0, feedback: 0.0, mix: 0.5 };
         to_db(part(&run(Fx::Phaser(p), &made(0.5, sine(freq, 0.5)))[4800..19200], 0, freq) / 0.5)
@@ -211,7 +196,6 @@ fn moving_effects() {
     println!("phaser: 268 Hz {:.0}, 577 Hz {:.1}, 1000 Hz {:.0} dB", p(268.0), p(577.4), p(1000.0));
     assert!(p(1000.0) < -30.0 && p(268.0) < -25.0);
     near(p(577.4), 0.0, 0.3);
-    // tremolo: 4 Hz, half as loud at its lowest, and the other way round on the other side
     let t = run(Fx::Tremolo(Tremolo { rate: 4.0, depth: 0.5, sides: 1.0 }), &made(1.0, sine(1000.0, 0.5)));
     let level = |ms: usize, c: usize| rms(&t[ms * 48..(ms + 4) * 48])[c] * 2f32.sqrt() / 0.5;
     near(level(248, 0), 1.0, 0.02);
@@ -229,7 +213,7 @@ fn rooms() {
             let at = |ms: f32| to_db(rms(&out[(ms * 48.0) as usize..((ms + 60.0) * 48.0) as usize])[0]);
             let (a, b) = (120.0, 120.0 + decay * 400.0);
             let fall = (at(a) - at(b)) / (b - a) * 1000.0;
-            // how full it is 60 ms after a click: the share of samples outside of one deviation, 0.32 for a dense room
+            // divided by the share outside one deviation of a normal spread, 0.317
             let click = run(r, &made(0.5, |i| if i == 0.0 { 1.0 } else { 0.0 }));
             let part = &click[60 * 48..80 * 48];
             let dev = rms(part)[0];
@@ -282,7 +266,6 @@ fn vowel(freq: f32) -> Vec<Frame> {
             Biquad::new([1.0 - r, 0.0, r - 1.0, -2.0 * r * w.cos(), r * r])
         })
         .collect();
-    // overtones added up, so no beat falls between samples
     let n = (12000.0 / freq) as usize;
     made(1.0, |i| (1..=n).map(|k| sine(freq * k as f32, 1.0 / n as f32)(i)).sum::<f32>())
         .into_iter()
@@ -322,7 +305,6 @@ fn voices_change_pitch_and_throat() {
     println!("robot {:.1} Hz, regularity {:.2}. whisper regularity {:.2}", r.0, r.1, w.1);
     near(r.0, 93.75, 0.5);
     assert!(r.1 > 0.9 && w.1 < 0.6);
-    // untouched but for the delay that is taken out
     assert!(snr(&v[4800..100000], &run(voice(0.0, 0.0, Speech::Natural), &v)[4800..100000]) > 90.0);
 }
 
@@ -336,7 +318,6 @@ fn spiky(v: &[Frame]) -> f32 {
         fft.run(&mut z);
         all.push(z[10..400].iter().map(|z| z[0] as f64 * z[0] as f64 + z[1] as f64 * z[1] as f64).collect::<Vec<_>>());
     }
-    // every frequency against its own mean, or a coloured noise would look spiky
     let n = (all.len() * all[0].len()) as f64;
     let means: Vec<f64> = (0..all[0].len()).map(|k| all.iter().map(|m| m[k]).sum::<f64>() / all.len() as f64).collect();
     all.iter_mut().for_each(|m| m.iter_mut().zip(&means).for_each(|(p, m)| *p /= m));
@@ -360,7 +341,6 @@ pub fn taught(name: &str, sound: &[Frame], fx: Fx, range: Option<(i64, i64)>) ->
 fn noise_goes_without_chirping() {
     let clean = speech(8.0, 130.0, 0.1);
     for (db, least) in [(10.0, 5.0), (20.0, 2.0)] {
-        // coloured, like a real fan or a cheap microphone
         let n = apply(&Fx::Eq(Eq::with(&[(1, 300.0, 9.0), (4, 5000.0, -9.0)])), &noise_like(clean.len(), 7, 1.0));
         let k = 0.1 * from_db(-db) / (power(&n) as f32).sqrt();
         let n: Vec<Frame> = n.iter().map(|v| v.map(|x| x * k)).collect();
@@ -369,7 +349,6 @@ fn noise_goes_without_chirping() {
             let fx = taught("noise", &mixed, Fx::Noise(Noise::default()), range);
             let out = run(fx, &mixed);
             let (a, b) = (snr(&clean[9600..], &mixed[9600..]), snr(&clean[9600..], &out[9600..]));
-            // only noise, in and out
             let alone = run(fx, &n);
             let less = to_db(rms(&alone[48000..])[0] / rms(&n[48000..])[0]);
             let (s0, s1) = (spiky(&n[48000..]), spiky(&alone[48000..]));
@@ -377,7 +356,6 @@ fn noise_goes_without_chirping() {
             assert!(b - a > least && less < -12.0 && s1 < s0 * 2.5);
         }
     }
-    // a clean voice stays what it was
     let fx = taught("quiet", &plus(&clean, &noise_like(clean.len(), 3, 1e-4)), Fx::Noise(Noise::default()), None);
     let s = snr(&clean[9600..], &run(fx, &clean)[9600..]);
     println!("a voice with nearly no noise: {s:.0} dB unchanged");
@@ -395,7 +373,6 @@ fn hum_is_found_and_taken_out() {
         near(h.freq, f, 0.05);
         let out = run(fx, &mixed);
         let less = to_db(rms(&run(fx, &hum)[96000..])[0] / rms(&hum[96000..])[0]);
-        // against the voice as the same dips leave it
         let (a, b) = (snr(&clean[48000..], &mixed[48000..]), snr(&run(fx, &clean)[48000..], &out[48000..]));
         println!("hum at {f}: found {:.2} Hz, {less:.0} dB less, voice {a:.1} -> {b:.1} dB", h.freq);
         assert!(less < -25.0 && b > a + 6.0);
@@ -423,7 +400,6 @@ fn clicks_are_repaired() {
     let alone = snr(&clean[4800..], &run(Fx::Clicks(Clicks::default()), &clean)[4800..]);
     println!("{count} clicks: {a:.1} -> {b:.1} dB, a clean voice stays the same to {alone:.0} dB");
     assert!(b > a + 10.0 && alone > 25.0);
-    // smacks: short, quiet, bright, in the gaps
     let clean = plus(&clean, &noise_like(clean.len(), 9, 0.0005));
     let places: Vec<usize> = (0..4).map(|k| 55000 + k * 60000 + 137 * k).collect();
     let mut mixed = clean.clone();
@@ -431,7 +407,6 @@ fn clicks_are_repaired() {
         (0..60).for_each(|j| mixed[at + j] = mixed[at + j].map(|x| x + 0.03 * noise((at * 7 + j) as f32) * (-(j as f32) / 20.0).exp()));
     }
     let out = run(Fx::Mouth(Mouth::default()), &mixed);
-    // what is wrong where the smacks are
     let wrong = |v: &[Frame]| {
         let d: Vec<Frame> = places.iter().flat_map(|a| (*a..a + 60).map(|i| [v[i][0] - clean[i][0]; 2])).collect();
         to_db(rms(&d)[0])
@@ -449,7 +424,6 @@ fn echo_and_wind() {
     let wet: Vec<Frame> = run(Fx::Reverb(room), &clean).iter().map(|v| v.map(|x| x * 0.6)).collect();
     let mixed = plus(&clean, &wet);
     let out = run(Fx::Echo(Echo { amount: 0.8, length: 0.8 }), &mixed);
-    // the pauses are where one hears the room: 1.0 to 1.25 s of every 1.25
     let gaps = |v: &[Frame]| {
         let g: Vec<Frame> = (1..6).flat_map(|k| v[(k * 60000 + 50000)..(k * 60000 + 59000)].to_vec()).collect();
         to_db(rms(&g)[0])
@@ -460,7 +434,6 @@ fn echo_and_wind() {
     println!("echo in the pauses {a:.1} -> {b:.1} dB, voice {kept:.1} dB, to the clean voice {s0:.1} -> {s1:.1} dB");
     assert!(b < a - 6.0 && kept > -3.0 && s1 > s0);
 
-    // gusts: noise below 100 Hz that comes and goes, far louder than the voice
     let low = apply(&Fx::Eq(Eq::with(&[(5, 60.0, 0.0)])), &noise_like(clean.len(), 11, 1.0));
     let low = apply(&Fx::Eq(Eq::with(&[(5, 90.0, 0.0)])), &low);
     let k = 0.3 / (power(&low) as f32).sqrt();
@@ -488,7 +461,6 @@ fn enhance_makes_it_loud_and_clean() {
             g.read().lufs
         };
         let out = run(fx, &mixed);
-        // pauses against speech
         let depth = |v: &[Frame]| to_db(rms(&v[108000..114000])[0] / rms(&v[60000..100000])[0]);
         println!(
             "enhance: {:.1} -> {:.1} LUFS, gain {:.1}, pauses {:.1} -> {:.1} dB",
@@ -505,7 +477,6 @@ fn enhance_makes_it_loud_and_clean() {
     }
 }
 
-/// how many times faster than real time each effect is
 #[test]
 fn cost_of_each_effect() {
     let v = speech(4.0, 130.0, 0.1);
@@ -534,7 +505,6 @@ fn every_effect_survives_every_setting() {
     }
 }
 
-/// Every ready-made voice is another one, and none jumps out: choosing one must not be a surprise for the ears.
 #[test]
 fn voices_differ_and_are_equally_loud() {
     let clean = [speech(4.0, 120.0, 0.08), speech(4.0, 210.0, 0.08)].concat();
@@ -548,7 +518,6 @@ fn voices_differ_and_are_equally_loud() {
     for name in voices() {
         let out = preset(name).iter().fold(clean.clone(), |v, e| apply(&e.fx, &v));
         let louder = lufs(&out) - lufs(&clean);
-        // how alike it is to the closest other one
         let close = heard.iter().map(|(n, v)| (snr_heard(v, &out), *n)).fold((-99.0, ""), |a, b| if b.0 > a.0 { b } else { a });
         println!("{name:>12}: {louder:+.1} dB, peak {:.2}, closest {:.1} dB to {}", peak(&out), close.0, close.1);
         if louder.abs() > 2.0 || peak(&out) > 1.0 || close.0 > 12.0 {
@@ -559,13 +528,12 @@ fn voices_differ_and_are_equally_loud() {
     assert!(voices().count() >= 15 && bad.is_empty(), "{bad:?}");
 }
 
-/// Ours is RNNoise written anew, so it has to do what the one in ffmpeg does with the same weights.
 #[test]
 fn isolate_is_rnnoise() {
     let clean = speech(6.0, 130.0, 0.1);
     let mixed = plus(&clean, &noise_like(clean.len(), 5, 0.02));
     let d = dir("isolate");
-    // the weights as ffmpeg wants them: sizes and sort of each layer, then its numbers
+    // ffmpeg's text format: sizes and sort of each layer, then its numbers
     let mut all = include_bytes!("../../../assets/rnnoise.bin").iter().map(|b| (*b as i8).to_string());
     let mut text = String::from("rnnoise-nu model file version 1\n");
     for (inputs, cells, sort, gates) in [(42, 24, 0, 1), (24, 24, 2, 3), (90, 48, 2, 3), (114, 96, 2, 3), (96, 22, 1, 1), (24, 1, 1, 1)] {
@@ -602,7 +570,6 @@ fn isolate_is_rnnoise() {
     assert!(best > 30.0);
 }
 
-/// Where playing begins must not be heard, though the network remembers. And it does nothing when it is asked for nothing.
 #[test]
 fn isolate_starts_anywhere() {
     let mixed = plus(&speech(8.0, 130.0, 0.1), &noise_like(8 * SR as usize, 5, 0.02));

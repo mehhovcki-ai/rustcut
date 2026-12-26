@@ -7,7 +7,6 @@ use std::sync::Arc;
 pub struct Live {
     pub strip: usize,
     pub lane: Lane,
-    /// where it was at which frame
     pub points: Vec<(i64, f32)>,
     value: f32,
     mode: Record,

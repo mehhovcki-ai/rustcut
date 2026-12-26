@@ -131,7 +131,6 @@ struct Entry {
     what: What,
     /// in English when it belongs to rustcut, that is what it is remembered by
     name: String,
-    /// the name as one sees it
     shown: String,
     /// at the right: its key, what kind it is, or where it lies
     hint: String,
@@ -537,7 +536,6 @@ pub fn show(ed: &mut Editor, ctx: &egui::Context) {
         }
         Some(Line::More(g, _)) => {
             s.open.insert(g);
-            // the cursor is on the first of the new ones then
             s.again(&ed.settings.searched);
         }
         _ => {}
@@ -814,7 +812,6 @@ mod tests {
         let all = all_of(&mut ed);
         let mut bad = vec![];
         for (typed, first) in [
-            // what other editors call it
             ("blade", "Commands: Blade: click to cut"),
             ("razor", "Commands: Blade: click to cut"),
             ("crop", "Commands: Crop in the player"),
@@ -833,7 +830,6 @@ mod tests {
             ("preferences", "Commands: Settings"),
             ("chroma key", "Effects: Green screen"),
             ("stabilize", "Effects: Shake reduction"),
-            // names, parts of them, and a key
             ("split", "Commands: Split at playhead"),
             ("SPLIT at", "Commands: Split at playhead"),
             (if cfg!(target_os = "macos") { "cmd+b" } else { "ctrl+b" }, "Commands: Split at playhead"),
@@ -852,14 +848,12 @@ mod tests {
             ("autosave", "Settings: Save at least every"),
             ("one click", "Settings: One click adds from the library"),
             ("size of texts", "Settings: Size of texts and buttons"),
-            // the project
             ("evening", "Clips: Evening walk.mp4"),
             ("opening", "Clips: Opening"),
             ("zażółć gęślą", "Clips: Opening"),
             ("dog", "Markers: Dog"),
             ("louder", "Markers: Chorus: louder here"),
             ("drums", "Files: Drums.wav"),
-            // slips of the finger, only when nothing is written like that
             ("trasnition", "Transitions: Dissolve"),
             ("gausian", "Effects: Gaussian blur"),
             ("vingette", "Effects: Vignette"),
@@ -887,7 +881,6 @@ mod tests {
         for name in ["One click adds from the library", "Accent colour", "Proxies", "Use at most", "Shortcuts"] {
             assert!(settings.contains(&name), "{settings:?}");
         }
-        // what it is remembered by is there once
         let mut seen = BTreeSet::new();
         for k in all.iter().filter_map(|e| e.what.key(&e.name)) {
             assert!(seen.insert(k.clone()), "{k}");
@@ -903,13 +896,11 @@ mod tests {
             super::find(&all, typed, &last, &open.iter().copied().collect())
         };
         let name = |l: Line| if let Line::Hit(i) = l { all[i].name.as_str() } else { "" };
-        // nothing typed
         let lines = find("", &["Emoji Fire", "Run Split", "Look Gone"], &[]);
         assert_eq!((lines[0], name(lines[1]), name(lines[2])), (Line::Head("Used last"), "Fire", "Split at playhead"));
         assert_eq!(lines[3], Line::Head("Commands"));
         assert!(lines.len() > Action::ALL.len());
         assert_eq!(find("", &[], &[])[0], Line::Head("Commands"));
-        // of those that are as good the last one is first
         let hearts = |last: &[&str]| {
             let lines = find("heart", last, &[]);
             let at = lines.iter().position(|l| *l == Line::Head("Emoji")).unwrap();
@@ -917,7 +908,6 @@ mod tests {
         };
         assert_ne!(hearts(&[]), "Blue heart");
         assert_eq!(hearts(&["Emoji Blue heart"]), "Blue heart");
-        // a long group is short until somebody wants all of it
         let few = find("heart", &[], &[]);
         let more = few.iter().find_map(|l| if let Line::More(Group::Emoji, n) = l { Some(*n) } else { None }).unwrap();
         assert_eq!(find("heart", &[], &[Group::Emoji]).len(), few.len() + more - 1);
@@ -945,7 +935,6 @@ mod tests {
             println!("{typed}: {:?}", start.elapsed());
         }
         println!("{} things: {made:?} to open, at most {worst:?} for a letter", all.len());
-        // without optimisation on a busy machine, a person sees nothing below 0.1 s in the real one
         assert!(made.as_secs_f64() < 3.0 && worst.as_secs_f64() < 2.0);
     }
 
@@ -991,7 +980,6 @@ mod tests {
         assert!(ed.p.clip(3).unwrap().worn_voice().is_some());
         ed.undo();
         assert_eq!(*ed.p, *before);
-        // the second line, and one that opens the rest of its group
         let texts = |p: &Project| p.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.words()).map(String::from).collect::<Vec<_>>();
         go(&mut ed, "red heart", &[Key::ArrowDown, Key::ArrowUp]);
         assert!(texts(&ed.p).contains(&"❤️".to_string()), "{:?}", texts(&ed.p));
@@ -1009,7 +997,6 @@ mod tests {
         let before = ed.p.clone();
         for out in [vec![key(Key::Escape, Modifiers::NONE)], vec![key(Key::P, Modifiers::COMMAND | Modifiers::CTRL)]] {
             ed.act(Action::Search);
-            // the key that opened it is still there in this frame
             press(&mut ed, vec![vec![key(Key::P, Modifiers::COMMAND)], vec![Event::Text("spl".into())]]);
             assert_eq!(ed.search.as_ref().unwrap().typed, "spl");
             press(&mut ed, vec![out]);

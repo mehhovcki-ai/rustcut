@@ -1,5 +1,4 @@
-//! Bars, waves and circles that move with a sound. Each is drawn into a texture of its own and then goes
-//! through transform, effects and blending like any picture.
+//! Bars, waves and circles that move with a sound, drawn into a texture and blended like any picture.
 use super::renderer::{begin, canvas, pipe};
 use crate::audio::{BANDS, Bank, Wait};
 use crate::model::*;
@@ -27,7 +26,6 @@ pub(super) fn heights(bank: &Bank, p: &Project, v: &Visual, frame: i64, wait: bo
     let (t, n) = (frame as f64 + 0.5, v.count.clamp(4, Visual::MOST) as usize);
     if v.shown == Shown::Wave {
         let all = bank.wave(p, v.hear, t, 0.04, n, wait)?;
-        // calm at both ends, so it does not look cut off
         let ends = |i: usize| (std::f32::consts::PI * i as f32 / (n - 1) as f32).sin().powf(0.4);
         return Ok(all.iter().enumerate().map(|(i, x)| (x * v.strength * 1.5 * ends(i)).clamp(-1.0, 1.0)).collect());
     }
@@ -38,12 +36,11 @@ pub(super) fn heights(bank: &Bank, p: &Project, v: &Visual, frame: i64, wait: bo
     let at = |i: usize| {
         let x = (from + (to - from) * (i as f32 + 0.5) / own as f32).clamp(0.0, BANDS as f32 - 1.001);
         let (k, f) = (x as usize, x.fract());
-        // the quiet half of what is heard would only be a carpet
+        // power 1.6 keeps the quiet bands from making a carpet
         ((bands[k] * (1.0 - f) + bands[k + 1] * f).powf(1.6) * v.strength).clamp(0.0, 1.0)
     };
     let mut all: Vec<f32> = (0..own).map(at).collect();
     if v.sides {
-        // the deepest ones meet in the middle, for a circle at the top
         let right = all.clone();
         all.reverse();
         all.extend(&right[own * 2 - n..]);

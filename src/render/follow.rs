@@ -8,8 +8,7 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
-/// What one has to know about the rest of the project to say where a clip is: the sizes at 100 % of all clips it follows,
-/// over others too, and a way to hear.
+/// What following needs to know about the rest of the project: sizes and sounds of the clips it follows.
 pub struct Leads {
     sizes: Vec<(Id, (f32, f32))>,
     /// clips whose shaking is taken away, and how at this frame: a thing in the picture is moved by that too
@@ -33,8 +32,7 @@ impl Leads {
     pub(super) fn moment(&self, frame: f64) -> i64 {
         if (frame - self.now as f64).abs() < 1.0 { self.now } else { frame.floor() as i64 }
     }
-    /// Where a point of the picture of a clip is once its shaking is taken away, both with 0 in the middle and 0.5 at the edge. The
-    /// way back of what steady.wgsl does.
+/// A point of the picture with its shaking taken away, with 0 in the middle and 0.5 at the edge.
     pub fn steadied(&self, clip: Id, [x, y]: [f32; 2], (w, h): (f32, f32)) -> [f32; 2] {
         let Some((_, [dx, dy, turn, grow])) = self.calm.iter().find(|c| c.0 == clip) else { return [x, y] };
         let ((s, c), k, [x, y]) = (turn.sin_cos(), (-grow).exp(), [x * w, y * h]);
@@ -146,7 +144,6 @@ impl Carry {
         let k = around(&self.0, [0.0; 2]).1.clamp(0.01, 100.0);
         if (k - 1.0).abs() < 1e-3 { 1.0 } else { 2f32.powf((k.log2() * 4.0).ceil() / 4.0) }
     }
-    /// The same for a canvas of another size.
     pub fn put(&self, u: &mut Uniform, k: f32) {
         u.carry(mul(scaled(k), mul(self.0, scaled(1.0 / k))));
     }
@@ -162,7 +159,6 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
     let l = p.lead(f.to, frame)?;
     let canvas = [p.w as f32, p.h as f32];
     if let Some(id) = f.trace.filter(|_| f.fill) {
-        // where it would be at 100 % in the middle covers the thing
         let live = leads.live(p, c, frame - c.start as f64);
         let [cl, ct, cr, cb] = [Param::CropL, Param::CropT, Param::CropR, Param::CropB].map(|v| live.get(v, frame - c.start as f64));
         let size = [natural.0 * (1.0 - cl - cr).max(0.01), natural.1 * (1.0 - ct - cb).max(0.01)];
@@ -177,7 +173,6 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
         return Some(mul(now, surface(&q.map(|c| [c[0] * canvas[0], c[1] * canvas[1]]), canvas[1])?.inverse()));
     }
     let ([x, y], size, turn) = ([f.rest[0] * canvas[0], f.rest[1] * canvas[1]], f.rest[2].max(1e-4), f.rest[3]);
-    // Who follows is not stretched along, or its letters would be. But the spot of the leader it was put on is somewhere else now.
     let wide = stretch_of(p, l, frame, leads);
     let aside = if f.trace.is_some() || !f.place || l.space.is_some() || wide == f.wide {
         [0.0; 2]
@@ -187,21 +182,17 @@ fn carried(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, leads: &Leads
         let (was, is) = (point(&now, on), point(&now, [0, 1].map(|i| on[i] * wide[i] / f.wide[i].max(1e-4))));
         [is[0] - was[0], is[1] - was[1]]
     };
-    // a flat one does not lean when what it follows leans in space
     if f.place && f.size && f.turn && l.space.is_none() {
-        // all of it, perspective too
         return Some(mul(moved(aside[0], aside[1]), mul(now, mul(scaled(1.0 / size), mul(turned(-turn), moved(-x, -y))))));
     }
     let (to, k, a) = around(&now, [0.0; 2]);
     let bend = mul(turned(if f.turn { a - turn } else { 0.0 }), scaled(if f.size { k / size } else { 1.0 }));
     if f.trace.is_some() && f.place && !f.size {
-        // A name over a head stays over it when the head comes closer, only the letters do not grow
         let own = anchor(p, &leads.live(p, c, frame - c.start as f64), natural, frame);
         let away = mul(turned(if f.turn { a - turn } else { 0.0 }), scaled(k / size));
         let there = point(&mul(moved(to[0], to[1]), mul(away, moved(-x, -y))), own);
         return Some(mul(moved(there[0], there[1]), mul(bend, moved(-own[0], -own[1]))));
     }
-    // without its place it stays and turns around its own anchor
     let (from, to) = if f.place { ([x, y], to) } else { [anchor(p, &leads.live(p, c, frame - c.start as f64), natural, frame); 2].into() };
     Some(mul(moved(to[0] + aside[0], to[1] + aside[1]), mul(bend, moved(-from[0], -from[1]))))
 }
@@ -220,15 +211,10 @@ fn anchor(p: &Project, c: &Clip, natural: (f32, f32), frame: f64) -> [f32; 2] {
     [x, p.h as f32 * (0.5 + g(Param::Y)) + natural.1 * g(Param::AnchorY) / 2.0]
 }
 
-/// From pixels around the anchor of `l`, at 100 %, to the canvas. It is where the clip itself is, whatever a transition
-/// does to the picture. While nobody sees it, before and after its time, it stands still.
-///
-/// With `thing` it is not the clip but something in its picture, as large at 100 % as the canvas is high, and with `true` as a
-/// surface with four corners.
+/// From pixels around the anchor of `l` at 100 % to the canvas; still before and after its time.
 fn stands(p: &Project, l: &Clip, thing: Option<(Id, bool)>, frame: f64, leads: &Leads, deep: usize) -> Option<Mat> {
     let natural = leads.sizes.iter().find(|x| x.0 == l.id)?.1;
     let t = frame - l.start as f64;
-    // under a transition it is seen before its start and after its end
     let (from, to, tail) =
         p.find(l.id).map_or((l.start, l.end(), 0), |(t, i)| (p.tracks[t].seen(i).0, p.tracks[t].seen(i).1, p.tracks[t].tail(i)));
     let there = (from as f64..to as f64).contains(&frame);
@@ -241,7 +227,6 @@ fn stands(p: &Project, l: &Clip, thing: Option<(Id, bool)>, frame: f64, leads: &
         None => around_anchor(&now, t, natural),
     };
     if l.space.is_some() {
-        // as it is seen, so a label on the canvas can go with something in space
         let to = (eye(p, frame, canvas, leads), carried_in_space(p, l, natural, l.start as f64 + t, leads, deep));
         let u = place_in(&now, t, &poses, natural, canvas, Some(&to)).0;
         return Some(mul(u.mat(), within));
@@ -269,7 +254,6 @@ impl Flat {
 /// from pixels around a thing in the picture of `l` to uv, see `stands`
 fn in_picture(p: &Project, l: &Clip, (id, whole): (Id, bool), t: f64, natural: (f32, f32), leads: &Leads) -> Option<Mat> {
     let q = p.traced(l, id, t)?.map(|c| leads.steadied(l.id, c, natural)).map(|[x, y]| [x * natural.0, y * natural.1]);
-    // in pixels as it is seen, so what follows is not stretched along
     let [wide, high] = leads.live(p, l, t).ratio(t);
     let (q, natural) = (q.map(|[x, y]| [x * wide, y * high]), (natural.0 * wide, natural.1 * high));
     let side = p.h as f32;
@@ -311,7 +295,6 @@ fn carried_in_space(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, lead
         // it is kept in canvas heights around the middle
         Some(m) => Aff::moved([w / 2.0, h / 2.0, 0.0])
             .of(Aff(std::array::from_fn(|r| std::array::from_fn(|c| m[r * 4 + c] as f64 * if c == 3 { h } else { 1.0 })))),
-        // it began while both were flat
         None => {
             let [x, y, size, turn] = f.rest.map(f64::from);
             Aff::moved([x * w, y * h, 0.0]).of(Aff::turned(0.0, 0.0, turn)).of(Aff::scaled([size.max(1e-4); 3]))
@@ -324,7 +307,6 @@ fn carried_in_space(p: &Project, c: &Clip, natural: (f32, f32), frame: f64, lead
     let size = m.size();
     let turn = if f.turn { Aff(m.rigid().0.map(|r| [r[0], r[1], r[2], 0.0])) } else { Aff::ONE };
     let bend = turn.of(Aff::scaled([if f.size { size } else { 1.0 }; 3]));
-    // without its place it stays and turns around its own anchor
     let live = leads.live(p, c, frame - c.start as f64);
     let own = space::own(&live, frame - c.start as f64, natural, (p.w as f32, p.h as f32)).axis(3);
     let (from, to) = if f.place { (rest.axis(3), now.axis(3)) } else { (own, own) };
@@ -359,7 +341,6 @@ fn deep_stands(p: &Project, l: &Clip, thing: Option<Id>, frame: f64, leads: &Lea
     let now = leads.live(p, l, t);
     let poses = if there { now.poses(t, tail, p.fps) } else { vec![] };
     let canvas = (p.w as f32, p.h as f32);
-    // the camera does not matter for where it is
     let to = (Eye::plain(canvas), carried_in_space(p, l, natural, l.start as f64 + t, leads, deep));
     let world = place_in(&now, t, &poses, natural, canvas, Some(&to)).1?;
     if let Some(id) = thing {
@@ -388,7 +369,6 @@ impl Renderer {
         self.absorb(&before, p, id, frame);
         let Some(to) = to else { return };
         let Some(l) = p.lead(to, frame as f64) else { return };
-        // as if somebody followed the one in front, to know the sizes of everything before it
         let probe = Clip { follow: Some(Follow::all(to)), ..l.clone() };
         let leads = self.leads(p, &probe);
         let Some(m) = stands(p, l, thing.map(|t| (t, false)), frame as f64, &leads, 0) else { return };
@@ -411,7 +391,6 @@ impl Renderer {
                 [x / p.w as f32, y / p.h as f32]
             })
         });
-        // a head that looks aside seems to lean, and a name over it must not
         let turn = thing.is_none() || flat;
         if let Some(c) = p.clip_mut(id) {
             c.follow = Some(Follow { turn, rest, deep, trace: thing, quad, wide, ..Follow::all(to) });
@@ -508,7 +487,6 @@ fn settled_in_space(c: &mut Clip, m: Aff, (natural, canvas): ((f32, f32), (f32, 
     let now = m.of(space::own(&old, at, natural, canvas)).angles();
     for (v, now) in was.into_iter().zip(now) {
         let before = old.get(v, at);
-        // the short way there
         let by = (now as f32 - before + 180.0).rem_euclid(360.0) - 180.0;
         if by.abs() > 1e-3 {
             change(c.anim(v), &|v| v + by);

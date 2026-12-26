@@ -1,7 +1,6 @@
 use crate::export::*;
 
-/// Rough size of the finished file in bytes. With a quality instead of a bitrate the real one
-/// depends on the footage and is easily half or double of this.
+/// Rough size of the finished file in bytes. With a quality instead of a bitrate, the real size can be half or double.
 pub fn estimate(set: &Settings, frames: i64) -> u64 {
     let secs = set.fps.secs(frames);
     let pixels = set.w as f64 * set.h as f64 * frames as f64;

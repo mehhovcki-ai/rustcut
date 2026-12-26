@@ -1,5 +1,4 @@
-//! Speed curves and keyframes of the time through everything a clip can have: effects, cuts, directions, many
-//! speakers, repairs and beats.
+//! Speed curves and keyframes through effects, cuts, directions, speakers, repairs and beats.
 use super::*;
 
 fn curve(name: &str) -> Bend {
@@ -7,7 +6,6 @@ fn curve(name: &str) -> Bend {
 }
 
 impl Studio {
-    /// one clip on the first track that plays this curve over `from..to` seconds of a file
     fn curved(&mut self, media: Id, bend: &Bend, (from, to): (i64, i64), tape: bool) -> Id {
         self.p.tracks.clear();
         let id = self.clip(0, media, 0, (to - from) * 30, from * 30).id;
@@ -43,10 +41,8 @@ fn curves_go_through_effects_and_cuts() {
             let n = s.samples(id);
             let bare = s.mix(0, n, 1024);
             assert!(rms(&bare)[0] > 0.02, "{what}");
-            // an effect that does nothing changes nothing: it hears the same moments
             s.p.clip_mut(id).unwrap().sound_effects = vec![effect(Fx::Eq(Eq::default()))];
             same(&s.mix(0, n, 1024), &bare, 1e-4, &format!("{what}, through an equaliser"));
-            // one that looks ahead and one that echoes, whole and cut in three in the middle of the curve
             let c = s.p.clip_mut(id).unwrap();
             c.sound_effects = vec![
                 effect(Fx::Voice(Voice { pitch: -3.0, ..Default::default() })),
@@ -58,10 +54,8 @@ fn curves_go_through_effects_and_cuts() {
             s.p.split(second, len / 2).unwrap();
             same(&s.mix(0, n + SR as usize, 1024), &whole, 2e-3, &format!("{what}, cut"));
             assert!(rms(&whole[n + 2000..n + 9600])[0] > 1e-4, "{what}: the echo rings on");
-            // and without effects
             s.p.tracks[0].clips.iter_mut().for_each(|c| c.sound_effects.clear());
             same(&s.mix(0, n, 1024), &bare, 2e-3, &format!("{what}, cut and bare"));
-            // started in the middle and played backwards it is still a sound
             let mut out = vec![[0f32; 2]; SR as usize / 2];
             let mut mixer = Mixer::new(None);
             out.chunks_mut(500).enumerate().for_each(|(i, b)| _ = mixer.mix(&s.p, &s.bank, n as i64 / 2 - i as i64 * 500, -1, b));
@@ -74,7 +68,6 @@ fn curves_go_through_effects_and_cuts() {
 fn curves_keep_many_channels_together() {
     let mut s = Studio::new("curvewide");
     let f = s.dir.join("six.wav");
-    // a tone and a click at each full second in every channel, a different tone for each
     let tones: Vec<String> = (1..=6).map(|k| format!("0.1*sin(2*PI*{}*t)+0.5*lt(mod(t\\,1)\\,0.002)", k * 300)).collect();
     let src = format!("aevalsrc={}:d=8:s=48000:c=5.1", tones.join("|"));
     crate::media::tests::make(&["-f", "lavfi", "-i", &src, "-c:a", "pcm_s16le"], &f);
@@ -95,13 +88,11 @@ fn curves_keep_many_channels_together() {
         let first: Vec<usize> = (0..6)
             .map(|c| {
                 let v = channel(c);
-                // the last second is at half speed
                 let end = &v[n - SR as usize * 9 / 10..n - SR as usize / 2];
                 if !tape {
                     let (freq, _) = tone(end);
                     near(freq, (c + 1) as f32 * 300.0, 8.0);
                 }
-                // clicks after the first second of the clip
                 (SR as usize / 2..n).find(|i| v[*i][0].abs() > 0.35).unwrap()
             })
             .collect();
@@ -137,11 +128,9 @@ fn beats_are_heard_where_they_are_drawn() {
                 let at = s.p.fps.sample(*f) as usize;
                 assert!(peak(&v[at - 1600..at + 1600]) > 0.2, "{name} tape {tape} backwards {back}: nothing at the beat on frame {f}");
             }
-            // nothing is heard far from a beat
             for (i, _) in v.iter().enumerate().filter(|(_, v)| v[0].abs() > 0.3) {
                 let f = s.p.fps.frame_of_sample(i as i64);
                 assert!(
-                    // the beat on the edge belongs to the next clip
                     f > c.len - 4 || drawn.iter().any(|d| (d - f).abs() <= 2),
                     "{name} tape {tape} backwards {back}: a click on frame {f}, beats on {drawn:?}"
                 );
@@ -152,7 +141,6 @@ fn beats_are_heard_where_they_are_drawn() {
 
 #[test]
 fn a_tiny_speed_change_is_exact() {
-    // a click every second, for 20 s
     let mut s = Studio::new("drift");
     let m = s.media(20.0, |i| if i as i64 % 48000 == 24000 { 0.9 } else { 0.0 });
     s.clip(0, m, 0, 599, 0).speed = 1.0001;
@@ -162,7 +150,6 @@ fn a_tiny_speed_change_is_exact() {
         let top = (at - 200..at + 200).max_by(|a, b| v[*a][0].total_cmp(&v[*b][0])).unwrap();
         assert!(top.abs_diff(at) <= 1, "click {k} at {top} instead of {at}");
     }
-    // the same clock on a steady tone: no seams
     let m = s.media(20.0, |i| 0.5 * (std::f64::consts::TAU * 1000.0 * i as f64 / SR as f64).sin() as f32);
     s.p.tracks.clear();
     s.clip(0, m, 0, 599, 0).speed = 1.0001;

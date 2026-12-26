@@ -1,3 +1,4 @@
+//! The Source panel: the file that is open, its marks and what goes to the timeline from it.
 use super::bar;
 use crate::model::*;
 use crate::ui::widgets::{self, choice, drop_frame, icon_button, icons, name_field, play_at, seen, tip};
@@ -139,7 +140,6 @@ fn icon(ed: &mut Editor, ui: &mut Ui, sign: &str, a: Action, hint: &str) {
     let r = icon_button(ui, sign, None, hint);
     let key = keys::pretty(keys::bound(&ed.settings.keys, a));
     if r.on_hover_text(format!("{} ({key})", t!(hint))).clicked() {
-        // the press gave the source the keyboard, so this acts on it
         ed.act(a);
     }
 }

@@ -1,3 +1,4 @@
+//! Puts recordings of the same moment next to each other, found by their sound.
 use crate::model::*;
 use std::collections::BTreeSet;
 
@@ -24,9 +25,9 @@ pub struct Together {
 impl Project {
     /// Put recordings of the same moment next to `base`, to the sample and not only to the frame. `base` stays.
     pub fn align(&mut self, base: Id, found: &[Aligned], how: Together) {
-        // keyframes of the time can not be carried over to another file
+        // keyframes of the time do not carry over to another file
         let Some(a) = self.clip(base).filter(|c| !c.remapped()).cloned() else { return };
-        // what lies on a locked track does not come, so it can not be the one that is heard either
+        // clips on a locked track are left out, so they are not heard either
         let found: Vec<&Aligned> = found.iter().filter(|f| self.edit(f.clip).is_some()).collect();
         if found.is_empty() {
             return;
@@ -34,7 +35,6 @@ impl Project {
         let fps = self.fps.f64();
         for f in &found {
             let Some(old) = self.clip(f.clip).cloned() else { continue };
-            // its detached sound or picture goes along
             for id in self.with_groups(&[f.clip].into()) {
                 let Some((t, i)) = self.edit(id) else { continue };
                 let c = &self.tracks[t].clips[i];
@@ -44,14 +44,13 @@ impl Project {
                 let mut c = self.tracks[t].clips.remove(i);
                 let last = c.part(self.fps).1;
                 let rate = 1.0 + f.drift * 1e-6;
-                // without the correction it is right in the middle and off by the same at both ends
+                // without clock correction it fits the middle and drifts at both ends
                 let mid = (c.src_in + last) / 2.0;
                 let (rate, offset) = if how.clock { (rate, f.offset) } else { (1.0, f.offset + mid / rate - mid) };
                 c.speed = a.speed * rate;
-                // both play every moment at the same time, so a curve is the same one in the seconds of this file
+                // both play each moment together, so the curve is the same in this file's seconds
                 c.ramp = a.ramp.clone();
                 c.ramp.iter_mut().flat_map(|r| &mut r.points).for_each(|p| p.at = (p.at - offset) * rate);
-                // which second of it is heard at a frame of the timeline
                 let at = |frame: i64| rate * (a.moment((frame - a.start) as f64, self.fps) - offset);
                 let mut start = a.start + a.frame_at(c.src_in / rate + offset, self.fps).unwrap_or(0.0).round() as i64;
                 start = start.max(0);

@@ -111,7 +111,6 @@ fn a_lut_in_numbers() {
         c.effects[0].lut = Some(Arc::new(t).into());
         c
     };
-    // every colour stays what it is, in tables of any size
     for side in [2, 17, 33, 64, 65] {
         let off = worst(&paint(&gpu, &table(Cube::plain(side))), &by_hand(|c| c));
         // below half a step all colours of a video come out as they were
@@ -121,7 +120,6 @@ fn a_lut_in_numbers() {
     c = table(odd.clone());
     let off = worst(&paint(&gpu, &c), &by_hand(|c| look_up(&odd, c)));
     assert!(off < SAME, "{off}");
-    // half of it
     let mix = c.effects[0].slot("mix", 0).unwrap();
     c.anim_mut(mix).unwrap().v = 0.5;
     let half = by_hand(|c| {
@@ -135,7 +133,6 @@ fn a_lut_in_numbers() {
 #[test]
 fn a_grade_as_a_lut_gives_the_same_picture() {
     let gpu = Gpu::headless().unwrap();
-    // a table comes out as it went in
     let data = Cube::plain(33).data.iter().map(|c| [c[2], half(unhalf(c[0]) * 0.5), c[1]]).collect();
     let turned = Cube::new("x".into(), 33, [[0.0; 3], [1.0; 3]], data).unwrap();
     let mut c = with(LUT, &[]);
@@ -226,7 +223,6 @@ fn wheels_in_numbers() {
         }
     }
     test(&[("lift", 0.2), ("gamma", -0.3), ("gain", 0.4), ("offset", -0.1), ("gain_tint.1", 0.7), ("lift_tint.0", 0.6)]);
-    // what their names promise, black and white are the first and the last grey
     let ends = |values: &[(&str, f32)]| {
         let p = test(values);
         [p[5832], p[5832 + 255]].map(|c| (c[0] * 255.0).round())
@@ -239,7 +235,6 @@ fn wheels_in_numbers() {
     near(&[("lift", 0.2)], [13.0, 255.0]);
     near(&[("gain", -1.0)], [0.0, 128.0]);
     near(&[("gamma", 0.5)], [0.0, 255.0]);
-    // a push towards a colour is no brighter: more red and less green, by as much light
     for p in [[1.0, 0.0], [-0.3, 0.6], [0.2, -5.0]] {
         assert!(luma(tint(p)).abs() < 1e-3);
     }
@@ -273,7 +268,6 @@ fn curves_in_numbers() {
         let off = worst(&paint(&gpu, &c), &want);
         assert!(off < SAME, "{key}: {off}");
     }
-    // one colour first, then all of them
     let mut c = with("curves", &[]);
     lay(&mut c, "all", &shape);
     lay(&mut c, "red", &[[0.0, 1.0], [1.0, 0.0]]);
@@ -285,24 +279,20 @@ fn curves_in_numbers() {
 fn white_balance_in_numbers() {
     let gpu = Gpu::headless().unwrap();
     assert!(with("balance", &[]).effects_at(0.0).is_empty());
-    // lamp light on a grey wall
     let wall = [200.0 / 255.0, 160.0 / 255.0, 110.0 / 255.0];
     let light = |v: f32| v.powf(2.4);
     let y = luma(wall.map(light));
     let c = with("balance", &[("grey", wall[0]), ("grey.1", wall[1]), ("grey.2", wall[2])]);
     let got = paint(&gpu, &c);
-    // too much light turns white
     let burnt = |c: [f32; 3]| {
         let top = c[0].max(c[1]).max(c[2]);
         if top <= 1.0 { c } else { c.map(|v| (v / top) / top + 1.0 - 1.0 / top) }
     };
     let want = by_hand(|c| burnt(each(|i| c[i] * (y / light(wall[i])).powf(1.0 / 2.4))));
     assert!(worst(&got, &want) < SAME, "{}", worst(&got, &want));
-    // the wall itself is grey now, as bright as before
     let all: Vec<_> = vec![[half(wall[0]), half(wall[1]), half(wall[2]), half(1.0)]; 256];
     let [r, g, b, _] = run_through(&gpu, &c.effects_at(0.0), &all).unwrap()[0].map(unhalf);
     assert!((r - g).abs() < 0.002 && (g - b).abs() < 0.002 && (light(g) - y).abs() < 0.003, "{r} {g} {b}, {y}");
-    // the sliders are those of the Colour effect
     let values = [("temperature", -0.6), ("tint", 0.3)];
     let (a, b) = (paint(&gpu, &with("balance", &values)), paint(&gpu, &with("colour", &values)));
     let dark = |p: &[[f32; 4]]| {
@@ -332,7 +322,6 @@ fn one_colour_changes_alone() {
     };
     let same = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.0015);
     let (skin, sky, leaf, grey, brick) = ([0.8, 0.55, 0.45], [0.3, 0.5, 0.9], [0.2, 0.6, 0.1], [0.5; 3], [0.6, 0.15, 0.1]);
-    // red goes, everything else stays to the last bit
     let bw = run(&[("saturation", -1.0)], brick);
     let l = to_lab(brick)[0];
     let want = (1.055 * (l * l * l).powf(1.0 / 2.4) - 0.055).clamp(0.0, 1.0);
@@ -340,20 +329,16 @@ fn one_colour_changes_alone() {
     for c in [sky, leaf, grey] {
         assert_eq!(run(&[("saturation", -1.0)], c), c.map(|v| unhalf(half(v))));
     }
-    // the other way round only red is left
     assert!(same(run(&[("saturation", -1.0), ("others", 1.0)], brick), brick));
     let [r, g, b] = run(&[("saturation", -1.0), ("others", 1.0)], sky);
     assert!((r - g).abs() < 0.002 && (g - b).abs() < 0.002);
-    // a turn keeps brightness and strength, and goes from red to yellow to green
     let turned = run(&[("hue", 60.0), ("width", 180.0)], skin);
     let (a, b) = (to_lab(skin), to_lab(turned));
     let hue = |c: [f32; 3]| c[2].atan2(c[1]).to_degrees();
     assert!((a[0] - b[0]).abs() < 0.002 && (a[1].hypot(a[2]) - b[1].hypot(b[2])).abs() < 0.002);
     assert!((hue(b) - hue(a) - 60.0).abs() < 0.5, "{} {}", hue(a), hue(b));
-    // by brightness: every hue, but only what is dark
     let dark = [("width", 180.0), ("high", 0.3), ("soft", 0.0), ("light", 0.5)];
     assert!(same(run(&dark, [0.6; 3]), [0.6; 3]) && run(&dark, [0.2; 3])[0] > 0.22);
-    // shown is the range itself, the rest is dim and grey
     let show = [("show", 1.0)];
     assert!(same(run(&show, brick), brick));
     let [r, g, b] = run(&show, sky);

@@ -74,7 +74,7 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
         paint.hline(area.x_range(), y(v), Stroke::new(1.0, theme::LINE));
         paint.text(pos2(area.left() - 4.0, y(v)), Align2::RIGHT_CENTER, format!("{v}"), theme::SMALL, theme::DIM);
     }
-    // one column per point, with the loudest value that falls into it
+    // one column per point, the loudest value in it
     let count = area.width() as usize;
     let at = |v: &[f32], x: usize| {
         let (a, b) = (x * n / count, ((x + 1) * n / count).max(x * n / count + 1));
@@ -104,7 +104,6 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
             4.0,
         ));
     }
-    // too loud peaks get a mark at the top
     for x in 0..count {
         if at(&c.peak, x) > -1.0 {
             paint.vline(area.left() + x as f32, area.top()..=area.top() + 5.0, Stroke::new(1.0, theme::BAD));
@@ -119,7 +118,6 @@ fn graph(ed: &mut Editor, ui: &mut Ui, area: Rect, c: &Course, target: Option<f3
             ed.scrub(to);
         }
     }
-    // small names for the three lines
     let mut x = area.left() + 6.0;
     for (name, color) in [(t!("3 s"), theme::GOOD), (t!("0.4 s"), theme::DIM), (t!("whole so far"), theme::TEXT)] {
         let g = paint.layout_no_wrap(name.into(), theme::SMALL, color);

@@ -7,7 +7,6 @@ use crate::model::*;
 const W: usize = 960;
 const H: usize = 540;
 
-/// what stands before the screen, colours multiplied with how much of it there is
 struct Actor {
     colour: Vec<[f32; 3]>,
     there: Vec<f32>,
@@ -23,7 +22,6 @@ impl Actor {
             }
         }
     }
-    /// a shirt, a head with hair in two colours, buttons, and an arm that is out of focus
     fn new() -> Actor {
         let mut s = Actor { colour: vec![[0.0; 3]; W * H], there: vec![0.0; W * H] };
         let disc = |x: f32, y: f32, r: f32| move |a: f32, b: f32| r - (a - x).hypot(b - y) + 0.5;
@@ -64,16 +62,12 @@ impl Actor {
     }
 }
 
-/// how bright the screen is at a place: darker at the edges, and with a shadow on the floor
 fn light(x: f32, y: f32) -> (f32, bool) {
     let far = ((x - 480.0) / 480.0).hypot((y - 270.0) / 270.0) / 1.42;
     let shadow = ((40.0 - ((x - 700.0) * 0.6).hypot(y - 480.0)) / 30.0 + 0.5).clamp(0.0, 1.0);
     ((1.0 - 0.25 * far) * (1.0 - 0.4 * shadow), shadow > 0.0)
 }
 
-/// how far off everything is, from 0 to 255: the empty screen, what stands before it, its soft edges, the shadow, and a
-/// yellow button right at the edge. Then the colour in the soft edges: how much of the screen is left in it, and how much is
-/// missing of a colour across from that of the screen, which is what taking out too much looks like
 #[derive(Debug)]
 struct Score {
     screen: f32,
@@ -127,13 +121,11 @@ fn green_screens_leave_no_green() {
         let raw: Vec<u8> = (0..W * H)
             .flat_map(|i| {
                 let q = light((i % W) as f32, (i / W) as f32).0;
-                // the noise of a camera, the same every time
                 let noise = |k: usize| (((i * 3 + k) as u32).wrapping_mul(2654435761) >> 16) as f32 / 65535.0 * 0.05 - 0.025;
                 let c = [0, 1, 2].map(|k| actor.colour[i][k] + (1.0 - actor.there[i]) * colour[k] * q + noise(k));
                 c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
             })
             .collect();
-        // as a camera writes it, with colour at half the size
         let (file, video) = (d.join("raw"), d.join(format!("{name}.mp4")));
         std::fs::write(&file, raw).unwrap();
         let size = format!("{W}x{H}");
@@ -199,7 +191,6 @@ fn dark_goes_and_bright_stays() {
             c.anim_mut(slot).unwrap().v = v;
         }
         let f = r.effect_picture(std::slice::from_ref(&pic), 0, &c.effects_at(0.0), 0.0);
-        // the cards draw such a picture a little smaller, with a grey ground around it
         [70, 110, 150, 190].map(|x| f.data[(4 * 256 + x) * 4])
     };
     let (dark, bright) = (look(0.0), look(1.0));

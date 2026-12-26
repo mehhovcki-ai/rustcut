@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// what a dropped clip does to those that are there already
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Landing {
-    /// only where there is room
     Fit,
-    /// they make room
     Insert,
     Overwrite,
 }
@@ -35,9 +33,7 @@ impl Project {
         all().filter(|c| ids.contains(&c.id) || c.group.is_some_and(|g| groups.contains(&g))).map(|c| c.id).collect()
     }
 
-    /// Move clips by time, and those of one kind by `dtrack` tracks: sound that is grouped to a picture stays
-    /// on its track when the picture goes up. When something is in the way they land on the closest free spot.
-    /// Moving past the last track makes a new one.
+    /// Moves clips by time, and by `dtrack` tracks, to the closest free spot. Past the last track makes a new one.
     pub fn move_clips(&mut self, ids: &BTreeSet<Id>, mut dt: i64, kind: TrackKind, dtrack: i32) {
         // only materials go below the main track
         let held = |t: &Track| !t.lock && t.clips.iter().any(|c| ids.contains(&c.id));
@@ -58,7 +54,7 @@ impl Project {
             moving.extend(Vec::into_iter(out).map(|c: Clip| (t, c)));
         }
         let home: BTreeMap<Id, usize> = moving.iter().map(|(t, c)| (c.id, *t)).collect();
-        // they move as one block, or clips from two tracks could end up on top of each other
+        // one block, or clips from two tracks could end up on top of each other
         let old = self.of_kind(kind);
         let under = self.under();
         let row = |t: usize| old.iter().position(|&x| x == t).map(|r| r as i32).or((ground && under.contains(&t)).then_some(-1));
@@ -76,7 +72,7 @@ impl Project {
                         *t = to(r);
                     }
                 }
-                // all tracks below the main one count as one row, so clips from two of them can meet: then they stay on theirs
+                // the tracks below the main one count as one row, clips of two may meet
                 let mut spots: Vec<_> = moving.iter().map(|(t, c)| (*t, c.start, c.end())).collect();
                 spots.sort();
                 if spots.windows(2).any(|w| w[0].0 == w[1].0 && w[0].2 > w[1].1) {
@@ -88,18 +84,14 @@ impl Project {
         let (slot, mut moving): (Vec<_>, Vec<_>) = moving.into_iter().partition(|(t, _)| self.magnetic && Some(*t) == main);
         if let Some((_, first)) = slot.first() {
             let (id, was) = (first.id, first.start);
-            // ordered by their middles, so a clip slots in once most of it is past a neighbour
             let track = &mut self.tracks[main.unwrap()];
             let mut all: Vec<(i64, Clip)> = track.clips.drain(..).map(|c| (c.start + c.len / 2, c)).collect();
             all.extend(slot.into_iter().map(|(_, c)| (c.start + c.len / 2 + dt, c)));
             all.sort_by_key(|(k, _)| *k);
             track.clips = all.into_iter().map(|(_, c)| c).collect();
             self.pack_main();
-            // the rest of the block goes as far as the main clip really went
             dt = self.clip(id).map_or(0, |c| c.start - was);
             if self.linked {
-                // What sits on a main clip is moved by follow_main, when all main clips are in place. On another track
-                // its place may be taken, so there it is put like the rest.
                 let stays = |(t, c): &(usize, Clip)| home[&c.id] == *t && hosts.iter().any(|h| (h.0..h.1).contains(&c.start));
                 let (stay, free) = moving.into_iter().partition(stays);
                 moving = free;
@@ -113,8 +105,7 @@ impl Project {
         self.settle_down(moving, if cross { 0 } else { dt });
     }
 
-    /// Lifted clips that lie over a neighbour by less than half turn the overlap into a dissolve: the clip on the
-    /// left ends where the right one starts, and plays on under the transition. False when that is not possible.
+    /// Lifted clips that overlap a neighbour by less than half turn the overlap into a dissolve. False when that is not possible.
     fn cross(&mut self, moving: &mut [(usize, Clip)], dt: i64) -> bool {
         let mut todo = vec![];
         for (t, c) in moving.iter() {
@@ -212,8 +203,7 @@ impl Project {
         self.tracks[t].sort();
     }
 
-    /// Take away tracks that had clips in `before` and have none any more. Those stay that somebody added empty, locked or
-    /// gave settings of their own, and there is always a main track and one for sound.
+    /// Removes plain tracks that had clips in `before` and have none now, keeping the first of each kind.
     pub fn drop_emptied(&mut self, before: &Project) {
         let same = |a: &Track, b: &Track| (a.kind, &a.name) == (b.kind, &b.name);
         for i in (0..self.tracks.len()).rev() {
@@ -241,7 +231,6 @@ impl Project {
         }
         let t = self.of_kind(kind)[row];
         let track = &mut self.tracks[t];
-        // An adjustment layer works on what is below it. So it is no caption, and without room here it goes over everything.
         let adjust = c.kind == Kind::Adjust;
         let elsewhere = |p: &mut Project, c| if adjust { p.place_on_top(c) } else { p.place(kind, c) };
         if track.lock || adjust && track.captions {
@@ -270,7 +259,6 @@ impl Project {
         Some(start)
     }
 
-    /// Put the clip over everything that is seen at its time.
     pub fn place_on_top(&mut self, clip: Clip) {
         let used = |t: &usize| !self.tracks[*t].free(clip.start, clip.end());
         let video = self.of_kind(TrackKind::Video);
@@ -315,7 +303,6 @@ impl Project {
     /// closest snap target for any of `edges`: (how far to move, where the line goes)
     pub fn snap(&self, edges: &[i64], skip: &BTreeSet<Id>, playhead: Option<i64>, reach: i64) -> Option<(i64, i64)> {
         let clips = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| [c.start, c.end()]);
-        // of clips that are being moved the marks go along
         let marks =
             self.marks().into_iter().filter(|m| matches!(m.1, Mark::Clip(id, _) if !skip.contains(&id))).map(|m| m.0).collect::<Vec<_>>();
         let beats = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !skip.contains(&c.id)).flat_map(|c| self.beats(c)).map(|b| b.0);
@@ -323,15 +310,13 @@ impl Project {
         points.flat_map(|p| edges.iter().map(move |e| (p - e, p))).filter(|(d, _)| d.abs() <= reach).min_by_key(|(d, _)| d.abs())
     }
 
-    /// After the main track changed from how it was in `before`, move everything that sits on one of
-    /// its clips along with it. Clips that were moved by hand in the same step stay where they were put.
+    /// After the main track changed, move what sits on its clips along. Clips moved by hand stay.
     pub fn follow_main(&mut self, before: &Project) {
         let Some(&main) = self.of_kind(TrackKind::Video).first() else { return };
         let Some(old) = before.of_kind(TrackKind::Video).first().map(|&t| &before.tracks[t].clips) else { return };
         if !self.linked {
             return;
         }
-        // a film can have thousands of captions, and this runs while the mouse drags
         let place = before.tracks.iter().enumerate().flat_map(|(t, tr)| tr.clips.iter().enumerate().map(move |(i, c)| (c.id, (t, i))));
         let place: HashMap<Id, (usize, usize)> = place.collect();
         let mut moves: HashMap<Id, i64> = HashMap::new();
@@ -345,7 +330,7 @@ impl Project {
                 }
                 let Some(host) = old.iter().find(|h| h.start <= was.start && was.start < h.end()) else { continue };
                 let Some(now) = self.tracks[main].clips.iter().find(|n| n.id == host.id) else { continue };
-                // stay on the same moment of the picture, also when the front of the main clip was cut off
+                // keep the same moment of the picture, also when the main clip's front is cut
                 let to = was.start + own + now.start - host.start - now.cut_since(host, self.fps);
                 let to = to.max(now.start.min(was.start + own));
                 if to != c.start {

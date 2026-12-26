@@ -1,5 +1,4 @@
-//! Equaliser and everything that works with levels. All effects work on whole chunks, so where a block of the mix
-//! starts or ends changes nothing.
+//! Equaliser and everything that works with levels. All effects work on whole chunks.
 use crate::audio::*;
 use crate::model::*;
 use std::f32::consts::{FRAC_PI_4, SQRT_2, TAU};
@@ -19,7 +18,7 @@ pub fn keep(ms: f32, n: usize) -> f32 {
     (-(n as f32) / (ms.max(0.01) * 0.001 * SR as f32)).exp()
 }
 
-/// left and right for a pan of -1..1: the sum of the powers stays the same, the middle changes nothing
+/// left and right gain for a pan of -1..1, the power stays the same.
 pub fn pan(p: f32) -> [f32; 2] {
     if p == 0.0 {
         return [1.0; 2];
@@ -28,7 +27,7 @@ pub fn pan(p: f32) -> [f32; 2] {
     [l * SQRT_2, r * SQRT_2].map(|v| v.max(0.0))
 }
 
-/// A value that follows its target within some 30 ms, so a moved fader does not click.
+/// A value that follows its target over a few ms, so a moved fader does not click.
 #[derive(Clone, Copy)]
 pub struct Glide(pub f32);
 
@@ -44,12 +43,9 @@ impl Glide {
     }
 }
 
-/// a value on a straight line through the chunk
 pub fn ramp((from, to): (f32, f32), i: usize) -> f32 {
     from + (to - from) * (i + 1) as f32 / CHUNK as f32
 }
-
-// equaliser
 
 /// one second order filter, both channels at once
 #[derive(Clone, Copy, Default)]
@@ -166,10 +162,7 @@ impl EqDsp {
     }
 }
 
-// compressor, gate, de-esser
-
 pub struct CompDsp {
-    /// falls slowly, then `cut` follows it
     hold: f32,
     cut: f32,
     makeup: Glide,
@@ -198,7 +191,6 @@ impl CompDsp {
     }
 }
 
-/// a gain that moves from one value to another
 pub fn turn(part: &mut [Frame], from: f32, to: f32) {
     let n = part.len() as f32;
     for (i, v) in part.iter_mut().enumerate() {
@@ -266,7 +258,7 @@ impl EssDsp {
             if self.cut < 0.01 {
                 self.cut = 0.0;
             }
-            // a shelf that starts lower, so at `freq` most of the cut is there, and is not there at all at 0 dB
+            // the shelf starts at 0.6 of `freq`, so the cut is mostly there at `freq`
             self.shelf.c = design(Shape::HighShelf, &Band { on: true, freq: d.freq * 0.6, gain: -self.cut, q: 0.7 });
             for v in part {
                 *v = self.shelf.step(v.map(f64::from)).map(|x| x as f32);
@@ -328,7 +320,6 @@ impl HitDsp {
             let part_of = |x: f32| (x / 9.0).clamp(0.0, 1.0);
             let hit = part_of(self.env[0] - self.env[1]);
             let rings = part_of(self.env[3] - self.env[2]) * (1.0 - hit);
-            // silence is not worth lifting
             let want = if db < -70.0 { 0.0 } else { h.attack * hit + h.sustain * rings };
             let from = self.gain;
             self.gain = want + (from - want) * soft;
@@ -356,7 +347,6 @@ impl WidthDsp {
             let (mid, side) = ((v[0] + v[1]) * 0.5, (v[0] - v[1]) * 0.5);
             self.low += (side - self.low) * k + 1e-20;
             let x = ramp(width, i);
-            // bass is only made narrower, wide bass is weak on most speakers
             let side = side * x - self.low * (x - 1.0).max(0.0);
             *v = [mid + side, mid - side];
         }

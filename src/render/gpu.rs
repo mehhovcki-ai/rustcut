@@ -11,7 +11,7 @@ pub struct Gpu {
 impl Gpu {
     /// for the command line and tests, the window brings its own
     pub fn headless() -> Result<Gpu, String> {
-        // a driver can show up and still refuse to work, so go down the list until one does
+        // a driver can show up and still refuse, so try the next backend
         let mut why = String::new();
         for backends in Gpu::backends() {
             let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();

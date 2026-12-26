@@ -1,6 +1,5 @@
 //! Caption files: SubRip, WebVTT and SubStation Alpha. Read are words and times, how they look is up to our own styles.
-//! These files come from everywhere and most have something wrong with them. What can not be read is skipped and named by
-//! its line, the rest comes in.
+//! Files come from everywhere: what can not be read is skipped and named by its line, the rest comes in.
 use crate::model::{Cue, TextStyle};
 use std::fmt::Write;
 use std::io::Read as _;
@@ -14,12 +13,9 @@ pub enum Kind {
 }
 use Kind::*;
 
-/// what one can open
 pub const ENDINGS: [&str; 4] = ["srt", "vtt", "ass", "ssa"];
-/// the longest film has a tenth of a megabyte
 const LARGEST: u64 = 20 << 20;
 const MOST: usize = 20_000;
-/// nobody reads more at a time, and all of it has to become a picture
 const LETTERS: usize = 1000;
 const LINES: usize = 20;
 /// a hundred hours, in milliseconds
@@ -30,7 +26,6 @@ pub struct Found {
     pub cues: Vec<Cue>,
     /// lines of the file with something that was left out, and why
     pub skipped: Vec<(usize, &'static str)>,
-    /// how it was written, when that had to be guessed
     pub guess: Option<&'static str>,
 }
 
@@ -72,7 +67,6 @@ fn letters(bytes: &[u8]) -> (String, Option<&'static str>) {
     if let Ok(s) = std::str::from_utf8(bytes) {
         return (s.trim_start_matches('\u{feff}').into(), None);
     }
-    // One wrong byte in a UTF-8 file does not make it something else.
     let loose = String::from_utf8_lossy(bytes);
     let (bad, good) =
         loose.chars().filter(|c| !c.is_ascii()).fold((0, 0), |n, c| if c == '\u{fffd}' { (n.0 + 1, n.1) } else { (n.0, n.1 + 1) });
@@ -153,7 +147,6 @@ fn blocks(lines: &[&str], vtt: bool, out: &mut Found) {
     for (n, &i) in times.iter().enumerate() {
         let (a, b) = arrow(lines[i]).unwrap();
         let mut end = times.get(n + 1).copied().unwrap_or(lines.len());
-        // the number of the next one
         if end < lines.len() && end > i + 1 && lines[end - 1].trim().bytes().all(|c| c.is_ascii_digit()) {
             end -= 1;
         }
@@ -298,7 +291,6 @@ fn head((s, y, shape): (&TextStyle, f32, f32)) -> String {
     let ink = |[r, g, b, a]: [u8; 4]| format!("&H{:02X}{b:02X}{g:02X}{r:02X}", 255 - a);
     let on = |b: bool| if b { -1 } else { 0 };
     let font = if s.font.is_empty() { "Arial" } else { &s.font }.replace([',', '\n'], " ");
-    // a box is as thick as its outline
     let (edge, border, line) = match s.back {
         Some(back) => (ink(back), 3, s.size * 0.3),
         None => (ink(s.outline_color), 1, s.outline),
@@ -361,7 +353,6 @@ mod tests {
              gęślą\nDialogue: 0,1:01:01.04,1:01:02.00,D,,0,0,0,,A, B\\NC & <3\n",
             &want,
         );
-        // fields in another order, only some of them
         is("[Events]\nFormat: End,Start,Text\nDialogue: 0:00:02.00,0:00:01.00,a, b", &[(1000, 2000, "a, b")]);
     }
 
@@ -399,7 +390,6 @@ mod tests {
         ] {
             assert!(parse(none).cues.is_empty(), "{none}");
         }
-        // the limits: letters, lines, and signs that can not be seen
         let long = format!("00:00:01,000 --> 00:00:02,000\n{}", "é".repeat(5000));
         assert_eq!(seen(&long)[0].2.chars().count(), LETTERS);
         let high = format!("00:00:01,000 --> 00:00:02,000\n{}", "a\n".repeat(500));
@@ -409,7 +399,6 @@ mod tests {
         assert_eq!((parse(&many).cues.len(), parse(&many).skipped.len()), (MOST, 2));
     }
 
-    /// Cut off anywhere, or with any byte changed: something comes out, and nothing falls over.
     #[test]
     fn no_file_stops_the_program() {
         let cues = [cue(1000, 2000, "Zażółć {x} \\N <b>"), cue(2000, 3000, "б")];
@@ -453,7 +442,6 @@ mod tests {
             assert_eq!(letters(&old(west, false)), (west.into(), Some("Windows-1252")));
         }
         assert_eq!((EAST.chars().count(), WEST.chars().count()), (64, 32));
-        // a wrong byte between good ones does not turn all letters into others
         let mut one = "Zażółć gęślą jaźń".as_bytes().to_vec();
         one.push(0xe9);
         assert_eq!(letters(&one), ("Zażółć gęślą jaźń\u{fffd}".into(), None));
@@ -465,7 +453,6 @@ mod tests {
         let d = dir("caption-files");
         let odd = "a \\N b {c} \\{ <i>x</i>?";
         for fps in [Fps { num: 24000, den: 1001 }, Fps { num: 25, den: 1 }, Fps { num: 60, den: 1 }] {
-            // through frames and back, also hours later
             let mut p = Project { fps, ..Default::default() };
             let like = Clip::new(0, Content::Text(TextStyle::default()), 0, 1);
             let frames = [(1, 31), (31, 32), (60, 92), (250_000, 250_100)];
@@ -487,14 +474,11 @@ mod tests {
                 assert_eq!((&info[0]["codec_name"], info[0]["nb_read_packets"].as_str()), (&serde_json::json!(codec), Some("4")));
             }
         }
-        // signs that mean something in the format
         for kind in [Vtt, Ass] {
             assert_eq!(parse(&write(kind, &[cue(0, 1000, odd)], (&TextStyle::default(), 0.0, 1.0))).cues, [cue(0, 1000, odd)]);
         }
-        // one without words is left out, and an empty line does not cut the next one off
         let text = write(Srt, &[cue(0, 1000, " \n"), cue(1000, 2000, "a\n\nb")], (&TextStyle::default(), 0.0, 1.0));
         assert_eq!(text, "1\n00:00:01,000 --> 00:00:02,000\na\nb\n\n");
-        // not every ending is known, and a video is no text
         assert!(is_captions(Path::new("a.SRT")) && !is_captions(Path::new("a.txt")));
         std::fs::write(d.join("b.srt"), "hello").unwrap();
         assert!(read(&d.join("b.srt")).unwrap_err().starts_with("There are no captions"));
@@ -568,7 +552,6 @@ mod tests {
                 Some(true)
             );
             assert_eq!(bright(&out), 0, "they are not in the picture as well");
-            // the video ends after three seconds, and what comes later is not there
             for (n, word) in [(0, "Zażółć"), (1, "Hello")] {
                 let srt = d.join(format!("{ext}{n}.srt"));
                 make(&["-i", out.to_str().unwrap(), "-map", &format!("0:s:{n}")], &srt);
@@ -577,7 +560,6 @@ mod tests {
                 assert_eq!(got, [(0, 20, word.to_string()), (20, 40, "two".into()), (50, 60, "end".into())], "{ext}");
             }
         }
-        // a part of it counts from its own start, and one language has nothing to say there
         let out = d.join("part.mkv");
         assert!(go(&out, &["Polski", "Late"], Some((12, 48))).is_some());
         let srt = d.join("part.srt");

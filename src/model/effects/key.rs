@@ -1,3 +1,4 @@
+//! Effects that take a background away: people, a green screen and a black one.
 use super::{full, half};
 use crate::model::*;
 

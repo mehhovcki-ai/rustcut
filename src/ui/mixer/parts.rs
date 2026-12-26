@@ -13,7 +13,6 @@ pub fn title(ui: &Ui, rect: Rect, text: &str, color: Color32) {
     ui.interact(rect, ui.scope_id().with("title"), Sense::hover()).on_hover_text(text);
 }
 
-/// a button that stays pressed
 pub fn toggle(ui: &Ui, rect: Rect, text: &str, on: bool, color: Color32, hint: &str) -> Response {
     let r = ui.interact(rect, ui.scope_id().with(hint), Sense::click());
     let (text, hint) = (t!(text), t!(hint));
@@ -30,18 +29,15 @@ pub fn toggle(ui: &Ui, rect: Rect, text: &str, on: bool, color: Color32, hint: &
     let left = if signed { (rect.center().x - wide / 2.0).max(rect.left() + 21.0) } else { rect.center().x - wide / 2.0 };
     elide(ui.painter(), pos2(left, rect.center().y), rect.right() - left, text, fitting(ui.painter(), text, rect.right() - left), ink);
     if signed {
-        // the greys of on and off are not far apart
         power(ui.painter(), rect.left_center() + vec2(12.0, 0.0), on);
     }
     r.on_hover_text(hint)
 }
 
-/// green while something works on the sound
 pub fn power(paint: &Painter, at: Pos2, on: bool) {
     icons::paint(paint, at, icons::POWER, 12.0, if on { theme::GOOD } else { theme::DIM }, false);
 }
 
-/// Follow the mouse from where the handle was taken, so it never jumps to the mouse. Shift is finer.
 fn pull(ui: &Ui, r: &Response, now: f32, step: f32) -> Option<f32> {
     if r.drag_started() {
         ui.data_mut(|d| d.insert_temp(r.id, now));
@@ -65,7 +61,6 @@ fn small_number(ui: &mut Ui, rect: Rect, number: DragValue) -> Response {
     .inner
 }
 
-/// -1 to 1, a slider and the number
 pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let (slide, text) = (rect.with_max_x(rect.right() - 36.0), rect.with_min_x(rect.right() - 32.0));
     let r = ui.interact(slide, ui.scope_id().with("pan"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
@@ -80,7 +75,6 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     paint.rect_filled(handle, theme::ROUND, theme::TEXT);
 
     let mut new = pull(ui, &r, now, r.drag_delta().x / (slide.width() / 2.0 - 3.0)).map(|v| {
-        // the middle holds on a little, unless Shift asks for exact work
         if v.abs() < 0.05 && !ui.input(|i| i.modifiers.shift) { 0.0 } else { v }
     });
     if r.double_clicked() {
@@ -95,7 +89,6 @@ pub fn pan(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     new.map(|v| v.clamp(-1.0, 1.0)).filter(|v| *v != now)
 }
 
-/// the volume as a number that can be dragged and typed
 pub fn decibels(ui: &mut Ui, rect: Rect, now: f32) -> Option<f32> {
     let mut v = to_db(now).max(FLOOR) as f64;
     let show = |v: f64, _: std::ops::RangeInclusive<usize>| if v <= FLOOR as f64 { "-inf dB".into() } else { tf!("{:.1} dB", v + 0.0) };
@@ -118,7 +111,6 @@ fn color(db: f32) -> Color32 {
     }
 }
 
-/// Fader with its scale and the meter on the right.
 pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, name: &str) -> Option<f32> {
     let meter = rect.with_min_x(rect.right() - 13.0);
     let slide = rect.with_max_x(meter.left() - 5.0);
@@ -127,7 +119,6 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
     let groove = slide.right() - 16.0;
     let paint = ui.painter().clone();
 
-    // unity first, then every mark that has room
     let mut taken: Vec<f32> = vec![];
     for db in [0.0f32, 12.0, -10.0, -20.0, -30.0, -40.0, -60.0, 6.0, -5.0, -50.0] {
         let at = y(db);
@@ -181,7 +172,6 @@ pub fn fader(ui: &mut Ui, rect: Rect, needle: Option<&mut Needle>, now: f32, nam
     new.filter(|v| *v != now)
 }
 
-/// one meter, in dB, with the fall of a real one
 pub struct Needle {
     now: Wide,
     top: Wide,
@@ -202,7 +192,6 @@ impl Default for Needle {
 }
 
 impl Needle {
-    /// true while it still moves
     pub fn follow(&mut self, r: Reading, speakers: usize, dt: f32) -> bool {
         self.speakers = speakers.max(2);
         let low = FLOOR - 1.0;

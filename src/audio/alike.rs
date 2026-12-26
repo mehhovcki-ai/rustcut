@@ -1,18 +1,14 @@
-//! Finds everything in a sound that is like one place in it: every kick, once somebody has pointed at one. What starts at a
-//! moment is laid over what started at the example, tone by tone, and only the tones the example is made of count. So a kick
-//! is found under a hat too. The idea to match drums like this is from Yoshii and others, 2004.
+//! Finds the moments in a sound that are like one example picked by hand, e.g. every kick.
 use crate::audio::*;
 use crate::model::SR;
 use std::sync::{Arc, LazyLock};
 
-/// The first of these is on the hit, then how it falls, and what sounded before it. In steps of `STEP` seconds
+/// offsets in steps of `STEP` seconds from the hit
 const AFTER: [i64; 4] = [0, 1, 2, 4];
 const BEFORE: [i64; 3] = [-3, -2, -1];
 const STEP: f64 = 0.01;
 const SIZE: usize = AFTER.len() * BANDS;
-/// hits closer than this are one
 pub const APART: f64 = 0.04;
-/// less alike than this is nothing one would want to see
 const LEAST: f32 = 0.3;
 
 /// how much of each tone starts at a moment
@@ -21,9 +17,7 @@ type Start = [f32; SIZE];
 /// a sound that was looked through
 pub struct Alike {
     pcm: Arc<Pcm>,
-    /// makes every tone as strong as the others over the whole sound, or the bass would decide everything
     even: [f32; BANDS],
-    /// how much starts at every step, for whoever points at something
     starts: Vec<f32>,
 }
 
@@ -36,7 +30,6 @@ pub struct Hit {
 
 /// an example that is ready to be compared
 struct Shape {
-    /// times how much each tone counts
     tones: Start,
     counts: Start,
     size: f32,
@@ -68,11 +61,10 @@ impl Alike {
             even.iter_mut().zip(b).for_each(|(e, v)| *e += STRENGTH[*v as usize].powi(2));
         }
         let n = bands.len().max(1) as f32;
-        // a little more than even: what is rarely heard tells more
         let even = even.map(|e| ((e / n).sqrt() + 1e-6).powf(-1.1));
         let count = bands.len();
         let mut a = Alike { pcm, even, starts: vec![] };
-        // only what is there at once, or a loud sound would seem to begin before it does
+        // only what is there at once, or a loud sound would seem to begin early
         a.starts = each(count, 2, |_, t| a.start(t as i64)[..2 * BANDS].iter().sum());
         a
     }
@@ -126,21 +118,19 @@ impl Alike {
                 std::array::from_fn(|b| m[edge(b)..edge(b + 1).max(edge(b) + 1)].iter().map(|v| v * v).sum::<f32>().powf(0.35))
             })
             .collect();
-        // a soft hat counts as much as the bass under it
         let mean: [f32; 15] = std::array::from_fn(|b| looks.iter().map(|l| l[b]).sum::<f32>() / looks.len() as f32);
         let floor = mean.iter().fold(1e-6f32, |a, v| a.max(*v)) * 0.05;
         let rise = |k: usize| (0..15).map(|b| (looks[k + RISE][b] - looks[k][b]).max(0.0) / (mean[b] + floor)).sum::<f32>();
         let mid = AROUND as f32 - 3.0;
         let pull = |k: usize| rise(k) * (-0.5 * ((k as f32 - mid) / 15.0).powi(2)).exp();
         let best = (0..looks.len() - RISE).max_by(|a, b| pull(*a).total_cmp(&pull(*b))).unwrap_or(0);
-        // the middle of the rise, and the window sees it a little early
         (at + (best as f64 + 3.0 - AROUND as f64) / 1000.0 + 0.001).max(0.0)
     }
 
     /// All that is a bit like one of `yes` between two moments, in order. What is more like one of `no` gets less.
     pub fn find(&self, yes: &[f64], no: &[f64], part: (f64, f64)) -> Vec<Hit> {
         let step = |at: f64| (at / STEP).round() as i64;
-        // an example counts from where most of it starts, that can be beside its exact moment
+        // an example is taken from the strongest start within two steps
         let of = |at: f64| {
             let get = |t: i64| usize::try_from(t).ok().and_then(|t| self.starts.get(t)).copied().unwrap_or(0.0);
             (-2..=2).map(|d| step(at) + d).max_by(|a, b| get(*a).total_cmp(&get(*b))).unwrap()
@@ -151,7 +141,6 @@ impl Alike {
         let count = (step(part.1).min(self.starts.len() as i64) - from).max(0) as usize;
         let all: Vec<(f32, usize)> = each(count, 2, |_, i| {
             let x = self.start(from + i as i64);
-            // much quieter than the example is most often only a rest of something else
             let like = |s: &Shape| Some(s.like(&x)).map_or(0.0, |(like, loud)| like * (loud / 0.4).min(1.0));
             let best = good.iter().map(like).enumerate().max_by(|a, b| a.1.total_cmp(&b.1));
             let Some((which, yes)) = best else { return (0.0, 0) };
@@ -162,7 +151,6 @@ impl Alike {
         let reach = (APART / STEP) as i64;
         let top = |i: &i64| get(*i) > LEAST && (1..=reach).all(|d| get(*i) > get(i - d) && get(*i) >= get(i + d));
         let tops: Vec<i64> = (0..count as i64).filter(top).collect();
-        // Another sound beside an example can hide where that begins. What most of the best ones say is right.
         let late: Vec<f64> = (0..yes.len())
             .map(|n| {
                 let mut best: Vec<i64> = tops.iter().copied().filter(|i| all[*i as usize].1 == n).collect();
@@ -186,9 +174,8 @@ impl Alike {
     }
 }
 
-/// Hits that are meant and those that are only a bit alike most often lie apart: the border between them.
+/// the like value that splits meant hits from merely alike ones
 pub fn border(hits: &[Hit]) -> f32 {
-    // as angles, close to 1 small differences say much
     let mut x: Vec<f64> = hits.iter().filter(|h| h.like > 0.45).map(|h| (h.like as f64).acos()).collect();
     if x.len() < 3 {
         return 0.6;
@@ -208,6 +195,6 @@ pub fn border(hits: &[Hit]) -> f32 {
     (((x[best.1] + x[best.1 + 1]) / 2.0).cos() as f32).min(0.85)
 }
 
-/// of the bytes in `Bands`, as a height of the wave and not as power
+/// maps a band byte to a wave height, not power
 static STRENGTH: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|i| if i == 0 { 0.0 } else { 10f32.powf((i as f32 / 255.0 - 1.0) * 4.8) }));

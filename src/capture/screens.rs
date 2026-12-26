@@ -28,7 +28,6 @@ impl Screen {
         }
         self
     }
-    /// how large the picture is
     pub fn seen(&self) -> [u32; 2] {
         [0, 1].map(|i| self.size[i].saturating_sub(self.crop[i] + self.crop[i + 2]) & !1)
     }
@@ -55,7 +54,6 @@ pub struct Combo {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
-    /// a letter or a digit
     letter: Option<u8>,
     /// F1 to F12
     f: u8,
@@ -151,7 +149,6 @@ mod system {
             unsafe {
                 let (mut process, mut cloaked, mut at, mut text) = (0, 0, [0; 4], [0u16; 256]);
                 GetWindowThreadProcessId(window, &mut process);
-                // apps that sleep and those on other desktops count as visible
                 DwmGetWindowAttribute(window, CLOAKED, &mut cloaked, 4);
                 let there = IsWindowVisible(window) != 0 && IsIconic(window) == 0 && cloaked == 0 && GetWindow(window, OWNER) == 0;
                 let n = GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32);
@@ -198,8 +195,7 @@ mod system {
         }
     }
 
-    /// Ends the program when rustcut does, however that happens: nothing may go on recording after a crash. The system closes
-    /// the job with our process, and ends all that is in it.
+    /// Ends the program when rustcut does, however that happens: nothing may go on recording after a crash.
     pub fn together(child: &Child) {
         static JOB: OnceLock<isize> = OnceLock::new();
         let job = *JOB.get_or_init(|| unsafe {

@@ -1,3 +1,4 @@
+//! Measures the loudness of the whole project in the background, for the panels that show it.
 use crate::audio::{Course, measure};
 use crate::model::*;
 use crate::ui::Editor;
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Loud {
     of: Option<Arc<Project>>,
-    /// a change that was not measured yet
+    /// when a change was made that is not measured yet
     changed: Option<Instant>,
     job: Option<(Arc<AtomicBool>, Receiver<Result<Course, String>>)>,
     last: Option<Result<Course, String>>,

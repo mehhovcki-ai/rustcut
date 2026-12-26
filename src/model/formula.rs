@@ -224,7 +224,6 @@ impl<'a> Reader<'a> {
             }
             ("random", [x]) => random(self.seed, x.floor() as i64) as f64,
             ("noise", [x]) => noise(self.seed, *x),
-            // like people know it from After Effects, only that the value is added by hand
             ("wiggle", [often, far]) => {
                 let x = time() * often;
                 (noise(self.seed ^ 1, x) + 0.5 * noise(self.seed ^ 2, x * 2.0)) / 1.5 * far
@@ -271,14 +270,12 @@ mod tests {
             let got = formula(text, &names, 1).unwrap_or_else(|e| panic!("{text}: {e}"));
             assert!((got - want).abs() < 1e-9, "{text}: {got} instead of {want}");
         }
-        // random, but always the same, within its limits, and without jumps
         let at = |t: f64| formula("wiggle(3, 20)", &move |_, n| (n == "time").then_some(t), 7).unwrap();
         let all: Vec<f64> = (0..3000).map(|i| at(i as f64 / 100.0)).collect();
         assert!(all.iter().all(|v| v.abs() <= 20.0) && all.iter().any(|v| *v > 8.0) && all.iter().any(|v| *v < -8.0));
         assert!(all.windows(2).all(|w| (w[0] - w[1]).abs() < 3.0));
         assert_eq!(at(1.23), at(1.23));
         assert_ne!(formula("noise(time)", &names, 1), formula("noise(time)", &names, 2));
-        // the examples in the help are right
         for (example, _) in FUNCTIONS {
             formula(example, &|_, n| (n.len() < 6).then_some(1.0), 1).unwrap_or_else(|e| panic!("{example}: {e}"));
         }
@@ -310,7 +307,6 @@ mod tests {
         assert!(formula(&"2^".repeat(150), &names, 1).unwrap_err().contains("powers"));
         assert!(formula(&"-".repeat(399), &names, 1).is_err());
         assert!(formula(&"1+".repeat(400), &names, 1).unwrap_err().contains("too long"));
-        // whatever bytes a file holds, it only ever says no
         let signs: Vec<char> = "0123456789.+-*/%^()<>=!,\" abcdefsintimevalue_ü日".chars().collect();
         let mut n = 12345u64;
         for _ in 0..20_000 {

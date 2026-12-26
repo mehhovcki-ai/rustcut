@@ -42,7 +42,6 @@ pub enum Ask {
     Hit(Hear, Tones, f32),
 }
 
-/// the answer
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Sounding {
     /// 0 to 1. For `Hit` compared with the loudest around
@@ -159,7 +158,6 @@ impl Sounding {
 fn loops_go_by_hits_and_by_loudness() {
     let fps = Fps { num: 30, den: 1 };
     let p = Project::default();
-    // a hit at frame 40, another half as strong at 60, and how loud it is falls from there on
     let hits = [(40.0, 1.0), (60.0, 0.5)];
     let ears: Ears = &|what, t| {
         let Ask::Hit(..) = what else { return None };
@@ -180,7 +178,6 @@ fn loops_go_by_hits_and_by_loudness() {
             if level && !kind.can_be_loud() {
                 continue;
             }
-            // a clip that begins at frame 10 and is cut in two at 50
             let listen = Some(Listen { level, ..Default::default() });
             let m = Motion { listen, len: if kind.goes_on() { 60 } else { 12 }, ..Motion::new(kind, fps) };
             let pose = |c: &Clip, frame: i64, ears| {
@@ -202,7 +199,6 @@ fn loops_go_by_hits_and_by_loudness() {
                 let (a, b) = (pose(&c, f, ears), pose(&right, f, ears));
                 assert!((far(&a) - far(&b)).abs() < 1e-3, "a cut shows at frame {f}: {what}");
             }
-            // nothing can be heard yet
             assert!((10..110).all(|f| far(&pose(&c, f, &|_, _| None)) < 1e-4), "{what}");
         }
     }
@@ -223,10 +219,8 @@ fn what_a_loop_hears_is_saved_and_goes_along() {
     let back = Project::load(&f).unwrap();
     let l = back.tracks[0].clips[0].anim_loop[0].listen.clone().unwrap();
     assert!((1.0..=40.0).contains(&l.rise) && l.tones.hz().0 <= Tones::HIGHEST && l.marks.is_none(), "{l:?}");
-    // to another project it goes without the number of a track
     let saved = back.moves_of(3).unwrap();
     assert_eq!(saved.moving_clip().unwrap().anim_loop[0].listen.as_ref().unwrap().hear, Hear::Mix);
-    // one that nobody told to listen is written as before
     p.tracks[0].clips[0].anim_loop[0].listen = None;
     p.save(&f).unwrap();
     let text = std::fs::read_to_string(&f).unwrap();

@@ -13,7 +13,6 @@ fn part(v: &[f32], freq: f32) -> f32 {
 }
 
 impl Studio {
-    /// half a second out of every speaker
     fn wide(&self, channels: usize) -> Vec<Vec<f32>> {
         self.bank.wait_all(&self.p, &AtomicBool::new(false)).unwrap();
         let mut out = vec![0f32; SR as usize / 2 * channels];
@@ -43,21 +42,18 @@ fn a_group_is_its_tracks_together() {
     let g = s.p.add_bus("Group");
     (s.p.tracks[0].out, s.p.tracks[1].out) = (g, g);
     alike(&s.mix(0, 48000, 1000), &plain, 1e-6);
-    // its fader and effects work on both, the third stays
     s.p.buses[0].volume = 0.5;
     let left = |s: &Studio| s.mix(SR, 24000, 1000).iter().map(|v| v[0]).collect::<Vec<_>>();
     let v = left(&s);
     near(part(&v, 500.0), 0.1, 1e-3);
     near(part(&v, 800.0), 0.1, 1e-3);
     near(part(&v, 1300.0), 0.2, 1e-3);
-    // a group in a group, and what may feed what
     let all = s.p.add_bus("All");
     s.p.buses[0].out = all;
     s.p.buses[1].volume = 0.5;
     near(part(&left(&s), 500.0), 0.05, 1e-3);
     assert_eq!(s.p.may_feed(3), [all]);
     assert!(s.p.may_feed(4).is_empty(), "that would be a circle");
-    // solo: the track with all it goes through, or a group with all that goes into it
     s.p.tracks[0].solo = true;
     let v = left(&s);
     near(part(&v, 500.0), 0.05, 1e-3);
@@ -67,7 +63,6 @@ fn a_group_is_its_tracks_together() {
     let v = left(&s);
     near(part(&v, 800.0), 0.05, 1e-3);
     assert!(part(&v, 1300.0) < 1e-4);
-    // gone: everything finds its way to the main mix
     s.p.remove_bus(0);
     s.p.remove_bus(0);
     alike(&s.mix(0, 48000, 1000), &plain, 1e-6);
@@ -89,7 +84,6 @@ fn sends_before_and_after_the_fader() {
     near(level(&s), 0.5, 2e-3);
     s.p.tracks[0].mute = true;
     near(level(&s), 0.0, 0.0);
-    // the amount over time
     s.p.tracks[0].mute = false;
     let a = s.p.tracks[0].lane_mut(Lane::Send(r)).unwrap();
     a.keys = vec![Key { t: 0, v: 0.0, ease: Ease::Linear }, Key { t: 60, v: 1.0, ease: Ease::Linear }];
@@ -99,7 +93,6 @@ fn sends_before_and_after_the_fader() {
 
 #[test]
 fn effects_that_wait_keep_everything_in_time() {
-    // the same click on two tracks and through a send, with effects of different delays in every place
     let mut s = Studio::new("late");
     let click = |i: f32| if (i - 48000.0).abs() < 1.0 { 0.25 } else { 0.0 };
     let m = s.media(3.0, click);
@@ -117,16 +110,14 @@ fn effects_that_wait_keep_everything_in_time() {
     s.p.buses[0].effects = vec![slow.clone()];
     s.p.buses[1].effects = vec![bend.clone(), slow.clone()];
     s.p.tracks[2].clips[0].sound_effects = vec![slow.clone(), bend.clone()];
-    // clip, track, group, two sends: five clicks on top of each other, from every place one can start
     for from in [0, 30000, 47000, 47990] {
         let out = s.mix(from, 60000 - from as usize, 777);
         let at = (0..out.len()).max_by(|a, b| out[*a][0].total_cmp(&out[*b][0])).unwrap();
         near((at as i64 + from) as f32, 48000.0, 1.0);
-        near(out[at][0], 5.0 * 0.25, 0.15); // the highest tones of a click do not get through
+        near(out[at][0], 5.0 * 0.25, 0.15);
         let rest = out.iter().enumerate().filter(|(i, _)| i.abs_diff(at) > 60).fold(0f32, |m, (_, v)| m.max(v[0].abs()));
         assert!(rest < 0.02, "echo of {rest}");
     }
-    // switching one in while it plays: no click, and in time afterwards
     let tone = s.media(4.0, |i| 0.5 * (i * 0.01).sin());
     s.p.buses.clear();
     s.p.tracks.truncate(1);
@@ -194,7 +185,6 @@ fn lines_move_faders_pan_and_effects() {
     *s.p.tracks[0].lane_mut(Lane::Fx(0, 6)).unwrap() = line(&[(0, -12.0), (60, 12.0)]);
     near(to_db(at(&s, 1500)[0]), 6.0, 0.4);
     near(to_db(at(&s, 500)[0]), -6.0, 0.4);
-    // on a clip the time counts from its start
     s.p.tracks[0].clips[0].sound_effects = std::mem::take(&mut s.p.tracks[0].effects);
     near(to_db(at(&s, 1500)[0]), 6.0, 0.4);
     let id = s.p.tracks[0].clips[0].id;
@@ -229,10 +219,8 @@ fn a_cut_changes_nothing_and_echoes_ring_on() {
     );
     assert!(at(2100) > -50.0 && at(2500) < at(2100) - 8.0 && at(3000) < at(2500) - 10.0);
     assert!(peak(&whole[4 * 48000 - 40..]) < 1e-3, "over at the end");
-    // a fade belongs to the voice, not to the echo
     s.p.tracks[0].clips[2].fade_out = 5;
     assert!(rms(&s.mix(0, 4 * SR as usize, 1024)[2100 * 48..2200 * 48])[0] > 1e-3);
-    // without echo it ends where it ends
     s.p.tracks[0].clips.iter_mut().for_each(|c| c.sound_effects.truncate(2));
     assert_eq!(s.p.duration(), 60);
     assert_eq!(peak(&s.mix(0, 4 * SR as usize, 1024)[96000..]), 0.0);
@@ -286,16 +274,13 @@ fn surround_has_every_sound_in_its_place() {
     is(&s, &[half, half, 0.0, 0.0, half, half]);
     s.p.tracks[0].place = Place { middle: 1.0, ..Default::default() };
     is(&s, &[0.0, 0.0, 2f32.sqrt(), 0.0, 0.0, 0.0]);
-    // folded down it is as loud as it was
     is(&s, &[1.0, 1.0]);
     s.p.speakers = Speakers::Seven;
     for (back, want) in [(0.5, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]), (1.0, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0])] {
         s.p.tracks[0].place = Place { back, ..Default::default() };
         is(&s, &want);
     }
-    // on 5.1 speakers the sides and the back are one
     is(&s, &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
-    // only bass gets to the subwoofer
     s.p.tracks[0].place = Place { low: 1.0, ..Default::default() };
     assert!(to_db(s.loud(8)[3] / one) < -30.0);
     s.p.tracks.clear();
@@ -311,7 +296,6 @@ fn surround_has_every_sound_in_its_place() {
 #[test]
 fn files_with_many_channels_stay_in_them() {
     let mut s = Studio::new("channels");
-    // a tone of its own in every channel
     for (code, n) in [("5.1", 6usize), ("7.1", 8)] {
         let f = s.dir.join(format!("{n}.wav"));
         let tones: Vec<String> = (0..n).map(|i| format!("0.1*sin(2*PI*{}*t)", (i + 1) * 300)).collect();
@@ -324,12 +308,10 @@ fn files_with_many_channels_stay_in_them() {
         s.p.tracks.clear();
         s.clip(0, id, 0, 120, 0);
         let heard = |s: &Studio, n: usize| -> Vec<Vec<usize>> {
-            // which tones come out of each speaker
             s.wide(n).iter().map(|v| (1..=8).filter(|k| part(v, *k as f32 * 300.0) > 0.03).collect()).collect()
         };
         s.p.speakers = if n == 6 { Speakers::Five } else { Speakers::Seven };
         assert_eq!(heard(&s, n), (1..=n).map(|k| vec![k]).collect::<Vec<_>>());
-        // with effects and a different order: front from the back, nothing in the middle
         let c = &mut s.p.tracks[0].clips[0];
         c.sound_effects = vec![
             effect(Fx::Eq(Eq::default())),
@@ -338,11 +320,9 @@ fn files_with_many_channels_stay_in_them() {
         ];
         c.route = vec![5, 6, 0, 4, 1, 2];
         assert_eq!(heard(&s, n)[..6], [vec![5], vec![6], vec![], vec![4], vec![1], vec![2]]);
-        // one channel of it in a stereo project
         s.p.speakers = Speakers::Stereo;
         s.p.tracks[0].clips[0].route = vec![3, 4];
         assert_eq!(heard(&s, 2), [vec![3], vec![4]]);
-        // the other sizes
         s.p.tracks[0].clips[0].route.clear();
         s.p.tracks[0].clips[0].sound_effects.clear();
         s.p.speakers = if n == 6 { Speakers::Seven } else { Speakers::Five };
@@ -404,7 +384,6 @@ fn new_things_in_a_file() {
     assert!(Project::load(&file).unwrap() == s.p);
 
     let mut odd = serde_json::to_value(&s.p).unwrap();
-    // a circle, a way to nowhere, wild numbers
     odd["buses"][1]["out"] = g.into();
     odd["tracks"][1]["out"] = 99999.into();
     odd["tracks"][0]["clips"][0]["gain"] = (-1e9).into();
@@ -422,7 +401,6 @@ fn new_things_in_a_file() {
     assert_eq!(d.bits, 2.0);
 }
 
-/// the wide mixer may not cost a stereo project anything, this prints both
 #[test]
 fn speed_of_surround() {
     let mut s = Studio::new("widespeed");
@@ -446,20 +424,17 @@ fn a_hum_is_gone_from_the_first_moment() {
     let mut s = Studio::new("swing");
     let hum = s.media(6.0, |i| (1..6).map(|k| 0.05 * (TAU * 50.0 * k as f32 * (i % 48000.0) / SR as f32).sin()).sum());
     let fx = effect(Fx::Hum(Hum { found: true, ..Default::default() }));
-    // cut out of the middle of a recording, as one does
     s.clip(0, hum, 15, 60, 60);
     let loud = s.mix(24000, 9600, 1000);
     s.p.tracks[0].clips[0].sound_effects = vec![fx.clone()];
     let on_clip = to_db(rms(&s.mix(24000, 9600, 1000))[0] / rms(&loud)[0]);
     s.p.tracks[0].clips[0].sound_effects.clear();
     s.p.tracks[0].effects = vec![fx];
-    // on a track nothing is known before the clip, but a start in the middle swings in too
     let on_track = to_db(rms(&s.mix(72000, 9600, 1000))[0] / rms(&loud)[0]);
     println!("the first 0.2 s: {on_clip:.0} dB on a clip, {on_track:.0} dB on a track");
     assert!(on_clip < -25.0 && on_track < -25.0);
 }
 
-/// the halves of a cut clip go through their effects as one sound, unless something was painted away in only one of them
 #[test]
 fn a_repair_stays_in_its_half() {
     let mut s = Studio::new("halfrepair");
@@ -474,7 +449,6 @@ fn a_repair_stays_in_its_half() {
     assert!(before > 0.1 && after < 0.01, "{before} then {after}");
 }
 
-/// somebody chooses other speakers while it plays, the player goes on with the same mixer
 #[test]
 fn speakers_change_while_it_plays() {
     let mut s = Studio::new("respeak");
@@ -485,7 +459,6 @@ fn speakers_change_while_it_plays() {
     s.p.tracks[0].effects = vec![effect(Fx::Reverb(Default::default()))];
     let mut m = Mixer::new(None);
     let mut at = 0;
-    // what the project wants and what the sound card can do are chosen apart from each other
     for (layout, channels) in [(0, 2), (3, 2), (3, 8), (2, 6), (3, 6), (2, 2), (1, 2), (0, 2), (3, 8), (0, 2)] {
         s.p.speakers = Speakers::ALL[layout].0;
         s.bank.wait_all(&s.p, &AtomicBool::new(false)).unwrap();
@@ -510,7 +483,6 @@ fn playing_goes_on_with_other_speakers() {
         s.p.speakers = layout;
         player.update(&std::sync::Arc::new(s.p.clone()), None);
         let (from, start) = (player.frame(), std::time::Instant::now());
-        // a sound card may be opened anew meanwhile
         while player.frame() < from + 8 {
             assert!(start.elapsed().as_secs() < 20, "nothing plays any more with {layout:?}");
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -533,7 +505,6 @@ fn a_crossfade_lies_where_its_transition_does() {
     let [a, b] = [500.0, 2000.0].map(|f| s.media(6.0, |i| 0.4 * (TAU * f * i / SR as f32).sin()));
     s.clip(0, a, 0, 60, 10);
     s.clip(0, b, 60, 60, 40);
-    // the length is 30 frames, so where it begins and which part of it has gone at a frame
     for (sits, first) in [(Sits::After, 60), (Sits::Middle, 45), (Sits::Before, 30)] {
         s.p.tracks[0].clips[1].trans = Some(Trans { sits, ..Trans::new("to_dissolve", 30) });
         for at in [20, 35, 50, 59, 61, 70, 85, 100] {
@@ -545,7 +516,6 @@ fn a_crossfade_lies_where_its_transition_does() {
         }
         assert!(jump(&s.mix(0, 4 * SR as usize, 1000)) < 0.15, "it clicks");
     }
-    // Without anything before its start in the file it comes in at the cut, softly.
     s.p.tracks[0].clips[1].src_in = 0.0;
     let v = s.mix(s.p.fps.sample(50), 960, 480);
     near(share(&v, 2000.0, s.p.fps.sample(50)), 0.0, 0.001);

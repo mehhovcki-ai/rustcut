@@ -10,8 +10,7 @@ pub struct Hole {
     pub like: Id,
     pub from: i64,
     pub to: i64,
-    /// Its own track has nothing there and the voice does not fade, so the noise goes between the clips and joins
-    /// them. Otherwise it lies on another track and is as loud as the voice is not.
+    /// Its own track is empty there and the voice does not fade, so the noise joins the clips.
     pub joined: bool,
 }
 
@@ -32,8 +31,7 @@ impl Project {
         Some(Hole { like: like.id, from, to, joined })
     }
 
-    /// The holes somebody means: those between the selected clips, or beside a single one, or the one at the playhead.
-    /// Where clips touch but fade to silence there is one too.
+/// The holes meant by the selection, or the one at the playhead when nothing is selected.
     pub fn holes(&self, sel: &BTreeSet<Id>, head: i64) -> Vec<Hole> {
         let mut out = vec![];
         for (t, track) in self.tracks.iter().enumerate().filter(|(_, t)| !t.lock) {
@@ -55,12 +53,11 @@ impl Project {
         out
     }
 
-    /// Put the noise in `media` into a hole. When it joins the clips it is as long as the hole, and what was there goes.
-    /// On another track it begins and ends a frame outside, and what was there is muted. Gives the new clip.
+    /// Puts the noise of `media` into a hole and gives the new clip; a joined hole is cut out of the track.
     pub fn fill_hole(&mut self, h: &Hole, media: Id) -> Option<Id> {
         let (t, _) = self.find(h.like)?;
         let like = self.clip(h.like)?.clone();
-        // the parts of a voice that goes on under a crossfade stay, only a marked part of it is taken out
+        // under a crossfade the voice stays, only the hole is taken out
         let covered = self.tracks[t].clips.iter().any(|c| c.start < h.from && c.end() > h.to);
         if h.joined || covered {
             for at in [h.from, h.to] {
@@ -78,7 +75,6 @@ impl Project {
         let edge = !h.joined as i64;
         let start = (h.from - edge).max(0);
         let mut new = Clip::new(self.id(), Kind::Media(media), start, h.to + edge - start);
-        // it goes the same way as the voice, so it sounds the same at the end of it
         (new.gain, new.side, new.sound_effects) = (like.gain, like.side, like.sound_effects.clone());
         let near = (h.from - like.start).clamp(0, like.len - 1) as f64;
         for p in [Param::Volume, Param::Pan] {

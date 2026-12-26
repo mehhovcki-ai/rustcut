@@ -71,7 +71,6 @@ fn a_dropped_file_can_be_corrected_with_the_keyboard() {
     assert_eq!((ed.head(), ed.captions.notice.len()), (30, 1), "it shows the first one, and says what is missing");
     assert_eq!(ed.show_panel, Some(Panel::Captions));
 
-    // a click into the words, behind the last letter
     ed.seek(0);
     frame(&mut ed, vec![]);
     let id = ed.p.tracks[2].clips[0].id;
@@ -80,12 +79,10 @@ fn a_dropped_file_can_be_corrected_with_the_keyboard() {
     assert_eq!((ed.head(), ed.sel.first()), (30, Some(&id)), "a click goes to that moment");
     frame(&mut ed, vec![Event::Text("!".into())]);
     is(&ed, &[(30, 90, "one two three!"), first[1]]);
-    // back to between two and three, and split there
     (0..7).for_each(|_| press(&mut ed, Key::ArrowLeft, Modifiers::NONE));
     press(&mut ed, Key::Enter, Modifiers::NONE);
     is(&ed, &[(30, 60, "one two"), (60, 90, "three!"), first[1]]);
     assert_eq!(ed.head(), 60);
-    // the keyboard is at the start of the new one: write there, then join both again
     frame(&mut ed, vec![Event::Text("x".into())]);
     is(&ed, &[(30, 60, "one two"), (60, 90, "xthree!"), first[1]]);
     press(&mut ed, Key::Backspace, Modifiers::NONE);
@@ -93,7 +90,6 @@ fn a_dropped_file_can_be_corrected_with_the_keyboard() {
     is(&ed, &[(30, 90, "one two three!"), first[1]]);
     frame(&mut ed, vec![Event::Text("and ".into())]);
     is(&ed, &[(30, 90, "one two and three!"), first[1]]);
-    // a new line, and down to the next caption and back
     press(&mut ed, Key::Enter, Modifiers::SHIFT);
     is(&ed, &[(30, 90, "one two and \nthree!"), first[1]]);
     press(&mut ed, Key::Tab, Modifiers::NONE);
@@ -103,16 +99,14 @@ fn a_dropped_file_can_be_corrected_with_the_keyboard() {
     press(&mut ed, Key::ArrowDown, Modifiers::NONE);
     frame(&mut ed, vec![Event::Text("-".into())]);
     is(&ed, &[(30, 90, "one two and \nthree!"), (120, 150, "-fourty")]);
-    // held down it only empties the text, pressed once more the caption goes
     (0..9).for_each(|_| press(&mut ed, Key::ArrowRight, Modifiers::NONE));
     let key = |pressed| Event::Key { key: Key::Backspace, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
-    (0..12).for_each(|_| frame(&mut ed, vec![key(true)])); // egui sees by itself that it was not let go
+    (0..12).for_each(|_| frame(&mut ed, vec![key(true)]));
     frame(&mut ed, vec![key(false)]);
     is(&ed, &[(30, 90, "one two and \nthree!"), (120, 150, "")]);
     press(&mut ed, Key::Backspace, Modifiers::NONE);
     is(&ed, &[(30, 90, "one two and \nthree!")]);
 
-    // every step can be taken back, down to the file as it was and to nothing
     frame(&mut ed, vec![]);
     ed.ctx.memory_mut(|m| m.stop_text_input());
     frame(&mut ed, vec![]);
@@ -127,8 +121,6 @@ fn a_dropped_file_can_be_corrected_with_the_keyboard() {
     clear(&d);
 }
 
-/// A video and its captions let go together, and captions that were there before the video: the video says how large and how
-/// fast the project is, and the captions keep their time.
 #[test]
 fn captions_and_the_first_video() {
     let d = dir("caption-video");
@@ -185,12 +177,11 @@ fn thousands_of_captions_stay_quick() {
         frame(ed, vec![]);
     });
     assert_eq!(ed.p.tracks[2].clips.len(), 3020);
-    // all of them move along when something comes in front of the film
     let long = ed.p.end() + 100;
     let film = Clip::new(ed.edit().id(), Kind::Material(MATERIAL_PRESETS[0].clip(ed.p.fps, long).material().unwrap().clone()), 0, long);
     let last = ed.p.end();
     ed.edit().tracks[0].clips.push(film.clone());
-    ed.commit(); // the keyboard is still in a caption
+    ed.commit();
     took(&mut ed, "a drag", 200.0, &mut |ed, _| {
         let front = Clip { id: ed.edit().id(), start: 0, len: 1, ..film.clone() };
         ed.redo_drag(|p| p.insert(0, front));
@@ -221,7 +212,7 @@ fn the_look_of_one_is_the_look_of_all() {
     let ids = all(&mut ed, "own list");
     assert!(ed.p.tracks[2].clips.iter().all(|c| ids.contains(&c.id)), "and not the other language");
     ed.edit().tracks[2].captions = false;
-    all(&mut ed, "locked"); // a title stands for itself
+    all(&mut ed, "locked");
 }
 
 #[test]

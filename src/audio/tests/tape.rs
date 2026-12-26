@@ -2,7 +2,6 @@
 use super::effects::*;
 use super::*;
 
-/// nothing but what is set here
 const NEW: Aged = Aged { age: 1.0, slow: 0.0, fast: 0.0, dull: 0.0, drive: 0.0, hiss: 0.0, crackle: 0.0, drops: 0.0, room: 0.0 };
 
 fn silent(secs: f32) -> Vec<Frame> {
@@ -12,7 +11,6 @@ fn db(v: &[Frame]) -> f32 {
     to_db(rms(v)[0])
 }
 
-/// how far the pitch of a tone goes up and down, as shares, from the time ten beats of it take
 fn wobble(t: Aged) -> (f32, f32) {
     let out = apply(&Fx::Aged(t), &made(8.0, sine(1000.0, 0.2)));
     let up: Vec<f32> = out
@@ -46,7 +44,6 @@ fn a_tape_loses_highs_and_bends() {
     println!("100, 1000, 8000 Hz: new {new:.1?} dB, dull {dull:.1?} dB");
     new.into_iter().for_each(|v| near(v, 0.0, 0.5));
     assert!(dull[0].abs() < 0.5 && dull[1] > -2.0 && dull[2] < -20.0);
-    // overtones, but no louder: what is quiet stays as it is
     let out = |t: Aged, level: f32| apply(&Fx::Aged(t), &made(0.6, sine(500.0, level)))[4800..24000].to_vec();
     let bent = Aged { drive: 1.0, ..NEW };
     let over = |v: &[Frame]| to_db((part(v, 0, 1000.0) + part(v, 0, 1500.0)) / part(v, 0, 500.0));
@@ -63,7 +60,6 @@ fn a_tape_hisses_crackles_and_drops_out() {
     assert!(hiss[2] < -30.0 && hiss[2] > -42.0 && hiss[1] - hiss[0] > 9.0 && hiss[2] - hiss[1] > 9.0);
     assert!(peak(&run(NEW, &silent(1.0))) < 1e-6);
 
-    // scratches come back when the record has gone around
     let record = run(Aged { crackle: 1.0, ..NEW }, &silent(18.0));
     let low = |v: &[Frame]| v.chunks(480).map(|c| rms(c)[0]).collect::<Vec<_>>();
     let round = |k: usize| low(&record[k * 86400..][..86400]);
@@ -72,7 +68,6 @@ fn a_tape_hisses_crackles_and_drops_out() {
     loud.sort_by(|a, b| all[*b].total_cmp(&all[*a]));
     println!("crackle {:.0} dB, peak {:.2}, the loudest places of a turn: {:?}", db(&record), peak(&record), &loud[..6]);
     assert!(peak(&record) < 0.5 && peak(&record) > 0.05);
-    // each of the three in one of the loudest places, `apply` takes off what the effect holds the sound back
     let place = |p: f32| ((p * 86400.0) as usize - TapeDsp::LATE * CHUNK) / 480;
     [0.13, 0.171, 0.62].into_iter().for_each(|p| assert!(loud[..8].iter().any(|l| l.abs_diff(place(p)) <= 1), "{p}"));
 
@@ -84,8 +79,7 @@ fn a_tape_hisses_crackles_and_drops_out() {
     assert!((25..60).contains(&count) && whole > 0.6);
 }
 
-/// The player starts anywhere, the export at the beginning, and both have to make the same sound: on a clip, on a track and in
-/// the gaps between clips, whatever was heard before.
+/// Player and export make the same sound, whatever moment they begin at.
 #[test]
 fn a_tape_is_the_same_wherever_one_begins() {
     let song = super::examples::music(5.0);
@@ -94,10 +88,8 @@ fn a_tape_is_the_same_wherever_one_begins() {
     for (how, fx, clip) in [("clip", old, true), ("track", old, false), ("track without hiss", quiet, false)] {
         let mut s = Studio::new("tape");
         let m = s.media(5.0, |i| song[i as usize][0]);
-        // four seconds with nothing between them
         s.clip(0, m, 7, 100, 11);
         s.clip(0, m, 227, 100, 0);
-        // another effect on the way must not move the time
         let own = [Fx::Distortion(Distortion { drive: 0.0, ..Default::default() }), fx].map(effect).to_vec();
         if clip {
             s.p.tracks[0].clips.iter_mut().for_each(|c| c.sound_effects = own.clone());
@@ -115,7 +107,7 @@ fn a_tape_is_the_same_wherever_one_begins() {
     }
 }
 
-/// at age 0 nothing is left of it, and a set is as loud as what it is made of
+/// At age 0 nothing is left, and each preset stays within 3 dB of the song.
 #[test]
 fn a_new_tape_is_no_tape() {
     let song = super::examples::music(6.0);

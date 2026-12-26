@@ -2,8 +2,7 @@ use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// A note at a moment, or for a while when it has a length. Those on the timeline stay where they are, those of a
-/// clip count from its start and move with it.
+/// A note at a moment, or for a while when it has a length. Clip markers move with their clip.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Marker {
     pub t: i64,
@@ -12,13 +11,11 @@ pub struct Marker {
     pub color: [u8; 3],
     #[serde(default)]
     pub len: i64,
-    /// One of many that a search has put there. It is no chapter, and the next search of this name replaces it. What
-    /// somebody has written on is theirs.
+/// Put there by a search, so no chapter; the next search of the same name replaces it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub found: bool,
 }
 
-/// which one is meant
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mark {
     Line(usize),
@@ -76,8 +73,7 @@ impl Project {
         }
     }
 
-    /// Put a marker on every one of these seconds of the source that a clip shows, instead of those an earlier search has put
-    /// there under this name. Returns how many there are now.
+/// Puts a found marker on every such second of the source, replacing earlier ones of this name. Returns how many.
     pub fn put_found(&mut self, id: Id, name: &str, color: [u8; 3], at: &[f64]) -> usize {
         let fps = self.fps;
         let Some(c) = self.clip_mut(id) else { return 0 };
@@ -100,7 +96,6 @@ impl Project {
         all
     }
 
-    /// take away all that searches have put there under this name
     pub fn remove_found(&mut self, name: &str) {
         self.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.marks.retain(|m| !(m.found && m.name == name)));
     }
@@ -125,8 +120,7 @@ impl Project {
         self.of_kind(TrackKind::Audio).into_iter().flat_map(|t| self.tracks[t].clips.iter().filter(marked)).map(|c| c.id).collect()
     }
 
-    /// Chapters for the part from `from` to `to`, counted from its start. Players want the first one at 0. Markers
-    /// with a name count, or all of them when none has one. What a search has found are no chapters.
+/// Chapters from `from` to `to`, counted from its start: named markers, or all when none is named. Found ones are no chapters.
     pub fn chapters(&self, from: i64, to: i64) -> Vec<(i64, String)> {
         let off = |m: Mark| matches!(m, Mark::Clip(id, _) if self.clip(id).is_some_and(|c| c.off));
         let mut marks: Vec<_> = self.marks().into_iter().filter(|m| !m.2.found && !off(m.1)).map(|m| (m.0, m.2.name.clone())).collect();

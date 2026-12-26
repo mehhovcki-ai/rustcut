@@ -1,7 +1,5 @@
-//! A voice out of everything else. This is RNNoise 0.1 by Jean-Marc Valin (Mozilla, Xiph.Org) written anew: a small
-//! network that has learned from many voices and noises how much voice there is in each of 22 bands, 100 times a second.
-//! Its weights are in assets/rnnoise.bin (tools/rnnoise.sh), the licence is in assets/RNNoise-LICENSE.txt.
-//! J.-M. Valin, "A Hybrid DSP/Deep Learning Approach to Real-Time Full-Band Speech Enhancement", 2018.
+//! A voice out of everything else: RNNoise 0.1 by Jean-Marc Valin, written anew.
+//! Its weights are in assets/rnnoise.bin (tools/rnnoise.sh), the licence in assets/RNNoise-LICENSE.txt.
 use crate::audio::*;
 use crate::model::*;
 use std::collections::VecDeque;
@@ -14,7 +12,6 @@ const PIECE: usize = 2 * FRAME;
 /// the beat of the vocal cords is looked for between these, in samples
 const SHORTEST: usize = 60;
 const LONGEST: usize = 768;
-/// what has to be remembered of the sound
 const PAST: usize = LONGEST + PIECE;
 
 const BANDS: usize = 22;
@@ -59,7 +56,6 @@ fn cosines(b: &Bands) -> Bands {
 }
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
-    // in eight sums, so that the processor adds eight at a time
     let mut sums = [0f32; 8];
     for (a, b) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
         (0..8).for_each(|i| sums[i] += a[i] * b[i]);
@@ -68,17 +64,14 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     sums.iter().sum::<f32>() + a[rest..].iter().zip(&b[rest..]).map(|(a, b)| a * b).sum::<f32>()
 }
 
-// the network
-
 /// weights of a layer: for each input one per cell, and one more per cell that is always there
 struct Layer {
     from: Vec<f32>,
-    /// what the cells had before, only for those that remember
     own: Vec<f32>,
     always: Vec<f32>,
 }
 
-/// three layers that remember between two that do not, and one that says whether somebody speaks, which nobody asks
+/// three layers that remember between two that do not, and one that says whether somebody speaks
 struct Net {
     first: Layer,
     voice: Layer,
@@ -149,15 +142,12 @@ impl Mind {
     }
 }
 
-// the beat of the vocal cords
-
 /// half the sample rate, and flat, so that only the beat stands out
 fn flat(x: &[f32]) -> Vec<f32> {
     let at = |i: usize| if i == 0 { 0.0 } else { x[i - 1] };
     let half: Vec<f32> = (0..x.len() / 2).map(|i| 0.25 * (at(2 * i) + x[2 * i + 1]) + 0.5 * x[2 * i]).collect();
     let mut like: [f32; 5] = std::array::from_fn(|k| dot(&half[k..], &half[..half.len() - k]) * (1.0 - (0.008 * k as f32).powi(2)));
     like[0] *= 1.0001;
-    // weights that foretell a sample from the four before it
     let (mut w, mut left) = ([0f32; 4], like[0]);
     for i in 0..4 {
         if left <= 0.001 * like[0] {
@@ -204,7 +194,6 @@ fn beat(sound: &[f32], (before, sure): (usize, f32)) -> (usize, f32) {
     let x = flat(sound);
     let now = &x[MOST..];
 
-    // roughly first, then exactly around the best two
     let places = MOST - 3 * LEAST;
     let other = |v: &[f32]| v.iter().step_by(2).copied().collect::<Vec<_>>();
     let (now4, x4) = (other(now), other(&x));
@@ -216,7 +205,6 @@ fn beat(sound: &[f32], (before, sure): (usize, f32)) -> (usize, f32) {
     let more = if top > 0 && top < places - 1 { beside([like[top - 1], like[top], like[top + 1]]) } else { 0 };
     let first = (LONGEST - (2 * top).saturating_add_signed(-more)) / 2;
 
-    // Twice or three times the beat fits as well, so look whether a part of it does.
     let first = first.min(MOST - 1);
     let old = |t: usize| dot(now, &x[MOST - t..][..N]);
     let mut powers = vec![dot(now, now)];
@@ -257,8 +245,6 @@ fn beat(sound: &[f32], (before, sure): (usize, f32)) -> (usize, f32) {
     (t.max(SHORTEST), sure)
 }
 
-// the effect
-
 /// 960 is no power of two: fifteen transforms of 64 put together
 struct Wide {
     small: Fft,
@@ -292,20 +278,16 @@ pub struct IsolateDsp {
     wide: Wide,
     /// fades a piece in and out, two that overlap add up to one
     window: Vec<f32>,
-    /// takes away what is below any sound
     low: Biquad,
-    /// waiting for a whole frame, and frames that are done
     coming: Vec<Frame>,
     done: VecDeque<Frame>,
     past: Vec<Frame>,
-    /// second half of the last piece
     tail: Vec<Frame>,
     /// shape of the last eight spectra, the newest first
     shapes: VecDeque<Bands>,
     beat: (usize, f32),
     mind: Mind,
     gains: Bands,
-    /// dB that were taken off last
     cut: f32,
 }
 
@@ -362,14 +344,12 @@ impl IsolateDsp {
         self.beat = beat(&middle, self.beat);
         let old = self.look(PAST - PIECE - self.beat.0);
 
-        // One opinion for both sides, or a voice would wander from side to side.
         let mid = |z: &[Vec<C>; 2]| z[0].iter().zip(&z[1]).map(|(l, r)| [(l[0] + r[0]) / 2.0, (l[1] + r[1]) / 2.0]).collect::<Vec<C>>();
         let (energy, _, alike) = compare(&mid(&now), &mid(&old));
         let all: f32 = energy.iter().sum();
         self.cut = 0.0;
         if all >= 0.04 {
             let new = self.mind.think(&about(&energy, &alike, self.beat.0, &mut self.shapes));
-            // a room dies away and is not cut off
             self.gains = std::array::from_fn(|i| new[i].max(self.gains[i] * 0.6));
             let (new, gains) = (new.map(|g| g.max(floor)), bins(&self.gains.map(|g| g.max(floor))));
             let left: f32 = energy.iter().zip(&self.gains).map(|(e, g)| e * g.max(floor).powi(2)).sum();
@@ -380,7 +360,7 @@ impl IsolateDsp {
             }
         }
 
-        // back into one transform, with its real and imaginary part changed over it runs the other way
+        // back into one transform: the mirrored half has its imaginary part flipped
         let [l, r] = now;
         let z: Vec<C> = (0..PIECE)
             .map(|k| {
@@ -425,15 +405,13 @@ fn about(energy: &Bands, alike: &Bands, beat: usize, shapes: &mut VecDeque<Bands
     alike[1] -= 0.9;
     all.extend(&alike[..6]);
     all.push(0.01 * (beat as f32 - 300.0));
-    // how far each shape is from the closest other one
     let far = |i: usize, j: usize| shapes[i].iter().zip(&shapes[j]).map(|(a, b)| (a - b).powi(2)).sum::<f32>();
     let closest = |i: usize| (0..8).filter(|j| *j != i).map(|j| far(i, j)).fold(f32::MAX, f32::min);
     all.push((0..8).map(closest).sum::<f32>() / 8.0 - 2.1);
     all
 }
 
-/// Between the overtones of a voice there is only noise. The sound of one beat ago is added where little is voice, that
-/// lifts the overtones, and the level is brought back.
+/// adds the sound of one beat ago where little is voice, to lift the overtones, then brings the level back.
 fn comb(x: &mut [C], p: &[C], gains: &Bands) {
     let (ex, ep, alike) = compare(x, p);
     let much = bins(&std::array::from_fn(|i| {

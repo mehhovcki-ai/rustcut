@@ -11,10 +11,9 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 pub const CANCELLED: &str = "cancelled";
-/// a driver that hangs says nothing any more, a slow processor may need a while for half a minute of speech
+/// Silence this long means a hung driver; a slow processor may need a while for half a minute of speech.
 const HANGS: Duration = Duration::from_secs(90);
 
-/// It lies in a folder of its own beside rustcut, in the package for the Mac right beside it.
 pub fn program() -> Option<PathBuf> {
     if cfg!(debug_assertions)
         && let Some(p) = std::env::var_os("RUSTCUT_SPEECH")
@@ -25,20 +24,16 @@ pub fn program() -> Option<PathBuf> {
     let name = format!("rustcut-speech{}", std::env::consts::EXE_SUFFIX);
     [dir.join("speech").join(&name), dir.join(&name)].into_iter().find(|p| p.is_file())
 }
-/// A rustcut that somebody built without tools/speech.sh can not listen.
 pub fn ready() -> bool {
     program().is_some()
 }
 
-/// the ones that run, they would hold their files when rustcut wants to replace itself
 #[derive(Default)]
 struct Running {
     all: Vec<Child>,
-    /// rustcut is closed, no new one may begin: an update may be replacing their files
     leaving: bool,
 }
 static RUNNING: Mutex<Running> = Mutex::new(Running { all: vec![], leaving: false });
-/// rustcut is closed. When this is over none of ours runs any more.
 pub fn stop() {
     RUNNING.lock().unwrap().leave();
 }
@@ -56,10 +51,8 @@ fn end(mut c: Child) {
     let _ = c.wait();
 }
 
-/// a card or driver that failed once is left alone until the next start
 static NO_CARD: AtomicBool = AtomicBool::new(false);
 
-/// `sound` gives the sound from a moment on, in blocks. When a graphics card gives up, the processor goes on from there.
 pub fn run<S>(program: &Path, sound: impl Fn(i64) -> S, order: &Order, prog: &Progress) -> Result<Vec<Said>, String>
 where
     S: Iterator<Item = Vec<f32>> + Send,
@@ -88,7 +81,7 @@ fn once(
     out: &mut Listener,
 ) -> Result<(), String> {
     let mut c = Command::new(program);
-    // Half of what the system counts are the real cores, and more than eight make it slower again
+    // half the counted cores are real; more than eight are slower again
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     c.arg(&order.model).arg(&order.language).arg((cores / 2).clamp(1, 8).to_string());
     if !card {
@@ -99,7 +92,7 @@ fn once(
     if let Some(dir) = program.parent().filter(|d| d.is_dir()) {
         c.current_dir(dir);
     }
-    // held until it is in the list, or one could slip through while rustcut is closed
+    // held until it is in the list, or it could start while rustcut closes
     let mut running = RUNNING.lock().unwrap();
     let mut child = running.begin(c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
     let (mut input, output, mut errors) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
@@ -113,7 +106,6 @@ fn once(
     std::thread::scope(|s| {
         s.spawn(move || {
             for block in sound {
-                // it ended, whoever reads knows why
                 if input.write_all(bytemuck::cast_slice(&block)).is_err() {
                     return;
                 }
@@ -166,20 +158,15 @@ fn once(
     })
 }
 
-/// Puts words together from what the engine says.
 #[derive(Default)]
 pub struct Listener {
     pub words: Vec<Said>,
-    /// everything before this is finished, in milliseconds
     pub done: i64,
     pub language: Option<String>,
-    /// it runs on a graphics card
     pub card: bool,
-    /// where the sound of this run begins
     base: i64,
     /// Bytes, from, to and chance of the parts of the word that is being written. A letter can be cut in two.
     parts: Vec<(Vec<u8>, i64, i64, f32)>,
-    /// the first word of the last piece, and how likely it is that nobody speaks there
     piece: (usize, f32),
 }
 
@@ -191,7 +178,6 @@ impl Listener {
         self.parts.clear();
     }
 
-    /// True when that was the last one.
     pub fn line(&mut self, line: &[u8]) -> bool {
         let mut it = line.splitn(2, |b| *b == b' ');
         let (what, rest) = (it.next().unwrap_or_default(), it.next().unwrap_or_default());
@@ -229,7 +215,6 @@ impl Listener {
         false
     }
 
-    /// the word that was being written is whole
     fn word(&mut self) {
         let parts = std::mem::take(&mut self.parts);
         let bytes: Vec<u8> = parts.iter().flat_map(|p| p.0.iter().copied()).collect();
@@ -246,7 +231,7 @@ impl Listener {
             }
             return;
         }
-        // Chinese comes as one long word. Which part has the letter at this byte?
+        // Chinese comes as one long word: find the part that holds each letter's byte.
         let lead = bytes.iter().take_while(|b| b.is_ascii_whitespace()).count();
         let mut ends = vec![];
         parts.iter().fold(0, |n, p| {
@@ -299,7 +284,6 @@ fn signed(text: &str) -> bool {
     .any(|s| text.contains(s))
 }
 
-/// Models get stuck now and then and write the same words over and over. Somebody who says "no no no" is left alone.
 fn cleaned(mut words: Vec<Said>) -> Vec<Said> {
     let bare = |w: &Said| w.text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let text: Vec<String> = words.iter().map(bare).collect();
@@ -309,7 +293,6 @@ fn cleaned(mut words: Vec<Said>) -> Vec<Said> {
         let round = |n: &usize| {
             let same = |k: usize| text.get(i + k * n..i + (k + 1) * n).is_some_and(|w| *w == text[i..i + n]);
             let times = (1..).take_while(|k| same(*k)).count() + 1;
-            // the more words the less likely that somebody says them again and again
             (times >= if *n < 3 { 8 } else { 4 }).then_some((*n, times))
         };
         match (1..=12).find_map(|n| round(&n)) {

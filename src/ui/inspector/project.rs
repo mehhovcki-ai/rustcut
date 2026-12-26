@@ -59,7 +59,6 @@ fn shapes(ui: &mut Ui, p: &Project) -> Option<((u32, u32), bool)> {
         let shape = Rect::from_center_size(rect.center() - vec2(0.0, 9.0), vec2(pw as f32 * k, ph as f32 * k));
         ui.painter().rect_stroke(shape, 1.0, Stroke::new(1.0, color), StrokeKind::Middle);
         ui.painter().text(rect.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_CENTER, name, theme::SMALL, color);
-        // the same size as from the menu below the player
         let (w, h) = if around { (pw, ph) } else { transport::shaped(p, pw, ph) };
         let hint = if around { tf!("{w} x {h}, players let people look around. YouTube knows it as such") } else { tf!("{w} x {h}") };
         if r.on_hover_text(hint).clicked() {
@@ -111,7 +110,6 @@ fn rate(ed: &mut Editor, ui: &mut Ui) {
     if pick != old {
         let head = ed.head();
         ed.edit().set_fps(pick);
-        // stay at the same moment
         ed.seek((head as f64 * pick.f64() / old.f64()).round() as i64);
     }
 }

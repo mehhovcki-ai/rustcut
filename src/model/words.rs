@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// something that was done to a clip, "{}" stands for the clip. The first of these in a step gives it its name.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Did {
-    /// another file, and another name: with one clip they say which
     Replaced,
     Renamed,
     /// complete words
@@ -29,7 +28,7 @@ pub fn step_words(a: &Project, b: &Project, mine: &BTreeSet<Id>) -> String {
         return t!("Changed the text of the teleprompter").into();
     }
     if a.magnetic != b.magnetic {
-        return t!(if b.magnetic { "Magnet on" } else { "Magnet off" }).into(); // the gaps it closes are its doing
+        return t!(if b.magnetic { "Magnet on" } else { "Magnet off" }).into();
     }
     if let Some(words) = timelines(a, b, &old, &new) {
         return words;
@@ -105,7 +104,6 @@ fn things(a: &Project, b: &Project) -> Option<String> {
     let (old, new) = (all(a), all(b));
     let name = |t: &Trace| short(&crate::lang::given(&t.name));
     if let Some(t) = new.iter().find(|t| old.iter().all(|o| o.id != t.id)) {
-        // files that came with everything about them
         return b.media.iter().all(|m| a.media(m.id).is_some()).then(|| tf!("Followed {}", name(t)));
     }
     if let Some(t) = old.iter().find(|t| new.iter().all(|n| n.id != t.id)) {
@@ -138,7 +136,6 @@ fn whole(a: &Project, b: &Project) -> Option<String> {
             .or_else(|| try_it(tf!("Took out a range of {len} s, left a gap"), &|p| _ = p.take_out(r, false)))
             .filter(|_| out);
     }
-    // only when nothing but places has changed
     let count = |p: &Project| p.tracks.iter().map(|t| t.clips.len()).collect::<Vec<_>>();
     if count(a) != count(b) || a.tracks.iter().zip(&b.tracks).all(|(a, b)| a.clips == b.clips) {
         return None;
@@ -157,7 +154,6 @@ fn come_and_go(a: &Project, b: &Project, old: &BTreeMap<Id, (usize, &Clip)>, new
     if come.is_empty() {
         return (!gone.is_empty()).then(|| tf!("Deleted {}", some(a, &gone)));
     }
-    // the noise for a hole is a file of its own that was not there before
     let room = |c: &Clip| c.name == "Room" && matches!(c.kind, Kind::Media(m) if a.media(m).is_none());
     match come.iter().filter(|c| room(c)).count() {
         0 => {}
@@ -207,7 +203,6 @@ fn changed(
     }
     let set: Vec<&'static str> = did.keys().filter_map(|d| if let Did::Set(s) = d { Some(*s) } else { None }).collect();
     let (first, of) = did.iter().next()?;
-    // several settings of the same clips in one sentence
     if !set.is_empty() && matches!(first, Did::Set(_)) {
         let ids: BTreeSet<Id> = did.iter().filter(|d| matches!(d.0, Did::Set(_))).flat_map(|d| d.1).map(|c| c.id).collect();
         let of: Vec<&Clip> = ids.iter().map(|id| new[id].1).collect();
@@ -238,13 +233,11 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     }
     let say = |words: &str| vec![Did::Said(t!(words).into())];
     let time = |c: &Clip| c.params.get(&Param::Time).cloned();
-    // the keys of a progress bar stretch with it, that is no other look
     let trimmed = a.len != b.len && a.material().zip(b.material()).is_some_and(|(x, y)| x.kind == y.kind);
     if let (Kind::Shape(x), Kind::Shape(y)) = (&a.kind, &b.kind)
         && a.len == b.len
         && x != y
     {
-        // something was drawn, or a point of an outline moved and its clip with it
         return match y.strokes.len().cmp(&x.strokes.len()) {
             std::cmp::Ordering::Greater => say("Drew on {}"),
             std::cmp::Ordering::Less => say("Took a line off {}"),
@@ -372,7 +365,6 @@ fn what(a: &Clip, b: &Clip, fps: Fps, same_track: bool) -> Vec<Did> {
     out.extend(params.map(|p| Did::Set(value(*p))).filter(|d| !(flipped && *d == Did::Set("crop"))));
     out.sort();
     out.dedup();
-    // where it went is only worth a word when nothing else was done
     if out.is_empty() && (a.start != b.start || !same_track) {
         return vec![Did::Moved];
     }

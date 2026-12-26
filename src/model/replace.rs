@@ -2,10 +2,8 @@ use crate::model::*;
 use std::collections::BTreeSet;
 
 impl Project {
-    /// Show another file in these clips. Place, length, effects, keyframes, animations and transitions stay.
-    /// `same_part` keeps the moment they start at, for a better version of the same footage, otherwise the file is
-    /// shown from its beginning. Sound that belongs to a clip changes along when the new file has some, and stays
-    /// when not. Returns the clips that became shorter because the file is.
+    /// Show another file in these clips. Place, length, effects, keyframes and transitions stay, and sound follows when the new file has some.
+    /// `same_part` keeps the moment they start at, otherwise the file shows from its beginning. Returns the clips that became shorter.
     pub fn replace(&mut self, ids: &BTreeSet<Id>, media: Id, same_part: bool) -> Result<BTreeSet<Id>, String> {
         let m = self.media(media).ok_or(t!("this file is not in the project"))?.clone();
         if let Some(why) = self.refuses(media) {

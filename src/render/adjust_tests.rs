@@ -24,7 +24,6 @@ fn adjustment_layers_work_on_what_is_below() {
     };
     let (back, white) = (picture("back.png", "testsrc2=s=1920x1080"), picture("white.png", "color=white:s=1920x1080"));
 
-    // the picture, the layer from 10 to 30, and a small white one over it that nothing may happen to
     let mut p = Project { w: 1920, h: 1080, magnetic: false, ..Default::default() };
     let below = put(&mut p, 0, &back, 0, 60, 0);
     let id = p.id();
@@ -39,23 +38,19 @@ fn adjustment_layers_work_on_what_is_below() {
     assert!(shot(&p, 15) == plain, "a layer without effects changes nothing");
     let blur = EffectKind::find("blur").unwrap();
     p.clip_mut(id).unwrap().add_effect(blur);
-    // a blur ends with a little noise against steps, both get the same
     [id, below].iter().for_each(|id| p.clip_mut(*id).unwrap().seed = 7);
-    // what the same effect does on the clip itself
     let mut q = p.clone();
     q.clip_mut(id).unwrap().effects.clear();
     q.clip_mut(below).unwrap().add_effect(blur);
     let (on_clip, on_layer) = (shot(&q, 15), shot(&p, 15));
     assert!(far(&on_clip, &plain, 640, 1) > 2.0);
     let worst = on_layer.iter().zip(&on_clip).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-    // the layer starts from the canvas, which is rounded to whole steps
     assert!(worst <= 1, "{worst}");
     for (f, on) in [(9, false), (10, true), (29, true), (30, false)] {
         assert!((shot(&p, f) == plain) != on, "frame {f}");
     }
     assert_eq!(px(&on_layer, 512, 180), [255; 3]);
 
-    // half of it is half way, its mask says where, its size too, and a cut changes nothing
     let at = |v: &[u8]| px(v, 200, 100);
     let mut q = p.clone();
     q.clip_mut(id).unwrap().anim(Param::Opacity).v = 0.5;
@@ -78,7 +73,6 @@ fn adjustment_layers_work_on_what_is_below() {
     q.split(id, 20).unwrap();
     assert!(shot(&q, 25) == on_layer);
 
-    // a blend mode without any effect lays the picture on itself
     let mut q = p.clone();
     let c = q.clip_mut(id).unwrap();
     (c.effects.clear(), c.blend = Blend::Multiply).0;
@@ -86,7 +80,6 @@ fn adjustment_layers_work_on_what_is_below() {
     let want = at(&plain).map(|v| (v as f32 * v as f32 / 255.0).round() as u8);
     assert!(near(at(&dark), want, 2), "{:?} is not {want:?}", at(&dark));
 
-    // the first thing there is, over nothing
     let mut q = p.clone();
     q.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.id == id));
     assert!(shot(&q, 15).chunks(4).all(|c| c[..3] == [0; 3]));

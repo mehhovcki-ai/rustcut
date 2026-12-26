@@ -48,7 +48,6 @@ pub struct Track {
     /// Only for captions: the list shows it, exports can take it out of the picture, and nothing else lands here by itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub captions: bool,
-    /// the line drawn under the track
     #[serde(default)]
     pub shown: Option<Lane>,
 }

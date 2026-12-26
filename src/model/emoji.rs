@@ -51,7 +51,7 @@ impl Emoji {
     pub fn toned(&self, tone: usize) -> String {
         let mut signs = self.sign.chars();
         match (self.tone && tone > 0, signs.next()) {
-            // the colour stands behind the first sign, where some say that they are a picture
+            // the colour goes right after the first sign, an emoji selector behind it is dropped
             (true, Some(first)) => {
                 let colour = char::from_u32(0x1f3fa + tone as u32).unwrap_or_default();
                 format!("{first}{colour}{}", signs.as_str().trim_start_matches('\u{fe0f}'))

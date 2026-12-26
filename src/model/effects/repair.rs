@@ -1,3 +1,4 @@
+//! Effects of the Improve group: sharpen, noise reduction, lens correction, shake and flicker removal.
 use super::full;
 use crate::model::*;
 

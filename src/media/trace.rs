@@ -1,5 +1,5 @@
-//! Follows something through the pictures of a file, from one where somebody marked it, forwards and backwards. The tracker itself is
-//! in tracker.rs. Something that finds faces by itself would only have to make a `Marked`.
+//! Follows something through the pictures of a file, forwards and backwards, from a picture where somebody marked it.
+//! The tracker itself is in tracker.rs.
 use crate::media::tracker::{Grey, Tracker, Views};
 use crate::media::*;
 use crate::model::plane::{corners, onto};
@@ -12,22 +12,19 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 
-/// Here it is: a picture of the file, and the corners of the thing in it.
+/// A marked picture of the file, and the corners of the thing in it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Marked {
     pub n: i64,
     pub at: Quad,
 }
 
-/// What to do.
 #[derive(Clone)]
 pub struct Chase {
     pub mark: Marked,
     pub flat: bool,
-    /// the pictures that are of interest
     pub range: Range<i64>,
-    /// Where it was thought to be before somebody put it right. Pictures somebody marked by hand stay as they are, and once both
-    /// agree again the rest does too.
+    /// the earlier trail: pictures marked by hand stay, the rest stays once both agree again
     pub old: Option<(std::sync::Arc<Trail>, std::collections::BTreeSet<i64>)>,
 }
 
@@ -54,7 +51,7 @@ impl Watch {
     }
 }
 
-/// The thing has about this many pixels along each side when it is looked at. Large ones are not found any better with more.
+/// pixels along each side the thing is looked at, larger is no better
 const SIDE: f32 = 120.0;
 /// it may be hidden for so many seconds
 const HIDDEN: f64 = 3.0;
@@ -145,7 +142,6 @@ fn chase(m: &Media, c: &Chase, back: bool, watch: &Watch) -> bool {
     let s = spec(m, about_quad(&heights(&c.mark.at)).1);
     let size = [s.w as f64, s.h as f64];
     let pixels = |q: &Quad| q.map(|p| [0, 1].map(|i| (p[i] as f64 + 0.5) * size[i]));
-    // what somebody marked by hand is right
     let mut range = c.range.clone();
     if let Some((_, hand)) = &c.old {
         if let Some(n) = hand.range(c.mark.n + 1..).next() {
@@ -156,7 +152,6 @@ fn chase(m: &Media, c: &Chase, back: bool, watch: &Watch) -> bool {
         }
     }
     let old = |n: i64| c.old.as_ref().and_then(|o| o.0.get(n)).filter(|s| s.sure > 0.0);
-    // so far it was off
     let off = old(c.mark.n).map_or(0.0, |s| apart(&s.at, &c.mark.at, aspect));
     let all = pictures(s.clone(), c.mark.n, range, back);
     let Ok((_, first)) = all.recv() else { return false };

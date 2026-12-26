@@ -169,7 +169,6 @@ pub fn edit(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
     true
 }
 
-/// Somebody marks a new thing.
 fn pick(ed: &mut Editor, r: &Response, v: View, ui: &Ui) -> bool {
     let Some(Pick { clip, flat, then, .. }) = ed.tracing.pick else { return false };
     let fits = ed.p.clip(clip).is_some_and(|c| ed.p.traceable(c)) && ed.sel.contains(&clip);
@@ -336,7 +335,6 @@ fn way(ed: &Editor, c: &Clip, t: &Trace, place: &Place, painter: &Painter) {
     for (width, own) in [(3.0, false), (1.5, true)] {
         for part in spots.chunk_by(|a, b| tone(a.1) == tone(b.1)) {
             let mut line: Vec<Pos2> = part.iter().map(|p| p.0).collect();
-            // to the first one of the next piece
             let end = part.as_ptr_range().end;
             line.extend(spots.iter().find(|s| std::ptr::eq(*s, end)).map(|s| s.0));
             let color = if own { tone(part[0].1) } else { theme::edge(1.0).color };
@@ -359,7 +357,6 @@ mod tests {
 
     #[test]
     fn a_box_keeps_its_directions() {
-        // turned a little, in a picture of 16:9
         let aspect = 16.0 / 9.0;
         let (s, c) = 0.3f32.sin_cos();
         let was = [[-0.2, -0.1], [0.2, -0.1], [0.2, 0.1], [-0.2, 0.1]].map(|[x, y]: [f32; 2]| [(x * c - y * s) / aspect, x * s + y * c]);

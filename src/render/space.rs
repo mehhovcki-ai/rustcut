@@ -1,7 +1,5 @@
-//! Where layers in space are and how a camera sees them, see model/space.rs. A flat thing seen by a camera is moved by the same
-//! kind of matrix as one that a ready-made animation tilts, so everything that can draw a `Uniform` can draw it.
-//!
-//! The world is counted in canvas pixels, like the canvas itself: what stands at depth 0 is where it is without 3D.
+//! Where layers in space are and how a camera sees them, see model/space.rs. A flat thing seen by a camera is moved like a tilted one.
+//! The world is counted in canvas pixels: what stands at depth 0 is where it is without 3D.
 use super::follow::{carry_in_space, stands_in_space};
 use super::layout::Mat;
 use crate::model::*;
@@ -80,7 +78,6 @@ impl Aff {
         let k = 1.0 / self.size().max(1e-9);
         Aff(self.0.map(|r| [r[0] * k, r[1] * k, r[2] * k, r[3]]))
     }
-    /// The same for a canvas `k` times as large.
     pub fn on(self, k: f64) -> Aff {
         Aff(self.0.map(|r| [r[0], r[1], r[2], r[3] * k]))
     }
@@ -99,7 +96,6 @@ impl Aff {
     }
 }
 
-/// How a camera sees the world.
 #[derive(Clone, Copy, Debug)]
 pub struct Eye {
     /// From the world to canvas pixels, with the distance in the last row. It is 1 where things are as large as without 3D.
@@ -145,8 +141,7 @@ impl Eye {
     pub fn flat(&self, world: &Aff) -> [[f64; 3]; 3] {
         self.m.map(|r| [0, 1, 3].map(|c| dot([r[0], r[1], r[2]], world.axis(c)) + if c == 3 { r[3] } else { 0.0 }))
     }
-    /// For drawing: as `flat`, but 1 is the distance of the middle, so lengths in pixels are what they look like.
-    /// None when all of it is behind the camera. Also how much closer than without 3D it is.
+    /// For drawing: as `flat`, with 1 at the distance of the middle. None when all of it is behind the camera.
     pub(super) fn place(&self, world: &Aff) -> Option<(Mat, f64)> {
         let m = self.flat(world);
         let far = |u: f64, v: f64| m[2][0] * u + m[2][1] * v + m[2][2];
@@ -222,13 +217,11 @@ pub fn eye(p: &Project, frame: f64, canvas: (f32, f32), leads: &Leads) -> Eye {
     let at = on.map_or(rig.axis(3), |m| m.on(k).axis(3));
     let f = w.max(h) * lens / FILM;
     eye.focus = (eye.see(at).1 + g("focus") * h / f).max(0.02);
-    // the same opening makes more of it with a longer lens
     eye.blur = g("blur") * h * 0.06 * lens / LENS;
     eye
 }
 
-/// How much closer to the camera than without 3D a clip gets, for how sharp its picture has to be. Looks at every key and
-/// some moments between them.
+/// How much closer to the camera than without 3D a clip gets, over its keys and some moments between them.
 pub(super) fn closest(p: &Project, c: &Clip) -> f32 {
     if c.space.is_none() {
         return 1.0;
@@ -253,9 +246,7 @@ pub(super) fn closest(p: &Project, c: &Clip) -> f32 {
 /// A flat piece of something in space, for the order in which to draw.
 #[derive(Clone, Debug)]
 pub(super) struct Piece {
-    /// which layer it is a part of
     pub of: usize,
-    /// its corners in the world
     pub points: Vec<V3>,
     pub cuts: Vec<Cut>,
 }
@@ -274,9 +265,8 @@ pub(super) struct Cut {
 /// more pieces than any picture needs, a file could hold thousands of layers that all cross
 const MOST: usize = 600;
 
-/// The planes of layers with their corners, `near` is how close together two of them lie in one plane. Returned are the pieces
-/// from the back to the front, cut where they go through each other. Those in one plane keep their order. One with eight corners is
-/// a box: it is cut by others, but cuts none itself.
+/// The planes of layers with their corners, `near` is how close together two of them lie in one plane. Returned are the pieces from the back to the front, cut where they go through each other.
+/// Those in one plane keep their order. One with eight corners is a box: it is cut by others, but cuts none itself.
 pub(super) fn order(layers: &[Vec<V3>], eye: &Eye, near: f64) -> Vec<Piece> {
     let planes: Vec<(V3, V3)> = layers.iter().map(|q| (q[0], unit(cross(less(q[1], q[0]), less(q[3], q[0]))))).collect();
     let all = layers.iter().enumerate().map(|(of, q)| Piece { of, points: q.clone(), cuts: vec![] }).collect();
@@ -300,14 +290,12 @@ pub(super) fn order(layers: &[Vec<V3>], eye: &Eye, near: f64) -> Vec<Piece> {
         };
         let thick = |q: &Piece| layers[q.of].len() == 8;
         if all.iter().all(thick) {
-            // two that touch each other have no right order, the closer one is as good as any
             let far = |q: &Piece| eye.see([0, 1, 2].map(|i| layers[q.of].iter().map(|p| p[i]).sum::<f64>() / 8.0)).1;
             let mut all = all;
             all.sort_by(|a, b| far(b).total_cmp(&far(a)));
             out.extend(all);
             continue;
         }
-        // the one that cuts the fewest others
         let cost = |by: &usize| all.iter().filter(|q| Some(sides(all[*by].of, q)).is_some_and(|s| s.0 < -near && s.1 > near)).count();
         let by = all[(0..all.len()).filter(|i| !thick(&all[*i])).take(24).min_by_key(cost).unwrap()].of;
         let (mut back, mut same, mut front) = (vec![], vec![], vec![]);
@@ -368,14 +356,12 @@ fn clipped(points: &[V3], side: impl Fn(V3) -> f64) -> Vec<V3> {
     out
 }
 
-/// The line on the canvas where the plane `(on, n)` changes its side, in pixels and above 0 on that of the camera.
-/// `side` is even everywhere, so three places on the plane are enough to know it all.
+/// The line on the canvas where the plane `(on, n)` changes side, in pixels; `side` is even, so three places are enough.
 fn crossing((on, n): (V3, V3), side: impl Fn(V3) -> f64, eye: &Eye) -> Option<V3> {
     let u = unit(cross(n, if n[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }));
     let v = cross(n, u);
     let k = 100.0;
     let (zero, a, b) = (side(on), side([0, 1, 2].map(|i| on[i] + u[i] * k)), side([0, 1, 2].map(|i| on[i] + v[i] * k)));
-    // from the canvas back onto the plane
     let m = eye.flat(&Aff([0, 1, 2].map(|i| [u[i] * k, v[i] * k, 0.0, on[i]])));
     let back = Aff(m.map(|r| [r[0], r[1], r[2], 0.0])).undo().0;
     let line = [0, 1, 2].map(|i| (a - zero) * back[0][i] + (b - zero) * back[1][i] + zero * back[2][i]);
@@ -395,10 +381,9 @@ mod tests {
     #[test]
     fn turns_go_the_way_they_say_and_back() {
         let t = |x, y, z, p| Aff::turned(x, y, z).at(p);
-        near(&t(0.0, 90.0, 0.0, [1.0, 0.0, 0.0]), &[0.0, 0.0, 1.0], 1e-12); // the right side goes away
-        near(&t(90.0, 0.0, 0.0, [0.0, -1.0, 0.0]), &[0.0, 0.0, 1.0], 1e-12); // the top goes away
-        near(&t(0.0, 0.0, 90.0, [1.0, 0.0, 0.0]), &[0.0, 1.0, 0.0], 1e-12); // clockwise
-        // what stands upright turns on the spot, whatever way it leans on its own plane
+        near(&t(0.0, 90.0, 0.0, [1.0, 0.0, 0.0]), &[0.0, 0.0, 1.0], 1e-12);
+        near(&t(90.0, 0.0, 0.0, [0.0, -1.0, 0.0]), &[0.0, 0.0, 1.0], 1e-12);
+        near(&t(0.0, 0.0, 90.0, [1.0, 0.0, 0.0]), &[0.0, 1.0, 0.0], 1e-12);
         near(&t(0.0, 70.0, 90.0, [1.0, 0.0, 0.0]), &[0.0, 1.0, 0.0], 1e-12);
         for [x, y, z] in [[20.0, 130.0, -70.0], [-80.0, 0.0, 10.0], [0.0, -179.0, 3.0]] {
             let a = Aff::moved([3.0, 4.0, 5.0]).of(Aff::turned(x, y, z)).of(Aff::scaled([2.5; 3]));
@@ -406,7 +391,6 @@ mod tests {
             near(&[a.size()], &[2.5], 1e-9);
             near(&a.undo().at(a.at([7.0, -8.0, 9.0])), &[7.0, -8.0, 9.0], 1e-9);
         }
-        // lying flat it still is the same turn, only told another way
         let a = Aff::turned(90.0, 25.0, 10.0);
         let [x, y, z] = a.angles();
         near(&Aff::turned(x, y, z).0.concat(), &a.0.concat(), 1e-6);
@@ -415,22 +399,16 @@ mod tests {
     #[test]
     fn a_lens_shows_what_a_real_one_does() {
         let e = Eye::plain(HD);
-        // at depth 0 nothing changes, to the last bit
         assert_eq!(e.see([123.0, 77.0, 0.0]), ([123.0, 77.0], 1.0));
-        // 50 mm on a film 36 mm wide: a wall as wide as the picture is 50/36 of that away, and at twice the way half as large
         let d = 1920.0 * 50.0 / 36.0;
         near(&e.at, &[960.0, 540.0, -d], 1e-9);
         near(&e.see([1920.0, 540.0, d]).0, &[1440.0, 540.0], 1e-9);
-        // a wide lens of 18 mm sees 90 degrees
         let wide = Eye::new(Aff::moved([960.0, 540.0, 0.0]), 18.0, 1.0, HD);
         near(&wide.see([960.0 + d, 540.0, 0.0]).0, &[1920.0, 540.0], 1e-9);
-        // a tall picture has its film upright
         assert_eq!(Eye::plain((1080.0, 1920.0)).at[2], -d);
-        // from the right and above, still looking at the middle
         let e = Eye::new(Aff::moved([960.0, 540.0, 0.0]).of(Aff::turned(30.0, 40.0, 0.0)), 50.0, 1.0, HD);
         assert!(e.at[0] > 960.0 && e.at[1] < 540.0 && e.at[2] < 0.0, "{:?}", e.at);
         near(&e.see([960.0, 540.0, 0.0]).0, &[960.0, 540.0], 1e-6);
-        // the way back from the canvas
         let p = [700.0, 900.0, 0.0];
         near(&e.meet(e.see(p).0, [0.0; 3], [0.0, 0.0, 1.0]).unwrap(), &p, 1e-6);
     }
@@ -447,12 +425,9 @@ mod tests {
         let of = |all: &[Vec<V3>]| order(all, &e, 0.2).iter().map(|p| p.of).collect::<Vec<_>>();
         let c = |z: f64| sheet([960.0, 540.0, z], 0.0, 200.0);
         assert_eq!(of(&[c(-100.0), c(300.0), c(0.0)]), [1, 2, 0]);
-        // on one plane the tracks count, as in 2D
         assert_eq!(of(&[c(5.0), c(5.1), c(5.0)]), [0, 1, 2]);
-        // seen from behind it is the other way around
         let back = Eye::new(Aff::moved([960.0, 540.0, 0.0]).of(Aff::turned(0.0, 180.0, 0.0)), 50.0, 1.0, HD);
         assert_eq!(order(&[c(-100.0), c(300.0), c(0.0)], &back, 0.2).iter().map(|p| p.of).collect::<Vec<_>>(), [0, 2, 1]);
-        // thousands that all cross are not cut into millions
         let many: Vec<_> = (0..200).map(|i| sheet([960.0, 540.0, 0.0], i as f64 * 0.9 - 89.0, 300.0)).collect();
         assert!(order(&many, &e, 0.2).len() <= MOST + 1);
     }
@@ -462,19 +437,16 @@ mod tests {
         let e = Eye::plain(HD);
         let all = [sheet([1060.0, 540.0, 0.0], 0.0, 300.0), sheet([1060.0, 540.0, 0.0], 50.0, 300.0)];
         let out = order(&all, &e, 0.2);
-        // one of them is whole, the other one is behind it and in front of it
         assert_eq!(out.len(), 3);
         assert!(out[0].of == out[2].of && out[1].of != out[0].of && out[1].cuts.is_empty());
         let (back, front) = (out[0].cuts[0], out[2].cuts[0]);
         assert!(back.under && !front.under);
         near(&back.line, &times(front.line, -1.0), 1e-9);
-        // they meet at x 1060, upright, at depth 0. The left of the turned one is closer.
         near(&[front.line[1], -front.line[2] / front.line[0]], &[0.0, 1060.0], 1e-6);
         let on = |c: &Cut, x: f64| dot(c.line, [x, 300.0, 1.0]);
         if out[0].of == 1 {
             near(&[on(&front, 1050.0), on(&back, 1050.0)], &[10.0, -10.0], 1e-6);
         }
-        // nothing got lost
         let area =
             |p: &[V3]| long([0, 1, 2].map(|i| (1..p.len() - 1).map(|k| cross(less(p[k], p[0]), less(p[k + 1], p[0]))[i]).sum())) / 2.0;
         near(&[area(&out[0].points) + area(&out[2].points)], &[600.0 * 600.0], 1e-3);
