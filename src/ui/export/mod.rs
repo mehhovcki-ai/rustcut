@@ -13,7 +13,7 @@ use crate::ui::widgets::{self, big, dropdown, fold, main, slider};
 use crate::ui::{Editor, theme};
 use choice::{BEST, GOOD, SMALL, Size, exact_fps, quality_words};
 use eframe::egui::{self, Align, Color32, ColorImage, DragValue, Layout, RichText, TextEdit, Ui, vec2};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
@@ -56,6 +56,10 @@ pub struct State {
     /// how many are in the settings file
     presets: usize,
     shot: Shot,
+    /// captions that become a track to switch on and off instead of a part of the picture
+    apart: BTreeSet<String>,
+    /// the project without them, for which project and which of them
+    bare: Option<(Arc<Project>, BTreeSet<String>, Arc<Project>)>,
     /// only the timeline that is open and not the main one around it
     inner: bool,
     /// the project it was, how that looks from the main timeline, and where the playhead was there
@@ -129,6 +133,7 @@ fn opened(ed: &mut Editor, st: &mut State) {
     if st.name.is_empty() || st.named != ed.path {
         st.name = ed.path.as_ref().and_then(|p| p.file_stem()).map_or("My video".into(), |s| s.to_string_lossy().into_owned());
         st.named = ed.path.clone();
+        st.apart.clear();
     }
     let c = &mut ed.settings.export;
     if !c.folder.is_dir() {
@@ -183,8 +188,7 @@ fn encoders(st: &State, ctx: &egui::Context, format: Format) -> Option<Vec<&'sta
     None
 }
 
-fn target(st: &State, format: Format) -> PathBuf {
-    let ext = format.ext();
+fn target(st: &State, ext: &str) -> PathBuf {
     let name = st.name.trim();
     let name = name.strip_suffix(&format!(".{ext}")).unwrap_or(name);
     PathBuf::from(st.folder.trim()).join(format!("{name}.{ext}"))
@@ -217,7 +221,14 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.horizontal_top(|ui| {
         // with large texts in a small window only the settings fit
         if ui.available_width() > 700.0 {
-            picture(ed, &mut st.shot, &p, head, ui);
+            // without the captions that are not in it
+            let bare = st.bare.take().filter(|b| Arc::ptr_eq(&b.0, &p) && b.1 == st.apart).unwrap_or_else(|| {
+                let mut q = (*p).clone();
+                q.hide_captions(&st.apart.iter().cloned().collect::<Vec<_>>());
+                (p.clone(), st.apart.clone(), Arc::new(q))
+            });
+            picture(ed, &mut st.shot, if st.apart.is_empty() { &p } else { &bare.2 }, head, ui);
+            st.bare = Some(bare);
             ui.add_space(10.0);
         }
         ui.vertical(|ui| {
@@ -236,8 +247,9 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
     ui.separator();
 
     let c = ed.settings.export.clone();
-    let path = target(st, c.format);
-    let set = c.settings(&p, head, path.clone());
+    let path = target(st, c.ext());
+    let mut set = c.settings(&p, head, path.clone());
+    set.captions = p.caption_names().into_iter().map(|n| n.0).filter(|n| st.apart.contains(n)).collect();
     let (from, to) = set.range.unwrap_or((0, p.duration()));
     let secs = p.fps.secs(to.min(p.duration().max(from + 1)) - from).max(0.0);
     let frames = (secs * set.fps.f64()).round() as i64;
@@ -264,6 +276,9 @@ fn choose(ed: &mut Editor, st: &mut State, ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 180.0);
             let what = match c.format {
+                Format::H264 if c.mkv => "MKV video",
+                Format::Hevc if c.mkv => "MKV video, HEVC",
+                Format::Av1 if c.mkv => "MKV video, AV1",
                 Format::H264 => "MP4 video",
                 Format::Hevc => "MP4 video, HEVC",
                 Format::Av1 => "MP4 video, AV1",
@@ -355,10 +370,10 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
     ui.weak("Folder");
     ui.allocate_ui_with_layout(vec2(WIDE, theme::ROW), Layout::right_to_left(Align::Center), |ui| {
         if ui.button("Change").clicked() {
-            let format = ed.settings.export.format;
-            let at = target(st, format);
+            let ext = ed.settings.export.ext();
+            let at = target(st, ext);
             st.pick.start(ui.ctx(), move |d| {
-                let d = d.add_filter(format.ext(), &[format.ext()]).set_directory(at.parent().unwrap_or(&at));
+                let d = d.add_filter(ext, &[ext]).set_directory(at.parent().unwrap_or(&at));
                 d.set_file_name(at.file_name().unwrap_or_default().to_string_lossy()).save_file()
             });
         }
@@ -418,6 +433,32 @@ fn simple(ed: &mut Editor, st: &mut State, p: &Project, ui: &mut Ui) {
         (c.quality, c.by_rate) = (all[i].0, false);
     }
     ui.end_row();
+    captions(st, p, ui);
+}
+
+/// A row for every list of captions, most videos have one or none.
+fn captions(st: &mut State, p: &Project, ui: &mut Ui) {
+    for (n, (name, _, hidden)) in p.caption_names().into_iter().enumerate() {
+        ui.weak(if n == 0 { "Captions" } else { "" });
+        let on = st.apart.contains(&name);
+        let burnt =
+            if hidden { ("Not in it", "Their track is hidden") } else { ("In the picture", "Always seen, on every phone and site") };
+        let track = ("To switch on and off", "A track of their own in the file. Players like VLC show it, many sites and phones do not");
+        let now = if on { track.0 } else { burnt.0 }.to_lowercase();
+        let text = format!("{}: {now}", widgets::seen(&name));
+        dropdown(("captions", n), WIDE, text).show_ui(ui, |ui| {
+            for (is, (word, hint)) in [(false, burnt), (true, track)] {
+                if ui.selectable_label(on == is, word).on_hover_text(hint).clicked() {
+                    if is {
+                        st.apart.insert(name.clone())
+                    } else {
+                        st.apart.remove(&name)
+                    };
+                }
+            }
+        });
+        ui.end_row();
+    }
 }
 
 fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static str]>, ui: &mut Ui) {
@@ -460,6 +501,15 @@ fn expert(ed: &mut Editor, st: &mut State, p: &Project, known: Option<&[&'static
         }
     });
     ui.end_row();
+
+    if c.format.video() {
+        ui.weak("File");
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut c.mkv, false, "MP4").on_hover_text("Plays everywhere");
+            ui.radio_value(&mut c.mkv, true, "MKV").on_hover_text("For players on a computer. A file that was cut off still plays");
+        });
+        ui.end_row();
+    }
 
     if c.format != Format::Png {
         ui.weak("Part");

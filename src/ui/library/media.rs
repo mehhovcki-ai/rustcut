@@ -101,9 +101,12 @@ pub fn bin(ed: &mut Editor, ui: &mut Ui, sound: bool) {
         Some(Do::Remove(m)) => {
             // a file is still on the disk, but a timeline is work that is nowhere else. Nothing is lost, so nobody is asked
             let line = ed.p.media(m).filter(|m| m.is_line()).map(|m| m.name.clone());
+            let guides = ed.p.all_tracks().flat_map(|t| &t.clips).any(|c| c.trans.as_ref().is_some_and(|t| t.picture == Some(m)));
             ed.edit().remove_media(m);
             if let Some(name) = line {
                 ed.say(format!("{name} is removed. Undo brings it back"));
+            } else if guides {
+                ed.say("A transition has lost its picture. Undo brings it back");
             }
         }
         Some(Do::Open(m)) => ed.open_line(m),

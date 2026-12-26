@@ -37,7 +37,9 @@ pub fn show(ed: &mut Editor, st: &mut State, ctx: &egui::Context) {
     });
     if let Some((path, replace)) = go {
         let set = crate::export::Settings { path, replace, ..st.ask.take().unwrap() };
-        let p = ed.p.clone();
+        // from inside of a compound clip it is still the whole video
+        let main = st.main.as_ref().filter(|m| !st.inner && std::sync::Arc::ptr_eq(&m.0, &ed.p));
+        let p = main.map_or_else(|| ed.p.clone(), |m| m.1.clone());
         begin(ed, st, &p, set);
     } else if r.should_close() {
         st.ask = None;

@@ -1,3 +1,4 @@
+pub mod captions;
 mod encoders;
 mod errors;
 mod estimate;

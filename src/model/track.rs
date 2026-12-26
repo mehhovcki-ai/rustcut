@@ -45,6 +45,9 @@ pub struct Track {
     /// a video track below the main one, for backgrounds
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub under: bool,
+    /// Only for captions: the list shows it, exports can take it out of the picture, and nothing else lands here by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub captions: bool,
     /// the line drawn under the track
     #[serde(default)]
     pub shown: Option<Lane>,
@@ -75,6 +78,7 @@ impl Track {
             place: Place::default(),
             auto: Auto::default(),
             under: false,
+            captions: false,
             shown: None,
         }
     }

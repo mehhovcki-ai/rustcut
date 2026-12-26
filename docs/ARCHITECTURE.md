@@ -21,6 +21,7 @@ src/
     arrange  move, insert, overwrite, delete, snap, magnetic track
     timeline  several timelines in one project, compound clips: which one is open, what lies in what
     inner    what in a compound clip still counts outside: beats, named markers, voices that others are lowered under
+    captions  tracks for captions: put them there, split, join, shift, and what of them is seen through compound clips
     words    what happened between two states of a project, for the history
     gaps     select one side of the playhead, close gaps, take a range out of all tracks
     match_frame  from a clip to the picture of its file, and back
@@ -58,8 +59,9 @@ src/
     speakers surround and folding down    limiter    spectrum  the Fourier transform
     record   microphone to file      drive  levels that pictures and values follow
     beats    sync  recordings by their sound    remix  music to a length    repair  painted spectrogram
-  export/    format, encoders, settings, run
+  export/    format, encoders, settings, run, captions (caption files, read and written)
   ui/        editor (shared state), mac (files from the Finder, Cmd+Q), actions (every command), one file per panel
+    captions  the list of captions, all of it works from the keyboard
     layouts  several pictures on one canvas, clips that change places
     files/   saving, drafts, start: the page with the last projects, their pictures are made in the background
   cli.rs     rustcut render ...

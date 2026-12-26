@@ -414,6 +414,8 @@ impl Renderer {
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, &bind, &[]);
         pass.draw(0..3, 0..1);
+        drop(pass);
+        self.pause(enc);
     }
 
     /// add its shadow to those that are there

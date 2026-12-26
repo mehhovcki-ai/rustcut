@@ -35,6 +35,7 @@ pub fn run(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Prog
     }
     let _ = std::fs::remove_file(&sound);
     let _ = std::fs::remove_file(sound.with_extension("chapters"));
+    (0..set.captions.len()).for_each(|n| _ = std::fs::remove_file(text_file(&sound, n)));
     let r = match r {
         Ok(()) => put(&part, &set.path, set.replace),
         Err(e) => {
@@ -74,6 +75,11 @@ fn chapter_file(all: &[(i64, String)], len: i64, fps: Fps) -> String {
     format!(";FFMETADATA1\n{}", all.iter().zip(ends).map(one).collect::<String>())
 }
 
+/// the captions of the `n`th track while the video is written
+fn text_file(sound: &Path, n: usize) -> PathBuf {
+    sound.with_extension(format!("{n}.srt"))
+}
+
 fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progress, part: &Path, sound: &Path) -> Result<(), String> {
     let mut p = project.clone();
     let (mut from, mut to) = set.range.unwrap_or((0, p.duration()));
@@ -87,6 +93,14 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if to <= from {
         return Err("there is nothing to export".into());
     }
+    let ms = |f| (p.fps.secs(f) * 1000.0).round() as i64;
+    let texts = |name: &String| (name.clone(), captions::part(p.captions(name), ms(from), ms(to)));
+    let wanted: &[String] = if set.format.video() { &set.captions } else { &[] };
+    let texts: Vec<_> = wanted.iter().map(texts).filter(|t| !t.1.is_empty()).collect();
+    if texts.len() < wanted.len() {
+        *prog.note.lock().unwrap() = Some("This part of the video has no captions, or not in every language.".into());
+    }
+    p.hide_captions(wanted);
     let p = p;
     if let Some(m) = p.needs().into_iter().find(|m| !m.path.exists()) {
         return Err(format!("{} is missing. File > Find missing files helps to find it again", m.name));
@@ -155,8 +169,33 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
     if !chapters.is_empty() {
         let file = sound.with_extension("chapters");
         std::fs::write(&file, chapter_file(&chapters, to - from, p.fps)).map_err(file_error)?;
-        let n = if has_sound { "2" } else { "1" };
-        c.args(["-f", "ffmetadata", "-i"]).arg(input(&file)).args(["-map_chapters", n]);
+        c.args(["-f", "ffmetadata", "-i"]).arg(input(&file));
+    }
+    let mkv = part.extension().is_some_and(|e| e.eq_ignore_ascii_case("mkv"));
+    if !texts.is_empty() {
+        let before = 1 + has_sound as usize + !chapters.is_empty() as usize;
+        for (n, (_, cues)) in texts.iter().enumerate() {
+            let file = text_file(sound, n);
+            let text = captions::write(captions::Kind::Srt, cues, (&TextStyle::default(), 0.0, 1.0));
+            std::fs::write(&file, text).map_err(file_error)?;
+            c.args(["-f", "srt", "-i"]).arg(input(&file));
+        }
+        // with one of these ffmpeg takes nothing by itself any more
+        c.args(["-map", "0:v"]);
+        if has_sound {
+            c.args(["-map", "1:a"]);
+        }
+        c.args(["-c:s", if mkv { "srt" } else { "mov_text" }]);
+        for (n, (name, _)) in texts.iter().enumerate() {
+            c.arg("-map").arg(format!("{}:s", before + n));
+            // some players show the one name, some the other
+            for key in ["title", "handler_name"] {
+                c.arg(format!("-metadata:s:s:{n}")).arg(format!("{key}={name}"));
+            }
+        }
+    }
+    if !chapters.is_empty() {
+        c.args(["-map_chapters", if has_sound { "2" } else { "1" }]); // after the last input
     }
     match set.format {
         Format::H264 | Format::Hevc | Format::Av1 => {
@@ -170,7 +209,7 @@ fn work(project: &Project, set: &Settings, gpu: Gpu, bank: &Bank, prog: &Progres
             c.args(["-pix_fmt", pixels(&enc)]);
             c.args(["-g", &((set.fps.f64() * 2.0).round() as u32).to_string()]);
             c.args(["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]);
-            if set.format == Format::Hevc {
+            if set.format == Format::Hevc && !mkv {
                 c.args(["-tag:v", "hvc1"]); // apple players want this
             }
             c.args(["-c:a", "aac", "-b:a", &format!("{}k", set.sound_bitrate as usize * channels.max(2) / 2), "-movflags", "+faststart"]);

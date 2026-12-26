@@ -2,6 +2,7 @@ use crate::audio::{Bank, Player};
 use crate::media::{Proxies, Thumbs, probe, thumbs};
 use crate::model::*;
 use crate::render::Renderer;
+use crate::ui::captions;
 use crate::ui::library::{looks, luts};
 use crate::ui::preview::Overlay;
 use crate::ui::settings::{Settings, UseProxies};
@@ -19,6 +20,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ask {
     Import,
+    Captions,
     Open,
     SaveAs,
     /// find a moved file again
@@ -125,6 +127,7 @@ pub struct Editor {
     pub record: crate::ui::record::State,
     pub lines: crate::ui::lines::State,
     pub prompter: crate::ui::prompter::State,
+    pub captions: crate::ui::captions::State,
     pub spectrum: crate::ui::spectrum::State,
     pub luts: crate::ui::library::luts::State,
     /// a command wants this panel on screen
@@ -252,6 +255,7 @@ impl Editor {
             record: Default::default(),
             lines: Default::default(),
             prompter: Default::default(),
+            captions: Default::default(),
             spectrum: Default::default(),
             luts: Default::default(),
             show_panel: None,
@@ -382,6 +386,7 @@ impl Editor {
                 c.tidy_text();
                 c.tidy_drives();
             });
+            p.keep_a_main();
             p.pack_main();
             p.follow_main(&base);
             let head = self.head();
@@ -748,7 +753,12 @@ impl Editor {
             let on = luts::on(looks::clips(self));
             luts::add(self, files, on);
         }
+        let (texts, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| crate::export::captions::is_captions(p));
+        let frame = at.map_or(0, |d| d.frame);
         if paths.is_empty() {
+            if !texts.is_empty() {
+                self.spawn_here(move || captions::read(texts, frame));
+            }
             return;
         }
         self.importing += 1;
@@ -775,6 +785,10 @@ impl Editor {
                 }
             }
             send(Msg::Imported(all, at));
+            // after the video, which says how many frames a second has
+            if !texts.is_empty() {
+                send(captions::read(texts, frame));
+            }
             send(Msg::AllImported);
             ctx.request_repaint();
         });
@@ -905,10 +919,10 @@ impl Editor {
                         self.say(format!("This file has {n} sound tracks, you hear the first. Right click the clip to separate them"));
                     }
                     let p = self.edit();
-                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.end() == 0 {
+                    if m.video && !m.still && !p.media.iter().any(|m| m.video && !m.still && !m.is_line()) && p.only_captions() {
                         // a new project takes the shape of its first video
                         (p.w, p.h) = (m.w.clamp(16, 7680) / 2 * 2, m.h.clamp(16, 7680) / 2 * 2);
-                        p.fps = Fps::nearest(m.fps);
+                        p.set_fps(Fps::nearest(m.fps));
                     }
                     let at_kind = (!m.video) as usize;
                     let id = self.adopt(m);
@@ -947,7 +961,7 @@ impl Editor {
             Msg::Picked(ask, paths) => {
                 let Some(path) = paths.first().cloned() else { return };
                 match ask {
-                    Ask::Import => self.import(paths, None),
+                    Ask::Import | Ask::Captions => self.import(paths, None),
                     Ask::Open => self.open(&path),
                     Ask::SaveAs => self.save_to(&path),
                     // it can be another version, so look at it again
@@ -977,6 +991,7 @@ impl Editor {
                 ask,
                 match ask {
                     Ask::Import => d.pick_files().unwrap_or_default(),
+                    Ask::Captions => d.add_filter("Captions", &crate::export::captions::ENDINGS).pick_files().unwrap_or_default(),
                     Ask::Open => one(project(d).pick_file()),
                     Ask::SaveAs => one(project(d).set_file_name(name).save_file()),
                     Ask::Relink(_) | Ask::Replace(_) => one(d.pick_file()),

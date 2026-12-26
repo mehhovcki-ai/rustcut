@@ -19,6 +19,7 @@ render options:
   --size 1920x1080   --fps 60      default: as in the project
   --quality 0-100                  default 70
   --bitrate KBIT                   instead of --quality
+  --captions NAME                  these captions can be switched on and off, and are not in the picture
   --software-decode                do not decode on the graphics card
 gif, mp3, wav and png are picked by the file name";
 
@@ -85,6 +86,7 @@ fn render(args: &[&str]) -> Result<(), String> {
         bitrate: None,
         sound_bitrate: 256,
         chapters: false,
+        captions: vec![],
         stereo: false,
         range: p.range,
     };
@@ -119,6 +121,13 @@ fn render(args: &[&str]) -> Result<(), String> {
                 if set.fps.den == 0 || !(1.0..=480.0).contains(&set.fps.f64()) {
                     return Err(bad());
                 }
+            }
+            "--captions" => {
+                let names: Vec<String> = p.caption_names().into_iter().map(|n| n.0).collect();
+                if !names.iter().any(|n| n == v) {
+                    return Err(format!("there are no captions called {v}, but these: {}", names.join(", ")));
+                }
+                set.captions.push(v.into());
             }
             "--quality" => set.quality = v.parse().map_err(|_| bad())?,
             "--bitrate" => set.bitrate = Some(v.parse().map_err(|_| bad())?),

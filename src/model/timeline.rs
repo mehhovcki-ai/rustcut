@@ -579,7 +579,7 @@ impl Project {
                 let mut bare = Track::new(track.kind, track.name.clone());
                 // except for what it is lowered under in there
                 bare.duck = Some(track.duck.clone()).filter(|d| d.by.iter().any(|b| voices.contains(b))).unwrap_or_default();
-                new = Track { id: new.id, under: new.under, height: new.height, clips: new.clips, ..bare };
+                new = Track { id: new.id, under: new.under, captions: new.captions, height: new.height, clips: new.clips, ..bare };
             }
             t.tracks.push(new);
         }
@@ -587,7 +587,7 @@ impl Project {
             t.buses = self.buses.clone();
         }
         for kind in [TrackKind::Video, TrackKind::Audio] {
-            if !t.tracks.iter().any(|t| t.kind == kind && !t.under) {
+            if !t.tracks.iter().any(|t| t.kind == kind && !t.under && !t.captions) {
                 let at = if kind == TrackKind::Video { 0 } else { t.tracks.len() };
                 t.tracks.insert(at, Track::new(kind, String::new()));
             }
@@ -882,6 +882,7 @@ impl Project {
                 o.kind == t.kind
                     && !o.lock
                     && o.under == t.under
+                    && o.captions == t.captions
                     && bare(o).1 == bare(&t).1
                     && t.clips.iter().all(|c| o.free(c.start, c.end()))
             };

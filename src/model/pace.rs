@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 pub const SLOWEST: f64 = 0.1;
 pub const FASTEST: f64 = 100.0;
 /// Most of a day in frames. A clip of a thousand years from a stranger must not be walked through to its end.
-const LONGEST_LOOK: i64 = 2_000_000;
+pub(super) const LONGEST_LOOK: i64 = 2_000_000;
 
 /// A point of a speed curve. `ease` shapes the way to the next one: Linear, Hold for a sudden change, or smooth.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]

@@ -39,6 +39,7 @@ fn settings(p: &Project) -> Settings {
         stereo: false,
         range: None,
         chapters: false,
+        captions: vec![],
     }
 }
 pub fn go(p: &Project, out: &Path, change: impl FnOnce(&mut Settings)) -> Result<PathBuf, String> {
@@ -247,6 +248,7 @@ fn trouble_is_named_and_cleaned_up() {
         bitrate: None,
         sound_bitrate: 256,
         chapters: false,
+        captions: vec![],
         stereo: false,
         range: None,
     };
@@ -309,6 +311,7 @@ fn estimates_and_explanations() {
         bitrate,
         sound_bitrate: 256,
         chapters: false,
+        captions: vec![],
         stereo: false,
         range: None,
     };

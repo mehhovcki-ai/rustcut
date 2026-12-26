@@ -2,7 +2,8 @@ use crate::ui::preview::{self, Screen};
 use crate::ui::settings::config_dir;
 use crate::ui::widgets::{icon_button, icons, tab};
 use crate::ui::{
-    Editor, history, inspector, keyframes, library, loudness, mixer, prompter, record, source, spectrum, theme, timeline, transport,
+    Editor, captions, history, inspector, keyframes, library, loudness, mixer, prompter, record, source, spectrum, theme, timeline,
+    transport,
 };
 use eframe::egui::{self, Color32, Frame, Margin, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, vec2};
 use egui_tiles::{
@@ -25,10 +26,11 @@ pub enum Panel {
     Tones,
     History,
     Prompter,
+    Captions,
 }
 
 impl Panel {
-    pub const ALL: [(Panel, &'static str); 12] = [
+    pub const ALL: [(Panel, &'static str); 13] = [
         (Panel::Library, "Library"),
         (Panel::Source, "Source"),
         (Panel::Player, "Player"),
@@ -41,6 +43,7 @@ impl Panel {
         (Panel::Tones, "Tones"),
         (Panel::History, "History"),
         (Panel::Prompter, "Teleprompter"),
+        (Panel::Captions, "Captions"),
     ];
     pub fn name(self) -> &'static str {
         Panel::ALL.iter().find(|p| p.0 == self).unwrap().1
@@ -242,7 +245,7 @@ impl Workspace {
             let at = match panel {
                 Panel::Record | Panel::History => Panel::Details,
                 // next to the player, so both pictures can be compared
-                Panel::Source | Panel::Prompter => Panel::Library,
+                Panel::Source | Panel::Prompter | Panel::Captions => Panel::Library,
                 _ => Panel::Timeline,
             };
             let host = tree.tiles.find_pane(&at).and_then(|id| tree.tiles.parent_of(id));
@@ -395,6 +398,7 @@ impl Workspace {
                     Some(id) => tree.tiles.set_visible(id, on),
                     // from there it can be dragged
                     None => match panel {
+                        Panel::Captions => add(tree, panel, Panel::Library, None),
                         Panel::Keyframes => add(tree, panel, Panel::Timeline, Some(0.55)),
                         _ => add(tree, panel, Panel::Details, None),
                     },
@@ -455,6 +459,7 @@ impl Behavior<Panel> for Panes<'_> {
             Panel::Tones => inside(ui, &mut |ui| spectrum::show(ed, ui)),
             Panel::History => inside(ui, &mut |ui| history::show(ed, ui)),
             Panel::Prompter => inside(ui, &mut |ui| prompter::show(ed, ui)),
+            Panel::Captions => inside(ui, &mut |ui| captions::show(ed, ui)),
             Panel::Source => source::show(ed, &self.screen.state, ui),
             Panel::Keyframes => keyframes::show(ed, ui),
             Panel::Timeline => timeline::show(ed, ui),

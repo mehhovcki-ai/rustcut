@@ -6,6 +6,7 @@ use crate::ui::widgets::{icon_at, icons, ring, toggle};
 use crate::ui::{Editor, theme};
 use eframe::egui::text::CCursorRange;
 use eframe::egui::{self, Color32, Popup, PopupCloseBehavior, Rect, Sense, TextEdit, Ui, pos2, vec2};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 pub fn fits(_: &Track, c: &Clip, _: Option<&Media>) -> bool {
@@ -20,17 +21,39 @@ const RECENT: usize = 4;
 pub fn show(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     let Some(sel) = sel.only(fits) else { return };
     let was = ed.p.clone();
-    all(ed, ui, &sel);
+    if sel.clips().all(is_emoji) {
+        sticker(ed, ui, &sel);
+        around(ed, ui, &sel);
+        return crate::ui::library::space::keep_standing(ed, &was, &sel.ids);
+    }
+    ui.add_space(8.0);
+    words(ed, ui, &sel);
+    let sel = whole_list(ed, ui, sel);
+    letters(ed, ui, &sel);
+    around(ed, ui, &sel);
     crate::ui::library::space::keep_standing(ed, &was, &sel.ids);
 }
 
-fn all(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
-    if sel.clips().all(is_emoji) {
-        sticker(ed, ui, sel)
-    } else {
-        letters(ed, ui, sel)
+/// Captions look alike, so what is changed about one is changed about its whole list, until somebody says otherwise.
+pub fn whole_list(ed: &Editor, ui: &mut Ui, sel: Sel) -> Sel {
+    let mine = |t: &&Track| t.captions && t.clips.iter().any(|c| sel.ids.contains(&c.id));
+    let names: Vec<&str> = ed.p.tracks.iter().filter(mine).map(|t| &t.name[..]).collect();
+    let lists = ed.p.tracks.iter().filter(|t| t.captions && names.contains(&&t.name[..]));
+    let ids: BTreeSet<Id> = lists.flat_map(|t| &t.clips).map(|c| c.id).chain(sel.ids.iter().copied()).collect();
+    let more = Sel::new(&ed.p, &ids, fits);
+    if more.ids.len() == sel.ids.len() {
+        return sel;
     }
+    let id = egui::Id::unique("captions look alike");
+    let mut on = ui.data(|d| d.get_temp(id)).unwrap_or(true);
+    let text = format!("Same look for all {} captions", more.ids.len());
+    if ui.checkbox(&mut on, text).on_hover_text("What you change below changes the whole list, but not the words").changed() {
+        ui.data_mut(|d| d.insert_temp(id, on));
+    }
+    if on { more } else { sel }
+}
 
+fn around(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     const AROUND: [Param; 4] = [Param::Outline, Param::OutlineR, Param::Shadow, Param::BackR];
     let (back, _) = look(sel, |s| s.back);
     if group(ui, "Around it", back.is_some() || changed(sel, &AROUND[..3])) {
@@ -58,10 +81,8 @@ fn all(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
     }
 }
 
-/// what is written, and with which letters
+/// with which letters it is written
 fn letters(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
-    ui.add_space(8.0);
-    words(ed, ui, sel);
     ready(ed, ui, sel);
 
     let new = TextStyle::default();
@@ -114,6 +135,11 @@ fn style(ed: &mut Editor, sel: &Sel, mut f: impl FnMut(&mut TextStyle)) {
 }
 
 fn words(ed: &mut Editor, ui: &mut Ui, sel: &Sel) {
+    // one word too much here and a whole film would say the same
+    if sel.ids.len() > 1 && ed.p.tracks.iter().any(|t| t.captions && t.clips.iter().any(|c| sel.ids.contains(&c.id))) {
+        ui.weak("Their words are in the list of captions.");
+        return;
+    }
     let (text, mixed) = look(sel, |s| s.text.clone());
     let mut new = if mixed { String::new() } else { text };
     let id = ui.scope_id().with("words");

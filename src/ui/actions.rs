@@ -13,6 +13,7 @@ pub enum Action {
     Save,
     SaveAs,
     Import,
+    ImportCaptions,
     Export,
     Settings,
     Undo,
@@ -115,6 +116,7 @@ pub enum Action {
     ScrubSound,
     FillRoom,
     ShowPrompter,
+    ShowCaptions,
     PrompterRun,
     PrompterBack,
     PrompterNext,
@@ -130,6 +132,7 @@ impl Action {
             Save,
             SaveAs,
             Import,
+            ImportCaptions,
             Export,
             Settings,
             Undo,
@@ -232,6 +235,7 @@ impl Action {
             ScrubSound,
             FillRoom,
             ShowPrompter,
+            ShowCaptions,
             PrompterRun,
             PrompterBack,
             PrompterNext,
@@ -247,6 +251,7 @@ impl Action {
             Action::Save => ("Save", "Ctrl+S"),
             Action::SaveAs => ("Save as", "Ctrl+Alt+S"),
             Action::Import => ("Import media", "Ctrl+I"),
+            Action::ImportCaptions => ("Import captions", ""),
             Action::Export => ("Export", "Ctrl+E"),
             Action::Settings => ("Settings", "Ctrl+Comma"),
             Action::Undo => ("Undo", "Ctrl+Z"),
@@ -349,6 +354,7 @@ impl Action {
             Action::ScrubSound => ("Hear the sound while moving the playhead", "Shift+S"),
             Action::FillRoom => ("Fill with the quiet of the room", "Alt+R"),
             Action::ShowPrompter => ("Teleprompter", ""),
+            Action::ShowCaptions => ("Captions", "Alt+C"),
             Action::PrompterRun => ("Teleprompter: run or stop", "Alt+P"),
             Action::PrompterBack => ("Teleprompter: a sentence back", "Alt+Up"),
             Action::PrompterNext => ("Teleprompter: the next sentence", "Alt+Down"),
@@ -370,6 +376,7 @@ impl Editor {
             Action::Save => self.save(),
             Action::SaveAs => self.ask(Ask::SaveAs),
             Action::Import => self.ask(Ask::Import),
+            Action::ImportCaptions => self.ask(Ask::Captions),
             Action::Export => self.show_export = true,
             Action::Settings => self.show_settings = true,
             Action::Undo => self.undo(),
@@ -632,6 +639,7 @@ impl Editor {
             }
             Action::ShowTones => self.show_panel = Some(Panel::Tones),
             Action::ShowLoudness => self.show_panel = Some(Panel::Loudness),
+            Action::ShowCaptions => self.show_captions(),
             Action::ShowPrompter => self.show_panel = Some(Panel::Prompter),
             Action::PrompterRun | Action::PrompterBack | Action::PrompterNext => self.prompter_act(a),
             Action::ShowHistory => self.show_panel = Some(Panel::History),
@@ -706,7 +714,10 @@ impl Editor {
             c.start += at - first;
             c.group = c.group.map(|g| *groups.entry(g).or_insert_with(|| p.id()));
             new.insert(c.id);
-            if p.tracks.get(t).is_some_and(|t| t.kind == kind && !t.lock && t.free(c.start, c.end())) {
+            if p.tracks
+                .get(t)
+                .is_some_and(|o| o.kind == kind && !o.lock && o.captions <= from.tracks[t].captions && o.free(c.start, c.end()))
+            {
                 p.tracks[t].clips.push(c);
                 p.tracks[t].sort();
             } else if from.tracks[t].under {

@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(58);
+    let what = d.below(62);
     let few = d.small();
     let other = d.pick(&clips).and_then(|id| p.clip(id)).map_or(0, |c| c.family());
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
@@ -177,6 +177,27 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         43 => _ = p.close_gaps(d.below(p.tracks.len())),
         44 => _ = p.close_all_gaps(),
         57 => p.end_sound(p.ends().0.max(1)),
+        58 | 59 => {
+            let like = Clip::new(0, Kind::Text(TextStyle::default()), 0, 1);
+            let cue = |d: &mut Dice| {
+                let start = d.below(20_000) as i64;
+                Cue { start, end: start + d.below(3000) as i64, text: "some words to read".into() }
+            };
+            let cues = (0..d.below(12)).map(|_| cue(d)).collect();
+            if d.yes() {
+                p.add_captions("Captions", cues, at.max(0), &like);
+            } else {
+                p.add_caption("Captions", at.max(0), &like);
+            }
+        }
+        60 => {
+            let words: Vec<Id> = p.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.words().is_some()).map(|c| c.id).collect();
+            let how = if d.yes() { SplitAt::Letter(d.below(4)) } else { SplitAt::Frame(edge) };
+            let one = d.pick(&words).unwrap_or(id);
+            _ = p.split_caption(one, if p.clip(one).is_some_and(|c| c.len > 1) { how } else { SplitAt::Frame(0) });
+            _ = p.join_captions(&(0..2).filter_map(|_| d.pick(&words)).collect());
+        }
+        61 => _ = p.shift_captions(&some, few),
         45 => {
             let sound = p.media.iter().find(|m| m.audio && !m.video && m.dur > 3.0).map(|m| m.id);
             let from = at.max(0);
@@ -345,6 +366,7 @@ fn random_edits_leave_a_sound_project() {
             let what = step(&mut p, &mut d);
             // what the editor does after every change
             if p.open == before.open || before.open == 0 || p.open == 0 {
+                p.keep_a_main();
                 p.pack_main();
                 p.follow_main(&before);
             }

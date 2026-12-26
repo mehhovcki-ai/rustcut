@@ -154,3 +154,62 @@ fn shaders_are_made_beside_the_window() {
     let gone: Vec<_> = MATERIALS.iter().filter(|m| !r.chain.made(m.key)).map(|m| m.key).collect();
     assert!(gone.is_empty(), "{gone:?}");
 }
+
+#[test]
+fn what_space_needs_is_made_beside_the_window() {
+    let mut r = Renderer::new(Gpu::headless().unwrap());
+    // the letters are not what this is about, and reading all fonts takes a while
+    let letters = std::time::Instant::now();
+    r.text_picture(&TextStyle::default(), 320, 180);
+    println!("the first letters take {:?}", letters.elapsed());
+    let letters = std::time::Instant::now();
+    let mut flat = everything_in_space();
+    flat.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| !matches!(c.kind, Kind::Text(_))).for_each(|c| c.off = true);
+    flat.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| {
+        c.thicken(false);
+        c.stand(false);
+    });
+    r.project_picture(&flat, 0, (320, 180));
+    println!("the first flat picture takes {:?}", letters.elapsed());
+    let clock = std::time::Instant::now();
+    let mut longest = clock.elapsed();
+    let mut ask = |r: &mut Renderer| {
+        let one = std::time::Instant::now();
+        let ready = r.warm_space(everything_in_space);
+        longest = longest.max(one.elapsed());
+        ready
+    };
+    assert!(!ask(&mut r), "nobody has made it yet");
+    // the window goes on drawing at the same time
+    let mut slow = vec![];
+    while !ask(&mut r) {
+        assert!(clock.elapsed().as_secs() < 100, "the thread does not answer");
+        let one = std::time::Instant::now();
+        r.project_picture(&flat, 0, (320, 180));
+        slow.push(one.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let all = clock.elapsed();
+    slow.sort();
+    println!(
+        "made in {all:?}, the longest question took {longest:?}, {} pictures meanwhile, the slowest {:?}",
+        slow.len(),
+        slow.iter().rev().take(6).collect::<Vec<_>>()
+    );
+    assert!(longest < all / 2, "asking took {longest:?} of {all:?}");
+    // Handed over in one piece it held up every picture the window wanted until all of it was made
+    assert!(slow.iter().max().is_none_or(|s| *s < all / 2), "the window waited {:?} of {all:?}", slow.iter().max());
+    // and what comes out is what a renderer draws that made everything itself
+    let p = everything_in_space();
+    let first = std::time::Instant::now();
+    let one = r.project_picture(&p, 20, (320, 180)).data;
+    println!("the first picture then takes {:?}", first.elapsed());
+    let again = std::time::Instant::now();
+    r.project_picture(&p, 21, (320, 180));
+    println!("the second one {:?}", again.elapsed());
+    let mut other = Renderer::new(Gpu::headless().unwrap());
+    other.text_picture(&TextStyle::default(), 320, 180);
+    let first = std::time::Instant::now();
+    assert!(one == other.project_picture(&p, 20, (320, 180)).data);
+    println!("and {:?} without", first.elapsed());
+}

@@ -1,6 +1,7 @@
 //! Things in space: ready scenes, a camera and its ways to move, lights, a floor.
 use crate::model::*;
 use crate::ui::inspector::place::bounds;
+use crate::ui::library::ready;
 use crate::ui::widgets::{CARD_NAME, Card, choice, empty, grid};
 use crate::ui::{Editor, theme};
 use eframe::egui::{Color32, ColorImage, Painter, Rect, Sense, TextEdit, TextureHandle, Ui, pos2, vec2};
@@ -42,7 +43,7 @@ pub fn show(ed: &mut Editor, ui: &mut Ui) {
         return empty(ui, area, "", "Nothing with that name", "Try another word, such as camera or light");
     }
     let mut add = None;
-    let mut left = 2;
+    let mut left = 1;
     grid(ui, all.len(), 104.0, |w| (w * 9.0 / 16.0).round() + CARD_NAME, &mut |ui, i, rect| {
         let what = all[i];
         let card = Card::new(ui, rect, what.name());
@@ -264,18 +265,19 @@ fn picture(ed: &mut Editor, ui: &Ui, what: What, over: bool, left: &mut u32) -> 
     let id = ui.scope_id().with("pictures");
     let mut all: HashMap<&'static str, TextureHandle> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let since = id.with(what.name());
-    let mut make = |frame: i64| {
+    let make = |ed: &mut Editor, frame: i64| {
         let mut f = ed.renderer.project_picture(&what.film(), frame, CARD);
         f.data.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         ColorImage::from_rgba_unmultiplied([f.w as usize, f.h as usize], &f.data)
     };
-    if over {
+    // its still picture comes first, with everything both need
+    if over && all.contains_key(what.name()) {
         let now = ui.input(|i| i.time);
         let from: f64 = ui.data_mut(|d| *d.get_temp_mut_or(since, now));
         // it goes there and comes back
         let t = (((now - from) * 30.0) as i64 + LEN / 2) % (2 * LEN);
         ui.ctx().request_repaint();
-        let image = make(if t < LEN { t } else { 2 * LEN - 1 - t });
+        let image = make(ed, if t < LEN { t } else { 2 * LEN - 1 - t });
         let mut tex = all.get("").cloned().unwrap_or_else(|| ui.ctx().load_texture("moving 3D", image.clone(), Default::default()));
         tex.set(image, Default::default());
         all.insert("", tex.clone());
@@ -290,8 +292,18 @@ fn picture(ed: &mut Editor, ui: &Ui, what: What, over: bool, left: &mut u32) -> 
         ui.ctx().request_repaint();
         return None;
     }
+    // it takes a second or more, and the window goes on
+    if !ed.renderer.warm_space(everything_in_space) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
+        return None;
+    }
+    let film = what.film();
+    let grounds = film.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| c.material()?.kind()).collect::<Vec<_>>();
+    if !ready(ed, ui, grounds.into_iter()) {
+        return None;
+    }
     *left -= 1;
-    let tex = ui.ctx().load_texture("3D", make(what.still()), Default::default());
+    let tex = ui.ctx().load_texture("3D", make(ed, what.still()), Default::default());
     all.insert(what.name(), tex.clone());
     ui.data_mut(|d| d.insert_temp(id, all));
     Some(tex)

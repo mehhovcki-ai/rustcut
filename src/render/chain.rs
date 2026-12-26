@@ -127,7 +127,7 @@ const CUT: usize = 1;
 const MATTE: usize = 2;
 
 /// None when the shader is broken
-type Pipes = Option<Vec<wgpu::RenderPipeline>>;
+pub(super) type Pipes = Option<Vec<wgpu::RenderPipeline>>;
 
 pub struct Chain {
     pub(super) shelf: Shelf,
@@ -229,6 +229,14 @@ impl Chain {
         }
         // without the thread they are made where they are used
         all || gone
+    }
+
+    /// What was made in here for somebody else, and take it over there.
+    pub(super) fn pipes(self) -> HashMap<&'static str, Pipes> {
+        self.pipes
+    }
+    pub(super) fn learn(&mut self, pipes: HashMap<&'static str, Pipes>) {
+        pipes.into_iter().for_each(|(key, p)| _ = self.pipes.entry(key).or_insert(p));
     }
 
     /// Draw a few pixels with an effect and wait for them. Some drivers do the long work only then.
