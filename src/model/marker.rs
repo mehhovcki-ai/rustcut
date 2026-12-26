@@ -1,5 +1,6 @@
 use crate::model::*;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// A note at a moment, or for a while when it has a length. Those on the timeline stay where they are, those of a
 /// clip count from its start and move with it.
@@ -11,6 +12,10 @@ pub struct Marker {
     pub color: [u8; 3],
     #[serde(default)]
     pub len: i64,
+    /// One of many that a search has put there. It is no chapter, and the next search of this name replaces it. What
+    /// somebody has written on is theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found: bool,
 }
 
 /// which one is meant
@@ -18,6 +23,18 @@ pub struct Marker {
 pub enum Mark {
     Line(usize),
     Clip(Id, usize),
+}
+
+impl Clip {
+    /// Its markers stay on what is seen and heard at them, after what it shows when has changed since `was`.
+    pub(super) fn keep_marks(&mut self, was: &Clip, fps: Fps) {
+        if was.freeze || was.remapped() {
+            return;
+        }
+        let at = |c: &Clip, t: i64| c.frame_at(was.moment(t as f64, fps), fps).map(|t| t.round() as i64);
+        let all = was.marks.iter().map(|m| Marker { t: at(self, m.t).unwrap_or(m.t), ..m.clone() }).collect();
+        self.marks = all;
+    }
 }
 
 impl Project {
@@ -59,11 +76,60 @@ impl Project {
         }
     }
 
+    /// Put a marker on every one of these seconds of the source that a clip shows, instead of those an earlier search has put
+    /// there under this name. Returns how many there are now.
+    pub fn put_found(&mut self, id: Id, name: &str, color: [u8; 3], at: &[f64]) -> usize {
+        let fps = self.fps;
+        let Some(c) = self.clip_mut(id) else { return 0 };
+        let all: BTreeSet<i64> = c.when(at, fps).into_iter().map(|w| w.1.round() as i64).filter(|t| (0..c.len).contains(t)).collect();
+        c.marks.retain(|m| !(m.found && m.name == name));
+        c.marks.extend(all.iter().map(|&t| Marker { t, name: name.into(), color, found: true, ..Default::default() }));
+        c.marks.sort_by_key(|m| m.t);
+        all.len()
+    }
+
+    /// the markers that searches have put on the clips of this timeline: name, colour, how many are seen
+    pub fn found_marks(&self) -> Vec<(String, [u8; 3], usize)> {
+        let mut all: Vec<(String, [u8; 3], usize)> = vec![];
+        for (_, _, m) in self.marks().into_iter().filter(|m| m.2.found) {
+            match all.iter_mut().find(|a| a.0 == m.name) {
+                Some(a) => a.2 += 1,
+                None => all.push((m.name.clone(), m.color, 1)),
+            }
+        }
+        all
+    }
+
+    /// take away all that searches have put there under this name
+    pub fn remove_found(&mut self, name: &str) {
+        self.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.marks.retain(|m| !(m.found && m.name == name)));
+    }
+
+    /// where markers are, all of them or those with a name. None of clips that are switched off
+    pub fn mark_frames(&self, name: Option<&str>) -> BTreeSet<i64> {
+        let off = |m: Mark| matches!(m, Mark::Clip(id, _) if self.clip(id).is_some_and(|c| c.off));
+        self.marks().into_iter().filter(|m| name.is_none_or(|n| m.2.name == n) && !off(m.1)).map(|m| m.0).collect()
+    }
+
+    /// frames since the last marker with this name
+    pub(super) fn since_mark(&self, name: &str, t: f64) -> Option<f64> {
+        let line = self.markers.iter().filter(|m| m.name == name).map(|m| m.t);
+        let clips = self.tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.off && c.start as f64 <= t);
+        let clips = clips.flat_map(|c| c.marks.iter().filter(|m| m.name == name && (0..c.len).contains(&m.t)).map(|m| c.start + m.t));
+        line.chain(clips).filter(|m| *m as f64 <= t + 1e-6).max().map(|m| t - m as f64)
+    }
+
+    /// the clips on sound tracks that have such markers
+    pub(super) fn marked_sounds(&self, name: Option<&str>) -> BTreeSet<Id> {
+        let marked = |c: &&Clip| c.marks.iter().any(|m| (0..c.len).contains(&m.t) && name.is_none_or(|n| m.name == n));
+        self.of_kind(TrackKind::Audio).into_iter().flat_map(|t| self.tracks[t].clips.iter().filter(marked)).map(|c| c.id).collect()
+    }
+
     /// Chapters for the part from `from` to `to`, counted from its start. Players want the first one at 0. Markers
-    /// with a name count, or all of them when none has one.
+    /// with a name count, or all of them when none has one. What a search has found are no chapters.
     pub fn chapters(&self, from: i64, to: i64) -> Vec<(i64, String)> {
         let off = |m: Mark| matches!(m, Mark::Clip(id, _) if self.clip(id).is_some_and(|c| c.off));
-        let mut marks: Vec<_> = self.marks().into_iter().filter(|m| !off(m.1)).map(|m| (m.0, m.2.name.clone())).collect();
+        let mut marks: Vec<_> = self.marks().into_iter().filter(|m| !m.2.found && !off(m.1)).map(|m| (m.0, m.2.name.clone())).collect();
         marks.extend(self.marks_inside());
         marks.retain(|m| (from..to).contains(&m.0));
         marks.sort_by_key(|m| m.0);

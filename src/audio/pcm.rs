@@ -18,6 +18,7 @@ pub struct Pcm {
     pub peaks: Vec<u8>,
     bands: OnceLock<Bands>,
     looking: AtomicBool,
+    looked: AtomicUsize,
     path: PathBuf,
     /// a shared lock on the cache file tells every rustcut that it is in use
     _file: std::fs::File,
@@ -42,6 +43,7 @@ impl Pcm {
             peaks: vec![],
             bands: OnceLock::new(),
             looking: AtomicBool::new(false),
+            looked: AtomicUsize::new(0),
             path: path.into(),
             _file: f,
         };
@@ -66,10 +68,14 @@ impl Pcm {
     pub fn all(&self) -> &[i16] {
         self.map.as_ref().map_or(&[], |m| bytemuck::cast_slice(&m[..m.len() / 2 * 2]))
     }
+    /// how much of its spectrum is made, 0 to 1
+    pub fn looked(&self) -> f32 {
+        self.looked.load(Ordering::Relaxed) as f32 / self.peaks.len().max(1) as f32
+    }
     /// its spectrum over time. Without `wait` it is made in the background, and there is none until then
     pub fn bands(self: &Arc<Self>, wait: bool) -> Option<&Bands> {
         if wait {
-            return Some(self.bands.get_or_init(|| bands(self.samples())));
+            return Some(self.bands.get_or_init(|| bands(self.samples(), &self.looked)));
         }
         if self.bands.get().is_none() && !self.looking.swap(true, Ordering::Relaxed) {
             let me = self.clone();

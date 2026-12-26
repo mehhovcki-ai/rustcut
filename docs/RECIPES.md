@@ -49,6 +49,8 @@ How the common jobs are done here. If a recipe is wrong, fix the recipe too.
 | the last and the next beat at a moment | `Project::beat_around(hear, every, t)` |
 | the pieces of a clip that was cut, and the one at a frame | `Project::family(clip.family())`, `Project::lead` |
 | something users save under a name and share | `ui/saved.rs`: a `Saved` with a folder and a check, then `all`, `field`, `menu` |
+| every sound like one | `Alike::new(pcm)`, then `near` and `exact` for what somebody points at, `find`, and `border` for where to stop |
+| put many markers at once | `p.put_found(clip, name, colour, seconds of the file)`, those of a search are no chapters. Where they are: `mark_frames(name)` |
 | beats on the timeline | `Project::beats(clip)`, `beat_frames(ids, every)`, both follow trims and speed |
 | Fourier transform, spectrum, picture of it | `audio/spectrum.rs`: `Fft`, `Looker`, `each` for many at once, `spectrogram` |
 | a background job that changes something at the end | `Msg::Do(Box::new(move \|ed\| ...))`, it waits until a drag is over |

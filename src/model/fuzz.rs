@@ -74,7 +74,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
     let ripple = d.yes();
     let near = p.clip(id).map_or(0, |c| if d.yes() { c.start } else { c.end() }) + d.small();
     let edge = if d.yes() { near } else { at };
-    let what = d.below(62);
+    let what = d.below(63);
     let few = d.small();
     let other = d.pick(&clips).and_then(|id| p.clip(id)).map_or(0, |c| c.family());
     let speed = [0.01, 0.1, 0.37, 1.0, 1.5, 8.0, 100.0, 1000.0][d.below(8)];
@@ -155,6 +155,11 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
         }
         31 => _ = p.cut_at_beats(&some, 1 + d.below(8)),
         32 => _ = p.place_on_beats(&some, 1 + d.below(8)),
+        62 => {
+            let at: Vec<f64> = (0..d.below(60)).map(|i| i as f64 * 0.37).collect();
+            _ = p.put_found(id, "Kick", [9; 3], &at);
+            _ = if d.yes() { p.cut_at_marks(&some, None) } else { p.place_on_marks(&some, Some("Kick")) };
+        }
         // pieces are found in the file, so they are always inside it
         33 if p.clip(id).and_then(|c| p.media_of(c)).is_some_and(|m| !m.video && m.dur > 3.0) => {
             _ = p.refit(id, &[[0.0, 0.2], [1.0, 3.0]], d.yes().then_some(2.0))
@@ -258,6 +263,7 @@ pub fn step(p: &mut Project, d: &mut Dice) -> String {
                         let by = [
                             Source::Beat { hear: Hear::Mix, every: 2, fall: 0.3 },
                             Source::Formula("value + time".into()),
+                            Source::Marks { name: "Kick".into(), fall: 0.3 },
                             Source::Value(other, Address::Clip(Param::X)),
                         ];
                         c.set_drive(

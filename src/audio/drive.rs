@@ -5,6 +5,7 @@ use crate::audio::*;
 use crate::model::*;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// parts of the spectrum that are kept, evenly spaced for the ear between `Tones::LOWEST` and `HIGHEST`
 pub const BANDS: usize = 48;
@@ -27,10 +28,12 @@ fn edge(b: usize) -> f32 {
     Tones::LOWEST * (Tones::HIGHEST / Tones::LOWEST).powf(b as f32 / BANDS as f32)
 }
 
-pub(super) fn bands(s: &[[i16; 2]]) -> Bands {
+/// `done` counts the looks
+pub(super) fn bands(s: &[[i16; 2]], done: &AtomicUsize) -> Bands {
     let bin = SR as f32 / SIZE as f32;
     let edges: Vec<f32> = (0..=BANDS).map(|b| edge(b) / bin).collect();
     each(s.len().div_ceil(HOP as usize), SIZE, |l, i| {
+        done.fetch_add(1, Ordering::Relaxed);
         // what lies above the highest band is not needed
         let mut m = [0f32; (Tones::HIGHEST as usize * SIZE) / SR as usize + 2];
         let at = i as i64 * HOP - SIZE as i64 / 2;

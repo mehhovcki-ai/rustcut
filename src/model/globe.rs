@@ -152,10 +152,10 @@ mod tests {
         assert_eq!(version(&p), 1, "the file alone changes nothing");
         let mut around = p.clone();
         around.go_around(true, (3840, 1920));
-        assert_eq!(version(&around), VERSION as u64);
+        assert_eq!(version(&around), TABLES as u64);
         let c = p.clip_from(m, 0).unwrap().1;
         p.tracks[0].clips.push(c);
-        assert_eq!(version(&p), VERSION as u64);
+        assert_eq!(version(&p), TABLES as u64);
         let back = Project::load(&f).unwrap();
         assert_eq!(back.tracks, p.tracks);
         crate::media::tests::clear(&d);

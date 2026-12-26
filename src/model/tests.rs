@@ -2648,3 +2648,134 @@ fn a_clip_whose_time_keys_are_gone_can_be_turned_around() {
     let c = c.clone();
     assert!(c.moment(0.0, p.fps) > c.moment(80.0, p.fps));
 }
+
+/// kicks at 0.5, 1.5 .. of a song, and snares at the full seconds
+fn searched(p: &mut Project) -> Id {
+    let song = music(p);
+    let at = |from: f64| (0..30).map(|i| from + i as f64).collect::<Vec<_>>();
+    assert_eq!(p.put_found(song, "Kick", [1; 3], &at(0.5)), 30);
+    assert_eq!(p.put_found(song, "Snare", [2; 3], &at(1.0)), 29, "the last one is where the song is over");
+    song
+}
+
+#[test]
+fn a_search_replaces_only_its_own_markers() {
+    let (mut p, _) = setup();
+    let song = searched(&mut p);
+    p.clip_mut(song).unwrap().marks.push(Marker { t: 7, name: "Kick".into(), ..Default::default() });
+    p.clip_mut(song).unwrap().marks.push(Marker { t: 8, name: "Chorus".into(), ..Default::default() });
+    assert_eq!(p.put_found(song, "Kick", [3; 3], &[2.0, 2.001, 90.0]), 1, "two on one frame are one, behind the end is none");
+    let mine = |name: &str| p.clip(song).unwrap().marks.iter().filter(|m| m.name == name).map(|m| m.t).collect::<Vec<_>>();
+    assert_eq!((mine("Kick"), mine("Snare").len(), mine("Chorus")), (vec![7, 60], 29, vec![8]));
+    assert_eq!(p.found_marks(), [("Snare".to_string(), [2; 3], 29), ("Kick".to_string(), [3; 3], 1)]);
+    // those of a search are no chapters
+    assert_eq!(p.chapters(0, 900).iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["Start", "Kick", "Chorus"]);
+    p.remove_found("Snare");
+    assert_eq!(p.clip(song).unwrap().marks.len(), 3);
+}
+
+/// 30 frames a second, the kick at 1.5 s is on frame 45
+#[test]
+fn found_markers_stay_on_their_sound() {
+    let (mut p, _) = setup();
+    let song = searched(&mut p);
+    let kicks = |p: &Project| -> Vec<i64> { p.mark_frames(Some("Kick")).into_iter().collect() };
+    // moved and cut off in front
+    let mut q = p.clone();
+    q.move_clips(&set(&[song]), 100, TrackKind::Audio, 0);
+    q.trim_start(song, 140, false);
+    assert_eq!(kicks(&q)[..2], [145, 175]);
+    // and they come back when it is pulled out again
+    q.trim_start(song, 100, false);
+    assert_eq!(kicks(&q)[..2], [115, 145]);
+    // cut in two, twice as fast, backwards
+    let mut q = p.clone();
+    q.split(song, 40).unwrap();
+    assert_eq!((kicks(&q).len(), kicks(&q)[..2].to_vec()), (30, vec![15, 45]));
+    let mut q = p.clone();
+    q.set_speed(song, 2.0);
+    assert_eq!(kicks(&q)[..2], [8, 23]);
+    let mut q = p.clone();
+    q.clip_mut(song).unwrap().turn_around();
+    assert_eq!(kicks(&q)[..2], [15, 45], "30 seconds, the last kick is at 29.5");
+    assert_eq!(kicks(&q), kicks(&p));
+    // whether somebody slips the clip or bends its speed before the search or after it is the same
+    let at: Vec<f64> = (0..30).map(|i| i as f64 + 0.5).collect();
+    for change in 0..4 {
+        let edit = |p: &mut Project| match change {
+            0 => p.slip(song, 20),
+            1 => p.clip_mut(song).unwrap().turn_around(),
+            2 => p.set_speed(song, 0.5),
+            _ => {
+                let part = p.clip(song).unwrap().part(p.fps);
+                p.set_ramp(song, Some(Ramp::new(&vec![(0.0, 1.0, Ease::InOut), (1.0, 3.0, Ease::InOut)], part, false)));
+            }
+        };
+        let mut before = p.clone();
+        before.trim_start(song, 95, false);
+        let mut after = before.clone();
+        before.put_found(song, "Kick", [1; 3], &at);
+        edit(&mut before);
+        edit(&mut after);
+        after.put_found(song, "Kick", [1; 3], &at);
+        // at the edges one more can come into view
+        let (a, b) = (kicks(&before), kicks(&after));
+        let near = a.iter().filter(|a| b.iter().any(|b| (*a - b).abs() <= 1)).count();
+        assert!(a.len() > 20 && near == a.len() && b.len() <= a.len() + 1, "change {change}: {a:?} {b:?}");
+    }
+}
+
+#[test]
+fn cuts_at_markers() {
+    let (mut p, id) = setup();
+    let song = searched(&mut p);
+    // 270 frames of video: snares at 30, 60 .., of which 90 and 180 are cuts already
+    let mut q = p.clone();
+    assert_eq!(q.cut_at_marks(&set(&[song]), Some("Snare")), 6);
+    assert_eq!(starts(&q).iter().map(|c| c.0).collect::<Vec<_>>(), (0..9).map(|i| i * 30).collect::<Vec<_>>());
+    assert_eq!(q.tracks[1].clips.len(), 1, "the music stays whole");
+    // with nothing selected the same, and only one clip when that is selected
+    let mut q = p.clone();
+    assert_eq!(q.cut_at_marks(&set(&[]), Some("Kick")), 9);
+    let mut q = p.clone();
+    assert_eq!(q.cut_at_marks(&set(&[id[1]]), None), 5);
+    // markers of the timeline count as well, those of a clip that is off do not
+    let mut q = p.clone();
+    q.clip_mut(song).unwrap().off = true;
+    q.markers.push(Marker { t: 100, ..Default::default() });
+    assert_eq!((q.cut_at_marks(&set(&[]), Some("Kick")), q.cut_at_marks(&set(&[]), None)), (0, 1));
+    // a marker on the video itself
+    let mut q = p.clone();
+    q.clip_mut(id[0]).unwrap().marks.push(Marker { t: 20, name: "Jump".into(), ..Default::default() });
+    assert_eq!(q.cut_at_marks(&set(&[id[0]]), Some("Jump")), 1);
+
+    let mut q = p.clone();
+    assert_eq!(q.place_on_marks(&set(&id), Some("Kick")), 3);
+    assert_eq!(starts(&q), [(0, 15), (15, 30), (45, 30)]);
+}
+
+#[test]
+fn a_value_follows_markers() {
+    let (mut p, id) = setup();
+    searched(&mut p);
+    let by = Source::Marks { name: "Kick".into(), fall: 0.5 };
+    let d = Drive { what: Address::Clip(Param::X), by, factor: 10.0, offset: 0.0, replace: false };
+    p.clip_mut(id[0]).unwrap().set_drive(Param::X.into(), Some(d));
+    let x = |p: &Project, t: f64| p.value(p.clip(id[0]).unwrap(), Param::X, t, &|_, _, _, _| None) * Slot::Clip(Param::X).info().show;
+    for (t, to) in [(0.0, 0.0), (14.0, 0.0), (15.0, 10.0), (22.5, 2.5), (31.0, 0.0), (45.0, 10.0)] {
+        assert!((x(&p, t) - to).abs() < 0.01, "{t}: {}", x(&p, t));
+    }
+    // an older rustcut can not read that, and says so. Markers alone keep the file as it was
+    let d = crate::media::tests::dir("marksaved");
+    let f = d.join("p.rustcut");
+    let version = |p: &Project| {
+        p.save(&f).unwrap();
+        let back = Project::load(&f).unwrap();
+        assert!(back.clip(id[0]).unwrap().drives == p.clip(id[0]).unwrap().drives && back.found_marks() == p.found_marks());
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&f).unwrap()).unwrap()["version"].as_u64().unwrap()
+    };
+    assert_eq!(version(&p), 5);
+    p.clip_mut(id[0]).unwrap().drives.clear();
+    assert_eq!(version(&p), 1);
+    std::fs::remove_dir_all(d).unwrap();
+}

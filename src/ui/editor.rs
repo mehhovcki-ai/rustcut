@@ -452,7 +452,7 @@ impl Editor {
         }
     }
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        !self.undo.is_empty() || self.alike_can_undo()
     }
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()

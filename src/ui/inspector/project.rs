@@ -119,8 +119,10 @@ fn rate(ed: &mut Editor, ui: &mut Ui) {
 
 fn markers(ed: &mut Editor, ui: &mut Ui) {
     let p = ed.p.clone();
-    let all = p.marks();
-    if all.is_empty() {
+    super::super::alike::list(ed, ui);
+    let mut all = p.marks();
+    all.retain(|m| !m.2.found);
+    if p.marks().is_empty() {
         ui.weak("Press M to add a marker at the playhead, or Shift+M for one that moves with its clip.");
     }
     let mut remove = None;

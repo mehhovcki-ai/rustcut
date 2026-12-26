@@ -1,3 +1,4 @@
+mod alike;
 mod bank;
 mod beats;
 mod clean;
@@ -30,6 +31,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
+pub use alike::*;
 pub use bank::*;
 pub use beats::*;
 pub use clean::*;
