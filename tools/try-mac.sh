@@ -110,4 +110,5 @@ cmp "$app/Contents/MacOS/rustcut" "new/rustcut-9.9.9-$system/rustcut.app/Content
 codesign --verify --deep --strict "$app"
 [ "$second" != "$first" ] && runs && echo "the new one runs, and is called what the old one was"
 ls -A apps
+no_microphone # to macOS the updated one is another program, and it asks again
 cmd q; gone "Cmd+Q with everything saved"
